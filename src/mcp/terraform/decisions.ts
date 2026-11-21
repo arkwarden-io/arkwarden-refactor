@@ -325,7 +325,7 @@ export function shouldSuggestInline(opts: {
 
 // --- confidence labeling -------------------------------------------
 
-export type Confidence = "high" | "medium" | "low";
+type Confidence = "high" | "medium" | "low";
 
 export interface ConfidenceSignals {
   /** every targeted concern id was cleared by the re-scan. */

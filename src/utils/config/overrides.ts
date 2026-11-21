@@ -77,7 +77,7 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
  *   - `TFLINT_` / `TF_CLI_`: tflint's config and plugin directory, and the arguments
  *     and config file terraform takes from the environment
  */
-export const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
+const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
   "GITHUB_",
   "ACTIONS_",
   "GIT_",

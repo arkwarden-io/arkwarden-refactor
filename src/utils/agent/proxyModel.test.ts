@@ -97,6 +97,10 @@ describe("managedProxyEnv", () => {
 describe("applyManagedProxy", () => {
   const mintWith = (result: ProxyMintResult) => async () => result;
 
+  // a successful mint engages the module's managed session (dcf87c9); without a
+  // reset it leaks into the describe blocks that assume no managed route yet
+  afterEach(() => resetManagedProxySession());
+
   it("is a no-op when there is no fallback (a BYO key is present)", async () => {
     const gate: ModelGateResult = {
       model: "anthropic/claude-sonnet",

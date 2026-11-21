@@ -1083,7 +1083,7 @@ export function untrustedTflintSetup(): UntrustedTflintSetup | undefined {
 }
 
 /** An engine-owned directory a scanner run on an untrusted tree reads its config from. */
-export interface UntrustedScannerDir extends Disposable {
+interface UntrustedScannerDir extends Disposable {
   dir: string;
   /** absolute path of one of the files written into the directory. */
   file(name: string): string;
@@ -1104,7 +1104,7 @@ export interface UntrustedScannerDir extends Disposable {
  * dispose. Undefined when it cannot be made, and the caller reports the scanner
  * as not run.
  */
-export function untrustedScannerDir(
+function untrustedScannerDir(
   prefix: string,
   files: Readonly<Record<string, string>> = {},
   absent: readonly string[] = [],
@@ -1256,7 +1256,7 @@ const TflintOutput = type({
 });
 
 /** The errors tflint reported in its JSON output (empty when it reported none). */
-export function tflintErrors(stdout: string): string[] {
+function tflintErrors(stdout: string): string[] {
   const parsed = parseScannerJson(TflintOutput, stdout, "tflint");
   if (!Array.isArray(parsed.errors)) return [];
   return parsed.errors.map((e: unknown) => {
@@ -1934,7 +1934,7 @@ const CheckovOutput = type({
 });
 
 /** The files checkov reported it could not parse (empty when it reported none). */
-export function checkovParsingErrors(stdout: string): string[] {
+function checkovParsingErrors(stdout: string): string[] {
   const parsed = parseScannerJson(CheckovOutputs, stdout, "checkov");
   const blocks = Array.isArray(parsed) ? parsed : [parsed];
   const files = blocks.flatMap((b) => {

@@ -138,7 +138,9 @@ describe("renderRunError absent credential (upstream #1256)", () => {
 });
 
 describe("renderRunError console links need a configured backend", () => {
-  const raw = "AI_LoadAPIKeyError: OpenAI API key is missing.";
+  // the AI SDK's full loadApiKey refusal: the matcher keys on its second sentence
+  const raw =
+    "AI_LoadAPIKeyError: OpenAI API key is missing. Pass it using the 'apiKey' parameter or the OPENAI_API_KEY environment variable.";
 
   it("leaves the Configure model link out when no backend is configured", () => {
     vi.stubEnv("API_URL", "");

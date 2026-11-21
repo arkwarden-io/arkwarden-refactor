@@ -5,7 +5,7 @@ interface PrepResultBase {
 
 export type NodePackageManager = "npm" | "pnpm" | "yarn" | "bun" | "deno";
 
-export interface NodePrepResult extends PrepResultBase {
+interface NodePrepResult extends PrepResultBase {
   language: "node";
   packageManager: NodePackageManager;
 }

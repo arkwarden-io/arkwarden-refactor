@@ -133,7 +133,7 @@ function normalizeRel(path: string): string {
  * Resolved relative to the DECLARING dir, not to the repo root, so a
  * `./modules/x` written inside `env/dev` lands on `env/dev/modules/x`.
  */
-export function localModuleTargets(byDir: FilesByDir): Set<string> {
+function localModuleTargets(byDir: FilesByDir): Set<string> {
   const out = new Set<string>();
   for (const [dir, files] of byDir) {
     for (const { hcl } of files) {

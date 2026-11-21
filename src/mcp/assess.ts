@@ -84,7 +84,7 @@ interface AssessTopRisk {
 
 /** A finding a human explicitly accepted (a suppression with a mandatory reason).
  *  Surfaced as the report's audit trail — who waived what, why, and until when. */
-export interface AssessWaiver {
+interface AssessWaiver {
   rule_id: string;
   severity: Severity;
   file: string;

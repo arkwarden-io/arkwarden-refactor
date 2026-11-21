@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { modelAliases } from "@infraweaver-io/models/catalog";
 import { CostQuotaExceededError } from "@infraweaver-io/models/costQuota";
 import { TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
-import { runnerHomeReadDenyClaude, runnerHomeWriteDenyClaude } from "@infraweaver-io/sandbox/nativeFsDenies";
+import {
+  GIT_NATIVE_READ_DENY_CLAUDE,
+  GIT_NATIVE_WRITE_DENY_CLAUDE,
+  runnerHomeReadDenyClaude,
+  runnerHomeWriteDenyClaude,
+} from "@infraweaver-io/sandbox/nativeFsDenies";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   type SpawnOptions,
@@ -276,22 +281,32 @@ describe("buildManagedSettings", () => {
     expect(deny).toEqual(expect.arrayContaining(runnerHomeReadDenyClaude(home)));
     expect(runnerHomeReadDenyClaude(home).length).toBeGreaterThan(0);
     for (const tool of ["Read", "Grep", "Glob"]) {
-      expect(deny.some((rule) => rule.startsWith(`${tool}(`) && rule.endsWith("/.ssh/id_*)"))).toBe(true);
-      expect(deny.some((rule) => rule.startsWith(`${tool}(`) && rule.endsWith("/.aws/credentials)"))).toBe(true);
+      expect(deny.some((rule) => rule.startsWith(`${tool}(`) && rule.endsWith("/.ssh/id_*)"))).toBe(
+        true,
+      );
+      expect(
+        deny.some((rule) => rule.startsWith(`${tool}(`) && rule.endsWith("/.aws/credentials)")),
+      ).toBe(true);
     }
   });
 
   it("carries the blanket .git write deny and the narrow .git/config read deny", () => {
     const deny = denyRules(buildSettings());
-    for (const tool of ["Edit", "Write"]) {
+    // every write-capable native tool, at the root and at any depth
+    for (const tool of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
       expect(deny).toContain(`${tool}(.git)`);
       expect(deny).toContain(`${tool}(.git/**)`);
       expect(deny).toContain(`${tool}(**/.git)`);
       expect(deny).toContain(`${tool}(**/.git/**)`);
     }
+    expect(deny).toEqual(expect.arrayContaining(GIT_NATIVE_WRITE_DENY_CLAUDE));
+    // the read deny is recursive (`**/` also matches the root) and covers the
+    // worktree, submodule and credential files, not just .git/config
     for (const tool of ["Read", "Grep", "Glob"]) {
-      expect(deny).toContain(`${tool}(.git/config)`);
+      expect(deny).toContain(`${tool}(**/.git/config)`);
+      expect(deny).toContain(`${tool}(**/.git/credentials*)`);
     }
+    expect(deny).toEqual(expect.arrayContaining(GIT_NATIVE_READ_DENY_CLAUDE));
   });
 
   it("fences the native tools out of the runner's state files and Terraform state", () => {
@@ -349,13 +364,15 @@ describe("buildManagedSettings", () => {
       }>;
       Stop?: unknown;
     };
-    // two matchers: the subagent deny over MCP tools, and the write-path gate
-    // over the native write tools. both must survive into managed settings —
-    // the write gate is what enforces allowed_paths/protected_paths at write
-    // time rather than only at push time.
-    expect(hooks.PreToolUse).toHaveLength(2);
+    // three matchers: the subagent deny over MCP tools, the web-fetch host
+    // allow-list over WebFetch, and the write-path gate over the native write
+    // tools. all must survive into managed settings — the write gate is what
+    // enforces allowed_paths/protected_paths at write time rather than only at
+    // push time.
+    expect(hooks.PreToolUse).toHaveLength(3);
     const matchers = hooks.PreToolUse.map((h) => h.matcher);
     expect(matchers).toContain("^mcp__infraweaver__");
+    expect(matchers).toContain("^WebFetch$");
     expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
     for (const entry of hooks.PreToolUse) {
       expect(entry.hooks[0]?.command).toContain("infraweaver-pretool-gate.mjs");

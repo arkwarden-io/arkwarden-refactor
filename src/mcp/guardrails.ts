@@ -154,7 +154,7 @@ export const DOCS_ALLOWED_PATHS = ["modules/**/README.md", "docs/infraweaver/**/
 /** the cost artifact, writable only by the CostOptimization mode. A
  * single exact filename rather than a glob — the same fail-closed narrowness as
  * the docs carve-out, so no other markdown becomes writable by accident. */
-export const COST_ALLOWED_PATHS = [COST_FILE] as const;
+const COST_ALLOWED_PATHS = [COST_FILE] as const;
 
 /** modes whose pushes/PRs are bounded by these guardrails — exported (ordered)
  * so the security-model doc generator renders the real list, not a copy. */
@@ -1366,7 +1366,7 @@ export function assertRefactorEquivalence(ctx: GuardrailContext): void {
 }
 
 /** maximum remediation PRs a single run may open (default 1). */
-export function resolveMaxPrs(ctx: GuardrailContext): number {
+function resolveMaxPrs(ctx: GuardrailContext): number {
   return ctx.payload.maxPrs ?? 1;
 }
 

@@ -106,13 +106,13 @@ export const CLAUDE_PRETOOL_GATE_FILENAME = "infraweaver-pretool-gate.mjs" as co
 export const CLAUDE_WRITE_TOOL_NAMES = ["Write", "Edit", "MultiEdit", "NotebookEdit"] as const;
 
 /** Claude Code's native web fetch tool, gated by host. */
-export const CLAUDE_WEB_FETCH_TOOL_NAME = "WebFetch" as const;
+const CLAUDE_WEB_FETCH_TOOL_NAME = "WebFetch" as const;
 
 /**
  * Claude Code's native web search. A search has no host to check, so it is denied
  * outright (see `webFetchPolicy.ts`).
  */
-export const CLAUDE_WEB_SEARCH_DENY_RULES = ["WebSearch"] as const;
+const CLAUDE_WEB_SEARCH_DENY_RULES = ["WebSearch"] as const;
 
 /** What the gate script needs to decide a web fetch. */
 export type ClaudeWebFetchGate = {

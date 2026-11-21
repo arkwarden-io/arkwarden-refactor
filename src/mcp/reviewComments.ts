@@ -783,7 +783,7 @@ export function formatReviewData(input: FormatReviewDataInput):
   return { threadBlocks, reviewer, formatted };
 }
 
-export async function getReviewData(input: GetReviewDataInput): Promise<
+async function getReviewData(input: GetReviewDataInput): Promise<
   | {
       threadBlocks: Array<{
         path: string;

@@ -365,7 +365,7 @@ const DECIMAL_NUMBER = /^\d+(\.\d+)?$/;
  * `cost_increase_block_usd` turned the check off, so an operator who believed
  * they had capped a run had not, and nothing said so. Unset stays unset.
  */
-export function assertReadableLimit(
+function assertReadableLimit(
   name: string,
   raw: string | undefined,
   readable: boolean | RegExp,

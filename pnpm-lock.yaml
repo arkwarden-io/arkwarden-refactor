@@ -35,29 +35,29 @@ importers:
         specifier: ^0.5.0
         version: 0.5.0(vitest@5.1.0)
       '@infraweaver-io/attest':
-        specifier: ^0.1.7
-        version: 0.1.7(supports-color@7.2.0)
+        specifier: ^0.2.0
+        version: 0.2.0(supports-color@7.2.0)
       '@infraweaver-io/ci':
-        specifier: ^0.1.8
-        version: 0.1.8
+        specifier: ^0.2.0
+        version: 0.2.0
       '@infraweaver-io/core':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.2.0
+        version: 0.2.0
       '@infraweaver-io/crosswalk':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^2.0.0
+        version: 2.0.0
       '@infraweaver-io/models':
-        specifier: ^0.1.7
-        version: 0.1.7
+        specifier: ^0.2.0
+        version: 0.2.0
       '@infraweaver-io/policy-spec':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^2.0.0
+        version: 2.0.0
       '@infraweaver-io/report-contract':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.2.0
+        version: 0.2.0
       '@infraweaver-io/sandbox':
-        specifier: ^0.1.8
-        version: 0.1.8
+        specifier: ^0.2.0
+        version: 0.2.0
       '@modelcontextprotocol/client':
         specifier: ^2.3.1
         version: 2.3.1
@@ -787,36 +787,36 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@infraweaver-io/attest@0.1.7':
-    resolution: {integrity: sha512-nRe8dm9XnerlbO3rV0kHkTht4OBeSbOTacPCz3TUg1fnkLKt1cBmfjL4Gbe5tVcIAbqrDoVila4cOc7mKOhrVQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.1.7/82c04cc696d9479b24ef3f885a9ea4699b24ec8f}
+  '@infraweaver-io/attest@0.2.0':
+    resolution: {integrity: sha512-YwsJRoF26CHLFUu11KUegZEzefme+sMItD9p1cKsIM3nEyqrizMLM+Jhs8eg+5Aj6TjItGz1QvsMzurQKF7B9A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.2.0/935754f546c451fcff68f46e89281987d48bae30}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/ci@0.1.8':
-    resolution: {integrity: sha512-m6kT5TGYGt/5FQBPjJYR6pXu1BdFqGMEhMNP4DDGWFjtenEakFfuT0KPoMkhlDQ0qkCS1xukZK9Q9lvdTVx+/A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.1.8/1a1b97d5276c8f7921769fda11e0ab4d1742e2d0}
+  '@infraweaver-io/ci@0.2.0':
+    resolution: {integrity: sha512-BzwaGid52nifo9sPwy3cLh9pFE8XWfdyceDkPRw+gUSq68dTH6vatrUZOr2vCBxx12bhthFlaPBv62jyYLvrZg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.2.0/4f70e22bbc8899ee969d355bdc178d9e81098bc7}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/core@0.1.5':
-    resolution: {integrity: sha512-KqutQCWxhoXxR1iqU4+X1ycNoaV902RbJFhJ3ZFM7oW2jHbR9VCOAQCR3bK1seifRewm35Esm8DZOVMpHfTKIA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.1.5/c98f5f6c6e02720d9e03d851a7a58bf35f0390ab}
+  '@infraweaver-io/core@0.2.0':
+    resolution: {integrity: sha512-OhBaBFdjEpiGY6viGZdZc8dEZ9BDmzREzVDk1zrKFwYIEBlg6oSOPBSzvRLDIqtFdXsBDEz52G1+Jlp9yTjGLg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.2.0/fc108733f8abe03a1f524a941ced4e7f1b4a2bc5}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/crosswalk@1.2.0':
-    resolution: {integrity: sha512-6YRdtvecSkyQC6x/pVQ211zJ+LnzUDqlxJz7uxxuyTg6FUDOGfliHdI2t9r8MqCKcNeAdiR+93PMkr9hkldKnA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/1.2.0/c65d1f9c4faf46da93a5ef66774839b58322764c}
+  '@infraweaver-io/crosswalk@2.0.0':
+    resolution: {integrity: sha512-bQWlKKJHNkieaO99pJhsUDSMZg2ERTfEqI9H9fyiQsZRazFjrkHpUKMtyJQ2dAa5Vl6qrdujA7MdcrRq2Eadsw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/2.0.0/735c8227d4e35960e7c55c9ad9be60d70f29493f}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/models@0.1.7':
-    resolution: {integrity: sha512-1EJpnq0mPafC9m5OBsNRFM90ZXzlR5KicY8a8Q67E5QqaDoCUaqMblqYGXtXK2BN+tEMO79K/BfwLNNg0JVJjA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.1.7/37edc3ac9da7b13d5f9bf0bf470ed387d8a45a35}
+  '@infraweaver-io/models@0.2.0':
+    resolution: {integrity: sha512-siGS3B79bDg1usPcxnwPkI7WZLOP0RuocVOXT2qpwZPpVWcqyv2GAZb1XZZrec0MGOYCEuaQpcAaE3NTjsm+eQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.2.0/8f0da29ccc5107301a9e67d9fdff9ceb430e5a80}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/policy-spec@1.2.0':
-    resolution: {integrity: sha512-TyyVrS9coJ/keJhLSJ6bNaE46RDM/Wi0XyfQMkiCgQec67DpwVNIAZsWlt3dQtIxdCFHpSWxdmOp7xXSck5kOA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/1.2.0/cbcdffe17353e3e0a487f4dc1d5a57e33fdb4247}
+  '@infraweaver-io/policy-spec@2.0.0':
+    resolution: {integrity: sha512-C9WQmt6oSlPUvMKh8EJfxJbj3JPM7TqwRH6WcdzEmbe/6rQZao79NeWL722wA1x59CLDEINi6/QoluxW8/eOkw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/2.0.0/c1e67bf2c42bafb9f0f283ceab0c564c9050e9ff}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/report-contract@0.1.5':
-    resolution: {integrity: sha512-YKYvkPMVBfz9fxNhVbeaTf32lf2GwJqmsCtbxLREFk+VdRypaPws1TANYTM4PNLCwCjyP+PAGnPChNEST0fEBw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.1.5/d49977e5e5369fe764269870b942cd3fc108c1d2}
+  '@infraweaver-io/report-contract@0.2.0':
+    resolution: {integrity: sha512-25yAuhBb1ZDBGM6vj0kXyUnktUQMe+XgoNtJrdu/+yu3IQa5DI18OozNgk8U4PN9Wm1PXrwT5iE2xXr9tRHqYw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.2.0/1dce8adbde1cd84c4c2feb1dbade4664f0dfa29f}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/sandbox@0.1.8':
-    resolution: {integrity: sha512-n/hIGPz3GBTq882A66FVvN90rbbQjjdT1MkCY9zSDjO6bwkp4GiviXYhVBMNgvCxS/CgMMjMhd4Wgd5lx267lw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.1.8/93c0f7b962f22c2423fbff81b24f2763af37533b}
+  '@infraweaver-io/sandbox@0.2.0':
+    resolution: {integrity: sha512-m1ir4WhS4oCLc2u+/WplwljfJd1CMkY4B/pE+8EAbTpbBhiw2XyC0qedgjXF5sdLZQU7dt20FzGko6pyFVBnRA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.2.0/0ecefcb400108c415465886f32dbc844341f5ae0}
     engines: {node: '>=24'}
 
   '@inquirer/ansi@2.0.8':
@@ -1463,6 +1463,10 @@ packages:
     resolution: {integrity: sha512-wefjygudENbzbQMks1t5u34EP0fFoD0XvaEP7DOUP/sXKvogzEJYFw5E6pegGyp3onGWzVEYKVa3bNZWyTYX+A==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
+  '@sigstore/bundle@5.0.1':
+    resolution: {integrity: sha512-7q8DOObFzN+/eQrvL2O0cylDp95ssgBCAomQxSYfGAMO9+q4xceRbg0L3L0G2/8NyideoYCs7HuVxWKCdn/maQ==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
   '@sigstore/core@4.0.1':
     resolution: {integrity: sha512-9v5hRjujn5NXq8o7XFEUgLyAtdr5Iisb4pzM05u3K61IS5q3hP3luWAndk0RkPPLTUFoTbg7Vb84UQ1ZQeajWQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
@@ -1471,8 +1475,8 @@ packages:
     resolution: {integrity: sha512-SQqvFMt4V78fdjcDdYX6HbiVSOR4QK3ZgwCa2KOsopAgPIHy1rU5UDUmzLl02r5oyyaYcYHR1hpwDRk/yUe+Mw==}
     engines: {node: ^18.17.0 || >=20.5.0}
 
-  '@sigstore/sign@5.0.0':
-    resolution: {integrity: sha512-DSFivqz9/i5AkwZ5fq0YdjaJlc4o1WeS2Zffon0kqtChx0vy4W9NOjkEet9bF2vkzOufX72eVH8kZBIGtcBp1w==}
+  '@sigstore/sign@5.1.0':
+    resolution: {integrity: sha512-obt7Ukh6juytRSKFsUM0keWK/eRbasdkIh7s1ZszFFvCW1eNNeVe14EvQDsmCgfHrV41gN/y2qbAz2IiwUiFjw==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@sindresorhus/merge-streams@4.0.0':
@@ -2209,10 +2213,6 @@ packages:
   inherits@2.0.4:
     resolution: {integrity: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==}
 
-  ip-address@10.7.3:
-    resolution: {integrity: sha512-A1kdq/tSb5QjvKvAMgIoEvDBIgL7qaqVP/jkvSwYYRZ9iEzvPpopxp2wQfu3SuZRHtpHNxMn8Fs0bS+gf5Xmwg==}
-    engines: {node: '>= 12'}
-
   ip-address@10.7.6:
     resolution: {integrity: sha512-00LYkM6byILa9eQIx6qoaXCM40xTLd56AZ4vyaPW3YTyb49VZYPo5xsiAq4tuQ54GH4R7gVdYScJ1B7B77PuTg==}
     engines: {node: '>= 12'}
@@ -2762,6 +2762,11 @@ packages:
 
   semver@7.8.5:
     resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+    engines: {node: '>=10'}
+    hasBin: true
+
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -3821,38 +3826,38 @@ snapshots:
     dependencies:
       hono: 4.13.18
 
-  '@infraweaver-io/attest@0.1.7(supports-color@7.2.0)':
+  '@infraweaver-io/attest@0.2.0(supports-color@7.2.0)':
     dependencies:
-      '@infraweaver-io/core': 0.1.5
+      '@infraweaver-io/core': 0.2.0
       '@sigstore/bundle': 5.0.0
-      '@sigstore/sign': 5.0.0(supports-color@7.2.0)
+      '@sigstore/sign': 5.1.0(supports-color@7.2.0)
     transitivePeerDependencies:
       - kerberos
       - supports-color
 
-  '@infraweaver-io/ci@0.1.8':
+  '@infraweaver-io/ci@0.2.0':
     dependencies:
-      '@infraweaver-io/core': 0.1.5
-      '@infraweaver-io/sandbox': 0.1.8
+      '@infraweaver-io/core': 0.2.0
+      '@infraweaver-io/sandbox': 0.2.0
 
-  '@infraweaver-io/core@0.1.5':
+  '@infraweaver-io/core@0.2.0':
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
-  '@infraweaver-io/crosswalk@1.2.0': {}
+  '@infraweaver-io/crosswalk@2.0.0': {}
 
-  '@infraweaver-io/models@0.1.7': {}
+  '@infraweaver-io/models@0.2.0': {}
 
-  '@infraweaver-io/policy-spec@1.2.0':
+  '@infraweaver-io/policy-spec@2.0.0':
     dependencies:
-      '@infraweaver-io/crosswalk': 1.2.0
-      '@infraweaver-io/report-contract': 0.1.5
+      '@infraweaver-io/crosswalk': 2.0.0
+      '@infraweaver-io/report-contract': 0.2.0
 
-  '@infraweaver-io/report-contract@0.1.5': {}
+  '@infraweaver-io/report-contract@0.2.0': {}
 
-  '@infraweaver-io/sandbox@0.1.8':
+  '@infraweaver-io/sandbox@0.2.0':
     dependencies:
-      '@infraweaver-io/core': 0.1.5
+      '@infraweaver-io/core': 0.2.0
 
   '@inquirer/ansi@2.0.8': {}
 
@@ -4392,14 +4397,18 @@ snapshots:
     dependencies:
       '@sigstore/protobuf-specs': 0.5.2
 
+  '@sigstore/bundle@5.0.1':
+    dependencies:
+      '@sigstore/protobuf-specs': 0.5.2
+
   '@sigstore/core@4.0.1': {}
 
   '@sigstore/protobuf-specs@0.5.2': {}
 
-  '@sigstore/sign@5.0.0(supports-color@7.2.0)':
+  '@sigstore/sign@5.1.0(supports-color@7.2.0)':
     dependencies:
       '@gar/promise-retry': 1.0.3
-      '@sigstore/bundle': 5.0.0
+      '@sigstore/bundle': 5.0.1
       '@sigstore/core': 4.0.1
       '@sigstore/protobuf-specs': 0.5.2
       make-fetch-happen: 16.0.1(supports-color@7.2.0)
@@ -5182,8 +5191,6 @@ snapshots:
 
   inherits@2.0.4: {}
 
-  ip-address@10.7.3: {}
-
   ip-address@10.7.6: {}
 
   ipaddr.js@1.9.1: {}
@@ -5688,6 +5695,8 @@ snapshots:
 
   semver@7.8.5: {}
 
+  semver@7.8.6: {}
+
   send@1.2.1(supports-color@7.2.0):
     dependencies:
       debug: 4.4.3(supports-color@7.2.0)
@@ -5771,7 +5780,7 @@ snapshots:
 
   socks@2.8.10:
     dependencies:
-      ip-address: 10.7.3
+      ip-address: 10.7.6
       smart-buffer: 4.2.0
 
   source-map-js@1.2.2: {}

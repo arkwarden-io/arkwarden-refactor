@@ -10,16 +10,26 @@ const scan = vi.hoisted(() => ({
   disabled: new Set<string>(),
 }));
 
-vi.mock("#app/mcp/assess", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#app/mcp/assess")>()),
-  runAssessmentPipeline: vi.fn(async (ctx: { payload: { cwd: string } }) => ({
-    cwd: ctx.payload.cwd,
-    concerns: [],
-    outcomes: scan.outcomes,
-    selection: { enabled: (id: string) => !scan.disabled.has(id) },
-    scorecard: { posture: scan.posture, total: 0 },
-  })),
-}));
+vi.mock("#app/mcp/assess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/assess")>();
+  const { buildCrosswalkReport } = await import("#app/mcp/crosswalk");
+  const { buildVerificationSummary } = await import("#app/mcp/terraform/verification");
+  return {
+    ...actual,
+    runAssessmentPipeline: vi.fn(async (ctx: { payload: { cwd: string } }) => ({
+      cwd: ctx.payload.cwd,
+      concerns: [],
+      outcomes: scan.outcomes,
+      selection: { enabled: (id: string) => !scan.disabled.has(id) },
+      // a real, empty scorecard (the markdown renderer reads by_severity,
+      // cyber_essentials and languages); only the posture under test is forced
+      scorecard: {
+        ...actual.buildAssessment([], buildCrosswalkReport([]), buildVerificationSummary([], [])),
+        posture: scan.posture,
+      },
+    })),
+  };
+});
 
 const { missingScanners, runAssessCli } = await import("#app/commands/assess");
 

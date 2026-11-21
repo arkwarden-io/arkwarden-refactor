@@ -23,3 +23,9 @@ if (process.env.INFRAWEAVER_TEST_LOAD_ENV === "1") {
   config({ path: resolve(import.meta.dirname, ".env") });
   config({ path: resolve(import.meta.dirname, "../.env") });
 }
+
+// A pull-request CI job exports the PR's run context (GITHUB_BASE_REF and
+// friends). Code under test reads it to fetch the base branch, so on a PR the
+// suites would try to reach origin instead of running hermetically, while the
+// same suites pass on a push. Tests that need a base ref set it themselves.
+for (const name of ["GITHUB_BASE_REF", "GITHUB_HEAD_REF"]) delete process.env[name];

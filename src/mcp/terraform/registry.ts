@@ -49,7 +49,7 @@ interface ModuleInput {
   required: boolean;
 }
 
-export interface ModuleOutput {
+interface ModuleOutput {
   name: string;
   description: string | null;
 }

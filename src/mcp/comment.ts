@@ -57,7 +57,7 @@ export function addFooter(ctx: GitHubToolContext, body: string): string {
   return redactSecrets(`${bodyWithoutFooter}${footer}`);
 }
 
-export const Comment = type({
+const Comment = type({
   issueNumber: type.number.describe("the issue number to comment on"),
   body: type.string.describe("the comment body content"),
   type: type
@@ -394,11 +394,7 @@ async function writeProgress(
   // self-created progress comments are always top-level issue comments — review-reply
   // progress comments only originate from the dispatch path and arrive pre-created.
   const initialBody = addFooter(ctx, body);
-  const created = await createProgressComment(
-    apiCtx,
-    { kind: "issue", issueNumber },
-    initialBody,
-  );
+  const created = await createProgressComment(apiCtx, { kind: "issue", issueNumber }, initialBody);
 
   ctx.toolState.progressComment = created.comment;
   if (!params.liveProgress) ctx.toolState.wasUpdated = true;

@@ -43,7 +43,7 @@ export type RefusalReason =
   | "dns-failed"
   | "plain-http";
 
-export type Refusal = {
+type Refusal = {
   allowed: false;
   host: string;
   reason: RefusalReason;

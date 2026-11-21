@@ -29,7 +29,7 @@ import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /** concerns a `terraform_scan` result carries in full before it pages. */
-export const DEFAULT_MAX_CONCERNS = 100;
+const DEFAULT_MAX_CONCERNS = 100;
 
 const TerraformScanParams = type({
   "scan_scope?": type("'full' | 'diff'").describe(

@@ -996,7 +996,7 @@ function opensGrepPager(command: string, arg: string): boolean {
 // `--output-directory` is the long form of format-patch's `-o` (bugreport and
 // diagnose take it too). `--unsafe-paths` lets `git apply` follow a patch's
 // `../` paths out of the working tree.
-export const NOSHELL_BLOCKED_WRITE_ARGS = [
+const NOSHELL_BLOCKED_WRITE_ARGS = [
   "--output",
   "--output-directory",
   "--export-marks",
@@ -1029,7 +1029,7 @@ export function isBlockedWriteArg(arg: string): boolean {
 //      letter, so `-aF/etc/passwd` is the `-F` it is.
 //
 // exported so tests stay in sync with the runtime flag set.
-export const NOSHELL_BLOCKED_READ_ARGS = [
+const NOSHELL_BLOCKED_READ_ARGS = [
   "--no-index",
   "--contents",
   "--file",

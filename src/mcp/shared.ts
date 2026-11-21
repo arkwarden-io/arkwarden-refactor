@@ -165,14 +165,14 @@ export const toolSkip = (
   detail: string,
 ): { ok: false; code: string; detail: string } => ({ ok: false, code, detail });
 
-export const handleToolSuccess = (data: Record<string, any> | string): ToolResult => {
+const handleToolSuccess = (data: Record<string, any> | string): ToolResult => {
   const text = typeof data === "string" ? data : toonEncode(data);
   return {
     content: [{ type: "text", text }],
   };
 };
 
-export const handleToolError = (error: unknown): ToolResult => {
+const handleToolError = (error: unknown): ToolResult => {
   return {
     content: [
       {

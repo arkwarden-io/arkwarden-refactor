@@ -123,7 +123,11 @@ describe("fetchRunContext — credentials", () => {
 
   it("asks the Cloud to skip the fix library only when fix memory is off", async () => {
     apiFetchMock.mockResolvedValue({ ok: false, status: 500 });
-    const pathOf = (): string => (apiFetchMock.mock.calls.at(-1)?.[0] as { path: string }).path;
+    const pathOf = (): string => {
+      const call = apiFetchMock.mock.calls.at(-1);
+      if (!call) throw new Error("apiFetch was not called");
+      return (call[0] as { path: string }).path;
+    };
 
     await fetchRunContext({ token: "iwvr_org", repoContext, fixMemory: false });
     expect(pathOf()).toBe("/api/repo/acme/infra/run-context?fix_memory=0");

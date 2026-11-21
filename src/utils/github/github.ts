@@ -190,7 +190,7 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
 }
 
 /** every GitHub request is bounded, the way the cloud transport bounds its own. */
-export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
+const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 
 /** a fetch that gives up after {@link GITHUB_REQUEST_TIMEOUT_MS}, keeping any signal the caller passed. */
 export function timeoutFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -206,7 +206,7 @@ const appRequestDefaults = {
 };
 
 /** the longest rate-limit wait the run sleeps through; a longer one fails the call instead. */
-export const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
+const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
 
 const checkRepositoryAccess = async (
   token: string,

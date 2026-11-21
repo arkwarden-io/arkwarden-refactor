@@ -465,7 +465,7 @@ export function newTurn(): TurnAccumulator {
  * abort controller also serves the activity watchdog, so `tokenQuotaExceeded`
  * records which of the two fired.
  */
-export function chargeTokenQuota(ctx: RunnerContext): void {
+function chargeTokenQuota(ctx: RunnerContext): void {
   const quota = ctx.tokenQuota;
   if (!quota || !ctx.currentTurn || ctx.tokenQuotaExceeded) return;
   if (!quota.observe(ctx.currentTurn.quotaSource, quotaComponents(ctx.currentTurn.tokens))) return;
@@ -477,7 +477,7 @@ export function chargeTokenQuota(ctx: RunnerContext): void {
 /** The money half of the same bound — opencode reports per-message `cost`, so
  *  unlike the Claude harness this can trip mid-run, not only at a result
  *  boundary. Same shared-abort-controller caveat as the token quota. */
-export function chargeCostQuota(ctx: RunnerContext): void {
+function chargeCostQuota(ctx: RunnerContext): void {
   const quota = ctx.costQuota;
   if (!quota || !ctx.currentTurn || ctx.costQuotaExceeded) return;
   if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.costUsd)) return;

@@ -6,7 +6,7 @@ import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
-export const Issue = type({
+const Issue = type({
   title: type.string.describe("the title of the issue"),
   body: type.string.describe("the body content of the issue"),
   labels: type.string

@@ -1156,6 +1156,10 @@ describe("TerraformPlanTool", () => {
           ? { status: 0, stdout: PLAN_JSON }
           : { status: 0, stdout: "Plan: 1 to add, 0 to change, 1 to destroy." };
       }
+      // the readable plan is the saved plan rendered (38ac8a4), not a text plan run
+      if (cmd === "terraform" && args[0] === "show") {
+        return { status: 0, stdout: "Plan: 1 to add, 0 to change, 1 to destroy." };
+      }
       return MISSING;
     };
     const ctx = makeCtx(makeDir({ "main.tf": "x" }));

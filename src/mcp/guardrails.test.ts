@@ -2193,7 +2193,10 @@ describe("runStartSha (the baseline every push-time gate diffs against)", () => 
   const ctx = (toolState: Record<string, unknown>) =>
     ({ toolState, payload: {} }) as unknown as ToolContext;
 
-  beforeEach(() => shellMock.mockReset());
+  // Braces: a function returned from beforeEach is run by vitest as a teardown hook.
+  beforeEach(() => {
+    shellMock.mockReset();
+  });
 
   it("resolves the commit recorded at set-up, not the branch name the agent can move", () => {
     shellMock.mockImplementation((_bin: string, args: string[]) => args[1] ?? "");

@@ -364,7 +364,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
  * `git checkout --detach <sha>`) compare equal.
  */
 /** the commit HEAD points at now, or undefined when git cannot say (an unborn branch). */
-export function captureInitialSha(repoDir: string): string | undefined {
+function captureInitialSha(repoDir: string): string | undefined {
   try {
     const sha = $("git", ["rev-parse", "HEAD"], { cwd: repoDir, log: false }).trim();
     return sha || undefined;

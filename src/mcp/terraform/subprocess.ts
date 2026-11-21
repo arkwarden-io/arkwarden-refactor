@@ -96,7 +96,7 @@ export function run(
  * byte count rather than by decoded characters. Never throws; `status` is -1 when
  * the command did not run or did not finish.
  */
-export function runWithInput(
+function runWithInput(
   cmd: string,
   args: string[],
   cwd: string,

@@ -6,7 +6,7 @@ import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import type { RepoContext } from "#app/utils/github/github";
 
-export interface Mode {
+interface Mode {
   id: string;
   name: string;
   description: string;

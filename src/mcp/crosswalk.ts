@@ -29,7 +29,7 @@ import { log } from "#app/utils/cli";
 
 export const ENGINE_CROSSWALK_VERSION = "0.7.0";
 /** the date this rule-pack's framework references were last reviewed (absolute). */
-export const CROSSWALK_REVIEWED = "2026-08-02";
+const CROSSWALK_REVIEWED = "2026-08-02";
 
 export interface ControlRef {
   /** the framework, e.g. "NCSC Cloud Security Principles". */

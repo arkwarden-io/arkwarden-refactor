@@ -451,13 +451,22 @@ describe("git tool security - blocked arg flags (all modes except enabled)", () 
 
   it("blocks native-file-write flags outside enabled mode, allows them in enabled", async () => {
     for (const mode of ["disabled", "restricted"] as const) {
-      for (const arg of ["--output", "--output=/tmp/x", "-o", "-o/tmp/x"]) {
+      for (const arg of ["--output", "--output=x.diff", "-o", "-ox.diff"]) {
         const error = await validateGitCommand({
           command: "diff",
           args: [arg],
           shellPermission: mode,
         });
         expect(error).toContain("write an arbitrary file");
+      }
+      // a value outside the repository is refused earlier, as an outside read (#120)
+      for (const arg of ["--output=/tmp/x", "-o/tmp/x"]) {
+        const error = await validateGitCommand({
+          command: "diff",
+          args: [arg],
+          shellPermission: mode,
+        });
+        expect(error).toContain("outside the repository");
       }
     }
     const error = await validateGitCommand({
@@ -573,10 +582,17 @@ describe("git tool security - native arbitrary-file-write subcommands", () => {
   it("blocks --export-marks / --import-marks on any subcommand", async () => {
     // Defence in depth: if fast-export/fast-import are ever unblocked, or another
     // subcommand grows these flags, the write stays refused without a second fix.
-    for (const flag of ["--export-marks=/tmp/escape/m", "--import-marks=/tmp/escape/m"]) {
+    for (const flag of ["--export-marks=marks.txt", "--import-marks=marks.txt"]) {
       await expectRefused(
         { command: "log", args: [flag], shellPermission: "disabled" },
         /write an arbitrary file/,
+      );
+    }
+    // a value outside the repository is refused earlier, as an outside read (#120)
+    for (const flag of ["--export-marks=/tmp/escape/m", "--import-marks=/tmp/escape/m"]) {
+      await expectRefused(
+        { command: "log", args: [flag], shellPermission: "disabled" },
+        /outside the repository/,
       );
     }
   });
@@ -646,14 +662,22 @@ describe("git tool security - spellings git accepts for a blocked flag", () => {
 
   it("refuses an abbreviated or long-form file-writing flag", async () => {
     const cases: [string, string[]][] = [
-      ["format-patch", ["--output-directory=/tmp/escape", "HEAD~1"]],
-      ["format-patch", ["--output-dir", "/tmp/escape", "HEAD~1"]],
-      ["diff", ["--outp=/tmp/escape/x"]],
+      ["format-patch", ["--output-directory=patches", "HEAD~1"]],
+      ["format-patch", ["--output-dir", "patches", "HEAD~1"]],
+      ["diff", ["--outp=x.diff"]],
       ["apply", ["--unsafe-paths", "p.diff"]],
+    ];
+    // a value outside the repository is refused earlier, as an outside read (#120)
+    const outside: [string, string[]][] = [
+      ["format-patch", ["--output-directory=/tmp/escape", "HEAD~1"]],
+      ["diff", ["--outp=/tmp/escape/x"]],
     ];
     for (const shellPermission of modes) {
       for (const [command, args] of cases) {
         await expectRefused({ command, args, shellPermission }, /write an arbitrary file/);
+      }
+      for (const [command, args] of outside) {
+        await expectRefused({ command, args, shellPermission }, /outside the repository/);
       }
     }
   });

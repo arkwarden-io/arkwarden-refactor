@@ -81,7 +81,7 @@ const DEBUG_TS_PREFIX = /^(?:\[\d{4}-\d{2}-\d{2}T[^\]]+\]\s+)?/.source;
 // was already dead, re-creating the #12 zombie-run bug. the `(?:spawn|process)
 // activity ` patterns below explicitly filter our own diagnostic lines in both
 // local-debug (`[DEBUG] …`) and GH-runner-debug (`::debug::…`) formats.
-export const ACTIVITY_NOISE_PATTERNS: readonly RegExp[] = [
+const ACTIVITY_NOISE_PATTERNS: readonly RegExp[] = [
   new RegExp(`${DEBUG_TS_PREFIX}\\[mcp-proxy\\]`),
   new RegExp(`${DEBUG_TS_PREFIX}» provider error detected`),
   new RegExp(`${DEBUG_TS_PREFIX}\\[DEBUG\\]\\s+(?:spawn|process) activity `),

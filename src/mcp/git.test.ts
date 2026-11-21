@@ -716,10 +716,17 @@ describe("git tool command validation", () => {
   it("blocks native-file-write flags (--output/-o) outside enabled mode", async () => {
     for (const shell of ["disabled", "restricted"] as const) {
       const t = GitTool(makeCtx({ shell }));
-      for (const arg of ["--output", "--output=/tmp/evil", "-o", "-o/tmp/evil"]) {
+      for (const arg of ["--output", "--output=out.diff", "-o", "-oout.diff"]) {
         const result = await runTool(t, { command: "diff", args: [arg] });
         expect(result.isError).toBe(true);
         expect(textOf(result)).toContain("write an arbitrary file");
+      }
+      // a value that leaves the repository is refused earlier, by the
+      // outside-the-repository check (#120), before the write-flag check runs
+      for (const arg of ["--output=/tmp/evil", "-o/tmp/evil"]) {
+        const result = await runTool(t, { command: "diff", args: [arg] });
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain("outside the repository");
       }
     }
     expect(mocks.$).not.toHaveBeenCalled();
@@ -1092,11 +1099,10 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
     // local and remote branch names differ -> refspec form
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["upstream", "abc1234:refs/heads/topic"],
-      { token: "test-token", disableHooks: true },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["upstream", "abc1234:refs/heads/topic"], {
+      token: "test-token",
+      disableHooks: true,
+    });
     expect(textOf(result)).toContain("successfully pushed feature to upstream/topic");
   });
 
@@ -1112,11 +1118,10 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["origin", "abc1234:refs/heads/feature"],
-      { token: "test-token", disableHooks: true },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/feature"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("blocks pr-N pushes to a foreign remote branch when the run is not scoped to PR N", async () => {
@@ -1160,11 +1165,10 @@ describe("push_branch tool", () => {
     );
     const result = await runTool(t, { branchName: "pr-7", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["origin", "abc1234:refs/heads/their-branch"],
-      { token: "test-token", disableHooks: true },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/their-branch"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("blocks pushes to the default branch in restricted mode", async () => {
@@ -1200,11 +1204,10 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(makeCtx({ pushUrl: "https://github.com/fork/r.git" }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["origin", "abc1234:refs/heads/feature"],
-      { token: "test-token", disableHooks: true },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/feature"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("allows a fork PR whose head branch is called like the base default branch", async () => {
@@ -1223,11 +1226,10 @@ describe("push_branch tool", () => {
     );
     const result = await runTool(t, { branchName: "pr-9", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["pr-9", "abc1234:refs/heads/main"],
-      { token: "test-token", disableHooks: true },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["pr-9", "abc1234:refs/heads/main"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("uses --force and reports it in the result", async () => {
@@ -1276,7 +1278,10 @@ describe("push_branch tool", () => {
 
   it("pushes and records the commit it resolved before the gates, not a later HEAD", async () => {
     // HEAD would answer "def5678" from now on, but the push never asks again
-    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature", "git rev-parse HEAD": "def5678" });
+    happyDispatch({
+      "git rev-parse --abbrev-ref HEAD": "feature",
+      "git rev-parse HEAD": "def5678",
+    });
     const ctx = featureCtx({ selectedMode: "Refactor" });
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
@@ -1295,7 +1300,9 @@ describe("push_branch tool", () => {
     const ctx = featureCtx({ selectedMode: "Refactor" });
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("'feature' moved from abc1234 to def5678 while the checks ran");
+    expect(textOf(result)).toContain(
+      "'feature' moved from abc1234 to def5678 while the checks ran",
+    );
     expect(mocks.$git).not.toHaveBeenCalled();
     expect(ctx.toolState.pushedHeads?.has("feature")).toBeFalsy();
   });
@@ -1717,8 +1724,11 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
     await refused({ command: 'git log --up"load-pack"=evil' }, "can execute arbitrary");
     await refused({ command: "git log --upload\\-pack=evil" }, "can execute arbitrary");
     await refused({ command: "git ls-remote --upload-pack=evil origin" }, "can execute arbitrary");
-    await refused({ command: 'git diff --out"put"=/tmp/x' }, "write an arbitrary file");
-    await refused({ command: "git diff '-o/tmp/x'" }, "write an arbitrary file");
+    await refused({ command: 'git diff --out"put"=x.diff' }, "write an arbitrary file");
+    await refused({ command: "git diff '-ox.diff'" }, "write an arbitrary file");
+    // a value outside the repository is refused earlier, as an outside read (#120)
+    await refused({ command: 'git diff --out"put"=/tmp/x' }, "outside the repository");
+    await refused({ command: "git diff '-o/tmp/x'" }, "outside the repository");
     expect(mocks.$).not.toHaveBeenCalled();
   });
 

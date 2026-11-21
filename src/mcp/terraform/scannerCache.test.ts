@@ -180,7 +180,10 @@ describe("runScannersCached — the git index is part of the key", () => {
     git("init", "-q");
     writeFileSync(join(d, "main.tf"), "x = 1\n");
     writeFileSync(join(d, "terraform.tfstate"), "{}");
-    runScannersMock.mockClear();
+    // earlier tests leave a mockResolvedValue behind that returns one shared
+    // array; this test tells scans apart by identity, so each scan gets its own
+    runScannersMock.mockReset();
+    runScannersMock.mockImplementation(async () => [] as never);
 
     const untracked = await runScannersCached(d);
     expect(await runScannersCached(d)).toBe(untracked);
