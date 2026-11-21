@@ -1,0 +1,364 @@
+// What the sandbox makes read-only for the shell, and how it keeps those paths from being
+// swapped out.
+//
+// The shell runs in its own mount namespace, so a read-only bind there is invisible to the
+// host: the action process, the agent harness and the next workflow step still write the
+// real files. What it stops is the sandboxed command rewriting something that a more
+// privileged process runs or reads afterwards:
+//
+//   - the harness's hook scripts, the gate plugin and the write policy in the run's temp
+//     dir, which the agent CLI executes with its full, secret-bearing environment;
+//   - `.git` and the package-manager shim directory;
+//   - any directory on PATH that the sandboxed user can write, because the action's own
+//     unsandboxed spawns find `git`, `sudo` and the rest there, and every PATH entry under
+//     the run's temp dir;
+//   - the agent's whole config trees (see CONFIG_SEAL_DIRS), not just the files in them
+//     today: the agent CLI loads hooks, plugins, settings and MCP servers from there with
+//     its full environment, so a file the shell could CREATE is as good as one it rewrites;
+//   - the action's own root (the `_actions` checkout and its node_modules), whose code the
+//     hook scripts and later node invocations run outside the sandbox.
+//
+// A bind on the leaf is not enough. `rename(2)` fails only on a path that IS a mount
+// point, so an agent that owns an ancestor directory could move it aside, rebuild it and
+// plant its own copy of the asset where the trusted process reads it: a directory rename is
+// a file system operation, not a mount operation, and it shows on the host. Every ancestor
+// of a sealed path is therefore bound onto itself, recursively (so mounts already made
+// below it survive), which makes it a mount point that cannot be renamed and stays writable.
+
+import {
+  type Dirent,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import {
+  EVIDENCE_FILE,
+  LEARNINGS_FILE,
+  OSCAL_FILE,
+  PRODUCT_SLUG,
+  SUMMARY_FILE,
+  VEX_FILE,
+} from "#app/brand";
+import { isRootControlled } from "#app/utils/trustedBinary";
+
+/** wrap `s` as a single-quoted shell token (`'` → `'\''`). */
+export function shSingleQuote(s: string): string {
+  return `'${s.replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * Files in the run's temp dir that carry the product prefix but are the agent's to edit, or
+ * outputs of the run: every other `<slug>-*` file there is a harness asset.
+ */
+const AGENT_OWNED_FILES: ReadonlySet<string> = new Set([
+  LEARNINGS_FILE,
+  SUMMARY_FILE,
+  EVIDENCE_FILE,
+  VEX_FILE,
+  OSCAL_FILE,
+]);
+
+type SealFs = {
+  readdir: (path: string) => Dirent[];
+};
+
+const realFs: SealFs = {
+  readdir: (path) => readdirSync(path, { withFileTypes: true }),
+};
+
+/**
+ * The harness's own files under the run's temp dir: the PreToolUse gate, the Stop hook, the
+ * flag settings and write policy (`<slug>-*` in the directory itself), the OpenCode gate
+ * plugin (`<slug>-*` in `.config/opencode/plugin`) and the Claude MCP config. Whatever
+ * exists when a shell starts; a missing directory yields nothing.
+ */
+export function harnessAssets(tempDir: string, fs: SealFs = realFs): string[] {
+  const out: string[] = [];
+  const addPrefixed = (dir: string, skip: ReadonlySet<string>) => {
+    let entries: Dirent[];
+    try {
+      entries = fs.readdir(dir);
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.startsWith(`${PRODUCT_SLUG}-`)) continue;
+      if (skip.has(entry.name)) continue;
+      out.push(join(dir, entry.name));
+    }
+  };
+  addPrefixed(tempDir, AGENT_OWNED_FILES);
+  addPrefixed(join(tempDir, ".config", "opencode", "plugin"), new Set());
+  addPrefixed(join(tempDir, ".claude"), new Set());
+  try {
+    const mcp = join(tempDir, ".claude", "mcp.json");
+    if (statSync(mcp).isFile()) out.push(mcp);
+  } catch {
+    // no Claude config in this run
+  }
+  return out;
+}
+
+/**
+ * The config trees under the agent's HOME (the run's temp dir, see `agentHomeEnv`) that
+ * either harness reads config, hooks, plugins, skills or MCP settings from, or installs
+ * code into, with the run's full environment. They are sealed whole: sealing the files
+ * that exist is not enough, because the shell could create a new one (an opencode plugin,
+ * a `.claude/settings.json` with hooks) and the unsandboxed agent would run it.
+ *
+ *   - `.config/opencode`: opencode.json, `plugin/` (the gate), agents, commands
+ *   - `.config/claude`: `XDG_CONFIG_HOME/claude`, which the harness creates for Claude
+ *   - `.claude`: Claude's user settings, hooks, agents, commands, skills, `mcp.json`
+ *     (opencode reads its skills and CLAUDE.md from here too)
+ *   - `.opencode`, `.agents`: the skill directories both harnesses auto-scan
+ *   - `.local/share/opencode`: opencode's data directory, whose `bin` it executes
+ *   - `.cache/opencode`: opencode's cache, whose `node_modules` it imports provider code from
+ *
+ * Writable allow-list inside them: none. What the agent writes during a run (the learnings,
+ * summary and evidence files, see AGENT_OWNED_FILES) sits directly in the temp dir, which
+ * is not sealed, and the harnesses write their own session state from OUTSIDE the
+ * namespace, which a read-only bind inside it does not touch.
+ */
+const CONFIG_SEAL_DIRS: readonly (readonly string[])[] = [
+  [".config", "opencode"],
+  [".config", "claude"],
+  [".claude"],
+  [".opencode"],
+  [".agents"],
+  [".local", "share", "opencode"],
+  [".cache", "opencode"],
+];
+
+/** Claude's own user config file, which can name MCP servers (and so commands to run). */
+const CLAUDE_USER_CONFIG = ".claude.json";
+
+/** The config trees and files under `tempDir` to seal. They need not exist yet. */
+export function configSealPaths(tempDir: string): string[] {
+  return [
+    ...CONFIG_SEAL_DIRS.map((parts) => join(tempDir, ...parts)),
+    join(tempDir, CLAUDE_USER_CONFIG),
+  ];
+}
+
+/**
+ * Create the config trees (and an empty Claude user config) before a shell starts, so each
+ * can be sealed even when the harness has not written anything there, then check every one:
+ * a real directory (a regular file for the Claude config) whose real path is where it
+ * should be under the temp dir, never a symlink and never reached through one. Each path
+ * is created and checked on its own, so one failure cannot skip the rest. Never replaces
+ * anything. Throws when any path is wrong or cannot be created, so the shell is refused
+ * rather than started with an agent config tree the command could write: a path that is
+ * not sealed is one the unsandboxed agent would run code from. Does nothing when the temp
+ * dir itself is missing (there is nothing there to protect).
+ */
+export function prepareConfigSeal(tempDir: string): void {
+  let base: string;
+  try {
+    if (!statSync(tempDir).isDirectory()) return;
+    base = realpathSync(tempDir);
+  } catch {
+    return;
+  }
+  const problems: string[] = [];
+  const check = (path: string, want: "dir" | "file", create: () => void) => {
+    try {
+      create();
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+        problems.push(`${path}: cannot create (${(err as Error).message})`);
+        return;
+      }
+    }
+    try {
+      const info = lstatSync(path);
+      const right = want === "dir" ? info.isDirectory() : info.isFile();
+      if (info.isSymbolicLink() || !right) {
+        problems.push(`${path}: not a real ${want === "dir" ? "directory" : "file"}`);
+      } else if (realpathSync(path) !== join(base, relative(tempDir, path))) {
+        problems.push(`${path}: reached through a symlink`);
+      }
+    } catch (err) {
+      problems.push(`${path}: ${(err as Error).message}`);
+    }
+  };
+  for (const parts of CONFIG_SEAL_DIRS) {
+    const dir = join(tempDir, ...parts);
+    check(dir, "dir", () => mkdirSync(dir, { recursive: true }));
+  }
+  const claudeConfig = join(tempDir, CLAUDE_USER_CONFIG);
+  check(claudeConfig, "file", () => writeFileSync(claudeConfig, "{}\n", { flag: "wx" }));
+  if (problems.length > 0) {
+    throw new Error(`the agent's config cannot be sealed in ${tempDir}: ${problems.join("; ")}`);
+  }
+}
+
+/**
+ * The PATH directories strictly inside `tempDir`, which `writablePathDirs` leaves alone as
+ * the agent's workspace. The shim directories there (`pm-bin` and anything else a setup
+ * step puts on PATH) hold what the unsandboxed spawns run, so they are sealed. One that
+ * does not exist yet is created first: left missing, the shell could create it and plant
+ * programs there for the next spawn that finds it on PATH. Throws when one cannot be created
+ * or is not a directory.
+ */
+export function tempDirPathEntries(
+  pathValue: string | undefined,
+  tempDir: string,
+  probe: { realpath?: (path: string) => string } = {},
+): string[] {
+  const realpath = probe.realpath ?? ((path: string) => realpathSync(path));
+  const base = safeRealpath(tempDir, realpath);
+  const out = new Set<string>();
+  for (const raw of (pathValue ?? "").split(":")) {
+    if (!raw || !isAbsolute(raw)) continue;
+    const entry = normalize(raw);
+    let real: string;
+    try {
+      real = realpath(entry);
+    } catch {
+      // not there yet: it is ours to create when it names a place under the temp dir
+      if (!within(entry, tempDir) && !within(entry, base)) continue;
+      mkdirSync(entry, { recursive: true });
+      real = realpath(entry);
+    }
+    if (real === base || !within(real, base)) continue;
+    if (!statSync(real).isDirectory()) {
+      throw new Error(`PATH entry ${entry} under the temp dir is not a directory`);
+    }
+    out.add(real);
+  }
+  return [...out];
+}
+
+/**
+ * The action's own root: `GITHUB_ACTION_PATH`, and the package root above the entry module
+ * (the nearest directory with a `package.json`, else the entry's directory), which holds
+ * `src`, `dist` and `node_modules`. The hook scripts and later node invocations run code
+ * from there outside the sandbox. A root that is, holds or sits inside one of
+ * `workspaces` is skipped: the checkout and the temp dir are the agent's to write (this is
+ * the case for a local `uses: ./` action, which runs from the workspace).
+ */
+export function actionRootDirs(
+  actionPath: string | undefined,
+  entryModule: string | undefined,
+  workspaces: readonly string[],
+  probe: { realpath?: (path: string) => string; hasPackageJson?: (dir: string) => boolean } = {},
+): string[] {
+  const realpath = probe.realpath ?? ((path: string) => realpathSync(path));
+  const hasPackageJson =
+    probe.hasPackageJson ??
+    ((dir: string) => {
+      try {
+        return statSync(join(dir, "package.json")).isFile();
+      } catch {
+        return false;
+      }
+    });
+  const roots = workspaces.filter(Boolean).map((root) => safeRealpath(root, realpath));
+  const candidates: string[] = [];
+  if (actionPath && isAbsolute(actionPath)) candidates.push(actionPath);
+  if (entryModule && isAbsolute(entryModule)) {
+    const start = dirname(safeRealpath(entryModule, realpath));
+    let root = start;
+    for (let dir = start; ; dir = dirname(dir)) {
+      if (hasPackageJson(dir)) {
+        root = dir;
+        break;
+      }
+      if (dirname(dir) === dir) break;
+    }
+    candidates.push(root);
+  }
+  const out = new Set<string>();
+  for (const candidate of candidates) {
+    try {
+      const real = realpath(candidate);
+      if (real === sep || !statSync(real).isDirectory()) continue;
+      if (roots.some((root) => within(real, root) || within(root, real))) continue;
+      out.add(real);
+    } catch {
+      // missing: nothing to seal
+    }
+  }
+  return [...out];
+}
+
+/**
+ * The directories on `pathValue` the sandboxed user could write into, which become
+ * read-only in the shell. A directory inside the checkout or the run's temp dir is the
+ * agent's workspace and stays writable, and so does one only root can change (nothing to
+ * guard). Entries that are relative, missing or not directories are skipped.
+ */
+export function writablePathDirs(
+  pathValue: string | undefined,
+  workspaces: readonly string[],
+  probe: { isRootControlled?: (path: string) => boolean; realpath?: (path: string) => string } = {},
+): string[] {
+  const rootControlled = probe.isRootControlled ?? ((path: string) => isRootControlled(path));
+  const realpath = probe.realpath ?? ((path: string) => realpathSync(path));
+  const roots = workspaces.filter(Boolean).map((root) => safeRealpath(root, realpath));
+  const out = new Set<string>();
+  for (const entry of (pathValue ?? "").split(":")) {
+    if (!entry || !isAbsolute(entry)) continue;
+    let real: string;
+    try {
+      real = realpath(entry);
+      if (!statSync(real).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    if (roots.some((root) => within(real, root))) continue;
+    if (rootControlled(real)) continue;
+    out.add(real);
+  }
+  return [...out];
+}
+
+function safeRealpath(path: string, realpath: (path: string) => string): string {
+  try {
+    return realpath(path);
+  } catch {
+    return normalize(path);
+  }
+}
+
+function within(child: string, parent: string): boolean {
+  return child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
+}
+
+/** `/a/b/c` → [`/a`, `/a/b`]: every directory above it, shallowest first, never `/` itself. */
+function ancestorsOf(path: string): string[] {
+  const out: string[] = [];
+  for (let dir = dirname(normalize(path)); dir !== "/" && dir !== "."; dir = dirname(dir)) {
+    out.unshift(dir);
+  }
+  return out;
+}
+
+/**
+ * The shell commands, run as root inside the namespace before the privilege drop, that seal
+ * `assets`: every ancestor directory bound onto itself recursively (shallowest first, once
+ * each), then each asset bound onto itself and remounted read-only. Each step is best-effort
+ * and silent, like the rest of the mount setup, and an asset that does not exist is skipped.
+ * `mount` is the absolute path of the mount program.
+ */
+export function sealCommands(assets: readonly string[], mount: string): string {
+  const clean = [...new Set(assets.filter((path) => isAbsolute(path)).map(normalize))];
+  if (clean.length === 0) return "";
+  const m = shSingleQuote(mount);
+  const ancestors = [...new Set(clean.flatMap(ancestorsOf))].sort(
+    (a, b) => a.split("/").length - b.split("/").length || (a < b ? -1 : a > b ? 1 : 0),
+  );
+  const lineage = ancestors.map((dir) => {
+    const q = shSingleQuote(dir);
+    return `[ -d ${q} ] && ${m} --rbind ${q} ${q} 2>/dev/null;`;
+  });
+  const seals = clean.map((path) => {
+    const q = shSingleQuote(path);
+    return `[ -e ${q} ] && ${m} --bind ${q} ${q} 2>/dev/null && ${m} -o remount,bind,ro ${q} 2>/dev/null;`;
+  });
+  return [...lineage, ...seals].join(" ");
+}

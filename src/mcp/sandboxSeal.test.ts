@@ -1,0 +1,420 @@
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EVIDENCE_FILE, LEARNINGS_FILE, SUMMARY_FILE } from "#app/brand";
+import {
+  actionRootDirs,
+  configSealPaths,
+  harnessAssets,
+  prepareConfigSeal,
+  sealCommands,
+  shSingleQuote,
+  tempDirPathEntries,
+  writablePathDirs,
+} from "#app/mcp/sandboxSeal";
+
+const MOUNT = "/usr/bin/mount";
+
+describe("shSingleQuote", () => {
+  it("wraps a token and closes, escapes and reopens around an embedded quote", () => {
+    expect(shSingleQuote("/a b")).toBe("'/a b'");
+    expect(shSingleQuote("it's")).toBe("'it'\\''s'");
+  });
+});
+
+describe("sealCommands", () => {
+  it("is empty when there is nothing to seal", () => {
+    expect(sealCommands([], MOUNT)).toBe("");
+    expect(sealCommands(["relative/path"], MOUNT)).toBe("");
+  });
+
+  it("binds every ancestor onto itself recursively, shallowest first and once each, then seals the assets", () => {
+    const script = sealCommands(
+      ["/home/runner/work/_temp/iw/infraweaver-pretool-gate.mjs", "/home/runner/work/repo/.git"],
+      MOUNT,
+    );
+    const rbinds = [...script.matchAll(/--rbind '([^']+)' '\1'/g)].map((m) => m[1]);
+    expect(rbinds).toEqual([
+      "/home",
+      "/home/runner",
+      "/home/runner/work",
+      "/home/runner/work/_temp",
+      "/home/runner/work/repo",
+      "/home/runner/work/_temp/iw",
+    ]);
+    // a directory is never bound twice, and `/` itself is not an ancestor worth binding
+    expect(new Set(rbinds).size).toBe(rbinds.length);
+    expect(rbinds).not.toContain("/");
+    // every ancestor is bound before the first asset is made read-only
+    const firstAsset = script.indexOf(
+      "--bind '/home/runner/work/_temp/iw/infraweaver-pretool-gate.mjs'",
+    );
+    const lastAncestor = script.lastIndexOf("--rbind");
+    expect(lastAncestor).toBeLessThan(firstAsset);
+    // each asset is bound onto itself and remounted read-only
+    for (const asset of [
+      "/home/runner/work/_temp/iw/infraweaver-pretool-gate.mjs",
+      "/home/runner/work/repo/.git",
+    ]) {
+      expect(script).toContain(`'${MOUNT}' --bind '${asset}' '${asset}'`);
+      expect(script).toContain(`'${MOUNT}' -o remount,bind,ro '${asset}'`);
+    }
+  });
+
+  it("guards each step on the path existing and silences it, like the rest of the mount setup", () => {
+    const script = sealCommands(["/work/repo/.git"], MOUNT);
+    expect(script).toContain("[ -d '/work' ] && ");
+    expect(script).toContain("[ -e '/work/repo/.git' ] && ");
+    expect(script).toContain("2>/dev/null");
+  });
+
+  it("quotes a path with a quote or a space in it", () => {
+    const script = sealCommands(["/work/it's repo/.git"], MOUNT);
+    expect(script).toContain("'/work/it'\\''s repo/.git'");
+    expect(script).toContain("'/work/it'\\''s repo'");
+  });
+
+  it("runs the mount program it was given, quoted, and no other", () => {
+    const script = sealCommands(["/a/b"], "/opt/odd dir/mount");
+    expect(script).toContain("'/opt/odd dir/mount' --rbind '/a' '/a'");
+    expect(script).not.toMatch(/(^|[^/'])mount --/);
+  });
+});
+
+describe("harnessAssets", () => {
+  let tempDir: string;
+  beforeEach(() => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "iw-assets-")));
+  });
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const touch = (...parts: string[]) => {
+    const file = join(tempDir, ...parts);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "x");
+    return file;
+  };
+
+  it("finds the hook scripts, the flag settings, the write policy and the gate plugin", () => {
+    const gate = touch("infraweaver-pretool-gate.mjs");
+    const stop = touch("infraweaver-stop-hook.sh");
+    const settings = touch("infraweaver-claude-settings.json");
+    const policy = touch("infraweaver-write-policy.json");
+    const plugin = touch(".config", "opencode", "plugin", "infraweaver-subagent-gate.ts");
+    const mcp = touch(".claude", "mcp.json");
+    expect(new Set(harnessAssets(tempDir))).toEqual(
+      new Set([gate, stop, settings, policy, plugin, mcp]),
+    );
+  });
+
+  it("leaves the files the agent edits, and the run's own outputs, writable", () => {
+    touch("infraweaver-learnings.md");
+    touch("infraweaver-summary.md");
+    touch("infraweaver-evidence.json");
+    touch("infraweaver-vex.cdx.json");
+    touch("infraweaver-oscal.json");
+    expect(harnessAssets(tempDir)).toEqual([]);
+  });
+
+  it("leaves files without the product prefix, and subdirectories, alone", () => {
+    touch("notes.txt");
+    touch("pm-bin", "infraweaver-not-a-direct-child");
+    mkdirSync(join(tempDir, "infraweaver-a-directory"));
+    expect(harnessAssets(tempDir)).toEqual([]);
+  });
+
+  it("yields nothing for a temp dir that does not exist", () => {
+    expect(harnessAssets(join(tempDir, "missing"))).toEqual([]);
+  });
+});
+
+describe("writablePathDirs", () => {
+  let root: string;
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "iw-pathdirs-")));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const dir = (name: string, mode: number) => {
+    const path = join(root, name);
+    mkdirSync(path, { recursive: true });
+    chmodSync(path, mode);
+    return path;
+  };
+
+  // "root-controlled" is decided from the mode here: nobody but the owner may write
+  const probe = {
+    isRootControlled: (path: string) => path.endsWith("closed"),
+  };
+
+  it("returns the PATH directories the sandboxed user could write into", () => {
+    const open = dir("usr-local-bin", 0o777);
+    const closed = dir("closed", 0o755);
+    expect(writablePathDirs(`${open}:${closed}`, [], probe)).toEqual([open]);
+  });
+
+  it("leaves the checkout and the run's temp dir writable, whatever is on PATH", () => {
+    const workspace = dir("repo", 0o777);
+    const bin = dir(join("repo", "node_modules", ".bin"), 0o777);
+    const temp = dir("temp", 0o777);
+    const shim = dir(join("temp", "pm-bin"), 0o777);
+    const open = dir("elsewhere", 0o777);
+    expect(writablePathDirs([bin, shim, open].join(":"), [workspace, temp], probe)).toEqual([open]);
+  });
+
+  it("skips relative entries, empty entries, missing directories and files, and repeats", () => {
+    const open = dir("open", 0o777);
+    const file = join(root, "a-file");
+    writeFileSync(file, "x");
+    expect(
+      writablePathDirs(`:relative/bin:${join(root, "missing")}:${open}:${open}`, [], probe),
+    ).toEqual([open]);
+    // a file named on PATH is not a directory to seal
+    expect(writablePathDirs(file, [], { isRootControlled: () => false })).toEqual([]);
+  });
+
+  it("is empty for an unset PATH", () => {
+    expect(writablePathDirs(undefined, [], probe)).toEqual([]);
+  });
+});
+
+describe("configSealPaths and prepareConfigSeal", () => {
+  let tempDir: string;
+  beforeEach(() => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "iw-config-")));
+  });
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("names every config tree either harness reads hooks, plugins or MCP settings from", () => {
+    expect(new Set(configSealPaths(tempDir))).toEqual(
+      new Set(
+        [
+          ".config/opencode",
+          ".config/claude",
+          ".claude",
+          ".opencode",
+          ".agents",
+          ".local/share/opencode",
+          ".cache/opencode",
+          ".claude.json",
+        ].map((rel) => join(tempDir, rel)),
+      ),
+    );
+  });
+
+  it("creates the trees and an empty Claude config, so each can be sealed before the harness writes", () => {
+    prepareConfigSeal(tempDir);
+    for (const path of configSealPaths(tempDir)) {
+      const isFile = path.endsWith(".claude.json");
+      expect(isFile ? statSync(path).isFile() : statSync(path).isDirectory()).toBe(true);
+    }
+    expect(readFileSync(join(tempDir, ".claude.json"), "utf8").trim()).toBe("{}");
+  });
+
+  it("never replaces what the harness already wrote", () => {
+    mkdirSync(join(tempDir, ".claude"), { recursive: true });
+    writeFileSync(join(tempDir, ".claude", "mcp.json"), "mine");
+    writeFileSync(join(tempDir, ".claude.json"), '{"a":1}');
+    prepareConfigSeal(tempDir);
+    expect(readFileSync(join(tempDir, ".claude", "mcp.json"), "utf8")).toBe("mine");
+    expect(readFileSync(join(tempDir, ".claude.json"), "utf8")).toBe('{"a":1}');
+  });
+
+  it("creates nothing when the temp dir is missing", () => {
+    const missing = join(tempDir, "missing");
+    prepareConfigSeal(missing);
+    expect(() => statSync(missing)).toThrow();
+  });
+
+  it("fails closed when a tree is a symlink, and still prepares the others", () => {
+    const elsewhere = join(tempDir, "..", `${basename(tempDir)}-elsewhere`);
+    mkdirSync(elsewhere, { recursive: true });
+    try {
+      symlinkSync(elsewhere, join(tempDir, ".claude"));
+      expect(() => prepareConfigSeal(tempDir)).toThrow(/\.claude: not a real directory/);
+      // each path has its own try: the failure did not skip the ones after it
+      for (const rel of [".opencode", ".agents", join(".cache", "opencode")]) {
+        expect(statSync(join(tempDir, rel)).isDirectory()).toBe(true);
+      }
+      expect(statSync(join(tempDir, ".claude.json")).isFile()).toBe(true);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed when a tree is reached through a symlinked parent", () => {
+    const elsewhere = join(tempDir, "..", `${basename(tempDir)}-elsewhere`);
+    mkdirSync(elsewhere, { recursive: true });
+    try {
+      symlinkSync(elsewhere, join(tempDir, ".config"));
+      expect(() => prepareConfigSeal(tempDir)).toThrow(/reached through a symlink/);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed when a tree is a file, or the Claude config is a symlink or a directory", () => {
+    writeFileSync(join(tempDir, ".agents"), "x");
+    expect(() => prepareConfigSeal(tempDir)).toThrow(/\.agents: not a real directory/);
+    rmSync(join(tempDir, ".agents"));
+    // the failed call above still created the Claude config; start that case clean
+    rmSync(join(tempDir, ".claude.json"), { force: true });
+
+    writeFileSync(join(tempDir, "target.json"), "{}");
+    symlinkSync(join(tempDir, "target.json"), join(tempDir, ".claude.json"));
+    expect(() => prepareConfigSeal(tempDir)).toThrow(/\.claude\.json: not a real file/);
+    rmSync(join(tempDir, ".claude.json"));
+
+    mkdirSync(join(tempDir, ".claude.json"));
+    expect(() => prepareConfigSeal(tempDir)).toThrow(/\.claude\.json: not a real file/);
+  });
+
+  it("fails closed when a tree cannot be created", () => {
+    // `.cache` is a file, so `.cache/opencode` can never exist
+    writeFileSync(join(tempDir, ".cache"), "x");
+    expect(() => prepareConfigSeal(tempDir)).toThrow(/\.cache\/opencode: cannot create/);
+    expect(statSync(join(tempDir, ".claude")).isDirectory()).toBe(true);
+  });
+
+  it("seals trees that sit outside the files the agent is meant to write", () => {
+    // the allow-list (learnings, summary, evidence, ...) lives directly in the temp dir:
+    // no sealed path is that file, holds it or sits above it
+    for (const name of [LEARNINGS_FILE, SUMMARY_FILE, EVIDENCE_FILE]) {
+      const file = join(tempDir, name);
+      for (const sealed of configSealPaths(tempDir)) {
+        expect(file === sealed || file.startsWith(`${sealed}/`)).toBe(false);
+      }
+    }
+  });
+});
+
+describe("tempDirPathEntries", () => {
+  let root: string;
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "iw-temppath-")));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("returns every PATH entry strictly inside the temp dir, not just the shim dir", () => {
+    const temp = join(root, "temp");
+    const shim = join(temp, "pm-bin");
+    const other = join(temp, "tools", "bin");
+    const outside = join(root, "elsewhere");
+    for (const dir of [shim, other, outside]) mkdirSync(dir, { recursive: true });
+    expect(tempDirPathEntries([shim, outside, other, shim].join(":"), temp).sort()).toEqual(
+      [other, shim].sort(),
+    );
+  });
+
+  it("leaves the temp dir itself, relative entries, missing ones outside it and an unset PATH alone", () => {
+    const temp = join(root, "temp");
+    mkdirSync(temp, { recursive: true });
+    const outsideMissing = join(root, "missing");
+    expect(tempDirPathEntries(`${temp}:bin:${outsideMissing}:`, temp)).toEqual([]);
+    expect(tempDirPathEntries(undefined, temp)).toEqual([]);
+    // a missing entry elsewhere is not ours to create
+    expect(() => statSync(outsideMissing)).toThrow();
+  });
+
+  it("creates a PATH entry under the temp dir that does not exist yet, then seals it", () => {
+    const temp = join(root, "temp");
+    mkdirSync(temp, { recursive: true });
+    const later = join(temp, "setup", "bin");
+    // without this the shell could create it and plant programs for the next spawn to find
+    expect(tempDirPathEntries(`${later}:/usr/bin`, temp)).toEqual([later]);
+    expect(statSync(later).isDirectory()).toBe(true);
+  });
+
+  it("refuses a PATH entry under the temp dir that cannot be a directory", () => {
+    const temp = join(root, "temp");
+    mkdirSync(temp, { recursive: true });
+    const file = join(temp, "a-file");
+    writeFileSync(file, "x");
+    // a file there could be replaced by a directory of programs, so it is not skipped
+    expect(() => tempDirPathEntries(file, temp)).toThrow(/not a directory/);
+    expect(() => tempDirPathEntries(join(file, "bin"), temp)).toThrow();
+  });
+
+  it("follows a symlink out of the temp dir and into it by real path", () => {
+    const temp = join(root, "temp");
+    const real = join(temp, "real-bin");
+    const outside = join(root, "outside");
+    mkdirSync(real, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(real, join(root, "link-in"));
+    symlinkSync(outside, join(temp, "link-out"));
+    expect(tempDirPathEntries(`${join(root, "link-in")}:${join(temp, "link-out")}`, temp)).toEqual([
+      real,
+    ]);
+  });
+});
+
+describe("actionRootDirs", () => {
+  let root: string;
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "iw-actionroot-")));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const action = () => {
+    const dir = join(root, "_actions", "infraweaver-io", "infraweaver-action", "abc123");
+    mkdirSync(join(dir, "src"), { recursive: true });
+    mkdirSync(join(dir, "node_modules"), { recursive: true });
+    writeFileSync(join(dir, "package.json"), "{}");
+    writeFileSync(join(dir, "src", "entry.ts"), "");
+    return dir;
+  };
+
+  it("takes GITHUB_ACTION_PATH, including its node_modules", () => {
+    const dir = action();
+    expect(actionRootDirs(dir, undefined, [])).toEqual([dir]);
+  });
+
+  it("finds the package root above the entry module when GITHUB_ACTION_PATH is unset", () => {
+    const dir = action();
+    expect(actionRootDirs(undefined, join(dir, "src", "entry.ts"), [])).toEqual([dir]);
+  });
+
+  it("names the root once when both point at it, and the entry's directory without a package.json", () => {
+    const dir = action();
+    expect(actionRootDirs(dir, join(dir, "src", "entry.ts"), [])).toEqual([dir]);
+    const bare = join(root, "bare");
+    mkdirSync(bare, { recursive: true });
+    expect(
+      actionRootDirs(undefined, join(bare, "cli.mjs"), [], { hasPackageJson: () => false }),
+    ).toEqual([bare]);
+  });
+
+  it("leaves a root that is, holds or sits inside the checkout or temp dir writable", () => {
+    const dir = action();
+    expect(actionRootDirs(dir, undefined, [dir])).toEqual([]);
+    expect(actionRootDirs(dir, undefined, [join(dir, "src")])).toEqual([]);
+    expect(actionRootDirs(dir, undefined, [root])).toEqual([]);
+  });
+
+  it("skips relative and missing paths", () => {
+    expect(actionRootDirs("relative/dir", "entry.ts", [])).toEqual([]);
+    expect(actionRootDirs(join(root, "missing"), undefined, [])).toEqual([]);
+  });
+});

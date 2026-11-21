@@ -17,6 +17,12 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...actual, spawn: cp.spawn, spawnSync: cp.spawnSync };
 });
 
+// every sandbox program is "found" in /usr/bin: these tests are about the command line
+vi.mock("#app/utils/trustedBinary", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/trustedBinary")>();
+  return { ...actual, trustedBinary: (name: string) => `/usr/bin/${name}` };
+});
+
 class FakeProc extends EventEmitter {
   stdout = new EventEmitter();
   stderr = new EventEmitter();
@@ -66,8 +72,8 @@ function probes(opts: { unshare: number; sudo?: number; netns: number }) {
   cp.spawnSync.mockImplementation((cmd: string, args: string[]) => {
     if (cmd === "git") return { status: 0, stdout: "/work/repo\n" };
     if (args.includes("--net")) return { status: opts.netns };
-    if (cmd === "unshare") return { status: opts.unshare };
-    if (cmd === "sudo") return { status: opts.sudo ?? 1 };
+    if (cmd === "/usr/bin/unshare") return { status: opts.unshare };
+    if (cmd === "/usr/bin/sudo") return { status: opts.sudo ?? 1 };
     return { status: 0 };
   });
 }
@@ -99,8 +105,15 @@ describe("a restricted shell under unshare", () => {
       string[],
       { env: Record<string, string> },
     ];
-    expect(cmd).toBe("unshare");
-    expect(args.slice(0, 6)).toEqual(["--pid", "--fork", "--mount-proc", "--net", "bash", "-c"]);
+    expect(cmd).toBe("/usr/bin/unshare");
+    expect(args.slice(0, 6)).toEqual([
+      "--pid",
+      "--fork",
+      "--mount-proc",
+      "--net",
+      "/usr/bin/bash",
+      "-c",
+    ]);
     const script = args[6] ?? "";
     const socket = network.egressSocketPath();
     expect(socket).toBeDefined();
@@ -189,7 +202,7 @@ describe("a restricted shell under sudo unshare", () => {
       string[],
       { env: Record<string, string> },
     ];
-    expect(cmd).toBe("sudo");
+    expect(cmd).toBe("/usr/bin/sudo");
     expect(opts.env).toEqual({});
     const mountProc = args.indexOf("--mount-proc");
     expect(args[mountProc + 1]).toBe("--net");
@@ -197,7 +210,7 @@ describe("a restricted shell under sudo unshare", () => {
     expect(args).toContain("HTTPS_PROXY=http://127.0.0.1:3128");
     const script = args[args.length - 1] ?? "";
     const relay = script.indexOf(`setpriv`);
-    const exec = script.indexOf("exec setpriv");
+    const exec = script.indexOf("exec '/usr/bin/setpriv'");
     expect(relay).toBeGreaterThan(-1);
     // the relay (backgrounded, dropped) starts before the exec that drops the command
     expect(script.slice(0, exec)).toContain("--no-new-privs -- '");

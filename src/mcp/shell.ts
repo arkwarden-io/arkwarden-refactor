@@ -10,6 +10,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { packageManagerBinDir } from "@infraweaver-io/core/packageManager";
 import { type } from "arktype";
+import {
+  actionRootDirs,
+  configSealPaths,
+  harnessAssets,
+  prepareConfigSeal,
+  sealCommands,
+  shSingleQuote,
+  tempDirPathEntries,
+  writablePathDirs,
+} from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { shellEnv } from "#app/mcp/shellEnv";
@@ -25,6 +35,7 @@ import {
 import { getTempDir, readTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 import { runnerEnv } from "#app/utils/processEnv";
+import { TRUSTED_PATH, trustedBinary } from "#app/utils/trustedBinary";
 
 export const ShellParams = type({
   command: "string",
@@ -64,12 +75,6 @@ type SpawnParams = {
   timeoutMs?: number;
 };
 
-/** wrap `s` as a single-quoted shell token, escaping any embedded single quote
- * (`'` → `'\''`: close, literal-quote, reopen). */
-function shSingleQuote(s: string): string {
-  return `'${s.replace(/'/g, "'\\''")}'`;
-}
-
 export type SandboxMethod = "unshare" | "sudo-unshare" | "none";
 
 /** cached result of sandbox capability check */
@@ -93,45 +98,56 @@ function detectSandboxMethod(): SandboxMethod {
     return "none";
   }
 
+  // every program the sandbox runs is found in a directory only root can change and
+  // run by absolute path (see utils/trustedBinary.ts): a method whose programs are
+  // not all there is not available, rather than quietly falling back to PATH
+  const plain = launcherPrograms(UNSHARE_PROGRAMS);
+  const privileged = launcherPrograms(SUDO_UNSHARE_PROGRAMS);
+
   // try unprivileged unshare first (works on some systems)
-  try {
-    const result = spawnSync("unshare", ["--pid", "--fork", "--mount-proc", "true"], {
-      timeout: 5000,
-      stdio: "ignore",
-    });
-    if (result.status === 0) {
-      detectedSandboxMethod = "unshare";
-      log.debug("PID namespace isolation enabled (unprivileged unshare)");
-      return "unshare";
+  if (plain) {
+    try {
+      const result = spawnSync(plain.unshare, ["--pid", "--fork", "--mount-proc", "true"], {
+        timeout: 5000,
+        stdio: "ignore",
+        env: { PATH: TRUSTED_PATH },
+      });
+      if (result.status === 0) {
+        detectedSandboxMethod = "unshare";
+        log.debug("PID namespace isolation enabled (unprivileged unshare)");
+        return "unshare";
+      }
+    } catch {
+      // continue to try sudo
     }
-  } catch {
-    // continue to try sudo
   }
 
   // sudo unshare (works on GHA runners). The probe runs the same privilege drop
   // the sandbox will use (`setpriv`, below), so a host without it is "no
   // sandbox" rather than one that fails at the first command.
-  try {
-    const result = spawnSync(
-      "sudo",
-      [
-        "unshare",
-        "--pid",
-        "--fork",
-        "--mount-proc",
-        "setpriv",
-        ...dropPrivilegesArgs(userInfo().uid, userInfo().gid),
-        "true",
-      ],
-      { timeout: 5000, stdio: "ignore" },
-    );
-    if (result.status === 0) {
-      detectedSandboxMethod = "sudo-unshare";
-      log.debug("PID namespace isolation enabled (sudo unshare)");
-      return "sudo-unshare";
+  if (privileged) {
+    try {
+      const result = spawnSync(
+        privileged.sudo,
+        [
+          privileged.unshare,
+          "--pid",
+          "--fork",
+          "--mount-proc",
+          privileged.setpriv,
+          ...dropPrivilegesArgs(userInfo().uid, userInfo().gid),
+          "true",
+        ],
+        { timeout: 5000, stdio: "ignore", env: {} },
+      );
+      if (result.status === 0) {
+        detectedSandboxMethod = "sudo-unshare";
+        log.debug("PID namespace isolation enabled (sudo unshare)");
+        return "sudo-unshare";
+      }
+    } catch {
+      // no sandbox available
     }
-  } catch {
-    // no sandbox available
   }
 
   detectedSandboxMethod = "none";
@@ -139,14 +155,54 @@ function detectSandboxMethod(): SandboxMethod {
   return "none";
 }
 
+/** the programs each sandbox method is made of. */
+const UNSHARE_PROGRAMS = ["unshare", "bash", "mount", "umount"] as const;
+const SUDO_UNSHARE_PROGRAMS = [
+  "sudo",
+  "env",
+  "unshare",
+  "bash",
+  "setpriv",
+  "mount",
+  "umount",
+] as const;
+
+/**
+ * The absolute paths of `names`, each from a root-controlled directory, or undefined when
+ * one is missing (named in the log once). Resolved once per process.
+ */
+function launcherPrograms<const N extends string>(
+  names: readonly N[],
+): Record<N, string> | undefined {
+  const found = {} as Record<N, string>;
+  const missing: string[] = [];
+  for (const name of names) {
+    const path = trustedBinary(name);
+    if (path) found[name] = path;
+    else missing.push(name);
+  }
+  if (missing.length > 0) {
+    log.debug(
+      `sandbox method unavailable: ${missing.join(", ")} not found in a root-owned directory (${TRUSTED_PATH})`,
+    );
+    return undefined;
+  }
+  return found;
+}
+
 // strip inherited proc mount that sits underneath --mount-proc's overlay.
 // --mount-proc mounts fresh proc on top, but `umount /proc` peels it off and exposes the
 // host's proc with all host PIDs — allowing /proc/<pid>/environ exfiltration.
-// double-umount removes both layers, then a clean mount gives only sandbox PIDs.
-// on unprivileged systems where umount fails, --mount-proc still provides isolation
-// (the agent also can't umount in that case).
-const PROC_CLEANUP =
-  "umount /proc 2>/dev/null; umount /proc 2>/dev/null; mount -t proc proc /proc 2>/dev/null;";
+// unmounting until nothing is left removes every layer (`-R` takes a layer's own
+// submounts, such as binfmt_misc, with it; a plain double umount stopped at the first
+// layer that was busy and left the host's proc underneath), then a clean mount gives only
+// sandbox PIDs. on unprivileged systems where umount fails, --mount-proc still provides
+// isolation (the agent also can't umount in that case).
+function procCleanup(bins: { mount: string; umount: string }): string {
+  const umount = shSingleQuote(bins.umount);
+  const mount = shSingleQuote(bins.mount);
+  return `for _ in 1 2 3 4 5 6 7 8; do ${umount} -R /proc 2>/dev/null || break; done; ${mount} -t proc proc /proc 2>/dev/null;`;
+}
 
 // block container-runtime sockets that would otherwise grant a PID-namespace
 // escape: `docker run --pid=host --privileged busybox cat /proc/<pid>/environ`
@@ -158,16 +214,21 @@ const PROC_CLEANUP =
 // touching the host runner (so it doesn't break user workflow steps that
 // run before/after infraweaver and legitimately need docker). same trick for
 // podman/containerd/cri-o sockets — all silent-fail if the path is missing.
-const SOCKET_CLEANUP = [
+const CONTAINER_SOCKETS = [
   "/var/run/docker.sock",
   "/run/docker.sock",
   "/var/run/podman/podman.sock",
   "/run/podman/podman.sock",
   "/run/containerd/containerd.sock",
   "/var/run/crio/crio.sock",
-]
-  .map((path) => `mount --bind /dev/null ${path} 2>/dev/null;`)
-  .join(" ");
+];
+
+function socketCleanup(bins: { mount: string }): string {
+  const mount = shSingleQuote(bins.mount);
+  return CONTAINER_SOCKETS.map((path) => `${mount} --bind /dev/null ${path} 2>/dev/null;`).join(
+    " ",
+  );
+}
 
 // extend the mount-namespace isolation that PROC_CLEANUP and SOCKET_CLEANUP
 // already establish. these mounts hide infraweaver-managed on-disk secrets,
@@ -223,38 +284,55 @@ const SOCKET_CLEANUP = [
 // to payload.cwd (monorepo subdir support in main.ts). using either would
 // let the agent bypass the .git/* binds. resolveRepoRoot pins the actual
 // repo root once at startup via $GITHUB_WORKSPACE or `git rev-parse`.
-function buildFsMounts(repoDir: string): string {
+//
+//   4. the harness's hook scripts and write policy in the run's temp dir, the
+//      agent's whole config trees under it (`.claude`, `.config/opencode`, ... see
+//      sandboxSeal.ts, created first so they can be sealed empty), the corepack shim
+//      dir and every other PATH entry under the temp dir, every writable directory
+//      on PATH, and the action's own root (its `_actions` checkout with
+//      node_modules) are bound read-only too, with each ancestor directory bound onto
+//      itself so none of them can be renamed away and rebuilt (see sandboxSeal.ts).
+//      The agent CLI executes the hook scripts with its full environment, and the
+//      action's own unsandboxed spawns find `git`, `sudo` and the rest on PATH
+//      (the corepack shim dir sits FIRST on it, utils/setup/packageManager.ts), so
+//      a command in the sandbox that could rewrite or plant them would run its
+//      code with the run's secrets.
+//
+//      paths are interpolated HERE rather than read as `$INFRAWEAVER_TEMP_DIR`
+//      inside the sandbox: that name is not on the filterEnv safe list, so in
+//      restricted mode it would expand to empty and the mount would silently
+//      no-op in the one tier it exists to protect. `$RUNNER_TEMP` above is safe
+//      only because `RUNNER_` is an allowed prefix.
+function buildFsMounts(repoDir: string, bins: { mount: string }): string {
   // shell-escape via single-quote wrap. repoDir paths in practice are GHA
   // workspace paths (no quotes), but the escape keeps us correct against
   // arbitrary user-configured workspaces.
-  const gitDir = shSingleQuote(`${repoDir}/.git`);
+  const mount = shSingleQuote(bins.mount);
+  const tempDir = readTempDir();
+  const workspaces = [repoDir, ...(tempDir ? [tempDir] : [])];
+  // the config trees must exist to be sealed, and they are sealed whole (not by prefix)
+  if (tempDir) prepareConfigSeal(tempDir);
+  const sealed = [
+    `${repoDir}/.git`,
+    ...(tempDir
+      ? [
+          packageManagerBinDir(tempDir),
+          ...configSealPaths(tempDir),
+          ...harnessAssets(tempDir),
+          ...tempDirPathEntries(runnerEnv.PATH, tempDir),
+        ]
+      : []),
+    ...writablePathDirs(runnerEnv.PATH, workspaces),
+    ...actionRootDirs(runnerEnv.GITHUB_ACTION_PATH, process.argv[1], workspaces),
+  ];
   return [
     `mkdir -p /var/lib/infraweaver 2>/dev/null;`,
-    `mount -t tmpfs tmpfs /var/lib/infraweaver 2>/dev/null;`,
-    `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && mount -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
-    `[ -e ${gitDir} ] && mount --bind ${gitDir} ${gitDir} 2>/dev/null && mount -o remount,bind,ro ${gitDir} 2>/dev/null;`,
-    // the corepack shim dir sits FIRST on PATH (utils/setup/packageManager.ts)
-    // and PATH survives filterEnv, so a writable pm-bin lets sandboxed code
-    // plant a `git`/`pnpm` that a later UNSANDBOXED spawn resolves with the
-    // parent env. read-only closes that for every sandboxed command at once.
-    //
-    // the path is interpolated HERE rather than read as `$INFRAWEAVER_TEMP_DIR`
-    // inside the sandbox: that name is not on the filterEnv safe list, so in
-    // restricted mode it would expand to empty and the mount would silently
-    // no-op in the one tier it exists to protect. `$RUNNER_TEMP` above is safe
-    // only because `RUNNER_` is an allowed prefix.
-    shimMount(),
+    `${mount} -t tmpfs tmpfs /var/lib/infraweaver 2>/dev/null;`,
+    `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && ${mount} -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
+    sealCommands(sealed, bins.mount),
   ]
     .filter(Boolean)
     .join(" ");
-}
-
-/** read-only bind for the corepack shim dir, or "" when this run has no tmpdir. */
-function shimMount(): string {
-  const tempDir = readTempDir();
-  if (!tempDir) return "";
-  const dir = shSingleQuote(packageManagerBinDir(tempDir));
-  return `[ -d ${dir} ] && mount --bind ${dir} ${dir} 2>/dev/null && mount -o remount,bind,ro ${dir} 2>/dev/null;`;
 }
 
 /** locate the repo root once at action startup. process.cwd() is unreliable
@@ -321,7 +399,8 @@ function sandboxInvocation(
   params: {
     command: string;
     env: Record<string, string | undefined>;
-    fsMounts: string;
+    /** the checkout's root: its `.git` and the other sealed paths are mounted read-only. Omit to mount nothing. */
+    repoDir?: string | undefined;
     timeoutMs?: number | undefined;
     socketPath?: string | undefined;
   },
@@ -330,27 +409,47 @@ function sandboxInvocation(
   const env = net ? { ...params.env, ...shellProxyEnv() } : params.env;
   const netFlag = net ? ["--net"] : [];
 
+  // Every program is run by absolute path from a root-controlled directory, and the part
+  // of the script that runs as root has a PATH of those directories only. The command's
+  // own PATH comes back (SANDBOX_PATH) only after the privilege drop, inside the seal, so
+  // nothing a sandboxed command plants on its PATH can run with root's privileges, or
+  // outside the namespace, however the host's PATH is arranged.
+  const bins = launcherPrograms(method === "unshare" ? UNSHARE_PROGRAMS : SUDO_UNSHARE_PROGRAMS);
+  if (!bins) {
+    throw new Error(
+      `the sandbox's programs are not all installed in a root-owned directory (${TRUSTED_PATH})`,
+    );
+  }
+  const root = bins as Record<(typeof SUDO_UNSHARE_PROGRAMS)[number], string>;
+  const fsMounts = params.repoDir === undefined ? "" : buildFsMounts(params.repoDir, root);
+  const rootPath = `export PATH=${shSingleQuote(TRUSTED_PATH)};`;
+  const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts}`;
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
+  const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
+  const sandboxPath = env.PATH ?? "";
+  const { PATH: _commandPath, ...envWithoutPath } = env;
+
   if (method === "unshare") {
     const netup = net
       ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath })} `
       : "";
     return {
-      cmd: "unshare",
+      cmd: root.unshare,
       args: [
         "--pid",
         "--fork",
         "--mount-proc",
         ...netFlag,
-        "bash",
+        root.bash,
         "-c",
-        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${params.fsMounts} ${netup}${params.command}`,
+        `${setup} ${netup}${pathRestore}${params.command}`,
       ],
-      env,
+      env: { ...envWithoutPath, PATH: TRUSTED_PATH, SANDBOX_PATH: sandboxPath },
     };
   }
 
   const envArgs: string[] = [];
-  for (const [k, v] of Object.entries(env)) {
+  for (const [k, v] of Object.entries(envWithoutPath)) {
     if (v !== undefined) {
       envArgs.push(`${k}=${v}`);
     }
@@ -362,9 +461,8 @@ function sandboxInvocation(
   const { uid, gid } = userInfo();
   const dropArgs = dropPrivilegesArgs(uid, gid);
   // setpriv leaves the environment alone (unlike `su`, which can reset PATH via
-  // ALWAYS_SET_PATH in /etc/login.defs), so this restore is belt and braces.
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
-  const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
+  // ALWAYS_SET_PATH in /etc/login.defs), so the restore below, after the drop, is what
+  // gives the command its PATH back.
   // enforce the timeout INSIDE the namespace with coreutils `timeout`. The
   // process group here descends from root-owned `sudo`, so the unprivileged
   // Node parent's killProcessGroup() gets EPERM and can't stop a runaway child
@@ -376,26 +474,28 @@ function sandboxInvocation(
     params.timeoutMs && params.timeoutMs > 0
       ? `timeout --kill-after=5 --signal=TERM ${Math.ceil(params.timeoutMs / 1000)}s bash -c ${shSingleQuote(params.command)}`
       : params.command;
-  envArgs.push(`SANDBOX_PATH=${env.PATH ?? ""}`);
+  envArgs.push(`SANDBOX_PATH=${sandboxPath}`);
   // the relay runs as the user, not root: root must never exec a binary the
   // sandboxed user could have replaced.
   const netup = net
     ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath, dropArgs })} `
     : "";
   return {
-    cmd: "sudo",
+    cmd: root.sudo,
     args: [
-      "env",
+      root.env,
+      `PATH=${TRUSTED_PATH}`,
       ...envArgs,
-      "unshare",
+      root.unshare,
       "--pid",
       "--fork",
       "--mount-proc",
       ...netFlag,
-      "bash",
+      root.bash,
       "-c",
-      `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${params.fsMounts} ${netup}exec setpriv ${dropArgs.join(" ")} bash -c ${shSingleQuote(pathRestore + userCommand)}`,
+      `${setup} ${netup}exec ${shSingleQuote(root.setpriv)} ${dropArgs.join(" ")} ${shSingleQuote(root.bash)} -c ${shSingleQuote(pathRestore + userCommand)}`,
     ],
+    // nothing rides sudo's own environment: it is handed over as `env` arguments
     env: {},
   };
 }
@@ -418,7 +518,6 @@ function canIsolateNetwork(method: SandboxedMethod): boolean {
   const probe = sandboxInvocation(method, {
     command: "true",
     env: { PATH: runnerEnv.PATH },
-    fsMounts: "",
     socketPath: "/nonexistent/egress.sock",
   });
   try {
@@ -487,7 +586,6 @@ function spawnShell(params: SpawnParams): ChildProcess {
   // have been chdir'd to payload.cwd in main.ts). resolveRepoRoot prefers
   // $GITHUB_WORKSPACE in CI and falls back to `git rev-parse`.
   const repoRoot = resolveRepoRoot();
-  const fsMounts = buildFsMounts(repoRoot);
 
   let socketPath: string | undefined;
   if (shellNetworkRestricted(sandboxMethod)) {
@@ -502,7 +600,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
   const invocation = sandboxInvocation(sandboxMethod, {
     command: params.command,
     env: params.env,
-    fsMounts,
+    repoDir: repoRoot,
     timeoutMs: params.timeoutMs,
     socketPath,
   });
@@ -516,10 +614,16 @@ function spawnShell(params: SpawnParams): ChildProcess {
  * matching process.kill(-pid) semantics. Best-effort — swallows failures. */
 function sudoKillGroup(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
   const flag = signal === "SIGKILL" ? "-KILL" : "-TERM";
+  // sudo by its absolute path, and `kill` looked up only in root-owned directories: this
+  // spawn runs in the action process, so a `sudo` or `kill` planted on PATH would run
+  // there with the run's secrets
+  const sudo = trustedBinary("sudo");
+  if (!sudo) return;
   try {
-    spawnSync("sudo", ["kill", flag, `-${pid}`], {
+    spawnSync(sudo, ["kill", flag, `-${pid}`], {
       timeout: 5000,
       stdio: "ignore",
+      env: { PATH: TRUSTED_PATH },
     });
   } catch {
     /* nothing more we can do from here */

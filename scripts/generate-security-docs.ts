@@ -280,6 +280,18 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
+    "The sandbox does not trust `PATH` to find its own programs. `sudo`, `env`, `unshare`, `bash`, `setpriv`,",
+    "`mount` and `umount` are looked up once in root-owned directories (`/usr/sbin`, `/usr/bin`, `/sbin`,",
+    "`/bin`) and run by absolute path, and the part of a launch that runs as root has a `PATH` of those",
+    "directories only; the command's own `PATH` returns after the privilege drop. A runner that lacks one of",
+    "them has no sandbox, and in CI the shell then does not run. Inside the namespace `.git`, the package-manager",
+    "shim directory, the harness's hook scripts, the gate plugin and write policy in the run's temp dir, and every",
+    "directory on `PATH` that the shell could write are read-only, and each directory above them is bound onto",
+    "itself so it cannot be renamed away and rebuilt. A command cannot plant a program for a later, unsandboxed",
+    "spawn to find, or rewrite a script the agent CLI runs with its full environment.",
+  );
+  lines.push("");
+  lines.push(
     "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
     "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
     "provider plugins, which is code execution, so they are **not run**, and every surface that would",

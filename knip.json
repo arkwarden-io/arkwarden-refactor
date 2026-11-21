@@ -24,8 +24,7 @@
     "tfautomv",
     "gitleaks",
     "conftest",
-    "mkfifo",
-    "unshare"
+    "mkfifo"
   ],
   "exclude": [
     "exports",

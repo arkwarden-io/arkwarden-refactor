@@ -1,7 +1,14 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolResult } from "#app/mcp/shared";
@@ -14,6 +21,14 @@ const cp = vi.hoisted(() => ({
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return { ...actual, spawn: cp.spawn, spawnSync: cp.spawnSync };
+});
+
+// the sandbox's programs are looked up in root-owned directories on the real file system;
+// these tests are about the command line they build, so every program is "found" in
+// /usr/bin, whatever this machine has installed (trustedBinary.test.ts covers the lookup).
+vi.mock("#app/utils/trustedBinary", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/trustedBinary")>();
+  return { ...actual, trustedBinary: (name: string) => `/usr/bin/${name}` };
 });
 
 /** minimal ChildProcess stand-in. emits nothing until the test says so. */
@@ -95,10 +110,11 @@ describe("getSandboxMethod", () => {
     cp.spawnSync.mockReturnValue({ status: 0 });
     const shell = await loadShell();
     expect(shell.getSandboxMethod()).toBe("unshare");
+    // by absolute path, and with no PATH to be led astray by
     expect(cp.spawnSync).toHaveBeenCalledWith(
-      "unshare",
+      "/usr/bin/unshare",
       ["--pid", "--fork", "--mount-proc", "true"],
-      { timeout: 5000, stdio: "ignore" },
+      { timeout: 5000, stdio: "ignore", env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin" } },
     );
     // cached — no second probe
     shell.getSandboxMethod();
@@ -111,9 +127,16 @@ describe("getSandboxMethod", () => {
     const shell = await loadShell();
     expect(shell.getSandboxMethod()).toBe("sudo-unshare");
     expect(cp.spawnSync).toHaveBeenLastCalledWith(
-      "sudo",
-      expect.arrayContaining(["unshare", "--pid", "--fork", "--mount-proc", "setpriv", "true"]),
-      { timeout: 5000, stdio: "ignore" },
+      "/usr/bin/sudo",
+      expect.arrayContaining([
+        "/usr/bin/unshare",
+        "--pid",
+        "--fork",
+        "--mount-proc",
+        "/usr/bin/setpriv",
+        "true",
+      ]),
+      { timeout: 5000, stdio: "ignore", env: {} },
     );
   });
 
@@ -498,18 +521,25 @@ describe("shell tool sandbox command construction", () => {
     await resultP;
 
     const call = cp.spawn.mock.calls[0] ?? [];
-    expect(call[0]).toBe("unshare");
+    expect(call[0]).toBe("/usr/bin/unshare");
     const args = call[1] as string[];
-    expect(args.slice(0, 5)).toEqual(["--pid", "--fork", "--mount-proc", "bash", "-c"]);
+    expect(args.slice(0, 5)).toEqual(["--pid", "--fork", "--mount-proc", "/usr/bin/bash", "-c"]);
     const script = args[5] ?? "";
-    expect(script).toContain("umount /proc");
-    expect(script).toContain("mount --bind /dev/null /var/run/docker.sock");
+    // the part that runs as root has a PATH of root-owned directories, and every mount
+    // program is run by absolute path
+    expect(script.startsWith("export PATH='/usr/sbin:/usr/bin:/sbin:/bin';")).toBe(true);
+    expect(script).toContain("'/usr/bin/umount' -R /proc");
+    expect(script).toContain("'/usr/bin/mount' --bind /dev/null /var/run/docker.sock");
     expect(script).toContain("mkdir -p /var/lib/infraweaver");
-    expect(script).toContain("mount -t tmpfs tmpfs /var/lib/infraweaver");
+    expect(script).toContain("'/usr/bin/mount' -t tmpfs tmpfs /var/lib/infraweaver");
     expect(script).toContain('"$RUNNER_TEMP/_runner_file_commands"');
     // repo root comes from GITHUB_WORKSPACE, shell-escaped for the embedded quote
     expect(script).toContain("'/work/it'\\''s repo/.git'");
-    expect(script.endsWith("ls")).toBe(true);
+    // the command's own PATH comes back only after the root-phase setup, right before it
+    expect(script.endsWith('export PATH="${SANDBOX_PATH:-$PATH}"; ls')).toBe(true);
+    const spawnOptions = call[2] as { env: Record<string, string> };
+    expect(spawnOptions.env.PATH).toBe("/usr/sbin:/usr/bin:/sbin:/bin");
+    expect(spawnOptions.env.SANDBOX_PATH).toBeDefined();
   });
 
   it("mounts the corepack shim dir read-only by its literal path, not a sandbox-side env var", async () => {
@@ -527,9 +557,178 @@ describe("shell tool sandbox command construction", () => {
     const args = (cp.spawn.mock.calls[0]?.[1] ?? []) as string[];
     const script = args[5] ?? "";
     const binDir = join("/tmp/iw-run", "pm-bin");
-    expect(script).toContain(`mount -o remount,bind,ro '${binDir}'`);
+    expect(script).toContain(`'/usr/bin/mount' -o remount,bind,ro '${binDir}'`);
     // restricted mode drops INFRAWEAVER_TEMP_DIR, so reading it inside would no-op
     expect(script).not.toContain("$INFRAWEAVER_TEMP_DIR");
+  });
+
+  it("seals the harness's hook scripts read-only, with every ancestor bound so none can be renamed away", async () => {
+    vi.stubEnv("CI", "true");
+    const gate = join(tempDir, "infraweaver-pretool-gate.mjs");
+    const stop = join(tempDir, "infraweaver-stop-hook.sh");
+    const learnings = join(tempDir, "infraweaver-learnings.md");
+    for (const file of [gate, stop, learnings]) writeFileSync(file, "x");
+    cp.spawnSync.mockReturnValue({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+
+    const script = ((cp.spawn.mock.calls[0]?.[1] ?? []) as string[])[5] ?? "";
+    for (const sealed of [gate, stop]) {
+      expect(script).toContain(`'/usr/bin/mount' --bind '${sealed}' '${sealed}'`);
+      expect(script).toContain(`'/usr/bin/mount' -o remount,bind,ro '${sealed}'`);
+    }
+    // the file the agent is meant to edit stays writable
+    expect(script).not.toContain(`'${learnings}'`);
+    // the directory holding them, and each directory above it, is a mount point of its own
+    expect(script).toContain(`'/usr/bin/mount' --rbind '${tempDir}' '${tempDir}'`);
+    expect(script.indexOf(`--rbind '${tempDir}'`)).toBeLessThan(script.indexOf(`--bind '${gate}'`));
+    // and so is the checkout's, which holds `.git`
+    expect(script).toContain("'/usr/bin/mount' --rbind '/work/repo' '/work/repo'");
+  });
+
+  /** run `ls` in the sandbox and return the generated unshare script. */
+  async function sandboxScript(): Promise<string> {
+    cp.spawnSync.mockReturnValue({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+    return ((cp.spawn.mock.calls[0]?.[1] ?? []) as string[])[5] ?? "";
+  }
+
+  it("seals each agent config tree whole, empty ones included, so nothing can be created in them", async () => {
+    vi.stubEnv("CI", "true");
+    const learnings = join(tempDir, "infraweaver-learnings.md");
+    writeFileSync(learnings, "x");
+    const script = await sandboxScript();
+
+    const trees = [
+      join(tempDir, ".config", "opencode"),
+      join(tempDir, ".config", "claude"),
+      join(tempDir, ".claude"),
+      join(tempDir, ".opencode"),
+      join(tempDir, ".agents"),
+      join(tempDir, ".local", "share", "opencode"),
+      join(tempDir, ".cache", "opencode"),
+      join(tempDir, ".claude.json"),
+    ];
+    for (const tree of trees) {
+      // it existed when the script was built, though the harness had written nothing
+      expect(existsSync(tree)).toBe(true);
+      // bound onto itself and remounted read-only, which refuses a create in it
+      expect(script).toContain(`'/usr/bin/mount' --bind '${tree}' '${tree}'`);
+      expect(script).toContain(`'/usr/bin/mount' -o remount,bind,ro '${tree}'`);
+    }
+    // and nothing is remounted read-write afterwards
+    expect(script).not.toContain("remount,bind,rw");
+    // the opencode plugin directory is inside .config/opencode: covered by that bind, so a
+    // new plugin file is as read-only as the gate
+    const plugins = join(tempDir, ".config", "opencode", "plugin");
+    expect(script).not.toContain(`'${plugins}'`);
+    // every ancestor is bound before the first tree is made read-only
+    expect(script.lastIndexOf("--rbind")).toBeLessThan(script.indexOf("-o remount,bind,ro"));
+    // the allow-list (learnings, summary, evidence) sits in the temp dir itself, which stays writable
+    expect(script).not.toContain(`'${learnings}'`);
+    expect(script).not.toContain(`remount,bind,ro '${tempDir}'`);
+    expect(script).toContain(`--rbind '${tempDir}' '${tempDir}'`);
+  });
+
+  it("seals the action's own root with its node_modules, and binds its ancestors", async () => {
+    vi.stubEnv("CI", "true");
+    const actionRoot = join(
+      mkdtempSync(join(tmpdir(), "infraweaver-action-root-")),
+      "_actions",
+      "infraweaver-io",
+      "infraweaver-action",
+      "abc123",
+    );
+    mkdirSync(join(actionRoot, "node_modules"), { recursive: true });
+    vi.stubEnv("GITHUB_ACTION_PATH", actionRoot);
+    const script = await sandboxScript();
+
+    expect(script).toContain(`'/usr/bin/mount' --bind '${actionRoot}' '${actionRoot}'`);
+    expect(script).toContain(`'/usr/bin/mount' -o remount,bind,ro '${actionRoot}'`);
+    for (const ancestor of [dirname(actionRoot), dirname(dirname(actionRoot))]) {
+      expect(script).toContain(`'/usr/bin/mount' --rbind '${ancestor}' '${ancestor}'`);
+      expect(script.indexOf(`--rbind '${ancestor}'`)).toBeLessThan(
+        script.indexOf(`--bind '${actionRoot}'`),
+      );
+    }
+  });
+
+  it("leaves an action that runs from the checkout or temp dir writable", async () => {
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("GITHUB_ACTION_PATH", tempDir);
+    const script = await sandboxScript();
+    expect(script).not.toContain(`remount,bind,ro '${tempDir}'`);
+  });
+
+  it("seals every PATH entry under the temp dir, not just the corepack shim dir", async () => {
+    vi.stubEnv("CI", "true");
+    const shim = join(tempDir, "pm-bin");
+    const tools = join(tempDir, "tools", "bin");
+    for (const dir of [shim, tools]) mkdirSync(dir, { recursive: true });
+    vi.stubEnv("PATH", `${tools}:${shim}:${process.env.PATH ?? ""}`);
+    const script = await sandboxScript();
+
+    for (const dir of [shim, tools]) {
+      expect(script).toContain(`'/usr/bin/mount' --bind '${dir}' '${dir}'`);
+      expect(script).toContain(`'/usr/bin/mount' -o remount,bind,ro '${dir}'`);
+    }
+    const toolsRoot = join(tempDir, "tools");
+    expect(script).toContain(`--rbind '${toolsRoot}' '${toolsRoot}'`);
+  });
+
+  it("creates and seals a temp-dir PATH entry that does not exist yet", async () => {
+    vi.stubEnv("CI", "true");
+    const later = join(tempDir, "setup", "bin");
+    vi.stubEnv("PATH", `${later}:${process.env.PATH ?? ""}`);
+    const script = await sandboxScript();
+
+    expect(existsSync(later)).toBe(true);
+    expect(script).toContain(`'/usr/bin/mount' -o remount,bind,ro '${later}'`);
+  });
+
+  it("refuses to start the shell when an agent config tree cannot be sealed", async () => {
+    vi.stubEnv("CI", "true");
+    const elsewhere = mkdtempSync(join(tmpdir(), "infraweaver-elsewhere-"));
+    symlinkSync(elsewhere, join(tempDir, ".claude"));
+    cp.spawnSync.mockReturnValue({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const result = await runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+
+    expect(cp.spawn).not.toHaveBeenCalled();
+    expect(textOf(result)).toMatch(/cannot be sealed/);
+  });
+
+  it("removes every proc layer with a recursive umount before mounting a fresh one", async () => {
+    vi.stubEnv("CI", "true");
+    cp.spawnSync.mockReturnValue({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+
+    const script = ((cp.spawn.mock.calls[0]?.[1] ?? []) as string[])[5] ?? "";
+    const drain = script.indexOf("'/usr/bin/umount' -R /proc");
+    const fresh = script.indexOf("'/usr/bin/mount' -t proc proc /proc");
+    expect(drain).toBeGreaterThan(-1);
+    // drained in a loop that ends when umount has nothing left to remove, before the fresh mount
+    expect(script.slice(script.lastIndexOf("for _ in", drain), drain)).toContain("do ");
+    expect(script.slice(drain, fresh)).toContain("|| break; done;");
+    expect(drain).toBeLessThan(fresh);
   });
 
   it("drops privileges back to the user under sudo-unshare with a scrubbed env", async () => {
@@ -547,22 +746,28 @@ describe("shell tool sandbox command construction", () => {
     await resultP;
 
     const call = cp.spawn.mock.calls[0] ?? [];
-    expect(call[0]).toBe("sudo");
+    // every program by absolute path; sudo's own environment is empty
+    expect(call[0]).toBe("/usr/bin/sudo");
     const args = call[1] as string[];
-    expect(args[0]).toBe("env");
-    // env is forwarded as KEY=value args (incl. the PATH restore var)
+    expect(args[0]).toBe("/usr/bin/env");
+    // the root phase runs with a PATH of root-owned directories only
+    expect(args[1]).toBe("PATH=/usr/sbin:/usr/bin:/sbin:/bin");
+    // env is forwarded as KEY=value args, the command's own PATH only as SANDBOX_PATH
     expect(args.some((a) => a.startsWith("SANDBOX_PATH="))).toBe(true);
-    const unshareIdx = args.indexOf("unshare");
+    expect(args.filter((a) => a.startsWith("PATH="))).toHaveLength(1);
+    const unshareIdx = args.indexOf("/usr/bin/unshare");
     expect(unshareIdx).toBeGreaterThan(0);
     const script = args[args.length - 1] ?? "";
     // the drop is setpriv with no_new_privs, so the runner user cannot `sudo` back to root
     // and undo the mounts above; `su -p` kept passwordless sudo working
     const { uid, gid } = userInfo();
     expect(script).toContain(
-      `exec setpriv --reuid=${uid} --regid=${gid} --clear-groups --no-new-privs -- bash -c`,
+      `exec '/usr/bin/setpriv' --reuid=${uid} --regid=${gid} --clear-groups --no-new-privs -- '/usr/bin/bash' -c`,
     );
     expect(script).not.toContain("su -p");
-    expect(script).toContain("export PATH=");
+    // the command's PATH is restored inside the dropped shell, after the root-phase setup
+    expect(script.startsWith("export PATH='/usr/sbin:/usr/bin:/sbin:/bin';")).toBe(true);
+    expect(script.indexOf("exec '/usr/bin/setpriv'")).toBeLessThan(script.indexOf("SANDBOX_PATH"));
     expect(script).toContain("make build");
     // spawn options env is emptied — secrets ride only the explicit env args
     const opts = call[2] as { env: Record<string, string> };
@@ -581,13 +786,13 @@ describe("shell tool sandbox command construction", () => {
     await resultP;
 
     const [cmd, probeArgs] = cp.spawnSync.mock.calls[1] ?? [];
-    expect(cmd).toBe("sudo");
+    expect(cmd).toBe("/usr/bin/sudo");
     expect(probeArgs).toEqual([
-      "unshare",
+      "/usr/bin/unshare",
       "--pid",
       "--fork",
       "--mount-proc",
-      "setpriv",
+      "/usr/bin/setpriv",
       ...shell.dropPrivilegesArgs(userInfo().uid, userInfo().gid),
       "true",
     ]);
@@ -791,12 +996,12 @@ describe("background processes", () => {
       // unprivileged process.kill is bypassed for the root-owned group
       expect(killSpy).not.toHaveBeenCalled();
       expect(cp.spawnSync).toHaveBeenCalledWith(
-        "sudo",
+        "/usr/bin/sudo",
         ["kill", "-TERM", "-777"],
         expect.objectContaining({ stdio: "ignore" }),
       );
       expect(cp.spawnSync).toHaveBeenCalledWith(
-        "sudo",
+        "/usr/bin/sudo",
         ["kill", "-KILL", "-777"],
         expect.objectContaining({ stdio: "ignore" }),
       );
@@ -844,7 +1049,7 @@ describe("background processes", () => {
 
         expect(killSpy).not.toHaveBeenCalled();
         expect(cp.spawnSync).toHaveBeenCalledWith(
-          "sudo",
+          "/usr/bin/sudo",
           ["kill", "-TERM", "-555"],
           expect.objectContaining({ stdio: "ignore" }),
         );
