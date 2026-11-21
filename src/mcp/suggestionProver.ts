@@ -74,7 +74,7 @@ export async function proveSuggestions(
   }
   if (ready.length === 0) return input.candidates.map((c) => out.get(c.index) as SuggestionProof);
 
-  const scratch = checkOutDetached({
+  const scratch = await checkOutDetached({
     cwd: input.repoCwd,
     ref: "HEAD",
     tmp: input.tmpdir,

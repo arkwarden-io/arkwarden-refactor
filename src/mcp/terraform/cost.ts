@@ -161,7 +161,12 @@ export async function infracostBaseline(
 ): Promise<CostBreakdown | null> {
   const baseRef = resolveBaseRef(cwd);
   if (!baseRef) return null;
-  const worktree = checkOutDetached({ cwd, ref: baseRef, tmp: tmpdir, label: "infracost-base" });
+  const worktree = await checkOutDetached({
+    cwd,
+    ref: baseRef,
+    tmp: tmpdir,
+    label: "infracost-base",
+  });
   if (!worktree) return null;
   try {
     const r = await runInfracostBreakdown(worktree.cwd, key);

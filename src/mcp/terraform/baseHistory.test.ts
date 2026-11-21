@@ -59,65 +59,65 @@ function clone(from: string, ...args: string[]): string {
 }
 
 describe("fetching what a shallow review checkout lacks", () => {
-  it("fetches the base commit a depth-1 head checkout does not have", () => {
+  it("fetches the base commit a depth-1 head checkout does not have", async () => {
     const o = origin();
     const cwd = clone(o.dir, "--depth=1", "--branch", "feature");
 
     expect(hasCommit(cwd, o.base)).toBe(false);
-    expect(fetchCommit(cwd, o.base)).toBe(true);
+    expect(await fetchCommit(cwd, o.base)).toBe(true);
     expect(hasCommit(cwd, o.base)).toBe(true);
   });
 
-  it("deepens a head checkout until it reaches the fork point", () => {
+  it("deepens a head checkout until it reaches the fork point", async () => {
     const o = origin();
     const cwd = clone(o.dir, "--depth=1", "--branch", "feature");
-    fetchCommit(cwd, o.base);
+    await fetchCommit(cwd, o.base);
 
     // the two tips share no visible history yet
     expect(git(cwd, "rev-parse", "--is-shallow-repository")).toBe("true");
-    expect(mergeBaseOf(cwd, o.base)).toBe(o.base);
+    expect(await mergeBaseOf(cwd, o.base)).toBe(o.base);
   });
 
-  it("reads the base off a depth-2 merge checkout without fetching, then completes the PR's commits on demand", () => {
+  it("reads the base off a depth-2 merge checkout without fetching, then completes the PR's commits on demand", async () => {
     const o = origin();
     const cwd = clone(o.dir, "--depth=2", "--branch", "merge");
 
     expect(hasCommit(cwd, o.base)).toBe(true);
-    expect(mergeBaseOf(cwd, o.base)).toBe(o.base);
+    expect(await mergeBaseOf(cwd, o.base)).toBe(o.base);
     // the PR's own commits are cut off at the boundary: scanning base..HEAD now
     // would read f3 as a commit that adds everything
-    expect(completeRange(cwd, o.base)).toBe(true);
+    expect(await completeRange(cwd, o.base)).toBe(true);
     expect(git(cwd, "rev-list", "--count", `${o.base}..HEAD`)).toBe("4");
     expect(git(cwd, "rev-list", "--parents", `${o.base}..HEAD`).split("\n")).toSatisfy(
       (lines: string[]) => lines.every((l) => l.includes(" ")),
     );
   });
 
-  it("does not turn a full clone shallow, and fetches nothing it already has", () => {
+  it("does not turn a full clone shallow, and fetches nothing it already has", async () => {
     const o = origin();
     const cwd = clone(o.dir);
 
     expect(hasCommit(cwd, o.base)).toBe(true);
-    expect(mergeBaseOf(cwd, o.base)).toBe(o.base);
-    expect(completeRange(cwd, o.base)).toBe(true);
-    expect(fetchCommit(cwd, o.base)).toBe(true);
+    expect(await mergeBaseOf(cwd, o.base)).toBe(o.base);
+    expect(await completeRange(cwd, o.base)).toBe(true);
+    expect(await fetchCommit(cwd, o.base)).toBe(true);
     expect(git(cwd, "rev-parse", "--is-shallow-repository")).toBe("false");
   });
 
-  it("reports a commit origin does not have, rather than throwing", () => {
+  it("reports a commit origin does not have, rather than throwing", async () => {
     const o = origin();
     const cwd = clone(o.dir, "--depth=1", "--branch", "feature");
 
-    expect(fetchCommit(cwd, "f".repeat(40))).toBe(false);
+    expect(await fetchCommit(cwd, "f".repeat(40))).toBe(false);
     expect(hasCommit(cwd, "f".repeat(40))).toBe(false);
   });
 
-  it("gives up on a range it cannot complete when origin is gone", () => {
+  it("gives up on a range it cannot complete when origin is gone", async () => {
     const o = origin();
     const cwd = clone(o.dir, "--depth=2", "--branch", "merge");
     rmSync(o.dir, { recursive: true, force: true });
 
-    expect(completeRange(cwd, o.base)).toBe(false);
-    expect(mergeBaseOf(cwd, o.base)).toBe(o.base);
+    expect(await completeRange(cwd, o.base)).toBe(false);
+    expect(await mergeBaseOf(cwd, o.base)).toBe(o.base);
   });
 });

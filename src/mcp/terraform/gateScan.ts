@@ -2,12 +2,7 @@ import { existsSync } from "node:fs";
 import { posix } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
-import {
-  completeRange,
-  fetchCommit,
-  hasCommit,
-  mergeBaseOf,
-} from "#app/mcp/terraform/baseHistory";
+import { completeRange, fetchCommit, hasCommit, mergeBaseOf } from "#app/mcp/terraform/baseHistory";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { annotateConcerns } from "#app/mcp/terraform/concernResult";
 import { checkOutDetached, relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
@@ -147,22 +142,22 @@ interface BaseCheckout {
  * (`baseHistory.ts`). Undefined when that fails or the worktree cannot be made:
  * the run then gates as it always has, and says why.
  */
-function checkOutBase(
+async function checkOutBase(
   cwd: string,
   pr: Pick<PullRequestRunContext, "baseSha">,
   tmp: string,
-): BaseCheckout | undefined {
+): Promise<BaseCheckout | undefined> {
   // a shallow checkout is enough: the base commit and the fork point are fetched
   // here when the clone lacks them, instead of every run cloning the full history
-  if (!hasCommit(cwd, pr.baseSha) && !fetchCommit(cwd, pr.baseSha)) {
+  if (!hasCommit(cwd, pr.baseSha) && !(await fetchCommit(cwd, pr.baseSha))) {
     log.warning(
       `» scan delta: base commit ${pr.baseSha.slice(0, 7)} is not in this clone and could not be fetched — ` +
         "every finding is treated as new. `fetch-depth: 0` on actions/checkout restores the delta.",
     );
     return undefined;
   }
-  const mergeBase = mergeBaseOf(cwd, pr.baseSha) ?? pr.baseSha;
-  const worktree = checkOutDetached({ cwd, ref: mergeBase, tmp, label: "scan-delta-base" });
+  const mergeBase = (await mergeBaseOf(cwd, pr.baseSha)) ?? pr.baseSha;
+  const worktree = await checkOutDetached({ cwd, ref: mergeBase, tmp, label: "scan-delta-base" });
   if (!worktree) {
     log.warning("» scan delta: could not check out the base — every finding is treated as new.");
     return undefined;
@@ -218,7 +213,7 @@ async function reviewScans(
 ): Promise<{ head: Concern[]; delta?: GateDelta; gaps: string[] } | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
-  const base = checkOutBase(cwd, pr, ctx.tmpdir);
+  const base = await checkOutBase(cwd, pr, ctx.tmpdir);
   let headOutcomes: ScannerOutcome[] = [];
   let baseOutcomes: ScannerOutcome[] = [];
   // what the secrets scan could not do, which is a gap too
@@ -303,7 +298,7 @@ async function secretsOf(
   // the secrets scan reads the PR's commits, so a shallow clone is deepened until
   // they are all there: a commit cut off at the boundary would read as adding the
   // whole tree
-  if (!completeRange(cwd, base.mergeBase)) {
+  if (!(await completeRange(cwd, base.mergeBase))) {
     log.warning("» betterleaks did not run: the pull request's commits could not be fetched");
     gaps.push("betterleaks did not run: the pull request's commits could not be fetched");
     return [];

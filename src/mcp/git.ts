@@ -3,7 +3,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { $git, $gitFetchWithDeepen } from "@infraweaver-io/ci/gitAuth";
 import { errorMessage } from "@infraweaver-io/core/errors";
-import { $ } from "@infraweaver-io/sandbox/shell";
+import { $, $async } from "@infraweaver-io/sandbox/shell";
 import { regex } from "arkregex";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -1168,6 +1168,19 @@ const COLLAPSE_THRESHOLD = 200;
  * (which uses 5000 for shell commands; diff/log outputs need more headroom).
  * the operator log gets a single summary line instead of a 1000+ line dump. */
 const MAX_GIT_OUTPUT_CHARS = 50_000;
+
+/** read-only subcommands whose runtime grows with the history or the range they are given. */
+const LONG_READ_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  "diff",
+  "log",
+  "show",
+  "blame",
+  "grep",
+  "range-diff",
+  "rev-list",
+  "shortlog",
+  "diff-tree",
+]);
 const OVERFLOW_PREVIEW_LINES = 50;
 /** absolute char cap on the inline preview, in case the first
  * `OVERFLOW_PREVIEW_LINES` lines contain a minified blob / binary diff /
@@ -1524,7 +1537,13 @@ export function GitTool(ctx: GitToolContext) {
         return { success: true, isAncestor };
       }
 
-      const output = $("git", argv, gitOptions);
+      // reads that walk history or diff a large range can run for seconds: they
+      // must not hold the event loop (the other tools, the heartbeat). Anything
+      // that changes the checkout stays on the blocking call, so two of those
+      // never overlap.
+      const output = LONG_READ_SUBCOMMANDS.has(command)
+        ? await $async("git", argv, gitOptions)
+        : $("git", argv, gitOptions);
       const lineCount = output.split("\n").length;
       if (output.length > MAX_GIT_OUTPUT_CHARS) {
         const spilled = spillGitOutput({ command, args, output, lineCount });

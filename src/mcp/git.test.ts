@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { $async } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -44,7 +45,12 @@ const mocks = vi.hoisted(() => ({
   assertNoForeignDialectIntroduced: vi.fn<(ctx: unknown) => void>(),
 }));
 
-vi.mock("@infraweaver-io/sandbox/shell", () => ({ $: mocks.$ }));
+// `$async` answers from the same stub as `$`, so a test stubs one git result whichever
+// variant the command runs on; the `$async` spy records which ones ran non-blocking.
+vi.mock("@infraweaver-io/sandbox/shell", () => ({
+  $: mocks.$,
+  $async: vi.fn(async (...args: Parameters<typeof mocks.$>) => mocks.$(...args)),
+}));
 vi.mock("@infraweaver-io/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
@@ -764,6 +770,28 @@ describe("git tool command validation", () => {
     const result = await runTool(t, { command: "log" });
     expect(result.isError).toBeUndefined();
     expect(textOf(result)).toContain("line-249");
+  });
+
+  it("runs history and range reads without blocking the host, and local changes blocking", async () => {
+    dispatch({ "git diff": "diff --git a/x b/x", "git status": "On branch main" });
+    const t = GitTool(makeCtx());
+    await runTool(t, { command: "diff", args: ["a...b"] });
+    expect(vi.mocked($async)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked($async).mock.calls[0]?.[1]).toContain("diff");
+
+    vi.mocked($async).mockClear();
+    mocks.$.mockClear();
+    await runTool(t, { command: "status" });
+    expect(vi.mocked($async)).not.toHaveBeenCalled();
+    expect(mocks.$).toHaveBeenCalled();
+  });
+
+  it("surfaces a failure of a non-blocking read as the tool's error", async () => {
+    vi.mocked($async).mockRejectedValueOnce(new Error("Command failed with exit code 128: bad"));
+    const t = GitTool(makeCtx());
+    const result = await runTool(t, { command: "log" });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("exit code 128");
   });
 });
 

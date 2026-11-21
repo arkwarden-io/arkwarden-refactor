@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { run } from "#app/mcp/terraform/subprocess";
+import { run, runAsync } from "#app/mcp/terraform/subprocess";
 
 /**
  * Two things every base-vs-head comparison needs, kept in one place so they stop
@@ -64,17 +64,19 @@ export interface DetachedWorktree {
  * one a local actor could pre-create or symlink. `label` names the parent
  * (`<label>-XXXXXX`). The caller must `close()` the result, in a `finally`.
  */
-export function checkOutDetached(opts: {
+export async function checkOutDetached(opts: {
   cwd: string;
   ref: string;
   tmp: string;
   label: string;
-}): DetachedWorktree | null {
+}): Promise<DetachedWorktree | null> {
   const { cwd, ref } = opts;
   const prefix = scanPrefix(cwd);
   const parent = mkdtempSync(join(opts.tmp, `${opts.label}-`));
   const root = join(parent, "wt");
-  if (run("git", ["worktree", "add", "--detach", "--quiet", root, ref], cwd).status !== 0) {
+  // populating a worktree writes the whole tree: the one slow step, so it does not block the host
+  const added = await runAsync("git", ["worktree", "add", "--detach", "--quiet", root, ref], cwd);
+  if (added.status !== 0) {
     rmSync(parent, { recursive: true, force: true });
     return null;
   }

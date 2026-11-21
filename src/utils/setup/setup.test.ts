@@ -2,7 +2,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { $ } from "@infraweaver-io/sandbox/shell";
+import { $, $async } from "@infraweaver-io/sandbox/shell";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
@@ -29,7 +29,10 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-vi.mock("@infraweaver-io/sandbox/shell", () => ({ $: vi.fn(() => "") }));
+vi.mock("@infraweaver-io/sandbox/shell", () => ({
+  $: vi.fn(() => ""),
+  $async: vi.fn(async () => ""),
+}));
 
 vi.mock("#app/utils/globals", () => ({
   isGitHubActions: false,
@@ -335,62 +338,78 @@ describe("wipeRunnerLeakSurface", () => {
 describe("setupTestRepo", () => {
   afterEach(() => {
     vi.mocked($).mockReset();
+    vi.mocked($async).mockReset();
     vi.unstubAllEnvs();
   });
 
-  it("throws when GITHUB_REPOSITORY is unset", () => {
+  it("throws when GITHUB_REPOSITORY is unset", async () => {
     vi.stubEnv("GITHUB_REPOSITORY", undefined);
-    expect(() => setupTestRepo({ tempDir: "/tmp/x" })).toThrow("GITHUB_REPOSITORY is required");
+    await expect(setupTestRepo({ tempDir: "/tmp/x" })).rejects.toThrow(
+      "GITHUB_REPOSITORY is required",
+    );
   });
 
-  it("clones over https with the token in CI", () => {
+  it("clones over https with the token in CI, without blocking the host", async () => {
     vi.stubEnv("GITHUB_REPOSITORY", "acme/repo");
     vi.stubEnv("CI", "true");
     vi.stubEnv("GITHUB_TOKEN", "ghs_token");
     vi.stubEnv("GH_TOKEN", undefined);
 
-    setupTestRepo({ tempDir: "/tmp/clone" });
+    await setupTestRepo({ tempDir: "/tmp/clone" });
 
-    expect($).toHaveBeenCalledWith("git", [
+    expect($).not.toHaveBeenCalled();
+    expect($async).toHaveBeenCalledWith("git", [
       "clone",
       "https://x-access-token:ghs_token@github.com/acme/repo.git",
       "/tmp/clone",
     ]);
   });
 
-  it("falls back to GH_TOKEN when GITHUB_TOKEN is unset", () => {
+  it("falls back to GH_TOKEN when GITHUB_TOKEN is unset", async () => {
     vi.stubEnv("GITHUB_REPOSITORY", "acme/repo");
     vi.stubEnv("CI", "true");
     vi.stubEnv("GITHUB_TOKEN", undefined);
     vi.stubEnv("GH_TOKEN", "gh_alt");
 
-    setupTestRepo({ tempDir: "/tmp/clone" });
+    await setupTestRepo({ tempDir: "/tmp/clone" });
 
-    expect($).toHaveBeenCalledWith("git", [
+    expect($async).toHaveBeenCalledWith("git", [
       "clone",
       "https://x-access-token:gh_alt@github.com/acme/repo.git",
       "/tmp/clone",
     ]);
   });
 
-  it("throws in CI when no token is available", () => {
+  it("throws in CI when no token is available", async () => {
     vi.stubEnv("GITHUB_REPOSITORY", "acme/repo");
     vi.stubEnv("CI", "true");
     vi.stubEnv("GITHUB_TOKEN", undefined);
     vi.stubEnv("GH_TOKEN", undefined);
 
-    expect(() => setupTestRepo({ tempDir: "/tmp/clone" })).toThrow(
+    await expect(setupTestRepo({ tempDir: "/tmp/clone" })).rejects.toThrow(
       "GITHUB_TOKEN or GH_TOKEN is required",
     );
   });
 
-  it("clones over ssh outside CI / Docker", () => {
+  it("clones over ssh outside CI / Docker", async () => {
     vi.stubEnv("GITHUB_REPOSITORY", "acme/repo");
     vi.stubEnv("CI", undefined);
 
-    setupTestRepo({ tempDir: "/tmp/clone" });
+    await setupTestRepo({ tempDir: "/tmp/clone" });
 
-    expect($).toHaveBeenCalledWith("git", ["clone", "git@github.com:acme/repo.git", "/tmp/clone"]);
+    expect($async).toHaveBeenCalledWith("git", [
+      "clone",
+      "git@github.com:acme/repo.git",
+      "/tmp/clone",
+    ]);
+  });
+
+  it("surfaces a failed clone to the caller", async () => {
+    vi.stubEnv("GITHUB_REPOSITORY", "acme/repo");
+    vi.stubEnv("CI", undefined);
+    vi.mocked($async).mockRejectedValueOnce(new Error("Command failed with exit code 128"));
+
+    await expect(setupTestRepo({ tempDir: "/tmp/clone" })).rejects.toThrow("exit code 128");
   });
 });
 

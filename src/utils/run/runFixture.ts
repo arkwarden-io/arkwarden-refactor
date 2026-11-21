@@ -29,7 +29,7 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
   const originalCwd = process.cwd();
 
   try {
-    setupTestRepo({ tempDir });
+    await setupTestRepo({ tempDir });
     process.chdir(tempDir);
 
     // optional pre-agent setup (e.g. seed symlinks for adversarial fixtures).

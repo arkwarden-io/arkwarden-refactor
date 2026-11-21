@@ -99,11 +99,11 @@ describe("scanPrefix", () => {
 });
 
 describe("checkOutDetached", () => {
-  it("checks the ref out under tmp and gives the scan directory inside it", () => {
+  it("checks the ref out under tmp and gives the scan directory inside it", async () => {
     const { root, sub, first } = repo();
     const tmp = scratch();
 
-    const tree = checkOutDetached({ cwd: sub, ref: first, tmp, label: "probe" });
+    const tree = await checkOutDetached({ cwd: sub, ref: first, tmp, label: "probe" });
 
     expect(tree).not.toBeNull();
     if (!tree) return;
@@ -121,25 +121,27 @@ describe("checkOutDetached", () => {
     expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
   });
 
-  it("uses the root itself as the scan directory at the repository root", () => {
+  it("uses the root itself as the scan directory at the repository root", async () => {
     const { root, first } = repo();
-    const tree = checkOutDetached({ cwd: root, ref: first, tmp: scratch(), label: "probe" });
+    const tree = await checkOutDetached({ cwd: root, ref: first, tmp: scratch(), label: "probe" });
     expect(tree?.cwd).toBe(tree?.root);
     tree?.close();
   });
 
-  it("is null, and leaves no directory behind, when the ref does not resolve", () => {
+  it("is null, and leaves no directory behind, when the ref does not resolve", async () => {
     const { sub } = repo();
     const tmp = scratch();
-    expect(checkOutDetached({ cwd: sub, ref: "no-such-ref", tmp, label: "probe" })).toBeNull();
+    expect(
+      await checkOutDetached({ cwd: sub, ref: "no-such-ref", tmp, label: "probe" }),
+    ).toBeNull();
     expect(readdirSync(tmp)).toEqual([]);
   });
 
-  it("gives two checkouts of the same ref different directories", () => {
+  it("gives two checkouts of the same ref different directories", async () => {
     const { sub, first } = repo();
     const tmp = scratch();
-    const a = checkOutDetached({ cwd: sub, ref: first, tmp, label: "probe" });
-    const b = checkOutDetached({ cwd: sub, ref: first, tmp, label: "probe" });
+    const a = await checkOutDetached({ cwd: sub, ref: first, tmp, label: "probe" });
+    const b = await checkOutDetached({ cwd: sub, ref: first, tmp, label: "probe" });
     expect(a?.root).not.toBe(b?.root);
     a?.close();
     b?.close();

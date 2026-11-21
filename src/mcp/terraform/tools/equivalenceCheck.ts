@@ -362,7 +362,7 @@ async function baselineValidateErrors(
   if (session.baselineValidateErrors?.base === base) {
     return new Set(session.baselineValidateErrors.errors);
   }
-  const tree = checkOutDetached({ cwd, ref: base, tmp, label: "iw-baseline" });
+  const tree = await checkOutDetached({ cwd, ref: base, tmp, label: "iw-baseline" });
   if (!tree) return null;
   try {
     const outcome = await scanValidate(tree.cwd, env);

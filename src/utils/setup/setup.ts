@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, unlinkSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
-import { $ } from "@infraweaver-io/sandbox/shell";
+import { $, $async } from "@infraweaver-io/sandbox/shell";
 import { BOT_EMAIL, BOT_LOGIN, PRODUCT_SLUG } from "#app/brand";
 import type { ShellPermission } from "#app/external";
 import type { ToolState } from "#app/toolState";
@@ -138,7 +138,7 @@ export function wipeRunnerLeakSurface(): void {
 /**
  * Setup the test repository for running actions
  */
-export function setupTestRepo(options: SetupOptions): void {
+export async function setupTestRepo(options: SetupOptions): Promise<void> {
   const tempDir = options.tempDir;
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) throw new Error("GITHUB_REPOSITORY is required");
@@ -150,9 +150,13 @@ export function setupTestRepo(options: SetupOptions): void {
     if (!token) {
       throw new Error("GITHUB_TOKEN or GH_TOKEN is required for https clone in ci or docker");
     }
-    $("git", ["clone", `https://x-access-token:${token}@github.com/${repo}.git`, tempDir]);
+    await $async("git", [
+      "clone",
+      `https://x-access-token:${token}@github.com/${repo}.git`,
+      tempDir,
+    ]);
   } else {
-    $("git", ["clone", `git@github.com:${repo}.git`, tempDir]);
+    await $async("git", ["clone", `git@github.com:${repo}.git`, tempDir]);
   }
 }
 

@@ -53,6 +53,12 @@ vi.mock("@infraweaver-io/sandbox/shell", async (importOriginal) => {
       spawned.push({ cmd, args });
       return "";
     },
+    // the long read-only subcommands run through the non-blocking variant; either way
+    // the child is only "spawned" when the gate let the call through
+    $async: async (cmd: string, args: string[]) => {
+      spawned.push({ cmd, args });
+      return "";
+    },
   };
 });
 
