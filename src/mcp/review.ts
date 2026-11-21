@@ -72,6 +72,7 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
+import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
 
 export type { CommentableLines };
@@ -1086,7 +1087,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         body = body ? body + note : note.replace(/^\n\n/, "");
       }
       if (overflowComments.length > 0) {
-        const server = process.env.GITHUB_SERVER_URL || "https://github.com";
+        const server = runnerEnv.GITHUB_SERVER_URL || "https://github.com";
         const commit = params.commit_id;
         const note = formatOverflowNote(
           overflowComments,

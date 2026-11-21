@@ -33,6 +33,7 @@ import {
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
+import { runnerEnv } from "#app/utils/processEnv";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
@@ -397,7 +398,7 @@ async function captureGateScanInner(
     // the baseline is part of the verdict, so it is resolved NOW too — from the
     // tree and git state as invoked, before the agent can change either.
     session.gateBaseline = loadBaselineForRun(
-      process.env.GITHUB_WORKSPACE ?? ctx.payload.cwd ?? process.cwd(),
+      runnerEnv.GITHUB_WORKSPACE ?? ctx.payload.cwd ?? process.cwd(),
     );
     const cwd = ctx.payload.cwd ?? process.cwd();
     const lineageOf = lineageResolver(repoFileReader(cwd));

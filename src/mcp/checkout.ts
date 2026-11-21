@@ -18,6 +18,7 @@ import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { computeIncrementalDiff } from "#app/utils/github/rangeDiff";
+import { actionEnv } from "#app/utils/processEnv";
 import { createChangeImpactArtifact } from "#app/utils/prompt/changeImpact";
 import { executeLifecycleHook } from "#app/utils/run/lifecycle";
 import { parseDiffLines } from "#app/utils/unifiedDiff";
@@ -733,7 +734,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     // failure degrades to "no artifact" and must never fail the checkout.
     // Opt out with INFRAWEAVER_DISABLE_CHANGE_IMPACT=1.
     let impactPath: string | undefined;
-    if (process.env.INFRAWEAVER_DISABLE_CHANGE_IMPACT === "1") {
+    if (actionEnv.INFRAWEAVER_DISABLE_CHANGE_IMPACT === "1") {
       log.debug("» change impact disabled by INFRAWEAVER_DISABLE_CHANGE_IMPACT");
     } else {
       try {

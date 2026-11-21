@@ -11,6 +11,7 @@ import { log } from "#app/utils/cli";
 import * as core from "#app/utils/github/ghaCore";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 import { isInsideDocker } from "#app/utils/globals";
+import { actionEnv, readRawEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";
 import { TEMP_DIR_STATE_KEY } from "#app/utils/setup/tempDirCleanup";
 
 export interface SetupOptions {
@@ -22,7 +23,7 @@ export interface SetupOptions {
  */
 export function createTempDirectory(): string {
   const sharedTempDir = mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-`));
-  process.env.INFRAWEAVER_TEMP_DIR = sharedTempDir;
+  setEnvVar("INFRAWEAVER_TEMP_DIR", sharedTempDir);
   // Hand the path to the `post:` hook so it can delete the directory. The env
   // var alone is not enough: `post:` runs in a separate node process, so it
   // never sees a `process.env` mutation made here. `$GITHUB_STATE` survives
@@ -40,7 +41,7 @@ export function createTempDirectory(): string {
  * sending later installs to a directory that misses the first one's cache.
  */
 export function sharedTempDirectory(): string {
-  const existing = process.env.INFRAWEAVER_TEMP_DIR;
+  const existing = actionEnv.INFRAWEAVER_TEMP_DIR;
   if (existing && existsSync(existing)) return existing;
   return createTempDirectory();
 }
@@ -71,7 +72,7 @@ export function sharedTempDirectory(): string {
  * our readdir and our unlink.
  */
 export function wipeRunnerLeakSurface(): void {
-  const runnerTemp = process.env.RUNNER_TEMP;
+  const runnerTemp = runnerEnv.RUNNER_TEMP;
   if (!runnerTemp) return;
 
   const preserve = new Set<string>();
@@ -82,7 +83,7 @@ export function wipeRunnerLeakSurface(): void {
     "GITHUB_STATE",
     "GITHUB_STEP_SUMMARY",
   ]) {
-    const path = process.env[envVar];
+    const path = readRawEnv(envVar);
     if (!path) continue;
     try {
       preserve.add(realpathSync(path));
@@ -140,13 +141,13 @@ export function wipeRunnerLeakSurface(): void {
  */
 export async function setupTestRepo(options: SetupOptions): Promise<void> {
   const tempDir = options.tempDir;
-  const repo = process.env.GITHUB_REPOSITORY;
+  const repo = runnerEnv.GITHUB_REPOSITORY;
   if (!repo) throw new Error("GITHUB_REPOSITORY is required");
   log.info(`» cloning ${repo} into ${tempDir}...`);
 
   // use https with token in ci or when running inside docker
-  if (process.env.CI || isInsideDocker) {
-    const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
+  if (runnerEnv.CI || isInsideDocker) {
+    const token = runnerEnv.GITHUB_TOKEN ?? runnerEnv.GH_TOKEN;
     if (!token) {
       throw new Error("GITHUB_TOKEN or GH_TOKEN is required for https clone in ci or docker");
     }
@@ -169,6 +170,7 @@ export async function setupTestRepo(options: SetupOptions): Promise<void> {
  * names `repoDir` in cwd silently operates on the outer repo instead.
  */
 function envScopedToRepo(): NodeJS.ProcessEnv {
+  // env-direct: copies the whole inherited environment for git children, minus GIT_* below
   const scoped = { ...process.env };
   for (const key of Object.keys(scoped)) {
     if (key.startsWith("GIT_")) delete scoped[key];

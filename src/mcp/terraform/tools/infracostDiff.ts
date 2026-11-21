@@ -13,6 +13,7 @@ import {
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { actionEnv } from "#app/utils/processEnv";
 
 const InfracostDiffParams = type({});
 
@@ -28,7 +29,7 @@ export async function runInfracostDiff(
   runners: InfracostRunners = realRunners,
 ) {
   const cwd = ctx.payload.cwd ?? process.cwd();
-  const key = process.env.INFRACOST_API_KEY || undefined;
+  const key = actionEnv.INFRACOST_API_KEY || undefined;
   if (!key) {
     return skipResult("infracost_key_unset", "INFRACOST_API_KEY not set — cost analysis is opt-in");
   }

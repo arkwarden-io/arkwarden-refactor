@@ -44,6 +44,7 @@ import { join } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/agent/codexOAuth";
 import { log } from "#app/utils/cli";
+import { readRawEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
 const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
 
@@ -88,7 +89,7 @@ export interface InstalledCodexAuth {
  * auth.json; no refresh and no DB interaction. Freshness is the supplier's
  * responsibility (see the header caveat on static-secret expiry). */
 export function installCodexAuth(): InstalledCodexAuth | null {
-  const raw = process.env[CODEX_AUTH_ENV];
+  const raw = readRawEnv(CODEX_AUTH_ENV);
   if (!raw) return null;
 
   const body = parseCodexAuthBody(raw);
@@ -126,7 +127,7 @@ export function installCodexAuth(): InstalledCodexAuth | null {
   // models` introspection) at this auth.json. only opencode reads
   // XDG_DATA_HOME and this only fires on codex runs, so the blast radius is
   // exactly the subprocesses that must discover the OAuth-routed openai/* models.
-  process.env.XDG_DATA_HOME = xdgDataHome;
+  setEnvVar("XDG_DATA_HOME", xdgDataHome);
 
   log.info(`» installed Codex auth at ${authPath}`);
 
@@ -154,7 +155,7 @@ export function installCodexAuth(): InstalledCodexAuth | null {
  * that can't passwordless-sudo should re-provision sudo or remove
  * `CODEX_AUTH_JSON` from the run entirely. */
 function resolveDataHome(): string {
-  if (process.env.CI !== "true") return join(homedir(), ".local", "share");
+  if (runnerEnv.CI !== "true") return join(homedir(), ".local", "share");
   bootstrapInfraweaverDataDir();
   return INFRAWEAVER_DATA_DIR;
 }

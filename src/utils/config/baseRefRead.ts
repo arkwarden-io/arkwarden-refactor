@@ -11,6 +11,7 @@ import { isShallow } from "#app/mcp/terraform/baseHistory";
 // read must not inherit the ambient env any more than a scanner does.
 import { run } from "#app/mcp/terraform/subprocess";
 import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
+import { liveEnv } from "#app/utils/processEnv";
 import { buildModuleFetchGitEnv, moduleFetchHosts } from "#app/utils/setup/moduleFetch";
 
 /**
@@ -73,7 +74,7 @@ const ensured = new Set<string>();
 export function ensureBaseRef(
   cwd: string,
   baseRef: string,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = liveEnv(),
 ): void {
   const key = `${cwd}::${baseRef}`;
   if (ensured.has(key)) return;

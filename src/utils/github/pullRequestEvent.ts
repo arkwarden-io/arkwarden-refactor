@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { PayloadEvent } from "#app/external";
+import { liveEnv } from "#app/utils/processEnv";
 
 /**
  * What a native `pull_request` run knows about its PR beyond the payload event:
@@ -113,7 +114,7 @@ function isFork(headRepo: Json | undefined, baseRepo: Json | undefined): boolean
 
 /** {@link parsePullRequestEvent} over the runner's event file; undefined when unreadable. */
 export function readPullRequestEvent(
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = liveEnv(),
 ): ParsedPullRequestEvent | undefined {
   if (env.GITHUB_EVENT_NAME !== "pull_request" || !env.GITHUB_EVENT_PATH) return undefined;
   let raw: unknown;

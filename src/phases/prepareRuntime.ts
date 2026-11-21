@@ -21,6 +21,7 @@ import {
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { getJobToken } from "#app/utils/github/token";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
+import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
 
@@ -56,9 +57,9 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   // for the deny-list, its threat model and its usage.
   // the `unsafe` prefix is intentional: GH echoes the env-block value in the
   // step-header log, so the raw JSON is visible to anyone with `actions:read`.
-  const overridesRaw = process.env.UNSAFE_OVERRIDES ?? "";
+  const overridesRaw = actionEnv.UNSAFE_OVERRIDES ?? "";
   if (overridesRaw.trim()) {
-    const result = applyOverrides({ raw: overridesRaw, env: process.env });
+    const result = applyOverrides({ raw: overridesRaw, env: liveEnv() });
     if (result.applied.length > 0) {
       log.info(`» applied ${result.applied.length} env override(s): ${result.applied.join(", ")}`);
     }
@@ -75,7 +76,7 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   await redeemRunTokenClaim();
 
   // write usage summary on SIGINT/SIGTERM so the worker can read it after sandbox.exec
-  const usageSummaryPath = process.env.INFRAWEAVER_USAGE_SUMMARY_PATH;
+  const usageSummaryPath = actionEnv.INFRAWEAVER_USAGE_SUMMARY_PATH;
   if (usageSummaryPath) {
     onExitSignal(() => writeGitHubUsageSummaryToFile(usageSummaryPath));
   }

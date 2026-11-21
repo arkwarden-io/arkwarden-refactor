@@ -112,6 +112,7 @@ import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "#app/utils/cloud/activity";
 import { saveState } from "#app/utils/github/ghaCore";
+import { cloudEnv, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { installFromNpmTarball } from "#app/utils/setup/install";
 import {
@@ -1459,14 +1460,14 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         // @infraweaver-io/sandbox/nativeFsDenies.
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
-        ...runnerHomeWriteDenyClaude(process.env.HOME),
+        ...runnerHomeWriteDenyClaude(runnerEnv.HOME),
         // private keys and credential files in the runner home (ssh, cloud CLIs,
         // gh, docker, package-manager tokens). canonical: nativeFsDenies.
-        ...runnerHomeReadDenyClaude(process.env.HOME),
+        ...runnerHomeReadDenyClaude(runnerEnv.HOME),
         // the runner's own files ($GITHUB_STATE holds the Cloud run token,
         // $GITHUB_ENV reconfigures later steps) and Terraform state. See
         // nativeReadDenies.ts.
-        ...nativeReadDenyClaude(process.env, params.ctx.tmpdir),
+        ...nativeReadDenyClaude(liveEnv(), params.ctx.tmpdir),
         ...toolDeny,
       ],
     },
@@ -1520,7 +1521,7 @@ export function removeManagedSettings(
  * policy file in /etc for the rest of the job.
  */
 function installManagedSettings(params: ManagedSettingsParams): Disposable {
-  if (process.env.CI !== "true") return { [Symbol.dispose]() {} };
+  if (runnerEnv.CI !== "true") return { [Symbol.dispose]() {} };
 
   const content = JSON.stringify(buildManagedSettings(params), null, 2);
   try {
@@ -1806,8 +1807,8 @@ export const claude = agent({
     // The harness read its token from the environment at spawn, so a resume must be handed
     // the current one: the first process's copy may be the one that just lapsed.
     const withCurrentToken = () =>
-      hasManagedProxySession() && process.env.ANTHROPIC_AUTH_TOKEN
-        ? { ...runParams.env, ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN }
+      hasManagedProxySession() && cloudEnv.ANTHROPIC_AUTH_TOKEN
+        ? { ...runParams.env, ANTHROPIC_AUTH_TOKEN: cloudEnv.ANTHROPIC_AUTH_TOKEN }
         : runParams.env;
     // One re-mint per 401: a token the Cloud keeps refusing (the org is over its cap, the
     // run token was revoked) must not be retried again and again.

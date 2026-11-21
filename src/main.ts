@@ -25,6 +25,7 @@ import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { getMcpTokenRefresh, resolveTokens } from "#app/utils/github/token";
 import { resolveRun } from "#app/utils/github/workflow";
+import { unsetEnvVar } from "#app/utils/processEnv";
 import { handleAgentResult, type MainResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
@@ -113,8 +114,8 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // gated on shell mode: `shell: "enabled"` widens the command surface, it does
   // not grant credential access, and resolveTokens() above already took what the
   // engine needs. inheritEnv() also denies the pair, so this is defence in depth.
-  delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-  delete process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  unsetEnvVar("ACTIONS_ID_TOKEN_REQUEST_URL");
+  unsetEnvVar("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
 
   // create octokit with MCP token for GitHub API calls. the refresh fn lets it
   // re-acquire a fresh token on a 401 (post-mint replication window). see #891.

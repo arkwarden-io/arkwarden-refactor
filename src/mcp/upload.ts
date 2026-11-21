@@ -7,6 +7,7 @@ import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { runnerEnv } from "#app/utils/processEnv";
 import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/setup/moduleFetch";
 
 /** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
@@ -34,7 +35,7 @@ function isWithin(child: string, parent: string): boolean {
  */
 function resolveUploadPath(requested: string): string {
   const real = fs.realpathSync(requested);
-  const repoRoot = fs.realpathSync(process.env.GITHUB_WORKSPACE || process.cwd());
+  const repoRoot = fs.realpathSync(runnerEnv.GITHUB_WORKSPACE || process.cwd());
   const tmpRoot = fs.realpathSync(os.tmpdir());
 
   const inRepo = isWithin(real, repoRoot);

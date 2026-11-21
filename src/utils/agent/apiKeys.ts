@@ -19,6 +19,7 @@ import {
   VERTEX_SERVICE_ACCOUNT_JSON_ENV,
 } from "#app/utils/agent/vertex";
 import { getApiUrl } from "#app/utils/cloud/apiUrl";
+import { readRawEnv } from "#app/utils/processEnv";
 
 /** marker prefix on the throw message for the catch-side reclassification path */
 const MISSING_KEY_MARKER = "no API key found";
@@ -124,7 +125,7 @@ for full setup instructions, see ${DOC_LINKS.openaiCompatible}`;
 }
 
 function hasEnvVar(name: string): boolean {
-  const value = process.env[name];
+  const value = readRawEnv(name);
   return typeof value === "string" && value.length > 0;
 }
 

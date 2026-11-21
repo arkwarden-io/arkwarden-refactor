@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { PRODUCT_SLUG } from "#app/brand";
 import { log } from "#app/utils/cli";
+import { liveEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
 import packageJson from "#package.json" with { type: "json" };
 
@@ -129,7 +130,7 @@ function endpointForLog(endpoint: string): string {
  * and is not is worse than one that never tried.
  */
 export function resolveTracesEndpoint(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = liveEnv(),
 ): string | null {
   const protocol = env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL ?? env.OTEL_EXPORTER_OTLP_PROTOCOL;
   const signal = env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
@@ -171,7 +172,7 @@ export function resolveTracesEndpoint(
  * Arm the recorder for this run. Idempotent, and a no-op when no endpoint is
  * configured — every span helper below then costs a null check.
  */
-export function initTelemetry(env: Record<string, string | undefined> = process.env): void {
+export function initTelemetry(env: Record<string, string | undefined> = liveEnv()): void {
   if (initialised) return;
   initialised = true;
   const endpoint = resolveTracesEndpoint(env);

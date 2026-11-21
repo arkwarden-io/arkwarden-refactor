@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { BASELINE_FILE } from "#app/brand";
 import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
 import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
+import { runnerEnv } from "#app/utils/processEnv";
 
 export const BASELINE_FILENAME = BASELINE_FILE;
 
@@ -213,7 +214,7 @@ export function loadBaseline(cwd: string | undefined): Set<string> | null {
  */
 export function loadBaselineForRun(
   cwd: string,
-  baseRef: string | undefined = process.env.GITHUB_BASE_REF?.trim() || undefined,
+  baseRef: string | undefined = runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
 ): { keys: Set<string> | null; note?: string } {
   const head = loadBaseline(cwd);
   if (!baseRef) return { keys: head };

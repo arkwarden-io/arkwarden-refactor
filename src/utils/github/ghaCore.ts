@@ -2,9 +2,10 @@
 
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
+import { readRawEnv, runnerEnv } from "#app/utils/processEnv";
 
 export function getState(name: string): string {
-  return process.env[`STATE_${name}`] ?? "";
+  return readRawEnv(`STATE_${name}`) ?? "";
 }
 
 /**
@@ -23,7 +24,7 @@ export function getState(name: string): string {
  * hook to read it.
  */
 export function saveState(name: string, value: string): void {
-  const file = process.env.GITHUB_STATE;
+  const file = runnerEnv.GITHUB_STATE;
   if (!file) return;
   const delimiter = `ghadelimiter_${randomUUID()}`;
   if (name.includes(delimiter) || value.includes(delimiter)) {

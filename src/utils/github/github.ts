@@ -10,6 +10,7 @@ import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { cloudOidcAudience } from "#app/utils/cloud/apiUrl";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
+import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
 function isObject(value: unknown) {
   return typeof value === "object" && value !== null;
@@ -36,7 +37,7 @@ interface InstallationToken {
 function isOIDCAvailable(): boolean {
   // OIDC requires both env vars to be set (only in real GitHub Actions with id-token permission)
   return Boolean(
-    process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL && runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
   );
 }
 
@@ -46,8 +47,8 @@ function isOIDCAvailable(): boolean {
  * scrub so a mid-run token re-mint can still fetch a fresh OIDC JWT afterwards.
  */
 export function readOidcCreds(): OidcCreds | undefined {
-  const requestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-  const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  const requestUrl = runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL;
+  const requestToken = runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   return requestUrl && requestToken ? { requestUrl, requestToken } : undefined;
 }
 
@@ -140,7 +141,7 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
     : await core.getIDToken(cloudOidcAudience());
 
   const repos = [...(opts?.repos ?? [])];
-  const targetRepo = process.env.GITHUB_REPOSITORY?.split("/")[1];
+  const targetRepo = runnerEnv.GITHUB_REPOSITORY?.split("/")[1];
   if (targetRepo) {
     repos.push(targetRepo);
   }
@@ -298,7 +299,7 @@ const findInstallationId = async (
 
 // for local development only
 async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<string> {
-  if (!process.env.GITHUB_APP_ID || !process.env.GITHUB_PRIVATE_KEY) {
+  if (!runnerEnv.GITHUB_APP_ID || !runnerEnv.GITHUB_PRIVATE_KEY) {
     throw new Error(
       "cannot acquire token via GitHub App: GITHUB_APP_ID and GITHUB_PRIVATE_KEY must be set",
     );
@@ -312,8 +313,8 @@ async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<str
     ...appRequestDefaults,
     authStrategy: createAppAuth,
     auth: {
-      appId: process.env.GITHUB_APP_ID,
-      privateKey: process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, "\n"),
+      appId: runnerEnv.GITHUB_APP_ID,
+      privateKey: runnerEnv.GITHUB_PRIVATE_KEY.replace(/\\n/g, "\n"),
     },
   });
   const installationId = await findInstallationId(app, repoContext.owner, repoContext.name);
@@ -339,13 +340,13 @@ export async function ensureGitHubToken(): Promise<void> {
   // infraweaver-io/test-repo).
   if (isOIDCAvailable()) {
     const token = await acquireNewToken();
-    process.env.GITHUB_TOKEN = token;
+    setEnvVar("GITHUB_TOKEN", token);
     return;
   }
 
-  if (!process.env.GITHUB_TOKEN && !process.env.GH_TOKEN) {
+  if (!runnerEnv.GITHUB_TOKEN && !runnerEnv.GH_TOKEN) {
     const token = await acquireNewToken();
-    process.env.GITHUB_TOKEN = token;
+    setEnvVar("GITHUB_TOKEN", token);
   }
 }
 
@@ -376,7 +377,7 @@ export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<strin
   // workflow is missing `permissions: id-token: write`. surface an
   // actionable, customer-facing message; the GitHub-App branch below is
   // local-dev only. see #739.
-  if (process.env.GITHUB_ACTIONS === "true") {
+  if (runnerEnv.GITHUB_ACTIONS === "true") {
     throw new Error(
       `missing \`permissions: id-token: write\` on the ${PRODUCT_NAME} workflow job.\n` +
         "\n" +
@@ -406,7 +407,7 @@ export interface RepoContext {
  * Parse repository context from GITHUB_REPOSITORY environment variable.
  */
 export function parseRepoContext(): RepoContext {
-  const githubRepo = process.env.GITHUB_REPOSITORY;
+  const githubRepo = runnerEnv.GITHUB_REPOSITORY;
   if (!githubRepo) {
     throw new Error("GITHUB_REPOSITORY environment variable is required");
   }
@@ -490,7 +491,7 @@ export function createOctokit(
     // a stalled connection to GitHub would otherwise hang a tool call until the
     // run's activity watchdog; GitHub Enterprise Server is honoured as in token.ts
     request: { fetch: timeoutFetch },
-    ...(process.env.GITHUB_API_URL ? { baseUrl: process.env.GITHUB_API_URL } : {}),
+    ...(runnerEnv.GITHUB_API_URL ? { baseUrl: runnerEnv.GITHUB_API_URL } : {}),
     throttle: {
       // retry twice, and only for a wait short enough to sit through: a primary
       // limit reset can be most of an hour away

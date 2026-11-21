@@ -61,6 +61,7 @@ import {
   type InfraweaverFileValues,
   parseInfraweaverConfig,
 } from "#app/utils/config/infraweaverConfig";
+import { liveEnv } from "#app/utils/processEnv";
 
 /**
  * The file-readable keys that can weaken a verdict. Deliberately enumerated
@@ -194,7 +195,7 @@ const TRUSTED_NON_PR_EVENTS: ReadonlySet<string> = new Set(["push", "schedule"])
  * `GITHUB_REF` and the `repository.default_branch` the event payload carries.
  * False whenever either is missing or unreadable: not knowing is not a yes.
  */
-export function checkedOutRefIsDefaultBranch(env: NodeJS.ProcessEnv = process.env): boolean {
+export function checkedOutRefIsDefaultBranch(env: NodeJS.ProcessEnv = liveEnv()): boolean {
   const ref = env.GITHUB_REF?.trim();
   const eventPath = env.GITHUB_EVENT_PATH?.trim();
   if (!ref || !eventPath) return false;
@@ -203,7 +204,9 @@ export function checkedOutRefIsDefaultBranch(env: NodeJS.ProcessEnv = process.en
     const repository = (event as { repository?: { default_branch?: unknown } } | null)?.repository;
     const defaultBranch = repository?.default_branch;
     return (
-      typeof defaultBranch === "string" && defaultBranch !== "" && ref === `refs/heads/${defaultBranch}`
+      typeof defaultBranch === "string" &&
+      defaultBranch !== "" &&
+      ref === `refs/heads/${defaultBranch}`
     );
   } catch {
     return false;

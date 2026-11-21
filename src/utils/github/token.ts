@@ -9,6 +9,7 @@ import { stashKeylessOidcCreds } from "#app/utils/cloud/keylessOidc";
 import { runTokenClaimRedeemed } from "#app/utils/cloud/runTokenClaim";
 import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/github/github";
 import { isGitHubActions } from "#app/utils/globals";
+import { runnerEnv } from "#app/utils/processEnv";
 
 // re-export for `infraweaver gha token` subcommand
 export {
@@ -47,7 +48,7 @@ export function getJobToken(): string {
   }
 
   // fallback for test environment and local dev
-  const fallbackToken = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const fallbackToken = runnerEnv.GH_TOKEN || runnerEnv.GITHUB_TOKEN;
   if (fallbackToken) {
     return fallbackToken;
   }
@@ -98,7 +99,7 @@ type ResolveTokensParams = {
 export async function resolveTokens(params: ResolveTokensParams): Promise<TokenRef> {
   assert(!mcpTokenValue, "tokens are already resolved");
 
-  const externalToken = process.env.GH_TOKEN;
+  const externalToken = runnerEnv.GH_TOKEN;
 
   // external token takes precedence - use for both git and MCP
   if (externalToken) {
@@ -316,7 +317,7 @@ export async function revokeGitHubInstallationToken(token: string): Promise<void
   try {
     await new Octokit({
       auth: token,
-      baseUrl: process.env.GITHUB_API_URL || "https://api.github.com",
+      baseUrl: runnerEnv.GITHUB_API_URL || "https://api.github.com",
       request: { signal: AbortSignal.timeout(10_000) },
     }).rest.apps.revokeInstallationAccessToken();
     log.debug("» installation token revoked");

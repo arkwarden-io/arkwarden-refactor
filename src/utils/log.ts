@@ -10,6 +10,7 @@ import pc from "picocolors";
 import { table } from "table";
 import { isGitHubActions, isInsideDocker } from "#app/utils/globals";
 import { tableCell } from "#app/utils/markdownTable";
+import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
 
 // --- log prefix via AsyncLocalStorage ---
@@ -79,7 +80,7 @@ function emitInfo(line: string): void {
 const isRunnerDebugEnabled = () => core.isDebug();
 
 const isLocalDebugEnabled = () =>
-  process.env.LOG_LEVEL === "debug" || process.env.ACTIONS_STEP_DEBUG === "true";
+  actionEnv.LOG_LEVEL === "debug" || runnerEnv.ACTIONS_STEP_DEBUG === "true";
 
 const isDebugEnabled = () => isLocalDebugEnabled() || isRunnerDebugEnabled();
 
@@ -252,7 +253,7 @@ export async function writeSummary(text: string): Promise<void> {
   // that doesn't exist inside the container
   if (isInsideDocker) return;
 
-  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  if (!runnerEnv.GITHUB_STEP_SUMMARY) return;
 
   // LLM02: the job summary includes raw agent output — scrub secrets before it
   // lands in the durable GitHub Actions step summary. Idempotent + no-op on clean text.

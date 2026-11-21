@@ -134,6 +134,7 @@ import {
   markActivity,
   watchdogBudgetMs,
 } from "#app/utils/cloud/activity";
+import { cloudEnv, liveEnv } from "#app/utils/processEnv";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { OPENTOFU_MCP_SERVER_NAME } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
@@ -1508,14 +1509,14 @@ export const opencode = agent({
       read: {
         "*": "allow",
         ...GIT_NATIVE_READ_DENY_OPENCODE,
-        ...nativeFileDenyOpencode(process.env, ctx.tmpdir),
+        ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
       },
       // `edit` is opencode's one write permission (edit, write, patch, multiedit), so
       // the runner files ($GITHUB_ENV, $GITHUB_PATH) and state get the same denies
       edit: {
         "*": "allow",
         ...GIT_NATIVE_WRITE_DENY_OPENCODE,
-        ...nativeFileDenyOpencode(process.env, ctx.tmpdir),
+        ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
       },
     });
 
@@ -1533,7 +1534,7 @@ export const opencode = agent({
       // sandbox + any dependency-install subprocess never inherit it.
       [MCP_SERVER_TOKEN_ENV]: ctx.mcpServerToken,
       GOOGLE_GENERATIVE_AI_API_KEY:
-        process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY,
+        cloudEnv.GOOGLE_GENERATIVE_AI_API_KEY || cloudEnv.GEMINI_API_KEY,
     };
     if (codexAuth) {
       env.XDG_DATA_HOME = codexAuth.xdgDataHome;

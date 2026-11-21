@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS } from "@infraweaver-io/sandbox/activity";
+import { actionEnv, readRawEnv, runnerEnv } from "#app/utils/processEnv";
 
 /**
  * Re-exported so the budgets named here cannot drift from the ones `spawn()`
@@ -9,9 +10,9 @@ export { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS };
 
 function isMonitorDebugEnabled(): boolean {
   return (
-    process.env.ACTIONS_STEP_DEBUG === "true" ||
-    process.env.RUNNER_DEBUG === "1" ||
-    process.env.LOG_LEVEL === "debug"
+    runnerEnv.ACTIONS_STEP_DEBUG === "true" ||
+    runnerEnv.RUNNER_DEBUG === "1" ||
+    actionEnv.LOG_LEVEL === "debug"
   );
 }
 
@@ -56,7 +57,7 @@ export const AGENT_FIRST_EVENT_TIMEOUT_MS = 120_000;
  * to prevent, even if it is set in a customer's workflow env.
  */
 export function watchdogBudgetMs(compiled: number, envVar: string): number {
-  const raw = Number(process.env[envVar]);
+  const raw = Number(readRawEnv(envVar));
   if (!Number.isFinite(raw) || raw <= 0) return compiled;
   return Math.min(compiled, raw);
 }

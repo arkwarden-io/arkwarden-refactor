@@ -23,6 +23,7 @@ import { runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { readRawEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
@@ -175,7 +176,7 @@ const CLOUD_CRED_SIGNALS = [
 ] as const;
 
 function hasCloudCredentials(): boolean {
-  return CLOUD_CRED_SIGNALS.some((k) => !!process.env[k]);
+  return CLOUD_CRED_SIGNALS.some((k) => !!readRawEnv(k));
 }
 
 // env vars terraform/providers legitimately consume, re-admitted past the
@@ -221,6 +222,7 @@ const LLM_CRED_DENY = new Set([
 
 export function collectCloudCredentials(): Record<string, string> {
   const env: Record<string, string> = {};
+  // env-direct: filters the whole inherited environment down to the cloud credentials the plan child needs
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
     if (LLM_CRED_DENY.has(k)) continue; // never leak a model-provider key, even if it matches a cloud prefix

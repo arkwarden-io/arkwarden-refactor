@@ -24,6 +24,7 @@
  */
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /**
  * Dedicated subdirectory (relative to the run's tmpdir) that holds module-fetch
@@ -74,7 +75,7 @@ export function buildModuleFetchGitEnv(token: string, hosts: string[]): Record<s
  * the GitHub host the run executes against (a GitHub Enterprise Server instance
  * via `GITHUB_SERVER_URL`) when it differs. Reads the env; pure given it.
  */
-export function moduleFetchHosts(serverUrl = process.env.GITHUB_SERVER_URL): string[] {
+export function moduleFetchHosts(serverUrl = runnerEnv.GITHUB_SERVER_URL): string[] {
   const hosts = ["github.com"];
   if (serverUrl) {
     try {

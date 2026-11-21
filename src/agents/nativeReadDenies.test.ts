@@ -90,7 +90,7 @@ describe("nativeFileDenyOpencode", () => {
   it("is what opencode's edit permission is built from, after the git write denies", () => {
     const src = readFileSync("src/agents/opencode.ts", "utf8");
     expect(src).toMatch(
-      /edit: \{[^}]*GIT_NATIVE_WRITE_DENY_OPENCODE,[^}]*nativeFileDenyOpencode\(process\.env, ctx\.tmpdir\)/s,
+      /edit: \{[^}]*GIT_NATIVE_WRITE_DENY_OPENCODE,[^}]*nativeFileDenyOpencode\(liveEnv\(\), ctx\.tmpdir\)/s,
     );
   });
 });

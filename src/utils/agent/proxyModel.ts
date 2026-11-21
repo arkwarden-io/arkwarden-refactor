@@ -5,6 +5,7 @@ import type { ModelGateResult } from "#app/utils/agent/agent";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { BillingError } from "#app/utils/cloud/billingErrors";
 import type { AccountPlan } from "#app/utils/cloud/runContext";
+import { cloudEnv, setEnvVar } from "#app/utils/processEnv";
 import { registerSecret } from "#app/utils/redact";
 
 /**
@@ -68,7 +69,7 @@ function isSafeProxyEndpoint(endpoint: string): boolean {
     return false;
   }
   if (url.protocol !== "https:") return false;
-  const pinned = (process.env.INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS ?? "")
+  const pinned = (cloudEnv.INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS ?? "")
     .split(",")
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
@@ -135,7 +136,7 @@ export function managedProxyEnv(token: string, endpoint: string): Record<string,
 /** Apply a model-routing env patch to the process. The one place env is mutated, and
  *  the caller does it explicitly with a value it can see (no hidden side effect). */
 export function applyModelEnv(env: Record<string, string>): void {
-  for (const [key, value] of Object.entries(env)) process.env[key] = value;
+  for (const [key, value] of Object.entries(env)) setEnvVar(key, value);
 }
 
 /** Mint a managed-model proxy token from the Cloud. Never throws — network/parse

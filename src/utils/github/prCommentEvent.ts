@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { liveEnv } from "#app/utils/processEnv";
 
 /** A comment on a pull request's conversation that started this run. */
 export interface PrCommentRunContext {
@@ -55,7 +56,7 @@ export function parsePrCommentEvent(
 
 /** {@link parsePrCommentEvent} over the runner's event file; undefined when unreadable. */
 export function readPrCommentEvent(
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = liveEnv(),
 ): PrCommentRunContext | undefined {
   if (env.GITHUB_EVENT_NAME !== "issue_comment" || !env.GITHUB_EVENT_PATH) return undefined;
   try {

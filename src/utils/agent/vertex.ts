@@ -6,6 +6,7 @@ import { VERTEX_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
 import { PRODUCT_SLUG } from "#app/brand";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { hasEnvVar } from "#app/utils/env";
+import { actionEnv, readRawEnv, runnerEnv, setEnvVar, unsetEnvVar } from "#app/utils/processEnv";
 
 export const VERTEX_SERVICE_ACCOUNT_JSON_ENV = "VERTEX_SERVICE_ACCOUNT_JSON";
 const GOOGLE_APPLICATION_CREDENTIALS_ENV = "GOOGLE_APPLICATION_CREDENTIALS";
@@ -24,7 +25,7 @@ function isVertexRoute(model: string | undefined): boolean {
 }
 
 export function readProjectIdFromVertexServiceAccountJson(): string | undefined {
-  const blob = process.env[VERTEX_SERVICE_ACCOUNT_JSON_ENV];
+  const blob = readRawEnv(VERTEX_SERVICE_ACCOUNT_JSON_ENV);
   if (!blob) return undefined;
 
   try {
@@ -40,7 +41,7 @@ export function readProjectIdFromVertexServiceAccountJson(): string | undefined 
 }
 
 function createSecretDir(): string {
-  const base = process.env.INFRAWEAVER_SECRET_HOME || process.env.HOME || homedir();
+  const base = actionEnv.INFRAWEAVER_SECRET_HOME || runnerEnv.HOME || homedir();
   const secretDir = join(base, `.${PRODUCT_SLUG}`, "secrets", randomUUID());
   mkdirSync(secretDir, { recursive: true, mode: 0o700 });
   return secretDir;
@@ -51,17 +52,17 @@ export function materializeVertexCredentials(params: {
 }): VertexCredentials | undefined {
   if (!isVertexRoute(params.model)) return undefined;
 
-  const blob = process.env[VERTEX_SERVICE_ACCOUNT_JSON_ENV];
+  const blob = readRawEnv(VERTEX_SERVICE_ACCOUNT_JSON_ENV);
   if (!blob) return undefined;
 
   const secretDir = createSecretDir();
   const credentialsPath = join(secretDir, "vertex-sa.json");
   writeFileSync(credentialsPath, blob, { mode: 0o600 });
-  process.env[GOOGLE_APPLICATION_CREDENTIALS_ENV] = credentialsPath;
+  setEnvVar(GOOGLE_APPLICATION_CREDENTIALS_ENV, credentialsPath);
 
   const projectId = readProjectIdFromVertexServiceAccountJson();
   if (projectId && !hasEnvVar(GOOGLE_CLOUD_PROJECT_ENV)) {
-    process.env[GOOGLE_CLOUD_PROJECT_ENV] = projectId;
+    setEnvVar(GOOGLE_CLOUD_PROJECT_ENV, projectId);
   }
 
   return { credentialsPath, secretDir };
@@ -70,7 +71,7 @@ export function materializeVertexCredentials(params: {
 export function cleanupVertexCredentials(credentials: VertexCredentials | undefined): void {
   if (!credentials) return;
   rmSync(credentials.secretDir, { recursive: true, force: true });
-  delete process.env[GOOGLE_APPLICATION_CREDENTIALS_ENV];
+  unsetEnvVar(GOOGLE_APPLICATION_CREDENTIALS_ENV);
 }
 
 export function applyClaudeVertexEnv(env: Record<string, string | undefined>): void {

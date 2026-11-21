@@ -4,11 +4,12 @@ import { errorMessage, errorMessageOr } from "@infraweaver-io/core/errors";
 import arg from "arg";
 import { main } from "#app/main";
 import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/github/token";
+import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
 // GitHub Actions runs the action entry point with the node24 binary specified
 // in action.yml, but doesn't add that binary's directory to PATH. Without this,
 // spawned processes (pnpm, npm, etc.) resolve to the runner's default node (v20).
-process.env.PATH = `${dirname(process.execPath)}:${process.env.PATH}`;
+setEnvVar("PATH", `${dirname(process.execPath)}:${runnerEnv.PATH}`);
 
 const STATE_TOKEN = "token";
 

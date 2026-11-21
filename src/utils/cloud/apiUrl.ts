@@ -1,6 +1,7 @@
 import { OIDC_AUDIENCE } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { resolveApiUrl } from "#app/utils/cloud/cloudFetchCore";
+import { cloudEnv } from "#app/utils/processEnv";
 
 /**
  * resolve the Infraweaver API base URL. validation (https enforcement, the
@@ -24,7 +25,7 @@ export function getApiUrl(): string {
  * `API_URL=http://localhost:3000` — sets `API_URL` explicitly.
  */
 export function isBackendConfigured(): boolean {
-  return Boolean(process.env.API_URL);
+  return Boolean(cloudEnv.API_URL);
 }
 
 /**
@@ -38,5 +39,5 @@ export function isBackendConfigured(): boolean {
  * Single-source so all three engine call sites can never drift from the Cloud default.
  */
 export function cloudOidcAudience(): string {
-  return process.env.GITHUB_OIDC_AUDIENCE || OIDC_AUDIENCE;
+  return cloudEnv.GITHUB_OIDC_AUDIENCE || OIDC_AUDIENCE;
 }

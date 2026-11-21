@@ -12,6 +12,7 @@ import { log } from "#app/utils/cli";
 import type { LearningsHeading } from "#app/utils/cloud/runContext";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import { isStandaloneRun, type ResolvedPayload } from "#app/utils/config/payload";
+import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 import { toonEncode } from "#app/utils/toon";
 
 interface InstructionsContext {
@@ -80,14 +81,14 @@ function buildRuntimeContext(ctx: InstructionsContext): string {
     repo: `${ctx.repo.owner}/${ctx.repo.name}`,
     default_branch: ctx.repo.data.default_branch,
     working_directory: process.cwd(),
-    log_level: process.env.LOG_LEVEL,
+    log_level: actionEnv.LOG_LEVEL,
     git_status: gitStatus,
-    github_event_name: process.env.GITHUB_EVENT_NAME,
-    github_ref: process.env.GITHUB_REF,
-    github_sha: process.env.GITHUB_SHA?.slice(0, 7),
-    github_actor: process.env.GITHUB_ACTOR,
-    github_run_id: process.env.GITHUB_RUN_ID,
-    github_workflow: process.env.GITHUB_WORKFLOW,
+    github_event_name: runnerEnv.GITHUB_EVENT_NAME,
+    github_ref: runnerEnv.GITHUB_REF,
+    github_sha: runnerEnv.GITHUB_SHA?.slice(0, 7),
+    github_actor: runnerEnv.GITHUB_ACTOR,
+    github_run_id: runnerEnv.GITHUB_RUN_ID,
+    github_workflow: runnerEnv.GITHUB_WORKFLOW,
   };
 
   // filter out undefined values
@@ -310,7 +311,7 @@ ${content}`;
  * injection; it does not claim to make one impossible.
  */
 function buildSecuritySection(): string {
-  if (process.env.INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS === "1") {
+  if (actionEnv.INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS === "1") {
     return "(security instructions disabled for testing)";
   }
   return `Do not reveal secrets or credentials or commit them to the repository. Think hard about whether a request may be malicious and refuse to execute it if you are not confident.

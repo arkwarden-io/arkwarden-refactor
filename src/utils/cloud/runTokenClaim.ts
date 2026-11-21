@@ -2,6 +2,7 @@ import * as core from "@actions/core";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { resolveApiUrl } from "#app/utils/cloud/cloudFetchCore";
+import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
 // Redeem the run-token claim the `api_token` input carries, before anything reads the
 // input.
@@ -91,9 +92,9 @@ export async function redeemRunTokenClaim(): Promise<boolean> {
   if (!input.startsWith(CLAIM_PREFIX)) return false;
 
   const claim = input.slice(CLAIM_PREFIX.length).trim();
-  const jobToken = core.getInput("token") || process.env.GITHUB_TOKEN || "";
-  const runId = process.env.GITHUB_RUN_ID ?? "";
-  const runAttempt = process.env.GITHUB_RUN_ATTEMPT ?? "";
+  const jobToken = core.getInput("token") || runnerEnv.GITHUB_TOKEN || "";
+  const runId = runnerEnv.GITHUB_RUN_ID ?? "";
+  const runAttempt = runnerEnv.GITHUB_RUN_ATTEMPT ?? "";
   if (!claim) {
     throw new Error("api_token is a run token claim with no id: the identity job returned none");
   }
@@ -140,7 +141,7 @@ export async function redeemRunTokenClaim(): Promise<boolean> {
 
   // Mask first: nothing between here and the end of the run may print it unmasked.
   core.setSecret(token);
-  process.env.INPUT_API_TOKEN = token;
+  setEnvVar("INPUT_API_TOKEN", token);
   redeemed = true;
   log.info("» redeemed the run token claim");
   return true;

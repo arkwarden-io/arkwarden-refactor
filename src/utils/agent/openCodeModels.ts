@@ -32,6 +32,7 @@ import { spawnSync } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
 import { getModelEnvVars } from "@infraweaver-io/models/catalog";
 import { log } from "#app/utils/cli";
+import { liveEnv } from "#app/utils/processEnv";
 
 /**
  * Anthropic credentials that ONLY claude-code can present. opencode's anthropic
@@ -72,7 +73,7 @@ function readModels(cliPath: string): Set<string> {
   const result = spawnSync(cliPath, ["models"], {
     encoding: "utf-8",
     timeout: 30_000,
-    env: process.env,
+    env: liveEnv(),
     stdio: ["ignore", "pipe", "pipe"],
   });
   if (result.status !== 0) {

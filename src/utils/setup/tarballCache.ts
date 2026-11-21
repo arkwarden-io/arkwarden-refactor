@@ -37,6 +37,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { log } from "#app/utils/cli";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /**
  * Cache key for one package version.
@@ -122,7 +123,7 @@ export async function saveTarball(params: {
 export function tarballCachePath(packageName: string, version: string): string {
   const safe = packageName.replace(/[@/]/g, "-").replace(/^-/, "");
   return join(
-    process.env.RUNNER_TEMP || tmpdir(),
+    runnerEnv.RUNNER_TEMP || tmpdir(),
     "infraweaver-npm-tarballs",
     `${safe}-${version}.tgz`,
   );

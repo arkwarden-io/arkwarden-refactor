@@ -96,6 +96,7 @@ import type { AccountPlan } from "#app/utils/cloud/runContext";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import { isStandaloneRun, type ResolvedPayload } from "#app/utils/config/payload";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
+import { actionEnv } from "#app/utils/processEnv";
 import packageJson from "#package.json" with { type: "json" };
 
 export interface ToolContext {
@@ -146,7 +147,7 @@ const mcpHost = "127.0.0.1";
 const mcpEndpoint = "/mcp";
 
 function readEnvPort(): number | null {
-  const rawPort = process.env.INFRAWEAVER_MCP_PORT;
+  const rawPort = actionEnv.INFRAWEAVER_MCP_PORT;
   if (!rawPort) return null;
   const parsed = Number.parseInt(rawPort, 10);
   if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 65535) {

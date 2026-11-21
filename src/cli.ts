@@ -9,8 +9,9 @@ import { runCli as runGhaCli } from "#app/commands/gha";
 import { runMcpCli } from "#app/commands/mcp";
 import { runRedactPlanCli } from "#app/commands/redactPlan";
 import { runVerifyEvidenceCli } from "#app/commands/verifyEvidence";
+import { actionEnv } from "#app/utils/processEnv";
 
-const VERSION = process.env.CLI_VERSION ?? "0.0.0";
+const VERSION = actionEnv.CLI_VERSION ?? "0.0.0";
 const bin = basename(process.argv[1] || "");
 const PROG = bin === "pf" || bin === PRODUCT_SLUG ? bin : PRODUCT_SLUG;
 const rawArgs = process.argv.slice(2);

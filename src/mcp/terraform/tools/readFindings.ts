@@ -12,6 +12,7 @@ import { parseFindingsFile } from "#app/mcp/terraform/findings";
 import { type Concern, SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
+import { actionEnv } from "#app/utils/processEnv";
 
 const ReadFindingsParams = type({
   "path?": type.string.describe(
@@ -47,7 +48,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       // `findings.json` as a symlink aims it anywhere on the runner without
       // needing to influence the agent. Only $INFRAWEAVER_FINDINGS_PATH stays
       // unconfined: it comes from the operator's workflow, not the pull request.
-      const envFindingsPath = process.env.INFRAWEAVER_FINDINGS_PATH;
+      const envFindingsPath = actionEnv.INFRAWEAVER_FINDINGS_PATH;
       const findingsPath =
         path || !envFindingsPath ? resolveWithinCwd(cwd, path ?? "findings.json") : envFindingsPath;
       let raw: string;

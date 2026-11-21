@@ -26,6 +26,7 @@ import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { hasEnvVar } from "#app/utils/env";
+import { actionEnv, readRawEnv } from "#app/utils/processEnv";
 
 /**
  * Credentials the Claude Code harness can authenticate with.
@@ -68,7 +69,7 @@ function hasVertexAuth(): boolean {
 function resolveSlug(slug: string): string | undefined {
   const alias = resolveDisplayAlias(slug);
   if (alias?.routing === "bedrock") {
-    const bedrockId = process.env[BEDROCK_MODEL_ID_ENV]?.trim();
+    const bedrockId = readRawEnv(BEDROCK_MODEL_ID_ENV)?.trim();
     if (!bedrockId) {
       throw new Error(
         `${BEDROCK_MODEL_ID_ENV} ${BYOK_SLUG_MARKER} "${slug}". ` +
@@ -79,7 +80,7 @@ function resolveSlug(slug: string): string | undefined {
     return bedrockId;
   }
   if (alias?.routing === "vertex") {
-    const vertexId = process.env[VERTEX_MODEL_ID_ENV]?.trim();
+    const vertexId = readRawEnv(VERTEX_MODEL_ID_ENV)?.trim();
     if (!vertexId) {
       throw new Error(
         `${VERTEX_MODEL_ID_ENV} ${BYOK_SLUG_MARKER} "${slug}". ` +
@@ -90,7 +91,7 @@ function resolveSlug(slug: string): string | undefined {
     return vertexId;
   }
   if (alias?.routing === "openai-compatible") {
-    const modelId = process.env[OPENAI_COMPATIBLE_MODEL_ID_ENV]?.trim();
+    const modelId = readRawEnv(OPENAI_COMPATIBLE_MODEL_ID_ENV)?.trim();
     if (!modelId) {
       throw new Error(
         `${OPENAI_COMPATIBLE_MODEL_ID_ENV} ${BYOK_SLUG_MARKER} "${slug}". ` +
@@ -117,7 +118,7 @@ function resolveSlug(slug: string): string | undefined {
  *   3. undefined — agent will auto-select.
  */
 export function resolveModel(ctx: { slug?: string | undefined }): string | undefined {
-  const envModel = process.env.INFRAWEAVER_MODEL?.trim();
+  const envModel = actionEnv.INFRAWEAVER_MODEL?.trim();
   if (envModel) {
     return resolveSlug(envModel) ?? envModel;
   }
@@ -135,7 +136,7 @@ export function resolveModel(ctx: { slug?: string | undefined }): string | undef
 
 export function resolveAgent(ctx: { model?: string | undefined }): Agent {
   // 1. explicit env var override (escape hatch)
-  const envAgent = process.env.INFRAWEAVER_AGENT?.trim();
+  const envAgent = actionEnv.INFRAWEAVER_AGENT?.trim();
   if (envAgent) {
     if (envAgent in agents) {
       return agents[envAgent as keyof typeof agents];

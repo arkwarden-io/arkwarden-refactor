@@ -25,6 +25,7 @@ import {
   keylessSigningPossible as sharedKeylessSigningPossible,
 } from "@infraweaver-io/attest/keyless";
 import { ENV_PREFIX, PRIMARY_DOMAIN } from "#app/brand";
+import { liveEnv } from "#app/utils/processEnv";
 
 export type { InTotoStatement } from "@infraweaver-io/attest/keyless";
 export { keylessBundlePath, keylessSignStatement } from "@infraweaver-io/attest/keyless";
@@ -37,13 +38,13 @@ export const INFRAWEAVER_ATTESTATION_PREDICATE_TYPE =
 
 /** Opt-in check — keyless signing performs live Fulcio/Rekor calls, so it never
  *  runs unless explicitly enabled. Distinct from {@link keylessSigningPossible}. */
-export function keylessSigningEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+export function keylessSigningEnabled(env: NodeJS.ProcessEnv = liveEnv()): boolean {
   return sharedKeylessSigningEnabled(env, KEYLESS_SIGNING_ENV);
 }
 
 /** True when keyless signing is both enabled AND an ambient OIDC identity was
  *  captured (running in CI with id-token:write). The emit tools gate on this. */
-export function keylessSigningPossible(env: NodeJS.ProcessEnv = process.env): boolean {
+export function keylessSigningPossible(env: NodeJS.ProcessEnv = liveEnv()): boolean {
   return sharedKeylessSigningPossible(env, KEYLESS_SIGNING_ENV);
 }
 

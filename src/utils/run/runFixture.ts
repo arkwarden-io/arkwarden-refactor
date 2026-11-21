@@ -9,6 +9,7 @@ import type { AgentResult } from "#app/agents/shared";
 import { type Inputs, main } from "#app/main";
 import { log } from "#app/utils/cli";
 import { ensureGitHubToken } from "#app/utils/github/github";
+import { actionEnv, setEnvVar } from "#app/utils/processEnv";
 import { setupTestRepo } from "#app/utils/setup/setup";
 
 export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult> {
@@ -21,8 +22,8 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
   // empty gitconfigs so this is a no-op there; locally it makes `pnpm dev:run`
   // and real runs produce identical git state. `os.devNull` canonicalizes
   // the null device across Unix (`/dev/null`) and Windows (`\\.\nul`).
-  process.env.GIT_CONFIG_GLOBAL = devNull;
-  process.env.GIT_CONFIG_SYSTEM = devNull;
+  setEnvVar("GIT_CONFIG_GLOBAL", devNull);
+  setEnvVar("GIT_CONFIG_SYSTEM", devNull);
 
   const tempParent = await mkdtemp(join(tmpdir(), "infraweaver-dev-run-"));
   const tempDir = join(tempParent, "repo");
@@ -33,23 +34,23 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
     process.chdir(tempDir);
 
     // optional pre-agent setup (e.g. seed symlinks for adversarial fixtures).
-    if (process.env.INFRAWEAVER_TEST_REPO_SETUP) {
+    if (actionEnv.INFRAWEAVER_TEST_REPO_SETUP) {
       log.info("» running repo setup commands...");
-      execSync(process.env.INFRAWEAVER_TEST_REPO_SETUP, {
+      execSync(actionEnv.INFRAWEAVER_TEST_REPO_SETUP, {
         cwd: tempDir,
         stdio: "pipe",
       });
     }
 
     // tell main() to use the cloned tempDir instead of the GHA workspace path.
-    process.env.GITHUB_WORKSPACE = tempDir;
+    setEnvVar("GITHUB_WORKSPACE", tempDir);
 
     const inputs: Inputs =
       typeof inputsOrPrompt === "string" ? { prompt: inputsOrPrompt } : inputsOrPrompt;
 
     for (const [key, value] of Object.entries(inputs)) {
       if (value !== undefined && value !== null) {
-        process.env[`INPUT_${key.toUpperCase()}`] = String(value);
+        setEnvVar(`INPUT_${key.toUpperCase()}`, String(value));
       }
     }
 

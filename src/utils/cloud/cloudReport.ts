@@ -31,6 +31,7 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { cloudOidcAudience, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { runnerEnv } from "#app/utils/processEnv";
 
 // The OIDC audience the tokenless path requests; resolved via `cloudOidcAudience()` so it
 // matches the Cloud's `expectedOidcAudience()` and stays operator-overridable from a
@@ -356,13 +357,13 @@ export function buildReportBody(toolState: ToolState) {
       : {}),
   }));
 
-  const runNumber = Number(process.env.GITHUB_RUN_NUMBER);
+  const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   // DASH-1 which pull request this run belongs to, so the Cloud can group runs by
   // PR instead of only by repo. Read from GITHUB_REF (`refs/pull/<n>/merge`)
   // rather than the event payload: it is present for EVERY pull_request-triggered
   // run whatever the mode or event type, needs no plumbing through toolState, and
   // is absent on a push/schedule run — which is exactly when there is no PR.
-  const prNumber = pullRequestNumber(process.env.GITHUB_REF);
+  const prNumber = pullRequestNumber(runnerEnv.GITHUB_REF);
   // The refactor (modularise) proof, present only on a Refactor run — keeps the
   // wire clean (and the server's run.refactor optional) on every other mode.
   const refactor = buildRefactorReport(toolState);
@@ -413,7 +414,7 @@ export function buildReportBody(toolState: ToolState) {
       expires: s.expires ?? undefined,
     }));
   return {
-    commit_sha: process.env.GITHUB_SHA || undefined,
+    commit_sha: runnerEnv.GITHUB_SHA || undefined,
     posture: derivePosture(concerns),
     // Cyber Essentials posture (0–100) — what the dashboard's "CE SCORE" shows.
     ce_score: cyberEssentialsScore(concerns),
@@ -435,12 +436,12 @@ export function buildReportBody(toolState: ToolState) {
       // The CI run's native id — the same value patchWorkflowRunFields PATCHes
       // /workflow-run/{id} with, so Cloud can attach the late usage/cost telemetry
       // to the run row this report creates.
-      external_run_id: process.env.GITHUB_RUN_ID || undefined,
+      external_run_id: runnerEnv.GITHUB_RUN_ID || undefined,
       mode: normalizeMode(toolState.selectedMode),
       // DASH-1 — undefined on a push/schedule run, which is what tells the Cloud
       // this run belongs to the repo's posture rather than to a pull request.
       pr_number: prNumber,
-      trigger: process.env.GITHUB_EVENT_NAME || undefined,
+      trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
       status: "success" as const,
       // The engine crosswalk revision each finding's `compliance[]` was computed
       // against — stamped so a historical run's verdicts stay reproducible after
@@ -458,16 +459,16 @@ export function buildReportBody(toolState: ToolState) {
  * is named explicitly: any other mode takes the Cloud's full repository path.
  */
 export function buildReviewReportBody(review: ReviewBlock) {
-  const runNumber = Number(process.env.GITHUB_RUN_NUMBER);
+  const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   return {
-    commit_sha: process.env.GITHUB_SHA || undefined,
+    commit_sha: runnerEnv.GITHUB_SHA || undefined,
     findings: [],
     run: {
       run_number: Number.isInteger(runNumber) ? runNumber : undefined,
-      external_run_id: process.env.GITHUB_RUN_ID || undefined,
+      external_run_id: runnerEnv.GITHUB_RUN_ID || undefined,
       mode: "terraformcodereview",
-      pr_number: pullRequestNumber(process.env.GITHUB_REF),
-      trigger: process.env.GITHUB_EVENT_NAME || undefined,
+      pr_number: pullRequestNumber(runnerEnv.GITHUB_REF),
+      trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
       status: "success" as const,
       engine_crosswalk_version: ENGINE_CROSSWALK_VERSION,
       review,

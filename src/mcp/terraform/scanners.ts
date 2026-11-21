@@ -79,6 +79,7 @@ import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 import { bootstrapInfraweaverDataDir, INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
+import { liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 // dirs already `terraform init`-ed this process, each with the module calls and
@@ -156,7 +157,7 @@ let pluginCacheDir: string | undefined;
  */
 function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
   if (!pluginCacheDir) {
-    const kept = process.env.TF_PLUGIN_CACHE_DIR;
+    const kept = runnerEnv.TF_PLUGIN_CACHE_DIR;
     if (kept) {
       mkdirSync(kept, { recursive: true });
       pluginCacheDir = kept;
@@ -327,7 +328,7 @@ const MAX_INIT_CONCURRENCY = 8;
  * positive integer falls back to the default; the ceiling keeps a typo from
  * fanning out a download per root.
  */
-export function initConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+export function initConcurrency(env: NodeJS.ProcessEnv = liveEnv()): number {
   const raw = env.INFRAWEAVER_INIT_CONCURRENCY?.trim();
   if (!raw || !/^\d+$/.test(raw)) return DEFAULT_INIT_CONCURRENCY;
   const n = Number(raw);
@@ -1014,7 +1015,7 @@ const dataDirWritable = (): boolean => {
  *  or no passwordless sudo): the temp dir is reachable by the agent, so tflint
  *  is then not run on an untrusted tree. */
 function untrustedTflintBase(): string | undefined {
-  if (process.env.CI !== "true") return undefined;
+  if (runnerEnv.CI !== "true") return undefined;
   if (dataDirWritable()) return INFRAWEAVER_DATA_DIR;
   try {
     bootstrapInfraweaverDataDir();

@@ -14,6 +14,7 @@ import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
 import { INFRAWEAVER_CONFIG_FILENAMES } from "#app/utils/config/infraweaverConfig";
+import { runnerEnv } from "#app/utils/processEnv";
 
 type SuppressionSource = ConcernSuppression["source"];
 
@@ -405,7 +406,7 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
  */
 export function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
-  const baseRef = process.env.GITHUB_BASE_REF?.trim() || undefined;
+  const baseRef = runnerEnv.GITHUB_BASE_REF?.trim() || undefined;
   if (!baseRef) return loadSuppressionPolicy(root);
 
   const source = readConfigAtBaseRef(root, baseRef);

@@ -70,6 +70,7 @@ import {
 } from "#app/utils/agent/providerErrors";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { BillingError, formatBillingErrorSummary } from "#app/utils/cloud/billingErrors";
+import { runnerEnv } from "#app/utils/processEnv";
 
 export type RenderedRunError = {
   summary: string;
@@ -106,9 +107,9 @@ function formatGenericFailure(errorMessage: string): string {
  * already carries rerun / model context.
  */
 function formatMinimalFailureComment(repo: { owner: string; name: string }): string {
-  const runId = process.env.GITHUB_RUN_ID;
+  const runId = runnerEnv.GITHUB_RUN_ID;
   if (!runId) return "**Run failed.**";
-  const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
+  const server = runnerEnv.GITHUB_SERVER_URL ?? "https://github.com";
   const url = `${server}/${repo.owner}/${repo.name}/actions/runs/${runId}`;
   return `**Run failed.** [View the logs →](${url})`;
 }

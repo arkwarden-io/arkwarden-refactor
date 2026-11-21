@@ -25,6 +25,7 @@
 
 import { cloudFetch, DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
 import * as core from "#app/utils/github/ghaCore";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /** The state key the main step writes so this hook knows where to report. */
 export const TERMINAL_STATE_KEY = "run_terminal";
@@ -62,7 +63,7 @@ export function saveRunTerminalState(input: {
   apiToken: string | null | undefined;
   repo: { owner: string; name: string };
 }): void {
-  const externalRunId = process.env.GITHUB_RUN_ID;
+  const externalRunId = runnerEnv.GITHUB_RUN_ID;
   if (!input.apiToken || !externalRunId) return;
   const state: RunTerminalState = {
     apiToken: input.apiToken,

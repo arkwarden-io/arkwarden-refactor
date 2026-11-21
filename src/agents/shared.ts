@@ -280,6 +280,7 @@ export function baseAgentEnv(
   homeEnv: { HOME: string; XDG_CONFIG_HOME: string },
   repoDir: string,
 ): NodeJS.ProcessEnv {
+  // env-direct: the agent child inherits the whole runner environment on purpose
   return { ...process.env, ...homeEnv, PWD: repoDir };
 }
 

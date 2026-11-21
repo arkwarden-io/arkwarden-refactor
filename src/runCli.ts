@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCT_SLUG } from "#app/brand";
+import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 import actionPackageJson from "#package.json" with { type: "json" };
 
 interface RunInfraweaverCliParams {
@@ -112,6 +113,7 @@ function resolveExecutable(params: { command: string; env: NodeJS.ProcessEnv }):
 function createRuntimeContext(): RuntimeContext {
   const actionRoot = dirname(fileURLToPath(import.meta.url));
   const nodeBinDir = dirname(process.execPath);
+  // env-direct: the CLI child inherits the whole environment, with the registry pinned below
   const env: NodeJS.ProcessEnv = { ...process.env };
   env.npm_config_registry = NPM_REGISTRY;
   env.COREPACK_NPM_REGISTRY = NPM_REGISTRY;
@@ -124,12 +126,12 @@ function createRuntimeContext(): RuntimeContext {
   // migration renamed the prefix). tracked: #713
   env.npm_config_min_release_age = "0";
   env.pnpm_config_minimum_release_age = "0";
-  const currentPath = process.env.PATH ?? "";
+  const currentPath = runnerEnv.PATH ?? "";
   env.PATH = currentPath ? `${nodeBinDir}${delimiter}${currentPath}` : nodeBinDir;
 
   return {
-    actionRef: process.env.GITHUB_ACTION_REF,
-    actionRepository: process.env.GITHUB_ACTION_REPOSITORY,
+    actionRef: runnerEnv.GITHUB_ACTION_REF,
+    actionRepository: runnerEnv.GITHUB_ACTION_REPOSITORY,
     actionRoot,
     nodeBinDir,
     env,
@@ -310,7 +312,7 @@ async function runLocalCli(context: RuntimeContext, cliArgs: string[]): Promise<
 }
 
 async function runInfraweaverCliInner(context: RuntimeContext, cliArgs: string[]): Promise<void> {
-  if (process.env.INFRAWEAVER_FORCE_LOCAL_CLI === "1") {
+  if (actionEnv.INFRAWEAVER_FORCE_LOCAL_CLI === "1") {
     await runLocalCli(context, cliArgs);
     return;
   }

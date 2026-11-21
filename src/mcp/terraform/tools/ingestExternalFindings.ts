@@ -26,6 +26,7 @@ import {
 import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
+import { actionEnv } from "#app/utils/processEnv";
 
 const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
@@ -96,7 +97,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // anywhere on the runner WITHOUT needing to influence the agent at all.
       // Only $INFRAWEAVER_EXTERNAL_FINDINGS_PATH stays free — it is set by the
       // operator's workflow, not by the pull request.
-      const envPath = process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      const envPath = actionEnv.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
       let feedPath: string;
       try {
         feedPath =

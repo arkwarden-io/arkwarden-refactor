@@ -9,6 +9,7 @@
  */
 
 import { DEFAULT_API_URL, PRIMARY_DOMAIN } from "#app/brand";
+import { cloudEnv } from "#app/utils/processEnv";
 
 export { DEFAULT_API_URL };
 
@@ -32,7 +33,7 @@ function isLocalUrl(url: URL): boolean {
  * the allowlist for hosts the operator already controls and configured.
  */
 function configuredAllowedHosts(): string[] {
-  return (process.env.API_ALLOWED_HOSTS ?? "")
+  return (cloudEnv.API_ALLOWED_HOSTS ?? "")
     .split(",")
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
@@ -61,7 +62,7 @@ function isAllowedApiHost(url: URL): boolean {
  * transmission.
  */
 export function resolveApiUrl(): string {
-  const raw = process.env.API_URL || DEFAULT_API_URL;
+  const raw = cloudEnv.API_URL || DEFAULT_API_URL;
   const parsed = new URL(raw);
 
   if (parsed.protocol !== "https:" && !isLocalUrl(parsed)) {
@@ -102,7 +103,7 @@ export type CloudFetchOptions = {
 export async function cloudFetch(options: CloudFetchOptions): Promise<Response> {
   const url = new URL(options.path, resolveApiUrl());
 
-  const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  const bypassSecret = cloudEnv.VERCEL_AUTOMATION_BYPASS_SECRET;
   if (bypassSecret) {
     url.searchParams.set("x-vercel-protection-bypass", bypassSecret);
   }

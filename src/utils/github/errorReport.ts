@@ -7,6 +7,7 @@ import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
 import { createOctokit, parseRepoContext } from "#app/utils/github/github";
 import { getGitHubInstallationToken, getMcpTokenRefresh } from "#app/utils/github/token";
+import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
 
 interface ReportErrorParams {
@@ -29,9 +30,7 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
 
   const repoContext = parseRepoContext();
   const octokit = createOctokit(getGitHubInstallationToken(), getMcpTokenRefresh());
-  const runId = process.env.GITHUB_RUN_ID
-    ? Number.parseInt(process.env.GITHUB_RUN_ID, 10)
-    : undefined;
+  const runId = runnerEnv.GITHUB_RUN_ID ? Number.parseInt(runnerEnv.GITHUB_RUN_ID, 10) : undefined;
 
   const customParts: string[] = [];
   if (runId) {
@@ -40,7 +39,7 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
     // link goes to the Actions run page, which has the re-run button.
     const target = isBackendConfigured()
       ? `${getApiUrl()}/trigger/${repoContext.owner}/${repoContext.name}/${runId}?action=rerun`
-      : `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${repoContext.owner}/${repoContext.name}/actions/runs/${runId}`;
+      : `${runnerEnv.GITHUB_SERVER_URL || "https://github.com"}/${repoContext.owner}/${repoContext.name}/actions/runs/${runId}`;
     customParts.push(`[${label} ➔](${target})`);
   }
 

@@ -10,6 +10,7 @@ import {
   type PythonPrepResult,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
+import { runnerEnv } from "#app/utils/processEnv";
 import { provisioningCwd } from "#app/utils/setup/packageManager";
 
 interface PythonConfig {
@@ -127,7 +128,7 @@ async function isCommandAvailable(command: string, cwd?: string): Promise<boolea
   const result = await spawn({
     cmd: "which",
     args: [command],
-    env: { PATH: process.env.PATH || "" },
+    env: { PATH: runnerEnv.PATH || "" },
     ...(cwd !== undefined ? { cwd } : {}),
     // explicit: the sandbox's default idle bound is not one to rely on
     timeout: PROBE_TIMEOUT_MS,
@@ -156,8 +157,8 @@ async function installTool(name: string, cwd: string): Promise<string | null> {
     args,
     // the overall bound (INSTALL_TIMEOUT_MS, no silence bound) is applied by runInstall
     env: {
-      PATH: process.env.PATH || "",
-      HOME: process.env.HOME || "",
+      PATH: runnerEnv.PATH || "",
+      HOME: runnerEnv.HOME || "",
       ...CLEAN_PIP_ENV,
       ...wheelsOnlyEnv(),
     },
@@ -280,8 +281,8 @@ export const installPythonDependencies: PrepDefinition = {
       cmd,
       args,
       env: {
-        PATH: process.env.PATH || "",
-        HOME: process.env.HOME || "",
+        PATH: runnerEnv.PATH || "",
+        HOME: runnerEnv.HOME || "",
         ...(allowSourceBuilds ? {} : wheelsOnlyEnv()),
         // pipenv loads the project's dotenv file, which could set PIP_* or PYTHONPATH
         ...(config.tool === "pipenv" ? { PIPENV_DONT_LOAD_ENV: "1" } : {}),

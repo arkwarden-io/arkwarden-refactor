@@ -24,6 +24,7 @@ import {
 } from "#app/mcp/shellNetwork";
 import { getTempDir, readTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
+import { runnerEnv } from "#app/utils/processEnv";
 
 export const ShellParams = type({
   command: "string",
@@ -86,7 +87,7 @@ function detectSandboxMethod(): SandboxMethod {
   }
 
   // only attempt in CI environments - sandbox has overhead and is primarily for untrusted code
-  if (process.env.CI !== "true") {
+  if (runnerEnv.CI !== "true") {
     detectedSandboxMethod = "none";
     log.debug("sandbox disabled (CI !== true)");
     return "none";
@@ -264,7 +265,7 @@ function shimMount(): string {
 let _repoRoot: string | undefined;
 export function resolveRepoRoot(): string {
   if (_repoRoot) return _repoRoot;
-  const fromEnv = process.env.GITHUB_WORKSPACE;
+  const fromEnv = runnerEnv.GITHUB_WORKSPACE;
   if (fromEnv) {
     _repoRoot = fromEnv;
     return _repoRoot;
@@ -416,7 +417,7 @@ function canIsolateNetwork(method: SandboxedMethod): boolean {
   if (netnsAvailable !== undefined) return netnsAvailable;
   const probe = sandboxInvocation(method, {
     command: "true",
-    env: { PATH: process.env.PATH },
+    env: { PATH: runnerEnv.PATH },
     fsMounts: "",
     socketPath: "/nonexistent/egress.sock",
   });
@@ -469,7 +470,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
     detached: true,
   };
   const sandboxMethod = detectSandboxMethod();
-  const ci = process.env.CI === "true";
+  const ci = runnerEnv.CI === "true";
 
   if (ci && sandboxMethod === "none") {
     throw new Error(

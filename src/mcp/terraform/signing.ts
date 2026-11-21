@@ -21,6 +21,7 @@ import {
   type SigningKey,
 } from "@infraweaver-io/attest/signing";
 import { ENV_PREFIX } from "#app/brand";
+import { readRawEnv } from "#app/utils/processEnv";
 
 export type { SignatureMetadata, SigningKey } from "@infraweaver-io/attest/signing";
 export { signatureMetadata, signBytes, verifyBytes } from "@infraweaver-io/attest/signing";
@@ -35,7 +36,7 @@ export const SIGNING_KEY_ENV = `${ENV_PREFIX}SIGNING_KEY`;
  * silent downgrade.
  */
 export function loadSigningKey(
-  raw: string | undefined = process.env[SIGNING_KEY_ENV],
+  raw: string | undefined = readRawEnv(SIGNING_KEY_ENV),
 ): SigningKey | null {
   return loadSharedSigningKey(raw, { envName: SIGNING_KEY_ENV });
 }

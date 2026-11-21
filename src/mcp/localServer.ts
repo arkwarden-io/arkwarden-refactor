@@ -61,6 +61,7 @@ import {
   TerraformVersionCurrencyTool,
 } from "#app/mcp/terraform/tools";
 import { log } from "#app/utils/cli";
+import { actionEnv } from "#app/utils/processEnv";
 
 /**
  * The local tool set. Append-only review rule: anything added here must be
@@ -110,7 +111,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
 /** the bundled CLI version when it looks like semver (esbuild injects
  * CLI_VERSION at build time); a dev run without it reports 0.0.0. */
 function cliVersion(): `${number}.${number}.${number}` {
-  const raw = process.env.CLI_VERSION;
+  const raw = actionEnv.CLI_VERSION;
   if (raw !== undefined && /^\d+\.\d+\.\d+$/.test(raw)) {
     return raw as `${number}.${number}.${number}`;
   }

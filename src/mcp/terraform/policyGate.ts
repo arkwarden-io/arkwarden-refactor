@@ -49,6 +49,7 @@ import {
   resolveBaseCommitRef,
   showAtRef,
 } from "#app/utils/config/baseRefRead";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /**
  * The policy gate: the org's approved Cloud rules and the repo's own Rego,
@@ -936,13 +937,13 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
       cwd,
       session.policyRules === undefined ? [] : session.policyRules,
       {
-        baseRef: process.env.GITHUB_BASE_REF?.trim() || undefined,
+        baseRef: runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
         tmpdir: ctx.tmpdir,
       },
     );
     if (!result) return;
     // annotations attach by WORKSPACE-relative path; the gate read cwd-relative.
-    const workspace = process.env.GITHUB_WORKSPACE ?? cwd;
+    const workspace = runnerEnv.GITHUB_WORKSPACE ?? cwd;
     for (const o of [...result.violations, ...result.inconclusive]) {
       if (o.file) o.file = posix(relative(workspace, join(cwd, o.file)));
     }

@@ -15,6 +15,7 @@ import {
 } from "#app/prep/types";
 import { isYarnBerry } from "#app/prep/yarnVersion";
 import { log } from "#app/utils/cli";
+import { readRawEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";
 import {
   ensurePackageManager,
   provisioningCwd,
@@ -25,7 +26,7 @@ async function isCommandAvailable(command: string, cwd: string): Promise<boolean
   const result = await spawn({
     cmd: "which",
     args: [command],
-    env: { PATH: process.env.PATH || "" },
+    env: { PATH: runnerEnv.PATH || "" },
     cwd,
     // explicit: the sandbox's default idle bound is not one to rely on
     timeout: PROBE_TIMEOUT_MS,
@@ -82,7 +83,7 @@ async function installFallback(
   //
   // Pre-installing deno on the runner is the supported path — `isCommandAvailable`
   // above short-circuits before we ever get here.
-  if (name === "deno" && process.env[ALLOW_REMOTE_INSTALL_SCRIPT] !== "true") {
+  if (name === "deno" && readRawEnv(ALLOW_REMOTE_INSTALL_SCRIPT) !== "true") {
     return (
       `refusing to install deno by piping a remote script into a shell ` +
       `(curl https://deno.land/install.sh | sh) — it is neither version-pinned nor ` +
@@ -111,8 +112,8 @@ async function installFallback(
     args,
     // the overall bound (INSTALL_TIMEOUT_MS, no silence bound) is applied by runInstall
     env: {
-      PATH: process.env.PATH || "",
-      HOME: process.env.HOME || "",
+      PATH: runnerEnv.PATH || "",
+      HOME: runnerEnv.HOME || "",
       ...(name === "deno" ? {} : CLEAN_NPM_ENV),
     },
     cwd,
@@ -121,8 +122,8 @@ async function installFallback(
     return result.stderr || `failed to install ${name}`;
   }
   if (name === "deno") {
-    const denoPath = join(process.env.HOME || "", ".deno", "bin");
-    process.env.PATH = `${denoPath}:${process.env.PATH}`;
+    const denoPath = join(runnerEnv.HOME || "", ".deno", "bin");
+    setEnvVar("PATH", `${denoPath}:${runnerEnv.PATH}`);
   }
   log.info(`» installed ${name}`);
   return null;
@@ -296,8 +297,8 @@ export const installNodeDependencies: PrepDefinition = {
     // SECURITY: when shell is disabled, suppress lifecycle scripts to prevent
     // agents from injecting arbitrary code execution via package.json scripts
     const env: Record<string, string> = {
-      PATH: process.env.PATH || "",
-      HOME: process.env.HOME || "",
+      PATH: runnerEnv.PATH || "",
+      HOME: runnerEnv.HOME || "",
     };
     if (options.ignoreScripts || options.ignoreNodeScripts) {
       // Yarn 2+'s `--ignore-scripts`; Yarn 1 reads the flag instead and ignores this

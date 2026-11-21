@@ -3,6 +3,7 @@ import type { WriteablePayload } from "#app/external";
 import { reportReviewNodeId } from "#app/mcp/review";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";
+import { runnerEnv } from "#app/utils/processEnv";
 
 const RE_REVIEW_PREAMBLE =
   "Incrementally re-review the new commits on this pull request. Use the IncrementalReview mode.";
@@ -101,7 +102,7 @@ async function dispatchFollowUpReReview(ctx: ToolContext, reviewedSha: string): 
  * falls back to `infraweaver.yml` if the env var is missing or malformed (shouldn't happen in CI).
  */
 function getCurrentWorkflowFilename(): string {
-  const ref = process.env.GITHUB_WORKFLOW_REF ?? "";
+  const ref = runnerEnv.GITHUB_WORKFLOW_REF ?? "";
   const match = ref.match(/\/([^/]+)@/);
   return match?.[1] ?? `${PRODUCT_SLUG}.yml`;
 }

@@ -13,6 +13,7 @@ import { deriveSubagentModels } from "#app/agents/subagentModels";
 import { PRIMARY_DOMAIN, PRODUCT_NAME } from "#app/brand";
 import { getAuthorizedModels, getOpenCodeEnvVars } from "#app/utils/agent/openCodeModels";
 import { log } from "#app/utils/cli";
+import { readRawEnv } from "#app/utils/processEnv";
 import { installFromNpmTarball } from "#app/utils/setup/install";
 import { getDevDependencyVersion } from "#app/utils/setup/version";
 
@@ -76,7 +77,7 @@ export function providerGatewayOverride(
   const provider = model.slice(0, slashIndex);
   const envVar = PROVIDER_GATEWAY_URL_ENV[provider];
   // a trailing slash doubles up against the path opencode joins onto it
-  const gatewayUrl = envVar ? process.env[envVar]?.trim().replace(/\/$/, "") : undefined;
+  const gatewayUrl = envVar ? readRawEnv(envVar)?.trim().replace(/\/$/, "") : undefined;
   if (!gatewayUrl) return {};
   // a URL that already carries the path (the OPENAI_BASE_URL habit) keeps it once
   const path = OPENCODE_GATEWAY_PATH[provider] ?? "";
@@ -169,7 +170,7 @@ export function autoSelectModel(): string | undefined {
     // it here would pin a Claude model on a subscription-only account and hand
     // it to a harness that dies on `Model not found`.
     const envVars = getOpenCodeEnvVars(a.resolve);
-    return envVars.length === 0 || envVars.some((name) => process.env[name]);
+    return envVars.length === 0 || envVars.some((name) => readRawEnv(name));
   });
   const pick = (list: typeof servable) => list.find((a) => a.preferred) ?? list[0];
   // a catalog hit is the better evidence, but `opencode models` can exit 0

@@ -53,6 +53,8 @@ export {
   withRefactorSource,
 } from "#app/utils/prompt/promptDirectives";
 
+import { liveEnv, runnerEnv } from "#app/utils/processEnv";
+
 // tool permission enum types for inputs
 const ShellPermissionInput = type.enumerated("disabled", "restricted", "enabled");
 const PushPermissionInput = type.enumerated("disabled", "restricted", "enabled");
@@ -161,7 +163,7 @@ function isPayloadEvent(value: unknown): value is PayloadEvent {
 }
 
 function resolveCwd(cwd: string | undefined): string | undefined {
-  const workspace = process.env.GITHUB_WORKSPACE;
+  const workspace = runnerEnv.GITHUB_WORKSPACE;
   if (!cwd) return workspace;
   if (isAbsolute(cwd)) return cwd;
   return workspace ? resolve(workspace, cwd) : cwd;
@@ -592,9 +594,9 @@ export function resolvePayload(
   const fileConfig = applyBaseRefConfigPolicy({
     cwd,
     headValues: loadInfraweaverConfig(cwd),
-    baseRef: process.env.GITHUB_BASE_REF?.trim() || undefined,
-    eventName: process.env.GITHUB_EVENT_NAME?.trim() || undefined,
-    refIsDefaultBranch: checkedOutRefIsDefaultBranch(process.env),
+    baseRef: runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
+    eventName: runnerEnv.GITHUB_EVENT_NAME?.trim() || undefined,
+    refIsDefaultBranch: checkedOutRefIsDefaultBranch(liveEnv()),
   });
 
   // Language for user-facing prose (input wins, then `.infraweaver.yml`). Appended
@@ -618,7 +620,7 @@ export function resolvePayload(
     triggerer:
       jsonPayload?.triggerer ??
       // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
-      (!isInfraweaver(process.env.GITHUB_ACTOR) ? process.env.GITHUB_ACTOR : undefined),
+      (!isInfraweaver(runnerEnv.GITHUB_ACTOR) ? runnerEnv.GITHUB_ACTOR : undefined),
     eventInstructions: jsonPayload?.eventInstructions,
     previousRunsNote: jsonPayload?.previousRunsNote,
     event,

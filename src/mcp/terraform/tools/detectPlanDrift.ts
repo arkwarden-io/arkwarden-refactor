@@ -24,6 +24,7 @@ import {
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { actionEnv } from "#app/utils/processEnv";
 
 const DetectPlanDriftParams = type({
   "path?": type.string.describe(
@@ -77,7 +78,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
       // default; only the operator-set env var stays unconfined. The default
       // resolves inside the PR's own checkout, so a committed `plan.json`
       // symlink would read anywhere on the runner with no agent involvement.
-      const envPlanPath = process.env.INFRAWEAVER_PLAN_JSON_PATH;
+      const envPlanPath = actionEnv.INFRAWEAVER_PLAN_JSON_PATH;
       const planPath =
         path || !envPlanPath ? resolveWithinCwd(cwd, path ?? "plan.json") : envPlanPath;
       let raw: string;

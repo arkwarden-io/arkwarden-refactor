@@ -46,6 +46,7 @@ import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
+import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
 import { type RenderedRunError, renderRunError } from "#app/utils/run/runErrorRenderer";
 
@@ -290,7 +291,7 @@ async function emitFindingsOutputs(
   const active = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.length - active.length;
   const tail = suppressed ? ` (${suppressed} suppressed)` : "";
-  const workspace = process.env.GITHUB_WORKSPACE ?? process.cwd();
+  const workspace = runnerEnv.GITHUB_WORKSPACE ?? process.cwd();
   try {
     core.setOutput("findings-count", String(active.length));
 

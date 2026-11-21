@@ -1,0 +1,130 @@
+/**
+ * The one module that touches `process.env`.
+ *
+ * Every other module reads the environment through these accessors, so the set of
+ * variables the engine depends on is a typed list in one place instead of ~170 string
+ * literals spread over the tree. `src/utils/processEnv.test.ts` fails on a new
+ * `process.env` read anywhere else.
+ *
+ * LIVE, NOT A SNAPSHOT. Each property is a getter that reads `process.env` at the moment
+ * it is accessed. That is deliberate: the run mutates its own environment as it goes
+ * (`ANTHROPIC_AUTH_TOKEN` after the proxy token is minted, `XDG_DATA_HOME` once the codex
+ * home exists, `INFRAWEAVER_TEMP_DIR` after setup), and tests set variables per case. A
+ * value captured at import would go stale. Values are returned exactly as the process
+ * holds them (`string | undefined`, no trimming, no defaults), so every call site keeps
+ * its own parsing and its own fallback.
+ *
+ * This file must stay free of `@infraweaver-io/*` and `#app/*` imports: it is reachable
+ * from `src/entry.ts`, which runs with no node_modules (see `pnpm check:entrypoints`).
+ *
+ * Direct reads that remain elsewhere are child-process environment construction (the
+ * whole inherited environment is copied or filtered on purpose). Each carries an
+ * `env-direct:` marker comment, which the lint test honours.
+ */
+
+type EnvGroup<K extends string> = { readonly [N in K]: string | undefined };
+
+function liveGroup<const K extends readonly string[]>(names: K): EnvGroup<K[number]> {
+  const group = {} as Record<string, string | undefined>;
+  for (const name of names) {
+    Object.defineProperty(group, name, {
+      enumerable: true,
+      get: () => process.env[name],
+    });
+  }
+  return group as EnvGroup<K[number]>;
+}
+
+/** The GitHub Actions runner and the host process: `GITHUB_*`, `RUNNER_*`, `ACTIONS_*`, `CI`, `PATH`, `HOME`. */
+export const runnerEnv = liveGroup([
+  "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+  "ACTIONS_ID_TOKEN_REQUEST_URL",
+  "ACTIONS_STEP_DEBUG",
+  "CI",
+  "DOCKER_HOST",
+  "GH_TOKEN",
+  "GITHUB_ACTION_REF",
+  "GITHUB_ACTION_REPOSITORY",
+  "GITHUB_ACTIONS",
+  "GITHUB_ACTOR",
+  "GITHUB_API_URL",
+  "GITHUB_APP_ID",
+  "GITHUB_BASE_REF",
+  "GITHUB_EVENT_NAME",
+  "GITHUB_PRIVATE_KEY",
+  "GITHUB_REF",
+  "GITHUB_REPOSITORY",
+  "GITHUB_RUN_ATTEMPT",
+  "GITHUB_RUN_ID",
+  "GITHUB_RUN_NUMBER",
+  "GITHUB_SERVER_URL",
+  "GITHUB_SHA",
+  "GITHUB_STATE",
+  "GITHUB_STEP_SUMMARY",
+  "GITHUB_TOKEN",
+  "GITHUB_WORKFLOW",
+  "GITHUB_WORKFLOW_REF",
+  "GITHUB_WORKSPACE",
+  "HOME",
+  "PATH",
+  "RUNNER_DEBUG",
+  "RUNNER_TEMP",
+  "TF_PLUGIN_CACHE_DIR",
+] as const);
+
+/** The action's own knobs: inputs the engine reads from the environment, feature switches, output paths. */
+export const actionEnv = liveGroup([
+  "CLI_VERSION",
+  "INFRACOST_API_KEY",
+  "INFRAWEAVER_AGENT",
+  "INFRAWEAVER_DISABLE_CHANGE_IMPACT",
+  "INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS",
+  "INFRAWEAVER_EXTERNAL_FINDINGS_PATH",
+  "INFRAWEAVER_FINDINGS_PATH",
+  "INFRAWEAVER_FORCE_LOCAL_CLI",
+  "INFRAWEAVER_MCP_PORT",
+  "INFRAWEAVER_MODEL",
+  "INFRAWEAVER_PLAN_JSON_PATH",
+  "INFRAWEAVER_SECRET_HOME",
+  "INFRAWEAVER_TEMP_DIR",
+  "INFRAWEAVER_TEST_REPO_SETUP",
+  "INFRAWEAVER_USAGE_SUMMARY_PATH",
+  "LOG_LEVEL",
+  "NPM_REGISTRY",
+  "UNSAFE_OVERRIDES",
+] as const);
+
+/** The Cloud control plane and the managed model proxy: hosts, audience, bypass secret, minted token. */
+export const cloudEnv = liveGroup([
+  "ANTHROPIC_AUTH_TOKEN",
+  "API_ALLOWED_HOSTS",
+  "API_URL",
+  "GEMINI_API_KEY",
+  "GITHUB_OIDC_AUDIENCE",
+  "GOOGLE_GENERATIVE_AI_API_KEY",
+  "INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS",
+  "VERCEL_AUTOMATION_BYPASS_SECRET",
+] as const);
+
+/** A variable whose name is only known at runtime (a provider key, a `STATE_<name>` entry). Raw, untrimmed. */
+export function readRawEnv(name: string): string | undefined {
+  return process.env[name];
+}
+
+/** Set a variable on this process, for the code that runs after it and the children it spawns. */
+export function setEnvVar(name: string, value: string): void {
+  process.env[name] = value;
+}
+
+/** Remove a variable from this process. */
+export function unsetEnvVar(name: string): void {
+  delete process.env[name];
+}
+
+/**
+ * The live environment object, for helpers that take an `env` argument (so a test can
+ * pass its own). Defaults like `env = liveEnv()` evaluate per call, never at import.
+ */
+export function liveEnv(): NodeJS.ProcessEnv {
+  return process.env;
+}

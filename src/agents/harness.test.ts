@@ -12,6 +12,7 @@ import {
   pushRolling,
   settleTodoTracker,
 } from "#app/agents/harness";
+import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
 import { log } from "#app/utils/cli";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
@@ -91,13 +92,15 @@ describe("announceSubagentDispatch", () => {
     const label = announceSubagentDispatch({
       label: "orchestrator",
       labeler,
-      input: { description: "iam review", subagent_type: "loupe" },
+      input: { description: "iam review", subagent_type: REVIEWER_AGENT_NAME },
       toolUseId: "toolu_1",
       dispatchMetrics,
     });
     expect(labeler.labelFor("s1", "toolu_1")).toBe(label);
     expect(dispatchMetrics.tally().dispatches).toBe(1);
-    expect(log.info).toHaveBeenCalledWith(`» dispatching subagent: ${label} (subagent_type=loupe)`);
+    expect(log.info).toHaveBeenCalledWith(
+      `» dispatching subagent: ${label} (subagent_type=${REVIEWER_AGENT_NAME})`,
+    );
   });
 });
 

@@ -44,6 +44,7 @@ import { join } from "node:path";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /** The egress bound a scanner outcome ran under, when its policy was deny. */
 export type EgressIsolation = "kernel" | "partial";
@@ -186,10 +187,10 @@ export function detectNetns(host: NetnsHost): Netns {
 function realHost(): NetnsHost {
   return {
     platform: process.platform,
-    ci: process.env.CI === "true",
+    ci: runnerEnv.CI === "true",
     uid: process.getuid?.(),
     gid: process.getgid?.(),
-    dockerHost: process.env.DOCKER_HOST,
+    dockerHost: runnerEnv.DOCKER_HOST,
     status: (cmd, args) => {
       try {
         return spawnSync(cmd, args, { stdio: "ignore", timeout: 5000 }).status;

@@ -7,6 +7,7 @@ import { errorMessage } from "@infraweaver-io/core/errors";
 import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
+import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import {
   cpuinfoHasAvx2,
   isCompatiblePlatformPackage,
@@ -73,7 +74,7 @@ function runInstallStep(
  * What it needs: a PATH and HOME, the temp and proxy settings, the CA bundle, and
  * npm's own configuration (a private registry's token travels as `npm_config_*`).
  */
-export function installEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function installEnv(source: NodeJS.ProcessEnv = liveEnv()): NodeJS.ProcessEnv {
   const keep =
     /^(PATH|HOME|USERPROFILE|TMPDIR|TEMP|TMP|SystemRoot|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|(HTTPS?|NO|ALL)_PROXY|npm_config_.*)$/i;
   const env: NodeJS.ProcessEnv = {};
@@ -391,7 +392,7 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
     return cliPath;
   }
 
-  const npmRegistry = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
+  const npmRegistry = actionEnv.NPM_REGISTRY || "https://registry.npmjs.org";
   const encodedName = encodePackageName(params.packageName);
 
   // Resolve version if it's a range or "latest", capturing the published digest

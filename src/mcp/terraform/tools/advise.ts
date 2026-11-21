@@ -47,6 +47,7 @@ import {
 } from "#app/mcp/terraform/suppressions";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /** Most files one call reports on; a directory can expand past it. */
 const MAX_FILES = 50;
@@ -145,7 +146,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
   const { files: expanded, notFound } = expandPaths(cwd, input.paths);
   const files = expanded.slice(0, MAX_FILES);
 
-  const baseRef = process.env.GITHUB_BASE_REF?.trim() || undefined;
+  const baseRef = runnerEnv.GITHUB_BASE_REF?.trim() || undefined;
   const baseline = loadBaselineFile(cwd);
   const reviewedBaseline = reviewedCopy(cwd, baseRef, BASELINE_FILENAME, parseBaseline);
   const policy = loadSuppressionPolicyForRun(cwd).suppressions;
