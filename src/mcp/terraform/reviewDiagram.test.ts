@@ -1,0 +1,443 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cutGraph,
+  DIAGRAM_GRAPH_PATH,
+  DIAGRAM_MAX_CHARS,
+  type DiagramDeps,
+  diagramSection,
+  findingsDocument,
+  parseGraph,
+  pickNodes,
+  prepareDiagramRenderer,
+  readGraphFile,
+  refuseDiagram,
+  renderReviewDiagram,
+  resetDiagramWarning,
+} from "#app/mcp/terraform/reviewDiagram";
+import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
+import type { Concern } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
+
+const node = (over: Record<string, unknown>) => ({ kind: "resource", account: "1", ...over });
+
+/** a module call (0) with a bucket in it (1), a key (2), a role (3) and an instance (4) */
+function graphDoc(over: Record<string, unknown> = {}) {
+  return {
+    schema: "infraharvest/graph/v1",
+    run_id: "11111111-1111-1111-1111-111111111111",
+    generated_at: "2026-11-20T10:00:00Z",
+    tool: { name: "infraharvest", version: "0.1.0" },
+    cloud: "aws",
+    nodes: [
+      node({
+        kind: "module",
+        source: "terraform-aws-modules/s3-bucket/aws",
+        module_address: "module.logs",
+      }),
+      node({
+        type: "aws_s3_bucket",
+        id: "logs-bucket",
+        address: "module.logs.aws_s3_bucket.this",
+        parent: 0,
+      }),
+      node({ type: "aws_kms_key", id: "key-1", address: "aws_kms_key.main" }),
+      node({ type: "aws_iam_role", id: "role-a", address: "aws_iam_role.app" }),
+      node({ type: "aws_instance", id: "i-1", address: 'aws_instance.web["a"]' }),
+    ],
+    edges: [
+      { from: 1, to: 2 },
+      { from: 4, to: 3 },
+      { from: 4, to: 2 },
+    ],
+    redaction: { ids_hashed: false, hash_alg: "hmac-sha256", addresses: "plain" },
+    ...over,
+  };
+}
+
+const parsed = (over: Record<string, unknown> = {}) => {
+  const g = parseGraph(JSON.stringify(graphDoc(over)));
+  if (!g) throw new Error("fixture graph did not parse");
+  return g;
+};
+
+const finding = (address: string | null, severity: string, rule = "trivy:AVD-1"): DeltaFinding =>
+  ({ address, concern: { severity, rule_id: rule } as Concern }) as DeltaFinding;
+
+describe("parseGraph", () => {
+  it("accepts an infraharvest graph", () => {
+    expect(parsed().nodes).toHaveLength(5);
+  });
+
+  it.each([
+    ["not JSON", "{"],
+    ["not an object", "[]"],
+    ["another schema", JSON.stringify(graphDoc({ schema: "infraharvest/graph/v2" }))],
+    ["nodes that are not a list", JSON.stringify(graphDoc({ nodes: {} }))],
+    ["a node of an unknown kind", JSON.stringify(graphDoc({ nodes: [node({ kind: "data" })] }))],
+    ["a node with no account", JSON.stringify(graphDoc({ nodes: [{ kind: "resource" }] }))],
+    ["an edge to no node", JSON.stringify(graphDoc({ edges: [{ from: 0, to: 9 }] }))],
+    ["a parent that is no node", JSON.stringify(graphDoc({ nodes: [node({ parent: 3 })] }))],
+  ])("refuses %s", (_name, text) => {
+    expect(parseGraph(text)).toBeNull();
+  });
+});
+
+describe("pickNodes", () => {
+  it("takes the node at an address and the nodes one reference away, in both directions", () => {
+    // the role is referred to by the instance; the key by the bucket and the instance
+    expect([...pickNodes(parsed(), ["aws_iam_role.app"])].sort()).toEqual([3, 4]);
+    expect([...pickNodes(parsed(), ["aws_kms_key.main"])].sort()).toEqual([1, 0, 2, 4].sort());
+  });
+
+  it("matches an address without the key of a for_each or count instance", () => {
+    expect(pickNodes(parsed(), ["aws_instance.web"]).has(4)).toBe(true);
+    expect(pickNodes(parsed(), ['aws_instance.web["b"]']).has(4)).toBe(true);
+  });
+
+  it("takes a module call's resources with it, and a resource's module call with it", () => {
+    expect([...pickNodes(parsed(), ["module.logs"])].sort()).toEqual([0, 1, 2]);
+    expect(pickNodes(parsed(), ["module.logs.aws_s3_bucket.this"]).has(0)).toBe(true);
+  });
+
+  it("picks nothing for an address the graph does not have", () => {
+    expect(pickNodes(parsed(), ["aws_s3_bucket.other", "data.aws_caller_identity.me"]).size).toBe(
+      0,
+    );
+  });
+});
+
+describe("cutGraph", () => {
+  it("renumbers the nodes, their parents and the edges between them", () => {
+    const { graph, old } = cutGraph(parsed(), new Set([0, 1, 2]));
+    expect(old).toEqual([0, 1, 2]);
+    expect(graph.edges).toEqual([{ from: 1, to: 2 }]);
+    const { graph: cut, old: kept } = cutGraph(parsed(), new Set([1, 2, 0, 4]));
+    expect(kept).toEqual([0, 1, 2, 4]);
+    expect(cut.nodes[1]?.parent).toBe(0);
+    expect(cut.edges).toEqual([
+      { from: 1, to: 2 },
+      { from: 3, to: 2 },
+    ]);
+  });
+
+  it("drops a parent that is not kept rather than pointing it at the wrong node", () => {
+    const { graph } = cutGraph(parsed(), new Set([1, 2]));
+    expect(graph.nodes[0]).not.toHaveProperty("parent");
+  });
+});
+
+describe("findingsDocument", () => {
+  const findings = [
+    { address: "aws_instance.web", severity: "critical", rule_id: "a" },
+    { address: 'aws_instance.web["a"]', severity: "low", rule_id: "b" },
+    { address: "aws_instance.web", severity: "critical", rule_id: "a" },
+    { address: "module.logs", severity: "high", rule_id: "c" },
+    { address: "aws_s3_bucket.gone", severity: "high", rule_id: "d" },
+  ];
+
+  it("places each finding on the resource at its address, by type and id", () => {
+    expect(findingsDocument(parsed(), findings).findings).toEqual([
+      { severity: "critical", rule_id: "a", type: "aws_instance", id: "i-1" },
+      { severity: "low", rule_id: "b", type: "aws_instance", id: "i-1" },
+    ]);
+  });
+
+  it("leaves out a finding on a module call and one whose address is not in the graph", () => {
+    const doc = findingsDocument(parsed(), findings.slice(3));
+    expect(doc.findings).toEqual([]);
+  });
+});
+
+describe("refuseDiagram", () => {
+  it("lets a diagram through at the limit and refuses one past it", () => {
+    expect(refuseDiagram("a".repeat(DIAGRAM_MAX_CHARS))).toBeNull();
+    expect(refuseDiagram("a".repeat(DIAGRAM_MAX_CHARS + 1))).toMatch(/more than 45000/);
+    expect(DIAGRAM_MAX_CHARS).toBe(45_000);
+  });
+
+  it("refuses a smaller limit it is given", () => {
+    expect(refuseDiagram("a".repeat(11), 10)).toMatch(/more than 10/);
+  });
+
+  it.each([
+    ["backtick", "flowchart TB\n```\nn0"],
+    ["longer backtick", 'flowchart TB\n  n0["````"]'],
+    ["tilde", "flowchart TB\n~~~\nn0"],
+  ])("refuses a %s fence", (_name, text) => {
+    expect(refuseDiagram(text)).toBe("the diagram holds a code fence");
+  });
+
+  it("allows one or two backticks, which close nothing", () => {
+    expect(refuseDiagram('flowchart TB\n  n0["a `b` ``c``"]')).toBeNull();
+  });
+
+  it("refuses nothing at all", () => {
+    expect(refuseDiagram("  \n")).toMatch(/wrote nothing/);
+  });
+});
+
+describe("diagramSection", () => {
+  it("is a collapsed section with the diagram in a mermaid fence", () => {
+    expect(diagramSection("flowchart TB\n  n0\n")).toBe(
+      "\n\n<details><summary>Diagram of the changed resources</summary>\n\n```mermaid\nflowchart TB\n  n0\n```\n\n</details>",
+    );
+  });
+});
+
+describe("readGraphFile", () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "diagram-test-"));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const put = (text: string) => {
+    mkdirSync(join(root, "_reports", "evidence"), { recursive: true });
+    writeFileSync(join(root, DIAGRAM_GRAPH_PATH), text);
+  };
+
+  it("is null when the checkout has no graph, with or without the directory", () => {
+    expect(readGraphFile(root)).toBeNull();
+    mkdirSync(join(root, "_reports", "evidence"), { recursive: true });
+    expect(readGraphFile(root)).toBeNull();
+  });
+
+  it("reads the graph", () => {
+    put('{"a":1}');
+    expect(readGraphFile(root)).toBe('{"a":1}');
+  });
+
+  it("refuses a link, even to a file inside the checkout", () => {
+    writeFileSync(join(root, "real.json"), "{}");
+    mkdirSync(join(root, "_reports", "evidence"), { recursive: true });
+    symlinkSync(join(root, "real.json"), join(root, DIAGRAM_GRAPH_PATH));
+    expect(() => readGraphFile(root)).toThrow(/not a regular file/);
+  });
+
+  it("refuses a graph reached through a directory link that leaves the checkout", () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "diagram-elsewhere-"));
+    try {
+      mkdirSync(join(elsewhere, "evidence"));
+      writeFileSync(join(elsewhere, "evidence", "graph.json"), "{}");
+      symlinkSync(elsewhere, join(root, "_reports"));
+      expect(() => readGraphFile(root)).toThrow(/outside the checkout/);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a graph larger than it reads", () => {
+    put("x".repeat(8 * 1024 * 1024 + 1));
+    expect(() => readGraphFile(root)).toThrow(/larger than/);
+  });
+});
+
+describe("renderReviewDiagram", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  let seen: { args: string[]; graph: ReturnType<typeof graphDoc>; findings: unknown } | undefined;
+
+  const input = (over: Record<string, unknown> = {}) => ({
+    cwd: "/repo",
+    baseSha: "b".repeat(40),
+    headSha: "h".repeat(40),
+    introduced: [finding("aws_instance.web", "critical"), finding(null, "high")],
+    bodyLength: 1_000,
+    ...over,
+  });
+
+  const deps = (over: Partial<DiagramDeps> = {}): DiagramDeps => ({
+    readGraph: () => JSON.stringify(graphDoc()),
+    changed: async () => ["aws_iam_role.app"],
+    render: (args) => {
+      seen = {
+        args,
+        graph: JSON.parse(readFileSync(args[1] as string, "utf8")),
+        findings: JSON.parse(readFileSync(args[3] as string, "utf8")),
+      };
+      return { status: 0, stdout: "flowchart TB\n  n0\n", stderr: "", missing: false };
+    },
+    ...over,
+  });
+
+  beforeEach(() => {
+    seen = undefined;
+    resetDiagramWarning();
+    warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    vi.spyOn(log, "debug").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("draws the changed resources and their neighbours, with the findings on their nodes", async () => {
+    const out = await renderReviewDiagram(input(), deps());
+    expect(out).toContain("<details><summary>Diagram of the changed resources</summary>");
+    expect(out).toContain("```mermaid\nflowchart TB\n  n0\n```");
+    expect(seen?.args.filter((_, i) => i !== 1 && i !== 3)).toEqual([
+      "graph",
+      "--findings",
+      "-f",
+      "mermaid",
+    ]);
+    // the instance (finding), the role (changed in the diff), the key the instance refers to
+    expect(seen?.graph.nodes.map((n) => (n as { id?: string }).id).filter(Boolean)).toEqual([
+      "key-1",
+      "role-a",
+      "i-1",
+    ]);
+    expect(seen?.findings).toEqual({
+      findings: [{ severity: "critical", rule_id: "trivy:AVD-1", type: "aws_instance", id: "i-1" }],
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("draws from the findings alone when the diff cannot be read", async () => {
+    const out = await renderReviewDiagram(
+      input(),
+      deps({
+        changed: async () => {
+          throw new Error("bad revision");
+        },
+      }),
+    );
+    expect(out).toContain("```mermaid");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("adds nothing, and says nothing, when the checkout has no graph", async () => {
+    const render = vi.fn();
+    expect(await renderReviewDiagram(input(), deps({ readGraph: () => null, render }))).toBe("");
+    expect(render).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("adds nothing when the graph's addresses are hashed or dropped", async () => {
+    for (const addresses of ["hashed", "dropped"]) {
+      const text = JSON.stringify(
+        graphDoc({ redaction: { ids_hashed: true, hash_alg: "hmac-sha256", addresses } }),
+      );
+      expect(await renderReviewDiagram(input(), deps({ readGraph: () => text }))).toBe("");
+    }
+    expect(seen).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("adds nothing when none of the changed resources is in the graph", async () => {
+    const out = await renderReviewDiagram(
+      input({ introduced: [finding("aws_s3_bucket.other", "high")] }),
+      deps({ changed: async () => [] }),
+    );
+    expect(out).toBe("");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns once, and adds nothing, for a graph that is not one", async () => {
+    expect(await renderReviewDiagram(input(), deps({ readGraph: () => '{"nodes":[]}' }))).toBe("");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("posted without one");
+  });
+
+  it("warns once, and adds nothing, when the graph cannot be read", async () => {
+    const readGraph = () => {
+      throw new Error("not a regular file");
+    };
+    expect(await renderReviewDiagram(input(), deps({ readGraph }))).toBe("");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns once, and adds nothing, when the renderer is not available", async () => {
+    const render = () => ({ status: -1, stdout: "", stderr: "", missing: true });
+    expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("not available");
+  });
+
+  it("does not repeat a warning for the next review in the same run", async () => {
+    const render = () => ({ status: -1, stdout: "", stderr: "", missing: true });
+    await renderReviewDiagram(input(), deps({ render }));
+    await renderReviewDiagram(input(), deps({ render }));
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what the renderer printed on failure out of the log", async () => {
+    const render = () => ({
+      status: 1,
+      stdout: "",
+      stderr: "bad node secret-bucket-name",
+      missing: false,
+    });
+    expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("exited with 1");
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain("secret-bucket-name");
+  });
+
+  it("refuses a diagram that holds a code fence", async () => {
+    const render = () => ({ status: 0, stdout: "flowchart TB\n```\n", stderr: "", missing: false });
+    expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("code fence");
+  });
+
+  it("refuses a diagram over 45,000 characters", async () => {
+    const render = () => ({ status: 0, stdout: "a".repeat(45_001), stderr: "", missing: false });
+    expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("more than 45000");
+  });
+
+  it("refuses a diagram the review body has no room for", async () => {
+    const render = () => ({ status: 0, stdout: "a".repeat(10_000), stderr: "", missing: false });
+    expect(await renderReviewDiagram(input({ bodyLength: 55_000 }), deps({ render }))).toBe("");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("never throws, whatever a dependency does", async () => {
+    const changed = async () => {
+      throw "not an error";
+    };
+    const render = () => {
+      throw new Error("spawn failed");
+    };
+    await expect(renderReviewDiagram(input(), deps({ changed, render }))).resolves.toBe("");
+  });
+});
+
+describe("prepareDiagramRenderer", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    resetDiagramWarning();
+    warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const deps = (fetchMock: ReturnType<typeof vi.fn>) => ({
+    fetch: fetchMock as unknown as typeof fetch,
+    timeoutMs: 1_000,
+  });
+
+  it("makes no request when the diagram is off", async () => {
+    const fetchMock = vi.fn();
+    await prepareDiagramRenderer(false, deps(fetchMock));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns once about a failed fetch, and the review then draws nothing without a second warning", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("getaddrinfo ENOTFOUND"));
+    await prepareDiagramRenderer(true, deps(fetchMock));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("posted without one");
+    const out = await renderReviewDiagram(
+      {
+        cwd: "/repo",
+        baseSha: "b".repeat(40),
+        headSha: "h".repeat(40),
+        introduced: [finding("aws_instance.web", "critical")],
+        bodyLength: 0,
+      },
+      { readGraph: () => JSON.stringify(graphDoc()), changed: async () => [] },
+    );
+    expect(out).toBe("");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});

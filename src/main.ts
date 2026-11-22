@@ -1,5 +1,6 @@
 // changes to tool permissions should be reflected in docs/tools.md
 
+import { existsSync } from "node:fs";
 import { setGitAuthServer } from "@infraweaver-io/ci/gitAuth";
 import { startGitAuthServer } from "@infraweaver-io/ci/gitAuthServer";
 import { errorMessage } from "@infraweaver-io/core/errors";
@@ -8,6 +9,7 @@ import { PRODUCT_SLUG } from "#app/brand";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
+import { DIAGRAM_GRAPH_PATH, prepareDiagramRenderer } from "#app/mcp/terraform/reviewDiagram";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runApplyCommand } from "#app/phases/applySuggestions";
 import { prepareRuntime } from "#app/phases/prepareRuntime";
@@ -256,6 +258,13 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     );
     capturePolicyGate(built.toolContext);
     timer.checkpoint("gateScan");
+
+    // the diagram's renderer is fetched here, in this process and before the model runs, and
+    // only for a review that asked for a diagram and has a graph to draw (no download otherwise);
+    // a failure is a warning, never a failed review.
+    await prepareDiagramRenderer(
+      payload.diagram && reviewEntry.kind === "review" && existsSync(DIAGRAM_GRAPH_PATH),
+    );
 
     // a finding the PR no longer introduces closes its thread here, from the
     // delta alone — before the agent reads the threads, never by its judgement.

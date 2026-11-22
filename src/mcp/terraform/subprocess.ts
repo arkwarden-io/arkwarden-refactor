@@ -77,14 +77,17 @@ export function run(
   args: string[],
   cwd: string,
   extraEnv?: Record<string, string>,
+  /** fed to the command on stdin; without it stdin is closed */
+  input?: Uint8Array,
 ): RunResult {
   const result = spawnSync(cmd, args, {
+    ...(input ? { input } : {}),
     cwd,
     encoding: "utf-8",
     // restricted env: keeps PATH/HOME, strips secrets so a scanner (or a tflint
     // plugin) can't exfiltrate credentials. `extraEnv` re-admits only the named vars.
     env: childEnv(cmd, extraEnv),
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
     // one shared definition of the output cap: big `terraform show -json` /
     // scanner SARIF output far exceeds node's 1 MiB spawnSync default.
     maxBuffer: DEFAULT_MAX_BUFFER,

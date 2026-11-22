@@ -150,6 +150,35 @@ counts and the gate cannot.
 | **Fixed findings** | On a later push the engine re-scans. It replies to and resolves the thread of every scanner finding the PR no longer introduces, before the model runs. The model resolves judgement threads the new code plainly addresses. A thread a human opened is never resolved. |
 | **One review per commit** | A push reviews only the new commits. When the head commit already has a review — a PR closed and reopened, a re-run — no model runs: the engine re-checks the gate and says where the review is. |
 
+### The diagram
+
+Set `diagram: "true"` to add a collapsible diagram to the review comment: the resources the pull
+request changes, the resources they refer to or that refer to them, and a mark by severity on each
+resource that has an introduced finding. It is off by default.
+
+- **When it is drawn.** Only when the checked-out repository has an infraharvest graph at
+  `_reports/evidence/graph.json`, the one an infraharvest run that signs its evidence commits. The
+  changed resources are the ones the diff adds or removes and the ones the introduced findings sit in,
+  matched to the graph by address. A graph written with hashed or dropped addresses cannot be matched,
+  so it gets no diagram.
+- **When it is not.** With no graph there is no diagram, and nothing in the log. If anything else goes
+  wrong (the graph is not valid, the download fails, the diagram is refused) the log says
+  so once and the review is posted without it; the review never fails because of the diagram.
+- **The graph is untrusted.** It is read as data from `_reports/evidence/graph.json`, in the form
+  infraharvest writes it, and the signature of the evidence it belongs to is not checked: whoever can
+  change that file in the pull request can change what is drawn. Treat the diagram as a picture, not
+  as evidence.
+- **The renderer.** With `diagram: "true"` the action downloads one pinned file itself, in the action
+  process before the model runs, and stores it under the runner's temp directory. The URL and sha256
+  are pinned in the action; the hash is checked before the file is stored and again before every run,
+  and the file is run only as a separate `node` process, never loaded into the action. With
+  `diagram` off, nothing is downloaded. A failed or slow download (it is given 15 seconds) or a hash
+  that does not match is one warning in the log, and the review is posted without a diagram. There is
+  no workflow step to add.
+- **Limits.** The graph is read as data from the pull request's head: it must be a regular file inside
+  the checkout, no larger than 8 MiB. A diagram of more than 45,000 characters, one with a code fence
+  in it, or one that would not leave the review body room for its footer is not added.
+
 ## 4. `@infraweaver apply` — deterministic, no model
 
 When the review has proven suggestions, a comment on the PR whose own line reads

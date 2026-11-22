@@ -5,6 +5,7 @@ import {
   killProcessTree,
   type RunResult,
   resetTerraformCliCache,
+  run,
   runTf,
   runTfAsync,
 } from "#app/mcp/terraform/subprocess";
@@ -200,5 +201,31 @@ describe("killProcessTree", () => {
     } finally {
       group.mockRestore();
     }
+  });
+});
+
+describe("run with input", () => {
+  it("feeds a module to node on stdin, so the program run is the bytes given and no file", () => {
+    const program = new TextEncoder().encode(
+      "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n",
+    );
+    const result = run(
+      process.execPath,
+      ["--input-type=module", "-", "graph", "a.json"],
+      process.cwd(),
+      undefined,
+      program,
+    );
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual(["graph", "a.json"]);
+  });
+
+  it("keeps stdin closed without input", () => {
+    const result = run(
+      process.execPath,
+      ["-e", 'process.stdin.on("data",()=>process.exit(3))'],
+      process.cwd(),
+    );
+    expect(result.status).toBe(0);
   });
 });

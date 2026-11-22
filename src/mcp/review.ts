@@ -62,6 +62,7 @@ import {
 } from "#app/mcp/suggestionProver";
 import { deltaVerdict } from "#app/mcp/terraform/deltaSummary";
 import { scanForProof } from "#app/mcp/terraform/gateScan";
+import { renderReviewDiagram } from "#app/mcp/terraform/reviewDiagram";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { Severity } from "#app/mcp/terraform/types";
@@ -1251,6 +1252,17 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           unaddressed: unaddressedFindings(delta, cited, dismissed),
           suggestions: suggestionCounts,
         });
+        // opt-in: the changed resources as a diagram, the introduced findings marked on it.
+        // never throws, and adds nothing when the checkout has no graph.
+        if (ctx.payload.diagram) {
+          body += await renderReviewDiagram({
+            cwd: process.cwd(),
+            baseSha: delta.baseSha,
+            headSha: delta.headSha,
+            introduced: delta.introduced,
+            bodyLength: body.length,
+          });
+        }
       }
 
       // after dropping, an empty non-approve review has nothing left to post.

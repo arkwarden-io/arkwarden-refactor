@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/**/*.test.ts",
+    "src/**/__fixtures__/*.ts",
     "test/**/*.ts",
     "scripts/*.{ts,mjs}",
     ".github/scripts/*.mjs",

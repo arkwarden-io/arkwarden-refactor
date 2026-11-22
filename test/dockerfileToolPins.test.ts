@@ -58,3 +58,29 @@ describe("Dockerfile scanner pins match every other place they are written", () 
     expect(/checkov==([\d.]+)/.exec(text)?.[1]).toBe(CHECKOV);
   });
 });
+
+describe("the diagram renderer pin", () => {
+  // one source of truth: the action fetches from it, and the pin is written nowhere else
+  const pinPath = "src/mcp/terraform/diagramRenderer.json";
+  const pin = JSON.parse(read(pinPath)) as { url: string; sha256: string };
+
+  it("names a release asset and a full sha256", () => {
+    expect(pin.url).toMatch(
+      /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/[^/]+\/[^/]+\.mjs$/,
+    );
+    expect(pin.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("is written nowhere else: not in the Dockerfile, the example workflow or the docs", () => {
+    for (const file of [
+      "Dockerfile",
+      "examples/terraform-code-review.yml",
+      "docs/terraform-code-review.md",
+      "action.yml",
+    ]) {
+      const text = read(file);
+      expect(text, file).not.toContain(pin.sha256);
+      expect(text, file).not.toContain(pin.url);
+    }
+  });
+});
