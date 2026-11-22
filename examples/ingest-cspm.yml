@@ -56,20 +56,48 @@ on:
     - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC — after the CSPM's overnight scan
   workflow_dispatch: {} # allow an on-demand ingest
 
-# Least privilege: read the code, open the fix PR, report to Cloud via the App.
-permissions:
-  contents: write # open the remediation branch + PR
-  pull-requests: write
-  id-token: write # report to Infraweaver Cloud via the GitHub App (no secret needed)
+# No workflow-wide permissions: each job names its own, so nothing is granted by default.
+permissions: {}
 
 concurrency:
   group: infraweaver-ingest-cspm
   cancel-in-progress: true
 
 jobs:
+  # The ONLY job with `id-token: write`. It runs no checkout, no scanner and no model:
+  # it proves this repository to Infraweaver Cloud and hands only a one-time claim on
+  # (a job output cannot be masked). The job that runs the model has no `id-token`, so
+  # anything that reaches the agent's environment cannot mint an OIDC token for any
+  # audience (an AWS role that trusts this repository included). Delete this job, the
+  # `needs` below and the `api_token` input to run without reporting to Cloud.
+  identity:
+    name: Infraweaver identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write # proves the repository to Infraweaver Cloud (no token secret)
+    outputs:
+      claim: ${{ steps.session.outputs.claim }}
+    steps:
+      - id: session
+        run: |
+          set -euo pipefail
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=infraharvest-api" | jq -r .value)
+          echo "::add-mask::$oidc"
+          # A run token that lives as long as the job below may run (its timeout plus a
+          # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://infraweaver.io/api/v1/session")
+          echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
+
   ingest:
+    needs: identity
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Least privilege: read the code and open the fix PR. No `id-token`: the job that runs
+    # the model cannot mint an OIDC token. (Redeeming the claim sends no GitHub token.)
+    permissions:
+      contents: write # open the remediation branch + PR
+      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,9 +132,10 @@ jobs:
         uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: remediate # opens one scoped, proven fix PR per mapped concern
+          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token; no GitHub token is sent
         env:
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }} # this job has no id-token: it acts as the job token
           # Zero-credential: Infraweaver maps these alerts to Terraform resources and
           # fixes them; it never authenticates to the cloud.
           INFRAWEAVER_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json

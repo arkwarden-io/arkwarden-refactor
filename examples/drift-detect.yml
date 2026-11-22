@@ -72,10 +72,27 @@ jobs:
           key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
           restore-keys: terraform-plugins-${{ runner.os }}-
 
-      # The redactor, installed BEFORE the cloud role is assumed so the install
-      # runs without credentials. Keep this version in step with the action's.
-      - name: Install the plan redactor
-        run: npm install --prefix "$RUNNER_TEMP/infraweaver-cli" --ignore-scripts infraweaver@0.3.14
+      # The redactor, fetched BEFORE the cloud role is assumed and checked against a pinned
+      # digest, so the only code that ever runs next to the role's credentials is the exact
+      # tarball named here (the package is one bundled file: it has no dependencies to
+      # resolve). npm is never run after the role is assumed.
+      - name: Fetch and verify the plan redactor
+        env:
+          # Bump both together, to a release that includes `redact-plan`:
+          #   npm view infraweaver@<version> dist.integrity
+          INFRAWEAVER_CLI_VERSION: "0.3.14"
+          INFRAWEAVER_CLI_INTEGRITY: "sha512-57IKzs6ugI45yRmGDiuWxWgXBieCfm+crY7QE/F5A2h0ERzo0sjSKO0iewA2FWHcuIVBcU6JtpnWYN5inZ0qmQ=="
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm pack "infraweaver@$INFRAWEAVER_CLI_VERSION" --ignore-scripts --silent > /dev/null
+          got="sha512-$(openssl dgst -sha512 -binary "infraweaver-$INFRAWEAVER_CLI_VERSION.tgz" | base64 -w0)"
+          if [ "$got" != "$INFRAWEAVER_CLI_INTEGRITY" ]; then
+            echo "::error title=Plan redactor::the downloaded infraweaver@$INFRAWEAVER_CLI_VERSION does not match the pinned digest; not run"
+            exit 1
+          fi
+          mkdir infraweaver-cli
+          tar -xzf "infraweaver-$INFRAWEAVER_CLI_VERSION.tgz" -C infraweaver-cli --strip-components=1
 
       # Plan-only cloud credentials, federated via GitHub OIDC — no cloud
       # credentials stored (a short-lived role, discarded when the job ends). The
@@ -104,7 +121,7 @@ jobs:
       - name: Redact the plan
         run: |
           mkdir -p "$RUNNER_TEMP/redacted"
-          "$RUNNER_TEMP/infraweaver-cli/node_modules/.bin/infraweaver" redact-plan \
+          node "$RUNNER_TEMP/infraweaver-cli/dist/cli.mjs" redact-plan \
             "$RUNNER_TEMP/plan.raw.json" --out "$RUNNER_TEMP/redacted/plan.json"
 
       - name: Upload the redacted plan

@@ -23,11 +23,13 @@ interface Step {
   uses?: string;
   run?: string;
   with?: Record<string, unknown>;
+  env?: Record<string, string>;
 }
 interface Job {
   needs?: string | string[];
   permissions?: Record<string, string> | string;
   steps?: Step[];
+  if?: string;
 }
 interface Workflow {
   permissions?: Record<string, string> | string;
@@ -120,7 +122,7 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
 
     it("redacts before it uploads, and uploads only the redacted file", () => {
       const steps = (jobs[planName as string] as Job).steps ?? [];
-      const redact = steps.findIndex((s) => /infraweaver"? redact-plan/.test(s.run ?? ""));
+      const redact = steps.findIndex((s) => /cli\.mjs"? redact-plan/.test(s.run ?? ""));
       const upload = steps.findIndex((s) => /^actions\/upload-artifact@/.test(s.uses ?? ""));
       expect(redact, "no redact-plan step").toBeGreaterThan(-1);
       expect(upload, "no upload step").toBeGreaterThan(redact);
@@ -132,13 +134,70 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
       expect(plan?.run).toContain("RUNNER_TEMP");
     });
 
+    it("runs only a redactor whose digest was checked, and never runs npm next to the role", () => {
+      const steps = (jobs[planName as string] as Job).steps ?? [];
+      const login = steps.findIndex((s) => CLOUD_LOGIN.test(s.uses ?? ""));
+      const verify = steps.findIndex((s) => /sha512sum|openssl dgst -sha512/.test(s.run ?? ""));
+      expect(verify, "no digest check").toBeGreaterThan(-1);
+      expect(verify, "the digest is checked only after the role is assumed").toBeLessThan(login);
+      expect(steps[verify]?.env?.INFRAWEAVER_CLI_INTEGRITY).toMatch(/^sha512-/);
+      for (const step of steps.slice(login)) {
+        expect(step.run ?? "", "npm runs in the credentialed job after the login").not.toMatch(
+          /\bnpm\b|\bnpx\b/,
+        );
+      }
+    });
+
     it("hands the agent the redacted plan, not a workspace file", () => {
       const steps = (jobs[agentName as string] as Job).steps ?? [];
       expect(steps.some((s) => /^actions\/download-artifact@/.test(s.uses ?? ""))).toBe(true);
-      const agent = steps.find((s) => AGENT.test(s.uses ?? "")) as Step & {
-        env?: Record<string, string>;
-      };
+      const agent = steps.find((s) => AGENT.test(s.uses ?? "")) as Step;
       expect(String(agent.env?.INFRAWEAVER_PLAN_JSON_PATH)).toContain("redacted-plan");
+    });
+  });
+
+  describe.each(["examples/refactor.yml", "examples/ingest-cspm.yml"])("%s", (file) => {
+    const { wf } = load(file);
+    const jobs = wf.jobs ?? {};
+    const identity = jobs.identity as Job;
+    const agentName = Object.keys(jobs).find((n) => n !== "identity") as string;
+    const agent = jobs[agentName] as Job;
+
+    it("gives the job that runs the model no id-token, in its own or the workflow's block", () => {
+      expect(idToken(wf, agent)).toBeUndefined();
+      expect(idToken(wf, identity)).toBe("write");
+    });
+
+    it("hands the model job a one-time claim from the identity job", () => {
+      expect(agent.needs).toContain("identity");
+      const step = (agent.steps ?? []).find((s) => AGENT.test(s.uses ?? ""));
+      expect(String(step?.with?.api_token)).toMatch(
+        /^claim:\$\{\{ needs\.identity\.outputs\.claim \}\}/,
+      );
+    });
+  });
+
+  describe("terraform-code-review-cloud.yml", () => {
+    const { wf } = load("examples/terraform-code-review-cloud.yml");
+    const jobs = wf.jobs ?? {};
+    const gate = jobs.gate as Job;
+
+    it("has a final check that runs whatever happened and needs both jobs", () => {
+      expect(gate.if).toBe("always()");
+      expect(gate.needs).toEqual(["identity", "review"]);
+    });
+
+    it("fails the check unless the identity and the review both succeeded", () => {
+      const run = (gate.steps ?? []).map((s) => s.run ?? "").join("\n");
+      expect(run).toContain('"$IDENTITY" != "success"');
+      expect(run).toContain('"$REVIEW" != "success"');
+      expect(run).toContain("exit 1");
+    });
+
+    it("is the only job named like the required check", () => {
+      const names = Object.values(jobs).map((j) => (j as Job & { name?: string }).name);
+      expect(names.filter((n) => n === "Infraweaver review")).toHaveLength(1);
+      expect((gate as Job & { name?: string }).name).toBe("Infraweaver review");
     });
   });
 });

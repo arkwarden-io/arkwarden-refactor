@@ -20,10 +20,14 @@
 # terraform-code-review-apply.yml). The review itself never edits files, commits,
 # pushes, or opens a PR.
 #
-# To make it a merge gate, mark the job's check ("Infraweaver review") as
-# required in branch protection. The workflow deliberately has no `paths:`
-# filter: a required check that never runs holds the PR forever. A PR that
-# changes no Terraform is skipped in seconds and passes.
+# To make it a merge gate, mark the check "Infraweaver review" as required in
+# branch protection. That check is the last job, `gate`, and it fails unless BOTH
+# `identity` and `review` succeeded: a pull request from a fork gets no `id-token`,
+# so `identity` fails and `review` is skipped, and GitHub counts a skipped job as
+# passing, so a required check on `review` itself would let that PR through
+# unreviewed. The workflow deliberately has no `paths:` filter: a required check
+# that never runs holds the PR forever. A PR that changes no Terraform is skipped
+# in seconds and passes.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
@@ -68,7 +72,7 @@ jobs:
 
   review:
     needs: identity
-    name: Infraweaver review # the check to mark as required
+    name: Infraweaver review run # not the required check: `gate` below is
     runs-on: ubuntu-latest
     # Least privilege, and exactly this: the job token is the agent's GitHub identity, so it
     # carries nothing the review does not use. (Redeeming the claim sends no GitHub token.) The review never commits. Grant `contents: write`
@@ -159,3 +163,24 @@ jobs:
             echo "::error title=Infraweaver gate::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
           fi
           exit 1
+
+  # The check to mark as required. It runs whatever happened to the jobs above and fails
+  # unless both succeeded, so a review that did not run (no OIDC token on a fork pull
+  # request, a cancelled or skipped job) never shows as a pass.
+  gate:
+    name: Infraweaver review # the check to mark as required
+    needs: [identity, review]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require a finished review
+        env:
+          IDENTITY: ${{ needs.identity.result }}
+          REVIEW: ${{ needs.review.result }}
+        run: |
+          if [ "$IDENTITY" != "success" ] || [ "$REVIEW" != "success" ]; then
+            echo "::error title=Infraweaver review::The review did not run to completion (identity: $IDENTITY, review: $REVIEW). A pull request from a fork has no id-token, so it cannot be reviewed here: have a maintainer re-run it from a trusted branch."
+            exit 1
+          fi
