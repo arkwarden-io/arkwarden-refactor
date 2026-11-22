@@ -496,8 +496,35 @@ const noOutstandingThreadsPage = () => ({
   },
 });
 
+/** a pull request from this repository by a collaborator: the only kind a binding verdict may land on */
+function trustedPr(sha: string, over: Record<string, unknown> = {}) {
+  return {
+    data: {
+      head: { sha, repo: { full_name: "octo/repo" } },
+      base: { repo: { full_name: "octo/repo" } },
+      author_association: "COLLABORATOR",
+      ...over,
+    },
+  };
+}
+
 function makeCtx(over: Record<string, unknown> = {}): ToolContext {
   const { octokit: octokitOver, ...rest } = over;
+  const octokitIn = (octokitOver ?? {}) as { rest?: { pulls?: Record<string, unknown> } };
+  // a test that does not care which pull request it is on gets a trusted one
+  const octokitWithPr =
+    octokitIn.rest?.pulls && !octokitIn.rest.pulls.get
+      ? {
+          ...octokitIn,
+          rest: {
+            ...octokitIn.rest,
+            pulls: {
+              ...octokitIn.rest.pulls,
+              get: vi.fn().mockResolvedValue(trustedPr("a".repeat(40))),
+            },
+          },
+        }
+      : octokitIn;
   return {
     agentId: "claude",
     repo: { owner: "octo", name: "repo" },
@@ -508,7 +535,7 @@ function makeCtx(over: Record<string, unknown> = {}): ToolContext {
       // default so the approval gate's paginated thread query resolves in every
       // execute test; a test can override graphql to make the gate see findings.
       graphql: vi.fn(async () => noOutstandingThreadsPage()),
-      ...(octokitOver as Record<string, unknown> | undefined),
+      ...octokitWithPr,
     },
     ...rest,
   } as unknown as ToolContext;
@@ -808,8 +835,8 @@ describe("CreatePullRequestReviewTool", () => {
     const createReview = vi.fn().mockResolvedValue(reviewResponse(71));
     const get = vi
       .fn()
-      .mockResolvedValueOnce({ data: { head: { sha: "sha1" } } })
-      .mockResolvedValue({ data: { head: { sha: "sha2" } } });
+      .mockResolvedValueOnce(trustedPr("sha1"))
+      .mockResolvedValue(trustedPr("sha2"));
     const ctx = makeCtx({
       toolState: snapshotState(),
       octokit: { rest: { pulls: { createReview, get } } },
@@ -829,7 +856,7 @@ describe("CreatePullRequestReviewTool", () => {
         rest: {
           pulls: {
             createReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1352,7 +1379,7 @@ describe("CreatePullRequestReviewTool", () => {
             submitReview,
             // the PR has not moved since checkout, so the open threads' line
             // numbers and these anchors are numbered against the same tree
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1392,7 +1419,7 @@ describe("CreatePullRequestReviewTool", () => {
         rest: {
           pulls: {
             createReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1443,7 +1470,7 @@ describe("CreatePullRequestReviewTool", () => {
           pulls: {
             createReview,
             submitReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1501,7 +1528,7 @@ describe("CreatePullRequestReviewTool", () => {
         rest: {
           pulls: {
             createReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha-moved" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha-moved")),
           },
         },
       },
@@ -1532,7 +1559,7 @@ describe("CreatePullRequestReviewTool", () => {
           pulls: {
             createReview,
             submitReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1568,7 +1595,7 @@ describe("CreatePullRequestReviewTool", () => {
           pulls: {
             createReview,
             submitReview: vi.fn().mockResolvedValue(reviewResponse(68)),
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1620,7 +1647,7 @@ describe("CreatePullRequestReviewTool", () => {
         rest: {
           pulls: {
             createReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1668,7 +1695,7 @@ describe("CreatePullRequestReviewTool", () => {
         rest: {
           pulls: {
             createReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1797,7 +1824,7 @@ describe("CreatePullRequestReviewTool", () => {
     const pulls = {
       createReview,
       submitReview,
-      get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+      get: vi.fn().mockResolvedValue(trustedPr("sha1")),
     };
     const ctx = makeCtx({
       toolState: snapshotState(),
@@ -1835,7 +1862,7 @@ describe("CreatePullRequestReviewTool", () => {
           pulls: {
             createReview,
             submitReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1856,6 +1883,106 @@ describe("CreatePullRequestReviewTool", () => {
     expect(submitted.body).not.toContain("Fix it ➔");
   });
 
+  describe("binding verdicts are judged on the pull request itself", () => {
+    const submit = async (
+      pr: ReturnType<typeof trustedPr>,
+      input: Record<string, unknown> = {},
+    ) => {
+      const createReview = vi.fn().mockResolvedValue({ data: { id: 9 } });
+      const submitReview = vi.fn().mockResolvedValue(reviewResponse(9));
+      const ctx = makeCtx({
+        payload: { event: { trigger: "unknown", issue_number: 5 } },
+        toolState: snapshotState(),
+        octokit: {
+          rest: { pulls: { createReview, submitReview, get: vi.fn().mockResolvedValue(pr) } },
+        },
+      });
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        body: "> ℹ️ looks fine",
+        ...input,
+      });
+      return (submitReview.mock.calls[0]?.[0] ?? createReview.mock.calls[0]?.[0]) as {
+        event: string;
+      };
+    };
+
+    it("approves a pull request from this repository by a collaborator", async () => {
+      expect((await submit(trustedPr(FULL_SHA), { approved: true })).event).toBe("APPROVE");
+      expect((await submit(trustedPr(FULL_SHA), { request_changes: true })).event).toBe(
+        "REQUEST_CHANGES",
+      );
+    });
+
+    it.each(["OWNER", "MEMBER"])("also lets a %s's pull request through", async (association) => {
+      const pr = trustedPr(FULL_SHA, { author_association: association });
+      expect((await submit(pr, { approved: true })).event).toBe("APPROVE");
+    });
+
+    it("posts a comment instead on a pull request from a fork", async () => {
+      const fork = trustedPr(FULL_SHA, {
+        head: { sha: FULL_SHA, repo: { full_name: "mallory/repo" } },
+      });
+      expect((await submit(fork, { approved: true })).event).toBe("COMMENT");
+      expect((await submit(fork, { request_changes: true })).event).toBe("COMMENT");
+    });
+
+    it("posts a comment instead when the fork's repository is gone", async () => {
+      const gone = trustedPr(FULL_SHA, { head: { sha: FULL_SHA, repo: null } });
+      expect((await submit(gone, { approved: true })).event).toBe("COMMENT");
+    });
+
+    it.each(["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", undefined])(
+      "posts a comment instead on a pull request by author_association %s",
+      async (association) => {
+        const pr = trustedPr(FULL_SHA, { author_association: association });
+        expect((await submit(pr, { approved: true })).event).toBe("COMMENT");
+      },
+    );
+
+    it("posts a comment instead when the pull request cannot be read", async () => {
+      const createReview = vi.fn().mockResolvedValue({ data: { id: 9 } });
+      const submitReview = vi.fn().mockResolvedValue(reviewResponse(9));
+      const ctx = makeCtx({
+        toolState: snapshotState(),
+        octokit: {
+          rest: {
+            pulls: {
+              createReview,
+              submitReview,
+              get: vi.fn().mockRejectedValue(new Error("boom")),
+            },
+          },
+        },
+      });
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        body: "> ℹ️ looks fine",
+        approved: true,
+      });
+      expect((submitReview.mock.calls[0]?.[0] as { event: string } | undefined)?.event).toBe(
+        "COMMENT",
+      );
+    });
+
+    it("refuses a binding verdict on a pull request other than the one the run is bound to", async () => {
+      const createReview = vi.fn();
+      const ctx = makeCtx({
+        payload: { event: { trigger: "unknown", issue_number: 5 } },
+        toolState: { createdTargets: new Set([9]) },
+        octokit: {
+          rest: { pulls: { createReview, get: vi.fn().mockResolvedValue(trustedPr(FULL_SHA)) } },
+        },
+      });
+      await expect(
+        runTool(CreatePullRequestReviewTool(ctx), { pull_number: 9, body: "ok", approved: true }),
+      ).rejects.toThrow(/bound to #5; refusing to submit a binding review/);
+      expect(createReview).not.toHaveBeenCalled();
+    });
+  });
+
   it("cleans up the pending draft when the submit step fails", async () => {
     const createReview = vi.fn().mockResolvedValue({ data: { id: 7 } });
     const submitErr = octokitErr(500, "submit exploded");
@@ -1869,7 +1996,7 @@ describe("CreatePullRequestReviewTool", () => {
             createReview,
             submitReview,
             deletePendingReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha1")),
           },
         },
       },
@@ -1889,7 +2016,7 @@ describe("CreatePullRequestReviewTool", () => {
         rest: {
           pulls: {
             createReview,
-            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha2" } } }),
+            get: vi.fn().mockResolvedValue(trustedPr("sha2")),
           },
         },
       },

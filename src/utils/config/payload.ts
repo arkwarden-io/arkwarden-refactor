@@ -138,6 +138,7 @@ export const Inputs = type({
   "terraform_mcp?": type.string.or("undefined"),
   "opentofu_mcp?": type.string.or("undefined"),
   "fix_memory?": type.string.or("undefined"),
+  "pr_approve?": type.string.or("undefined"),
   "tools_enabled?": type.string.or("undefined"),
   "tools_network?": type.string.or("undefined"),
   "web_fetch_allow?": type.string.or("undefined"),
@@ -251,6 +252,7 @@ function resolveNonPromptInputs() {
     terraform_mcp: core.getInput("terraform_mcp") || undefined,
     opentofu_mcp: core.getInput("opentofu_mcp") || undefined,
     fix_memory: core.getInput("fix_memory") || undefined,
+    pr_approve: core.getInput("pr_approve") || undefined,
     tools_enabled: core.getInput("tools_enabled") || undefined,
     tools_network: core.getInput("tools_network") || undefined,
     web_fetch_allow: core.getInput("web_fetch_allow") || undefined,
@@ -669,6 +671,10 @@ export function resolvePayload(
     // workflow asked for: what that person wrote steers this run
     push: belowWriteReason ? "disabled" : (inputs.push ?? "restricted"),
     shell: resolvedShell,
+    // whether a review may submit APPROVE and REQUEST_CHANGES instead of only COMMENT. The
+    // workflow file's to set, never the network's (see NETWORK_FORBIDDEN_SETTINGS), and off for a
+    // run steered by somebody below write access, like push.
+    prApproveEnabled: !belowWriteReason && parseBooleanInput(inputs.pr_approve),
 
     // Terraform remediation config — consumed by mcp/terraform/ + the
     // Remediate mode. Defaults are applied at the consumer, not here, so

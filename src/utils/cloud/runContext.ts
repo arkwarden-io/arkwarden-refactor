@@ -134,8 +134,8 @@ const defaultSettings: RepoSettings = {
  * (`prApproveEnabled`: a Cloud-set `true` lets the bot submit APPROVE and
  * REQUEST_CHANGES reviews). A response from the network is not the repository
  * owner speaking, and a Cloud (or API_URL) that can write them reaches every
- * customer's CI. Only `shell` and `push` have a workflow input; the scripts,
- * the allowlist and `prApproveEnabled` have none, so they stay at their
+ * customer's CI. `shell`, `push` and `prApproveEnabled` (the `pr_approve` input) have a
+ * workflow input; the scripts and the allowlist have none, so they stay at their
  * defaults until one is added.
  *
  * Deliberately NOT forbidden, because they steer the run without widening what
@@ -422,8 +422,8 @@ export async function fetchRunContext(params: {
     if (ignored.length > 0) {
       log.warning(
         `» run-context tried to set ${ignored.join(", ")}; ignored — the network cannot set these. ` +
-          "Only shell and push have a workflow input; the scripts, the env allowlist " +
-          "and prApproveEnabled have none and stay at their defaults",
+          "Only shell, push and prApproveEnabled have a workflow input (shell, push, pr_approve); " +
+          "the scripts and the env allowlist have none and stay at their defaults",
       );
     }
     return {

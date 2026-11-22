@@ -41,7 +41,7 @@ export interface ScopeContext {
  */
 
 /** the PR/issue this run was triggered against, or undefined for standalone runs. */
-function scopedTarget(ctx: ScopeContext): number | undefined {
+export function scopedTarget(ctx: ScopeContext): number | undefined {
   // optional chain: production always sets `payload.event` (resolvePayload
   // defaults event to {trigger:"unknown"}), but degrade to "no scope" if it's
   // somehow absent rather than throwing from a guard.

@@ -1398,6 +1398,19 @@ describe("claude.run", () => {
     expect(retryArgs.at(-1)).toBe(TRANSIENT_RESUME_PROMPT);
   });
 
+  it("does not resume a session once the model-call cap is reached", async () => {
+    spawnMock.mockReset();
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+    const cap = createCallCap(1);
+    cap.observe("m1");
+
+    const result = await claude.run(makeRunCtx({ callCap: cap }));
+
+    expect(result.success).toBe(false);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
   it("does not resume-retry a deterministic provider failure", async () => {
     spawnMock.mockReset();
     scriptSpawnOnce({

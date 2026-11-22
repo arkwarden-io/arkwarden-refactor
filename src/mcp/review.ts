@@ -52,7 +52,7 @@ import {
   renderSuggestion,
   unaddressedFindings,
 } from "#app/mcp/reviewProvenance";
-import { assertTargetInScope } from "#app/mcp/scope";
+import { assertTargetInScope, scopedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveRepoRoot } from "#app/mcp/shell";
 import {
@@ -386,6 +386,45 @@ export function reviewSkipDecision(params: {
   return null;
 }
 
+/** `author_association` values that stand for somebody with a say in the repository. */
+const BINDING_AUTHORS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+/**
+ * May a binding review verdict (APPROVE, REQUEST_CHANGES) be submitted on this pull request?
+ * Only when its head is in the repository it is opened against (not a fork, and not a head
+ * repository that was deleted) and its author is an owner, member or collaborator. The facts
+ * come from the pull request itself. A pull request that cannot be read is refused.
+ */
+async function bindingVerdictAllowed(
+  readPr: () => Promise<{
+    head: { repo?: { full_name?: string } | null };
+    base: { repo?: { full_name?: string } | null };
+    author_association?: string;
+  }>,
+  repo: { owner: string; name: string },
+  pullNumber: number,
+): Promise<boolean> {
+  try {
+    const pr = await readPr();
+    const head = pr.head?.repo?.full_name;
+    const base = pr.base?.repo?.full_name ?? `${repo.owner}/${repo.name}`;
+    if (!head || head.toLowerCase() !== base.toLowerCase()) {
+      log.info(`#${pullNumber} comes from a fork: no binding verdict`);
+      return false;
+    }
+    if (!BINDING_AUTHORS.has(pr.author_association ?? "")) {
+      log.info(
+        `#${pullNumber} was opened by someone with no standing here (${pr.author_association ?? "unknown"}): no binding verdict`,
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    log.info(`could not read #${pullNumber} to judge a binding verdict (${errorMessage(err)})`);
+    return false;
+  }
+}
+
 export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
   const renderEntry = (d: DroppedComment): string => {
     const range =
@@ -645,6 +684,17 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         );
       }
 
+      // a binding verdict (APPROVE or REQUEST_CHANGES) goes only to the PR this run is bound to.
+      // A PR the run opened during the run is in scope for comments, but never for a verdict.
+      const bound = scopedTarget(ctx);
+      if ((approved || request_changes) && ctx.prApproveEnabled && bound !== undefined) {
+        if (pull_number !== bound) {
+          throw new Error(
+            `blocked: this run is bound to #${bound}; refusing to submit a binding review (approve or request changes) on #${pull_number}. Submit a comment-only review there, or trigger a run against #${pull_number}.`,
+          );
+        }
+      }
+
       if (body) body = fixDoubleEscapedString(body);
 
       // a review posts permanently and cannot be retracted by any tool we
@@ -748,6 +798,31 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         }
       }
 
+      // the PR as GitHub has it now, read once: the head for the anchors below and the
+      // facts the binding-verdict gate judges. Never taken from the trigger payload.
+      let prCache: Awaited<ReturnType<typeof ctx.octokit.rest.pulls.get>>["data"] | undefined;
+      const readPr = async () => {
+        prCache ??= (
+          await ctx.octokit.rest.pulls.get({
+            owner: ctx.repo.owner,
+            repo: ctx.repo.name,
+            pull_number,
+          })
+        ).data;
+        return prCache;
+      };
+      // A binding verdict is a vote a branch-protection rule counts, and the agent has read
+      // the PR's own text: a pull request from a fork, or from someone with no standing in
+      // the repository, can steer it into approving itself. So the verdict stands only for a
+      // pull request whose head is in this repository and whose author is the owner, a member
+      // or a collaborator; anything else is posted as a comment. Read from the PR at
+      // submission time. A PR that cannot be read is not trusted.
+      const wantsBinding = approved === true || request_changes === true;
+      const mayBind =
+        wantsBinding && ctx.prApproveEnabled
+          ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number)
+          : false;
+
       // skip empty COMMENT reviews before any GitHub call. see reviewSkipDecision
       // for the cases (no-issues vs empty-downgraded-approve) and why GitHub 422s
       // the shape we'd otherwise POST.
@@ -756,7 +831,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         requestChanges: request_changes ?? false,
         body,
         hasComments: comments.length > 0,
-        prApproveEnabled: ctx.prApproveEnabled,
+        prApproveEnabled: mayBind,
       });
       if (skip) {
         log.info(`skipping review submission: ${skip.reason}`);
@@ -776,8 +851,12 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           ? "REQUEST_CHANGES"
           : "COMMENT";
       const requestedEvent = event;
-      if ((event === "APPROVE" || event === "REQUEST_CHANGES") && !ctx.prApproveEnabled) {
-        log.info(`prApproveEnabled is disabled — downgrading ${event} to COMMENT`);
+      if ((event === "APPROVE" || event === "REQUEST_CHANGES") && !mayBind) {
+        log.info(
+          ctx.prApproveEnabled
+            ? `this pull request may not receive a binding verdict (see pr_approve) — downgrading ${event} to COMMENT`
+            : `prApproveEnabled is disabled — downgrading ${event} to COMMENT`,
+        );
         event = "COMMENT";
       }
 
@@ -796,12 +875,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         // past `checkoutSha`. Leaving it undefined on this branch meant an
         // agent that passes `commit_id` silently got neither.
         try {
-          const pr = await ctx.octokit.rest.pulls.get({
-            owner: ctx.repo.owner,
-            repo: ctx.repo.name,
-            pull_number,
-          });
-          latestHeadSha = pr.data.head.sha;
+          latestHeadSha = (await readPr()).head.sha;
         } catch (err) {
           // unknown head ⇒ we cannot prove the anchors are current, and the
           // duplicate gate below stands down rather than compare line numbers
@@ -809,12 +883,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           log.info(`could not read the PR head (${errorMessage(err)})`);
         }
       } else {
-        const pr = await ctx.octokit.rest.pulls.get({
-          owner: ctx.repo.owner,
-          repo: ctx.repo.name,
-          pull_number,
-        });
-        latestHeadSha = pr.data.head.sha;
+        latestHeadSha = (await readPr()).head.sha;
         // anchor to checkout sha so line numbers match the diff the agent analyzed
         params.commit_id = ctx.toolState.checkoutSha ?? latestHeadSha;
         if (ctx.toolState.checkoutSha && latestHeadSha !== ctx.toolState.checkoutSha) {

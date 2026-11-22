@@ -255,8 +255,12 @@ above. A loop that cannot converge makes many small calls, each cheap, and a pro
 the cheapest of all, so it can sit far below `max_run_tokens` and `max_run_cost_usd` while it runs.
 
 It is **opt-in**: unset (or `0`) means no cap, and a run that does not set it is unchanged. When set,
-every model call counts, the orchestrator's and the subagents' — an assistant message that reports
-usage on the Claude Code harness, a model step on OpenCode. The count belongs to the run, so a
+every model call the harness reports counts, the orchestrator's and the subagents' — an assistant
+message that reports usage on the Claude Code harness, a model step on OpenCode. Calls the harness
+makes on its own and does not report (Claude Code's page summaries for web fetches, compaction and
+titles; OpenCode's retries, compaction and small-model calls) are not counted, so the cap bounds the
+loop the run itself drives and is a cost control rather than an exact meter. A transient-failure
+`--resume` is not started once the cap is reached. The count belongs to the run, so a
 `--resume` retry continues it instead of starting again. When the cap is reached the run stops, logs
 
 ```text

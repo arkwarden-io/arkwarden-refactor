@@ -1841,6 +1841,12 @@ export const claude = agent({
       ) {
         break;
       }
+      // a resumed process makes at least one more call, which is the overdraft the cap
+      // exists to prevent: once it is reached nothing is spawned
+      if (ctx.callCap?.exhausted()) {
+        log.info(`» not resuming session ${resumeSessionId}: ${ctx.callCap.gap()}`);
+        break;
+      }
       if (authRetry) {
         authRetried = true;
         if (!(await refreshManagedProxyToken({ force: true }))) {

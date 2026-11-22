@@ -170,7 +170,7 @@ export async function buildToolContext(params: {
     modes,
     postCheckoutScript: runContext.repoSettings.postCheckoutScript,
     prepushScript: runContext.repoSettings.prepushScript,
-    prApproveEnabled: runContext.repoSettings.prApproveEnabled,
+    prApproveEnabled: payload.prApproveEnabled,
     // workflow-file review policy / FP precedents compose with the
     // backend-provided per-mode instructions (both owner-controlled). The two
     // mergers stack — review instructions onto the Review key, then the

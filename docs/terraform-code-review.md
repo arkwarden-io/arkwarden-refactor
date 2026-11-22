@@ -202,6 +202,8 @@ the whole review.
 | Review | `pull-requests: write` to submit the review. `contents: write` too if the engine should resolve the threads of fixed findings: GitHub requires it for resolving threads with `GITHUB_TOKEN`. Without it those threads stay open, and the review's verdict says how many. |
 | Apply | `contents: write` for the fix commit, `pull-requests: write` to resolve the applied threads. |
 
+A review is posted as a comment: the findings gate (the check) carries the decision. To let it submit a binding verdict instead (APPROVE, or REQUEST_CHANGES), set `pr_approve: "true"` in the workflow. It is read only from the workflow file, never from `.infraweaver.yml` or the Cloud, and a run steered by someone below write access never approves. The verdict is also judged on the pull request itself when it is submitted: on a pull request from a fork, or by an author who is not an owner, member or collaborator, or on any pull request other than the one the run is bound to, it is posted as a comment (or, for another pull request, refused).
+
 ## Outputs
 
 | Output | On a review run |

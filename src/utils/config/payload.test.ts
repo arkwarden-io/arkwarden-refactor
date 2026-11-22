@@ -854,6 +854,17 @@ describe("resolvePayload — shell permission resolution", () => {
     expect(payload.push).toBe("enabled");
   });
 
+  it("keeps review approval off unless the workflow input turns it on, whatever the repo settings say", () => {
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings({ prApproveEnabled: true })).prApproveEnabled).toBe(
+      false,
+    );
+    setInputs({ pr_approve: "false" });
+    expect(resolvePayload("p", makeRepoSettings()).prApproveEnabled).toBe(false);
+    setInputs({ pr_approve: "true" });
+    expect(resolvePayload("p", makeRepoSettings()).prApproveEnabled).toBe(true);
+  });
+
   describe("a triggerer known to be below write access", () => {
     const dispatched = (authorPermission: string) =>
       JsonPayload.assert({
@@ -872,6 +883,12 @@ describe("resolvePayload — shell permission resolution", () => {
     it("keeps the workflow's push setting for a writer", () => {
       setInputs({ push: "enabled" });
       expect(resolvePayload(dispatched("write"), makeRepoSettings()).push).toBe("enabled");
+    });
+
+    it("never approves, even when the workflow turned approval on", () => {
+      setInputs({ pr_approve: "true" });
+      expect(resolvePayload(dispatched("read"), makeRepoSettings()).prApproveEnabled).toBe(false);
+      expect(resolvePayload(dispatched("write"), makeRepoSettings()).prApproveEnabled).toBe(true);
     });
 
     it("never pushes on a comment from a non-collaborator, but does on a collaborator's", () => {
