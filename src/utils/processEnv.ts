@@ -87,6 +87,7 @@ export const actionEnv = liveGroup([
   "INFRAWEAVER_FORCE_LOCAL_CLI",
   "INFRAWEAVER_MCP_PORT",
   "INFRAWEAVER_MODEL",
+  "INFRAWEAVER_OIDC_HANDOFF",
   "INFRAWEAVER_PLAN_JSON_PATH",
   "INFRAWEAVER_SECRET_HOME",
   "INFRAWEAVER_TEMP_DIR",
@@ -130,4 +131,15 @@ export function unsetEnvVar(name: string): void {
  */
 export function liveEnv(): NodeJS.ProcessEnv {
   return process.env;
+}
+
+/**
+ * A copy of this process's environment without the named variables, for the environment of a
+ * process this one is about to become (`process.execve`) or start.
+ */
+export function envWithout(names: readonly string[]): NodeJS.ProcessEnv {
+  // env-direct: the copy is the new process's whole environment, minus the named variables
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of names) delete env[name];
+  return env;
 }

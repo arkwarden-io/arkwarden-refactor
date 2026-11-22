@@ -1,5 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,11 +10,13 @@ import {
   acquireNewToken,
   createOctokit,
   ensureGitHubToken,
+  mintOidcToken,
   parseRepoContext,
   timeoutFetch,
   type UsageSummary,
   writeGitHubUsageSummaryToFile,
 } from "#app/utils/github/github";
+import { adoptHandedOffOidc, dropOidcCreds, HANDOFF_VAR } from "#app/utils/oidcHandoff";
 
 vi.mock("#app/utils/cloud/apiFetch", () => ({
   apiFetch: vi.fn(),
@@ -30,15 +34,21 @@ vi.mock("@infraweaver-io/core/retry", () => ({
       fn: () => Promise<unknown>,
       options?: { label?: string; shouldRetry?: (error: unknown) => boolean },
     ) => {
-      retryState.lastOptions = options;
+      // the token exchange's own policy; the OIDC mint inside it retries on its own label
+      if (options?.label !== "OIDC token request") retryState.lastOptions = options;
       return fn();
     },
   ),
 }));
 
 vi.mock("@actions/core", () => ({
-  getIDToken: vi.fn(async () => "oidc-token"),
+  setSecret: vi.fn(),
 }));
+
+// the GitHub token service the OIDC request credentials point at
+const oidcFetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+  Response.json({ value: "oidc-token" }),
+);
 
 vi.mock("node:fs/promises", () => ({
   writeFile: vi.fn(async () => undefined),
@@ -76,7 +86,8 @@ function stubNoOidcEnv(): void {
 }
 
 function stubOidcEnv(): void {
-  vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://token.example");
+  vi.stubGlobal("fetch", oidcFetch);
+  vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://token.example/?api-version=2");
   vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req-token");
 }
 
@@ -119,6 +130,63 @@ describe("parseRepoContext", () => {
   });
 });
 
+describe("mintOidcToken", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "mint-oidc-"));
+  });
+  afterEach(() => {
+    dropOidcCreds();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** what the entry point's re-exec leaves for the process that runs the engine */
+  function handOff(): void {
+    const sub = join(dir, "iw-oidc-test");
+    mkdirSync(sub, { mode: 0o700 });
+    writeFileSync(
+      join(sub, "creds.json"),
+      JSON.stringify({ requestUrl: "https://handed.example/?v=1", requestToken: "handed-token" }),
+      { mode: 0o600 },
+    );
+    vi.stubEnv(HANDOFF_VAR, join(sub, "creds.json"));
+    adoptHandedOffOidc();
+  }
+
+  it("mints from the credentials a re-exec handed over when the environment has none", async () => {
+    stubNoOidcEnv();
+    vi.stubGlobal("fetch", oidcFetch);
+    handOff();
+
+    await expect(mintOidcToken("aud")).resolves.toBe("oidc-token");
+
+    expect(oidcFetch).toHaveBeenCalledWith(
+      "https://handed.example/?v=1&audience=aud",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer handed-token" }),
+      }),
+    );
+  });
+
+  it("cannot mint once the credentials are dropped, and says what the job lacks", async () => {
+    stubNoOidcEnv();
+    vi.stubGlobal("fetch", oidcFetch);
+    handOff();
+    dropOidcCreds();
+
+    await expect(mintOidcToken("aud")).rejects.toThrow(/id-token: write/);
+    expect(oidcFetch).not.toHaveBeenCalled();
+  });
+
+  it("does not repeat a request the token service refused", async () => {
+    stubOidcEnv();
+    oidcFetch.mockResolvedValueOnce(new Response("no", { status: 403, statusText: "Forbidden" }));
+
+    await expect(mintOidcToken("aud")).rejects.toThrow(/403/);
+    expect(oidcFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("acquireNewToken — OIDC path", () => {
   it("exchanges the OIDC token and appends the target repo to the repos param", async () => {
     stubOidcEnv();
@@ -127,7 +195,13 @@ describe("acquireNewToken — OIDC path", () => {
 
     await expect(acquireNewToken()).resolves.toBe("installation-token");
 
-    expect(core.getIDToken).toHaveBeenCalledWith("infraweaver-api");
+    expect(oidcFetch).toHaveBeenCalledWith(
+      "https://token.example/?api-version=2&audience=infraweaver-api",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer req-token" }),
+      }),
+    );
+    expect(core.setSecret).toHaveBeenCalledWith("oidc-token");
     expect(apiFetchMock).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/api/github/installation-token?repos=widgets",

@@ -376,7 +376,8 @@ No shell mode exposes a credential. `restricted` passes a default-deny allowlist
 `enabled` widens the *command* surface and passes non-secret vars through, but still denies every
 secret-bearing name (`*_KEY`/`*_SECRET`/`*_TOKEN`/`*_PASSWORD`/`*_CREDENTIAL`, plus the
 `ACTIONS_ID_TOKEN_REQUEST_*`, `TF_TOKEN_*` and `GIT_CONFIG_VALUE_*` families the suffix rules miss).
-The OIDC minting credentials are scrubbed from the environment in every mode. Native code execution
+The OIDC minting credentials are never in the environment of the process that runs the model, in every
+mode (see below). Native code execution
 is denied on both agent harnesses, so the env-filtered MCP shell is the only shell; git authenticates
 over an ASKPASS helper rather than the environment; and module-fetch/registry credentials are applied
 only to the environment of the terraform subprocess the model cannot introspect. On the managed model
@@ -395,25 +396,51 @@ A job with `id-token: write` lets anything that reaches the engine's environment
 audience, an AWS role that trusts your repository included. So the connected workflows are split in two:
 a short `identity` job alone holds `id-token: write`, trades it for a run token through Cloud and passes
 on only a one-time claim for it, because a job output cannot be masked and the token itself must not cross
-the job boundary. The job that runs the model (passed `claim:<id>` as `api_token`) has no `id-token` at all:
-it redeems the claim by naming its repository, run and attempt, and the action masks the token it gets
-back. That job acts as the workflow's `GITHUB_TOKEN`, so its `permissions:` are its reach (and
+the job boundary. The job that runs the model (passed `claim:<id>` as `api_token`) holds `id-token: write`
+only to redeem the claim: it names its repository, run and attempt and proves, with its own OIDC token, that
+it is part of that run. The action masks the run token it gets back and drops its OIDC request credentials
+right away, so nothing after that point, the agent included, can mint a token. Without
+`id-token: write` the redemption fails with that instruction; it never falls back to redeeming without proof.
+That job acts as the workflow's `GITHUB_TOKEN`, so its `permissions:` are its reach (and
 `push: disabled` is refused there, because that token cannot be narrowed to read-only). The examples
 therefore set no workflow-wide permissions and give this job only what the run uses. The claim goes only to
 the configured Cloud origin, over https, and a redirect is refused rather than followed. See
 `examples/terraform-code-review-cloud.yml`; a single job with `id-token: write` still works.
 
-The redemption sends no GitHub credential: the job's `GITHUB_TOKEN` never leaves the runner. Cloud confirms
-the run itself, with its own GitHub App installation token for your repository: the run must exist there,
-be queued or in progress at that attempt, run the workflow and event the identity job's OIDC token named
-(and the same commit, for push, workflow_dispatch and schedule runs), and have started before the claim was
-made. The claim is single use per run attempt, and a third refused redemption burns it. What this does not
-prove is that the caller is inside the run: the claim id is visible in the job log, so anyone who reads it
-(for a public repository, anyone) and knows the run id could redeem it from outside, if they were quicker
-than the review job. The window is from the identity job's output to the review job's first request,
-normally seconds, and at most the 15 minute life of the claim; the loser of the race fails loudly. An
-https-only `API_URL` (a non-https one, localhost included, is refused before anything is sent), no
-redirects, and a single destination, the configured Cloud origin, hold the rest down.
+Removing a variable from a process (`unsetenv`) does not change `/proc/<pid>/environ`, which keeps showing the
+environment the process was started with, and the model's shell is a process of the same user: on a runner
+without the Docker sandbox it can read the `environ` of the engine and of every process above it, and mint
+tokens from what it finds. So the action's entry point does not rely on unsetting. Its first step, when the
+runner has set `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, is to replace its own process
+(`process.execve`: the same pid, parent, standard streams, exit code and signals) with a fresh Node.js started
+without them, so no process of the run, the one that spawns the model and tools or any ancestor of it, ever
+shows them in its `environ`. The new process needs them for the token exchange, the run-token claim and keyless
+signing, so the old one hands them over in a `0600` file in a fresh `0700` directory, named by an environment
+variable that holds only that path and doubles as the marker that the process is the re-exec (so it cannot
+loop). The engine reads the file and deletes it before doing anything else, and keeps the credentials in
+memory only; they are never in an environment or an argument list again, and the engine drops that copy when
+the redemption or the token exchange is done with it. A job that holds them past that point, a single job with
+`id-token: write` that refreshes its installation token or signs keylessly mid-run, keeps them in the engine's
+memory, out of reach of the model's shell wherever the kernel does not let a process read a non-descendant's
+memory (the default Yama `ptrace_scope` of 1 on mainstream distributions); the split-job form keeps nothing past
+the redemption. If the variables are present and the process cannot be replaced (no `process.execve`, no Node.js
+executable, an `execve` that fails), the step fails with that reason rather than run with them: it never
+continues while they could be read. Windows has no `/proc` and no `execve`, so there the in-process drop is the
+whole defence. The Docker sandbox, where it is in use, adds the container boundary on top.
+
+The redemption sends no GitHub credential: the job's `GITHUB_TOKEN` never leaves the runner. The claim id is
+visible in the workflow log (for a public repository, to anyone), as are the repository, run and attempt, so
+none of them shows who is asking; the redeeming job's own GitHub OIDC token does, because GitHub signs it
+and only a job of that run can obtain one. Cloud verifies it (signature, issuer, audience, expiry) and holds
+it to the repository, run, attempt, workflow, event and commit the identity job's OIDC token named when the
+claim was made. A missing or mismatched token is refused as an unknown claim and counted against the claim.
+Cloud then confirms the run itself, with its own GitHub App installation token for your repository: the run
+must exist there, be queued or in progress at that attempt, run the same workflow and event (and the same
+commit, for push, workflow_dispatch and schedule runs), and have started before the claim was made. The claim
+is single use per run attempt, and a third refused redemption burns it. What remains is a job of the same
+run: one the workflow's own author put there. An https-only `API_URL` (a non-https one, localhost included,
+is refused before anything is sent), no redirects, and a single destination, the configured Cloud origin,
+hold the rest down.
 
 ### Plans cross the credential boundary redacted
 

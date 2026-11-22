@@ -2,11 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getInput = vi.fn<(name: string) => string>();
 const setSecret = vi.fn<(value: string) => void>();
+const getIDToken = vi.fn<(audience?: string) => Promise<string>>();
 vi.mock("@actions/core", () => ({
   getInput: (name: string) => getInput(name),
   setSecret: (value: string) => setSecret(value),
+  getIDToken: (audience?: string) => getIDToken(audience),
 }));
 vi.mock("#app/utils/cli", () => ({ log: { info: vi.fn(), warning: vi.fn() } }));
+
+// the job's OIDC token is minted from the credentials a re-exec hands the process in memory (not
+// from the environment), so the mint itself is what these tests stand in for.
+vi.mock("#app/utils/github/github", () => ({
+  mintOidcToken: (audience: string) => getIDToken(audience),
+}));
 
 const cloudRequest = vi.fn();
 vi.mock("#app/utils/cloud/cloudClient", () => ({
@@ -16,6 +24,7 @@ vi.mock("#app/utils/cloud/cloudClient", () => ({
 import { CLAIM_PATH, redeemRunTokenClaim } from "#app/utils/cloud/runTokenClaim";
 
 const CLAIM = `rtc_${"A".repeat(43)}`;
+const OIDC = "eyJhbGciOiJSUzI1NiJ9.this-jobs-oidc-payload.signature";
 
 function inputs(values: Record<string, string>) {
   getInput.mockImplementation((name) => values[name] ?? "");
@@ -33,7 +42,10 @@ describe("redeemRunTokenClaim", () => {
     process.env.GITHUB_RUN_ID = "4242";
     process.env.GITHUB_RUN_ATTEMPT = "1";
     process.env.INPUT_API_TOKEN = `claim:${CLAIM}`;
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL = "https://token.actions.example/?api-version=2";
+    process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN = "request-token";
     delete process.env.GITHUB_TOKEN;
+    getIDToken.mockResolvedValue(OIDC);
   });
 
   afterEach(() => {
@@ -41,6 +53,7 @@ describe("redeemRunTokenClaim", () => {
     getInput.mockReset();
     setSecret.mockReset();
     cloudRequest.mockReset();
+    getIDToken.mockReset();
     process.env = { ...env };
   });
 
@@ -77,7 +90,7 @@ describe("redeemRunTokenClaim", () => {
     expect(setSecret).not.toHaveBeenCalled();
   });
 
-  it("redeems the claim with this repository and run, no credential, masks the token and replaces the input", async () => {
+  it("redeems the claim with this repository and run and this job's OIDC token, masks the token and replaces the input", async () => {
     inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(
       answer(200, { token: "iwvr_the_run_token", expires_at: "2026-11-20T09:00:00Z" }),
@@ -89,6 +102,7 @@ describe("redeemRunTokenClaim", () => {
     expect(cloudRequest).toHaveBeenCalledWith({
       path: CLAIM_PATH,
       method: "POST",
+      headers: { "X-GitHub-OIDC-Token": OIDC },
       json: { claim: CLAIM, repository: "acme/web", run_id: "4242", run_attempt: "1" },
       redirect: "manual",
     });
@@ -101,7 +115,9 @@ describe("redeemRunTokenClaim", () => {
     inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(answer(200, { token: "iwvr_the_run_token" }));
     const order: string[] = [];
-    setSecret.mockImplementation(() => order.push(`mask:${process.env.INPUT_API_TOKEN}`));
+    setSecret.mockImplementation((value) => {
+      if (value !== OIDC) order.push(`mask:${process.env.INPUT_API_TOKEN}`);
+    });
     await redeemRunTokenClaim();
     expect(order).toEqual([`mask:claim:${CLAIM}`]);
   });
@@ -114,8 +130,72 @@ describe("redeemRunTokenClaim", () => {
     await redeemRunTokenClaim();
     const sent = cloudRequest.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(sent).not.toHaveProperty("credential");
-    expect(sent).not.toHaveProperty("headers");
+    expect(Object.keys(sent.headers as object)).toEqual(["X-GitHub-OIDC-Token"]);
     expect(JSON.stringify(sent)).not.toMatch(/ghs_/);
+  });
+
+  it("asks GitHub for the token with the audience every call to Cloud uses, and masks it", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    cloudRequest.mockResolvedValue(answer(200, { token: "iwvr_the_run_token" }));
+    process.env.GITHUB_OIDC_AUDIENCE = "acme-cloud";
+    await redeemRunTokenClaim();
+    expect(getIDToken).toHaveBeenCalledTimes(1);
+    expect(getIDToken).toHaveBeenCalledWith("acme-cloud");
+    expect(setSecret).toHaveBeenCalledWith(OIDC);
+  });
+
+  it("drops the OIDC request variables once it has the token, so nothing after it can mint another", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    cloudRequest.mockResolvedValue(answer(200, { token: "iwvr_the_run_token" }));
+    await redeemRunTokenClaim();
+    expect(process.env.ACTIONS_ID_TOKEN_REQUEST_URL).toBeUndefined();
+    expect(process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
+  });
+
+  it("fails telling the job needs id-token: write, and sends nothing, when GitHub issues no token", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    for (const issue of [
+      () =>
+        getIDToken.mockRejectedValue(
+          new Error("Unable to get ACTIONS_ID_TOKEN_REQUEST_URL env variable"),
+        ),
+      () => getIDToken.mockResolvedValue(""),
+    ]) {
+      issue();
+      const error = await redeemRunTokenClaim().catch((e: Error) => e);
+      expect(String(error)).toMatch(/id-token: write/);
+      expect(String(error)).not.toContain(CLAIM);
+    }
+    expect(cloudRequest).not.toHaveBeenCalled();
+    expect(process.env.INPUT_API_TOKEN).toBe(`claim:${CLAIM}`);
+    expect(setSecret).not.toHaveBeenCalled();
+  });
+
+  it("never redeems without the proof, whatever the environment offers", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    getIDToken.mockRejectedValue(new Error("no id-token"));
+    process.env.GITHUB_TOKEN = "ghs_env_job";
+    process.env.GH_TOKEN = "ghs_env_gh";
+    await expect(redeemRunTokenClaim()).rejects.toThrow(/id-token: write/);
+    expect(cloudRequest).not.toHaveBeenCalled();
+  });
+
+  it("never puts the OIDC token in an error", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    cloudRequest.mockResolvedValue(answer(404));
+    const error = await redeemRunTokenClaim().catch((e: Error) => e);
+    expect(String(error)).toMatch(/HTTP 404.*OIDC token/);
+    expect(String(error)).not.toContain(OIDC);
+    expect(String(error)).not.toContain(CLAIM);
+  });
+
+  it("does not ask for a token when the claim is not a claim or is not sent over https", async () => {
+    inputs({ api_token: "iwvr_org_token" });
+    await redeemRunTokenClaim();
+    process.env.API_URL = "http://localhost:3000";
+    inputs({ api_token: `claim:${CLAIM}` });
+    await expect(redeemRunTokenClaim()).rejects.toThrow(/over https only/);
+    expect(getIDToken).not.toHaveBeenCalled();
   });
 
   it("never retries a refusal: a refused redemption counts against the claim", async () => {
@@ -124,7 +204,8 @@ describe("redeemRunTokenClaim", () => {
     await expect(redeemRunTokenClaim()).rejects.toThrow(/HTTP 403.*same workflow run/);
     expect(cloudRequest).toHaveBeenCalledTimes(1);
     expect(process.env.INPUT_API_TOKEN).toBe(`claim:${CLAIM}`);
-    expect(setSecret).not.toHaveBeenCalled();
+    expect(setSecret).not.toHaveBeenCalledWith("iwvr_the_run_token");
+    expect(setSecret.mock.calls.flat()).toEqual([OIDC]);
   });
 
   it("never follows a redirect with the claim, and says that is what happened", async () => {
@@ -135,7 +216,8 @@ describe("redeemRunTokenClaim", () => {
     await expect(redeemRunTokenClaim()).rejects.toThrow(/HTTP 307.*not followed/);
     expect(cloudRequest).toHaveBeenCalledTimes(1);
     expect(cloudRequest.mock.calls[0]?.[0]).toMatchObject({ redirect: "manual" });
-    expect(setSecret).not.toHaveBeenCalled();
+    expect(setSecret).not.toHaveBeenCalledWith("iwvr_the_run_token");
+    expect(setSecret.mock.calls.flat()).toEqual([OIDC]);
     expect(process.env.INPUT_API_TOKEN).toBe(`claim:${CLAIM}`);
   });
 
@@ -211,7 +293,8 @@ describe("redeemRunTokenClaim", () => {
     inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(answer(200, {}));
     await expect(redeemRunTokenClaim()).rejects.toThrow(/carried no token/);
-    expect(setSecret).not.toHaveBeenCalled();
+    expect(setSecret).not.toHaveBeenCalledWith("iwvr_the_run_token");
+    expect(setSecret.mock.calls.flat()).toEqual([OIDC]);
   });
 
   it("explains what is missing without echoing the claim", async () => {

@@ -128,11 +128,12 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     };
   }
 
-  // No OIDC identity in this job, and the workflow has said why: it passed the
+  // No OIDC identity left in this process, and the workflow has said why: it passed the
   // `claim:<id>` the identity job returned as `api_token`, which this process redeemed
-  // for its run token. That is the split-job form (a separate identity job holds
-  // `id-token: write`, so this job, the one that runs the model, has none and cannot
-  // mint an installation token). The run then acts as the workflow's own GITHUB_TOKEN,
+  // for its run token. That is the split-job form: the job used its `id-token: write` only
+  // to prove it is part of the run when redeeming, and the redemption dropped the OIDC
+  // request variables, so this job, the one that runs the model, cannot mint an
+  // installation token (or any other). The run then acts as the workflow's own GITHUB_TOKEN,
   // whose reach is what the workflow's `permissions:` grant.
   //
   // Only a redeemed claim takes this path. An org token in `api_token`, or a job that

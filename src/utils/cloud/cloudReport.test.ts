@@ -19,6 +19,11 @@ vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
 
+vi.mock("#app/utils/github/github", async () => {
+  const actions = await import("@actions/core");
+  return { mintOidcToken: (audience: string) => actions.getIDToken(audience) };
+});
+
 // Mock the OIDC token mint so the tokenless path is deterministic. Default: no
 // id-token permission (throws) — individual tests opt in with mockResolvedValue.
 vi.mock("@actions/core", () => ({

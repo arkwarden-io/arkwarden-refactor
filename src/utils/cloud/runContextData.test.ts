@@ -18,6 +18,7 @@ vi.mock("#app/utils/cloud/runContext", () => ({
   fetchRunContext: (a: unknown) => fetchRunContext(a),
 }));
 vi.mock("#app/utils/github/github", () => ({
+  mintOidcToken: () => getIDToken(),
   parseRepoContext: () => ({ owner: "acme", name: "infra" }),
 }));
 vi.mock("#app/utils/cloud/apiUrl", () => ({

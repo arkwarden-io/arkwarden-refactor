@@ -1,7 +1,10 @@
 import * as core from "@actions/core";
 import { log } from "#app/utils/cli";
+import { cloudOidcAudience } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { resolveApiUrl } from "#app/utils/cloud/cloudFetchCore";
+import { mintOidcToken } from "#app/utils/github/github";
+import { dropOidcCreds } from "#app/utils/oidcHandoff";
 import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
 // Redeem the run-token claim the `api_token` input carries, before anything reads the
@@ -11,15 +14,26 @@ import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 // a job output, which GitHub cannot mask: it showed in the workflow log. The identity
 // job now hands on only a one-time claim, written `claim:<id>` in `api_token`. This job
 // redeems it by naming the repository, run and attempt it is running in
-// (GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT), which Cloud holds against the
-// ones the claim was made in and confirms with GitHub itself, through the GitHub App. The
-// run token comes back in a response body, is masked at once, and replaces the input in
-// this process's environment, so every later `core.getInput("api_token")` (run
-// context, reporting, the post hook's saved state) sees the token and never the claim.
+// (GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT) AND by proving it is a job of that
+// run with its own GitHub OIDC token (`X-GitHub-OIDC-Token`, the audience every call to
+// Cloud uses). The claim id is a job output, so it is in the workflow log, and a public
+// repository's log is world-readable, as are the repository, run and attempt: none of them
+// shows who is asking, so without the token anyone who read the log could redeem the claim
+// first. Cloud holds the token against the run the claim was made in and confirms the run
+// with GitHub itself, through the GitHub App. The run token comes back in a response body, is
+// masked at once, and replaces the input in this process's environment, so every later
+// `core.getInput("api_token")` (run context, reporting, the post hook's saved state) sees the
+// token and never the claim.
 //
-// No GitHub credential is sent: the job's GITHUB_TOKEN never leaves the runner, and none
-// should be added here. The claim goes only to the configured Cloud origin, only over https,
-// and a redirect is never followed.
+// The redeeming job therefore needs `permissions: id-token: write`. Without it the
+// redemption fails with that instruction: it never falls back to redeeming without proof.
+// Once the token is in hand the OIDC request credentials are dropped, so nothing after this (the
+// agent included) can mint another (they were never in the environment of this process or any
+// process above it: see `utils/oidcHandoff`), and the run
+// carries on as a job with no OIDC identity, acting as the workflow's GITHUB_TOKEN.
+//
+// The job's GITHUB_TOKEN is never sent, and none should be added here. The claim and the OIDC
+// token go only to the configured Cloud origin, only over https, and a redirect is never followed.
 //
 // The claim is one-time and a refused redemption counts against it, so a refusal is
 // never retried; only a network failure or a gateway error, which Cloud answers before
@@ -70,6 +84,7 @@ async function post(
   repository: string,
   runId: string,
   runAttempt: string,
+  oidcToken: string,
 ): Promise<Response> {
   let lastError: unknown;
   let hinted = 0;
@@ -80,6 +95,7 @@ async function post(
       const response = await cloudRequest({
         path: CLAIM_PATH,
         method: "POST",
+        headers: { "X-GitHub-OIDC-Token": oidcToken },
         json: { claim, repository, run_id: runId, run_attempt: runAttempt },
         redirect: "manual",
       });
@@ -90,6 +106,32 @@ async function post(
     }
   }
   throw new Error(`could not reach Cloud to redeem the run token claim: ${String(lastError)}`);
+}
+
+/**
+ * This job's own GitHub OIDC token, which proves to Cloud that the caller is a job of the run
+ * the claim was made in. Throws, saying what the job lacks, when GitHub issues none.
+ */
+async function requestRunProof(): Promise<string> {
+  let oidcToken: string;
+  try {
+    oidcToken = await mintOidcToken(cloudOidcAudience());
+  } catch {
+    oidcToken = "";
+  }
+  // From here nothing in this process can mint another token, whatever happens next. (The action's
+  // entry point already started this process without the variables in its environment, so none of
+  // /proc/<pid>/environ shows them either; this forgets the in-memory copy a re-exec handed over,
+  // and unsets them where the run was not started that way.)
+  dropOidcCreds();
+  if (!oidcToken) {
+    throw new Error(
+      "a run token claim is redeemed with this job's GitHub OIDC token, to prove the job is part of the run the claim was made in " +
+        "(the claim id is visible in the workflow log): give this job `permissions: id-token: write`",
+    );
+  }
+  core.setSecret(oidcToken);
+  return oidcToken;
 }
 
 /**
@@ -120,16 +162,20 @@ export async function redeemRunTokenClaim(): Promise<boolean> {
     throw new Error("a run token claim is redeemed over https only: API_URL is not an https URL");
   }
 
+  const oidcToken = await requestRunProof();
+
   // The configured Cloud origin, over https (checked just above), with redirects refused
   // (`post` sets `redirect: "manual"`).
-  const response = await post(claim, repository, runId, runAttempt);
+  const response = await post(claim, repository, runId, runAttempt, oidcToken);
   if (!response.ok) {
     const hint =
       response.status === 403
         ? ' (the job must run in the same workflow run, and attempt, as the identity job, and the run must still be in progress; "Re-run failed jobs" starts a new attempt that the first attempt\'s claim does not cover, so re-run all jobs)'
-        : response.status >= 300 && response.status < 400
-          ? " (a redirect, which is not followed: the claim is sent to the configured Cloud origin only)"
-          : "";
+        : response.status === 404
+          ? " (the claim is unknown, expired or already redeemed, or this job's OIDC token is not that of the run it was made in)"
+          : response.status >= 300 && response.status < 400
+            ? " (a redirect, which is not followed: the claim is sent to the configured Cloud origin only)"
+            : "";
     throw new Error(`Cloud refused the run token claim: HTTP ${response.status}${hint}`);
   }
 

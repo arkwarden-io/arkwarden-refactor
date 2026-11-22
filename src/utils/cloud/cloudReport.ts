@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import * as core from "@actions/core";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { parseRetryAfter, retry } from "@infraweaver-io/core/retry";
 import type { ReviewBlock } from "@infraweaver-io/report-contract/contract";
@@ -31,6 +30,7 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { cloudOidcAudience, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { mintOidcToken } from "#app/utils/github/github";
 import { runnerEnv } from "#app/utils/processEnv";
 
 // The OIDC audience the tokenless path requests; resolved via `cloudOidcAudience()` so it
@@ -49,7 +49,7 @@ export { cloudOidcAudience };
 async function resolveCloudCredential(apiToken: string | undefined): Promise<string | undefined> {
   if (apiToken) return apiToken;
   try {
-    const oidc = await core.getIDToken(cloudOidcAudience());
+    const oidc = await mintOidcToken(cloudOidcAudience());
     return oidc || undefined;
   } catch {
     // No `id-token: write` permission, or not running in GitHub Actions — the

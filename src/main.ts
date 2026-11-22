@@ -26,7 +26,7 @@ import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { getMcpTokenRefresh, resolveTokens } from "#app/utils/github/token";
 import { resolveRun } from "#app/utils/github/workflow";
-import { unsetEnvVar } from "#app/utils/processEnv";
+import { dropOidcCreds } from "#app/utils/oidcHandoff";
 import { handleAgentResult, type MainResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
@@ -116,12 +116,15 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // for the leak inventory and threat model.
   wipeRunnerLeakSurface();
 
-  // clear OIDC env vars to prevent the agent from minting tokens. this is NOT
-  // gated on shell mode: `shell: "enabled"` widens the command surface, it does
-  // not grant credential access, and resolveTokens() above already took what the
-  // engine needs. inheritEnv() also denies the pair, so this is defence in depth.
-  unsetEnvVar("ACTIONS_ID_TOKEN_REQUEST_URL");
-  unsetEnvVar("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
+  // stop holding the OIDC request credentials, so no code the run starts from here can reach
+  // them. this is NOT gated on shell mode: `shell: "enabled"` widens the command surface, it
+  // does not grant credential access, and resolveTokens() above already took what the engine
+  // needs. the action's own entry point started this process WITHOUT the variables in its
+  // environment (`entry.ts` re-execs, see `utils/oidcHandoff`), which is what keeps them out of
+  // /proc/<pid>/environ; this drops the in-memory copy and unsets them where a run was not
+  // started that way (Windows, `infraweaver gha` invoked directly). inheritEnv() also denies
+  // the pair, so this is defence in depth.
+  dropOidcCreds();
 
   // create octokit with MCP token for GitHub API calls. the refresh fn lets it
   // re-acquire a fresh token on a 401 (post-mint replication window). see #891.

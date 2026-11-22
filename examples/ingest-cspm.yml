@@ -64,9 +64,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The ONLY job with `id-token: write`. It runs no checkout, no scanner and no model:
-  # it proves this repository to Infraweaver Cloud and hands only a one-time claim on
-  # (a job output cannot be masked). The job that runs the model has no `id-token`, so
+  # Runs no checkout, no scanner and no model: it proves this repository to Infraweaver
+  # Cloud and hands only a one-time claim on (a job output cannot be masked, and the log
+  # shows it, so the job that redeems the claim proves with its own OIDC token that it is
+  # part of this run). The job that runs the model holds `id-token: write` only for that:
+  # the action drops its OIDC request variables as soon as it has redeemed the claim, so
   # anything that reaches the agent's environment cannot mint an OIDC token for any
   # audience (an AWS role that trusts this repository included). Delete this job, the
   # `needs` below and the `api_token` input to run without reporting to Cloud.
@@ -93,9 +95,10 @@ jobs:
     needs: identity
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Least privilege: read the code and open the fix PR. No `id-token`: the job that runs
-    # the model cannot mint an OIDC token. (Redeeming the claim sends no GitHub token.)
+    # Least privilege: read the code and open the fix PR, and `id-token` only to redeem the
+    # claim: the model cannot mint an OIDC token. (Redeeming the claim sends no GitHub token.)
     permissions:
+      id-token: write # proves this job is part of the run when it redeems the claim; the action then drops its OIDC request variables, so the model cannot mint a token
       contents: write # open the remediation branch + PR
       pull-requests: write
     steps:
@@ -135,7 +138,7 @@ jobs:
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token; no GitHub token is sent
         env:
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
-          GH_TOKEN: ${{ github.token }} # this job has no id-token: it acts as the job token
+          GH_TOKEN: ${{ github.token }} # the run acts as the job token, not as an App installation
           # Zero-credential: Infraweaver maps these alerts to Terraform resources and
           # fixes them; it never authenticates to the cloud.
           INFRAWEAVER_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json

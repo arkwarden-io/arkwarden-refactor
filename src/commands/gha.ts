@@ -4,6 +4,7 @@ import { errorMessage, errorMessageOr } from "@infraweaver-io/core/errors";
 import arg from "arg";
 import { main } from "#app/main";
 import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/github/token";
+import { adoptHandedOffOidc } from "#app/utils/oidcHandoff";
 import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
 // GitHub Actions runs the action entry point with the node24 binary specified
@@ -108,6 +109,10 @@ function parseGhaTokenArgs(args: string[]) {
 }
 
 export async function runCli(params: GhaCliParams): Promise<void> {
+  // the action's entry point starts this process without the OIDC request variables and hands
+  // them over in a file: take them first, before anything needs an OIDC token
+  adoptHandedOffOidc();
+
   if (params.showHelp) {
     printGhaUsage({ stream: console.log, prog: params.prog });
     return;

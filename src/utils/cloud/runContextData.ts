@@ -10,7 +10,7 @@ import {
   type ModuleCredentials,
   type RepoSettings,
 } from "#app/utils/cloud/runContext";
-import { type OctokitWithPlugins, parseRepoContext } from "#app/utils/github/github";
+import { mintOidcToken, type OctokitWithPlugins, parseRepoContext } from "#app/utils/github/github";
 import packageJson from "#package.json" with { type: "json" };
 
 export interface RunContextData {
@@ -76,7 +76,7 @@ export async function resolveRunContextData(
 
   let oidcToken: string | undefined;
   try {
-    oidcToken = await core.getIDToken(cloudOidcAudience());
+    oidcToken = await mintOidcToken(cloudOidcAudience());
   } catch {
     // OIDC not available (local dev, non-actions environment, fork PRs)
   }

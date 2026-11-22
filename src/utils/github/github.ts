@@ -10,7 +10,10 @@ import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { cloudOidcAudience } from "#app/utils/cloud/apiUrl";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
+import { heldOidcCreds, type OidcCreds } from "#app/utils/oidcHandoff";
 import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
+
+export type { OidcCreds };
 
 function isObject(value: unknown) {
   return typeof value === "object" && value !== null;
@@ -35,21 +38,46 @@ interface InstallationToken {
 }
 
 function isOIDCAvailable(): boolean {
-  // OIDC requires both env vars to be set (only in real GitHub Actions with id-token permission)
-  return Boolean(
-    runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL && runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
-  );
+  // OIDC needs both request credentials (only in real GitHub Actions with the id-token permission)
+  return readOidcCreds() !== undefined;
 }
 
 /**
- * Snapshot the GHA OIDC request creds from the env. Returns undefined off-CI or
- * once they have been scrubbed. Call this BEFORE main.ts's restricted-mode env
- * scrub so a mid-run token re-mint can still fetch a fresh OIDC JWT afterwards.
+ * The GHA OIDC request creds this process may use: the copy a re-exec handed it in memory
+ * (`entry.ts` starts the run without the variables, see `utils/oidcHandoff`), else the
+ * environment's. Returns undefined off-CI or once they have been dropped. Call this BEFORE
+ * main.ts drops them so a mid-run token re-mint can still fetch a fresh OIDC JWT afterwards.
  */
 export function readOidcCreds(): OidcCreds | undefined {
+  const handedOff = heldOidcCreds();
+  if (handedOff) return handedOff;
   const requestUrl = runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL;
   const requestToken = runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   return requestUrl && requestToken ? { requestUrl, requestToken } : undefined;
+}
+
+/**
+ * This job's GitHub OIDC token for `audience`, minted with {@link readOidcCreds} — the
+ * replacement for `core.getIDToken`, which reads only the environment and so cannot see the
+ * credentials a re-exec keeps out of it. Masks the token. Throws when the job holds no
+ * credentials (no `id-token: write`, or they have been dropped); retries a transient failure.
+ */
+export async function mintOidcToken(audience: string): Promise<string> {
+  const creds = readOidcCreds();
+  if (!creds) {
+    throw new Error(
+      "no GitHub OIDC request credentials: the job needs `permissions: id-token: write`",
+    );
+  }
+  const token = await retry(() => fetchOidcIdToken(creds, audience), {
+    delaysMs: [500, 2000, 5000],
+    // a 4xx is the token service refusing this job: asking again will not change that
+    shouldRetry: (error) =>
+      !(error instanceof Error && /OIDC token request failed: 4\d\d/.test(error.message)),
+    label: "OIDC token request",
+  });
+  core.setSecret(token);
+  return token;
 }
 
 /**
@@ -103,13 +131,10 @@ type GitHubAppPermissions = {
   workflows?: WriteOnly;
 };
 
-/**
- * Stashed GitHub Actions OIDC request credentials (`ACTIONS_ID_TOKEN_REQUEST_URL`
- * + `_TOKEN`). Captured by {@link readOidcCreds} while the env vars are still
- * present so a mid-run token re-mint can fetch a fresh OIDC JWT even after main.ts
- * scrubs those vars from the env (which it does in every shell mode).
- */
-export type OidcCreds = { requestUrl: string; requestToken: string };
+// `OidcCreds`: the stashed GitHub Actions OIDC request credentials (`ACTIONS_ID_TOKEN_REQUEST_URL`
+// + `_TOKEN`), re-exported above from `utils/oidcHandoff`. Captured by {@link readOidcCreds}
+// so a mid-run token re-mint can fetch a fresh OIDC JWT after main.ts has dropped them
+// (which it does in every shell mode).
 
 type AcquireTokenOptions = {
   repos?: string[];
@@ -138,7 +163,7 @@ class TokenExchangeError extends Error {
 async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
   const oidcToken = opts?.oidc
     ? await fetchOidcIdToken(opts.oidc, cloudOidcAudience())
-    : await core.getIDToken(cloudOidcAudience());
+    : await mintOidcToken(cloudOidcAudience());
 
   const repos = [...(opts?.repos ?? [])];
   const targetRepo = runnerEnv.GITHUB_REPOSITORY?.split("/")[1];

@@ -163,9 +163,16 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
     const agentName = Object.keys(jobs).find((n) => n !== "identity") as string;
     const agent = jobs[agentName] as Job;
 
-    it("gives the job that runs the model no id-token, in its own or the workflow's block", () => {
-      expect(idToken(wf, agent)).toBeUndefined();
+    it("gives the job that redeems the claim id-token: write, in its own block, to prove the run", () => {
+      // Cloud refuses a claim without the redeeming job's own OIDC token: the claim id is in the log.
+      expect(
+        typeof agent.permissions === "object" ? agent.permissions["id-token"] : undefined,
+      ).toBe("write");
       expect(idToken(wf, identity)).toBe("write");
+    });
+
+    it("holds no workflow-wide permissions, so nothing but the jobs' own blocks grants anything", () => {
+      expect(wf.permissions).toEqual({});
     });
 
     it("hands the model job a one-time claim from the identity job", () => {

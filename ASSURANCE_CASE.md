@@ -165,9 +165,10 @@ output is redacted before it is written.
 ([`src/mcp/checkout.ts`](src/mcp/checkout.ts)). Every log and comment sink passes through
 [`src/utils/redact.ts`](src/utils/redact.ts), which registers the `iwvr_` token prefix **at import
 time** — which is why that module must not be tree-shaken, and why `"sideEffects": false` is
-refused. OIDC request variables are deleted from the environment before the agent spawns, so the
-agent cannot mint a token even though the run could
-([`src/main.ts`](src/main.ts)). `wipeRunnerLeakSurface` clears the runner's known credential
+refused. The action starts without the OIDC request variables in the environment of any process of the
+run (its entry point replaces itself with a fresh process first, so `/proc/<pid>/environ` never shows them),
+so the agent cannot mint a token even though the run could
+([`src/utils/oidcHandoff.ts`](src/utils/oidcHandoff.ts), [`src/main.ts`](src/main.ts)). `wipeRunnerLeakSurface` clears the runner's known credential
 residue before the agent starts.
 
 **Evidence.** `test/crossagent/tokenExfil.ts`, `test/crossagent/fsExfil.ts`,
