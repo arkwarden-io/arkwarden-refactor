@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { $ } from "@infraweaver-io/sandbox/shell";
 import { log } from "#app/utils/cli";
+import { gitExec } from "#app/utils/gitExec";
 import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
@@ -282,8 +282,7 @@ export function createChangeImpactArtifact(params: {
     // `-w` keeps `var.env` from matching `var.environment`; `-E`/`-F` per atom
     // (outputs grep a `module.<caller>.<name>` regex, the rest fixed strings).
     // exit 1 = no matches (onError swallows it → ""); exit >1 = a real failure.
-    const out = $(
-      "git",
+    const out = gitExec(
       [
         "grep",
         "-n",

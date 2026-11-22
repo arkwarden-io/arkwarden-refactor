@@ -100,6 +100,7 @@ describe("vetConnectTarget", () => {
       host: "github.com",
       address: "140.82.112.3",
       family: 4,
+      addresses: [{ address: "140.82.112.3", family: 4 }],
     });
   });
 
@@ -358,6 +359,48 @@ describe("the proxy over its unix socket", () => {
     expect(proxy.refused()).toEqual([
       { host: "attacker.example.org", reason: "plain-http", count: 1 },
     ]);
+  });
+
+  it("tries the next vetted address when the first one cannot be reached", async () => {
+    const attempts: string[] = [];
+    proxy = await startEgressProxy({
+      socketPath: join(dir, "proxy.sock"),
+      hosts: HOSTS,
+      // a v6 address first, as a v4-only runner sees it: its connection fails at once
+      resolve: resolver({ "github.com": ["2606:4700::1111", "140.82.112.3"] }),
+      openUpstream: (address) => {
+        attempts.push(address);
+        return address.includes(":")
+          ? connect({ host: "127.0.0.1", port: 1 })
+          : connect({ host: "127.0.0.1", port: upstreamPort });
+      },
+    });
+    const answer = await request(connectTo("github.com:443"), (socket) => {
+      socket.write("hello");
+      setTimeout(() => socket.end(), 100);
+    });
+    expect(answer).toContain("HTTP/1.1 200 Connection Established");
+    expect(answer).toContain("HELLO");
+    // in the resolver's order, and only the addresses it vetted
+    expect(attempts).toEqual(["2606:4700::1111", "140.82.112.3"]);
+    expect(proxy.allowedCount()).toBe(1);
+  });
+
+  it("answers 502 once every vetted address has failed, and no more than a few are tried", async () => {
+    const attempts: string[] = [];
+    const many = ["140.82.112.1", "140.82.112.2", "140.82.112.3", "140.82.112.4", "140.82.112.5"];
+    proxy = await startEgressProxy({
+      socketPath: join(dir, "proxy.sock"),
+      hosts: HOSTS,
+      resolve: resolver({ "github.com": many }),
+      openUpstream: (address) => {
+        attempts.push(address);
+        return connect({ host: "127.0.0.1", port: 1 });
+      },
+    });
+    const answer = await request(connectTo("github.com:443"));
+    expect(answer).toMatch(/^HTTP\/1\.1 502 /);
+    expect(attempts).toEqual(many.slice(0, 4));
   });
 
   it("answers 502 when an allowed host cannot be reached", async () => {

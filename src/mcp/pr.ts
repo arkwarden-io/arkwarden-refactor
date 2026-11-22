@@ -1,4 +1,3 @@
-import { $ } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
@@ -22,6 +21,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
+import { gitExec } from "#app/utils/gitExec";
 import {
   buildInfraweaverFooter,
   stripExistingFooter,
@@ -180,14 +180,14 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         // outside guarded mode or when both limits are disabled.
         await assertUnderOpenPrCaps(ctx);
 
-        const currentBranch = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+        const currentBranch = gitExec(["rev-parse", "--abbrev-ref", "HEAD"], {
           log: false,
         });
         // the PR presents what this run pushed, or nothing
         assertHeadPushedThisRun(
           ctx,
           currentBranch,
-          $("git", ["rev-parse", "HEAD"], { log: false }).trim(),
+          gitExec(["rev-parse", "HEAD"], { log: false }).trim(),
         );
         const base = params.base ?? resolveBaseBranch(ctx);
         log.debug(`Current branch: ${currentBranch}; PR base: ${base}`);

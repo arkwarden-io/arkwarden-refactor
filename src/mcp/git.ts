@@ -28,6 +28,7 @@ import { NON_COMMITTING_MODES } from "#app/modes";
 import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
+import { gitExec, gitExecAsync } from "#app/utils/gitExec";
 import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/run/lifecycle";
 
 type PushDestination = {
@@ -52,7 +53,7 @@ function getPushDestination(
   // prefer stored destination from checkout_pr when it matches the current branch
   if (storedDest && storedDest.localBranch === branch) {
     log.debug(`using stored push destination: ${storedDest.remoteName}/${storedDest.remoteBranch}`);
-    const url = $("git", ["remote", "get-url", "--push", storedDest.remoteName], {
+    const url = gitExec(["remote", "get-url", "--push", storedDest.remoteName], {
       log: false,
     }).trim();
     return {
@@ -64,21 +65,21 @@ function getPushDestination(
 
   // fall back to git config (for branches not created by checkout_pr)
   try {
-    const pushRemote = $("git", ["config", `branch.${branch}.pushRemote`], {
+    const pushRemote = gitExec(["config", `branch.${branch}.pushRemote`], {
       log: false,
     }).trim();
-    const merge = $("git", ["config", `branch.${branch}.merge`], {
+    const merge = gitExec(["config", `branch.${branch}.merge`], {
       log: false,
     }).trim();
     const remoteBranch = merge.replace(/^refs\/heads\//, "");
-    const url = $("git", ["remote", "get-url", "--push", pushRemote], {
+    const url = gitExec(["remote", "get-url", "--push", pushRemote], {
       log: false,
     }).trim();
     return { remoteName: pushRemote, remoteBranch, url };
   } catch {
     // no push config - branch was created locally without checkout_pr
     log.debug(`no push config for ${branch}, falling back to origin/${branch}`);
-    const url = $("git", ["remote", "get-url", "--push", "origin"], {
+    const url = gitExec(["remote", "get-url", "--push", "origin"], {
       log: false,
     }).trim();
     return { remoteName: "origin", remoteBranch: branch, url };
@@ -197,7 +198,7 @@ function validatePushDestination(ctx: GitToolContext, branch: string): PushDesti
 function validateFetchOrigin(ctx: GitToolContext): void {
   const expected = ctx.toolState.originUrl;
   if (!expected) throw new Error("originUrl not set - setupGit must run before git_fetch");
-  const url = $("git", ["remote", "get-url", "origin"], { log: false }).trim();
+  const url = gitExec(["remote", "get-url", "origin"], { log: false }).trim();
   if (normalizeUrl(url) !== normalizeUrl(expected)) {
     throw new Error(
       `Fetch blocked: remote 'origin' -> ${url} is not the expected repository ${expected}.\n` +
@@ -206,17 +207,10 @@ function validateFetchOrigin(ctx: GitToolContext): void {
   }
 }
 
-// SECURITY: env for the git tool's own spawn outside `shell: enabled`. The user
-// and system git config are ignored (see the use site); `safe.directory` is
-// restored through the command-line scope, which git trusts, so a checkout owned
-// by another uid still works without reading any config file.
-const ISOLATED_GIT_CONFIG_ENV: Record<string, string> = {
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_COUNT: "1",
-  GIT_CONFIG_KEY_0: "safe.directory",
-  GIT_CONFIG_VALUE_0: "*",
-};
+/** git as the runner's own configuration has it: the `shell: enabled` tier's git tool only. */
+const plainGit = (args: string[], options: Parameters<typeof $>[2]) => $("git", args, options);
+const plainGitAsync = (args: string[], options: Parameters<typeof $async>[2]) =>
+  $async("git", args, options);
 
 const PushBranch = type({
   branchName: type.string
@@ -443,7 +437,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       }
       assertWritableMode(ctx, "push_branch");
 
-      const branch = branchName || $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+      const branch = branchName || gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
       // check the resolved branch too — rev-parse could surface a weird current
       // branch name that would otherwise bypass the user-facing check. use
       // rejectSpecialRef so "refs/heads/main" and symbolic refs like HEAD
@@ -453,7 +447,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       // every guardrail below judges HEAD, so a write mode pushes the branch it
       // checked: naming another one would push commits nothing here inspected.
       if (branchName && isGuardedModeName(ctx.toolState.selectedMode)) {
-        const current = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+        const current = gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
         if (current !== branchName) {
           throw new Error(
             `push blocked: '${branchName}' is not the checked-out branch ('${current}'). In this mode push_branch pushes the current branch, because that is what the guardrails check — check out '${branchName}' first, or omit branchName.`,
@@ -462,7 +456,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       }
 
       // reject push if working tree is dirty — forces agent to commit or discard before pushing
-      const status = $("git", ["status", "--porcelain"], { log: false });
+      const status = gitExec(["status", "--porcelain"], { log: false });
       if (status) {
         throw new Error(
           `push blocked: working tree is not clean (tracked changes and/or untracked files). commit, discard, or remove stray artifacts before pushing.\n\n` +
@@ -479,7 +473,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       // below sends exactly this commit, and `assertTipUnmoved` refuses to go on
       // when the branch is no longer on it.
       const resolveTip = () =>
-        $("git", ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], { log: false }).trim();
+        gitExec(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], { log: false }).trim();
       const gatedSha = resolveTip();
       const assertTipUnmoved = (stage: string) => {
         const now = resolveTip();
@@ -648,7 +642,7 @@ export function PushBranchTool(ctx: GitToolContext) {
         // changes uncommitted — pushing now would silently drop them, and the
         // agent would report a "successful push" of code the hook had expected
         // to be included.
-        const postHookStatus = $("git", ["status", "--porcelain"], {
+        const postHookStatus = gitExec(["status", "--porcelain"], {
           log: false,
         });
         if (postHookStatus) {
@@ -714,8 +708,7 @@ export function PushBranchTool(ctx: GitToolContext) {
 
       // best-effort: the push is done, and tracking is only for `git status`.
       try {
-        $(
-          "git",
+        gitExec(
           ["branch", `--set-upstream-to=${pushDest.remoteName}/${pushDest.remoteBranch}`, branch],
           { log: false },
         );
@@ -1245,7 +1238,7 @@ function detectSymmetricDiffTrap(
  * null if either ref is unresolvable (probably a pathspec). */
 function countAhead(head: string, base: string): number | null {
   try {
-    const out = $("git", ["rev-list", "--count", `${head}..${base}`], {
+    const out = gitExec(["rev-list", "--count", `${head}..${base}`], {
       log: false,
     }).trim();
     const n = parseInt(out, 10);
@@ -1508,17 +1501,17 @@ export function GitTool(ctx: GitToolContext) {
           ? [command, ...args]
           : ["-c", "core.hooksPath=/dev/null", command, ...args];
       // SECURITY: outside `shell: enabled` this spawn also ignores the user and
-      // system git config. The restricted shell shares $HOME with the engine, so
-      // anything it appended to ~/.gitconfig (an fsmonitor, a diff or filter
-      // driver, a pager) would otherwise run here, outside the sandbox.
-      const gitOptions =
-        ctx.payload.shell === "enabled"
-          ? { log: false }
-          : { log: false, env: ISOLATED_GIT_CONFIG_ENV };
+      // system git config, as every engine git does (see utils/gitExec.ts): an
+      // fsmonitor, a diff or filter driver or a pager in ~/.gitconfig would
+      // otherwise run here, outside the sandbox. `shell: enabled` is the tier that
+      // widens the command surface, so the runner's own git config applies to it.
+      const run = ctx.payload.shell === "enabled" ? plainGit : gitExec;
+      const runAsync = ctx.payload.shell === "enabled" ? plainGitAsync : gitExecAsync;
+      const gitOptions = { log: false };
 
       if (command === "merge-base" && args.includes("--is-ancestor")) {
         let isAncestor = true;
-        $("git", argv, {
+        run(argv, {
           ...gitOptions,
           onError: (r) => {
             if (r.status === 1) {
@@ -1542,8 +1535,8 @@ export function GitTool(ctx: GitToolContext) {
       // that changes the checkout stays on the blocking call, so two of those
       // never overlap.
       const output = LONG_READ_SUBCOMMANDS.has(command)
-        ? await $async("git", argv, gitOptions)
-        : $("git", argv, gitOptions);
+        ? await runAsync(argv, gitOptions)
+        : run(argv, gitOptions);
       const lineCount = output.split("\n").length;
       if (output.length > MAX_GIT_OUTPUT_CHARS) {
         const spilled = spillGitOutput({ command, args, output, lineCount });

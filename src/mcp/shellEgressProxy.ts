@@ -50,7 +50,20 @@ type Refusal = {
   detail: string;
 };
 
-type Verdict = { allowed: true; host: string; address: string; family: 4 | 6 } | Refusal;
+/** one vetted address of an allowed name. */
+type VettedAddress = { address: string; family: 4 | 6 };
+
+type Verdict =
+  | {
+      allowed: true;
+      host: string;
+      /** the first vetted address; `addresses[0]` */
+      address: string;
+      family: 4 | 6;
+      /** every address the name resolved to, all public, in the resolver's order */
+      addresses: readonly VettedAddress[];
+    }
+  | Refusal;
 
 /** one refused host, as the run summary reports it. */
 export interface RefusedHost {
@@ -203,11 +216,18 @@ export async function vetConnectTarget(
   if (blocked) {
     return refuse(host, "private-address", `the name resolves to a non-public address`);
   }
+  const vetted = addresses.map(
+    (a): VettedAddress => ({
+      address: a.address,
+      family: a.family === 6 ? 6 : 4,
+    }),
+  );
   return {
     allowed: true,
     host,
     address: first.address,
     family: first.family === 6 ? 6 : 4,
+    addresses: vetted,
   };
 }
 
@@ -231,7 +251,10 @@ interface EgressProxyOptions {
   openUpstream?: (address: string, family: 4 | 6) => Socket;
 }
 
-const CONNECT_TIMEOUT_MS = 10_000;
+/** how long one address gets to answer before the next vetted one is tried. */
+const CONNECT_TIMEOUT_MS = 5_000;
+/** how many of a name's vetted addresses a tunnel tries before it answers 502. */
+const MAX_DIAL_ATTEMPTS = 4;
 const IDLE_TIMEOUT_MS = 120_000;
 const MAX_TUNNELS = 256;
 
@@ -302,40 +325,70 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
         refuseTunnel(client, verdict, 403);
         return;
       }
-      const upstream = (opts.openUpstream ?? defaultOpen)(verdict.address, verdict.family);
-      tunnels.add(client);
-      tunnels.add(upstream);
-      let established = false;
-      const timer = setTimeout(
-        () => upstream.destroy(new Error("connect timeout")),
-        CONNECT_TIMEOUT_MS,
-      );
+      const open = opts.openUpstream ?? defaultOpen;
+      // the vetted addresses, in the resolver's order, each tried until one answers: a
+      // name with a v6 address first on a v4-only runner still connects through the v4 one
+      const candidates = verdict.addresses.slice(0, MAX_DIAL_ATTEMPTS);
+      let upstream: Socket | undefined;
+      let timer: NodeJS.Timeout | undefined;
       const finish = (): void => {
         clearTimeout(timer);
         tunnels.delete(client);
-        tunnels.delete(upstream);
+        if (upstream) tunnels.delete(upstream);
         client.destroy();
-        upstream.destroy();
+        upstream?.destroy();
       };
-      upstream.once("connect", () => {
-        clearTimeout(timer);
-        established = true;
-        allowedTunnels += 1;
-        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        if (head.length > 0) upstream.write(head);
-        client.pipe(upstream);
-        upstream.pipe(client);
-        client.setTimeout(IDLE_TIMEOUT_MS, finish);
-        upstream.setTimeout(IDLE_TIMEOUT_MS, finish);
-      });
-      upstream.on("error", () => {
-        if (!established && !client.destroyed) {
-          client.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      const dial = (index: number): void => {
+        const target = candidates[index];
+        if (!target || client.destroyed) {
+          finish();
+          return;
         }
-        finish();
-      });
-      upstream.on("close", finish);
+        const socket = open(target.address, target.family);
+        upstream = socket;
+        tunnels.add(socket);
+        timer = setTimeout(() => socket.destroy(new Error("connect timeout")), CONNECT_TIMEOUT_MS);
+        // per socket: a socket that failed earlier must not end the tunnel a later one carries
+        let established = false;
+        socket.once("connect", () => {
+          clearTimeout(timer);
+          established = true;
+          allowedTunnels += 1;
+          client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+          if (head.length > 0) socket.write(head);
+          client.pipe(socket);
+          socket.pipe(client);
+          client.setTimeout(IDLE_TIMEOUT_MS, finish);
+          socket.setTimeout(IDLE_TIMEOUT_MS, finish);
+        });
+        let failed = false;
+        const fail = (): void => {
+          if (established) {
+            finish();
+            return;
+          }
+          if (failed) return;
+          failed = true;
+          clearTimeout(timer);
+          tunnels.delete(socket);
+          socket.destroy();
+          if (index + 1 < candidates.length && !client.destroyed) {
+            dial(index + 1);
+            return;
+          }
+          if (!client.destroyed) {
+            client.end(
+              "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+            );
+          }
+          finish();
+        };
+        socket.on("error", fail);
+        socket.on("close", fail);
+      };
+      tunnels.add(client);
       client.on("close", finish);
+      dial(0);
     })();
   });
 

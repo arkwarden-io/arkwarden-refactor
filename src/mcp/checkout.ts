@@ -5,7 +5,6 @@ import { countLines, createDiffCoverageState } from "@infraweaver-io/ci/diffCove
 import { $git, $gitFetchWithDeepen } from "@infraweaver-io/ci/gitAuth";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { retry } from "@infraweaver-io/core/retry";
-import { $ } from "@infraweaver-io/sandbox/shell";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
@@ -183,6 +182,7 @@ async function fetchAndFormatPrDiff(
   return { ...formatFilesWithLineNumbers(files), files };
 }
 
+import { gitExec } from "#app/utils/gitExec";
 import { captureInitialHead, type GitContext } from "#app/utils/setup/setup";
 
 export type PrData = {
@@ -240,7 +240,7 @@ async function createTempBranch(params: CreateTempBranchParams) {
 
 async function ensureBeforeShaReachable(params: EnsureBeforeShaParams): Promise<boolean> {
   try {
-    $("git", ["cat-file", "-t", params.sha], { log: false });
+    gitExec(["cat-file", "-t", params.sha], { log: false });
     log.debug(`» before_sha ${params.sha.slice(0, 7)} is reachable`);
     return true;
   } catch {
@@ -423,11 +423,11 @@ export async function checkoutPrBranch(
   const localBranch = `pr-${pr.number}`;
 
   const isShallow =
-    $("git", ["rev-parse", "--is-shallow-repository"], {
+    gitExec(["rev-parse", "--is-shallow-repository"], {
       log: false,
     }).trim() === "true";
 
-  toolState.checkoutSha = $("git", ["rev-parse", "HEAD"], {
+  toolState.checkoutSha = gitExec(["rev-parse", "HEAD"], {
     log: false,
   }).trim();
   const alreadyOnBranch = toolState.checkoutSha === pr.headSha;
@@ -454,7 +454,7 @@ export async function checkoutPrBranch(
   if (!alreadyOnBranch) {
     // checkout base branch first to avoid "refusing to fetch into current branch" error
     // -B creates or resets the branch to match origin/baseBranch
-    $("git", ["checkout", "-B", pr.baseRef, `origin/${pr.baseRef}`], {
+    gitExec(["checkout", "-B", pr.baseRef, `origin/${pr.baseRef}`], {
       log: false,
     });
 
@@ -493,10 +493,10 @@ export async function checkoutPrBranch(
     );
 
     // checkout the branch
-    $("git", ["checkout", localBranch], { log: false });
+    gitExec(["checkout", localBranch], { log: false });
     log.debug(`» checked out PR #${pr.number}`);
     // make sure toolState.checkoutSha is set to the actual checked-out SHA (which might be different from pr.headSha)
-    toolState.checkoutSha = $("git", ["rev-parse", "HEAD"], {
+    toolState.checkoutSha = gitExec(["rev-parse", "HEAD"], {
       log: false,
     }).trim();
   }
@@ -577,27 +577,27 @@ export async function checkoutPrBranch(
 
     // add fork as a named remote (suppress logging to avoid "error: remote already exists" spam)
     try {
-      $("git", ["remote", "add", remoteName, forkUrl], { log: false });
+      gitExec(["remote", "add", remoteName, forkUrl], { log: false });
       log.debug(`» added remote '${remoteName}' for fork ${pr.headRepoFullName}`);
     } catch {
       // remote already exists, update its URL
-      $("git", ["remote", "set-url", remoteName, forkUrl], { log: false });
+      gitExec(["remote", "set-url", remoteName, forkUrl], { log: false });
       log.debug(`» updated remote '${remoteName}' for fork ${pr.headRepoFullName}`);
     }
 
     // url.*.pushInsteadOf matches by URL prefix rather than remote name, so a
     // runner-wide rewrite reaches a remote we just created. pin this one the
     // same way configureRepoGit pins origin.
-    $("git", ["config", "--local", "--replace-all", `remote.${remoteName}.pushurl`, forkUrl], {
+    gitExec(["config", "--local", "--replace-all", `remote.${remoteName}.pushurl`, forkUrl], {
       log: false,
     });
 
     // set branch push config so `git push` knows where to push
-    $("git", ["config", `branch.${localBranch}.pushRemote`, remoteName], {
+    gitExec(["config", `branch.${localBranch}.pushRemote`, remoteName], {
       log: false,
     });
     // set merge ref so git knows the remote branch name (may differ from local)
-    $("git", ["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`], { log: false });
+    gitExec(["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`], { log: false });
     log.debug(`» configured branch '${localBranch}' to push to '${remoteName}/${pr.headRef}'`);
 
     // warn if maintainer can't modify (push will likely fail)
@@ -609,10 +609,10 @@ export async function checkoutPrBranch(
     }
   } else {
     // for same-repo PRs, push to origin
-    $("git", ["config", `branch.${localBranch}.pushRemote`, "origin"], {
+    gitExec(["config", `branch.${localBranch}.pushRemote`, "origin"], {
       log: false,
     });
-    $("git", ["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`], { log: false });
+    gitExec(["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`], { log: false });
   }
 
   // update toolState
@@ -805,10 +805,10 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     let commitLogUnavailable = false;
     try {
       commitCount = parseInt(
-        $("git", ["rev-list", "--count", baseRange], { log: false }).trim() || "0",
+        gitExec(["rev-list", "--count", baseRange], { log: false }).trim() || "0",
         10,
       );
-      commitLog = $("git", ["log", "--oneline", `--max-count=${COMMIT_LOG_MAX}`, baseRange], {
+      commitLog = gitExec(["log", "--oneline", `--max-count=${COMMIT_LOG_MAX}`, baseRange], {
         log: false,
       });
     } catch (err) {
@@ -904,7 +904,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
       // shared-cwd subagents made "carry edits along" semantics dangerous
       // (zed-industries/cloud, 2026-05-18) — forcing commit/discard before
       // any PR-context op eliminates the entire carry-forward failure class.
-      const dirty = $("git", ["status", "--porcelain"], { log: false }).trim();
+      const dirty = gitExec(["status", "--porcelain"], { log: false }).trim();
       if (dirty) {
         throw new Error(
           `cannot checkout PR #${pull_number} while the working tree has uncommitted changes. ` +

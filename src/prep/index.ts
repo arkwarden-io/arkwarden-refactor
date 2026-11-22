@@ -6,6 +6,7 @@ import { installPythonDependencies } from "#app/prep/installPythonDependencies";
 import { InstallNotRunError } from "#app/prep/treeGuard";
 import type { PrepDefinition, PrepOptions, PrepResult } from "#app/prep/types";
 import { log } from "#app/utils/cli";
+import { isolatedGitEnv } from "#app/utils/gitExec";
 import { liveEnv } from "#app/utils/processEnv";
 
 export type { PrepOptions, PrepResult } from "#app/prep/types";
@@ -24,7 +25,7 @@ async function dirtyTrackedPaths(): Promise<Set<string>> {
   const result = await spawn({
     cmd: "git",
     args: ["diff", "--name-only", "--relative", "-z", "HEAD"],
-    env: liveEnv(),
+    env: { ...liveEnv(), ...isolatedGitEnv() },
     activityTimeout: 0,
   });
   if (result.exitCode !== 0) {
@@ -58,7 +59,7 @@ async function restorePrepDirtiedFiles(preDirty: Set<string>): Promise<void> {
   const result = await spawn({
     cmd: "git",
     args: ["restore", "--staged", "--worktree", "--", ...dirtied],
-    env: liveEnv(),
+    env: { ...liveEnv(), ...isolatedGitEnv() },
     activityTimeout: 0,
   });
   if (result.exitCode !== 0) {

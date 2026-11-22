@@ -1,5 +1,4 @@
 import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
-import { $ } from "@infraweaver-io/sandbox/shell";
 import { COST_FILE } from "#app/brand";
 import { isUnchangedEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -7,6 +6,7 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import { gitExec } from "#app/utils/gitExec";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 
@@ -189,7 +189,7 @@ export function runStartSha(ctx: GuardrailContext): string | null {
     // the commit recorded at set-up; a branch name is only the fallback, since
     // the agent can move the branch it names
     const ref = ctx.toolState.initialSha ?? (head.kind === "branch" ? head.name : head.sha);
-    const sha = $("git", ["rev-parse", ref], { log: false });
+    const sha = gitExec(["rev-parse", ref], { log: false });
     if (memo && sha) memo.base = sha;
     return sha;
   } catch {
@@ -230,16 +230,12 @@ export function withChangedFilesMemo<T>(ctx: GuardrailContext, body: () => T): T
 }
 
 /**
- * Environment that makes git print a changed path as the bytes it holds. By
+ * Configuration that makes git print a changed path as the bytes it holds. By
  * default git quotes and octal-escapes a non-ASCII path (`"m\303\263dulos/main.tf"`),
  * which then matches no allow-list glob and no extension test, so a legitimate
  * edit under such a path is refused with an error the agent cannot act on.
  */
-export const PLAIN_PATHS_ENV: Record<string, string> = {
-  GIT_CONFIG_COUNT: "1",
-  GIT_CONFIG_KEY_0: "core.quotePath",
-  GIT_CONFIG_VALUE_0: "false",
-};
+export const PLAIN_PATHS_CONFIG: Record<string, string> = { "core.quotePath": "false" };
 
 /** files changed on the current branch since the run started. */
 export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
@@ -261,9 +257,9 @@ export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   // staging/main.tf` never mentions `prod/`, so the protected-path gate misses
   // that prod was gutted and the rename gate never reads the old file's
   // resources. Both halves are needed, so both are asked for.
-  const out = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], {
+  const out = gitExec(["diff", "--no-renames", "--name-only", base, "HEAD"], {
     log: false,
-    env: PLAIN_PATHS_ENV,
+    config: PLAIN_PATHS_CONFIG,
   });
   const files = out
     .split("\n")
@@ -285,12 +281,12 @@ function isCommittedAsEmitted(ctx: GuardrailContext, file: string): boolean {
   let top: string;
   let blob: string | null;
   try {
-    top = $("git", ["rev-parse", "--show-toplevel"], { log: false });
+    top = gitExec(["rev-parse", "--show-toplevel"], { log: false });
   } catch {
     return false;
   }
   try {
-    blob = $("git", ["rev-parse", `HEAD:${file}`], { log: false });
+    blob = gitExec(["rev-parse", `HEAD:${file}`], { log: false });
   } catch {
     // deleted at HEAD: nothing an emit tool wrote
     blob = null;

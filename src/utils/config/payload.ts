@@ -22,6 +22,7 @@ import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
 import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
 import { parseRemediationCommand } from "#app/utils/github/remediationCommand";
+import { readTriggerText } from "#app/utils/github/triggerEvent";
 import { parseMode, resolveEffectivePrompt } from "#app/utils/prompt/modePrompts";
 import {
   parseConcernIds,
@@ -581,10 +582,14 @@ export function resolvePayload(
     jsonPayload?.triggerer ??
     // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
     (!isInfraweaver(runnerEnv.GITHUB_ACTOR) ? runnerEnv.GITHUB_ACTOR : undefined);
+  // the workflow's own event, when it carries somebody's text: who wrote it decides the
+  // run's reach (a plain issue comment has no `prComment`, but is steered by its author)
+  const trigger = readTriggerText();
   const belowWriteReason = triggererBelowWriteReason({
     prComment: prCommentEvent,
     event,
     triggerer,
+    trigger,
   });
   if (belowWriteReason && inputs.push !== "disabled") {
     log.info(`» push disabled for this run: ${belowWriteReason}`);
@@ -653,6 +658,7 @@ export function resolvePayload(
     // engine's own commands (`@infraweaver apply`), which run no agent. The event
     // stays as it was, so a comment-driven agent run behaves exactly as before.
     prComment: prCommentEvent,
+    trigger,
     timeout: inputs.timeout ?? jsonPayload?.timeout,
     cwd,
     progressComment: jsonPayload?.progressComment,

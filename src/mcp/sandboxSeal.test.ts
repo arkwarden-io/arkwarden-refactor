@@ -17,10 +17,14 @@ import {
   actionRootDirs,
   configSealPaths,
   harnessAssets,
+  homeSealCommands,
   prepareConfigSeal,
+  reenterCommand,
   sealCommands,
   shSingleQuote,
   tempDirPathEntries,
+  toolInstallDirs,
+  within,
   writablePathDirs,
 } from "#app/mcp/sandboxSeal";
 
@@ -89,6 +93,119 @@ describe("sealCommands", () => {
     const script = sealCommands(["/a/b"], "/opt/odd dir/mount");
     expect(script).toContain("'/opt/odd dir/mount' --rbind '/a' '/a'");
     expect(script).not.toMatch(/(^|[^/'])mount --/);
+  });
+});
+
+describe("the seal check", () => {
+  it("ends the launch, naming the path, when a sealed path that exists is still writable", () => {
+    const script = sealCommands(["/work/repo/.git"], MOUNT);
+    expect(script).toContain("[ ! -e '/work/repo/.git' ] || [ ! -w '/work/repo/.git' ] ||");
+    expect(script).toContain(
+      "echo 'the sandbox could not make /work/repo/.git read-only, so the shell was not started' >&2; exit 125",
+    );
+    // after the last seal, so it judges the finished mounts
+    expect(script.lastIndexOf("remount,bind,ro")).toBeLessThan(script.indexOf("[ ! -w "));
+  });
+
+  it("checks every asset, once", () => {
+    const script = sealCommands(["/a/b", "/a/c", "/a/b"], MOUNT);
+    expect(script.match(/\[ ! -w /g)).toHaveLength(2);
+  });
+});
+
+describe("reenterCommand", () => {
+  it("changes into the directory by its quoted path and ends the launch when it cannot", () => {
+    expect(reenterCommand("/work/it's repo")).toBe(
+      "cd -- '/work/it'\\''s repo' || { echo 'the sandbox could not enter /work/it'\\''s repo after sealing it, so the shell was not started' >&2; exit 125; };",
+    );
+  });
+});
+
+describe("homeSealCommands", () => {
+  const exists = () => true;
+
+  it("makes the home read-only, then the workspaces inside it writable again, then checks", () => {
+    const script = homeSealCommands(
+      "/home/runner",
+      ["/home/runner/work/repo/repo", "/home/runner/work/_temp"],
+      MOUNT,
+      exists,
+    );
+    const at = (needle: string) => script.indexOf(needle);
+    expect(at(`'${MOUNT}' --rbind '/home/runner' '/home/runner'`)).toBe(0);
+    expect(at(`'${MOUNT}' -o remount,bind,ro '/home/runner'`)).toBeGreaterThan(0);
+    for (const ws of ["/home/runner/work/_temp", "/home/runner/work/repo/repo"]) {
+      expect(at(`'${MOUNT}' --rbind '${ws}' '${ws}'`)).toBeGreaterThan(
+        at("remount,bind,ro '/home/runner'"),
+      );
+      expect(script).toContain(`'${MOUNT}' -o remount,bind,rw '${ws}'`);
+    }
+    expect(script).toContain("[ ! -w '/home/runner' ]");
+    expect(script).toContain("exit 125");
+  });
+
+  it("leaves a workspace outside the home alone", () => {
+    const script = homeSealCommands("/home/runner", ["/github/workspace"], MOUNT, exists);
+    expect(script).not.toContain("/github/workspace");
+    expect(script).not.toContain("remount,bind,rw");
+  });
+
+  it("does nothing for a home that is unset, relative, `/`, missing, or itself a workspace", () => {
+    expect(homeSealCommands(undefined, [], MOUNT, exists)).toBe("");
+    expect(homeSealCommands("", [], MOUNT, exists)).toBe("");
+    expect(homeSealCommands("home/runner", [], MOUNT, exists)).toBe("");
+    expect(homeSealCommands("/", [], MOUNT, exists)).toBe("");
+    expect(homeSealCommands("/home/runner", [], MOUNT, () => false)).toBe("");
+    expect(homeSealCommands("/home/runner/", ["/home/runner"], MOUNT, exists)).toBe("");
+  });
+
+  it("accepts a trailing slash on the home", () => {
+    expect(homeSealCommands("/home/runner/", [], MOUNT, exists)).toContain(
+      `--rbind '/home/runner' '/home/runner'`,
+    );
+  });
+});
+
+describe("toolInstallDirs", () => {
+  let root: string;
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "iw-pipx-")));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("names the pipx venv and shim directories that exist", () => {
+    const venvs = join(root, "pipx");
+    const bin = join(root, "pipx_bin");
+    mkdirSync(venvs);
+    mkdirSync(bin);
+    expect(new Set(toolInstallDirs({ PIPX_HOME: venvs, PIPX_BIN_DIR: bin }, []))).toEqual(
+      new Set([venvs, bin]),
+    );
+  });
+
+  it("skips unset, relative, missing and file entries, and those in or around a workspace", () => {
+    const workspace = join(root, "repo");
+    mkdirSync(join(workspace, "venvs"), { recursive: true });
+    const file = join(root, "a-file");
+    writeFileSync(file, "x");
+    expect(toolInstallDirs({}, [])).toEqual([]);
+    expect(toolInstallDirs({ PIPX_HOME: "pipx", PIPX_BIN_DIR: join(root, "missing") }, [])).toEqual(
+      [],
+    );
+    expect(toolInstallDirs({ PIPX_HOME: file }, [])).toEqual([]);
+    expect(toolInstallDirs({ PIPX_HOME: join(workspace, "venvs") }, [workspace])).toEqual([]);
+    expect(toolInstallDirs({ PIPX_HOME: root }, [workspace])).toEqual([]);
+  });
+});
+
+describe("within", () => {
+  it("is true for the directory itself and what is below it, false for a prefix sibling", () => {
+    expect(within("/a/b", "/a/b")).toBe(true);
+    expect(within("/a/b/c", "/a/b")).toBe(true);
+    expect(within("/a/bc", "/a/b")).toBe(false);
+    expect(within("/a", "/a/b")).toBe(false);
   });
 });
 
@@ -208,24 +325,28 @@ describe("configSealPaths and prepareConfigSeal", () => {
         [
           ".config/opencode",
           ".config/claude",
+          ".config/git",
           ".claude",
           ".opencode",
           ".agents",
           ".local/share/opencode",
           ".cache/opencode",
           ".claude.json",
+          ".gitconfig",
         ].map((rel) => join(tempDir, rel)),
       ),
     );
   });
 
-  it("creates the trees and an empty Claude config, so each can be sealed before the harness writes", () => {
+  it("creates the trees and the user configs, so each can be sealed before the harness writes", () => {
     prepareConfigSeal(tempDir);
     for (const path of configSealPaths(tempDir)) {
-      const isFile = path.endsWith(".claude.json");
+      const isFile = path.endsWith(".claude.json") || path.endsWith(".gitconfig");
       expect(isFile ? statSync(path).isFile() : statSync(path).isDirectory()).toBe(true);
     }
     expect(readFileSync(join(tempDir, ".claude.json"), "utf8").trim()).toBe("{}");
+    // an empty git config: it sets nothing, and nothing the shell writes can reach it
+    expect(readFileSync(join(tempDir, ".gitconfig"), "utf8")).toBe("");
   });
 
   it("never replaces what the harness already wrote", () => {

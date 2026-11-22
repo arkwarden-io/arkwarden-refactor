@@ -288,7 +288,23 @@ export function renderSecurityModelDoc(): string {
     "shim directory, the harness's hook scripts, the gate plugin and write policy in the run's temp dir, and every",
     "directory on `PATH` that the shell could write are read-only, and each directory above them is bound onto",
     "itself so it cannot be renamed away and rebuilt. A command cannot plant a program for a later, unsandboxed",
-    "spawn to find, or rewrite a script the agent CLI runs with its full environment.",
+    "spawn to find, or rewrite a script the agent CLI runs with its full environment. The shell starts in a",
+    "directory inside the checkout or the run's temp dir (a `working_directory` anywhere else is refused),",
+    "re-entered through those mounts before the privilege drop, so a relative path such as `.git/config` is as",
+    "read-only as the absolute one; a seal that does not take stops the launch with an error instead of running",
+    "the command unsealed.",
+  );
+  lines.push("");
+  lines.push(
+    "The shell has a **home of its own**, in the run's temp dir, with its own XDG directories, and the runner's",
+    "real home (with the checkout and the run's temp dir inside it left writable) is read-only in the shell, as",
+    "are the `pipx` tool directories. What the engine's own spawns read from the runner's home afterwards",
+    "(`~/.gitconfig`, `~/.terraformrc`, `~/.checkov.yaml`, `~/.tflint.hcl`, a tool's virtual environment) cannot be",
+    "planted from the shell, and every `git` the engine starts ignores the user and system git configuration",
+    "as well. A unix socket belongs to the filesystem, not to the shell's network namespace, so the sockets of",
+    "the host's daemons (the container runtimes, systemd-resolved's resolver, the D-Bus buses and `nscd`) are",
+    "covered with `/dev/null` in the shell's mount namespace: the host's resolver is no route for a DNS lookup",
+    "that carries data out.",
   );
   lines.push("");
   lines.push(

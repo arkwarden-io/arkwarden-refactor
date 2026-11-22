@@ -1,6 +1,4 @@
-import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
 import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
@@ -11,6 +9,7 @@ import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import { gitExecAsync } from "#app/utils/gitExec";
 import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 
@@ -33,8 +32,6 @@ export const MAX_STDERR_LINES = 20;
  */
 export const MAX_POST_RUN_RETRIES = 3;
 
-const execFileAsync = promisify(execFile);
-
 /**
  * `git status --porcelain`, asynchronously: the gate server calls it from its
  * request handler, and a synchronous spawn (up to its 10 s timeout on a huge
@@ -42,11 +39,7 @@ const execFileAsync = promisify(execFile);
  */
 export async function getGitStatus(): Promise<string> {
   try {
-    const { stdout } = await execFileAsync("git", ["status", "--porcelain"], {
-      encoding: "utf-8",
-      timeout: 10_000,
-    });
-    return stdout.trim();
+    return await gitExecAsync(["status", "--porcelain"], { log: false, timeoutMs: 10_000 });
   } catch (err) {
     // a git failure (timeout on a huge repo, index lock held by a stray
     // agent-spawned process) is otherwise indistinguishable from a clean tree,

@@ -380,6 +380,11 @@ describe("buildManagedSettings", () => {
     expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
     for (const entry of hooks.PreToolUse) {
       expect(entry.hooks[0]?.command).toContain("infraweaver-pretool-gate.mjs");
+      // run with the interpreter that runs this action, by absolute path: a bare `node`
+      // is looked up on a PATH a workflow may have pointed into the checkout
+      expect(entry.hooks[0]?.command).toBe(
+        `${JSON.stringify(process.execPath)} "/tmp/run/infraweaver-pretool-gate.mjs"`,
+      );
     }
     expect(hooks.Stop).toBeUndefined();
   });

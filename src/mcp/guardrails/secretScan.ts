@@ -2,9 +2,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
-import { $ } from "@infraweaver-io/sandbox/shell";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
 import { log } from "#app/utils/cli";
+import { gitExec } from "#app/utils/gitExec";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { parseDiffLines } from "#app/utils/unifiedDiff";
 
@@ -175,7 +175,7 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
         "Ensure the run started from a clean checkout.",
     );
   }
-  const diff = $("git", ["diff", base, "HEAD"], { log: false });
+  const diff = gitExec(["diff", base, "HEAD"], { log: false });
   const hits = scanDiffForSecrets(diff);
 
   // optional deeper engine — merged on top of the built-in baseline. Opted in

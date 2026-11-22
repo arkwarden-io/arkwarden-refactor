@@ -1,5 +1,5 @@
-import { $ } from "@infraweaver-io/sandbox/shell";
 import { readGitFilesAtRef } from "#app/mcp/terraform/subprocess";
+import { gitExec } from "#app/utils/gitExec";
 
 /** what `git show <ref>:<path>` prints when the path is not in that commit */
 const MISSING_PATH = /does not exist in|exists on disk, but not in/;
@@ -13,7 +13,7 @@ const MISSING_PATH = /does not exist in|exists on disk, but not in/;
  */
 export function gitShowOrNull(ref: string, path: string): string | null {
   const failures: { status: number; stderr: string }[] = [];
-  const out = $("git", ["show", `${ref}:${path}`], {
+  const out = gitExec(["show", `${ref}:${path}`], {
     log: false,
     onError: (r) => {
       failures.push({ status: r.status, stderr: r.stderr });

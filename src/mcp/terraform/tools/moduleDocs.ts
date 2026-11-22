@@ -1,7 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
-import { $ } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { collectModuleInterface } from "#app/mcp/modules";
@@ -13,6 +12,7 @@ import {
 } from "#app/mcp/terraform/moduleDocs";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
+import { gitExec } from "#app/utils/gitExec";
 
 const TerraformModuleDocsParams = type({
   module_dir: type.string.describe(
@@ -60,7 +60,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       // current repo HEAD for the footer (and the next run's refresh check).
       let gitHead: string | null = null;
       try {
-        gitHead = $("git", ["rev-parse", "HEAD"], { cwd, log: false });
+        gitHead = gitExec(["rev-parse", "HEAD"], { cwd, log: false });
       } catch {
         /* no git → footer records "unknown" and refresh always regenerates */
       }
@@ -80,8 +80,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       if (priorHead && gitHead) {
         try {
           const dirSpec = module_dir.replace(/\\/g, "/").replace(/\/+$/, "");
-          const changed = $(
-            "git",
+          const changed = gitExec(
             [
               "diff",
               "--name-only",

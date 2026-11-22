@@ -1,5 +1,6 @@
 import { computeIncrementalDiff as computeSharedIncrementalDiff } from "@infraweaver-io/ci/rangeDiff";
 import { $async } from "@infraweaver-io/sandbox/shell";
+import { gitExecAsync } from "#app/utils/gitExec";
 
 type ComputeIncrementalDiffParams = {
   baseBranch: string;
@@ -20,7 +21,7 @@ export async function computeIncrementalDiff(
   const { cwd, ...rest } = params;
   const exec: typeof $async = (cmd, args, options) =>
     $async(cmd, args, cwd === undefined ? options : { ...options, cwd });
-  return (await computeSharedIncrementalDiff({ ...rest, exec })) ?? fastForwardDiff(params, exec);
+  return (await computeSharedIncrementalDiff({ ...rest, exec })) ?? fastForwardDiff(params);
 }
 
 /**
@@ -30,18 +31,17 @@ export async function computeIncrementalDiff(
  * added commits needs no pairing: its incremental change is the plain diff
  * between the two heads, unless a merge brought base-branch changes along.
  */
-async function fastForwardDiff(
-  params: ComputeIncrementalDiffParams,
-  exec: typeof $async,
-): Promise<string | null> {
-  const { beforeSha, headSha } = params;
+async function fastForwardDiff(params: ComputeIncrementalDiffParams): Promise<string | null> {
+  const { beforeSha, headSha, cwd } = params;
+  const options = { log: false, ...(cwd === undefined ? {} : { cwd }) };
   try {
-    await exec("git", ["merge-base", "--is-ancestor", beforeSha, headSha], { log: false });
-    const merges = await exec("git", ["rev-list", "--merges", `${beforeSha}..${headSha}`], {
-      log: false,
-    });
+    await gitExecAsync(["merge-base", "--is-ancestor", beforeSha, headSha], options);
+    const merges = await gitExecAsync(
+      ["rev-list", "--merges", `${beforeSha}..${headSha}`],
+      options,
+    );
     if (merges.trim()) return null;
-    const diff = await exec("git", ["diff", "--no-color", beforeSha, headSha], { log: false });
+    const diff = await gitExecAsync(["diff", "--no-color", beforeSha, headSha], options);
     return diff.trim() ? diff : null;
   } catch {
     // not an ancestor (a force-push that rewrote history), or git failed

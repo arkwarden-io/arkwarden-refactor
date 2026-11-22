@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { globToRegex } from "@infraweaver-io/sandbox/glob";
-import { $ } from "@infraweaver-io/sandbox/shell";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
   changedFilesSinceRunStart,
   type GuardrailContext,
   isGuardedMode,
-  PLAIN_PATHS_ENV,
+  PLAIN_PATHS_CONFIG,
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
   runStartSha,
@@ -30,6 +29,7 @@ import {
   guardVersionConstraints,
 } from "#app/mcp/terraform/versionGuard";
 import { log } from "#app/utils/cli";
+import { gitExec } from "#app/utils/gitExec";
 
 /**
  * Block a push that introduces IaC syntax exclusive to a binary this repo shows
@@ -65,9 +65,9 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
   // path — and every dialect marker the file already carried reads as one this
   // run introduced. The old path is what proves the repo already used that
   // dialect, so it must be in the diff.
-  const names = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], {
+  const names = gitExec(["diff", "--no-renames", "--name-only", base, "HEAD"], {
     log: false,
-    env: PLAIN_PATHS_ENV,
+    config: PLAIN_PATHS_CONFIG,
   })
     .split("\n")
     .map((l) => l.trim().replace(/\\/g, "/"))

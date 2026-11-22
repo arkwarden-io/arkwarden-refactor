@@ -278,10 +278,16 @@ export function buildClaudePretoolGateSettings(
   // shell-quote-safe because tmpdir paths created via node:fs.mkdtempSync
   // don't contain spaces, but pass via a literal that node parses as a single
   // argv entry to be defensive against future tmpdir layout changes.
+  //
+  // The interpreter is the one running this action, by absolute path, not `node` found
+  // through PATH: a workflow that puts a directory inside the checkout on PATH ahead of
+  // node (`node_modules/.bin` through $GITHUB_PATH) would otherwise let a shell command
+  // plant an executable called `node` there, which every gated tool call would run as the
+  // "gate" and which exits 0.
   const invoke = [
     {
       type: "command" as const,
-      command: `node ${JSON.stringify(scriptAbsolutePath)}`,
+      command: `${JSON.stringify(process.execPath)} ${JSON.stringify(scriptAbsolutePath)}`,
       // a hook that times out is a non-blocking error: the tool call goes ahead. The
       // gate is a cold `node` start, so a loaded runner must not turn a slow start
       // into an allow; 30s is far above any normal start and still bounded.

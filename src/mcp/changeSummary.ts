@@ -1,10 +1,10 @@
-import { $async } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import type { BaseBranchContext } from "#app/mcp/baseBranch";
 import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { gitExecAsync } from "#app/utils/gitExec";
 import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
@@ -119,7 +119,7 @@ export function TerraformChangeSummaryTool(ctx: BaseBranchContext) {
       // prefer the remote-tracking base (origin/<base>), fall back to a local ref.
       for (const ref of [`origin/${baseBranch}`, baseBranch]) {
         try {
-          diff = await $async("git", ["diff", "--merge-base", ref, ...pathspec], { log: false });
+          diff = await gitExecAsync(["diff", "--merge-base", ref, ...pathspec], { log: false });
           break;
         } catch {
           diff = null;

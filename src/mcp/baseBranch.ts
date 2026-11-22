@@ -1,7 +1,7 @@
-import { $ } from "@infraweaver-io/sandbox/shell";
 import type { ToolState } from "#app/toolState";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import { gitExec } from "#app/utils/gitExec";
 
 /**
  * The branch a run's change is proposed into. Its own module because three
@@ -47,7 +47,7 @@ export function pickBaseBranch(opts: {
 function branchExists(branch: string): boolean {
   for (const ref of [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`]) {
     try {
-      $("git", ["rev-parse", "--verify", "--quiet", ref], { log: false });
+      gitExec(["rev-parse", "--verify", "--quiet", ref], { log: false });
       return true;
     } catch {
       // ref absent — try the next form
@@ -67,7 +67,7 @@ function startBranchOf(ctx: BaseBranchContext): string | undefined {
   if (head?.kind !== "branch") return undefined;
   let current: string;
   try {
-    current = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+    current = gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
   } catch {
     return undefined;
   }

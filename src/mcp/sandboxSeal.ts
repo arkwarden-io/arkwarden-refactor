@@ -112,6 +112,7 @@ export function harnessAssets(tempDir: string, fs: SealFs = realFs): string[] {
  *
  *   - `.config/opencode`: opencode.json, `plugin/` (the gate), agents, commands
  *   - `.config/claude`: `XDG_CONFIG_HOME/claude`, which the harness creates for Claude
+ *   - `.config/git`: the XDG git config, read by every `git` the agent CLI runs with this HOME
  *   - `.claude`: Claude's user settings, hooks, agents, commands, skills, `mcp.json`
  *     (opencode reads its skills and CLAUDE.md from here too)
  *   - `.opencode`, `.agents`: the skill directories both harnesses auto-scan
@@ -126,6 +127,7 @@ export function harnessAssets(tempDir: string, fs: SealFs = realFs): string[] {
 const CONFIG_SEAL_DIRS: readonly (readonly string[])[] = [
   [".config", "opencode"],
   [".config", "claude"],
+  [".config", "git"],
   [".claude"],
   [".opencode"],
   [".agents"],
@@ -133,21 +135,29 @@ const CONFIG_SEAL_DIRS: readonly (readonly string[])[] = [
   [".cache", "opencode"],
 ];
 
-/** Claude's own user config file, which can name MCP servers (and so commands to run). */
-const CLAUDE_USER_CONFIG = ".claude.json";
+/**
+ * Files directly under the agent's HOME that are sealed whole, with what to create them
+ * holding: Claude's own user config, which can name MCP servers (and so commands to run),
+ * and git's user config, whose `core.fsmonitor`, `core.pager` or `alias.*` runs a program in
+ * every `git` the agent CLI starts with this HOME.
+ */
+const CONFIG_SEAL_FILES: readonly { name: string; initial: string }[] = [
+  { name: ".claude.json", initial: "{}\n" },
+  { name: ".gitconfig", initial: "" },
+];
 
 /** The config trees and files under `tempDir` to seal. They need not exist yet. */
 export function configSealPaths(tempDir: string): string[] {
   return [
     ...CONFIG_SEAL_DIRS.map((parts) => join(tempDir, ...parts)),
-    join(tempDir, CLAUDE_USER_CONFIG),
+    ...CONFIG_SEAL_FILES.map(({ name }) => join(tempDir, name)),
   ];
 }
 
 /**
- * Create the config trees (and an empty Claude user config) before a shell starts, so each
+ * Create the config trees (and the Claude and git user configs, empty) before a shell starts, so each
  * can be sealed even when the harness has not written anything there, then check every one:
- * a real directory (a regular file for the Claude config) whose real path is where it
+ * a real directory (a regular file for the user configs) whose real path is where it
  * should be under the temp dir, never a symlink and never reached through one. Each path
  * is created and checked on its own, so one failure cannot skip the rest. Never replaces
  * anything. Throws when any path is wrong or cannot be created, so the shell is refused
@@ -189,8 +199,10 @@ export function prepareConfigSeal(tempDir: string): void {
     const dir = join(tempDir, ...parts);
     check(dir, "dir", () => mkdirSync(dir, { recursive: true }));
   }
-  const claudeConfig = join(tempDir, CLAUDE_USER_CONFIG);
-  check(claudeConfig, "file", () => writeFileSync(claudeConfig, "{}\n", { flag: "wx" }));
+  for (const { name, initial } of CONFIG_SEAL_FILES) {
+    const file = join(tempDir, name);
+    check(file, "file", () => writeFileSync(file, initial, { flag: "wx" }));
+  }
   if (problems.length > 0) {
     throw new Error(`the agent's config cannot be sealed in ${tempDir}: ${problems.join("; ")}`);
   }
@@ -325,7 +337,8 @@ function safeRealpath(path: string, realpath: (path: string) => string): string 
   }
 }
 
-function within(child: string, parent: string): boolean {
+/** is `child` the directory `parent` or somewhere below it? Both are absolute paths. */
+export function within(child: string, parent: string): boolean {
   return child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
 }
 
@@ -339,11 +352,25 @@ function ancestorsOf(path: string): string[] {
 }
 
 /**
+ * The exit status of a launch whose seal did not take: the command never runs. 125 is what
+ * `env`, `timeout` and friends use for "the wrapper itself failed".
+ */
+const SEAL_FAILED_STATUS = 125;
+
+/**
  * The shell commands, run as root inside the namespace before the privilege drop, that seal
  * `assets`: every ancestor directory bound onto itself recursively (shallowest first, once
- * each), then each asset bound onto itself and remounted read-only. Each step is best-effort
- * and silent, like the rest of the mount setup, and an asset that does not exist is skipped.
+ * each), then each asset bound onto itself and remounted read-only, then a check that each
+ * one that exists really is read-only. A step that fails is silent while it runs, like the
+ * rest of the mount setup, but a seal that did not take is not: the check ends the launch
+ * with a message on stderr and status 125 instead of starting a command that can still
+ * write what it was meant to leave alone. An asset that does not exist is skipped.
  * `mount` is the absolute path of the mount program.
+ *
+ * The mounts are made over the paths, so a process that already holds a directory in the
+ * old mount (the shell's working directory, as `unshare` leaves it) still reaches the
+ * writable originals through a relative path. The caller re-enters its working directory
+ * after these commands, before the privilege drop (see `reenterCommand`).
  */
 export function sealCommands(assets: readonly string[], mount: string): string {
   const clean = [...new Set(assets.filter((path) => isAbsolute(path)).map(normalize))];
@@ -360,5 +387,113 @@ export function sealCommands(assets: readonly string[], mount: string): string {
     const q = shSingleQuote(path);
     return `[ -e ${q} ] && ${m} --bind ${q} ${q} 2>/dev/null && ${m} -o remount,bind,ro ${q} 2>/dev/null;`;
   });
-  return [...lineage, ...seals].join(" ");
+  return [...lineage, ...seals, readOnlyCheck(clean)].join(" ");
+}
+
+/** fail the launch when any of `paths` that exists is still writable (see `sealCommands`). */
+function readOnlyCheck(paths: readonly string[]): string {
+  return paths
+    .map((path) => {
+      const q = shSingleQuote(path);
+      const message = shSingleQuote(
+        `the sandbox could not make ${path} read-only, so the shell was not started`,
+      );
+      return `{ [ ! -e ${q} ] || [ ! -w ${q} ] || { echo ${message} >&2; exit ${SEAL_FAILED_STATUS}; }; };`;
+    })
+    .join(" ");
+}
+
+/**
+ * The command that puts the shell's working directory back through the mounts made by the
+ * seal. `unshare` starts the shell with its working directory already set, in the old mount:
+ * a path resolved from it (`.git/config`, `hooks/pre-commit`) never walks onto a new mount,
+ * so it would still reach the writable originals. A `cd` to the same path walks the new
+ * mounts. Run it as root, after every mount and before the privilege drop; the working
+ * directory survives the `exec` of `setpriv`. A directory that cannot be entered ends the
+ * launch (status 125) rather than leaving the command in the unsealed one.
+ */
+export function reenterCommand(cwd: string): string {
+  const q = shSingleQuote(cwd);
+  const message = shSingleQuote(
+    `the sandbox could not enter ${cwd} after sealing it, so the shell was not started`,
+  );
+  return `cd -- ${q} || { echo ${message} >&2; exit ${SEAL_FAILED_STATUS}; };`;
+}
+
+/**
+ * The commands that make the runner's real home directory read-only for the shell, which
+ * has a home of its own (see `shellHomeEnv`). What a command writes into the runner's home
+ * is what the engine's unsandboxed spawns read afterwards (`~/.gitconfig`, `~/.terraformrc`,
+ * `~/.checkov.yaml`, `~/.tflint.hcl`, a pipx venv under `~/.local`), and the same user owns
+ * all of it. The home is bound onto itself recursively and remounted read-only (the top
+ * mount only, so the mounts below it keep their own flags), then each workspace inside it
+ * (the checkout and the run's temp dir, which sit under the home on a hosted runner) is
+ * bound recursively again and remounted writable. Run it after `sealCommands`, so the seals
+ * below the home survive in the copy. Empty for a home that is not an absolute directory
+ * path, is `/`, is itself a workspace, or does not exist.
+ */
+export function homeSealCommands(
+  home: string | undefined,
+  workspaces: readonly string[],
+  mount: string,
+  exists: (path: string) => boolean = isDirectory,
+): string {
+  if (!home || !isAbsolute(home)) return "";
+  const root = normalize(home).replace(/\/+$/, "");
+  if (root === "" || root === sep || !exists(root)) return "";
+  const m = shSingleQuote(mount);
+  const q = shSingleQuote(root);
+  const spaces = [...new Set(workspaces.filter((ws) => ws && isAbsolute(ws)).map(normalize))];
+  // a home that IS a workspace is the agent's to write: nothing to make read-only
+  if (spaces.includes(root)) return "";
+  const inside = spaces.filter((ws) => within(ws, root)).sort();
+  const writable = inside.map((ws) => {
+    const w = shSingleQuote(ws);
+    return `[ -d ${w} ] && ${m} --rbind ${w} ${w} 2>/dev/null && ${m} -o remount,bind,rw ${w} 2>/dev/null;`;
+  });
+  const message = shSingleQuote(
+    `the sandbox could not make ${root} read-only, so the shell was not started`,
+  );
+  return [
+    `${m} --rbind ${q} ${q} 2>/dev/null && ${m} -o remount,bind,ro ${q} 2>/dev/null;`,
+    ...writable,
+    `{ [ ! -w ${q} ] || { echo ${message} >&2; exit ${SEAL_FAILED_STATUS}; }; };`,
+  ].join(" ");
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The directories `pipx` installs tools into, from the environment: the venvs
+ * (`PIPX_HOME`, where a scanner such as Checkov keeps its code) and the shims
+ * (`PIPX_BIN_DIR`). The action's own spawns run what is in them, so the shell must not be
+ * able to write there. An entry that is not an existing directory, or sits inside a
+ * workspace, is skipped.
+ */
+export function toolInstallDirs(
+  env: { PIPX_HOME?: string | undefined; PIPX_BIN_DIR?: string | undefined },
+  workspaces: readonly string[],
+  probe: { realpath?: (path: string) => string } = {},
+): string[] {
+  const realpath = probe.realpath ?? ((path: string) => realpathSync(path));
+  const roots = workspaces.filter(Boolean).map((root) => safeRealpath(root, realpath));
+  const out = new Set<string>();
+  for (const entry of [env.PIPX_HOME, env.PIPX_BIN_DIR]) {
+    if (!entry || !isAbsolute(entry)) continue;
+    try {
+      const real = realpath(entry);
+      if (real === sep || !statSync(real).isDirectory()) continue;
+      if (roots.some((root) => within(real, root) || within(root, real))) continue;
+      out.add(real);
+    } catch {
+      // missing: nothing to seal
+    }
+  }
+  return [...out];
 }

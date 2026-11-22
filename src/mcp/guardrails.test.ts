@@ -1752,6 +1752,8 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     enforceRemediationPaths(gitCtx({}));
     expect(shellMock).toHaveBeenCalledWith("git", ["rev-parse", "main"], {
       log: false,
+      // the engine's git reads neither the user's nor the system's git config
+      env: expect.objectContaining({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }),
     });
     // `--no-renames` is load-bearing, not tidiness: with detection on, git
     // reports a rename as the new path ALONE, hiding from every gate what the
@@ -1760,7 +1762,14 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
       "git",
       ["diff", "--no-renames", "--name-only", "base-sha", "HEAD"],
       // paths come back unquoted, so a non-ASCII one still matches the allow-list
-      { log: false, env: expect.objectContaining({ GIT_CONFIG_VALUE_0: "false" }) },
+      {
+        log: false,
+        env: expect.objectContaining({
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_KEY_0: "core.quotePath",
+          GIT_CONFIG_VALUE_0: "false",
+        }),
+      },
     );
   });
 
@@ -1777,6 +1786,7 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     enforceRemediationPaths(ctx);
     expect(shellMock).toHaveBeenCalledWith("git", ["rev-parse", "abc123"], {
       log: false,
+      env: expect.objectContaining({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }),
     });
   });
 
@@ -1827,7 +1837,10 @@ describe("scanWithGitleaks subprocess contract", () => {
     assertNoSecretsInDiff(gitCtx({}));
     expect(spawnSyncMock).not.toHaveBeenCalled();
     // the diff itself is read with logging suppressed (restricted surface)
-    expect(shellMock).toHaveBeenCalledWith("git", ["diff", "base-sha", "HEAD"], { log: false });
+    expect(shellMock).toHaveBeenCalledWith("git", ["diff", "base-sha", "HEAD"], {
+      log: false,
+      env: expect.objectContaining({ GIT_CONFIG_GLOBAL: "/dev/null" }),
+    });
   });
 
   it("runs from payload.cwd (falling back to process.cwd()) with the capped buffer", () => {

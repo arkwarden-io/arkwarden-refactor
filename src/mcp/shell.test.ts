@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -91,6 +92,9 @@ beforeEach(() => {
   // the repo-root probe is exercised explicitly where needed.
   vi.stubEnv("CI", "false");
   vi.stubEnv("GITHUB_WORKSPACE", "/work/repo");
+  // a runner home that does not exist, so no script here carries the read-only home seal
+  // (the tests that cover it name a real one)
+  vi.stubEnv("HOME", join(tempDir, "no-runner-home"));
 });
 
 afterEach(() => {
@@ -452,6 +456,68 @@ describe("shell tool foreground execution (no sandbox)", () => {
   });
 });
 
+describe("resolveShellWorkingDirectory", () => {
+  let workspace: string;
+  beforeEach(() => {
+    workspace = realpathSync(mkdtempSync(join(tmpdir(), "infraweaver-wd-")));
+    mkdirSync(join(workspace, "packages", "api"), { recursive: true });
+    vi.stubEnv("GITHUB_WORKSPACE", workspace);
+  });
+
+  it("starts in the engine's own directory when the agent named none", async () => {
+    const shell = await loadShell();
+    expect(shell.resolveShellWorkingDirectory(undefined)).toBe(process.cwd());
+  });
+
+  it("accepts the checkout, a directory in it and the run's temp dir, as real paths", async () => {
+    const shell = await loadShell();
+    expect(shell.resolveShellWorkingDirectory(workspace)).toBe(workspace);
+    expect(shell.resolveShellWorkingDirectory(join(workspace, "packages", "api"))).toBe(
+      join(workspace, "packages", "api"),
+    );
+    expect(shell.resolveShellWorkingDirectory(tempDir)).toBe(realpathSync(tempDir));
+  });
+
+  it("refuses a directory outside both, the system's and the checkout's parent included", async () => {
+    const shell = await loadShell();
+    for (const outside of ["/etc", "/", "/usr", dirname(workspace), `${workspace}/..`]) {
+      expect(() => shell.resolveShellWorkingDirectory(outside), outside).toThrow(
+        /outside the repository/,
+      );
+    }
+  });
+
+  it("refuses a path that does not exist", async () => {
+    const shell = await loadShell();
+    expect(() => shell.resolveShellWorkingDirectory(join(workspace, "missing"))).toThrow(
+      /does not exist/,
+    );
+  });
+
+  it("refuses a link in the checkout that points out of it, and a sibling that shares its prefix", async () => {
+    const shell = await loadShell();
+    symlinkSync("/etc", join(workspace, "etc-link"));
+    expect(() => shell.resolveShellWorkingDirectory(join(workspace, "etc-link"))).toThrow(
+      /outside the repository/,
+    );
+    const sibling = `${workspace}-evil`;
+    mkdirSync(sibling);
+    expect(() => shell.resolveShellWorkingDirectory(sibling)).toThrow(/outside the repository/);
+  });
+
+  it("refuses the shell tool's call without starting anything", async () => {
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const result = await runTool(shell.ShellTool(ctx), {
+      command: "ls",
+      description: "d",
+      working_directory: "/etc",
+    });
+    expect(cp.spawn).not.toHaveBeenCalled();
+    expect(textOf(result)).toMatch(/outside the repository/);
+  });
+});
+
 describe("resolveShellTimeout", () => {
   it("defaults when missing or not a finite number", async () => {
     const { resolveShellTimeout } = await import("#app/mcp/shell");
@@ -613,12 +679,14 @@ describe("shell tool sandbox command construction", () => {
     const trees = [
       join(tempDir, ".config", "opencode"),
       join(tempDir, ".config", "claude"),
+      join(tempDir, ".config", "git"),
       join(tempDir, ".claude"),
       join(tempDir, ".opencode"),
       join(tempDir, ".agents"),
       join(tempDir, ".local", "share", "opencode"),
       join(tempDir, ".cache", "opencode"),
       join(tempDir, ".claude.json"),
+      join(tempDir, ".gitconfig"),
     ];
     for (const tree of trees) {
       // it existed when the script was built, though the harness had written nothing
@@ -639,6 +707,112 @@ describe("shell tool sandbox command construction", () => {
     expect(script).not.toContain(`'${learnings}'`);
     expect(script).not.toContain(`remount,bind,ro '${tempDir}'`);
     expect(script).toContain(`--rbind '${tempDir}' '${tempDir}'`);
+  });
+
+  it("fails the launch, loudly, when a seal did not take", async () => {
+    vi.stubEnv("CI", "true");
+    const gate = join(tempDir, "infraweaver-pretool-gate.mjs");
+    writeFileSync(gate, "x");
+    const script = await sandboxScript();
+
+    // each sealed path that exists is checked, as root, right after the seals: still writable
+    // ends the launch with a message on stderr and status 125, before the command is reached
+    expect(script).toContain(`[ ! -w '${gate}' ]`);
+    expect(script).toContain(`the sandbox could not make ${gate} read-only`);
+    expect(script).toContain("exit 125");
+    expect(script.lastIndexOf("exit 125")).toBeLessThan(script.indexOf(" ls"));
+  });
+
+  it("goes back into the working directory through the new mounts, before the privilege drop", async () => {
+    vi.stubEnv("CI", "true");
+    cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+
+    const args = (cp.spawn.mock.calls[0]?.[1] ?? []) as string[];
+    const script = args[args.length - 1] ?? "";
+    const cwd = process.cwd();
+    const reenter = script.indexOf(`cd -- '${cwd}'`);
+    expect(reenter).toBeGreaterThan(-1);
+    // after the last mount, before the drop (the chdir survives the exec)
+    expect(reenter).toBeGreaterThan(script.lastIndexOf("--bind"));
+    expect(reenter).toBeLessThan(script.indexOf("exec '/usr/bin/setpriv'"));
+    // and it spawns in the same directory
+    const spawnOptions = (cp.spawn.mock.calls[0] ?? [])[2] as { cwd: string };
+    expect(spawnOptions.cwd).toBe(cwd);
+  });
+
+  it("re-enters the directory the agent chose, as its real path", async () => {
+    vi.stubEnv("CI", "true");
+    const workspace = mkdtempSync(join(tmpdir(), "infraweaver-workspace-"));
+    mkdirSync(join(workspace, "sub"));
+    vi.stubEnv("GITHUB_WORKSPACE", workspace);
+    cp.spawnSync.mockReturnValue({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), {
+      command: "ls",
+      description: "d",
+      working_directory: join(workspace, "sub"),
+    });
+    proc.emit("exit", 0);
+    await resultP;
+
+    const script = ((cp.spawn.mock.calls[0]?.[1] ?? []) as string[])[5] ?? "";
+    expect(script).toContain(`cd -- '${join(realpathSync(workspace), "sub")}'`);
+  });
+
+  it("gives the shell a home of its own, and the runner's real one read-only", async () => {
+    vi.stubEnv("CI", "true");
+    const home = mkdtempSync(join(tmpdir(), "infraweaver-runner-home-"));
+    const workspace = join(home, "work", "repo");
+    mkdirSync(workspace, { recursive: true });
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("GITHUB_WORKSPACE", workspace);
+    vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+    const script = await sandboxScript();
+
+    // the home is bound recursively, then only the top mount is made read-only, then the
+    // checkout and the temp dir (the agent's workspaces under it) are made writable again
+    const homeRo = script.indexOf(`'/usr/bin/mount' -o remount,bind,ro '${home}'`);
+    const checkoutRw = script.indexOf(`'/usr/bin/mount' -o remount,bind,rw '${workspace}'`);
+    expect(script).toContain(`'/usr/bin/mount' --rbind '${home}' '${home}'`);
+    expect(homeRo).toBeGreaterThan(-1);
+    expect(checkoutRw).toBeGreaterThan(homeRo);
+    expect(script).toContain(`the sandbox could not make ${home} read-only`);
+
+    const spawnOptions = (cp.spawn.mock.calls[0] ?? [])[2] as { env: Record<string, string> };
+    const env = spawnOptions.env;
+    const shellHome = join(tempDir, "shell-home");
+    expect(env.HOME).toBe(shellHome);
+    expect(env.XDG_CONFIG_HOME).toBe(join(shellHome, ".config"));
+    expect(env.XDG_DATA_HOME).toBe(join(shellHome, ".local", "share"));
+    expect(env.XDG_CACHE_HOME).toBe(join(shellHome, ".cache"));
+    expect(env.XDG_STATE_HOME).toBe(join(shellHome, ".local", "state"));
+    expect(env.XDG_RUNTIME_DIR).toBe(join(shellHome, ".run"));
+    expect(existsSync(join(shellHome, ".config"))).toBe(true);
+    expect(Object.values(env)).not.toContain(home);
+  });
+
+  it("covers the sockets of the host's daemons, so the shell cannot reach the resolver or the buses", async () => {
+    vi.stubEnv("CI", "true");
+    const script = await sandboxScript();
+
+    // a unix socket crosses the shell's network namespace: systemd-resolved's varlink socket
+    // is a DNS channel the proxy never sees, and the buses reach resolved and systemd
+    for (const dir of ["/run/systemd", "/run/dbus", "/run/nscd", "/var/run/nscd", "/run/user"]) {
+      expect(script).toContain(`${dir}/**`);
+    }
+    expect(script).toContain(`[ -S "$s" ] && '/usr/bin/mount' --bind /dev/null "$s" 2>/dev/null`);
+    // before the shell's own work begins
+    expect(script.indexOf("globstar")).toBeLessThan(script.indexOf(" ls"));
   });
 
   it("seals the action's own root with its node_modules, and binds its ancestors", async () => {

@@ -4,6 +4,7 @@ import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
 import { executesTree, notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
+import { isolatedGitEnv } from "#app/utils/gitExec";
 
 export type RunResult = {
   status: number;
@@ -33,6 +34,16 @@ function refusedRun(args: string[]): RunResult {
 /** The refusal for `args`, when the tree is untrusted and the command would execute it. */
 function refusal(args: string[]): RunResult | undefined {
   return untrustedTreeReason() !== undefined && executesTree(args) ? refusedRun(args) : undefined;
+}
+
+/**
+ * The environment a scanner or git child runs with: the restricted one, `extraEnv` over it
+ * when given. A `git` child also reads no user or system git configuration (see
+ * utils/gitExec.ts): the engine spawns it outside the sandbox.
+ */
+function childEnv(cmd: string, extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
+  const env = cmd === "git" ? isolatedGitEnv(extraEnv ? { env: extraEnv } : {}) : extraEnv;
+  return resolveEnv(env ?? "restricted") as NodeJS.ProcessEnv;
 }
 
 /**
@@ -67,7 +78,7 @@ export function run(
     encoding: "utf-8",
     // restricted env: keeps PATH/HOME, strips secrets so a scanner (or a tflint
     // plugin) can't exfiltrate credentials. `extraEnv` re-admits only the named vars.
-    env: resolveEnv(extraEnv ?? "restricted") as NodeJS.ProcessEnv,
+    env: childEnv(cmd, extraEnv),
     stdio: ["ignore", "pipe", "pipe"],
     // one shared definition of the output cap: big `terraform show -json` /
     // scanner SARIF output far exceeds node's 1 MiB spawnSync default.
@@ -105,7 +116,7 @@ function runWithInput(
   const result = spawnSync(cmd, args, {
     cwd,
     input,
-    env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+    env: childEnv(cmd),
     stdio: ["pipe", "pipe", "pipe"],
     maxBuffer: DEFAULT_MAX_BUFFER,
     timeout: SUBPROCESS_TIMEOUT_MS,
@@ -313,7 +324,7 @@ function spawnAsync(
   return new Promise<RunResult>((resolve) => {
     const child = spawnChild(cmd, args, {
       cwd,
-      env: resolveEnv(extraEnv ?? "restricted") as NodeJS.ProcessEnv,
+      env: childEnv(cmd, extraEnv),
       stdio: ["ignore", "pipe", "pipe"],
       // its own process group, so a timeout can kill the whole tree (killProcessTree)
       detached: true,

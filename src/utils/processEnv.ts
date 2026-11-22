@@ -68,6 +68,8 @@ export const runnerEnv = liveGroup([
   "GITHUB_WORKSPACE",
   "HOME",
   "PATH",
+  "PIPX_BIN_DIR",
+  "PIPX_HOME",
   "RUNNER_DEBUG",
   "RUNNER_TEMP",
   "TF_PLUGIN_CACHE_DIR",

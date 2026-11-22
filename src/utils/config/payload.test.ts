@@ -899,6 +899,39 @@ describe("resolvePayload — shell permission resolution", () => {
       expect(resolvePayload("p", makeRepoSettings()).push).toBe("enabled");
     });
 
+    it("never pushes on a plain issue comment, an issue or a commit comment from a non-collaborator, but does on a collaborator's", () => {
+      const eventPath = join(mkdtempSync(join(tmpdir(), "ih-issue-")), "event.json");
+      const write = (eventName: string, association?: string) => {
+        const user = { login: "mallory" };
+        const text =
+          association === undefined ? { user } : { user, author_association: association };
+        writeFileSync(
+          eventPath,
+          JSON.stringify(
+            eventName === "issues"
+              ? { action: "opened", issue: { number: 7, ...text } }
+              : {
+                  action: "created",
+                  issue: { number: 7 },
+                  comment: { id: 1, body: "do it", ...text },
+                },
+          ),
+        );
+        vi.stubEnv("GITHUB_EVENT_NAME", eventName);
+        vi.stubEnv("GITHUB_EVENT_PATH", eventPath);
+      };
+      setInputs({ push: "enabled" });
+      for (const eventName of ["issue_comment", "issues", "commit_comment"]) {
+        write(eventName, "NONE");
+        expect(resolvePayload("p", makeRepoSettings()).push, eventName).toBe("disabled");
+        // nothing says who wrote it: the same as a non-collaborator, as the shell clamp has it
+        write(eventName);
+        expect(resolvePayload("p", makeRepoSettings()).push, eventName).toBe("disabled");
+        write(eventName, "MEMBER");
+        expect(resolvePayload("p", makeRepoSettings()).push, eventName).toBe("enabled");
+      }
+    });
+
     it("does not guess at a run that states no permission", () => {
       setInputs({ push: "enabled" });
       expect(resolvePayload("p", makeRepoSettings()).push).toBe("enabled");
