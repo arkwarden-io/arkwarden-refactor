@@ -8,6 +8,7 @@ import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { type InfracostRunners, runInfracostDiff } from "#app/mcp/terraform/tools/infracostDiff";
 import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
 import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
@@ -231,6 +232,22 @@ describe("runInfracostDiff (injected runners)", () => {
       ...over,
     };
   }
+
+  it("does not hand the key to infracost on an untrusted tree", async () => {
+    vi.stubEnv("INFRACOST_API_KEY", "ic-key");
+    markTreeUntrusted("pull request #7 comes from a fork");
+    const breakdown = vi.fn();
+    try {
+      const result = await runInfracostDiff(
+        makeCtx(),
+        runners({ runInfracostBreakdown: breakdown }),
+      );
+      expect(result).toMatchObject({ ok: false, code: "tree_untrusted", ran: false });
+      expect(breakdown).not.toHaveBeenCalled();
+    } finally {
+      resetTreeTrust();
+    }
+  });
 
   it("skips (opt-in) when INFRACOST_API_KEY is unset", async () => {
     vi.stubEnv("INFRACOST_API_KEY", "");

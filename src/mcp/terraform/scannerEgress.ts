@@ -20,11 +20,16 @@
  * `scannerNetns.ts`: a denied invocation that needs no network also runs in a
  * fresh network namespace where the runner allows one, and only then does the
  * outcome say `"kernel"`. This overlay is still applied inside the namespace,
- * and remains the whole control on runners that can't grant one. Deny is
- * OPT-IN (`tools_network` input): turning it on by default would break DB
- * pulls on runners whose mirrors we can't know about.
+ * and remains the whole control on runners that can't grant one.
+ *
+ * DEFAULT. `tools_network` is an allow-list unless the workflow says `open`: a
+ * scanner reaches only its documented endpoints (an operator adds a private mirror
+ * with `allow=<host>`), and the engine's own Terraform runs in the shell's sandbox
+ * with the shell's network allow-list (see `tfSandbox.ts`). `deny` is the older
+ * spelling of the same policy and is still read.
  */
 
+/** `deny` is what `allowlist` is called inside: the documented hosts only, everything else refused. */
 export type EgressPolicy = "open" | "deny";
 
 /** the parsed `tools_network` input: a base policy + per-tool overrides. */
@@ -61,8 +66,9 @@ export const SCANNER_EGRESS_ALLOWLIST: Readonly<Record<string, readonly string[]
  * Parse the `tools_network` input (comma- or newline-separated). Grammar
  * mirrors `tools_enabled`:
  *
- *   - `deny` / `open`      — base policy for every scanner (default open);
- *   - `<tool>=deny|open`   — per-tool override (`trivy=deny`);
+ *   - `allowlist` / `open` — base policy for every tool (default allowlist; `deny` is
+ *     the same as `allowlist`);
+ *   - `<tool>=allowlist|open` — per-tool override (`trivy=open`, `terraform=open`);
  *   - `allow=<host>`       — extra NO_PROXY host admitted for every denied tool
  *     (private DB mirrors).
  *
@@ -71,7 +77,7 @@ export const SCANNER_EGRESS_ALLOWLIST: Readonly<Record<string, readonly string[]
  */
 export function parseToolsNetwork(raw: string | undefined): ToolsNetworkDirective {
   const directive: ToolsNetworkDirective = {
-    base: "open",
+    base: "deny",
     perTool: new Map<string, EgressPolicy>(),
     unknown: [],
     extraAllowedHosts: [],
@@ -79,8 +85,8 @@ export function parseToolsNetwork(raw: string | undefined): ToolsNetworkDirectiv
   for (const token of (raw ?? "").split(/[\n,]/)) {
     const t = token.trim().toLowerCase();
     if (!t) continue;
-    if (t === "deny" || t === "open") {
-      directive.base = t;
+    if (t === "deny" || t === "allowlist" || t === "open") {
+      directive.base = t === "open" ? "open" : "deny";
       continue;
     }
     const eq = t.indexOf("=");
@@ -91,8 +97,8 @@ export function parseToolsNetwork(raw: string | undefined): ToolsNetworkDirectiv
         directive.extraAllowedHosts.push(value);
         continue;
       }
-      if (value === "deny" || value === "open") {
-        directive.perTool.set(key, value);
+      if (value === "deny" || value === "allowlist" || value === "open") {
+        directive.perTool.set(key, value === "open" ? "open" : "deny");
         continue;
       }
     }
@@ -124,12 +130,15 @@ const BLACKHOLE_PROXY = "http://127.0.0.1:9";
 export function egressEnvFor(
   tool: string,
   directive: ToolsNetworkDirective | undefined,
+  /** hosts this run needs on top of the tool's documented ones (checkov fetching modules) */
+  extraHosts: readonly string[] = [],
 ): Record<string, string> | null {
   if (egressPolicyFor(tool, directive) !== "deny") return null;
   const allowed = [
     "127.0.0.1",
     "localhost",
     ...(SCANNER_EGRESS_ALLOWLIST[tool] ?? []),
+    ...extraHosts,
     ...(directive?.extraAllowedHosts ?? []),
   ].join(",");
   return {

@@ -790,7 +790,8 @@ export function resolvePayload(
     // per-scanner egress policy (supply-chain 0.2). Deliberately INPUT-ONLY,
     // never `.infraweaver.yml`: a security posture must belong to the workflow
     // that dispatches the run, not to a file the scanned ref can edit.
-    toolsNetwork: inputs.tools_network ? parseToolsNetwork(inputs.tools_network) : undefined,
+    // unset is the default allow-list, not "open"
+    toolsNetwork: parseToolsNetwork(inputs.tools_network),
     // hosts the agent's native web fetch may reach: the defaults plus the workflow's
     // extras. INPUT-ONLY for the same reason as `tools_network`.
     webFetchHosts: resolveWebFetch(inputs.web_fetch_allow),

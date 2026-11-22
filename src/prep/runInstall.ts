@@ -1,6 +1,6 @@
-import { filterEnv } from "@infraweaver-io/core/secrets";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { runSandboxed } from "#app/mcp/shell";
+import { shellEnv } from "#app/mcp/shellEnv";
 import { assertTreeStillTrusted } from "#app/prep/treeGuard";
 import { INSTALL_TIMEOUT_MS } from "#app/prep/types";
 
@@ -26,10 +26,12 @@ const quote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
  * Run one install command where `mode` says (see `installPlan.ts`).
  *
  * `sandbox` is the shell tool's own wrapper: PID namespace, privileges dropped for
- * good, the environment passed through `filterEnv` (no tokens), `.git`, the runner's
+ * good, the environment the shell tool gets (`shellEnv`: no token, and no GitHub or registry
+ * publish credential even one the workflow allow-listed), `.git`, the runner's
  * file commands and the engine data dir fenced off, and a timeout enforced inside the
- * namespace. The network is not cut: an install needs its registry. Output comes back
- * merged, as the shell tool reports it.
+ * namespace. The network is the shell tool's allow-list (the public package registries, GitHub
+ * and `shell_network_allow`): a private registry has to be added there, or the install fails
+ * with the registry refused. Output comes back merged, as the shell tool reports it.
  *
  * The tree's trust is checked again first, since it can change after the plan was made.
  */
@@ -53,7 +55,7 @@ export async function runInstall(
   }
   const result = await runSandboxed({
     command: [call.cmd, ...call.args].map(quote).join(" "),
-    env: { ...filterEnv(), ...call.env },
+    env: { ...shellEnv("restricted"), ...call.env },
     cwd: call.cwd ?? process.cwd(),
     timeout: INSTALL_TIMEOUT_MS,
   });

@@ -8,6 +8,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { run as runSubprocess } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
+import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 
 const TerraformTagParams = type({
@@ -107,6 +108,11 @@ export function runTag(
       "terratag_not_enabled",
       selection.offReason("terratag") ?? "terratag is disabled by tools_enabled",
     );
+  }
+
+  // terratag reads the provider schema of an initialised tree, which starts its providers
+  if (untrustedTreeReason() !== undefined) {
+    return toolSkip("tree_untrusted", notRunReason("`terratag`"));
   }
 
   const entries = Object.entries(params.tags).filter(([k]) => k.trim().length > 0);

@@ -79,6 +79,8 @@ type SpawnParams = {
    * the JS-side killProcessGroup can't reach that root-owned group. Omit for
    * background procs (they run until kill_background). */
   timeoutMs?: number;
+  /** no network at all instead of the shell's allow-list (see `runSandboxed`) */
+  offline?: boolean;
 };
 
 export type SandboxMethod = "unshare" | "sudo-unshare" | "none";
@@ -110,8 +112,15 @@ function detectSandboxMethod(): SandboxMethod {
   const plain = launcherPrograms(UNSHARE_PROGRAMS);
   const privileged = launcherPrograms(SUDO_UNSHARE_PROGRAMS);
 
-  // try unprivileged unshare first (works on some systems)
-  if (plain) {
+  // try unprivileged unshare first (works on some systems). Not as root: that method has
+  // no privilege drop, so a command running as root in the namespace could umount every
+  // seal and bind mount below. A root engine (a container) needs the `sudo` method, which
+  // drops to an unprivileged user before the command, or it has no sandbox.
+  if (plain && userInfo().uid === 0) {
+    log.info(
+      "sandbox: unprivileged unshare is not used as root (no privilege drop, so the seals could be undone from inside)",
+    );
+  } else if (plain) {
     try {
       const result = spawnSync(plain.unshare, ["--pid", "--fork", "--mount-proc", "true"], {
         timeout: 5000,
@@ -428,6 +437,9 @@ export function dropPrivilegesArgs(uid: number, gid: number): string[] {
 
 type SandboxedMethod = Exclude<SandboxMethod, "none">;
 
+/** the loopback of an offline namespace, which local sockets (a provider's plugin protocol) need. */
+const LOOPBACK_UP = "ip link set lo up 2>/dev/null || ifconfig lo up 2>/dev/null;";
+
 /** what a sandboxed spawn needs: the command line, and the env to spawn it with. */
 type SandboxInvocation = {
   cmd: string;
@@ -456,13 +468,19 @@ function sandboxInvocation(
     cwd?: string | undefined;
     timeoutMs?: number | undefined;
     socketPath?: string | undefined;
+    /**
+     * Start the command in a network namespace with a loopback and nothing else, and no
+     * relay: it has no route anywhere. For commands that need no network (see `runSandboxed`).
+     */
+    offline?: boolean | undefined;
   },
 ): SandboxInvocation {
   const net = params.socketPath !== undefined;
+  const offline = !net && params.offline === true;
   // the shell's own home, never the runner's (see shellHome.ts)
   const withHome = { ...params.env, ...shellHomeEnv() };
   const env = net ? { ...withHome, ...shellProxyEnv() } : withHome;
-  const netFlag = net ? ["--net"] : [];
+  const netFlag = net || offline ? ["--net"] : [];
 
   // Every program is run by absolute path from a root-controlled directory, and the part
   // of the script that runs as root has a PATH of those directories only. The command's
@@ -493,7 +511,9 @@ function sandboxInvocation(
   if (method === "unshare") {
     const netup = net
       ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath })} `
-      : "";
+      : offline
+        ? `${LOOPBACK_UP} `
+        : "";
     return {
       cmd: root.unshare,
       args: [
@@ -540,7 +560,9 @@ function sandboxInvocation(
   // sandboxed user could have replaced.
   const netup = net
     ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath, dropArgs })} `
-    : "";
+    : offline
+      ? `${LOOPBACK_UP} `
+      : "";
   return {
     cmd: root.sudo,
     args: [
@@ -602,9 +624,20 @@ function canIsolateNetwork(method: SandboxedMethod): boolean {
  * namespace fails CLOSED, as the missing PID namespace does, unless the repo set
  * `shell_network: open`.
  */
-function prepareShellNetwork(): Promise<unknown> | undefined {
+function prepareShellNetwork(offline = false): Promise<unknown> | undefined {
   const method = detectSandboxMethod();
   if (method === "none") return undefined;
+  if (offline) {
+    // no proxy to start: the command gets a namespace with no route at all
+    if (!canIsolateNetwork(method)) {
+      const message =
+        "the sandboxed command was not started: this runner cannot give it its own network namespace " +
+        "(it needs `unshare --net`, `ip` and `setpriv`), so it cannot be run without a network.";
+      noteShellNetworkUnavailable(message);
+      throw new Error(message);
+    }
+    return undefined;
+  }
   if (!shellNetworkRestricted(method)) {
     announceOpenShellNetwork();
     return undefined;
@@ -649,7 +682,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
   const repoRoot = resolveRepoRoot();
 
   let socketPath: string | undefined;
-  if (shellNetworkRestricted(sandboxMethod)) {
+  if (!params.offline && shellNetworkRestricted(sandboxMethod)) {
     socketPath = egressSocketPath();
     if (!socketPath) {
       throw new Error(
@@ -665,6 +698,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
     cwd: params.cwd,
     timeoutMs: params.timeoutMs,
     socketPath,
+    offline: params.offline,
   });
   return spawn(invocation.cmd, invocation.args, { ...spawnOpts, env: invocation.env });
 }
@@ -957,8 +991,17 @@ export async function runSandboxed(params: {
    * workflow log instead of silent until it exits. */
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
-}): Promise<{ output: string; exitCode: number; timedOut: boolean; spawnError?: string }> {
-  const networkReady = prepareShellNetwork();
+  /**
+   * `"shell"` (the default): the network is the shell's, the allow-list the repo configured.
+   * `"none"`: the command gets a network namespace with no route out at all, for work that
+   * needs no network. Refused, like the shell, when the runner cannot give it a namespace.
+   */
+  network?: "shell" | "none";
+  /** the most of each stream kept in memory (the tail); default {@link MAX_CAPTURE_CHARS}. */
+  captureLimit?: number;
+}): Promise<SandboxedRun> {
+  const offline = params.network === "none";
+  const networkReady = prepareShellNetwork(offline);
   if (networkReady) await networkReady;
   const proc = spawnShell({
     command: params.command,
@@ -966,12 +1009,14 @@ export async function runSandboxed(params: {
     cwd: params.cwd,
     stdio: ["ignore", "pipe", "pipe"],
     timeoutMs: params.timeout,
+    offline,
   });
 
   // bound the in-memory accumulators so a child that streams more than
   // MAX_CAPTURE_CHARS before exiting can't OOM the runner before capOutput runs.
-  const stdoutBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
-  const stderrBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
+  const limit = params.captureLimit ?? MAX_CAPTURE_CHARS;
+  const stdoutBuf = createCappedBuffer(limit);
+  const stderrBuf = createCappedBuffer(limit);
   let timedOut = false,
     exited = false;
   proc.stdout?.on("data", (chunk: Buffer) => {
@@ -1034,9 +1079,77 @@ export async function runSandboxed(params: {
   }
   return {
     output,
+    stdout,
+    stderr,
+    droppedChars,
     exitCode,
     timedOut,
     ...(ended.spawnError === undefined ? {} : { spawnError: ended.spawnError }),
+  };
+}
+
+/** what `runSandboxed` reports. `stdout` and `stderr` are the streams apart (tails if they were capped), set on every real run. */
+export type SandboxedRun = {
+  output: string;
+  stdout?: string;
+  stderr?: string;
+  /** characters of the head of the two streams dropped to bound memory */
+  droppedChars?: number;
+  exitCode: number;
+  timedOut: boolean;
+  spawnError?: string;
+};
+
+/**
+ * How a command that has to be sandboxed (it runs code the agent can write) is to be run:
+ * `sandboxed` where this runner can give it the namespaces and seals of the shell,
+ * `unavailable` where CI cannot (the shell refuses there too: never a fall back to the
+ * host), and `unsandboxed` outside CI, where the shell itself runs plain `bash`.
+ */
+export function sandboxMode(): "sandboxed" | "unavailable" | "unsandboxed" {
+  if (detectSandboxMethod() !== "none") return "sandboxed";
+  return runnerEnv.CI === "true" ? "unavailable" : "unsandboxed";
+}
+
+/**
+ * `runSandboxed`, blocking, for the callers that are synchronous and need no network: the
+ * command runs in the shell's PID and mount namespaces, with its seals and home, and in a
+ * network namespace with no route out. Throws when the sandbox or the namespace is not
+ * available (see {@link sandboxMode}); a command that failed comes back as a status.
+ */
+export function runSandboxedOfflineSync(params: {
+  command: string;
+  env: Record<string, string | undefined>;
+  cwd: string;
+  timeout: number;
+  maxBuffer: number;
+}): { status: number | null; stdout: string; stderr: string; error?: string } {
+  const method = detectSandboxMethod();
+  if (method === "none") {
+    throw new Error("no sandbox on this runner: unshare and sudo unshare are both unavailable");
+  }
+  prepareShellNetwork(true);
+  const invocation = sandboxInvocation(method, {
+    command: params.command,
+    env: params.env,
+    repoDir: resolveRepoRoot(),
+    cwd: params.cwd,
+    timeoutMs: params.timeout,
+    offline: true,
+  });
+  const result = spawnSync(invocation.cmd, invocation.args, {
+    cwd: params.cwd,
+    env: invocation.env,
+    encoding: "utf-8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: params.timeout + 10_000,
+    maxBuffer: params.maxBuffer,
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    ...(result.error ? { error: result.error.message } : {}),
   };
 }
 

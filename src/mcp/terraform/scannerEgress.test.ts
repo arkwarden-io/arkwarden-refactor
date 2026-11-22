@@ -7,9 +7,19 @@ import {
 } from "#app/mcp/terraform/scannerEgress";
 
 describe("parseToolsNetwork", () => {
-  it("defaults to open — deny is opt-in, never a surprise outage", () => {
-    expect(parseToolsNetwork(undefined).base).toBe("open");
-    expect(parseToolsNetwork("").base).toBe("open");
+  it("defaults to the allow-list, and `open` is the explicit way out", () => {
+    expect(parseToolsNetwork(undefined).base).toBe("deny");
+    expect(parseToolsNetwork("").base).toBe("deny");
+    expect(parseToolsNetwork("open").base).toBe("open");
+    expect(egressPolicyFor("terraform", parseToolsNetwork(undefined))).toBe("deny");
+  });
+
+  it("reads `allowlist` as the policy `deny` was always called, in the base and per tool", () => {
+    const d = parseToolsNetwork("allowlist,terraform=open,trivy=allowlist");
+    expect(d.base).toBe("deny");
+    expect(d.unknown).toEqual([]);
+    expect(egressPolicyFor("terraform", d)).toBe("open");
+    expect(egressPolicyFor("trivy", d)).toBe("deny");
   });
 
   it("parses a base policy with per-tool overrides", () => {

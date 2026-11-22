@@ -106,6 +106,14 @@ jobs:
           opentofu_mcp: "false" # "true" pairs the OpenTofu project's registry MCP server (the MPL-2.0 sibling to terraform_mcp) for OpenTofu Registry provider/resource/module docs. Reached at OpenTofu's hosted endpoint (mcp.opentofu.org) — NO docker, NO credentials. Independent of terraform_mcp; enable whichever registry your repo targets.
           fix_memory: "false" # "true" captures each finding-type that passes the ✗→✓ proof as a reusable pattern and offers it as a proven prior when that finding-type recurs (via the terraform_fix_memory tool). The fixer still adapts it to this repo and re-scans ✗→✓ per target — never blind-applied. Fleet reuse rides Cloud (Team plan); a committed .infraweaver.fix-library.json gives in-repo reuse standalone. See examples/fix-memory.yml.
 
+          # ── network for the tools the engine runs ────────────────────────────
+          # Terraform/OpenTofu (init, validate, plan) runs in the same sandbox as the agent's
+          # shell, reaching only the shell's allow-list (registries, GitHub, plus
+          # shell_network_allow in .infraweaver.yml on the base branch); scanners reach only
+          # their own endpoints. 'open' lifts all of it; 'terraform=open' lifts Terraform only
+          # (a git::ssh module source needs it).
+          tools_network: allowlist # allowlist (default) | open | e.g. "allowlist,terraform=open" | add "allow=<host>" for a private scanner mirror
+
           # ── structured output (advanced) ─────────────────────────────────────
           # output_schema: '{"type":"object","properties":{"summary":{"type":"string"}}}'
 

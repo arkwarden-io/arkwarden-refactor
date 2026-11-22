@@ -23,6 +23,7 @@ import {
   walkTfFiles,
 } from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
+import { DEFAULT_SHELL_NETWORK_HOSTS } from "#app/mcp/shellNetworkPolicy";
 import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
 import { relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { matchBraceBody, RESOURCE_HEADER, skipNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
@@ -1748,7 +1749,13 @@ async function scanCheckov(
   // this is a no-op denylist check — but it also probes the version, which the
   // evidence bundle's provenance block records: the signed bundle names
   // the exact scanner builds that produced its findings.
-  const egress = egressEnvFor("checkov", network);
+  // module download is the one checkov run that needs the network: it may reach the
+  // registries and GitHub the shell does, and nothing else
+  const egress = egressEnvFor(
+    "checkov",
+    network,
+    downloadExternalModules ? DEFAULT_SHELL_NETWORK_HOSTS : [],
+  );
   assertToolchainIntegrity("checkov", cwd, probeUnder("checkov", egress));
   const downloadDir = downloadExternalModules
     ? mkdtempSync(join(tmpdir(), "iw-checkov-modules-"))

@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PolicyCheckTool, parseConftestOutput } from "#app/mcp/policy";
 import type { ToolContext } from "#app/mcp/server";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -153,6 +154,19 @@ describe("PolicyCheckTool", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     existsSyncMock.mockReturnValue(false);
+  });
+
+  it("never runs conftest on an untrusted tree, whose Rego is the pull request's", async () => {
+    filesExist(join(CWD, "policy"), join(CWD, "plan.json"));
+    markTreeUntrusted("pull request #7 comes from a fork");
+    try {
+      const result = await runTool(PolicyCheckTool(makeCtx()), {});
+      expect(result.content[0].text).toContain("code: tree_untrusted");
+      expect(result.content[0].text).toContain("not run");
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+    } finally {
+      resetTreeTrust();
+    }
   });
 
   it("skips with no_policy_dir when no default policy dir exists", async () => {

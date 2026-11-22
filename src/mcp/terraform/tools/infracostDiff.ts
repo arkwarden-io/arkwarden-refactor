@@ -11,6 +11,7 @@ import {
   runInfracostBreakdown,
 } from "#app/mcp/terraform/cost";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
@@ -28,6 +29,10 @@ export async function runInfracostDiff(
   ctx: LocalToolContext,
   runners: InfracostRunners = realRunners,
 ) {
+  // infracost evaluates the tree through Terraform, and is handed the Infracost key to do it
+  if (untrustedTreeReason() !== undefined) {
+    return skipResult("tree_untrusted", notRunReason("`infracost`"));
+  }
   const cwd = ctx.payload.cwd ?? process.cwd();
   const key = actionEnv.INFRACOST_API_KEY || undefined;
   if (!key) {

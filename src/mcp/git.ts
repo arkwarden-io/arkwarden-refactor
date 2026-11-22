@@ -475,7 +475,23 @@ export function PushBranchTool(ctx: GitToolContext) {
       const resolveTip = () =>
         gitExec(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], { log: false }).trim();
       const gatedSha = resolveTip();
+      // The gates read the checked-out commit (`git diff base HEAD`), the push sends the
+      // branch. They judge the same commit only while HEAD is on it: a parallel
+      // `checkout` moves HEAD and leaves the branch where it is, and a branch that is not
+      // the checked-out one was never inspected at all.
+      const headIsGated = () =>
+        gitExec(["rev-parse", "--verify", "HEAD^{commit}"], { log: false }).trim() === gatedSha;
+      if (!headIsGated()) {
+        throw new Error(
+          `push blocked: '${branch}' (${gatedSha.slice(0, 12)}) is not the checked-out commit, and the checks judge the checked-out commit. Check '${branch}' out first, then call push_branch again.`,
+        );
+      }
       const assertTipUnmoved = (stage: string) => {
+        if (!headIsGated()) {
+          throw new Error(
+            `push blocked: HEAD moved off '${branch}' (${gatedSha.slice(0, 12)}) ${stage}. The checks above judged the checked-out commit, so nothing was pushed. Check '${branch}' out again, then call push_branch again.`,
+          );
+        }
         const now = resolveTip();
         if (now !== gatedSha) {
           throw new Error(

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { spawnMock, runSandboxedMock, filterEnvMock } = vi.hoisted(() => ({
+const { spawnMock, runSandboxedMock, resolveEnvMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(),
   runSandboxedMock: vi.fn(),
-  filterEnvMock: vi.fn(),
+  resolveEnvMock: vi.fn(),
 }));
 
 vi.mock("@infraweaver-io/sandbox/subprocess", () => ({ spawn: spawnMock }));
-vi.mock("@infraweaver-io/core/secrets", () => ({ filterEnv: filterEnvMock }));
+vi.mock("@infraweaver-io/core/secrets", () => ({ resolveEnv: resolveEnvMock }));
 vi.mock("#app/mcp/shell", () => ({ runSandboxed: runSandboxedMock }));
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -20,7 +20,7 @@ import { InstallNotRunError } from "#app/prep/treeGuard";
 beforeEach(() => {
   vi.clearAllMocks();
   resetTreeTrust();
-  filterEnvMock.mockReturnValue({ PATH: "/usr/bin", HOME: "/home/runner" });
+  resolveEnvMock.mockReturnValue({ PATH: "/usr/bin", HOME: "/home/runner" });
 });
 
 describe("runInstall in the sandbox", () => {
@@ -35,7 +35,7 @@ describe("runInstall in the sandbox", () => {
     expect(spawnMock).not.toHaveBeenCalled();
     const call = runSandboxedMock.mock.calls[0]?.[0];
     expect(call.command).toBe("'pip' 'install' '-r' 'it'\\''s here.txt'");
-    // the environment comes from filterEnv (no tokens), plus only what the install asks for
+    // the environment is the shell's (no tokens), plus only what the install asks for
     expect(call.env).toEqual({
       PATH: "/usr/bin",
       HOME: "/home/runner",
@@ -51,6 +51,19 @@ describe("runInstall in the sandbox", () => {
     await runInstall("sandbox", { cmd: "npm", args: ["ci"], env: { PATH: "/usr/bin" } });
     expect(JSON.stringify(runSandboxedMock.mock.calls[0]?.[0].env)).not.toContain("ghs_secret");
     vi.unstubAllEnvs();
+  });
+
+  it("drops the publish credentials the shell drops, even from an allow-listed environment", async () => {
+    resolveEnvMock.mockReturnValue({
+      PATH: "/usr/bin",
+      YARN_NPM_AUTH_IDENT: "user:pass",
+      NPM_CONFIG__AUTH: "abc",
+      TWINE_PASSWORD: "pw",
+      POETRY_HTTP_BASIC_PRIVATE_PASSWORD: "pw",
+    });
+    runSandboxedMock.mockResolvedValue({ output: "", exitCode: 0, timedOut: false });
+    await runInstall("sandbox", { cmd: "npm", args: ["ci"], env: {} });
+    expect(runSandboxedMock.mock.calls[0]?.[0].env).toEqual({ PATH: "/usr/bin" });
   });
 
   it("reports a command that never started through stderr", async () => {

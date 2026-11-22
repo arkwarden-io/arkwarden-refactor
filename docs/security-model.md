@@ -175,6 +175,20 @@ opt-out is `shell_network: open` in `.infraweaver.yml`, which runs the shell wit
 logs a warning; it is also read from the base branch on a pull request. Outside CI there is no sandbox, so
 none of this applies.
 
+The engine's own Terraform and OpenTofu run in **the same sandbox**. `terraform init` downloads the provider
+binaries a tree names and resolves its module sources, and `validate`, `plan`, `show` and `providers schema`
+start those binaries; the agent writes `*.tf`, so on the host that would be agent-chosen code running as the
+runner user with the job's environment and an open network. They therefore get the shell's namespaces, seals,
+throwaway home and network allow-list (`init`, `plan`) or a namespace with no route out at all (`validate`,
+`show`, `providers schema`), with the restricted environment plus only the registry and module credentials
+the step names (and a plan's cloud credentials), never a GitHub or registry publish token. Their plugin cache
+is the run's own, not the runner's. `tools_network` is an allow-list by default for this reason; `tools_network:
+terraform=open` (or `open`) restores the old behaviour. Add the hosts a plan needs (your cloud's API, a private
+registry or module host) to `shell_network_allow` on the base branch; only port 443 is reachable, so a
+`git::ssh://` module source needs `terraform=open`. Where a CI runner cannot give the sandbox, Terraform is not
+run on the host: the step is reported as not run, as the shell refuses to start. `fmt` never loads a provider and
+stays on the host.
+
 Inside the shell the agent runs as the runner user with **no way back to root**: the sandbox drops
 privileges with `setpriv --no-new-privs --clear-groups`, so `sudo` and `su` cannot elevate and the
 `docker` group's socket is out of reach. The mounts above therefore cannot be undone from inside the

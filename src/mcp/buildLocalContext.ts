@@ -68,7 +68,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       // no allowed_paths input on the local server, so the one writing tool
       // (terraform_tag) is bounded by the default Terraform-file globs.
       allowedPaths: undefined,
-      toolsNetwork: options.toolsNetwork ? parseToolsNetwork(options.toolsNetwork) : undefined,
+      toolsNetwork: parseToolsNetwork(options.toolsNetwork),
       gitleaks: false,
       terratest: false,
       // a local `infraweaver mcp` user invoking terraform_module_docs has asked

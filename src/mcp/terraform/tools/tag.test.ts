@@ -13,6 +13,7 @@ import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { runTag, type TagRunners } from "#app/mcp/terraform/tools/tag";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
 // terraform_tag is the one MCP tool that lets an EXTERNAL binary rewrite the
@@ -79,6 +80,20 @@ describe("runTag — gates that fire before any subprocess", () => {
     expect(out).toMatchObject({ ok: false, code: "terratag_not_enabled" });
     expect(String((out as { detail: string }).detail)).toMatch(/licence-gated.*Terratag/i);
     expect(calls).toHaveLength(0);
+  });
+
+  it("does not run terratag on an untrusted tree", () => {
+    markTreeUntrusted("pull request #7 comes from a fork");
+    try {
+      const { runners: r, calls } = runners();
+      expect(runTag(makeCtx(), { tags: TAGS }, r)).toMatchObject({
+        ok: false,
+        code: "tree_untrusted",
+      });
+      expect(calls).toHaveLength(0);
+    } finally {
+      resetTreeTrust();
+    }
   });
 
   it("refuses an empty tag set", () => {

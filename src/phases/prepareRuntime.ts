@@ -3,6 +3,7 @@ import { Timer } from "@infraweaver-io/core/timer";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { configureShellNetwork } from "#app/mcp/shellNetwork";
+import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { markTreeUntrusted, untrustedEventReason } from "#app/mcp/terraform/treeTrust";
 import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
 import { initToolState, type ToolState } from "#app/toolState";
@@ -123,6 +124,8 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   toolState.model = payload.model;
   // the sandboxed shell's network policy, before any shell or lifecycle hook runs.
   configureShellNetwork(payload.shellNetwork);
+  // and the engine's own Terraform (init, validate, plan) runs in that same sandbox
+  configureTerraformSandbox(payload.toolsNetwork);
   // a fork's pull request (or a comment from a non-collaborator) puts code in the
   // tree that the engine must read but never execute: no terraform init/validate/plan.
   const untrusted = untrustedEventReason(payload);

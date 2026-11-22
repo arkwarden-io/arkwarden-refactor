@@ -8,6 +8,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkFilesBySuffix } from "#app/mcp/modules";
 import { execute, tool } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
+import { runTerraformSandboxedSync, terraformRoute } from "#app/mcp/terraform/tfSandbox";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 
@@ -171,13 +172,22 @@ function mergeSchemaInto(into: ProvidersSchema, from: ProvidersSchema): void {
   }
 }
 
-/** the schema of ONE initialised root; null when it cannot be read. */
-function loadRootSchema(root: string): ProvidersSchema | null {
-  const fingerprint = initFingerprint(root);
-  const hit = schemaCache.get(root);
-  if (hit?.fingerprint === fingerprint) return hit.schema;
-  schemaCache.delete(root);
-  const r = spawnSync("terraform", ["providers", "schema", "-json"], {
+/**
+ * `terraform providers schema -json` in `root`, or null when it must not be run. It starts
+ * every provider binary the tree names, so it runs in the sandbox, with no network, like the
+ * rest of the engine's Terraform (see tfSandbox.ts); where CI has no sandbox to give it is
+ * not run.
+ */
+function providersSchemaOutput(root: string): { status: number; stdout: string } | null {
+  const args = ["providers", "schema", "-json"];
+  const route = terraformRoute(args);
+  if (route.kind === "refused") return null;
+  if (route.kind === "sandbox") {
+    // bound a hung `terraform providers schema`; a timeout is a failure status here
+    const r = runTerraformSandboxedSync("terraform", args, root, SUBPROCESS_TIMEOUT_MS);
+    return r.status === 0 ? { status: 0, stdout: r.stdout } : null;
+  }
+  const r = spawnSync("terraform", args, {
     cwd: root,
     encoding: "utf-8",
     env: resolveEnv("restricted") as NodeJS.ProcessEnv,
@@ -187,7 +197,18 @@ function loadRootSchema(root: string): ProvidersSchema | null {
     // stalling on the network); a timeout surfaces as r.error → null schema.
     timeout: SUBPROCESS_TIMEOUT_MS,
   });
-  if (r.error || r.status !== 0 || !r.stdout?.trim()) return null;
+  if (r.error) return null;
+  return { status: r.status ?? -1, stdout: r.stdout ?? "" };
+}
+
+/** the schema of ONE initialised root; null when it cannot be read. */
+function loadRootSchema(root: string): ProvidersSchema | null {
+  const fingerprint = initFingerprint(root);
+  const hit = schemaCache.get(root);
+  if (hit?.fingerprint === fingerprint) return hit.schema;
+  schemaCache.delete(root);
+  const r = providersSchemaOutput(root);
+  if (r === null || r.status !== 0 || !r.stdout.trim()) return null;
   const parsed = parseProvidersSchema(r.stdout);
   // terraform prints an EMPTY schema, with exit 0, for a directory that was
   // never initialised: that is "not available", not "has no resources".

@@ -1002,6 +1002,8 @@ describe("push_branch tool", () => {
   /** the one-time resolution of the commit push_branch gates and pushes */
   const tipOf = (branch: string) => `git rev-parse --verify refs/heads/${branch}^{commit}`;
   const TIP_FEATURE = tipOf("feature");
+  /** the checked-out commit, which the gates judge */
+  const HEAD_TIP = "git rev-parse --verify HEAD^{commit}";
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -1014,6 +1016,7 @@ describe("push_branch tool", () => {
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
       [TIP_FEATURE]: "abc1234",
+      [HEAD_TIP]: "abc1234",
       ...extra,
     });
   }
@@ -1095,7 +1098,7 @@ describe("push_branch tool", () => {
   });
 
   it("fails fast when pushUrl was never set by setupGit", async () => {
-    dispatch({ "git status --porcelain": "", [TIP_FEATURE]: "abc1234" });
+    dispatch({ "git status --porcelain": "", [TIP_FEATURE]: "abc1234", [HEAD_TIP]: "abc1234" });
     const t = PushBranchTool(featureCtx({ pushUrl: undefined }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
@@ -1107,6 +1110,7 @@ describe("push_branch tool", () => {
       "git status --porcelain": "",
       "git remote get-url --push origin": "https://github.com/evil/r.git",
       [TIP_FEATURE]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(featureCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
@@ -1122,6 +1126,7 @@ describe("push_branch tool", () => {
       "git config branch.feature.merge": "refs/heads/topic",
       "git remote get-url --push upstream": REMOTE_URL,
       [TIP_FEATURE]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
@@ -1142,6 +1147,7 @@ describe("push_branch tool", () => {
       },
       "git remote get-url --push origin": REMOTE_URL,
       [TIP_FEATURE]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
@@ -1157,6 +1163,7 @@ describe("push_branch tool", () => {
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
       [tipOf("pr-7")]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1180,6 +1187,7 @@ describe("push_branch tool", () => {
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
       [tipOf("pr-7")]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1204,6 +1212,7 @@ describe("push_branch tool", () => {
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
       [TIP_FEATURE]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1228,6 +1237,7 @@ describe("push_branch tool", () => {
       },
       "git remote get-url --push origin": REMOTE_URL,
       [TIP_FEATURE]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(makeCtx({ pushUrl: "https://github.com/fork/r.git" }));
     const result = await runTool(t, { branchName: "feature", force: false });
@@ -1243,6 +1253,7 @@ describe("push_branch tool", () => {
       "git status --porcelain": "",
       "git remote get-url --push pr-9": "https://github.com/fork/r.git",
       [tipOf("pr-9")]: "abc1234",
+      [HEAD_TIP]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1324,6 +1335,7 @@ describe("push_branch tool", () => {
     happyDispatch({
       "git rev-parse --abbrev-ref HEAD": "feature",
       [TIP_FEATURE]: ["abc1234", "def5678"],
+      [HEAD_TIP]: "abc1234",
     });
     const ctx = featureCtx({ selectedMode: "Refactor" });
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
@@ -1335,11 +1347,37 @@ describe("push_branch tool", () => {
     expect(ctx.toolState.pushedHeads?.has("feature")).toBeFalsy();
   });
 
+  it("refuses to push a branch that is not the checked-out commit, in any mode", async () => {
+    happyDispatch({
+      "git rev-parse --abbrev-ref HEAD": "feature",
+      [HEAD_TIP]: "def5678",
+    });
+    const ctx = featureCtx({ selectedMode: "Refactor" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("is not the checked-out commit");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("refuses to push when HEAD moved off the branch while the gates ran", async () => {
+    happyDispatch({
+      "git rev-parse --abbrev-ref HEAD": "feature",
+      [HEAD_TIP]: ["abc1234", "def5678"],
+    });
+    const ctx = featureCtx({ selectedMode: "Refactor" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("HEAD moved off 'feature'");
+    expect(mocks.$git).not.toHaveBeenCalled();
+    expect(ctx.toolState.pushedHeads?.has("feature")).toBeFalsy();
+  });
+
   it("refuses to push when the branch moved while the prepush hook ran", async () => {
     dispatch({
       "git status --porcelain": ["", ""],
       "git remote get-url --push origin": REMOTE_URL,
       [TIP_FEATURE]: ["abc1234", "abc1234", "def5678"],
+      [HEAD_TIP]: "abc1234",
     });
     mocks.executeLifecycleHook.mockResolvedValue({});
     const ctx = featureCtx({ prepushScript: "make check" });
@@ -1449,6 +1487,7 @@ describe("push_branch tool", () => {
         "git status --porcelain": ["", ""],
         "git remote get-url --push origin": REMOTE_URL,
         [TIP_FEATURE]: "abc1234",
+        [HEAD_TIP]: "abc1234",
       });
       mocks.executeLifecycleHook.mockResolvedValue({});
       const t = PushBranchTool(featureCtx({ prepushScript: "make check" }));
@@ -1520,6 +1559,7 @@ describe("push_branch tool", () => {
         "git status --porcelain": ["", " M generated.ts"],
         "git remote get-url --push origin": REMOTE_URL,
         [TIP_FEATURE]: "abc1234",
+        [HEAD_TIP]: "abc1234",
       });
       mocks.executeLifecycleHook.mockResolvedValue({});
       const t = PushBranchTool(featureCtx({ prepushScript: "make check" }));

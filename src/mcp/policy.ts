@@ -7,6 +7,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
+import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 
 /**
@@ -221,6 +222,11 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
       "label the PR needs-human — do NOT push past a policy denial.",
     parameters: PolicyCheckParams,
     execute: execute(async ({ target, policy_dir }) => {
+      // the Rego under ./policy is the checked-out tree's, and OPA can make HTTP requests from
+      // it (`http.send`): on a tree that must not be executed it is code from the pull request
+      if (untrustedTreeReason() !== undefined) {
+        return toolSkip("tree_untrusted", notRunReason("`conftest`"));
+      }
       const cwd = ctx.payload.cwd ?? process.cwd();
       const policyDir = resolvePolicyDir(cwd, policy_dir);
       if (!policyDir) {

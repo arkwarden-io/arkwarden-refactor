@@ -2,6 +2,11 @@ import { type ChildProcess, spawn as spawnChild, spawnSync } from "node:child_pr
 import { availableParallelism } from "node:os";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
+import {
+  runTerraformSandboxed,
+  sandboxUnavailableRun,
+  terraformRoute,
+} from "#app/mcp/terraform/tfSandbox";
 import { executesTree, notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 import { isolatedGitEnv } from "#app/utils/gitExec";
@@ -411,6 +416,9 @@ export function runTf(
 ): RunResult {
   const refused = refusal(args);
   if (refused) return refused;
+  // a blocking call cannot wait for the sandbox's proxy: code that executes the tree
+  // goes through `runTfAsync`
+  if (runner === run && terraformRoute(args).kind !== "host") return sandboxUnavailableRun(args);
   if (resolvedTfCli) return runner(resolvedTfCli, args, cwd, extraEnv);
   const tf = runner("terraform", args, cwd, extraEnv);
   if (!tf.missing) {
@@ -428,6 +436,21 @@ export function runTf(
 }
 
 /**
+ * The runner `runTfAsync` uses unless a test injects one: the command goes through the
+ * sandbox when it executes the tree's code (see tfSandbox.ts), on the host when it does
+ * not (`fmt`, a version probe) or the run set `tools_network: terraform=open`, and is
+ * not started where a CI runner has no sandbox to give.
+ */
+const sandboxedRunAsync: typeof runAsync = (cmd, args, cwd, extraEnv) => {
+  const route = terraformRoute(args);
+  if (route.kind === "host") return runAsync(cmd, args, cwd, extraEnv);
+  if (route.kind === "refused") return Promise.resolve(sandboxUnavailableRun(args));
+  return processSlot(() =>
+    runTerraformSandboxed(cmd, args, cwd, extraEnv, route.network, SUBPROCESS_TIMEOUT_MS),
+  );
+};
+
+/**
  * `runTf`, without blocking the event loop. Shares `resolvedTfCli` with the sync
  * path, so whichever resolves first settles the choice for the process.
  *
@@ -441,7 +464,7 @@ export async function runTfAsync(
   args: string[],
   cwd: string,
   extraEnv?: Record<string, string>,
-  runner: typeof runAsync = runAsync,
+  runner: typeof runAsync = sandboxedRunAsync,
 ): Promise<RunResult> {
   const refused = refusal(args);
   if (refused) return refused;
