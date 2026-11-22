@@ -271,8 +271,7 @@ describe("armToolPlane", () => {
       return { finish };
     }
 
-    const withShell = (shell: string) =>
-      ({ shell, event: {} }) as unknown as ResolvedPayload;
+    const withShell = (shell: string) => ({ shell, event: {} }) as unknown as ResolvedPayload;
 
     it("with shell enabled, the agent starts only after the install has finished", async () => {
       const payload = withShell("enabled");

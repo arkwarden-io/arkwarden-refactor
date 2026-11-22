@@ -602,7 +602,7 @@ describe("shell tool sandbox command construction", () => {
     // repo root comes from GITHUB_WORKSPACE, shell-escaped for the embedded quote
     expect(script).toContain("'/work/it'\\''s repo/.git'");
     // the command's own PATH comes back only after the root-phase setup, right before it
-    expect(script.endsWith('export PATH="${SANDBOX_PATH:-$PATH}"; ls')).toBe(true);
+    expect(script.endsWith(`export PATH="\${SANDBOX_PATH:-$PATH}"; ls`)).toBe(true);
     const spawnOptions = call[2] as { env: Record<string, string> };
     expect(spawnOptions.env.PATH).toBe("/usr/sbin:/usr/bin:/sbin:/bin");
     expect(spawnOptions.env.SANDBOX_PATH).toBeDefined();

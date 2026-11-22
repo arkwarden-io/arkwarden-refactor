@@ -97,6 +97,12 @@ describe("test.yml fork wiring", () => {
     expect(reachable.filter((step) => JSON.stringify(step).includes("secrets."))).toEqual([]);
   });
 
+  it("audits the dependencies for high and critical advisories on trusted runs", () => {
+    const audit = steps.find((step) => String(step.run).startsWith("pnpm audit"));
+    expect(audit?.run).toBe("pnpm audit --audit-level high");
+    expect(audit?.if).toBe(trustedOnly);
+  });
+
   it("keeps the private-package steps off fork runs", () => {
     const needsPrivate = [
       "pnpm install --frozen-lockfile",
@@ -125,9 +131,7 @@ describe("test.yml fork wiring", () => {
   });
 
   it("runs lint and the token-free tests on every run", () => {
-    expect(steps.some((step) => step.run === "pnpm lint:rules" && step.if === undefined)).toBe(
-      true,
-    );
+    expect(steps.some((step) => step.run === "pnpm lint:ci" && step.if === undefined)).toBe(true);
     expect(steps.some((step) => step.if === forkOnly && step.run === "pnpm test:fork")).toBe(true);
   });
 });

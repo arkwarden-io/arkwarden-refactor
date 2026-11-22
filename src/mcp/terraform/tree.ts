@@ -154,11 +154,7 @@ function readTree(
 }
 
 /** the `.tf` tree under `cwd` — Terraform-loaded, remediable configuration. */
-export function readTfTree(
-  cwd: string,
-  limits?: TreeReadLimits,
-  snap?: TreeSnapshot,
-): SourceTree {
+export function readTfTree(cwd: string, limits?: TreeReadLimits, snap?: TreeSnapshot): SourceTree {
   return readTree(cwd, ".tf", limits, snap);
 }
 

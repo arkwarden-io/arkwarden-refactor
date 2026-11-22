@@ -85,28 +85,25 @@ jobs:
             writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
           '
           pnpm install --no-frozen-lockfile --ignore-scripts
+      # Everything installed is bundled into the action or its CLI, so a dependency advisory
+      # is a vulnerability the action ships. High and critical ones stop the run; lower ones
+      # are reviewed in the audit output. A fork run installs without the private packages
+      # and its lockfile is rewritten, so it is not audited.
+      - if: env.FORK_PR != 'true'
+        run: pnpm audit --audit-level high
       - if: env.FORK_PR != 'true'
         run: pnpm typecheck
-      # LINT ONLY — `lint:rules` is `biome lint .`, deliberately not `biome check`
-      # / `biome ci`, which also enforce formatting.
-      #
-      # The reason is NOT Biome version drift (the version is exact-pinned in
-      # package.json and the lockfile is frozen, so CI runs the identical binary
-      # as local). It is that this tree predates the current formatter config:
-      # `biome ci` reports ~376 formatting errors across ~400 files today. Turning
-      # it on means one mass-reformat commit that rewrites most of the repo and
-      # destroys `git blame`, on a CRLF checkout — a deliberate, standalone change,
-      # not a side effect of tightening CI. Until then, formatting is advisory via
-      # `pnpm format`, and this gate stays honest about what it does and doesn't
-      # enforce.
-      - run: pnpm lint:rules
+      # Lint and formatting in one gate (`biome ci`). The Biome version is
+      # exact-pinned in package.json and the lockfile is frozen, so CI runs the
+      # same binary as a local `pnpm lint:ci`.
+      - run: pnpm lint:ci
       # Line-ending gate. `.gitattributes` already declares the policy
       # (`* text=auto eol=lf`, with `*.ps1` crlf and the binary markers); this
       # asserts the index actually matches it, using that file as the spec
       # rather than a bespoke grep. It is cheap insurance on a repo whose
       # contributors check out on Windows: a CRLF blob committed once shows up
       # later as an unrelated whole-file diff, and the formatter is not on to
-      # catch it (see the lint:rules note above). Verified clean when added —
+      # catch it (`biome ci` above enforces formatting, not line endings). Verified clean when added —
       # 0 of 1186 tracked files carry CRLF in the index.
       - name: Line endings match .gitattributes
         run: |

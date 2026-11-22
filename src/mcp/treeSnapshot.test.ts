@@ -147,7 +147,8 @@ describe("TreeSnapshot", () => {
 
 describe("one snapshot across the scan's readers", () => {
   const files = {
-    "main.tf": 'provider "aws" {}\nmodule "net" {\n  source = "./modules/net"\n}\nvariable "env" {}\n',
+    "main.tf":
+      'provider "aws" {}\nmodule "net" {\n  source = "./modules/net"\n}\nvariable "env" {}\n',
     "modules/net/main.tf": 'variable "cidr" {}\n',
     "terraform.tfvars": 'env = "prod"\n',
     "envs/prod.tfvars": 'env = "prod"\n',

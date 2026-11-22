@@ -140,7 +140,7 @@ the report is in `reports/mutation/`.
   needs a working directory passes it in (`payload.cwd`) rather than chdir'ing. That still
   holds for whichever runner is used.
 
-**Before committing:** `pnpm typecheck && pnpm lint:rules && pnpm check:entrypoints && pnpm check:docs && pnpm check:readme-i18n && pnpm test:coverage && pnpm build`.
+**Before committing:** `pnpm typecheck && pnpm lint:ci && pnpm check:entrypoints && pnpm check:docs && pnpm check:readme-i18n && pnpm test:coverage && pnpm build`.
 Editing `README.md` invalidates the i18n stamp — re-review `docs/i18n/README.*.md`,
 then `node scripts/check-readme-i18n.ts --stamp`.
 

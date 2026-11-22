@@ -48,10 +48,7 @@ export interface LocalModuleClosure {
 }
 
 /** the configuration files directly in `dir` (not beneath it). */
-export function configFilesIn(
-  dir: string,
-  snap: TreeSnapshot = new TreeSnapshot(),
-): string[] {
+export function configFilesIn(dir: string, snap: TreeSnapshot = new TreeSnapshot()): string[] {
   return snap.filesIn(dir, CONFIG_SUFFIXES);
 }
 

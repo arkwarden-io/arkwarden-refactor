@@ -26,7 +26,12 @@ allowBuilds:
 overrides:
   "postcss@<8.5.23": "^8.5.23" # GHSA-r28c-9q8g-f849, GHSA-fxqj-rqcc-2cmp (via vitest>vite)
   "nanoid@<3.3.18": "^3.3.18" # GHSA-28wg-ghj8-5hjv, GHSA-2v37-7h3g-55p8 (via postcss)
-  "qs@<6.15.2": "^6.15.2" # GHSA-q8mj-m7cp-5q26 (via @stryker-mutator/core>typed-rest-client)
+  "qs@<6.16.1": "^6.16.1" # GHSA-q8mj-m7cp-5q26 and the later qs advisories (via @stryker-mutator/core>typed-rest-client)
+  "undici@>=6.0.0 <6.29.1": "^6.29.1" # four high advisories (via @actions/cache>@actions/core>@actions/http-client)
+  "zod@>=4.0.0 <4.6.6": "^4.6.6" # high advisory (via @modelcontextprotocol/client>@modelcontextprotocol/core)
+  "vite@>=8.0.0 <8.1.6": "^8.1.6" # one high advisory (via vitest>@vitest/mocker)
+  "fast-uri@>=3.0.0 <3.1.9": "^3.1.9" # path and scheme handling (via ajv)
+  "fast-xml-parser@<5.11.3": "^5.11.3" # quadratic scan (via @actions/cache>@azure/storage-blob)
 
 # pnpm 11 defaults minimumReleaseAge to 1440 min (24h): a published version must
 # be public for 24h before pnpm will install it (supply-chain soak). A version
