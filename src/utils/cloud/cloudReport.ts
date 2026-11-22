@@ -573,6 +573,13 @@ export async function reportToCloud(input: {
       // Promoted debug → warning with the response body: a dropped report is the
       // dashboard silently going stale, which is worth a CI line to diagnose.
       const detail = await response.text().catch(() => "(no body)");
+      if (response.status === 409) {
+        log.warning(
+          `cloud report rejected (409): the idempotency key was already used by another repository, so nothing was ingested. ` +
+            `This is not retried; re-run the job. Cloud said: ${detail}`,
+        );
+        return;
+      }
       log.warning(`cloud report rejected (${response.status}): ${detail}`);
       return;
     }

@@ -22,6 +22,7 @@ vi.mock("#app/utils/cli", () => ({
 }));
 
 import {
+  cloudScopeNotice,
   fetchRunContext,
   NETWORK_FORBIDDEN_SETTINGS,
   parseModuleCredentials,
@@ -148,6 +149,60 @@ describe("fetchRunContext — credentials", () => {
       (apiFetchMock.mock.calls[0]?.[0] as { headers: Record<string, string> } | undefined)
         ?.headers ?? {};
     expect(headers.Authorization).toBe("Bearer iwvr_org");
+  });
+});
+
+describe("fetchRunContext — a token missing a scope", () => {
+  const refusal = (body: unknown) => ({ ok: false, status: 403, json: async () => body });
+
+  it("warns loudly naming the scope, writes it to the summary and marks the policy unavailable", async () => {
+    apiFetchMock.mockResolvedValue(
+      refusal({
+        error: "Token missing required scope: read",
+        code: "missing_scope",
+        scope: "read",
+      }),
+    );
+
+    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    expect(ctx.policyRulesUnavailable).toBe(true);
+    expect(ctx.apiToken).toBe("");
+    expect(warnings()).toContain("missing the `read` scope");
+    expect(warnings()).toContain("NOT applied");
+    expect(cloudScopeNotice()).toContain("`read` scope");
+    expect(cloudScopeNotice()).toContain("Cloud policy was not applied");
+  });
+
+  it("keeps only a scope that looks like a scope name", async () => {
+    apiFetchMock.mockResolvedValue(
+      refusal({ code: "missing_scope", scope: "read\n::error::forged" }),
+    );
+
+    await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    expect(warnings()).toContain("`(unnamed)` scope");
+    expect(warnings()).not.toContain("forged");
+  });
+
+  it("reads another 403, or one with no body, as the unauthenticated run it was", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 403 });
+    const bare = await fetchRunContext({ token: "iwvr_org", repoContext });
+    apiFetchMock.mockResolvedValue(refusal({ error: "forbidden" }));
+    const other = await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    expect(bare.policyRulesUnavailable).toBeUndefined();
+    expect(other.policyRulesUnavailable).toBeUndefined();
+    expect(cloudScopeNotice()).toBeUndefined();
+  });
+
+  it("forgets the notice when the next fetch succeeds", async () => {
+    apiFetchMock.mockResolvedValue(refusal({ code: "missing_scope", scope: "read" }));
+    await fetchRunContext({ token: "iwvr_org", repoContext });
+    apiFetchMock.mockResolvedValue({ ok: true, json: async () => ({ settings: null }) });
+    await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    expect(cloudScopeNotice()).toBeUndefined();
   });
 });
 

@@ -4,6 +4,7 @@ import { ENGINE_CROSSWALK_VERSION } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
+import { log } from "#app/utils/cli";
 import {
   buildReportBody,
   buildReviewBlock,
@@ -691,6 +692,26 @@ describe("reportToCloud durability", () => {
       apiToken: "iwvr_x",
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a 409 means the idempotency key belongs to another repository, and does not retry", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi.fn(
+      async () => new Response("idempotency key used by another repository", { status: 409 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.mocked(log.warning).mockClear();
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const warned = vi.mocked(log.warning).mock.calls.flat().join("\n");
+    expect(warned).toContain("already used by another repository");
+    expect(warned).toContain("nothing was ingested");
   });
 
   it("gives up after exhausting retries without throwing", async () => {

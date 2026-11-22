@@ -42,6 +42,7 @@ import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
 import { persistLearnings } from "#app/utils/cloud/learnings";
+import { cloudScopeNotice } from "#app/utils/cloud/runContext";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
@@ -185,6 +186,7 @@ export async function finalizeSuccessRun(input: {
     const shellNetwork = shellNetworkSummary();
     const parts = [
       rendered?.summary,
+      cloudScopeNotice(),
       body,
       deltaSummary,
       usageSummary,
@@ -234,7 +236,7 @@ export async function finalizeWithoutAgent(input: {
   noTerraformChanged?: boolean;
 }): Promise<void> {
   try {
-    await writeSummary(input.summary);
+    await writeSummary([input.summary, cloudScopeNotice()].filter(Boolean).join("\n\n"));
   } catch (error) {
     log.debug(`job summary write failed: ${error}`);
   }
@@ -429,6 +431,7 @@ export async function writeRunErrorOutputs(input: {
     const dispatchSummary = formatDispatchSummary(input.toolState.dispatchMetrics.tally());
     const parts = [
       input.rendered.summary,
+      cloudScopeNotice(),
       input.toolState.lastProgressBody,
       usageSummary,
       dispatchSummary,

@@ -241,6 +241,53 @@ const defaultRunContext: RunContext = {
   policyRules: [],
 };
 
+/** what the Cloud said when it refused the run-context request for a missing token scope. */
+type ScopeRefusal = { scope: string };
+
+let scopeNotice: string | undefined;
+
+/**
+ * The run summary's note that the Cloud refused the run's token for a missing scope, or
+ * undefined when it did not. Read after `fetchRunContext`; set by it.
+ */
+export function cloudScopeNotice(): string | undefined {
+  return scopeNotice;
+}
+
+/**
+ * A 403 whose body is the Cloud's `missing_scope` refusal (`{"code":"missing_scope",
+ * "scope":"read"}`), as opposed to a 403 for an identity the Cloud does not know. The body is
+ * untrusted: the scope is kept only when it looks like a scope name.
+ */
+async function readScopeRefusal(response: {
+  json?: () => Promise<unknown>;
+}): Promise<ScopeRefusal | undefined> {
+  try {
+    const body: unknown = await response.json?.();
+    if (!isRecord(body) || body.code !== "missing_scope") return undefined;
+    const scope = typeof body.scope === "string" ? body.scope.trim() : "";
+    return { scope: /^[A-Za-z0-9:_.-]{1,40}$/.test(scope) ? scope : "(unnamed)" };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The Cloud answered, and refused this run's token because it lacks a scope. That is a
+ * configuration the repo owner can fix, not an unauthenticated run: said loudly, in the log
+ * and the job summary, with the scope named, and the policy rules marked unavailable so the
+ * run's report says policy was not applied instead of reading "no rules" as a pass.
+ */
+function refusedForScope(refusal: ScopeRefusal): RunContext {
+  const message =
+    `${PRODUCT_NAME} Cloud refused this run's token: it is missing the \`${refusal.scope}\` scope. ` +
+    "The org's policy (required controls, approved rules, modes, model) was NOT applied for this run, " +
+    "and the report says so. Issue the token again with that scope on the Cloud Tokens page.";
+  log.warning(`» ${message}`);
+  scopeNotice = ["### Cloud policy was not applied", "", message].join("\n");
+  return { ...defaultRunContext, policyRulesUnavailable: true };
+}
+
 /**
  * `transient`: the Cloud is configured and did not answer (5xx, network, empty
  * body), so the org's approved policy rules are UNKNOWN rather than absent — the
@@ -317,6 +364,7 @@ export async function fetchRunContext(params: {
    *  skip reading it. Left out, the request is the one older engines send. */
   fixMemory?: boolean | undefined;
 }): Promise<RunContext> {
+  scopeNotice = undefined;
   // With neither credential there is nothing to authenticate with, and a request
   // would only announce the repository to a host nobody configured. A standalone
   // run gets the defaults at once, with no round trip.
@@ -340,6 +388,8 @@ export async function fetchRunContext(params: {
     });
 
     if (!response.ok) {
+      const refusal = response.status === 403 ? await readScopeRefusal(response) : undefined;
+      if (refusal) return refusedForScope(refusal);
       if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
         log.warning(cloudAuthHint(response.status, params.oidcToken));
       }

@@ -165,6 +165,39 @@ describe("redeemRunTokenClaim", () => {
     expect(cloudRequest).toHaveBeenCalledTimes(3);
   });
 
+  it("repeats after a rate limit, waiting as long as Retry-After asks (capped)", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    cloudRequest
+      .mockResolvedValueOnce(new Response("{}", { status: 429, headers: { "retry-after": "3" } }))
+      .mockResolvedValueOnce(new Response("{}", { status: 429, headers: { "retry-after": "999" } }))
+      .mockResolvedValueOnce(answer(200, { token: "iwvr_the_run_token" }));
+    const pending = redeemRunTokenClaim();
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(cloudRequest).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cloudRequest).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(cloudRequest).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toBe(true);
+    expect(cloudRequest).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports a rate limit that outlasts the attempts as Cloud's refusal", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    cloudRequest.mockImplementation(async () => answer(429));
+    const settled = expect(redeemRunTokenClaim()).rejects.toThrow(/HTTP 429/);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await settled;
+    expect(cloudRequest).toHaveBeenCalledTimes(3);
+  });
+
+  it("tells a re-run of failed jobs apart in the 403 hint", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
+    cloudRequest.mockResolvedValue(answer(403));
+    await expect(redeemRunTokenClaim()).rejects.toThrow(/Re-run failed jobs.*re-run all jobs/);
+  });
+
   it("gives up after the last attempt", async () => {
     inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockRejectedValue(new Error("offline"));

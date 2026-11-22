@@ -47,7 +47,23 @@ const RETRY_DELAYS_MS = [500, 2000];
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const isGatewayError = (status: number) => status === 502 || status === 503 || status === 504;
+/**
+ * A gateway error, or a rate limit: GitHub-hosted runners share egress addresses, so the
+ * per-address limit can refuse an honest redemption. Both are answered before Cloud looks
+ * at the claim, so repeating the request spends nothing.
+ */
+const isRetryable = (status: number) =>
+  status === 429 || status === 502 || status === 503 || status === 504;
+
+/** the longest a `Retry-After` is honoured: the job is waiting on this token. */
+const MAX_RETRY_AFTER_MS = 10_000;
+
+/** how long a rate-limited answer asks to wait, capped; 0 when it names no delay. */
+function retryAfterMs(response: Response): number {
+  if (response.status !== 429) return 0;
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : 0;
+}
 
 async function post(
   claim: string,
@@ -56,8 +72,10 @@ async function post(
   runAttempt: string,
 ): Promise<Response> {
   let lastError: unknown;
+  let hinted = 0;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
-    if (attempt > 0) await sleep(RETRY_DELAYS_MS[attempt - 1] ?? 0);
+    if (attempt > 0) await sleep(Math.max(RETRY_DELAYS_MS[attempt - 1] ?? 0, hinted));
+    hinted = 0;
     try {
       const response = await cloudRequest({
         path: CLAIM_PATH,
@@ -65,7 +83,8 @@ async function post(
         json: { claim, repository, run_id: runId, run_attempt: runAttempt },
         redirect: "manual",
       });
-      if (!isGatewayError(response.status) || attempt === RETRY_DELAYS_MS.length) return response;
+      if (!isRetryable(response.status) || attempt === RETRY_DELAYS_MS.length) return response;
+      hinted = retryAfterMs(response);
     } catch (error) {
       lastError = error;
     }
@@ -107,7 +126,7 @@ export async function redeemRunTokenClaim(): Promise<boolean> {
   if (!response.ok) {
     const hint =
       response.status === 403
-        ? " (the job must run in the same workflow run, and attempt, as the identity job, and the run must still be in progress)"
+        ? ' (the job must run in the same workflow run, and attempt, as the identity job, and the run must still be in progress; "Re-run failed jobs" starts a new attempt that the first attempt\'s claim does not cover, so re-run all jobs)'
         : response.status >= 300 && response.status < 400
           ? " (a redirect, which is not followed: the claim is sent to the configured Cloud origin only)"
           : "";
