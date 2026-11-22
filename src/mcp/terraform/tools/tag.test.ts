@@ -10,11 +10,28 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { runTag, type TagRunners } from "#app/mcp/terraform/tools/tag";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+
+const sandbox = vi.hoisted(() => ({
+  route: "host" as "sandbox" | "host" | "refused",
+  calls: [] as { cmd: string; args: string[]; cwd: string }[],
+}));
+
+vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/treeTools")>();
+  return {
+    ...actual,
+    treeToolRoute: () => sandbox.route,
+    runTreeToolSandboxedSync: (cmd: string, args: string[], cwd: string) => {
+      sandbox.calls.push({ cmd, args, cwd });
+      return { status: 0, stdout: "", stderr: "", missing: false };
+    },
+  };
+});
 
 // terraform_tag is the one MCP tool that lets an EXTERNAL binary rewrite the
 // tree, so what these tests pin is the order of its refusals: licence gate,
@@ -30,6 +47,8 @@ function makeTmp(): string {
 }
 
 afterEach(() => {
+  sandbox.route = "host";
+  sandbox.calls.length = 0;
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -319,3 +338,21 @@ function canSymlinkFiles(): boolean {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+describe("runTag — where terratag runs", () => {
+  it("starts it in the sandbox, which has no route out, where one can be given", () => {
+    sandbox.route = "sandbox";
+    const ctx = makeCtx();
+    expect(runTag(ctx, { tags: TAGS })).toMatchObject({ ok: true });
+    expect(sandbox.calls).toHaveLength(1);
+    expect(sandbox.calls[0]).toMatchObject({ cmd: "terratag", cwd: ctx.payload.cwd });
+  });
+
+  it("does not start it at all where CI has no sandbox and an agent can write the tree", () => {
+    sandbox.route = "refused";
+    const out = runTag(makeCtx(), { tags: TAGS });
+    expect(out).toMatchObject({ ok: false, code: "sandbox_unavailable" });
+    expect(String((out as { detail: string }).detail)).toMatch(/not run: `terratag`/);
+    expect(sandbox.calls).toHaveLength(0);
+  });
+});

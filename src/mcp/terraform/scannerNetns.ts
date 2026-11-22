@@ -275,3 +275,8 @@ export function scannerSpawn(
 export function egressIsolationOf(tool: string): EgressIsolation {
   return exposed.has(tool) ? "partial" : "kernel";
 }
+
+/** record that `tool` ran with a route to the network (a sandboxed run given the shell's allow-list). */
+export function noteScannerExposed(tool: string): void {
+  exposed.add(tool);
+}

@@ -29,3 +29,8 @@ if (process.env.INFRAWEAVER_TEST_LOAD_ENV === "1") {
 // suites would try to reach origin instead of running hermetically, while the
 // same suites pass on a push. Tests that need a base ref set it themselves.
 for (const name of ["GITHUB_BASE_REF", "GITHUB_HEAD_REF"]) delete process.env[name];
+
+// `CI=true` switches on the sandbox for the shell, Terraform and the scanners that read the
+// checked-out tree, and a runner that can give one would then run every suite that mocks a
+// subprocess in a real namespace. The suites that exercise CI behaviour stub it themselves.
+delete process.env.CI;

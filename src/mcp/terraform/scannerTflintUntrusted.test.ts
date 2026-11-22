@@ -46,6 +46,12 @@ vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
   };
 });
 
+vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/treeTools")>();
+  // these tests are about what the host run is given: a runner with a sandbox would run it elsewhere
+  return { ...actual, treeToolRoute: () => "host" as const };
+});
+
 vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
   const fs = await import("node:fs");

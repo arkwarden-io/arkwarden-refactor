@@ -30,6 +30,7 @@ import { shellEnv } from "#app/mcp/shellEnv";
 import { shellHomeEnv } from "#app/mcp/shellHome";
 import {
   announceOpenShellNetwork,
+  egressSocketDir,
   egressSocketPath,
   ensureEgressProxy,
   netnsStartupScript,
@@ -112,15 +113,22 @@ function detectSandboxMethod(): SandboxMethod {
   const plain = launcherPrograms(UNSHARE_PROGRAMS);
   const privileged = launcherPrograms(SUDO_UNSHARE_PROGRAMS);
 
-  // try unprivileged unshare first (works on some systems). Not as root: that method has
-  // no privilege drop, so a command running as root in the namespace could umount every
-  // seal and bind mount below. A root engine (a container) needs the `sudo` method, which
-  // drops to an unprivileged user before the command, or it has no sandbox.
-  if (plain && userInfo().uid === 0) {
+  // Not as root, by either method. The seals are mounts made inside the namespace and held
+  // by dropping privileges afterwards: unprivileged `unshare` has no drop at all, and the
+  // `sudo` method drops to the engine's own uid, which for root is root (`setpriv
+  // --reuid=0` changes nothing), so a command could umount every seal and bind mount below
+  // and remount the checkout read-write. Dropping to another user instead would leave the
+  // command unable to write the root-owned checkout, so a root engine has no sandbox, and CI
+  // refuses to start a shell, as it does where the programs are missing.
+  if (userInfo().uid === 0) {
+    detectedSandboxMethod = "none";
     log.info(
-      "sandbox: unprivileged unshare is not used as root (no privilege drop, so the seals could be undone from inside)",
+      "sandbox: not available as root (there is no unprivileged user to drop to that can still write the checkout, so the seals could be undone from inside); run the job as a non-root user",
     );
-  } else if (plain) {
+    return "none";
+  }
+  // try unprivileged unshare first (works on some systems)
+  if (plain) {
     try {
       const result = spawnSync(plain.unshare, ["--pid", "--fork", "--mount-proc", "true"], {
         timeout: 5000,
@@ -237,6 +245,17 @@ const CONTAINER_SOCKETS = [
   "/run/containerd/containerd.sock",
   "/var/run/crio/crio.sock",
 ];
+
+/**
+ * Cover the egress proxy's socket directory with an empty tmpfs, so a command in a namespace
+ * with no route cannot reach the proxy over its unix socket. The launch fails (status 125, as
+ * a seal that did not take does) when the cover could not be made.
+ */
+export function offlineProxyCover(mountBin: string): string {
+  const dir = shSingleQuote(egressSocketDir());
+  const mount = shSingleQuote(mountBin);
+  return `${mount} -t tmpfs tmpfs ${dir} || exit 125;`;
+}
 
 function socketCleanup(bins: { mount: string }): string {
   const mount = shSingleQuote(bins.mount);
@@ -432,6 +451,9 @@ export function resolveRepoRoot(): string {
  * user kept passwordless sudo, and every protection here was one `sudo umount` away.
  */
 export function dropPrivilegesArgs(uid: number, gid: number): string[] {
+  // `--reuid=0` is no drop: the command would keep root and the capabilities to undo every seal
+  if (uid === 0)
+    throw new Error("the sandbox cannot drop privileges to root: refusing to run as root");
   return [`--reuid=${uid}`, `--regid=${gid}`, "--clear-groups", "--no-new-privs", "--"];
 }
 
@@ -502,7 +524,11 @@ function sandboxInvocation(
     params.repoDir === undefined || params.cwd === undefined
       ? ""
       : reenterCommand(resolve(params.cwd));
-  const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts} ${reenter}`;
+  // a command with no route must not reach the egress proxy either: its socket is a file,
+  // and a file crosses network namespaces. An empty filesystem over its directory hides it
+  // (the directory exists before any command starts, see `egressSocketDir`)
+  const noProxy = offline ? offlineProxyCover(root.mount) : "";
+  const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts} ${noProxy} ${reenter}`;
   // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
   const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
   const sandboxPath = env.PATH ?? "";

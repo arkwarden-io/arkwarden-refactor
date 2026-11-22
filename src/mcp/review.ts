@@ -817,9 +817,20 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // pull request whose head is in this repository and whose author is the owner, a member
       // or a collaborator; anything else is posted as a comment. Read from the PR at
       // submission time. A PR that cannot be read is not trusted.
+      //
+      // A run that is bound to a pull request refused any other above. A run with none
+      // (`pull_request_target`, a review event, a bare dispatch) has no such pull request to
+      // hold it to, so a pull request it opened itself is never one: the token that opened it
+      // can read as a collaborator, and the run would be voting on its own work.
       const wantsBinding = approved === true || request_changes === true;
+      const openedByThisRun = ctx.toolState.createdTargets?.has(pull_number) === true;
+      if (wantsBinding && ctx.prApproveEnabled && openedByThisRun) {
+        log.info(
+          `#${pull_number} was opened by this run: no binding verdict, the review is posted as a comment`,
+        );
+      }
       const mayBind =
-        wantsBinding && ctx.prApproveEnabled
+        wantsBinding && ctx.prApproveEnabled && !openedByThisRun
           ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number)
           : false;
 

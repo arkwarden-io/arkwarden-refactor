@@ -40,6 +40,7 @@ import {
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { writeBaseline } from "#app/mcp/terraform/baseline";
+import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
@@ -279,6 +280,8 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
     toolsEnabled: parsed["--tools-enabled"],
     toolsNetwork: parsed["--tools-network"],
   });
+  // the same sandbox rules as the action: `--tools-network terraform=open` takes effect here too
+  configureTerraformSandbox(ctx.payload.toolsNetwork);
 
   // a baseline write takes the lowest threshold, for the reason given above
   const threshold: Severity = severityRaw ?? (writingBaseline ? "info" : "low");

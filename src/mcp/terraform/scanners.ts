@@ -54,7 +54,13 @@ import { READ_ERRORS_CHECK } from "#app/mcp/terraform/scanCoverage";
 import { egressEnvFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { egressIsolationOf, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
-import { type RunResult, run, runAsync, runTfAsync } from "#app/mcp/terraform/subprocess";
+import {
+  type RunResult,
+  run,
+  runAsync,
+  runTfAsync,
+  SUBPROCESS_TIMEOUT_MS,
+} from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
 import {
   isWithin,
@@ -64,6 +70,7 @@ import {
   treeLayout,
   type VarFileMapping,
 } from "#app/mcp/terraform/treeLayout";
+import { runTreeToolSandboxed, treeToolRefusal, treeToolRoute } from "#app/mcp/terraform/treeTools";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import {
   buildConcern,
@@ -938,6 +945,31 @@ async function ensureTflintInit(cwd: string, extraEnv?: Record<string, string>):
     );
     return;
   }
+  // The tree's `.tflint.hcl` names the plugin binaries `--init` downloads and tflint then
+  // starts, and on a trusted tree the agent may have written it: the download and the
+  // plugins run where the agent's shell runs (its allow-list admits GitHub's release
+  // hosts), or not at all.
+  const route = treeToolRoute();
+  if (route === "refused") {
+    log.info("» tflint --init not run: no sandbox on this runner, so no plugin is installed");
+    return;
+  }
+  if (route === "sandbox") {
+    const r = await runTreeToolSandboxed(
+      "tflint",
+      ["--init"],
+      cwd,
+      undefined,
+      "shell",
+      SUBPROCESS_TIMEOUT_MS,
+    );
+    if (r.status !== 0 && !r.missing) {
+      log.info(
+        "» tflint --init did not complete cleanly — provider ruleset plugins may be unavailable",
+      );
+    }
+    return;
+  }
   // under egress denial the overlay still admits GitHub's release hosts, so
   // ruleset plugins install; everything else dies at the blackhole proxy. The
   // fetch needs a route, so it never runs in the namespace — which is what makes
@@ -1201,6 +1233,22 @@ export async function scanTflint(
     // the overlay decides egress isolation, so only an existing one is extended
     overlay = egress ? { ...egress, ...engineEnv } : null;
     env = { ...egress, ...engineEnv };
+  }
+  if (!untrusted) {
+    // the tree's own `.tflint.hcl` is read, so the plugins it names run: in the sandbox, with no route
+    const route = treeToolRoute();
+    if (route === "refused") return skipped("tflint", treeToolRefusal("tflint"));
+    if (route === "sandbox") {
+      const r = await runTreeToolSandboxed(
+        "tflint",
+        args,
+        cwd,
+        undefined,
+        "none",
+        SUBPROCESS_TIMEOUT_MS,
+      );
+      return tflintOutcome(r, cwd, egress);
+    }
   }
   const scan = scannerSpawn("tflint", args, overlay, operatorHostsAdmitted(network));
   // the agent can reach the temp dir: nothing may have been dropped into the
@@ -1783,10 +1831,30 @@ async function checkovRuns(
     ? untrustedScannerDir("iw-checkov-", {}, CHECKOV_CONFIG_NAMES)
     : undefined;
   if (untrusted && !setup) return notRunUnsafeConfig("checkov", "its config (`.checkov.yaml`)");
+  // A trusted tree is not a tree the agent has left alone: checkov imports the Python of an
+  // `external-checks-dir` from a `.checkov.yaml` it finds there, so it runs where the agent's
+  // shell runs, or not at all (see treeTools.ts). An untrusted tree never reaches that
+  // config, and keeps the engine-owned working directory above.
+  const route = untrusted ? "host" : treeToolRoute();
+  if (route === "refused") return skipped("checkov", treeToolRefusal("checkov"));
   const dirArgs = (dir: string, downloadTo = downloadDir) =>
     checkovArgs(downloadTo, frameworks, setup ? join(cwd, dir) : dir || ".", setup !== undefined);
   const runCheckov = async (args: string[], dir: string) => {
     if (setup && !setup.intact()) return notRunChangedConfig("checkov");
+    // Python's UTF-8 mode: on a Windows host checkov otherwise decodes source
+    // files as cp1252 and dies on the first non-ASCII byte.
+    if (route === "sandbox") {
+      // checkov scans offline unless it is fetching external modules
+      const r = await runTreeToolSandboxed(
+        "checkov",
+        args,
+        cwd,
+        { PYTHONUTF8: "1" },
+        downloadDir !== undefined ? "shell" : "none",
+        SUBPROCESS_TIMEOUT_MS,
+      );
+      return checkovOutcome(r, join(cwd, dir), egress, downloadDir);
+    }
     // checkov scans offline unless it is fetching external modules.
     const scan = scannerSpawn(
       "checkov",
@@ -1794,8 +1862,6 @@ async function checkovRuns(
       egress,
       downloadDir !== undefined || operatorHostsAdmitted(network),
     );
-    // Python's UTF-8 mode: on a Windows host checkov otherwise decodes source
-    // files as cp1252 and dies on the first non-ASCII byte.
     const r = await runAsync(scan.cmd, scan.args, setup ? setup.dir : cwd, {
       ...egress,
       PYTHONUTF8: "1",

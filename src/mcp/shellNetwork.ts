@@ -129,18 +129,31 @@ function socketDir(): string {
   return mkdtempSync(join(tmpdir(), "iw-egress-"));
 }
 
+/**
+ * The directory the proxy's socket lives in, made on first ask and kept for the run. A
+ * command that has no route (see `runSandboxed`) gets it covered with an empty filesystem:
+ * a unix socket crosses network namespaces, so the proxy would otherwise be a way out for
+ * it. Made before any sandboxed command starts, whether or not the proxy ever does, so
+ * every command can be given the cover and none can find the socket when it appears later.
+ */
+export function egressSocketDir(): string {
+  if (proxyDir !== undefined) return proxyDir;
+  const dir = socketDir();
+  proxyDir = dir;
+  process.once("exit", () => {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // best effort: the temp dir cleanup at the run's end covers it as well.
+    }
+  });
+  return dir;
+}
+
 /** Start the proxy once for the run (idempotent) and return it. */
 export function ensureEgressProxy(): Promise<EgressProxy> {
   proxy ??= (async () => {
-    const dir = socketDir();
-    proxyDir = dir;
-    process.once("exit", () => {
-      try {
-        rmSync(dir, { recursive: true, force: true });
-      } catch {
-        // best effort: the temp dir cleanup at the run's end covers it as well.
-      }
-    });
+    const dir = egressSocketDir();
     const hosts = policy.hosts;
     const refusedOnce = new Set<string>();
     const instance = await startEgressProxy({

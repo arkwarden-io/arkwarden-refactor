@@ -31,6 +31,7 @@ import {
 import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
 import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
 import { TerraformRootsTool } from "#app/mcp/roots";
+import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import {
   ConsolidationCandidatesTool,
   DetectPlanDriftTool,
@@ -122,6 +123,8 @@ export async function startLocalMcpServer(
   options: LocalMcpOptions,
 ): Promise<{ stop: () => Promise<void> }> {
   const ctx = buildLocalContext(options);
+  // `tools_network: terraform=open` applies to this server's Terraform as it does in the action
+  configureTerraformSandbox(ctx.payload.toolsNetwork);
   const server = new FastMCP({
     name: infraweaverMcpName,
     version: cliVersion(),

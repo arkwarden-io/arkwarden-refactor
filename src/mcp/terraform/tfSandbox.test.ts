@@ -206,6 +206,67 @@ describe("the commands that need no network", () => {
   });
 });
 
+describe("the egress proxy's socket", () => {
+  it("is covered with an empty filesystem for a command that has no route, which a unix socket would cross", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    finishNext("{}");
+    await subprocess.runTfAsync(["validate"], "/work/repo");
+    const script = spawned().args.at(-1) ?? "";
+    const dir = network.egressSocketDir();
+    expect(dir.startsWith(tempDir)).toBe(true);
+    expect(script).toContain(`'/usr/bin/mount' -t tmpfs tmpfs '${dir}' || exit 125;`);
+    // before the command gets its own PATH back, so nothing it runs can undo the cover first
+    expect(script.indexOf(`-t tmpfs tmpfs '${dir}`)).toBeLessThan(script.indexOf("SANDBOX_PATH:-"));
+    await network.resetShellNetwork();
+  });
+
+  it("is the same directory the proxy later listens in, made before any command starts", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    finishNext("{}");
+    await subprocess.runTfAsync(["validate"], "/work/repo");
+    const covered = network.egressSocketDir();
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], "/work/repo");
+    expect(network.egressSocketPath()?.startsWith(`${covered}/`)).toBe(true);
+    await network.resetShellNetwork();
+  });
+
+  it("is left alone for a command that has the proxy as its route", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], "/work/repo");
+    expect(spawned().args.at(-1)).not.toContain(`-t tmpfs tmpfs '${network.egressSocketDir()}`);
+    await network.resetShellNetwork();
+  });
+});
+
+describe("a tool that is not Terraform", () => {
+  it("runs in the sandbox with the shell's environment and no Terraform plugin cache", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, sandbox } = await load();
+    finishNext("{}");
+    const result = await sandbox.runToolSandboxed(
+      "terraform",
+      ["version"],
+      "/work/repo",
+      { PYTHONUTF8: "1" },
+      "none",
+      1000,
+    );
+    expect(result.status).toBe(0);
+    const { env, args } = spawned();
+    expect(args).toContain("--net");
+    expect(env.PYTHONUTF8).toBe("1");
+    expect(env.HOME).toBe(join(tempDir, "shell-home"));
+    expect(env.TF_PLUGIN_CACHE_DIR).toBeUndefined();
+    expect(env.GITHUB_TOKEN).toBeUndefined();
+    await network.resetShellNetwork();
+  });
+});
+
 describe("what stays on the host", () => {
   it("runs fmt directly: it never loads a provider", async () => {
     probes({ unshare: 0, netns: 0 });

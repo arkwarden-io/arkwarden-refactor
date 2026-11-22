@@ -120,13 +120,18 @@ function onPath(cmd: string, path: string | undefined): boolean {
  * mounts read-only, and a provider an agent wrote must not be left in a cache a later
  * step trusts.
  */
-function sandboxEnv(extraEnv: Record<string, string> | undefined): Record<string, string> {
+function sandboxEnv(
+  extraEnv: Record<string, string> | undefined,
+  terraform = true,
+): Record<string, string> {
   const merged: Record<string, string | undefined> = { ...shellEnv("restricted"), ...extraEnv };
-  const home = shellHomeEnv();
-  const cache = join(home.XDG_CACHE_HOME ?? home.HOME ?? "", "terraform-plugins");
-  mkdirSync(cache, { recursive: true, mode: 0o700 });
-  merged.TF_PLUGIN_CACHE_DIR = cache;
-  merged.TF_IN_AUTOMATION = "1";
+  if (terraform) {
+    const home = shellHomeEnv();
+    const cache = join(home.XDG_CACHE_HOME ?? home.HOME ?? "", "terraform-plugins");
+    mkdirSync(cache, { recursive: true, mode: 0o700 });
+    merged.TF_PLUGIN_CACHE_DIR = cache;
+    merged.TF_IN_AUTOMATION = "1";
+  }
   return Object.fromEntries(
     Object.entries(merged).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
@@ -137,7 +142,7 @@ function sandboxEnv(extraEnv: Record<string, string> | undefined): Record<string
  * unsandboxed runner: `missing` for a binary that is not installed, status -1 for a command
  * that timed out, overran the output cap or never started.
  */
-export async function runTerraformSandboxed(
+export function runTerraformSandboxed(
   cmd: string,
   args: string[],
   cwd: string,
@@ -145,7 +150,24 @@ export async function runTerraformSandboxed(
   network: "shell" | "none",
   timeoutMs: number,
 ): Promise<RunResult> {
-  const env = sandboxEnv(extraEnv);
+  return runToolSandboxed(cmd, args, cwd, extraEnv, network, timeoutMs, true);
+}
+
+/**
+ * `runTerraformSandboxed` for any other tool that reads code or configuration out of the
+ * checked-out tree (a scanner, a policy engine): the same sandbox, the same env rules,
+ * the same `RunResult` contract. `terraform` adds the plugin-cache variables.
+ */
+export async function runToolSandboxed(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  extraEnv: Record<string, string> | undefined,
+  network: "shell" | "none",
+  timeoutMs: number,
+  terraform = false,
+): Promise<RunResult> {
+  const env = sandboxEnv(extraEnv, terraform);
   if (!onPath(cmd, env.PATH)) {
     return { status: -1, stdout: "", stderr: `${cmd}: not found on PATH`, missing: true };
   }
@@ -199,8 +221,9 @@ export function runTerraformSandboxedSync(
   args: string[],
   cwd: string,
   timeoutMs: number,
+  terraform = true,
 ): RunResult {
-  const env = sandboxEnv(undefined);
+  const env = sandboxEnv(undefined, terraform);
   if (!onPath(cmd, env.PATH)) {
     return { status: -1, stdout: "", stderr: `${cmd}: not found on PATH`, missing: true };
   }

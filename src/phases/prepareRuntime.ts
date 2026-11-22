@@ -4,6 +4,7 @@ import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { configureShellNetwork } from "#app/mcp/shellNetwork";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
+import { markAgentMayWriteTree } from "#app/mcp/terraform/treeTools";
 import { markTreeUntrusted, untrustedEventReason } from "#app/mcp/terraform/treeTrust";
 import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
 import { initToolState, type ToolState } from "#app/toolState";
@@ -150,6 +151,8 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   // model introspection whichever harness then runs.
   const reviewEntry = classifyReviewEntry(payload);
   const runsAnAgent = reviewEntry.kind === "none" || reviewEntry.kind === "review";
+  // an agent that can write the checkout makes the scanners that read its config run sandboxed
+  if (runsAnAgent) markAgentMayWriteTree();
   let authorizedModels = new Set<string>();
   if (runsAnAgent) {
     // The baseline→Codex-auth→authorized ordering is owned by captureModelAuthority;

@@ -6,8 +6,13 @@ import { type } from "arktype";
 import { resolveAllowedPaths } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
-import { run as runSubprocess } from "#app/mcp/terraform/subprocess";
+import { run as runSubprocess, SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
+import {
+  runTreeToolSandboxedSync,
+  treeToolRefusal,
+  treeToolRoute,
+} from "#app/mcp/terraform/treeTools";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 
@@ -36,7 +41,27 @@ export interface TagRunners {
   run: typeof runSubprocess;
 }
 
-const realRunners: TagRunners = { run: runSubprocess };
+/**
+ * terratag reads the provider schema of the initialised tree, which starts the tree's own
+ * provider binaries, and rewrites the files in place. It runs in the sandbox, with no route
+ * out (the tree is already initialised), or not at all where CI has no sandbox to give.
+ */
+const routedRun: typeof runSubprocess = (cmd, args, cwd, extraEnv) => {
+  const route = treeToolRoute();
+  if (route === "sandbox") return runTreeToolSandboxedSync(cmd, args, cwd, SUBPROCESS_TIMEOUT_MS);
+  if (route === "refused") {
+    return {
+      status: -1,
+      stdout: "",
+      stderr: treeToolRefusal("terratag"),
+      missing: false,
+      refused: true,
+    };
+  }
+  return runSubprocess(cmd, args, cwd, extraEnv);
+};
+
+const realRunners: TagRunners = { run: routedRun };
 
 /** the guardrail helper wants the run-level context; the local tool context
  *  carries exactly the fields it reads (allowedPaths, docs, toolsEnabled,
@@ -187,6 +212,7 @@ export function runTag(
   const before = snapshot(cwd, files);
   const priorBackups = new Set(files.filter((f) => existsSync(join(cwd, `${f}.bak`))));
   const r = runners.run("terratag", args, cwd);
+  if (r.refused) return toolSkip("sandbox_unavailable", r.stderr);
   if (r.missing) {
     return toolSkip(
       "terratag_not_installed",

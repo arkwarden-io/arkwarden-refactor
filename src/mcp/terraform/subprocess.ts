@@ -275,7 +275,7 @@ export function createSlotLimiter(max: number): <T>(fn: () => Promise<T>) => Pro
  * for memory reads as a scanner that found nothing. Sized from the cores, with a
  * floor of two so a one-core host still overlaps a slow process with a fast one.
  */
-const processSlot = createSlotLimiter(Math.max(2, availableParallelism()));
+export const processSlot = createSlotLimiter(Math.max(2, availableParallelism()));
 
 /**
  * `run`, without blocking the event loop — the ONLY difference. Same restricted

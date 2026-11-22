@@ -7,6 +7,11 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
+import {
+  runTreeToolSandboxedSync,
+  treeToolRefusal,
+  treeToolRoute,
+} from "#app/mcp/terraform/treeTools";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 
@@ -136,6 +141,23 @@ type ConftestRun =
   | { ok: true; result: PolicyResult }
   | { ok: false; code: "conftest_not_installed" | "conftest_failed"; message: string };
 
+/** conftest in the sandbox, shaped like the `spawnSync` result the host run produces. */
+function sandboxedConftest(
+  args: string[],
+  cwd: string,
+): { status: number | null; stdout: string; stderr: string; error?: Error } {
+  const r = runTreeToolSandboxedSync("conftest", args, cwd, SUBPROCESS_TIMEOUT_MS);
+  if (r.missing) {
+    return {
+      status: null,
+      stdout: "",
+      stderr: "",
+      error: Object.assign(new Error("ENOENT"), { code: "ENOENT" }),
+    };
+  }
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
 /** Run conftest over `targetFile` with the Rego in `policyDir`. Never throws. */
 export function runConftest(
   cwd: string,
@@ -144,15 +166,24 @@ export function runConftest(
   extraArgs: string[] = [],
 ): ConftestRun {
   const args = ["test", "--output", "json", ...extraArgs, "-p", policyDir, targetFile];
-  const r = spawnSync("conftest", args, {
-    cwd,
-    encoding: "utf-8",
-    env: resolveEnv("restricted") as NodeJS.ProcessEnv,
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 64 * 1024 * 1024,
-    // bound a hung conftest (e.g. a policy that pulls a remote bundle).
-    timeout: SUBPROCESS_TIMEOUT_MS,
-  });
+  // the Rego is the tree's own, and OPA can make HTTP requests and read files from it: it
+  // runs where the agent's shell runs, with no route out, or not at all (see treeTools.ts)
+  const route = treeToolRoute();
+  if (route === "refused") {
+    return { ok: false, code: "conftest_failed", message: treeToolRefusal("conftest") };
+  }
+  const r =
+    route === "sandbox"
+      ? sandboxedConftest(args, cwd)
+      : spawnSync("conftest", args, {
+          cwd,
+          encoding: "utf-8",
+          env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer: 64 * 1024 * 1024,
+          // bound a hung conftest (e.g. a policy that pulls a remote bundle).
+          timeout: SUBPROCESS_TIMEOUT_MS,
+        });
   if (r.error && (r.error as NodeJS.ErrnoException).code === "ENOENT") {
     return {
       ok: false,

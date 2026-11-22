@@ -1981,6 +1981,43 @@ describe("CreatePullRequestReviewTool", () => {
       ).rejects.toThrow(/bound to #5; refusing to submit a binding review/);
       expect(createReview).not.toHaveBeenCalled();
     });
+
+    describe("in a run bound to no pull request (pull_request_target, a review event, a dispatch)", () => {
+      const submitUnbound = async (createdTargets: number[]) => {
+        const createReview = vi.fn().mockResolvedValue({ data: { id: 9 } });
+        const submitReview = vi.fn().mockResolvedValue(reviewResponse(9));
+        const ctx = makeCtx({
+          payload: { event: { trigger: "unknown" } },
+          toolState: { ...snapshotState(), createdTargets: new Set(createdTargets) },
+          octokit: {
+            rest: {
+              pulls: {
+                createReview,
+                submitReview,
+                get: vi.fn().mockResolvedValue(trustedPr(FULL_SHA)),
+              },
+            },
+          },
+        });
+        await runTool(CreatePullRequestReviewTool(ctx), {
+          pull_number: 5,
+          commit_id: FULL_SHA,
+          body: "> ℹ️ looks fine",
+          approved: true,
+        });
+        return (submitReview.mock.calls[0]?.[0] ?? createReview.mock.calls[0]?.[0]) as {
+          event: string;
+        };
+      };
+
+      it("still judges the pull request itself: a collaborator's, from this repository, is approved", async () => {
+        expect((await submitUnbound([])).event).toBe("APPROVE");
+      });
+
+      it("never gives a verdict on a pull request the run opened, whoever the token reads as", async () => {
+        expect((await submitUnbound([5])).event).toBe("COMMENT");
+      });
+    });
   });
 
   it("cleans up the pending draft when the submit step fails", async () => {

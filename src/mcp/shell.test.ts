@@ -144,19 +144,25 @@ describe("getSandboxMethod", () => {
     );
   });
 
-  it("does not take unprivileged unshare as root, which has no privilege drop to keep the seals", async () => {
+  it("has no sandbox as root even where every probe would pass: root has no privilege drop to keep the seals", async () => {
     vi.stubEnv("CI", "true");
     vi.doMock("node:os", async (importOriginal) => {
       const actual = await importOriginal<typeof import("node:os")>();
       return { ...actual, userInfo: () => ({ ...actual.userInfo(), uid: 0, gid: 0 }) };
     });
-    // every probe would pass: the unprivileged one must not even be tried
+    // `sudo unshare ... setpriv --reuid=0` would pass its probe and drop nothing
     cp.spawnSync.mockReturnValue({ status: 0 });
     const shell = await loadShell();
-    expect(shell.getSandboxMethod()).toBe("sudo-unshare");
-    expect(cp.spawnSync).toHaveBeenCalledTimes(1);
-    expect(cp.spawnSync.mock.calls[0]?.[0]).toBe("/usr/bin/sudo");
+    expect(shell.getSandboxMethod()).toBe("none");
+    expect(shell.sandboxMode()).toBe("unavailable");
+    expect(cp.spawnSync).not.toHaveBeenCalled();
     vi.doUnmock("node:os");
+  });
+
+  it("will not build a privilege drop to root", async () => {
+    const shell = await loadShell();
+    expect(() => shell.dropPrivilegesArgs(0, 0)).toThrow(/as root/);
+    expect(shell.dropPrivilegesArgs(1000, 1000)).toContain("--reuid=1000");
   });
 
   it("has no sandbox as root where sudo is missing, so CI refuses rather than runs unsealed", async () => {
