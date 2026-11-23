@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as diagramRendererModule from "#app/mcp/terraform/diagramRenderer";
 import {
   cutGraph,
   DIAGRAM_GRAPH_PATH,
@@ -12,14 +13,20 @@ import {
   parseGraph,
   pickNodes,
   prepareDiagramRenderer,
+  RENDERER_TIMEOUT_MS,
   readGraphFile,
   refuseDiagram,
   renderReviewDiagram,
   resetDiagramWarning,
+  runRenderer,
 } from "#app/mcp/terraform/reviewDiagram";
 import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
+import type { RunResult } from "#app/mcp/terraform/subprocess";
 import type { Concern } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+
+const treeTools = vi.hoisted(() => ({ runTreeToolSandboxed: vi.fn() }));
+vi.mock("#app/mcp/terraform/treeTools", () => treeTools);
 
 const node = (over: Record<string, unknown>) => ({ kind: "resource", account: "1", ...over });
 
@@ -251,7 +258,7 @@ describe("renderReviewDiagram", () => {
   const deps = (over: Partial<DiagramDeps> = {}): DiagramDeps => ({
     readGraph: () => JSON.stringify(graphDoc()),
     changed: async () => ["aws_iam_role.app"],
-    render: (args) => {
+    render: async (args) => {
       seen = {
         args,
         graph: JSON.parse(readFileSync(args[1] as string, "utf8")),
@@ -347,21 +354,21 @@ describe("renderReviewDiagram", () => {
   });
 
   it("warns once, and adds nothing, when the renderer is not available", async () => {
-    const render = () => ({ status: -1, stdout: "", stderr: "", missing: true });
+    const render = async () => ({ status: -1, stdout: "", stderr: "", missing: true });
     expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain("not available");
   });
 
   it("does not repeat a warning for the next review in the same run", async () => {
-    const render = () => ({ status: -1, stdout: "", stderr: "", missing: true });
+    const render = async () => ({ status: -1, stdout: "", stderr: "", missing: true });
     await renderReviewDiagram(input(), deps({ render }));
     await renderReviewDiagram(input(), deps({ render }));
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("keeps what the renderer printed on failure out of the log", async () => {
-    const render = () => ({
+    const render = async () => ({
       status: 1,
       stdout: "",
       stderr: "bad node secret-bucket-name",
@@ -372,20 +379,81 @@ describe("renderReviewDiagram", () => {
     expect(String(warn.mock.calls[0]?.[0])).not.toContain("secret-bucket-name");
   });
 
+  it("warns once, and draws nothing, when the runner cannot sandbox the renderer", async () => {
+    const render = async () => ({
+      status: -1,
+      stdout: "",
+      stderr: "not run: no unshare",
+      missing: false,
+      refused: true as const,
+    });
+    expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("cannot sandbox");
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain("no unshare");
+  });
+
+  it("warns once, and draws nothing, when the renderer runs out of time", async () => {
+    const render = async () => ({
+      status: -1,
+      stdout: "",
+      stderr: "node timed out",
+      missing: false,
+    });
+    expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("did not complete");
+  });
+
+  it("leaves the event loop free while the renderer works", async () => {
+    let release: (() => void) | undefined;
+    const render = () =>
+      new Promise<RunResult>((resolve) => {
+        release = () =>
+          resolve({ status: 0, stdout: "flowchart TB\n  n0\n", stderr: "", missing: false });
+      });
+    const drawing = renderReviewDiagram(input(), deps({ render }));
+    // a timer set while the renderer is "running" fires before it finishes
+    let ticked = false;
+    await new Promise<void>((resolve) =>
+      setTimeout(() => {
+        ticked = true;
+        resolve();
+      }, 5),
+    );
+    expect(ticked).toBe(true);
+    release?.();
+    expect(await drawing).toContain("flowchart TB");
+  });
+
   it("refuses a diagram that holds a code fence", async () => {
-    const render = () => ({ status: 0, stdout: "flowchart TB\n```\n", stderr: "", missing: false });
+    const render = async () => ({
+      status: 0,
+      stdout: "flowchart TB\n```\n",
+      stderr: "",
+      missing: false,
+    });
     expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
     expect(String(warn.mock.calls[0]?.[0])).toContain("code fence");
   });
 
   it("refuses a diagram over 45,000 characters", async () => {
-    const render = () => ({ status: 0, stdout: "a".repeat(45_001), stderr: "", missing: false });
+    const render = async () => ({
+      status: 0,
+      stdout: "a".repeat(45_001),
+      stderr: "",
+      missing: false,
+    });
     expect(await renderReviewDiagram(input(), deps({ render }))).toBe("");
     expect(String(warn.mock.calls[0]?.[0])).toContain("more than 45000");
   });
 
   it("refuses a diagram the review body has no room for", async () => {
-    const render = () => ({ status: 0, stdout: "a".repeat(10_000), stderr: "", missing: false });
+    const render = async () => ({
+      status: 0,
+      stdout: "a".repeat(10_000),
+      stderr: "",
+      missing: false,
+    });
     expect(await renderReviewDiagram(input({ bodyLength: 55_000 }), deps({ render }))).toBe("");
     expect(warn).toHaveBeenCalledTimes(1);
   });
@@ -394,7 +462,7 @@ describe("renderReviewDiagram", () => {
     const changed = async () => {
       throw "not an error";
     };
-    const render = () => {
+    const render = async () => {
       throw new Error("spawn failed");
     };
     await expect(renderReviewDiagram(input(), deps({ changed, render }))).resolves.toBe("");
@@ -439,5 +507,51 @@ describe("prepareDiagramRenderer", () => {
     );
     expect(out).toBe("");
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runRenderer", () => {
+  const BYTES = new TextEncoder().encode("export default 1;");
+
+  beforeEach(() => {
+    resetDiagramWarning();
+    treeTools.runTreeToolSandboxed.mockReset();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const fetching = () => ({
+    fetch: vi.fn() as unknown as typeof fetch,
+    timeoutMs: 1_000,
+  });
+
+  it("is missing until a renderer was fetched, and starts nothing", async () => {
+    const result = await runRenderer(["graph", "g.json"], "/tmp/x");
+    expect(result.missing).toBe(true);
+    expect(treeTools.runTreeToolSandboxed).not.toHaveBeenCalled();
+  });
+
+  it("runs the checked bytes in the sandbox with no network and a short timeout, off the event loop", async () => {
+    vi.spyOn(diagramRendererModule, "fetchDiagramRenderer").mockResolvedValue(BYTES);
+    await prepareDiagramRenderer(true, fetching());
+    let finish: ((r: RunResult) => void) | undefined;
+    treeTools.runTreeToolSandboxed.mockImplementation(
+      () => new Promise<RunResult>((resolve) => (finish = resolve)),
+    );
+    const running = runRenderer(["graph", "g.json", "-f", "mermaid"], "/tmp/x");
+    // it is a promise: nothing blocked while the sandboxed process works
+    expect(running).toBeInstanceOf(Promise);
+    expect(treeTools.runTreeToolSandboxed).toHaveBeenCalledTimes(1);
+    const [cmd, args, cwd, env, network, timeout, input] = treeTools.runTreeToolSandboxed.mock
+      .calls[0] as [string, string[], string, unknown, string, number, Uint8Array];
+    expect(cmd).toBe(process.execPath);
+    expect(args).toEqual(["--input-type=module", "-", "graph", "g.json", "-f", "mermaid"]);
+    expect(cwd).toBe("/tmp/x");
+    expect(env).toBeUndefined();
+    expect(network).toBe("none");
+    expect(timeout).toBe(RENDERER_TIMEOUT_MS);
+    expect(timeout).toBeLessThanOrEqual(60_000);
+    expect(input).toBe(BYTES);
+    finish?.({ status: 0, stdout: "ok", stderr: "", missing: false });
+    expect((await running).stdout).toBe("ok");
   });
 });

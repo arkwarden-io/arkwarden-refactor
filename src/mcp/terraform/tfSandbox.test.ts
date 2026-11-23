@@ -49,6 +49,7 @@ vi.mock("#app/utils/cli", () => ({
 class FakeProc extends EventEmitter {
   stdout = Object.assign(new EventEmitter(), { setEncoding: vi.fn() });
   stderr = Object.assign(new EventEmitter(), { setEncoding: vi.fn() });
+  stdin = Object.assign(new EventEmitter(), { end: vi.fn() });
   pid: number | undefined = 4242;
   unref = vi.fn();
   kill = vi.fn(() => true);
@@ -488,6 +489,60 @@ describe("a tool that is not Terraform", () => {
     expect(env.TF_PLUGIN_CACHE_DIR).toBeUndefined();
     expect(env.GITHUB_TOKEN).toBeUndefined();
     await network.resetShellNetwork();
+  });
+});
+
+describe("a program given on stdin", () => {
+  it("runs by its path in a namespace with no route, with the bytes on a pipe it then closes", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, sandbox } = await load();
+    const proc = finishNext("flowchart TB");
+    const bytes = new TextEncoder().encode("export {};");
+    const result = await sandbox.runToolSandboxed(
+      process.execPath,
+      ["--input-type=module", "-", "graph", "g.json"],
+      "/work/repo",
+      undefined,
+      "none",
+      1000,
+      false,
+      bytes,
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("flowchart TB");
+    const [, , options] = cp.spawn.mock.calls[0] as [string, string[], { stdio: unknown[] }];
+    expect(options.stdio).toEqual(["pipe", "pipe", "pipe"]);
+    expect(proc.stdin.end).toHaveBeenCalledWith(bytes);
+    const call = spawned();
+    expect(call.args).toContain("--net");
+    expect(call.args.at(-1)).toContain(`'${process.execPath}' '--input-type=module' '-'`);
+    await network.resetShellNetwork();
+  });
+
+  it("leaves stdin empty for a command that has no input", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, sandbox } = await load();
+    const proc = finishNext("{}");
+    await sandbox.runToolSandboxed("terraform", ["version"], "/work/repo", undefined, "none", 1000);
+    const [, , options] = cp.spawn.mock.calls[0] as [string, string[], { stdio: unknown[] }];
+    expect(options.stdio[0]).toBe("ignore");
+    expect(proc.stdin.end).not.toHaveBeenCalled();
+    await network.resetShellNetwork();
+  });
+
+  it("reports a program that is not there as missing", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { sandbox } = await load();
+    const result = await sandbox.runToolSandboxed(
+      join(tempDir, "no-such-node"),
+      [],
+      "/work/repo",
+      undefined,
+      "none",
+      1000,
+    );
+    expect(result.missing).toBe(true);
+    expect(cp.spawn).not.toHaveBeenCalled();
   });
 });
 

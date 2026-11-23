@@ -1,5 +1,5 @@
 import { accessSync, constants, mkdirSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
 import { shSingleQuote } from "#app/mcp/sandboxSeal";
@@ -103,16 +103,21 @@ export function sandboxUnavailableRun(args: readonly string[]): RunResult {
 }
 
 function onPath(cmd: string, path: string | undefined): boolean {
-  for (const dir of (path ?? "").split(delimiter)) {
-    if (!dir) continue;
+  // a command given as a path (the engine's own node) is that file, wherever PATH points
+  const candidates = isAbsolute(cmd)
+    ? [cmd]
+    : (path ?? "")
+        .split(delimiter)
+        .filter(Boolean)
+        .map((dir) => join(dir, cmd));
+  for (const candidate of candidates) {
     try {
-      const candidate = join(dir, cmd);
       if (statSync(candidate).isFile()) {
         accessSync(candidate, constants.X_OK);
         return true;
       }
     } catch {
-      // not in this directory
+      // not there
     }
   }
   return false;
@@ -171,6 +176,7 @@ export async function runToolSandboxed(
   network: "shell" | "none",
   timeoutMs: number,
   terraform = false,
+  input?: Uint8Array,
 ): Promise<RunResult> {
   const env = sandboxEnv(extraEnv, terraform);
   if (!onPath(cmd, env.PATH)) {
@@ -191,6 +197,7 @@ export async function runToolSandboxed(
       timeout: timeoutMs,
       network,
       ...(egressHosts === undefined ? {} : { egressHosts }),
+      ...(input === undefined ? {} : { input }),
       captureLimit: DEFAULT_MAX_BUFFER,
     });
     if (result.spawnError !== undefined) {

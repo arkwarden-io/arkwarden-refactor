@@ -10,9 +10,12 @@
  * (`infraharvest/graph/v1`). This module cuts that graph down to the changed resources and
  * the ones they refer to or are referred to by, lays the review's introduced findings over
  * it, and hands both to the renderer, a separate program the action downloads itself
- * when the input is on (`diagramRenderer.ts`: pinned by URL and sha256, checked before
- * it is stored and again before each run). The renderer is only ever run as a child
- * process of `node`, never imported.
+ * when the input is on (`diagramRenderer.ts`: pinned by URL and sha256, checked once, when
+ * it is fetched; the bytes then stay in this process's memory and reach each run on its
+ * stdin, so there is no file to swap). The renderer is never imported: it runs as a child
+ * process of `node` in the engine's sandbox with no network, for no more than
+ * `RENDERER_TIMEOUT_MS`, and asynchronously, because the engine's event loop also serves the
+ * MCP and gate servers, and a graph from a pull request can make the renderer slow.
  *
  * WHAT IS UNTRUSTED. The graph is a file from the pull request's head, so it is read as
  * data: a regular file inside the checkout, capped in size, checked for its shape before
@@ -27,7 +30,8 @@ import { errorMessage } from "@infraweaver-io/core/errors";
 import { summarizeTerraformResourceDiff } from "#app/mcp/changeSummary";
 import { fetchDiagramRenderer, type RendererFetchDeps } from "#app/mcp/terraform/diagramRenderer";
 import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
-import { type RunResult, run } from "#app/mcp/terraform/subprocess";
+import type { RunResult } from "#app/mcp/terraform/subprocess";
+import { runTreeToolSandboxed } from "#app/mcp/terraform/treeTools";
 import { log } from "#app/utils/cli";
 import { gitExecAsync } from "#app/utils/gitExec";
 
@@ -113,14 +117,30 @@ export async function prepareDiagramRenderer(
   }
 }
 
-/** Run the fetched renderer as its own `node` process, its checked bytes given on stdin. */
-function runRenderer(args: string[], cwd: string): RunResult {
-  if (!rendererBytes) return { status: -1, stdout: "", stderr: "", missing: true };
-  return run(
+/**
+ * The longest a drawing may take. The graph is cut to the changed resources first, and the
+ * renderer draws a few hundred nodes in well under a second; a review is not held up longer
+ * than this for a picture.
+ */
+export const RENDERER_TIMEOUT_MS = 30_000;
+
+/**
+ * Run the fetched renderer as its own `node` process, its checked bytes given on stdin, in the
+ * engine's sandbox with no network (the shell's namespaces and seals, a throwaway home, no
+ * credentials). It reads the graph and findings files in `cwd` and prints the diagram. Never on the
+ * host in CI: a runner that cannot give the sandbox reports `refused`.
+ */
+export function runRenderer(args: string[], cwd: string): Promise<RunResult> {
+  if (!rendererBytes) {
+    return Promise.resolve({ status: -1, stdout: "", stderr: "", missing: true });
+  }
+  return runTreeToolSandboxed(
     process.execPath,
     ["--input-type=module", "-", ...args],
     cwd,
     undefined,
+    "none",
+    RENDERER_TIMEOUT_MS,
     rendererBytes,
   );
 }
@@ -319,7 +339,7 @@ async function changedAddresses(base: string, head: string): Promise<string[]> {
 export interface DiagramDeps {
   readGraph: (cwd: string) => string | null;
   changed: (base: string, head: string) => Promise<string[]>;
-  render: (args: string[], cwd: string) => RunResult;
+  render: (args: string[], cwd: string) => Promise<RunResult>;
 }
 
 const defaultDeps: DiagramDeps = {
@@ -387,11 +407,19 @@ export async function renderReviewDiagram(
     writeFileSync(graphFile, JSON.stringify(cut));
     writeFileSync(findingsFile, JSON.stringify(findingsDocument(cut, findings)));
 
-    const result = deps.render(
+    const result = await deps.render(
       ["graph", graphFile, "--findings", findingsFile, "-f", "mermaid"],
       dir,
     );
     if (result.missing) throw new Error("the diagram renderer is not available");
+    if (result.refused) {
+      throw new Error("this runner cannot sandbox the diagram renderer, so it was not run");
+    }
+    if (result.status === -1) {
+      throw new Error(
+        `the diagram renderer did not complete (it ran over ${RENDERER_TIMEOUT_MS / 1000}s, or could not start)`,
+      );
+    }
     if (result.status !== 0) {
       // what the renderer says can hold names from the graph: the exit code is enough
       throw new Error(`the diagram renderer exited with ${result.status}`);

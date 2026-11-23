@@ -496,6 +496,9 @@ const noOutstandingThreadsPage = () => ({
   },
 });
 
+/** a run bound to pull request #5: the one a binding verdict can land on */
+const BOUND_TO_5 = { event: { trigger: "unknown", issue_number: 5 } };
+
 /** a pull request from this repository by a collaborator: the only kind a binding verdict may land on */
 function trustedPr(sha: string, over: Record<string, unknown> = {}) {
   return {
@@ -838,6 +841,7 @@ describe("CreatePullRequestReviewTool", () => {
       .mockResolvedValueOnce(trustedPr("sha1"))
       .mockResolvedValue(trustedPr("sha2"));
     const ctx = makeCtx({
+      payload: BOUND_TO_5,
       toolState: snapshotState(),
       octokit: { rest: { pulls: { createReview, get } } },
     });
@@ -851,6 +855,7 @@ describe("CreatePullRequestReviewTool", () => {
   it("approves when the head is still the commit the review covers", async () => {
     const createReview = vi.fn().mockResolvedValue(reviewResponse(72));
     const ctx = makeCtx({
+      payload: BOUND_TO_5,
       toolState: snapshotState(),
       octokit: {
         rest: {
@@ -875,6 +880,7 @@ describe("CreatePullRequestReviewTool", () => {
     // default makeCtx graphql returns no outstanding threads.
     const createReview = vi.fn().mockResolvedValue(reviewResponse(70));
     const ctx = makeCtx({
+      payload: BOUND_TO_5,
       toolState: snapshotState(),
       octokit: { rest: { pulls: { createReview } } },
     });
@@ -893,6 +899,7 @@ describe("CreatePullRequestReviewTool", () => {
     // report_progress posted a second, summary comment beside the review.
     const createReview = vi.fn().mockResolvedValue(reviewResponse(73));
     const ctx = makeCtx({
+      payload: BOUND_TO_5,
       toolState: snapshotState(),
       octokit: { rest: { pulls: { createReview } } },
     });
@@ -923,6 +930,7 @@ describe("CreatePullRequestReviewTool", () => {
     const createReview = vi.fn().mockResolvedValue({ data: { id: 71 } });
     const submitReview = vi.fn().mockResolvedValue(reviewResponse(71));
     const ctx = makeCtx({
+      payload: BOUND_TO_5,
       prApproveEnabled: true,
       toolState: snapshotState(),
       octokit: { rest: { pulls: { createReview, submitReview } } },
@@ -1038,6 +1046,7 @@ describe("CreatePullRequestReviewTool", () => {
       const createReview = vi.fn().mockResolvedValue({ data: { id: 90 } });
       const submitReview = vi.fn().mockResolvedValue(reviewResponse(90));
       const ctx = makeCtx({
+        payload: BOUND_TO_5,
         toolState: snapshotState(),
         octokit: { rest: { pulls: { createReview, submitReview } } },
       });
@@ -1983,7 +1992,10 @@ describe("CreatePullRequestReviewTool", () => {
     });
 
     describe("in a run bound to no pull request (pull_request_target, a review event, a dispatch)", () => {
-      const submitUnbound = async (createdTargets: number[]) => {
+      const submitUnbound = async (
+        createdTargets: number[],
+        verdict: Record<string, unknown> = { approved: true },
+      ) => {
         const createReview = vi.fn().mockResolvedValue({ data: { id: 9 } });
         const submitReview = vi.fn().mockResolvedValue(reviewResponse(9));
         const ctx = makeCtx({
@@ -2003,15 +2015,16 @@ describe("CreatePullRequestReviewTool", () => {
           pull_number: 5,
           commit_id: FULL_SHA,
           body: "> ℹ️ looks fine",
-          approved: true,
+          ...verdict,
         });
         return (submitReview.mock.calls[0]?.[0] ?? createReview.mock.calls[0]?.[0]) as {
           event: string;
         };
       };
 
-      it("still judges the pull request itself: a collaborator's, from this repository, is approved", async () => {
-        expect((await submitUnbound([])).event).toBe("APPROVE");
+      it("gives no binding verdict, even on a collaborator's pull request from this repository", async () => {
+        expect((await submitUnbound([])).event).toBe("COMMENT");
+        expect((await submitUnbound([], { request_changes: true })).event).toBe("COMMENT");
       });
 
       it("never gives a verdict on a pull request the run opened, whoever the token reads as", async () => {

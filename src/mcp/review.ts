@@ -820,9 +820,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // submission time. A PR that cannot be read is not trusted.
       //
       // A run that is bound to a pull request refused any other above. A run with none
-      // (`pull_request_target`, a review event, a bare dispatch) has no such pull request to
-      // hold it to, so a pull request it opened itself is never one: the token that opened it
-      // can read as a collaborator, and the run would be voting on its own work.
+      // (`pull_request_target`, a review event, a bare dispatch) gives no binding verdict at
+      // all, and a pull request it opened itself is never one for any run: the token that
+      // opened it can read as a collaborator, and the run would be voting on its own work.
       const wantsBinding = approved === true || request_changes === true;
       const openedByThisRun = ctx.toolState.createdTargets?.has(pull_number) === true;
       if (wantsBinding && ctx.prApproveEnabled && openedByThisRun) {
@@ -830,8 +830,16 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           `#${pull_number} was opened by this run: no binding verdict, the review is posted as a comment`,
         );
       }
+      // An unbound run (a dispatch, a schedule, the CLI) has no pull request to hold it to, and
+      // it reads pull request text through its tools like any other run, so it has no binding
+      // verdict to give: the pull request must be the one the run is bound to.
+      if (wantsBinding && ctx.prApproveEnabled && bound === undefined) {
+        log.info(
+          `this run is bound to no pull request: no binding verdict on #${pull_number}, the review is posted as a comment`,
+        );
+      }
       const mayBind =
-        wantsBinding && ctx.prApproveEnabled && !openedByThisRun
+        wantsBinding && ctx.prApproveEnabled && !openedByThisRun && bound === pull_number
           ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number)
           : false;
 

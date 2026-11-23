@@ -169,10 +169,13 @@ resource that has an introduced finding. It is off by default.
   change that file in the pull request can change what is drawn. Treat the diagram as a picture, not
   as evidence.
 - **The renderer.** With `diagram: "true"` the action downloads one pinned file itself, in the action
-  process before the model runs, and stores it under the runner's temp directory. The URL and sha256
-  are pinned in the action; the hash is checked before the file is stored and again before every run,
-  and the file is run only as a separate `node` process, never loaded into the action. With
-  `diagram` off, nothing is downloaded. A failed or slow download (it is given 15 seconds) or a hash
+  process before the model runs, and keeps it in memory. The URL and sha256 are pinned in the action;
+  the hash is checked when the file is downloaded, and the checked bytes are handed to each run on its
+  standard input, so no file is written that anything else could replace. The file is run only as a
+  separate `node` process, never loaded into the action, in the same sandbox as Terraform (its own
+  namespaces and seals, no credentials) with no network and a 30-second limit, so a large graph in the
+  pull request cannot stall the review. Where a runner cannot give that sandbox, the diagram is left out.
+  With `diagram` off, nothing is downloaded. A failed or slow download (it is given 15 seconds) or a hash
   that does not match is one warning in the log, and the review is posted without a diagram. There is
   no workflow step to add.
 - **Limits.** The graph is read as data from the pull request's head: it must be a regular file inside
@@ -233,7 +236,7 @@ the whole review.
 | Review | `pull-requests: write` to submit the review. `contents: write` too if the engine should resolve the threads of fixed findings: GitHub requires it for resolving threads with `GITHUB_TOKEN`. Without it those threads stay open, and the review's verdict says how many. |
 | Apply | `contents: write` for the fix commit, `pull-requests: write` to resolve the applied threads. |
 
-A review is posted as a comment: the findings gate (the check) carries the decision. To let it submit a binding verdict instead (APPROVE, or REQUEST_CHANGES), set `pr_approve: "true"` in the workflow. It is read only from the workflow file, never from `.infraweaver.yml` or the Cloud, and a run steered by someone below write access never approves. The verdict is also judged on the pull request itself when it is submitted: on a pull request from a fork, or by an author who is not an owner, member or collaborator, or on any pull request other than the one the run is bound to, it is posted as a comment (or, for another pull request, refused).
+A review is posted as a comment: the findings gate (the check) carries the decision. To let it submit a binding verdict instead (APPROVE, or REQUEST_CHANGES), set `pr_approve: "true"` in the workflow. It is read only from the workflow file, never from `.infraweaver.yml` or the Cloud, and a run steered by someone below write access never approves. The verdict is also judged on the pull request itself when it is submitted: on a pull request from a fork, or by an author who is not an owner, member or collaborator, or in a run bound to no pull request (`workflow_dispatch`, a schedule, the CLI), it is posted as a comment; on any pull request other than the one the run is bound to, it is refused.
 
 ## Outputs
 

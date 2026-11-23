@@ -1063,6 +1063,8 @@ export async function runSandboxed(params: {
    * `shell_network: open`, which is its own explicit opt-out.
    */
   egressHosts?: readonly string[];
+  /** bytes written to the command's stdin, which is then closed; without it stdin is empty. */
+  input?: Uint8Array;
   /** the most of each stream kept in memory (the tail); default {@link MAX_CAPTURE_CHARS}. */
   captureLimit?: number;
 }): Promise<SandboxedRun> {
@@ -1073,11 +1075,17 @@ export async function runSandboxed(params: {
     command: params.command,
     env: params.env,
     cwd: params.cwd,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [params.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     timeoutMs: params.timeout,
     offline,
     ...(params.egressHosts === undefined ? {} : { egressHosts: params.egressHosts }),
   });
+
+  if (params.input !== undefined) {
+    // a command that exits without reading its input closes the pipe: not a failure of ours
+    proc.stdin?.on("error", () => {});
+    proc.stdin?.end(params.input);
+  }
 
   // bound the in-memory accumulators so a child that streams more than
   // MAX_CAPTURE_CHARS before exiting can't OOM the runner before capOutput runs.
