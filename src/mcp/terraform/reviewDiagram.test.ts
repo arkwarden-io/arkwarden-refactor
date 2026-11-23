@@ -409,7 +409,7 @@ describe("the same address in two roots of one environment", () => {
     );
   });
 
-  it("gives the renderer a graph without roots, and places the finding on its own node", async () => {
+  it("gives the renderer the graph with its roots, and places the finding on its own node", async () => {
     const out = await renderReviewDiagram(
       {
         cwd: "/repo",
@@ -430,7 +430,8 @@ describe("the same address in two roots of one environment", () => {
             { severity: "high", rule_id: "trivy:AVD-1", type: "aws_vpc", id: "vpc-2" },
           ]);
           expect(graph.nodes.map((n: { id: string }) => n.id)).toEqual(["vpc-2", "sub-2"]);
-          expect(graph.nodes.every((n: Record<string, unknown>) => !("root" in n))).toBe(true);
+          // the pinned renderer reads roots since Terragram CLI 0.2.0, so they are passed on
+          expect(graph.nodes.every((n: Record<string, unknown>) => typeof n.root === "string")).toBe(true);
           return { status: 0, stdout: "flowchart TB\n  n0\n", stderr: "", missing: false };
         },
       },

@@ -338,15 +338,6 @@ export function cutGraph(
 }
 
 /**
- * The graph as the pinned renderer reads it: without `root`, which it does not know until its
- * pin is a release that does. The roots have done their work by then: the findings name the
- * type and ID of their node, and the cut holds only the nodes in the root that changed.
- */
-function forRenderer(graph: GraphDoc): GraphDoc {
-  return { ...graph, nodes: graph.nodes.map(({ root: _root, ...node }) => node) };
-}
-
-/**
  * The findings in the form the renderer places on a node: the severity, the rule, and the
  * type and id of the node. A finding whose address is not a node of `graph` is left out.
  */
@@ -510,7 +501,7 @@ export async function renderReviewDiagram(
     dir = mkdtempSync(join(tmpdir(), "graph-diagram-"));
     const graphFile = join(dir, "graph.json");
     const findingsFile = join(dir, "findings.json");
-    writeFileSync(graphFile, JSON.stringify(forRenderer(cut)));
+    writeFileSync(graphFile, JSON.stringify(cut));
     writeFileSync(findingsFile, JSON.stringify(findingsDocument(cut, findings)));
 
     const result = await deps.render(
