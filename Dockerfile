@@ -12,7 +12,7 @@
 # local dogfood/test container (not the prod security boundary — see the note below),
 # but pinning costs nothing and keeps the build reproducible. Bump both together:
 # `docker buildx imagetools inspect ubuntu:24.04` (or the Docker Hub tags API).
-FROM ubuntu:24.04@sha256:786a8b558f7be160c6c8c4a54f9a57274f3b4fb1491cf65146521ae77ff1dc54
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -74,7 +74,8 @@ RUN mkdir -p /etc/apt/keyrings \
 # be exported onto the `bash` child), and trivy's takes the tag as a trailing
 # POSITIONAL argument. Without both, this RUN installs whatever shipped today —
 # exactly the exposure that made the March 2026 backdoored-trivy window dangerous.
-# checkov is pinned with `==` for the same reason.
+# checkov is pinned with `==` for the same reason, and lives in its own venv
+# (/opt/checkov): Ubuntu 26.04 ships python3-packaging, which pip cannot replace.
 #
 # These four pins are HAND-MAINTAINED. Renovate's custom regex manager used to
 # bump them in place; Dependabot has no equivalent (its Docker support covers
@@ -99,8 +100,10 @@ RUN ARCH="$(dpkg --print-architecture)" \
     && curl -fsSL "https://raw.githubusercontent.com/terraform-linters/tflint/${TFLINT_VERSION}/install_linux.sh" | bash \
     && curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_VERSION}/contrib/install.sh" | sh -s -- -b /usr/local/bin "${TRIVY_VERSION}" \
     && apt-get update -qq \
-    && apt-get install -qq -y --no-install-recommends python3-pip \
-    && pip3 install --no-cache-dir --break-system-packages "checkov==${CHECKOV_VERSION}" \
+    && apt-get install -qq -y --no-install-recommends python3-venv \
+    && python3 -m venv /opt/checkov \
+    && /opt/checkov/bin/pip install --no-cache-dir "checkov==${CHECKOV_VERSION}" \
+    && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov \
     && rm -rf /var/lib/apt/lists/*
 
 # Fail the BUILD if any tool resolved to something other than the pin above. The
