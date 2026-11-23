@@ -62,7 +62,12 @@ endpoint included). See the [security model](security-model.md) for how it works
 
 The allow-list starts with the npm, pnpm and yarn registries, PyPI and `files.pythonhosted.org`,
 `registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, GitHub (`github.com`,
-`api.github.com`, `codeload.github.com` and the release-asset hosts). Add your own in
+`api.github.com`, `codeload.github.com` and the release-asset hosts). Terraform and OpenTofu are given less of
+GitHub than that: `init` reaches `github.com` only where the tree's own `git::https://github.com`
+module sources, public-registry modules and non-`hashicorp` providers need it (with the release-asset hosts for
+the providers and `codeload.github.com` for a repository archive), and never `api.github.com`; `plan` reaches no
+GitHub host at all, not even one listed here, because `init` has already fetched what it uses. A module
+that only appears once another is downloaded is refused and logged; list its host here. Add your own in
 `.infraweaver.yml`:
 
 ```yaml
@@ -71,8 +76,8 @@ shell_network_allow:
   - "*.cdn.example.com"          # every subdomain of cdn.example.com (not the apex)
 ```
 
-**The allow-list limits destinations, not what is done at them.** GitHub stays in the defaults because
-Terraform module sources need it, and an authenticated upload to an allowed service (a `git push`, a
+**The allow-list limits destinations, not what is done at them.** GitHub stays in the shell's defaults because
+the tools it runs fetch from it, and an authenticated upload to an allowed service (a `git push`, a
 GitHub API write, an `npm` or PyPI publish) would go through if the agent held a token for it. So the
 shell's environment carries no GitHub or package-registry token: `GITHUB_TOKEN`, `GH_TOKEN`,
 `NPM_TOKEN`, `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and similar are removed by name, even if the

@@ -3,12 +3,33 @@
 // so they get the shell's namespaces, seals, home and network allow-list, and are never
 // run on the host from a CI runner that cannot sandbox them.
 import { EventEmitter } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cp = vi.hoisted(() => ({ spawn: vi.fn(), spawnSync: vi.fn() }));
+/** every egress proxy the run started: its socket and the hosts it allows. */
+const proxies = vi.hoisted(() => [] as Array<{ socketPath: string; hosts: readonly string[] }>);
+
+vi.mock("#app/mcp/shellEgressProxy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/shellEgressProxy")>();
+  return {
+    ...actual,
+    startEgressProxy: (opts: Parameters<typeof actual.startEgressProxy>[0]) => {
+      proxies.push({ socketPath: opts.socketPath, hosts: [...opts.hosts] });
+      return actual.startEgressProxy(opts);
+    },
+  };
+});
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
@@ -81,6 +102,7 @@ let binDir: string;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  proxies.length = 0;
   tempDir = mkdtempSync(join(tmpdir(), "iw-tfsandbox-"));
   binDir = join(tempDir, "bin");
   mkdirSync(binDir);
@@ -126,7 +148,8 @@ describe("terraform init in CI", () => {
     const script = call.args.at(-1) ?? "";
     // a relay to the egress proxy, and the seals the shell has
     expect(script).toContain("node:net");
-    expect(script).toContain(`'${network.egressSocketPath()}'`);
+    expect(proxies).toHaveLength(1);
+    expect(script).toContain(`'${proxies[0]?.socketPath}'`);
     expect(script).toContain("/work/repo/.git");
     // the command, quoted, last
     expect(script.endsWith("'terraform' 'init' '-input=false'")).toBe(true);
@@ -171,6 +194,113 @@ describe("terraform init in CI", () => {
     expect(result.refused).toBe(true);
     expect(result.stderr).toContain("network namespace");
     expect(cp.spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the GitHub hosts of init and plan", () => {
+  const GITHUB_HOSTS = [
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+  ];
+
+  /** a root with one file, under the temp dir the sandbox is pointed at. */
+  function root(main: string): string {
+    const dir = join(tempDir, "root");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "main.tf"), main);
+    return dir;
+  }
+
+  it("gives init no GitHub host when the tree names none, api.github.com least of all", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], root('resource "null_resource" "x" {}\n'));
+    expect(proxies).toHaveLength(1);
+    const hosts = proxies[0]?.hosts ?? [];
+    expect(hosts).toContain("registry.terraform.io");
+    expect(hosts).toContain("releases.hashicorp.com");
+    for (const github of GITHUB_HOSTS) expect(hosts).not.toContain(github);
+    await network.resetShellNetwork();
+  });
+
+  it("gives plan no GitHub host even one the repo allow-listed", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    const { resolveShellNetwork } = await import("#app/mcp/shellNetworkPolicy");
+    network.configureShellNetwork(
+      resolveShellNetwork("api.github.com, artifacts.corp.example.com", undefined).policy,
+    );
+    finishNext("{}");
+    await subprocess.runTfAsync(
+      ["plan", "-input=false"],
+      root('resource "null_resource" "x" {}\n'),
+      { AWS_ACCESS_KEY_ID: "AKIA" },
+    );
+    expect(proxies).toHaveLength(1);
+    const hosts = proxies[0]?.hosts ?? [];
+    expect(hosts).toContain("artifacts.corp.example.com");
+    for (const github of GITHUB_HOSTS) expect(hosts).not.toContain(github);
+    await network.resetShellNetwork();
+  });
+
+  it("gives init github.com, and only that, for a git:: module source, and plan no GitHub host", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    const dir = root(
+      'module "m" {\n  source = "git::https://github.com/acme/mod.git?ref=v1.0.0"\n}\n',
+    );
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], dir);
+    finishNext("{}");
+    await subprocess.runTfAsync(["plan", "-input=false"], dir, { AWS_ACCESS_KEY_ID: "AKIA" });
+    // the two commands get different lists, so each has its own proxy
+    expect(proxies).toHaveLength(2);
+    const initHosts = proxies[0]?.hosts ?? [];
+    expect(initHosts).toContain("github.com");
+    for (const github of GITHUB_HOSTS.filter((h) => h !== "github.com")) {
+      expect(initHosts).not.toContain(github);
+    }
+    const planHosts = proxies[1]?.hosts ?? [];
+    expect(planHosts).toContain("registry.terraform.io");
+    for (const github of GITHUB_HOSTS) expect(planHosts).not.toContain(github);
+    await network.resetShellNetwork();
+  });
+
+  it("gives the agent's shell every GitHub default all the same", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, sandbox } = await load();
+    finishNext("ok");
+    await sandbox.runToolSandboxed("terraform", ["fmt"], "/work/repo", undefined, "shell", 1000);
+    expect(proxies).toHaveLength(1);
+    for (const github of GITHUB_HOSTS) expect(proxies[0]?.hosts).toContain(github);
+    await network.resetShellNetwork();
+  });
+
+  it("keeps a GitHub host the repo itself allow-listed", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    const { resolveShellNetwork } = await import("#app/mcp/shellNetworkPolicy");
+    network.configureShellNetwork(resolveShellNetwork("api.github.com", undefined).policy);
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], root('resource "null_resource" "x" {}\n'));
+    expect(proxies[0]?.hosts).toContain("api.github.com");
+    expect(proxies[0]?.hosts).not.toContain("github.com");
+    await network.resetShellNetwork();
+  });
+
+  it("leaves shell_network: open as it is", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    network.configureShellNetwork({ mode: "open", hosts: [] });
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], root('resource "null_resource" "x" {}\n'));
+    expect(proxies).toHaveLength(0);
+    expect(spawned().args.at(-1)).not.toContain("node:net");
+    await network.resetShellNetwork();
   });
 });
 
@@ -229,17 +359,111 @@ describe("the egress proxy's socket", () => {
     const covered = network.egressSocketDir();
     finishNext("ok");
     await subprocess.runTfAsync(["init"], "/work/repo");
-    expect(network.egressSocketPath()?.startsWith(`${covered}/`)).toBe(true);
+    expect(proxies[0]?.socketPath.startsWith(`${covered}/`)).toBe(true);
     await network.resetShellNetwork();
   });
 
-  it("is left alone for a command that has the proxy as its route", async () => {
+  it("is bound to the one socket a proxied command may use, and the directory is covered", async () => {
     probes({ unshare: 0, netns: 0 });
     const { network, subprocess } = await load();
     finishNext("ok");
     await subprocess.runTfAsync(["init"], "/work/repo");
-    expect(spawned().args.at(-1)).not.toContain(`-t tmpfs tmpfs '${network.egressSocketDir()}`);
+    const script = spawned().args.at(-1) ?? "";
+    const dir = network.egressSocketDir();
+    const bound = network.egressBoundSocketPath();
+    const socket = proxies[0]?.socketPath ?? "";
+    // the mountpoint is outside the covered directory, so the cover does not hide it
+    expect(bound.startsWith(`${dir}/`)).toBe(false);
+    const bind = `'/usr/bin/mount' --bind '${socket}' '${bound}' || exit 125;`;
+    const cover = `'/usr/bin/mount' -t tmpfs tmpfs '${dir}' || exit 125;`;
+    expect(script).toContain(bind);
+    expect(script).toContain(cover);
+    // the socket is bound while it is still visible, then the directory is covered, both
+    // before the command gets its own PATH back, so nothing it runs can undo either
+    expect(script.indexOf(bind)).toBeLessThan(script.indexOf(cover));
+    expect(script.indexOf(cover)).toBeLessThan(script.indexOf("SANDBOX_PATH:-"));
+    // the mountpoint is where the sandboxed user can write: bind only onto the regular file,
+    // never through a symlink a previous command left in its place
+    const guard = `[ -f '${bound}' ] && [ ! -L '${bound}' ] || exit 125;`;
+    expect(script).toContain(guard);
+    expect(script.indexOf(guard)).toBeLessThan(script.indexOf(bind));
+    // the relay connects to the bound path, never to the socket in the covered directory
+    expect(script).toContain(` 3128 '${bound}' `);
+    expect(script).not.toContain(` 3128 '${socket}' `);
     await network.resetShellNetwork();
+  });
+
+  it("gives each command only its own proxy: init's is not plan's, and plan cannot reach init's", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    const dir = join(tempDir, "root");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "main.tf"),
+      'module "m" {\n  source = "git::https://github.com/acme/mod.git?ref=v1.0.0"\n}\n',
+    );
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], dir);
+    finishNext("{}");
+    await subprocess.runTfAsync(["plan", "-input=false"], dir);
+    expect(proxies).toHaveLength(2);
+    const bound = network.egressBoundSocketPath();
+    const covered = network.egressSocketDir();
+    for (const [index, proxy] of proxies.entries()) {
+      const script = spawned(index).args.at(-1) ?? "";
+      expect(script).toContain(`--bind '${proxy.socketPath}' '${bound}' || exit 125;`);
+      expect(script).toContain(`-t tmpfs tmpfs '${covered}' || exit 125;`);
+      // never the other proxy's socket: it is not bound anywhere
+      for (const other of proxies) {
+        if (other !== proxy) expect(script).not.toContain(other.socketPath);
+      }
+    }
+    await network.resetShellNetwork();
+  });
+
+  it("is bound and covered the same way when the sandbox runs through sudo", async () => {
+    probes({ unshare: 1, sudo: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    finishNext("ok");
+    await subprocess.runTfAsync(["init"], "/work/repo");
+    const call = spawned();
+    expect(call.cmd).toBe("/usr/bin/sudo");
+    const script = call.args.at(-1) ?? "";
+    const dir = network.egressSocketDir();
+    const bound = network.egressBoundSocketPath();
+    const bind = `--bind '${proxies[0]?.socketPath}' '${bound}' || exit 125;`;
+    expect(script).toContain(bind);
+    expect(script).toContain(`-t tmpfs tmpfs '${dir}' || exit 125;`);
+    // as root, before the privilege drop, and the relay (started as the user) uses the bound path
+    expect(script.indexOf(bind)).toBeLessThan(script.indexOf("setpriv"));
+    expect(script).toContain(`' -e `);
+    expect(script).toContain(` 3128 '${bound}' `);
+    await network.resetShellNetwork();
+  });
+
+  it("is covered, with nothing bound, for a command that has no route", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, subprocess } = await load();
+    finishNext("{}");
+    await subprocess.runTfAsync(["validate"], "/work/repo");
+    const script = spawned().args.at(-1) ?? "";
+    expect(script).toContain(
+      `'/usr/bin/mount' -t tmpfs tmpfs '${network.egressSocketDir()}' || exit 125;`,
+    );
+    expect(script).not.toContain(`' '${network.egressBoundSocketPath()}' || exit 125;`);
+    expect(script).not.toContain(network.egressBoundSocketPath());
+    await network.resetShellNetwork();
+  });
+
+  it("is a mountpoint made before any command starts, next to the directory", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network } = await load();
+    const dir = network.egressSocketDir();
+    const bound = network.egressBoundSocketPath();
+    expect(statSync(bound).isFile()).toBe(true);
+    expect(dirname(bound)).toBe(dirname(dir));
+    await network.resetShellNetwork();
+    expect(existsSync(bound)).toBe(false);
   });
 });
 

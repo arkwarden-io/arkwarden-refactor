@@ -3,7 +3,7 @@
 // with `pnpm docs:security`)
 import { type ChildProcess, type StdioOptions, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, openSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { constants as osConstants, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -30,9 +30,11 @@ import { shellEnv } from "#app/mcp/shellEnv";
 import { shellHomeEnv } from "#app/mcp/shellHome";
 import {
   announceOpenShellNetwork,
+  egressBoundSocketPath,
   egressSocketDir,
   egressSocketPath,
   ensureEgressProxy,
+  ensureScopedEgressProxy,
   netnsStartupScript,
   noteShellNetworkUnavailable,
   shellNetworkPolicy,
@@ -82,6 +84,8 @@ type SpawnParams = {
   timeoutMs?: number;
   /** no network at all instead of the shell's allow-list (see `runSandboxed`) */
   offline?: boolean;
+  /** the allow-list this command gets instead of the shell's (see `runSandboxed`) */
+  egressHosts?: readonly string[];
 };
 
 export type SandboxMethod = "unshare" | "sudo-unshare" | "none";
@@ -247,14 +251,28 @@ const CONTAINER_SOCKETS = [
 ];
 
 /**
- * Cover the egress proxy's socket directory with an empty tmpfs, so a command in a namespace
- * with no route cannot reach the proxy over its unix socket. The launch fails (status 125, as
- * a seal that did not take does) when the cover could not be made.
+ * Hide every egress proxy's socket from a sandboxed command except its own. A unix socket
+ * crosses network namespaces and all of the run's proxies listen in one directory, as the
+ * user the commands run as, so a command with a narrow allow-list could otherwise connect
+ * to the socket of a proxy with a wider one. Inside the command's mount namespace this
+ * binds `socketPath` (the one proxy it was given, if any) onto the mountpoint the relay
+ * connects to, then covers the whole directory with an empty tmpfs. The bind comes first,
+ * while the socket is still visible, and survives the cover. A proxy started later is in a
+ * directory the command no longer sees. The launch fails (status 125, as a seal that did not
+ * take does) when either mount could not be made.
  */
-export function offlineProxyCover(mountBin: string): string {
+export function proxySocketCover(mountBin: string, socketPath?: string): string {
   const dir = shSingleQuote(egressSocketDir());
   const mount = shSingleQuote(mountBin);
-  return `${mount} -t tmpfs tmpfs ${dir} || exit 125;`;
+  // The mountpoint sits where the sandboxed user can write, and mount follows a symlink at
+  // its target, so a command that swapped it for a link could aim the next command's bind
+  // elsewhere. Bind only onto the regular file the run made.
+  const bound = shSingleQuote(egressBoundSocketPath());
+  const bind =
+    socketPath === undefined
+      ? ""
+      : `[ -f ${bound} ] && [ ! -L ${bound} ] || exit 125; ${mount} --bind ${shSingleQuote(socketPath)} ${bound} || exit 125; `;
+  return `${bind}${mount} -t tmpfs tmpfs ${dir} || exit 125;`;
 }
 
 function socketCleanup(bins: { mount: string }): string {
@@ -524,11 +542,14 @@ function sandboxInvocation(
     params.repoDir === undefined || params.cwd === undefined
       ? ""
       : reenterCommand(resolve(params.cwd));
-  // a command with no route must not reach the egress proxy either: its socket is a file,
-  // and a file crosses network namespaces. An empty filesystem over its directory hides it
-  // (the directory exists before any command starts, see `egressSocketDir`)
-  const noProxy = offline ? offlineProxyCover(root.mount) : "";
-  const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts} ${noProxy} ${reenter}`;
+  // a command may reach its own egress proxy and no other: the sockets are files, and a
+  // file crosses network namespaces. Its own is bound onto a mountpoint outside the sockets'
+  // directory and an empty filesystem hides the directory (it exists before any command
+  // starts, see `egressSocketDir`). A command with no route gets the cover and no socket.
+  // Every launch method shares this `setup`, which runs as root before the privilege drop.
+  const proxyCover = net || offline ? proxySocketCover(root.mount, params.socketPath) : "";
+  const relaySocket = net ? egressBoundSocketPath() : "";
+  const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts} ${proxyCover} ${reenter}`;
   // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
   const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
   const sandboxPath = env.PATH ?? "";
@@ -536,7 +557,7 @@ function sandboxInvocation(
 
   if (method === "unshare") {
     const netup = net
-      ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath })} `
+      ? `${netnsStartupScript({ socketPath: relaySocket, nodePath: process.execPath })} `
       : offline
         ? `${LOOPBACK_UP} `
         : "";
@@ -585,7 +606,7 @@ function sandboxInvocation(
   // the relay runs as the user, not root: root must never exec a binary the
   // sandboxed user could have replaced.
   const netup = net
-    ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath, dropArgs })} `
+    ? `${netnsStartupScript({ socketPath: relaySocket, nodePath: process.execPath, dropArgs })} `
     : offline
       ? `${LOOPBACK_UP} `
       : "";
@@ -624,10 +645,14 @@ let netnsAvailable: boolean | undefined;
  */
 function canIsolateNetwork(method: SandboxedMethod): boolean {
   if (netnsAvailable !== undefined) return netnsAvailable;
+  // a stand-in for a proxy's socket: the launcher binds it like the real one, so the probe
+  // also proves that the runner can make the mounts that keep each command to its own proxy
+  const stand = join(egressSocketDir(), "probe.sock");
+  writeFileSync(stand, "");
   const probe = sandboxInvocation(method, {
     command: "true",
     env: { PATH: runnerEnv.PATH },
-    socketPath: "/nonexistent/egress.sock",
+    socketPath: stand,
   });
   try {
     const result = spawnSync(probe.cmd, probe.args, {
@@ -639,6 +664,7 @@ function canIsolateNetwork(method: SandboxedMethod): boolean {
   } catch {
     netnsAvailable = false;
   }
+  rmSync(stand, { force: true });
   log.debug(`shell network namespace ${netnsAvailable ? "available" : "unavailable"}`);
   return netnsAvailable;
 }
@@ -650,7 +676,10 @@ function canIsolateNetwork(method: SandboxedMethod): boolean {
  * namespace fails CLOSED, as the missing PID namespace does, unless the repo set
  * `shell_network: open`.
  */
-function prepareShellNetwork(offline = false): Promise<unknown> | undefined {
+function prepareShellNetwork(
+  offline = false,
+  egressHosts?: readonly string[],
+): Promise<unknown> | undefined {
   const method = detectSandboxMethod();
   if (method === "none") return undefined;
   if (offline) {
@@ -678,6 +707,11 @@ function prepareShellNetwork(offline = false): Promise<unknown> | undefined {
   }
   // only the first call has anything to wait for; later ones stay synchronous, so a
   // spawn is not pushed a tick later than it always was.
+  if (egressHosts !== undefined) {
+    return egressSocketPath(egressHosts) === undefined
+      ? ensureScopedEgressProxy(egressHosts)
+      : undefined;
+  }
   return egressSocketPath() === undefined ? ensureEgressProxy() : undefined;
 }
 
@@ -709,7 +743,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
 
   let socketPath: string | undefined;
   if (!params.offline && shellNetworkRestricted(sandboxMethod)) {
-    socketPath = egressSocketPath();
+    socketPath = egressSocketPath(params.egressHosts);
     if (!socketPath) {
       throw new Error(
         "the shell's network proxy is not running; refusing to start it unrestricted",
@@ -1023,11 +1057,17 @@ export async function runSandboxed(params: {
    * needs no network. Refused, like the shell, when the runner cannot give it a namespace.
    */
   network?: "shell" | "none";
+  /**
+   * With `network: "shell"`: the hostnames this command may reach instead of the shell's
+   * allow-list (a narrower list, for code that holds credentials). Ignored when the repo set
+   * `shell_network: open`, which is its own explicit opt-out.
+   */
+  egressHosts?: readonly string[];
   /** the most of each stream kept in memory (the tail); default {@link MAX_CAPTURE_CHARS}. */
   captureLimit?: number;
 }): Promise<SandboxedRun> {
   const offline = params.network === "none";
-  const networkReady = prepareShellNetwork(offline);
+  const networkReady = prepareShellNetwork(offline, params.egressHosts);
   if (networkReady) await networkReady;
   const proc = spawnShell({
     command: params.command,
@@ -1036,6 +1076,7 @@ export async function runSandboxed(params: {
     stdio: ["ignore", "pipe", "pipe"],
     timeoutMs: params.timeout,
     offline,
+    ...(params.egressHosts === undefined ? {} : { egressHosts: params.egressHosts }),
   });
 
   // bound the in-memory accumulators so a child that streams more than

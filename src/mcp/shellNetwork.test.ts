@@ -124,6 +124,7 @@ describe("resolveShellNetwork", () => {
     expect(policy).toEqual({
       mode: "allowlist",
       hosts: [...DEFAULT_SHELL_NETWORK_HOSTS],
+      extra: [],
     });
     expect(warnings).toEqual([]);
   });
@@ -134,6 +135,7 @@ describe("resolveShellNetwork", () => {
       undefined,
     );
     expect(policy.mode).toBe("allowlist");
+    expect(policy.extra).toEqual(["artifacts.corp.example.com", "*.cdn.example.com"]);
     expect(policy.hosts.slice(-2)).toEqual(["artifacts.corp.example.com", "*.cdn.example.com"]);
     expect(policy.hosts.slice(0, DEFAULT_SHELL_NETWORK_HOSTS.length)).toEqual([
       ...DEFAULT_SHELL_NETWORK_HOSTS,

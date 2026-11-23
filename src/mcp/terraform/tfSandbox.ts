@@ -6,6 +6,8 @@ import { shSingleQuote } from "#app/mcp/sandboxSeal";
 import { runSandboxed, runSandboxedOfflineSync, sandboxMode } from "#app/mcp/shell";
 import { shellEnv } from "#app/mcp/shellEnv";
 import { shellHomeEnv } from "#app/mcp/shellHome";
+import { shellNetworkPolicy } from "#app/mcp/shellNetwork";
+import { terraformEgressHosts } from "#app/mcp/terraform/egressHosts";
 import { egressPolicyFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import type { RunResult } from "#app/mcp/terraform/subprocess";
 import { executesTree } from "#app/mcp/terraform/treeTrust";
@@ -23,8 +25,11 @@ import { executesTree } from "#app/mcp/terraform/treeTrust";
  * So the engine runs them where the agent's shell runs: its own PID and mount
  * namespaces, the read-only seals over `.git`, the hook scripts and the runner's home, a
  * throwaway home, and a network namespace whose only way out is the shell's egress proxy
- * and its allow-list (registries and GitHub by default, `shell_network_allow` for more).
- * The commands that need no network at all (`validate`, `show`, `providers schema`) get a
+ * and its allow-list (the registries by default, `shell_network_allow` for more), narrowed
+ * for Terraform: `init` reaches GitHub only at the hosts the tree's own `git::` module sources
+ * and providers name, and `api.github.com` never, and `plan` reaches no GitHub host at all (see
+ * `egressHosts.ts`: they run code the agent wrote, `plan` with cloud credentials in the
+ * environment, and GitHub is where an attacker's own token can write). The commands that need no network at all (`validate`, `show`, `providers schema`) get a
  * namespace with no route. The environment is the restricted one plus what the caller named
  * (a registry token, module credentials, the cloud credentials of a plan), never the
  * runner's secrets and never a GitHub or registry publish token it did not name.
@@ -173,12 +178,19 @@ export async function runToolSandboxed(
   }
   const command = [cmd, ...args].map(shSingleQuote).join(" ");
   try {
+    // Terraform's own allow-list; `shell_network: open` stays open, and any other tool keeps the shell's
+    const policy = shellNetworkPolicy();
+    const egressHosts =
+      terraform && network === "shell" && policy.mode === "allowlist"
+        ? terraformEgressHosts(policy, cwd, cmd, args)
+        : undefined;
     const result = await runSandboxed({
       command,
       env,
       cwd,
       timeout: timeoutMs,
       network,
+      ...(egressHosts === undefined ? {} : { egressHosts }),
       captureLimit: DEFAULT_MAX_BUFFER,
     });
     if (result.spawnError !== undefined) {

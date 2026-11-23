@@ -14,6 +14,15 @@
  * filesystem socket is how the proxy crosses the namespace boundary, because it
  * does not depend on a veth pair, routing or root-owned firewall state.
  *
+ * ONE SOCKET PER COMMAND. A unix socket crosses network namespaces, and every proxy of the
+ * run (the shell's, and the narrower ones some commands are given) listens in one
+ * directory as the same user the commands run as. So the directory is never visible to a
+ * command: inside its mount namespace the launcher binds the ONE socket the command is
+ * entitled to onto a fixed mountpoint outside the directory ({@link egressBoundSocketPath})
+ * and covers the whole directory with an empty tmpfs, and the relay connects to the
+ * mountpoint. A command that has no route gets the cover and no socket. A proxy started
+ * after a command did is in a directory that command no longer sees.
+ *
  * The allow-list is the defaults below plus `shell_network_allow` from
  * `.infraweaver.yml`; on a pull request that key is read from the BASE ref (see
  * `baseRefConfig.ts`), so a PR cannot allow-list the host it wants to send to.
@@ -22,7 +31,7 @@
  * the shell refuses to run, unless the repo sets `shell_network: open`, which is
  * the one explicit opt-out and runs the shell with the host network.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_FILE } from "#app/brand";
@@ -43,7 +52,7 @@ let announced = false;
 
 /** set the policy for this run. Called once, when the payload is resolved. */
 export function configureShellNetwork(next: ShellNetworkPolicy): void {
-  policy = { mode: next.mode, hosts: [...next.hosts] };
+  policy = { mode: next.mode, hosts: [...next.hosts], extra: [...(next.extra ?? [])] };
   announced = false;
 }
 
@@ -118,6 +127,9 @@ export function shellProxyEnv(): Record<string, string> {
 let proxy: Promise<EgressProxy> | undefined;
 let started: EgressProxy | undefined;
 let proxyDir: string | undefined;
+let boundSocket: string | undefined;
+const scoped = new Map<string, Promise<EgressProxy>>();
+const scopedStarted = new Map<string, EgressProxy>();
 let unavailable: string | undefined;
 
 /** a short, owner-only directory for the socket; unix socket paths top out near 108 bytes. */
@@ -130,19 +142,27 @@ function socketDir(): string {
 }
 
 /**
- * The directory the proxy's socket lives in, made on first ask and kept for the run. A
- * command that has no route (see `runSandboxed`) gets it covered with an empty filesystem:
- * a unix socket crosses network namespaces, so the proxy would otherwise be a way out for
- * it. Made before any sandboxed command starts, whether or not the proxy ever does, so
- * every command can be given the cover and none can find the socket when it appears later.
+ * The directory the proxies' sockets live in, made on first ask and kept for the run. Every
+ * sandboxed command gets it covered with an empty filesystem (see
+ * {@link egressBoundSocketPath} for how the one proxy it may use stays reachable): a unix
+ * socket crosses network namespaces, so each proxy would otherwise be a way out for every
+ * command, whatever hosts that command was meant to reach. Made before any sandboxed
+ * command starts, whether or not a proxy ever does, so every command can be given the cover
+ * and none can find a socket when it appears later.
  */
 export function egressSocketDir(): string {
   if (proxyDir !== undefined) return proxyDir;
   const dir = socketDir();
   proxyDir = dir;
+  // an empty file for the launcher to bind a socket onto, next to the directory (not in
+  // it: the directory is covered). Made here so it exists before any command starts.
+  const bound = `${dir}-bound`;
+  closeSync(openSync(bound, "w", 0o600));
+  boundSocket = bound;
   process.once("exit", () => {
     try {
       rmSync(dir, { recursive: true, force: true });
+      rmSync(bound, { force: true });
     } catch {
       // best effort: the temp dir cleanup at the run's end covers it as well.
     }
@@ -150,24 +170,39 @@ export function egressSocketDir(): string {
   return dir;
 }
 
+/**
+ * Where a sandboxed command finds its proxy: a file outside {@link egressSocketDir}, that
+ * the launcher binds the command's own proxy socket onto inside the command's mount
+ * namespace. The relay connects here, and nothing else in the run's socket directory is
+ * visible to the command.
+ */
+export function egressBoundSocketPath(): string {
+  egressSocketDir();
+  return boundSocket ?? "";
+}
+
+/** one proxy's refusals, logged once per host and reason: a retrying installer would otherwise fill the log. */
+function refusalLogger(): (verdict: { host: string; reason: RefusalReason }) => void {
+  const refusedOnce = new Set<string>();
+  return (verdict) => {
+    const key = `${verdict.host}\u0000${verdict.reason}`;
+    if (refusedOnce.has(key)) return;
+    refusedOnce.add(key);
+    log.warning(
+      `» shell network: refused ${displayHost(verdict.host)} (${verdict.reason}). If the run needs it, add the host under shell_network_allow in ${CONFIG_FILE} on the base branch`,
+    );
+  };
+}
+
 /** Start the proxy once for the run (idempotent) and return it. */
 export function ensureEgressProxy(): Promise<EgressProxy> {
   proxy ??= (async () => {
     const dir = egressSocketDir();
     const hosts = policy.hosts;
-    const refusedOnce = new Set<string>();
     const instance = await startEgressProxy({
       socketPath: join(dir, "proxy.sock"),
       hosts,
-      onRefused: (verdict) => {
-        // once per host and reason: a retrying installer would otherwise fill the log.
-        const key = `${verdict.host}\u0000${verdict.reason}`;
-        if (refusedOnce.has(key)) return;
-        refusedOnce.add(key);
-        log.warning(
-          `» shell network: refused ${displayHost(verdict.host)} (${verdict.reason}). If the run needs it, add the host under shell_network_allow in ${CONFIG_FILE} on the base branch`,
-        );
-      },
+      onRefused: refusalLogger(),
     });
     started = instance;
     log.info(
@@ -178,9 +213,49 @@ export function ensureEgressProxy(): Promise<EgressProxy> {
   return proxy;
 }
 
+/** the same hosts, whatever the order: a proxy is shared by the commands that were given the same list. */
+function hostsKey(hosts: readonly string[]): string {
+  return [...new Set(hosts)].sort().join("\n");
+}
+
+/** does `hosts` name what the run's own allow-list does? Then its proxy serves it. */
+function isRunPolicy(hosts: readonly string[]): boolean {
+  return hostsKey(hosts) === hostsKey(policy.hosts);
+}
+
+/**
+ * The proxy for a command that gets a narrower allow-list than the shell's (the engine's
+ * Terraform: see `terraform/egressHosts.ts`), started once per distinct list. A list equal to
+ * the run's own is the run's proxy. Each has its own socket in the covered directory, so the
+ * command is given the one that allows exactly its hosts and no other.
+ */
+export function ensureScopedEgressProxy(hosts: readonly string[]): Promise<EgressProxy> {
+  if (isRunPolicy(hosts)) return ensureEgressProxy();
+  const key = hostsKey(hosts);
+  let pending = scoped.get(key);
+  if (!pending) {
+    const list = [...new Set(hosts)];
+    pending = (async () => {
+      const instance = await startEgressProxy({
+        socketPath: join(egressSocketDir(), `proxy-${scoped.size}.sock`),
+        hosts: list,
+        onRefused: refusalLogger(),
+      });
+      scopedStarted.set(key, instance);
+      log.info(
+        `» shell network: a command that runs the tree's own code gets ${list.length} allow-listed hosts (GitHub only where its modules and providers name it)`,
+      );
+      return instance;
+    })();
+    scoped.set(key, pending);
+  }
+  return pending;
+}
+
 /** the proxy's socket, when it is up. The sync spawn path needs it already started. */
-export function egressSocketPath(): string | undefined {
-  return started?.socketPath;
+export function egressSocketPath(hosts?: readonly string[]): string | undefined {
+  if (hosts === undefined || isRunPolicy(hosts)) return started?.socketPath;
+  return scopedStarted.get(hostsKey(hosts))?.socketPath;
 }
 
 /** warn once that the restriction is off, because the repo asked for that. */
@@ -199,15 +274,19 @@ export function noteShellNetworkUnavailable(reason: string): void {
 
 /** test seam: forget the proxy, the policy and every record. */
 export async function resetShellNetwork(): Promise<void> {
-  const running = started;
+  const running = [...(started ? [started] : []), ...scopedStarted.values()];
   proxy = undefined;
   started = undefined;
+  scoped.clear();
+  scopedStarted.clear();
   unavailable = undefined;
   announced = false;
   policy = defaultShellNetworkPolicy();
-  if (running) await running.close();
+  await Promise.all(running.map((instance) => instance.close()));
   if (proxyDir) rmSync(proxyDir, { recursive: true, force: true });
+  if (boundSocket) rmSync(boundSocket, { force: true });
   proxyDir = undefined;
+  boundSocket = undefined;
 }
 
 // ─── the run summary ────────────────────────────────────────────────────────
@@ -254,7 +333,21 @@ export function renderShellNetworkSummary(
   return lines.length > 0 ? lines.join("\n") : undefined;
 }
 
+/** what every proxy of the run refused, a host and reason once with the counts added up. */
+function refusedAcrossProxies(): RefusedHost[] {
+  const all = new Map<string, RefusedHost>();
+  for (const instance of [...(started ? [started] : []), ...scopedStarted.values()]) {
+    for (const entry of instance.refused()) {
+      const key = `${entry.host}\u0000${entry.reason}`;
+      const seen = all.get(key);
+      if (seen) seen.count += entry.count;
+      else all.set(key, { ...entry });
+    }
+  }
+  return [...all.values()].sort((a, b) => b.count - a.count);
+}
+
 /** the run summary's shell-network section, or undefined when there is nothing to say. */
 export function shellNetworkSummary(): string | undefined {
-  return renderShellNetworkSummary(started?.refused() ?? [], unavailable);
+  return renderShellNetworkSummary(refusedAcrossProxies(), unavailable);
 }

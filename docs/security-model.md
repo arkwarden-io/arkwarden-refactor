@@ -155,8 +155,8 @@ strangers can host content (`*.github.io`, a public bucket host). On a pull requ
 own values are **ignored** and the defaults apply, and the run says so.
 
 **What the allow-list does not do.** It limits *destinations*; it does not stop an authenticated upload to
-a destination it allows. `github.com` and `api.github.com` stay in the defaults because Terraform module
-sources need them, and with a token the agent obtained, a `git push`, a GitHub API write or an `npm` or
+a destination it allows. The GitHub hosts stay in the shell's defaults because tools it runs fetch from them,
+and with a token the agent obtained, a `git push`, a GitHub API write or an `npm` or
 PyPI publish would go through. So the control is the pair: the allow-list, and a shell environment that
 carries **no GitHub or package-registry token** (`GITHUB_TOKEN`, `GH_TOKEN`, `NPM_TOKEN`,
 `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and the like are removed by name, even when the workflow's env
@@ -165,6 +165,21 @@ what the sandbox's mounts and the file-tool denies are for. The Go module proxy
 (`proxy.golang.org`, `sum.golang.org`) is **not** a default, because it fetches any module path from any
 origin on a client's behalf, so a module path can carry data out. A repository that runs Go or Terratest
 adds both with `shell_network_allow`, accepting that.
+
+**Terraform and OpenTofu get a narrower list than the shell.** `init` and `plan` run provider binaries and
+`data "external"` programs the agent wrote, with the cloud credentials of a plan in the environment, and
+GitHub is the one allowed place a token the *attacker* supplies (written into injected issue or PR text) can
+write to. So they reach GitHub only at the hosts the tree itself names: `github.com` for a
+`git::https://github.com/...` or `github.com/org/repo` module source, a module from the public registries
+(which resolves to a GitHub clone) and a provider outside the `hashicorp` namespace, with the release-asset
+hosts for those providers and `codeload.github.com` for a repository archive. OpenTofu's registry points at
+GitHub releases, so it gets the release hosts too. `api.github.com` is never reached. `plan` (and every other
+command that runs the tree rather than downloading it) reaches no GitHub host at all, not even one listed in
+`shell_network_allow`: `init` has already fetched what it uses, and `plan` is the step that holds the cloud
+credentials. The configuration is
+read from the root and the local modules it calls; what only appears once a module is downloaded (its own
+`git::` sources) is not guessed, the host is refused and logged, and a repository that needs it lists it in
+`shell_network_allow`, as for any other host. A GitHub host listed there is reached as written by `init`.
 
 A refused host is logged once, with how to allow it, and the run summary lists every host the shell was
 refused with a request count. A proxy on an upstream network (a corporate proxy) is not chained to.
@@ -209,9 +224,13 @@ privileges afterwards, and for root that drop changes nothing, so a command coul
 that runs as root there is therefore no sandbox, and in CI the shell and the engine's Terraform refuse to start, as do the
 tree-reading scanners in a run with an agent. Run the job as a non-root user.
 
-The shell's no-route namespace (used for `terraform validate`, `show` and `providers schema`) cannot reach the
-egress proxy either: the proxy's socket is a file, which crosses network namespaces, so its directory is
-covered with an empty filesystem there.
+A sandboxed command can reach its own egress proxy and no other. The proxies' sockets are files, which cross
+network namespaces, and they all sit in one directory, so inside each command's mount namespace the launcher
+binds the one socket the command is given onto a mountpoint outside that directory and covers the directory
+with an empty filesystem. A command with a narrower allow-list (the engine's `terraform plan`, which is given
+no GitHub host) therefore cannot connect to the socket of a wider one (`init`'s, or the shell's). The no-route
+namespace (used for `terraform validate`, `show` and `providers schema`) gets the cover and no socket. A launch
+whose mounts fail does not run.
 
 Inside the shell the agent runs as the runner user with **no way back to root**: the sandbox drops
 privileges with `setpriv --no-new-privs --clear-groups`, so `sudo` and `su` cannot elevate and the

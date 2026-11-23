@@ -6,6 +6,26 @@
  * mechanism that enforces it is `shellNetwork.ts` and `shellEgressProxy.ts`.
  */
 
+/** the registries the shell reaches: package managers and the Terraform / OpenTofu registries. */
+const NON_GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "registry.terraform.io",
+  "releases.hashicorp.com",
+  "registry.opentofu.org",
+];
+
+/** the GitHub hosts of the defaults: the shell gets all of them, the engine's Terraform only what its tree names. */
+export const GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
+  "github.com",
+  "api.github.com",
+  "codeload.github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+];
+
 /**
  * Hosts the shell may reach with no configuration: what the package managers and
  * Terraform / OpenTofu need to install and `init`. Exact hostnames, or `*.host`
@@ -14,10 +34,10 @@
  *  - npm, pnpm, yarn: the public registries (corepack fetches pnpm from npm).
  *  - pip: the index and the file host its wheels come from.
  *  - Terraform / OpenTofu: service discovery and the provider listing
- *    (`registry.*`), the provider binaries (`releases.hashicorp.com`, and GitHub
- *    releases for OpenTofu providers), and GitHub for `git::https://github.com`
- *    and registry modules, whose tarball links go to `api.github.com` and
- *    `codeload.github.com`.
+ *    (`registry.*`) and the HashiCorp provider binaries (`releases.hashicorp.com`).
+ *  - GitHub (`GITHUB_SHELL_NETWORK_HOSTS`): `git::https://github.com` module
+ *    sources, GitHub-hosted provider releases and archives, and what the shell's
+ *    own tools fetch.
  *
  * Every one of these is read-only to an unauthenticated client, and the shell's
  * environment carries no GitHub or registry token (`shellEnv`). That limits what
@@ -27,6 +47,15 @@
  * an `npm` or PyPI publish) would still go through with a token the agent
  * obtained, so the shell is never given one.
  *
+ * THE ENGINE'S TERRAFORM DOES NOT GET THE GITHUB HOSTS BY DEFAULT. `init` and
+ * `plan` run `*.tf` the agent wrote, with the cloud credentials of a plan in the
+ * environment, and a token the attacker supplies (carried in injected issue or
+ * PR text) needs no token from the shell to write to `api.github.com`. So `init` gets
+ * only the GitHub hosts the tree's own `module` sources and providers name (see
+ * `terraform/egressHosts.ts`), and never `api.github.com`, and `plan` gets no GitHub
+ * host at all; a host the repo itself lists in `shell_network_allow` stays allowed for
+ * the shell and for `init`.
+ *
  * A host that accepts anonymous writes (a paste site, a public bucket) is never
  * a default. Neither is the Go module proxy (`proxy.golang.org`,
  * `sum.golang.org`): it fetches ANY module path from ANY origin on a client's
@@ -35,18 +64,8 @@
  * `shell_network_allow`.
  */
 export const DEFAULT_SHELL_NETWORK_HOSTS: readonly string[] = [
-  "registry.npmjs.org",
-  "registry.yarnpkg.com",
-  "pypi.org",
-  "files.pythonhosted.org",
-  "registry.terraform.io",
-  "releases.hashicorp.com",
-  "registry.opentofu.org",
-  "github.com",
-  "api.github.com",
-  "codeload.github.com",
-  "objects.githubusercontent.com",
-  "release-assets.githubusercontent.com",
+  ...NON_GITHUB_SHELL_NETWORK_HOSTS,
+  ...GITHUB_SHELL_NETWORK_HOSTS,
 ];
 
 type ShellNetworkMode = "allowlist" | "open";
@@ -55,11 +74,13 @@ export interface ShellNetworkPolicy {
   mode: ShellNetworkMode;
   /** the defaults plus the repo's extras: what the proxy lets through in `allowlist` mode. */
   hosts: string[];
+  /** the repo's own `shell_network_allow` entries, which stay allowed even where a default is withheld. */
+  extra?: string[];
 }
 
 /** the allow-list as it is until a run configures it: the defaults only. */
 export function defaultShellNetworkPolicy(): ShellNetworkPolicy {
-  return { mode: "allowlist", hosts: [...DEFAULT_SHELL_NETWORK_HOSTS] };
+  return { mode: "allowlist", hosts: [...DEFAULT_SHELL_NETWORK_HOSTS], extra: [] };
 }
 
 const LABEL = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
@@ -126,5 +147,5 @@ export function resolveShellNetwork(
   }
   const merged = [...DEFAULT_SHELL_NETWORK_HOSTS];
   for (const host of hosts) if (!merged.includes(host)) merged.push(host);
-  return { policy: { mode, hosts: merged }, warnings };
+  return { policy: { mode, hosts: merged, extra: [...hosts] }, warnings };
 }
