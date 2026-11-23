@@ -97,7 +97,7 @@
     "@actions/cache": "^6.3.0",
     "@actions/core": "^3.0.1",
     "@anthropic-ai/claude-code": "2.1.323",
-    "@biomejs/biome": "2.6.5",
+    "@biomejs/biome": "2.6.8",
     "@cdktf/hcl2json": "^0.21.0",
     "@fast-check/vitest": "^0.5.0",
     "@infraweaver-io/attest": "^0.2.0",

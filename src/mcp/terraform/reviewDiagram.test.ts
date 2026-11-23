@@ -431,7 +431,9 @@ describe("the same address in two roots of one environment", () => {
           ]);
           expect(graph.nodes.map((n: { id: string }) => n.id)).toEqual(["vpc-2", "sub-2"]);
           // the pinned renderer reads roots since Terragram CLI 0.2.0, so they are passed on
-          expect(graph.nodes.every((n: Record<string, unknown>) => typeof n.root === "string")).toBe(true);
+          expect(
+            graph.nodes.every((n: Record<string, unknown>) => typeof n.root === "string"),
+          ).toBe(true);
           return { status: 0, stdout: "flowchart TB\n  n0\n", stderr: "", missing: false };
         },
       },
