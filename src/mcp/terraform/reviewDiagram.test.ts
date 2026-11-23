@@ -70,8 +70,16 @@ const parsed = (over: Record<string, unknown> = {}) => {
   return g;
 };
 
-const finding = (address: string | null, severity: string, rule = "trivy:AVD-1"): DeltaFinding =>
-  ({ address, concern: { severity, rule_id: rule } as Concern }) as DeltaFinding;
+const finding = (
+  address: string | null,
+  severity: string,
+  rule = "trivy:AVD-1",
+  file = "main.tf",
+): DeltaFinding =>
+  ({
+    address,
+    concern: { severity, rule_id: rule, location: { file, line: 1 } } as Concern,
+  }) as DeltaFinding;
 
 describe("parseGraph", () => {
   it("accepts an infraharvest graph", () => {
@@ -155,6 +163,286 @@ describe("findingsDocument", () => {
   it("leaves out a finding on a module call and one whose address is not in the graph", () => {
     const doc = findingsDocument(parsed(), findings.slice(3));
     expect(doc.findings).toEqual([]);
+  });
+});
+
+/** the same address in the dev and prod roots, a bucket only dev has, and a bucket with no environment at all */
+function twoEnvironments() {
+  return parsed({
+    nodes: [
+      node({ type: "aws_vpc", id: "vpc-dev", address: "aws_vpc.main", environment: "dev" }),
+      node({ type: "aws_vpc", id: "vpc-prod", address: "aws_vpc.main", environment: "prod" }),
+      node({ type: "aws_subnet", id: "sub-dev", address: "aws_subnet.a", environment: "dev" }),
+      node({ type: "aws_subnet", id: "sub-prod", address: "aws_subnet.a", environment: "prod" }),
+      node({
+        type: "aws_s3_bucket",
+        id: "only-dev",
+        address: "aws_s3_bucket.logs",
+        environment: "dev",
+      }),
+      node({ type: "aws_s3_bucket", id: "plain", address: "aws_s3_bucket.plain" }),
+    ],
+    edges: [
+      { from: 2, to: 0 },
+      { from: 3, to: 1 },
+    ],
+  });
+}
+
+describe("the same address in two environments", () => {
+  const vpc = (file?: string) => ({
+    address: "aws_vpc.main",
+    severity: "high",
+    rule_id: "r",
+    ...(file === undefined ? {} : { file }),
+  });
+
+  it("puts a finding on the node of its own environment, taken from the path of its file", () => {
+    expect(findingsDocument(twoEnvironments(), [vpc("envs/prod/main.tf")]).findings).toEqual([
+      { severity: "high", rule_id: "r", type: "aws_vpc", id: "vpc-prod" },
+    ]);
+    expect(findingsDocument(twoEnvironments(), [vpc("envs/dev/aws/main.tf")]).findings).toEqual([
+      { severity: "high", rule_id: "r", type: "aws_vpc", id: "vpc-dev" },
+    ]);
+  });
+
+  it("matches the environment in any case and on a whole path segment only", () => {
+    expect(findingsDocument(twoEnvironments(), [vpc("envs/PROD/main.tf")]).findings).toHaveLength(
+      1,
+    );
+    // `production` and `devops` are not `prod` and `dev`
+    expect(findingsDocument(twoEnvironments(), [vpc("envs/production/main.tf")]).findings).toEqual(
+      [],
+    );
+    expect(findingsDocument(twoEnvironments(), [vpc("devops/main.tf")]).findings).toEqual([]);
+  });
+
+  it("marks neither node when the file does not say which environment, or says two", () => {
+    expect(findingsDocument(twoEnvironments(), [vpc("main.tf")]).findings).toEqual([]);
+    expect(findingsDocument(twoEnvironments(), [vpc()]).findings).toEqual([]);
+    expect(findingsDocument(twoEnvironments(), [vpc("envs/dev/prod/main.tf")]).findings).toEqual(
+      [],
+    );
+  });
+
+  it("still marks an address only one environment has, and a node with no environment, whatever the file", () => {
+    const found = findingsDocument(twoEnvironments(), [
+      { address: "aws_s3_bucket.logs", severity: "low", rule_id: "a", file: "main.tf" },
+      { address: "aws_s3_bucket.plain", severity: "low", rule_id: "b" },
+    ]).findings;
+    expect(found.map((f) => f.id)).toEqual(["only-dev", "plain"]);
+  });
+
+  it("draws the neighbourhood of the environment that changed, not of both", () => {
+    const picked = pickNodes(twoEnvironments(), [
+      { address: "aws_vpc.main", file: "envs/prod/main.tf" },
+    ]);
+    expect([...picked].sort()).toEqual([1, 3]);
+    // a bare address, which says nothing of the root, pulls in neither
+    expect(pickNodes(twoEnvironments(), ["aws_vpc.main"]).size).toBe(0);
+  });
+
+  it("keeps a graph that has no environments as it was: every node at the address", () => {
+    const graph = parsed({
+      nodes: [
+        node({ type: "aws_vpc", id: "a", address: "aws_vpc.main" }),
+        node({ type: "aws_vpc", id: "b", address: "aws_vpc.main" }),
+      ],
+      edges: [],
+    });
+    expect(
+      findingsDocument(graph, [{ address: "aws_vpc.main", severity: "low", rule_id: "r" }])
+        .findings,
+    ).toHaveLength(2);
+  });
+
+  it("draws one environment's finding on its node when the review runs", async () => {
+    const out = await renderReviewDiagram(
+      {
+        cwd: "/repo",
+        baseSha: "b".repeat(40),
+        headSha: "h".repeat(40),
+        introduced: [finding("aws_vpc.main", "critical", "trivy:AVD-9", "envs/prod/main.tf")],
+        bodyLength: 0,
+      },
+      {
+        readGraph: () => JSON.stringify(twoEnvironments()),
+        changed: async () => [],
+        render: async (args) => {
+          const findings = JSON.parse(readFileSync(args[3] as string, "utf8"));
+          const graph = JSON.parse(readFileSync(args[1] as string, "utf8"));
+          expect(findings.findings).toEqual([
+            { severity: "critical", rule_id: "trivy:AVD-9", type: "aws_vpc", id: "vpc-prod" },
+          ]);
+          expect(graph.nodes.map((n: { id: string }) => n.id)).toEqual(["vpc-prod", "sub-prod"]);
+          return { status: 0, stdout: "flowchart TB\n  n0\n", stderr: "", missing: false };
+        },
+      },
+    );
+    expect(out).toContain("flowchart TB");
+  });
+});
+
+/** the same address in the eu-west-1 and eu-west-2 roots of prod, and in the staging root */
+function twoRegions() {
+  return parsed({
+    nodes: [
+      node({
+        type: "aws_vpc",
+        id: "vpc-1",
+        address: "aws_vpc.main",
+        environment: "prod",
+        root: "aws/123456789012/eu-west-1",
+      }),
+      node({
+        type: "aws_vpc",
+        id: "vpc-2",
+        address: "aws_vpc.main",
+        environment: "prod",
+        root: "aws/123456789012/eu-west-2",
+      }),
+      node({
+        type: "aws_subnet",
+        id: "sub-1",
+        address: "aws_subnet.a",
+        environment: "prod",
+        root: "aws/123456789012/eu-west-1",
+      }),
+      node({
+        type: "aws_subnet",
+        id: "sub-2",
+        address: "aws_subnet.a",
+        environment: "prod",
+        root: "aws/123456789012/eu-west-2",
+      }),
+      node({
+        type: "aws_vpc",
+        id: "vpc-stg",
+        address: "aws_vpc.main",
+        environment: "staging",
+        root: "aws/210987654321/eu-west-2",
+      }),
+    ],
+    edges: [
+      { from: 2, to: 0 },
+      { from: 3, to: 1 },
+    ],
+  });
+}
+
+describe("the same address in two roots of one environment", () => {
+  const vpc = (file?: string) => ({
+    address: "aws_vpc.main",
+    severity: "high",
+    rule_id: "r",
+    ...(file === undefined ? {} : { file }),
+  });
+  const ids = (file?: string) =>
+    findingsDocument(twoRegions(), [vpc(file)]).findings.map((f) => f.id);
+
+  it("puts a finding on the node of the root its file is in", () => {
+    expect(ids("infra/aws/123456789012/eu-west-2/main.tf")).toEqual(["vpc-2"]);
+    expect(ids("aws/123456789012/eu-west-1/network/main.tf")).toEqual(["vpc-1"]);
+    expect(ids("aws\\123456789012\\EU-WEST-1\\main.tf")).toEqual(["vpc-1"]);
+  });
+
+  it("takes the root when the environment is not in the path, and when it is", () => {
+    expect(ids("envs/prod/aws/123456789012/eu-west-2/main.tf")).toEqual(["vpc-2"]);
+    expect(ids("aws/210987654321/eu-west-2/main.tf")).toEqual(["vpc-stg"]);
+  });
+
+  it("marks none when the file does not say which root, even if it says the environment", () => {
+    expect(ids("envs/prod/main.tf")).toEqual([]);
+    expect(ids("main.tf")).toEqual([]);
+    expect(ids()).toEqual([]);
+    // a directory that only starts like the root's last part is not it
+    expect(ids("aws/123456789012/eu-west-2-old/main.tf")).toEqual([]);
+    // the root is directories, not the name of the file
+    expect(ids("aws/123456789012/eu-west-2")).toEqual([]);
+  });
+
+  it("does not take a root whose hash is not a directory of the path", () => {
+    const graph = parsed({
+      nodes: twoRegions().nodes.map((n) => (n.root ? { ...n, root: `h${n.id}` } : n)),
+      edges: [],
+    });
+    expect(findingsDocument(graph, [vpc("aws/123456789012/eu-west-2/main.tf")]).findings).toEqual(
+      [],
+    );
+  });
+
+  it("takes the deepest root when a root is inside another", () => {
+    const graph = parsed({
+      nodes: [
+        node({ type: "aws_vpc", id: "outer", address: "aws_vpc.main", root: "aws" }),
+        node({ type: "aws_vpc", id: "inner", address: "aws_vpc.main", root: "aws/eu-west-2" }),
+      ],
+      edges: [],
+    });
+    expect(
+      findingsDocument(graph, [vpc("aws/eu-west-2/main.tf")]).findings.map((f) => f.id),
+    ).toEqual(["inner"]);
+    expect(findingsDocument(graph, [vpc("aws/main.tf")]).findings.map((f) => f.id)).toEqual([
+      "outer",
+    ]);
+  });
+
+  it("draws the neighbourhood of the root that changed, not of both", () => {
+    const picked = pickNodes(twoRegions(), [
+      { address: "aws_vpc.main", file: "aws/123456789012/eu-west-1/main.tf" },
+    ]);
+    expect([...picked].sort()).toEqual([0, 2]);
+    expect(pickNodes(twoRegions(), ["aws_vpc.main"]).size).toBe(0);
+  });
+
+  it("falls back to the environment when the graph names no roots, as before", () => {
+    const noRoots = parsed({
+      nodes: twoRegions().nodes.map(({ root: _root, ...n }) => n),
+      edges: [],
+    });
+    expect(
+      findingsDocument(noRoots, [vpc("envs/staging/main.tf")]).findings.map((f) => f.id),
+    ).toEqual(["vpc-stg"]);
+    // the two prod roots cannot be told apart without roots, so both are marked, as they were before roots existed
+    expect(findingsDocument(noRoots, [vpc("envs/prod/main.tf")]).findings.map((f) => f.id)).toEqual(
+      ["vpc-1", "vpc-2"],
+    );
+  });
+
+  it("gives the renderer a graph without roots, and places the finding on its own node", async () => {
+    const out = await renderReviewDiagram(
+      {
+        cwd: "/repo",
+        baseSha: "b".repeat(40),
+        headSha: "h".repeat(40),
+        introduced: [
+          finding("aws_vpc.main", "high", "trivy:AVD-1", "aws/123456789012/eu-west-2/main.tf"),
+        ],
+        bodyLength: 0,
+      },
+      {
+        readGraph: () => JSON.stringify(twoRegions()),
+        changed: async () => [],
+        render: async (args) => {
+          const findings = JSON.parse(readFileSync(args[3] as string, "utf8"));
+          const graph = JSON.parse(readFileSync(args[1] as string, "utf8"));
+          expect(findings.findings).toEqual([
+            { severity: "high", rule_id: "trivy:AVD-1", type: "aws_vpc", id: "vpc-2" },
+          ]);
+          expect(graph.nodes.map((n: { id: string }) => n.id)).toEqual(["vpc-2", "sub-2"]);
+          expect(graph.nodes.every((n: Record<string, unknown>) => !("root" in n))).toBe(true);
+          return { status: 0, stdout: "flowchart TB\n  n0\n", stderr: "", missing: false };
+        },
+      },
+    );
+    expect(out).toContain("flowchart TB");
+  });
+
+  it("refuses a graph whose root is not text", () => {
+    const bad = twoRegions();
+    (bad.nodes[0] as Record<string, unknown>).root = 3;
+    expect(parseGraph(JSON.stringify(bad))).toBeNull();
+    expect(parseGraph(JSON.stringify(twoRegions()))).not.toBeNull();
   });
 });
 
@@ -257,7 +545,7 @@ describe("renderReviewDiagram", () => {
 
   const deps = (over: Partial<DiagramDeps> = {}): DiagramDeps => ({
     readGraph: () => JSON.stringify(graphDoc()),
-    changed: async () => ["aws_iam_role.app"],
+    changed: async () => [{ address: "aws_iam_role.app", file: "main.tf" }],
     render: async (args) => {
       seen = {
         args,

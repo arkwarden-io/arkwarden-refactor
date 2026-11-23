@@ -59,6 +59,46 @@ export function parseBlockAddress(line: string): string | null {
   return null;
 }
 
+/** One added or removed line of a Terraform file in a diff: its file, and the block it opens if it is a header. */
+interface TerraformBlockChange {
+  kind: "add" | "remove";
+  file: string;
+  address: string | null;
+}
+
+function* terraformBlockChanges(diff: string): Generator<TerraformBlockChange> {
+  let file = "";
+  let inTf = false;
+  for (const line of parseDiffLines(diff)) {
+    if (line.kind === "file") {
+      file = line.path === "/dev/null" ? "" : line.path;
+      inTf = !!file && isTfFile(file);
+      continue;
+    }
+    if (!inTf) continue;
+    if (line.kind === "add" || line.kind === "remove") {
+      yield { kind: line.kind, file, address: parseBlockAddress(line.text) };
+    }
+  }
+}
+
+/**
+ * The blocks a diff adds or removes with the file each is in, sorted and de-duplicated: the
+ * same blocks as `summarizeTerraformResourceDiff`, for a reader that needs to know where they are
+ * (the same address can be in two roots).
+ */
+export function changedTerraformBlocks(diff: string): { address: string; file: string }[] {
+  const seen = new Map<string, { address: string; file: string }>();
+  for (const change of terraformBlockChanges(diff)) {
+    if (change.address) {
+      seen.set(`${change.file}\0${change.address}`, { address: change.address, file: change.file });
+    }
+  }
+  return [...seen.values()].sort(
+    (a, b) => a.file.localeCompare(b.file) || a.address.localeCompare(b.address),
+  );
+}
+
 /**
  * Summarise a unified `git diff` into added/removed Terraform block addresses +
  * the touched Terraform files. Tracks the current file from `+++ b/<path>`
@@ -70,20 +110,9 @@ export function summarizeTerraformResourceDiff(diff: string): TerraformChangeSum
   const added = new Set<string>();
   const removed = new Set<string>();
   const files = new Set<string>();
-  let file = "";
-  let inTf = false;
-  for (const line of parseDiffLines(diff)) {
-    if (line.kind === "file") {
-      file = line.path === "/dev/null" ? "" : line.path;
-      inTf = !!file && isTfFile(file);
-      continue;
-    }
-    if (!inTf) continue;
-    if (line.kind === "add" || line.kind === "remove") {
-      files.add(file);
-      const addr = parseBlockAddress(line.text);
-      if (addr) (line.kind === "add" ? added : removed).add(addr);
-    }
+  for (const change of terraformBlockChanges(diff)) {
+    files.add(change.file);
+    if (change.address) (change.kind === "add" ? added : removed).add(change.address);
   }
   const sort = (s: Set<string>): string[] => [...s].sort();
   return {

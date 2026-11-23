@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseBlockAddress, summarizeTerraformResourceDiff } from "#app/mcp/changeSummary";
+import {
+  changedTerraformBlocks,
+  parseBlockAddress,
+  summarizeTerraformResourceDiff,
+} from "#app/mcp/changeSummary";
 
 describe("parseBlockAddress", () => {
   it("parses two-label resource/data blocks into addresses", () => {
@@ -90,5 +94,31 @@ diff --git a/README.md b/README.md
       files: [],
       counts: { added: 0, removed: 0, files: 0 },
     });
+  });
+});
+
+describe("changedTerraformBlocks", () => {
+  it("names the file of each block, so the same address in two roots stays two", () => {
+    const diff = `diff --git a/envs/prod/main.tf b/envs/prod/main.tf
+--- a/envs/prod/main.tf
++++ b/envs/prod/main.tf
+@@ -1,1 +1,2 @@
++resource "aws_vpc" "main" {
+ }
+diff --git a/envs/dev/main.tf b/envs/dev/main.tf
+--- a/envs/dev/main.tf
++++ b/envs/dev/main.tf
+@@ -1,2 +1,1 @@
+-resource "aws_vpc" "main" {
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1 +1,2 @@
++resource "aws_vpc" "docs" {
+`;
+    expect(changedTerraformBlocks(diff)).toEqual([
+      { address: "aws_vpc.main", file: "envs/dev/main.tf" },
+      { address: "aws_vpc.main", file: "envs/prod/main.tf" },
+    ]);
   });
 });

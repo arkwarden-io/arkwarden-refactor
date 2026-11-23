@@ -17,6 +17,13 @@
  * `RENDERER_TIMEOUT_MS`, and asynchronously, because the engine's event loop also serves the
  * MCP and gate servers, and a graph from a pull request can make the renderer slow.
  *
+ * WHICH NODE A FINDING IS ON. By address, and by root and environment when the address is in
+ * more than one root: the root is read from the path of the file the finding or the change is
+ * in (the node's `root`, a path in the output directory, is a run of that path's directories),
+ * and when the graph has no roots, or the file does not name one, the environment is
+ * (a path segment equal to a node's `environment`). A finding whose file does not say which of
+ * several roots it is in marks none of them.
+ *
  * WHAT IS UNTRUSTED. The graph is a file from the pull request's head, so it is read as
  * data: a regular file inside the checkout, capped in size, checked for its shape before
  * anything is done with it. What the renderer writes goes into a code fence in a comment,
@@ -27,7 +34,7 @@ import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
-import { summarizeTerraformResourceDiff } from "#app/mcp/changeSummary";
+import { changedTerraformBlocks } from "#app/mcp/changeSummary";
 import { fetchDiagramRenderer, type RendererFetchDeps } from "#app/mcp/terraform/diagramRenderer";
 import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
 import type { RunResult } from "#app/mcp/terraform/subprocess";
@@ -58,8 +65,12 @@ interface GraphNode {
   type?: string;
   id?: string;
   account: string;
+  /** the environment of the node's root; left out when the root has none */
+  environment?: string;
   address?: string;
   module_address?: string;
+  /** the root the node was generated in, as a path in the output directory (plain, or hashed) */
+  root?: string;
   parent?: number;
   [field: string]: unknown;
 }
@@ -76,8 +87,16 @@ interface GraphDoc {
 export interface DiagramFinding {
   /** the address of the resource it sits in */
   address: string;
+  /** the file it was found in: which root, so which environment, the address is in */
+  file?: string;
   severity: string;
   rule_id: string;
+}
+
+/** Where a block is: its address, and the file that tells which root and environment it is in. */
+export interface DiagramTarget {
+  address: string;
+  file?: string;
 }
 
 let warned = false;
@@ -177,6 +196,8 @@ export function parseGraph(text: string): GraphDoc | null {
     if (typeof node.account !== "string") return null;
     if (node.address !== undefined && typeof node.address !== "string") return null;
     if (node.module_address !== undefined && typeof node.module_address !== "string") return null;
+    if (node.environment !== undefined && typeof node.environment !== "string") return null;
+    if (node.root !== undefined && typeof node.root !== "string") return null;
     if (node.parent !== undefined && !isIndex(node.parent, count)) return null;
   }
   for (const edge of graph.edges) {
@@ -186,15 +207,81 @@ export function parseGraph(text: string): GraphDoc | null {
   return graph as GraphDoc;
 }
 
-/** The indexes of the nodes that carry `address`, a resource's or a module call's. */
-function nodesAt(graph: GraphDoc, address: string): number[] {
+/**
+ * The environment of the root a file is in, when the graph names environments and exactly one
+ * of them is a segment of the file's path (`envs/prod/main.tf`, `vars/prod/...`). The graph has
+ * no root path, so the path of the file is what places a finding or a change in one root.
+ */
+function environmentOfFile(graph: GraphDoc, file: string | undefined): string | undefined {
+  if (!file) return undefined;
+  const segments = new Set(file.toLowerCase().split(/[\\/]/));
+  const present = new Set<string>();
+  for (const node of graph.nodes) {
+    if (node.environment !== undefined && segments.has(node.environment.toLowerCase())) {
+      present.add(node.environment);
+    }
+  }
+  return present.size === 1 ? [...present][0] : undefined;
+}
+
+/** The directories of a path, without empty and `.` parts, in lower case. */
+function directoriesOf(path: string): string[] {
+  return path
+    .toLowerCase()
+    .split(/[\\/]/)
+    .filter((part) => part !== "" && part !== ".");
+}
+
+/**
+ * The roots among `roots` that `file` is in: those whose directories are a run of the
+ * directories of the file's path (`aws/123/eu-west-2` in `infra/aws/123/eu-west-2/main.tf`),
+ * and of those, only the deepest, so a root inside another is not taken for it. A hashed root
+ * names no directory, so it is never in a path.
+ */
+function rootsOfFile(roots: Iterable<string>, file: string | undefined): string[] {
+  if (!file) return [];
+  const dirs = directoriesOf(file).slice(0, -1);
+  const inFile = [...new Set(roots)].flatMap((root) => {
+    const parts = directoriesOf(root);
+    if (parts.length === 0) return [];
+    for (let at = 0; at + parts.length <= dirs.length; at++) {
+      if (parts.every((part, i) => dirs[at + i] === part)) return [{ root, depth: parts.length }];
+    }
+    return [];
+  });
+  const deepest = Math.max(0, ...inFile.map((r) => r.depth));
+  return inFile.filter((r) => r.depth === deepest).map((r) => r.root);
+}
+
+/**
+ * The indexes of the nodes that carry `address`, a resource's or a module call's. The same
+ * address can be in two roots (two environments both define `aws_vpc.main`, or two regions of
+ * one do), and a finding or a change in one must not land on the other's node. With the address
+ * in several roots, the node in the root `file` is in is taken when the file's path names the
+ * root; otherwise, the nodes in the environment `file` is in, if they are in one root; and when
+ * the file says neither, none (a node left unmarked is better than the wrong one marked).
+ */
+function nodesAt(graph: GraphDoc, address: string, file?: string): number[] {
   const wanted = withoutKeys(address);
   const found: number[] = [];
   graph.nodes.forEach((node, index) => {
     const own = node.kind === "module" ? node.module_address : node.address;
     if (own !== undefined && withoutKeys(own) === wanted) found.push(index);
   });
-  return found;
+  const placeOf = (index: number) => {
+    const node = graph.nodes[index];
+    return `${node?.environment ?? ""}\0${node?.root ?? ""}`;
+  };
+  if (new Set(found.map(placeOf)).size <= 1) return found;
+  const named = rootsOfFile(
+    found.flatMap((index) => graph.nodes[index]?.root ?? []),
+    file,
+  );
+  if (named.length === 1) return found.filter((index) => graph.nodes[index]?.root === named[0]);
+  const environment = environmentOfFile(graph, file);
+  if (environment === undefined) return [];
+  const inEnvironment = found.filter((index) => graph.nodes[index]?.environment === environment);
+  return new Set(inEnvironment.map(placeOf)).size <= 1 ? inEnvironment : [];
 }
 
 /**
@@ -202,10 +289,14 @@ function nodesAt(graph: GraphDoc, address: string): number[] {
  * then the nodes one reference away in either direction, and the module call each node
  * is in.
  */
-export function pickNodes(graph: GraphDoc, addresses: readonly string[]): Set<number> {
+export function pickNodes(
+  graph: GraphDoc,
+  targets: readonly (string | DiagramTarget)[],
+): Set<number> {
   const seeds = new Set<number>();
-  for (const address of addresses) {
-    for (const index of nodesAt(graph, address)) {
+  for (const target of targets) {
+    const { address, file } = typeof target === "string" ? { address: target } : target;
+    for (const index of nodesAt(graph, address, file)) {
       seeds.add(index);
       if (graph.nodes[index]?.kind === "module") {
         graph.nodes.forEach((node, child) => {
@@ -247,6 +338,15 @@ export function cutGraph(
 }
 
 /**
+ * The graph as the pinned renderer reads it: without `root`, which it does not know until its
+ * pin is a release that does. The roots have done their work by then: the findings name the
+ * type and ID of their node, and the cut holds only the nodes in the root that changed.
+ */
+function forRenderer(graph: GraphDoc): GraphDoc {
+  return { ...graph, nodes: graph.nodes.map(({ root: _root, ...node }) => node) };
+}
+
+/**
  * The findings in the form the renderer places on a node: the severity, the rule, and the
  * type and id of the node. A finding whose address is not a node of `graph` is left out.
  */
@@ -257,7 +357,7 @@ export function findingsDocument(
   const seen = new Set<string>();
   const out: { severity: string; rule_id: string; type: string; id: string }[] = [];
   for (const finding of findings) {
-    for (const index of nodesAt(graph, finding.address)) {
+    for (const index of nodesAt(graph, finding.address, finding.file)) {
       const node = graph.nodes[index];
       if (node?.kind !== "resource" || !node.type || !node.id) continue;
       const key = `${index}\0${finding.rule_id}`;
@@ -328,17 +428,16 @@ export function readGraphFile(cwd: string): string | null {
   return readFileSync(path, "utf8");
 }
 
-/** The addresses of the blocks a pull request adds or removes, from `git diff base head`. */
-async function changedAddresses(base: string, head: string): Promise<string[]> {
+/** The blocks a pull request adds or removes, from `git diff base head`, with their files. */
+async function changedAddresses(base: string, head: string): Promise<DiagramTarget[]> {
   const diff = await gitExecAsync(["diff", base, head, "--", "*.tf", "*.tofu"], { log: false });
-  const { added, removed } = summarizeTerraformResourceDiff(diff);
-  return [...added, ...removed];
+  return changedTerraformBlocks(diff);
 }
 
 /** What `renderReviewDiagram` does outside itself; replaced in tests. */
 export interface DiagramDeps {
   readGraph: (cwd: string) => string | null;
-  changed: (base: string, head: string) => Promise<string[]>;
+  changed: (base: string, head: string) => Promise<DiagramTarget[]>;
   render: (args: string[], cwd: string) => Promise<RunResult>;
 }
 
@@ -385,16 +484,23 @@ export async function renderReviewDiagram(
     const findings = input.introduced.flatMap((f) =>
       f.address === null
         ? []
-        : [{ address: f.address, severity: f.concern.severity, rule_id: f.concern.rule_id }],
+        : [
+            {
+              address: f.address,
+              file: f.concern.location.file,
+              severity: f.concern.severity,
+              rule_id: f.concern.rule_id,
+            },
+          ],
     );
-    let changed: string[] = [];
+    let changed: DiagramTarget[] = [];
     try {
       changed = await deps.changed(input.baseSha, input.headSha);
     } catch (err) {
       // the findings still say which resources matter
       log.debug(`» diagram: could not list the blocks the diff changes (${errorMessage(err)})`);
     }
-    const picked = pickNodes(graph, [...findings.map((f) => f.address), ...changed]);
+    const picked = pickNodes(graph, [...findings, ...changed]);
     if (picked.size === 0) {
       log.debug("» diagram: none of the changed resources is in the graph");
       return "";
@@ -404,7 +510,7 @@ export async function renderReviewDiagram(
     dir = mkdtempSync(join(tmpdir(), "graph-diagram-"));
     const graphFile = join(dir, "graph.json");
     const findingsFile = join(dir, "findings.json");
-    writeFileSync(graphFile, JSON.stringify(cut));
+    writeFileSync(graphFile, JSON.stringify(forRenderer(cut)));
     writeFileSync(findingsFile, JSON.stringify(findingsDocument(cut, findings)));
 
     const result = await deps.render(
