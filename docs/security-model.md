@@ -182,7 +182,9 @@ runner user with the job's environment and an open network. They therefore get t
 throwaway home and network allow-list (`init`, `plan`) or a namespace with no route out at all (`validate`,
 `show`, `providers schema`), with the restricted environment plus only the registry and module credentials
 the step names (and a plan's cloud credentials), never a GitHub or registry publish token. Their plugin cache
-is the run's own, not the runner's. `tools_network` is an allow-list by default for this reason; `tools_network:
+is the run's own, shared by the roots of the run and gone with it, not the runner's: a `TF_PLUGIN_CACHE_DIR` the
+workflow sets, and an `actions/cache` of it, are not used, so each run downloads the providers through the egress
+proxy. `tools_network` is an allow-list by default for this reason; `tools_network:
 terraform=open` (or `open`) restores the old behaviour. Add the hosts a plan needs (your cloud's API, a private
 registry or module host) to `shell_network_allow` on the base branch; only port 443 is reachable, so a
 `git::ssh://` module source needs `terraform=open`. Where a CI runner cannot give the sandbox, Terraform is not

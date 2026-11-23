@@ -66,12 +66,6 @@ jobs:
           key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
-      # The providers `terraform init` downloads for each root, kept between runs.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/terraform-plugins
-          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: terraform-plugins-${{ runner.os }}-
 
       - name: Run Infraweaver
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
@@ -89,7 +83,6 @@ jobs:
           # built-in terraform_version_currency already drives the version intel itself.
           # terraform_mcp: "true"
         env:
-          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           # BYOK — supply the key for your provider (Anthropic shown).
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

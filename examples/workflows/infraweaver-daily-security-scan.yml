@@ -80,12 +80,6 @@ jobs:
       - name: Install checkov
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
-      # The providers `terraform init` downloads for each root, kept between runs.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/terraform-plugins
-          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: terraform-plugins-${{ runner.os }}-
 
       - name: Infraweaver daily security remediation
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
@@ -104,7 +98,6 @@ jobs:
           # (e.g. opencode/claude-sonnet + OPENCODE_API_KEY) for richer PR write-ups.
           model: opencode/big-pickle
         env:
-          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           # Hand the action the job's built-in token (push + open-PR rights come
           # from the `permissions:` block above). No GitHub App, no PAT, no OIDC.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

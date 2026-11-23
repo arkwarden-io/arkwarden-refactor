@@ -1,11 +1,12 @@
 /**
  * Guard for the example workflows customers copy: they must not download the same
- * tools on every run.
+ * tools on every run, and must not carry a cache that nothing reads.
  *
- * Without a cache every scheduled run reinstalls checkov (most of a minute) and
- * re-downloads each provider `terraform init` needs (the AWS provider alone is
- * well over 100 MB), because the engine's own plugin cache is deleted on exit
- * unless the workflow names one in `TF_PLUGIN_CACHE_DIR`. The reference shape is
+ * Without a cache every scheduled run reinstalls checkov (most of a minute). Terraform's
+ * providers are the other way round: `init` runs in the engine's sandbox, which gives it a
+ * plugin cache of its own for the run and drops the runner's `TF_PLUGIN_CACHE_DIR` on purpose
+ * (see `src/mcp/terraform/tfSandbox.ts`), so a workflow that caches a provider directory only
+ * caches an empty one and spends the restore and the save for nothing. The reference shape is
  * `examples/terraform-code-review.yml`; this holds the rest to it.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -33,9 +34,6 @@ for (const dir of ["examples", join("examples", "workflows")]) {
     if (f.endsWith(".yml")) files.push(join(dir, f).replace(/\\/g, "/"));
   }
 }
-
-/** Examples that set up Terraform but never run `terraform init`: a policy gate reads a plan, it makes none. */
-const NO_PROVIDER_DOWNLOADS = new Set(["examples/workflows/infraweaver-policy-gate.yml"]);
 
 function jobsOf(file: string): [string, Step[]][] {
   const doc = parse(readFileSync(join(repoRoot, file), "utf8")) as { jobs?: Record<string, Job> };
@@ -72,21 +70,18 @@ describe("example workflows cache the tools they download", () => {
     }
   });
 
-  it("keeps the downloaded providers between runs, and tells the engine where", () => {
+  it("does not cache a provider directory the sandboxed Terraform never reads", () => {
     for (const f of files) {
-      if (NO_PROVIDER_DOWNLOADS.has(f)) continue;
       for (const [job, steps] of jobsOf(f)) {
-        if (!steps.some((s) => uses(s, "hashicorp/setup-terraform"))) continue;
-        if (!steps.some((s) => uses(s, "infraweaver-io/infraweaver-action"))) continue;
         const at = `${f} (job ${job})`;
         expect(
-          steps.some((s) => cachesPath(s, "terraform-plugins")),
-          `${at}: providers are not cached`,
-        ).toBe(true);
+          steps.filter((s) => cachesPath(s, "terraform-plugins")),
+          `${at}: caches a provider directory the sandbox does not use`,
+        ).toEqual([]);
         expect(
-          steps.some((s) => String(s.env?.TF_PLUGIN_CACHE_DIR ?? "").includes("terraform-plugins")),
-          `${at}: TF_PLUGIN_CACHE_DIR is not set`,
-        ).toBe(true);
+          steps.filter((s) => s.env?.TF_PLUGIN_CACHE_DIR !== undefined),
+          `${at}: sets TF_PLUGIN_CACHE_DIR, which the sandbox drops`,
+        ).toEqual([]);
       }
     }
   });

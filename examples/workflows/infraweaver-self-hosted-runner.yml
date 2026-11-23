@@ -82,12 +82,6 @@ jobs:
       - name: Install checkov
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
-      # The providers `terraform init` downloads for each root, kept between runs.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/terraform-plugins
-          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: terraform-plugins-${{ runner.os }}-
 
       - name: Infraweaver remediation (self-hosted)
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
@@ -104,7 +98,6 @@ jobs:
           # network. See the OPENAI_COMPATIBLE_* env below.
           model: openai-compatible/byok
         env:
-          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # ── sovereign, no-egress model ─ point Infraweaver at YOUR endpoint ──────
           # Any OpenAI-compatible server works: a self-hosted vLLM / Ollama / TGI, a

@@ -61,6 +61,7 @@ import {
   runTfAsync,
   SUBPROCESS_TIMEOUT_MS,
 } from "#app/mcp/terraform/subprocess";
+import { terraformRoute } from "#app/mcp/terraform/tfSandbox";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
 import {
   isWithin,
@@ -158,12 +159,20 @@ let pluginCacheDir: string | undefined;
  * The environment for `terraform init`: `extraEnv` plus one provider plugin
  * cache for the whole process. A repository with many roots otherwise downloads
  * the same provider once per root, and a PR review inits every root twice (base
- * and head). The cache is private to the process (a fresh `mkdtemp`) and removed
- * on exit, unless the workflow names one in `TF_PLUGIN_CACHE_DIR` to keep it
- * between runs. Using it without a lock file checksum is admitted: the lock file
+ * and head). Where `init` runs unsandboxed, the cache is private to the process (a
+ * fresh `mkdtemp`) and removed on exit, unless the workflow names one in
+ * `TF_PLUGIN_CACHE_DIR` to keep it between runs; in the sandbox the cache is the
+ * sandbox's own, for the run, and the workflow's setting is not used. Using it without a lock file checksum is admitted: the lock file
  * init writes here is an artefact the scan removes, not a dependency decision.
  */
 function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
+  // Sandboxed, init gets a plugin cache of its own, shared by every root of the run, and the
+  // runner's `TF_PLUGIN_CACHE_DIR` is dropped on purpose (a provider the agent wrote must not be
+  // left in a directory a later step trusts: see `tfSandbox.ts`). A directory made here, or one
+  // the workflow names, would stay empty, so none is made.
+  if (terraformRoute(["init"]).kind === "sandbox") {
+    return { TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE: "true", ...extraEnv };
+  }
   if (!pluginCacheDir) {
     const kept = runnerEnv.TF_PLUGIN_CACHE_DIR;
     if (kept) {

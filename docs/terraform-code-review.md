@@ -211,8 +211,10 @@ review re-runs as usual. Set up the command with
 
 Most of a review's time goes to the scans and to the model. The scans cover only the roots the PR
 reaches, base and head together, and a suggestion is re-scanned only in the roots its file reaches.
-The example workflow caches checkov's install and the providers `terraform init` downloads (named by
-`TF_PLUGIN_CACHE_DIR`), so neither is fetched again on every push. On a large PR the model stages its
+The example workflow caches checkov's install, so it is not fetched again on every push. Terraform's
+providers are not cached between runs: `init` runs in the sandbox, which has a plugin cache of its own for
+the run (shared by its roots) and does not use the runner's, so each run downloads them through the egress
+proxy (see [the security model](security-model.md)). On a large PR the model stages its
 comments and dismissals in batches before it submits the review, so one oversized call cannot cost
 the whole review.
 

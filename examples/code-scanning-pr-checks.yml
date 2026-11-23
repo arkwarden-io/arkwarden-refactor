@@ -67,12 +67,6 @@ jobs:
           key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
-      # The providers `terraform init` downloads for each root, kept between runs.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/terraform-plugins
-          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: terraform-plugins-${{ runner.os }}-
 
       - name: Assess (read-only scan)
         id: infraweaver
@@ -81,8 +75,6 @@ jobs:
           mode: assess
           scan_scope: diff # only the Terraform changed in this PR
           push: disabled # assess never writes
-        env:
-          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
 
       # Upload the normalised SARIF so findings land in the Security tab + as inline
       # annotations. `if: always()` so a failing gate later still publishes them.

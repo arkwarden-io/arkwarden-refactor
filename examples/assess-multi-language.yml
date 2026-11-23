@@ -69,12 +69,6 @@ jobs:
           key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
-      # The providers `terraform init` downloads for each root, kept between runs.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/terraform-plugins
-          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: terraform-plugins-${{ runner.os }}-
       # Optional: Helm charts scan without the helm binary under Trivy, but
       # Checkov's helm framework needs it — install it to widen Helm coverage.
       # - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4
@@ -90,8 +84,6 @@ jobs:
           # 'terraform' restores the historical Terraform-only behaviour.
           iac_languages: auto
           push: disabled # assess never writes
-        env:
-          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
 
       # One SARIF for the whole assessment — every language's findings land in the
       # Security tab together. `if: always()` so a non-zero posture still publishes.

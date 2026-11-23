@@ -83,12 +83,6 @@ jobs:
           key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
-      # The providers `terraform init` downloads for each root, kept between runs.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/terraform-plugins
-          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: terraform-plugins-${{ runner.os }}-
 
       # Policy-as-code engine (optional) — powers the `policy_check` gate against
       # ./policy. Without it, policy_check just degrades green (skipped).
@@ -131,7 +125,6 @@ jobs:
           # allow_replace: ""       # resource addresses permitted to be destroyed/replaced
           # cost_increase_block_usd: "25"  # escalate big spend increases (needs infracost)
         env:
-          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens
