@@ -10,14 +10,14 @@ import { loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { type Severity, skipResult } from "#app/mcp/terraform/types";
+import { SEVERITY_SCHEMA, type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
 const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(
     `where to write the SARIF file (default: ./${SARIF_FILE} in the workspace). Upload it with github/codeql-action/upload-sarif to populate the repo's Security tab.`,
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });

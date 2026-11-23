@@ -15,7 +15,7 @@ import {
   keylessSignStatement,
 } from "#app/mcp/terraform/keyless";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
-import type { Severity } from "#app/mcp/terraform/types";
+import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import {
   buildVexDocument,
   CYCLONEDX_COMPATIBLE_SPEC_VERSION,
@@ -29,7 +29,7 @@ const TerraformEmitVexParams = type({
   "output_path?": type.string.describe(
     `where to write the CycloneDX VEX (default: ./${DEFAULT_VEX_PATH}). Commit it so the compliance/ path is the auditable trail.`,
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });

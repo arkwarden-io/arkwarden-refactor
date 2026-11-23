@@ -21,6 +21,7 @@
  */
 
 import { COMMENT_COMMAND } from "#app/brand";
+import { SEVERITIES, type Severity } from "#app/mcp/terraform/severities";
 
 export type RemediationCommand =
   | { kind: "concern"; concernRef: string; strategy?: string }
@@ -33,9 +34,6 @@ export type RemediationCommand =
   // concern is resolved from the comment thread the run was triggered on.
   | { kind: "strategy"; strategy: string }
   | { kind: "all" };
-
-const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
-type Severity = (typeof SEVERITIES)[number];
 
 /** the bot handles a mention can use (with or without the `[bot]` suffix). */
 const MENTION = new RegExp(`${COMMENT_COMMAND}(?:\\[bot\\])?\\b`, "i");

@@ -23,7 +23,12 @@ import {
   type ProwlerParseResult,
   parseProwlerOcsf,
 } from "#app/mcp/terraform/prowlerOcsf";
-import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
+import {
+  SEVERITY_RANK,
+  SEVERITY_SCHEMA,
+  type Severity,
+  skipResult,
+} from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
@@ -32,7 +37,7 @@ const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
     "path to a CSPM / external-findings JSON file. Defaults to $INFRAWEAVER_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
   "group_by?": type("'file' | 'rule'").describe(

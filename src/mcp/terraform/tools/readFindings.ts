@@ -9,7 +9,13 @@ import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { parseFindingsFile } from "#app/mcp/terraform/findings";
-import { type Concern, SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  SEVERITY_RANK,
+  SEVERITY_SCHEMA,
+  type Severity,
+  skipResult,
+} from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
@@ -18,7 +24,7 @@ const ReadFindingsParams = type({
   "path?": type.string.describe(
     "path to the Assessor's findings.json. Defaults to $INFRAWEAVER_FINDINGS_PATH, then ./findings.json in the workspace.",
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
   "group_by?": type("'file' | 'rule'").describe(

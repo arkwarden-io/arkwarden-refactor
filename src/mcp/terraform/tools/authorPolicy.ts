@@ -22,7 +22,7 @@ import {
   policyTestFileName,
   regoFileName,
 } from "#app/mcp/terraform/policyAuthor";
-import { skipResult } from "#app/mcp/terraform/types";
+import { SEVERITY_SCHEMA, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
 /** The themes an author may cite, taken from the shared vocabulary `validateSpec`
@@ -55,7 +55,7 @@ const PolicyAuthorParams = type({
   when_absent: type("'violation' | 'compliant'").describe(
     "REQUIRED, and the field to think hardest about: what the rule concludes when the attribute is not set at all. `sse_algorithm` missing means unencrypted (violation); `acl` missing means the private default (compliant). Same shape, opposite answer — so state it, never guess it.",
   ),
-  severity: type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  severity: SEVERITY_SCHEMA.describe(
     "severity of a violation. critical/high emit tfpolicy `enforcement_level = mandatory`; the rest emit `advisory`.",
   ),
   theme: type.string.describe(

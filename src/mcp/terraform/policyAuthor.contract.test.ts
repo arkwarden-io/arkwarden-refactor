@@ -7,6 +7,7 @@ import {
   validateSpec,
 } from "@infraweaver-io/policy-spec/spec";
 import { describe, expect, it } from "vitest";
+import { describeWithSibling } from "../../../test/siblings.ts";
 
 /**
  * The policy-rule cross-repo contract — the ENGINE side.
@@ -40,12 +41,19 @@ type ContractCase = {
   evaluate?: { values: Record<string, unknown>; violates: boolean }[];
 };
 
-const contract = JSON.parse(
-  readFileSync(
-    fileURLToPath(new URL("../../../contracts/policy-rule-selftest.json", import.meta.url)),
-    "utf-8",
-  ),
-) as { version: number; cases: ContractCase[] };
+const CONTRACT_PATH = fileURLToPath(
+  new URL("../../../contracts/policy-rule-selftest.json", import.meta.url),
+);
+
+// The Cloud UI's copy, when it is checked out as a sibling (local dev, and CI).
+const SIBLING_CONTRACT = fileURLToPath(
+  new URL("../../../../infraweaver-ui/contracts/policy-rule-selftest.json", import.meta.url),
+);
+
+const contract = JSON.parse(readFileSync(CONTRACT_PATH, "utf-8")) as {
+  version: number;
+  cases: ContractCase[];
+};
 
 describe("policy-rule contract — engine side", () => {
   it("reads a contract with cases (a silently-empty fixture would pass everything)", () => {
@@ -76,4 +84,19 @@ describe("policy-rule contract — engine side", () => {
       }
     });
   }
+});
+
+// The fixture is committed in BOTH repos, and each side's test reads its own copy. Two copies
+// can diverge (the Cloud's once lacked a case this one pins), so when the Cloud UI is checked
+// out as a sibling the copies must be byte-identical. CI checks the sibling out and sets
+// CROSS_REPO_REQUIRED=1, so there a missing sibling fails instead of skipping.
+describeWithSibling("policy-rule contract copies", SIBLING_CONTRACT, () => {
+  it("this repo's fixture is byte-identical to the Cloud UI's copy", () => {
+    const norm = (s: string) => s.replaceAll("\r\n", "\n").trimEnd();
+    expect(
+      norm(readFileSync(SIBLING_CONTRACT, "utf8")),
+      "contracts/policy-rule-selftest.json differs between infraweaver-action and infraweaver-ui — " +
+        "update both copies in the same change.",
+    ).toBe(norm(readFileSync(CONTRACT_PATH, "utf8")));
+  });
 });

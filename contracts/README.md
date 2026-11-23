@@ -29,8 +29,12 @@ is a real gate in every isolated CI run.
 The cost of two copies is that they can diverge. Both tests close that with a
 second assertion: when the sibling repo *is* checked out (local dev — the only
 place the format is actually edited), they byte-compare the two copies and fail
-if they differ. That check skips with a visible marker in isolated CI, the same
-honest-limit pattern `infraweaver-test/uiInputDocs.test.ts` uses.
+if they differ. Locally it skips, visibly, when the sibling is absent. CI checks
+`infraweaver-ui` out beside this repo (`.github/workflows/test.yml`, with the
+read-only cross-repo App) and sets `CROSS_REPO_REQUIRED=1`, so there a missing
+sibling fails the comparison instead of skipping it. The same holds for
+`doc-links.json`, `frameworks.json`, `policy-rule-selftest.json` and the generated
+action-inputs manifest (`test/uiInputDocs.test.ts`).
 
 So: change the format → regenerate this file from `policyToYaml` → copy it to the
 sibling repo → run both suites.

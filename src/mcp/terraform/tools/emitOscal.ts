@@ -11,7 +11,7 @@ import {
   DEFAULT_OSCAL_PATH,
   OSCAL_VERSION,
 } from "#app/mcp/terraform/oscal";
-import type { Severity } from "#app/mcp/terraform/types";
+import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 
@@ -19,7 +19,7 @@ const TerraformEmitOscalParams = type({
   "output_path?": type.string.describe(
     `where to write the OSCAL Assessment Results (default: ./${DEFAULT_OSCAL_PATH}). Commit it so the compliance/ path is the auditable, GRC-importable trail.`,
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });

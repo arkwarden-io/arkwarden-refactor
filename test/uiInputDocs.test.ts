@@ -1,19 +1,19 @@
-import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   type ActionInputRow,
   type ActionOutputRow,
   actionRows,
   UI_MANIFEST_PATH,
 } from "../scripts/generate-ui-inputs.ts";
+import { describeWithSibling } from "./siblings.ts";
 
 // Drift guard for the infraweaver-ui website's action-inputs data module. The
 // website is a separate, independently-deployed repo, so this test only runs
 // when it's checked out as a sibling (../infraweaver-ui) — i.e. local dev, where
-// action.yml is actually edited. It SKIPS in the engine's isolated CI (no
-// sibling), which is the honest limit of a cross-repo guarantee: enforce it
-// where both repos live together and the edit is made.
+// action.yml is actually edited, and in CI, which checks the sibling out and sets
+// CROSS_REPO_REQUIRED=1 (a missing sibling is then a failure, not a skip). Without
+// either it SKIPS, and the report says so.
 // Failing here means: run `pnpm docs:ui-inputs` and commit the infraweaver-ui file.
 //
 // This compares the DATA the module exports, not the file's bytes. The website
@@ -22,9 +22,8 @@ import {
 // permanently-red guard that told us nothing about whether the table was
 // correct. What matters is that the website lists exactly the inputs and outputs
 // action.yml declares, in order, with the same text.
-const siblingPresent = existsSync(UI_MANIFEST_PATH);
 
-describe.skipIf(!siblingPresent)("infraweaver-ui generated-manifest.ts", () => {
+describeWithSibling("infraweaver-ui generated-manifest.ts", UI_MANIFEST_PATH, () => {
   it("declares exactly the inputs and outputs action.yml does", async () => {
     // Dynamic, URL-form import: the path is outside this project and contains
     // Next.js route segments ([locale], (marketing)), so it can't be a static
@@ -45,14 +44,4 @@ describe.skipIf(!siblingPresent)("infraweaver-ui generated-manifest.ts", () => {
       "infraweaver-ui action-outputs manifest is stale — run `pnpm docs:ui-inputs` and commit the infraweaver-ui file.",
     ).toEqual(expected.outputs);
   });
-});
-
-// A visible marker so a skipped run isn't mistaken for a passing guarantee.
-describe("infraweaver-ui manifest drift guard", () => {
-  it(
-    siblingPresent ? "ran against the sibling checkout" : "skipped (no ../infraweaver-ui sibling)",
-    () => {
-      expect(typeof siblingPresent).toBe("boolean");
-    },
-  );
 });

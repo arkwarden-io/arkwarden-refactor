@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -7,6 +7,7 @@ import {
   type FrameworkDef,
   frameworkById,
 } from "#app/mcp/frameworks";
+import { describeWithSibling } from "../../test/siblings.ts";
 
 /**
  * Framework registry contract — the ENGINE side.
@@ -148,12 +149,11 @@ describe("framework registry contract — engine side", () => {
 // The fixture is committed in BOTH repos so each side's contract test is a real gate
 // in its own isolated CI (see contracts/README.md). Two copies can diverge, so when
 // the Cloud UI is checked out as a sibling — local dev, the only place this registry
-// is actually edited — assert the copies are byte-identical. Skips in isolated CI,
-// with the marker below so a skipped run isn't mistaken for a passing guarantee.
-const siblingPresent = existsSync(SIBLING_CONTRACT);
+// is actually edited — assert the copies are byte-identical. CI checks the sibling out and
+// sets CROSS_REPO_REQUIRED=1, so there a missing sibling fails instead of skipping.
 const norm = (s: string) => s.replaceAll("\r\n", "\n").trimEnd();
 
-describe.skipIf(!siblingPresent)("cross-repo contract copies", () => {
+describeWithSibling("cross-repo contract copies", SIBLING_CONTRACT, () => {
   it("this repo's contract is byte-identical to the Cloud UI's copy", () => {
     expect(
       norm(readFileSync(SIBLING_CONTRACT, "utf8")),
@@ -161,15 +161,4 @@ describe.skipIf(!siblingPresent)("cross-repo contract copies", () => {
         "update both copies in the same change.",
     ).toBe(norm(readFileSync(CONTRACT_PATH, "utf8")));
   });
-});
-
-describe("cross-repo contract drift guard", () => {
-  it(
-    siblingPresent
-      ? "ran against the sibling infraweaver-ui checkout"
-      : "skipped (no ../infraweaver-ui sibling)",
-    () => {
-      expect(typeof siblingPresent).toBe("boolean");
-    },
-  );
 });

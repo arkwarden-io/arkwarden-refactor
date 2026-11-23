@@ -12,12 +12,13 @@
  * instead of a user's suppression silently failing their PR. See contracts/README.md
  * for why the fixture is committed in both repos.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { applySuppressions, parseSuppressionPolicy } from "#app/mcp/terraform/suppressions";
 import type { Concern } from "#app/mcp/terraform/types";
+import { describeWithSibling } from "../../../test/siblings.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // This repo's own copy — always present, so this guard is a real gate in isolated CI.
@@ -111,12 +112,11 @@ describe("Cloud-authored .infraweaver.yml → engine contract", () => {
 // The fixture is committed in BOTH repos so each side's contract test is a real gate
 // in its own isolated CI (see contracts/README.md). Two copies can diverge, so when
 // the Cloud UI is checked out as a sibling — local dev, the only place this format is
-// actually edited — assert the copies are byte-identical. Skips in isolated CI, with
-// the marker below so a skipped run isn't mistaken for a passing guarantee.
-const siblingPresent = existsSync(SIBLING_FIXTURE);
+// actually edited — assert the copies are byte-identical. CI checks the sibling out and
+// sets CROSS_REPO_REQUIRED=1, so there a missing sibling fails instead of skipping.
 const norm = (s: string) => s.replaceAll("\r\n", "\n").trimEnd();
 
-describe.skipIf(!siblingPresent)("cross-repo fixture copies", () => {
+describeWithSibling("cross-repo fixture copies", SIBLING_FIXTURE, () => {
   it("this repo's fixture is byte-identical to the Cloud UI's copy", () => {
     expect(
       norm(readFileSync(SIBLING_FIXTURE, "utf8")),
@@ -124,15 +124,4 @@ describe.skipIf(!siblingPresent)("cross-repo fixture copies", () => {
         "infraweaver-ui — regenerate from policyToYaml and copy it to both repos.",
     ).toBe(norm(CLOUD_AUTHORED_YAML));
   });
-});
-
-describe("cross-repo fixture drift guard", () => {
-  it(
-    siblingPresent
-      ? "ran against the sibling infraweaver-ui checkout"
-      : "skipped (no ../infraweaver-ui sibling)",
-    () => {
-      expect(typeof siblingPresent).toBe("boolean");
-    },
-  );
 });

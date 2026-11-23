@@ -145,10 +145,41 @@ jobs:
       # the baseline is a hand edit with a stated reason.
       - if: env.FORK_PR != 'true'
         run: pnpm check:unused-exports
+      # The contract tests compare fixtures and the generated input manifest with the private
+      # infraweaver-ui. Once the read-only cross-repo App exists (client id in the
+      # CROSS_REPO_APP_CLIENT_ID org variable, key in the CROSS_REPO_APP_KEY org secret), CI
+      # mints a short-lived contents:read token for that repo alone, checks it out beside this
+      # one (after lint and knip, so no scan sees it) and sets CROSS_REPO_REQUIRED, so a
+      # missing sibling fails the comparison instead of skipping it. A fork run has none of
+      # this: it is gated on the trusted-run condition the other private steps use.
+      - name: Token for the sibling repo
+        id: siblings
+        if: env.FORK_PR != 'true' && vars.CROSS_REPO_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
+          owner: infraweaver-io
+          repositories: infraweaver-ui
+          permission-contents: read
+      - name: Check out infraweaver-ui
+        if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: infraweaver-io/infraweaver-ui
+          token: ${{ steps.siblings.outputs.token }}
+          path: .siblings/infraweaver-ui
+          persist-credentials: false
+      # The tests look one level above this repo, where checkout cannot write.
+      - name: Place the sibling beside this repo
+        if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
+        run: ln -s "$PWD/.siblings/infraweaver-ui" ../infraweaver-ui
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
       - if: env.FORK_PR != 'true'
         run: pnpm test:coverage
+        env:
+          CROSS_REPO_REQUIRED: ${{ steps.siblings.outcome == 'success' && '1' || '' }}
       # Verify the esbuild bundle + type-declaration emit on every PR, so a
       # broken build is caught here rather than at release-publish time.
       - if: env.FORK_PR != 'true'

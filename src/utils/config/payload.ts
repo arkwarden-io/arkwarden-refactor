@@ -9,6 +9,7 @@ import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
+import { SEVERITIES } from "#app/mcp/terraform/severities";
 import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
 import { log } from "#app/utils/cli";
 import type { RepoSettings } from "#app/utils/cloud/runContext";
@@ -286,7 +287,7 @@ function parseGrouping(raw: string | undefined): "file" | "rule" | undefined {
   return v === "file" || v === "rule" ? v : undefined;
 }
 
-const SEVERITY_VALUES = new Set(["critical", "high", "medium", "low", "info"]);
+const SEVERITY_VALUES: ReadonlySet<string> = new Set(SEVERITIES);
 
 /** parse the severity_threshold input; undefined when unset or not a valid level. */
 /**

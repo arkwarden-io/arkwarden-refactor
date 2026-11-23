@@ -31,6 +31,7 @@ import {
   type ScannerOutcome,
   SEVERITIES,
   SEVERITY_RANK,
+  SEVERITY_SCHEMA,
   type Severity,
   sortConcerns,
 } from "#app/mcp/terraform/types";
@@ -554,7 +555,7 @@ function severityEmoji(sev: Severity): string {
 }
 
 const TerraformAssessParams = type({
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });

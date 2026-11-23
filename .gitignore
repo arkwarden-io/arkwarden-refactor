@@ -48,6 +48,9 @@ yarn-error.log*
 
 # Temporary directory for cloned repos
 .temp/
+
+# Sibling repos CI checks out beside this one for the cross-repo contract tests
+.siblings/
 dist
 
 .pnpm-store/

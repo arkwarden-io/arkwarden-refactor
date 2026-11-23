@@ -22,7 +22,12 @@ import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
-import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  SEVERITY_RANK,
+  SEVERITY_SCHEMA,
+  type Severity,
+} from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
@@ -35,7 +40,7 @@ const TerraformScanParams = type({
   "scan_scope?": type("'full' | 'diff'").describe(
     "'full' (default) scans the whole workspace; 'diff' limits concerns to Terraform files changed vs the base branch.",
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: low). 'info' includes everything.",
   ),
   "group_by?": type("'file' | 'rule'").describe(

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { type } from "arktype";
 import { toolSkip } from "#app/mcp/shared";
 import type { IacLanguage } from "#app/mcp/terraform/iacLanguages";
 import type { EgressIsolation } from "#app/mcp/terraform/scannerNetns";
+import { SEVERITIES, type Severity } from "#app/mcp/terraform/severities";
 
 /**
  * A degrade-green skip result carrying the structured envelope
@@ -93,8 +95,11 @@ export interface ConcernSuppression {
   expires: string | null;
 }
 
-export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
-export type Severity = (typeof SEVERITIES)[number];
+/** the severity levels, from `severities.ts`: they are named here as they always were. */
+export { SEVERITIES, type Severity };
+
+/** the tool-parameter schema of a severity; `.describe(...)` it for the parameter at hand. */
+export const SEVERITY_SCHEMA = type.enumerated(...SEVERITIES);
 
 export const SEVERITY_RANK: Record<Severity, number> = {
   critical: 4,

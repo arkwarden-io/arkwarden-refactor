@@ -26,7 +26,7 @@ import { collectWorkspaceProvenance } from "#app/mcp/terraform/refactor/provenan
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
 import { probedToolVersions } from "#app/mcp/terraform/toolchainIntegrity";
-import type { Severity } from "#app/mcp/terraform/types";
+import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 
@@ -34,7 +34,7 @@ const TerraformEmitEvidenceParams = type({
   "output_path?": type.string.describe(
     `where to write the evidence bundle (default: ./${DEFAULT_EVIDENCE_PATH} in the workspace). Commit it so the compliance/ path is the auditable evidence trail.`,
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
   "proposed_unproven?": type("boolean").describe(

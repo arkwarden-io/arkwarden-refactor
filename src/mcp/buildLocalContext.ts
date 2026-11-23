@@ -13,13 +13,14 @@ import { join } from "node:path";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
+import type { Severity } from "#app/mcp/terraform/types";
 import { initToolState } from "#app/toolState";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
 export interface LocalMcpOptions {
   /** absolute workspace directory the tools operate on. */
   cwd: string;
-  severityThreshold?: "critical" | "high" | "medium" | "low" | "info" | undefined;
+  severityThreshold?: Severity | undefined;
   scanScope?: "full" | "diff" | undefined;
   /** multi-language Assess scope ("auto" | "terraform" | comma list); undefined → "auto". */
   iacLanguages?: string | undefined;

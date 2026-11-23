@@ -91,8 +91,12 @@ describe("test.yml fork wiring", () => {
     expect(workflow.jobs.test.env.FORK_PR).toContain("!= github.repository");
   });
 
+  // a step with a further condition (the sibling checkout needs the cross-repo App) is still trusted-only
+  const trustedOnlyStep = (step: Record<string, any>) =>
+    step.if === trustedOnly || String(step.if).startsWith(`${trustedOnly} && `);
+
   it("gives no secret to any step a fork run executes", () => {
-    const reachable = steps.filter((step) => step.if !== trustedOnly);
+    const reachable = steps.filter((step) => !trustedOnlyStep(step));
     expect(reachable.length).toBeGreaterThan(0);
     expect(reachable.filter((step) => JSON.stringify(step).includes("secrets."))).toEqual([]);
   });
@@ -128,6 +132,26 @@ describe("test.yml fork wiring", () => {
     expect(install!.run).toContain(PRIVATE_SCOPE);
     expect(install!.run).not.toContain("--frozen-lockfile");
     expect(install!.env ?? {}).toEqual({});
+  });
+
+  it("checks the Cloud UI out beside this repo on trusted runs, and only requires it when it is there", () => {
+    const token = steps.find((step) => step.id === "siblings");
+    expect(token?.uses).toContain("actions/create-github-app-token@");
+    expect(token?.with.repositories).toBe("infraweaver-ui");
+    expect(token?.with["permission-contents"]).toBe("read");
+    const checkout = steps.find((step) => step.with?.path === ".siblings/infraweaver-ui");
+    expect(checkout?.with["persist-credentials"]).toBe(false);
+    const link = steps.find((step) => String(step.run).includes("ln -s"));
+    expect(link?.run).toContain("../infraweaver-ui");
+    for (const step of [token, checkout, link]) {
+      expect(trustedOnlyStep(step as Record<string, any>), String(step?.name)).toBe(true);
+    }
+    // the sibling is put beside the repo after the scans and before the tests that read it
+    const order = (step: unknown) => steps.indexOf(step as Record<string, any>);
+    const coverage = steps.find((step) => step.run === "pnpm test:coverage");
+    expect(order(link)).toBeLessThan(order(coverage));
+    expect(order(token)).toBeGreaterThan(order(steps.find((s) => s.run === "pnpm knip")));
+    expect(coverage?.env.CROSS_REPO_REQUIRED).toContain("steps.siblings.outcome == 'success'");
   });
 
   it("runs lint and the token-free tests on every run", () => {

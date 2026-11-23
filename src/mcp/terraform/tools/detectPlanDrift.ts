@@ -22,7 +22,12 @@ import {
   summarizeActionInvocations,
 } from "#app/mcp/terraform/planDrift";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
+import {
+  SEVERITY_RANK,
+  SEVERITY_SCHEMA,
+  type Severity,
+  skipResult,
+} from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 
@@ -30,7 +35,7 @@ const DetectPlanDriftParams = type({
   "path?": type.string.describe(
     "path to a `terraform show -json` plan artifact. Defaults to $INFRAWEAVER_PLAN_JSON_PATH, then ./plan.json.",
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
   "noise_fields?": type("string[]").describe(

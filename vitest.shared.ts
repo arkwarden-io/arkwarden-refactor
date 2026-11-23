@@ -3,7 +3,13 @@ import type { ViteUserConfig } from "vitest/config";
 type TestConfig = NonNullable<ViteUserConfig["test"]>;
 
 /** exclusions every config needs, regardless of which suites it selects. */
-export const BASE_EXCLUDE: string[] = ["**/node_modules/**", "**/.temp/**", "**/.pnpm-store/**"];
+/** `.siblings` is where CI checks the sibling repos out (see test.yml); their tests are theirs to run. */
+export const BASE_EXCLUDE: string[] = [
+  "**/node_modules/**",
+  "**/.temp/**",
+  "**/.pnpm-store/**",
+  "**/.siblings/**",
+];
 
 /** runtime + setup shared by all three configs (default, main-only, Stryker). */
 export const baseTest = {
