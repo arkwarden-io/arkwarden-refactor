@@ -273,7 +273,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     }) ?? {}),
   };
 
-  // multi-root: plan EACH root (example-estate: terraform/ + terraform/core/) and
+  // multi-root: plan EACH root (e.g. terraform/ + terraform/core/) and
   // aggregate. resolveRoots falls back to [cwd] for a single-root repo, so
   // behaviour there is identical to before.
   const roots = resolveRoots(cwd);

@@ -278,3 +278,5 @@ See [`SECURITY.md`](SECURITY.md) for scope, supported versions, and response tar
 ## Licence
 
 Infraweaver is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
+
+A commercial licence is also available for organisations that cannot use Infraweaver under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@infraweaver.io](mailto:contact@infraweaver.io).

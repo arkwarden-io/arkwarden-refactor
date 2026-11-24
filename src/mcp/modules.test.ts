@@ -37,18 +37,16 @@ function makeCtx(payload: { cwd?: string; moduleCatalogue?: string }): ToolConte
   return { payload } as unknown as ToolContext;
 }
 
-// real source strings copied verbatim from the example-estate repo + the ExampleOrg
-// data-integration-terraform-modules library it consumes — these are the
-// patterns the parser MUST handle.
-const EXAMPLE_MODULES_GIT =
-  "git::https://github.com/example-org/terraform-modules.git//aws/kms?ref=kms-v0.1.0";
+// representative source strings for a private git module library — these are
+// the patterns the parser MUST handle.
+const PRIVATE_GIT = "git::https://github.com/acme/tf-modules.git//aws/kms?ref=kms-v0.1.0";
 const REGISTRY_SUBMODULE = "terraform-aws-modules/cloudwatch/aws//modules/log-group";
 
 describe("splitModuleSource", () => {
   it("splits a git source into base, subdir, and ref (the version pin)", () => {
-    expect(splitModuleSource(EXAMPLE_MODULES_GIT)).toEqual({
-      raw: EXAMPLE_MODULES_GIT,
-      base: "git::https://github.com/example-org/terraform-modules.git",
+    expect(splitModuleSource(PRIVATE_GIT)).toEqual({
+      raw: PRIVATE_GIT,
+      base: "git::https://github.com/acme/tf-modules.git",
       subdir: "aws/kms",
       ref: "kms-v0.1.0",
       refKind: "tag",
@@ -80,8 +78,8 @@ describe("splitModuleSource", () => {
 });
 
 describe("classifyModuleSource (real-world sources)", () => {
-  it("classifies the example-estate git library source as git", () => {
-    expect(classifyModuleSource(EXAMPLE_MODULES_GIT)).toBe("git");
+  it("classifies the private git library source as git", () => {
+    expect(classifyModuleSource(PRIVATE_GIT)).toBe("git");
   });
 
   it("classifies a registry submodule path as registry (was previously 'unknown')", () => {
@@ -104,8 +102,8 @@ describe("classifyModuleSource (real-world sources)", () => {
 
 describe("parseModuleCatalogue (real-world sources)", () => {
   it("parses a git library entry — name from the subdir, version from the ref", () => {
-    const [m] = parseModuleCatalogue(EXAMPLE_MODULES_GIT);
-    expect(m).toEqual({ name: "kms", source: EXAMPLE_MODULES_GIT, version: "kms-v0.1.0", kind: "git" });
+    const [m] = parseModuleCatalogue(PRIVATE_GIT);
+    expect(m).toEqual({ name: "kms", source: PRIVATE_GIT, version: "kms-v0.1.0", kind: "git" });
   });
 
   it("parses name=source version and a registry shorthand", () => {
@@ -141,13 +139,13 @@ describe("parseModuleCatalogue (real-world sources)", () => {
 describe("parseModuleBlocks (real-world)", () => {
   it("extracts a git module's ref as its version (no version attribute)", () => {
     const hcl = `module "kms_uploads" {
-      source   = "${EXAMPLE_MODULES_GIT}"
+      source   = "${PRIVATE_GIT}"
       for_each = local.upload_buckets
     }`;
     expect(parseModuleBlocks(hcl)).toEqual([
       {
         name: "kms_uploads",
-        source: EXAMPLE_MODULES_GIT,
+        source: PRIVATE_GIT,
         version: "kms-v0.1.0",
         subdir: "aws/kms",
         refKind: "tag",
@@ -319,7 +317,7 @@ describe("walkTfFiles + collectModuleGraph (recursive, multi-root)", () => {
   let root: string;
 
   beforeAll(() => {
-    // mimic the example-estate layout: a `terraform/` root with a `core/` subdir root
+    // mimic a multi-root layout: a `terraform/` root with a `core/` subdir root
     // and a `modules/cloudwatch_logs` house module.
     root = mkdtempSync(join(tmpdir(), "tf-modgraph-"));
     mkdirSync(join(root, "core"), { recursive: true });

@@ -37,7 +37,7 @@ export interface ResolvedRoot {
 
 /**
  * The Terraform root modules to operate on under `cwd`. A repo can hold several
- * roots (example-estate: `terraform/` + `terraform/core/`); `terraform validate` /
+ * roots (e.g. `terraform/` + `terraform/core/`); `terraform validate` /
  * `plan` are per-root, so they must run in EACH. Falls back to `cwd` itself as a
  * single root when none is detected — so a normal single-root repo behaves
  * exactly as before (no rebasing, one iteration).

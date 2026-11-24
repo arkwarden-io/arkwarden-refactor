@@ -1,5 +1,5 @@
 /**
- * Modularization-as-remediation (M2, the example-estate pattern) — DETECTION.
+ * Modularization-as-remediation (M2) — DETECTION.
  *
  * Finds clusters of raw resources that look like they should be a module call,
  * and matches each cluster against the modules the repo already trusts: the

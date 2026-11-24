@@ -35,7 +35,7 @@ describe("isRootModuleHcl", () => {
   });
 });
 
-describe("discoverTerraformRoots (multi-root, example-estate layout)", () => {
+describe("discoverTerraformRoots (multi-root layout)", () => {
   let root: string;
 
   beforeAll(() => {

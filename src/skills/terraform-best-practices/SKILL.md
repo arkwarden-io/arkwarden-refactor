@@ -256,7 +256,7 @@ Four source kinds you'll encounter, each pinned differently:
   `git::https://github.com/acme/tf-modules.git//aws/s3?ref=s3-v0.1.2`. The
   `//aws/s3` selects the module within the repo and **`?ref=s3-v0.1.2` IS the
   version pin** (git modules have no `version` argument). Keep the exact `ref`;
-  never float it. Many orgs (e.g. ExampleOrg's `data-integration-terraform-modules`)
+  never float it. Many orgs (e.g. a private `tf-modules` repo)
   ship a whole library this way, tagged per-module.
 - **House module** — one of the repo's own `modules/<name>` dirs. `list_modules`
   surfaces these under `discovered_house_modules` with their caller files — reuse

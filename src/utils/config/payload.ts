@@ -818,7 +818,7 @@ export function resolvePayload(
       fileConfig.shell_network,
     ),
     // scoped credential to FETCH private cross-repo `git::` modules at
-    // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
+    // terraform init/plan (e.g. from a private GitHub organisation). Injected per-subprocess via
     // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git. The
     // action input wins; a Cloud-managed credential (from the run-context, set in
     // the dashboard Refactor dialog) is the fallback when no input was supplied.

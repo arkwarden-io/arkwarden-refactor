@@ -99,7 +99,7 @@ jobs:
           #   terraform-aws-modules/vpc/aws ~> 5.0
           #   git::https://github.com/acme/tf-modules.git//aws/s3?ref=s3-v0.1.2
           #   ./modules/networking
-          # Private cross-repo `git::` module source (ExampleEstate shape) — scoped, ephemeral.
+          # Private cross-repo `git::` module source (a private module registry or GitHub organisation) — scoped, ephemeral.
           # module_fetch_token: ${{ secrets.MODULE_FETCH_TOKEN }}
           # Private Terraform REGISTRY module — TF_TOKEN_<host>, scoped + ephemeral.
           # registry_token: ${{ secrets.TF_REGISTRY_TOKEN }}

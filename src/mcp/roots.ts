@@ -11,8 +11,8 @@ import { pushInto } from "#app/utils/collect";
 
 /**
  * Multi-root awareness. A repo can hold SEVERAL Terraform root modules — the
- * dirs you'd run `terraform init/plan/apply` in — not one. example-estate, for example,
- * has `terraform/` AND `terraform/core/`, plus a child module under
+ * dirs you'd run `terraform init/plan/apply` in — not one. A repo might, for example,
+ * have `terraform/` AND `terraform/core/`, plus a child module under
  * `terraform/modules/`. The scanners run recursively, but plan/validate assume a
  * single `cwd`; this surfaces the roots so a run can act per-root.
  *

@@ -671,7 +671,7 @@ export const WALK_SKIP_DIRS: ReadonlySet<string> = SKIP_DIRS;
 /**
  * Recursively list `*.tf` files under `cwd`, repo-relative (POSIX), skipping
  * cache/VCS/dep dirs. Bounded by depth and a file cap so a huge monorepo can't
- * stall the walk. Real Terraform repos (e.g. example-estate) keep their root config in
+ * stall the walk. Real Terraform repos (e.g. a typical monorepo) keep their root config in
  * a subdir (`terraform/`) with house modules in `terraform/modules/` and even a
  * second root (`terraform/core/`) — a single-level read misses all of that, so
  * we walk the tree.
