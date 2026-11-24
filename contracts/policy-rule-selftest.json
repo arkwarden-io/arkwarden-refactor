@@ -1,7 +1,7 @@
 {
   "$comment": "§5.2 cross-repo contract. See contracts/README.md. Committed in BOTH repos; each side's test reads its OWN copy. Regenerate nothing — this file is hand-authored and is the SPECIFICATION, not an emitted artifact.",
   "version": 1,
-  "purpose": "Pin the rule-spec SEMANTICS the engine's policyAuthor.ts and the Cloud's policy-rule-spec.ts must agree on. The Cloud refuses a vacuous rule at authoring time; the engine refuses one at emit time. If the two disagree, an org can save a rule the engine would never have emitted — a policy that reads as enforced and passes everything, which is the exact failure §5.2 exists to prevent.",
+  "purpose": "Pin the rule-spec SEMANTICS the Action's policyAuthor.ts and the Cloud's policy-rule-spec.ts must agree on. The Cloud refuses a vacuous rule at authoring time; the Action refuses one at emit time. If the two disagree, an org can save a rule the Action would never have emitted — a policy that reads as enforced and passes everything, which is the exact failure §5.2 exists to prevent.",
   "cases": [
     {
       "name": "equals with when_absent=violation — the encryption shape",
@@ -264,7 +264,7 @@
     },
     {
       "name": "INVALID — id must not start with a digit",
-      "$comment": "Pins ID_RE on both sides. The Cloud gate once accepted leading-digit ids the engine refused at emit time; everything else in this spec is valid so the refusal isolates the id.",
+      "$comment": "Pins ID_RE on both sides. The Cloud gate once accepted leading-digit ids the Action refused at emit time; everything else in this spec is valid so the refusal isolates the id.",
       "spec": {
         "id": "2fa-required",
         "title": "Account password policy must require MFA",
@@ -281,7 +281,7 @@
     },
     {
       "name": "INVALID — resource_type must be a full provider_type name, not a bare provider word",
-      "$comment": "Pins RESOURCE_TYPE_RE on both sides. The Cloud gate once accepted 'aws' (no underscore segment) which the engine refused at emit time.",
+      "$comment": "Pins RESOURCE_TYPE_RE on both sides. The Cloud gate once accepted 'aws' (no underscore segment) which the Action refused at emit time.",
       "spec": {
         "id": "bucket-encryption",
         "title": "Buckets must be encrypted",

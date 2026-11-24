@@ -11,7 +11,7 @@
 # INFRACOST_API_KEY secret (its free tier covers pricing). Without the key the run
 # reports that cost data is unavailable and stops — it never guesses costs.
 #
-# `mode: costoptimization` ships a vetted, engine-owned standard — no `prompt:`.
+# `mode: costoptimization` ships a vetted, Action-owned standard — no `prompt:`.
 # Third-party actions are SHA-pinned (version in the trailing comment).
 
 name: infraweaver-cost-optimization

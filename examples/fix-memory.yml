@@ -12,7 +12,7 @@
 #
 # Two scopes of reuse:
 #   - In-repo (no backend): a committed `.infraweaver.fix-library.json` lets a repo
-#     reuse its own proven fixes. Works in pure OSS.
+#     reuse its own proven fixes. Works without Infraweaver Cloud.
 #   - Fleet-wide (Cloud-connected): a fix proven on one repo is offered across the
 #     whole org — a Team-plan capability. Manage the library on the dashboard's
 #     "Fix library" page (retire or delete a pattern you no longer trust).

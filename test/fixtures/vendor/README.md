@@ -2,7 +2,7 @@
 
 # Vendored upstream corpora
 
-Expert-authored Terraform trees copied from other projects at a **pinned commit**, used as ground truth the engine can be falsified against. Nothing here was written by us, and nothing here may be edited.
+Expert-authored Terraform trees copied from other projects at a **pinned commit**, used as ground truth the Action can be falsified against. Nothing here was written by us, and nothing here may be edited.
 
 ## The one rule
 
@@ -44,8 +44,8 @@ MIT and Apache-2.0 are satisfied by shipping the upstream `LICENSE`. MPL-2.0 is 
 | `gruntwork-io-terragrunt` | `docs/src/fixtures/terralith-to-terragrunt/walkthrough` (steps 1–4) | MIT | **The input→expected pair for our actual transformation.** step-1 is a flat 11-resource monolith; step-2 is the same infrastructure behind `catalog/modules/{s3,ddb,iam,lambda}` with a hand-written `live/moved.tf` carrying exactly 11 `moved` blocks — one per resource. Verified, not assumed: 11 resources in, 11 moves out |
 | `hashicorp-terraform-configupgrade` | `configs/configupgrade/testdata` @ **tag v0.12.31** | MPL-2.0 | The reference implementation's own HCL1→HCL2 conformance suite — `input/`→`want/` golden pairs whose names map onto the M-D rules, plus `already-upgraded/` as a don't-touch negative. **Pinned at the tag because the directory was deleted in v0.13**, and because v0.12.31 predates the BUSL relicence (the boundary is v1.6.0) |
 | `hashicorp-terraform-json` | `testdata/no_changes` | MPL-2.0 | The only public full quad: `.tf` + state + an all-no-op plan. It ships a **deliberate trap** — 8 `create` actions in `output_changes` against 6 resources that are all `no-op`. Confirmed present. A no-op check that reads outputs as infrastructure change fails here, which is the point |
-| `opentofu-opentofu-moved` | `testing/equivalence-tests/outputs/moved_*` | MPL-2.0 | Move semantics under a usable licence: `moved_simple`, `moved_with_drift`, `moved_with_refresh_only`, `moved_with_update` — the assertions behind "a relocated resource carries `previous_address`", which is what separates a clean move from the engine having done nothing |
-| `terraform-aws-modules-terraform-aws-iam` | `modules/iam-policy` @ **tag v6.8.1** | Apache-2.0 | The M-C positive case, `mc-02`. One `aws_iam_policy` behind `count = var.create ? 1 : 0`, no data source, no companion resource at default settings — the only registry module surveyed whose adoption can be a pure state move. `mc-02` fetches it from the registry at `init`; this copy is the reference for what `6.8.1` IS, so a drift in the registry artefact is distinguishable from a drift in the engine. `provenance.test.ts` pins the one-resource / `create`-gated shape |
+| `opentofu-opentofu-moved` | `testing/equivalence-tests/outputs/moved_*` | MPL-2.0 | Move semantics under a usable licence: `moved_simple`, `moved_with_drift`, `moved_with_refresh_only`, `moved_with_update` — the assertions behind "a relocated resource carries `previous_address`", which is what separates a clean move from the Action having done nothing |
+| `terraform-aws-modules-terraform-aws-iam` | `modules/iam-policy` @ **tag v6.8.1** | Apache-2.0 | The M-C positive case, `mc-02`. One `aws_iam_policy` behind `count = var.create ? 1 : 0`, no data source, no companion resource at default settings — the only registry module surveyed whose adoption can be a pure state move. `mc-02` fetches it from the registry at `init`; this copy is the reference for what `6.8.1` IS, so a drift in the registry artefact is distinguishable from a drift in the Action. `provenance.test.ts` pins the one-resource / `create`-gated shape |
 
 ## Deliberate omissions
 

@@ -1,13 +1,13 @@
-# Example: ad-hoc free-form run via the `prompt` input (the OSS path).
+# Example: ad-hoc free-form run via the `prompt` input (the self-hosted path).
 #
 # When NO vetted mode is pinned, the `prompt:` input supplies the task — this is
-# how an OSS/self-hosted user runs a one-off job without the Cloud dispatch UI
+# how a self-hosted user runs a one-off job without the Cloud dispatch UI
 # (e.g. "explain the networking module", "add cost tags to every taggable
 # resource in staging/").
 #
 # The boundary to understand before copying this: a pinned vetted mode
 # (mode: remediate / assess / refactor / …) IGNORES the free-form prompt and
-# runs its engine-owned standard instead — free-form text can never steer a
+# runs its Action-owned standard instead — free-form text can never steer a
 # vetted CI run. Use `prompt:` only for un-pinned ad-hoc work; use the
 # composable instruction inputs (review_instructions / remediation_instructions
 # / refactor_instructions) to add org policy to the vetted modes; use the

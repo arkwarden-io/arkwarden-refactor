@@ -14,10 +14,10 @@
 # TerraformCodeReview — an automated, *.tf-only review on every human PR.
 #
 # A lighter counterpart to the generic Review mode, scoped to the Terraform in a
-# pull request. The engine scans the PR's base and head, and the review comments
+# pull request. The Action scans the PR's base and head, and the review comments
 # only on what the PR INTRODUCED: security misconfig, state-destroying edits,
 # version-pin drift, module hygiene. Each review opens with a verdict — whether
-# the PR blocks merge, and what to do next — and a suggestion the engine proved
+# the PR blocks merge, and what to do next — and a suggestion the Action proved
 # by re-scan can be committed with `@infraweaver apply` (see
 # terraform-code-review-apply.yml). The review itself never edits files, commits,
 # pushes, or opens a PR.
@@ -94,7 +94,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2 # the engine fetches the base and fork point it needs
+          fetch-depth: 2 # the Action fetches the base and fork point it needs
           persist-credentials: false # the action does its own scoped git auth
 
       - name: Setup Terraform

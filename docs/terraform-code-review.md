@@ -13,7 +13,7 @@ Everything the model writes goes through deterministic checks before it is poste
 
 ## 1. The scan delta — deterministic, no model
 
-Before the model starts, the engine checks out the PR's **base** and **head** and runs the same
+Before the model starts, the Action checks out the PR's **base** and **head** and runs the same
 scanners over both:
 
 | Scanner | What it contributes |
@@ -22,12 +22,12 @@ scanners over both:
 | `terraform validate` | configuration that would not validate |
 | `tflint` | provider-aware lint rules — off by default (MPL-2.0); add `+tflint` to `tools_enabled` to run it |
 | `trivy` | cloud misconfiguration |
-| `checkov` | cloud misconfiguration, mapped to compliance controls. Open-source checkov reports no severity, so each check carries the engine's own rating: trivy's for the same misconfiguration where one exists, otherwise by what the check guards (public exposure and broad access high, a missing log medium, tags low). A severity checkov does report, with a Prisma Cloud key, is kept |
+| `checkov` | cloud misconfiguration, mapped to compliance controls. Open-source checkov reports no severity, so each check carries the Action's own rating: trivy's for the same misconfiguration where one exists, otherwise by what the check guards (public exposure and broad access high, a missing log medium, tags low). A severity checkov does report, with a Prisma Cloud key, is kept |
 | native rules (`source: infraweaver`) | checks no upstream scanner makes — see [native rules](native-rules.md) |
 | `betterleaks` (opt-in) | secrets the PR's commits add, in any file — see [Secrets](#secrets) |
 
 A scanner that is not installed on the runner is **skipped and reported as not run**, never treated as
-clean. The engine does not install scanners itself: the [example workflow](../examples/terraform-code-review.yml)
+clean. The Action does not install scanners itself: the [example workflow](../examples/terraform-code-review.yml)
 installs Terraform, trivy and checkov, and with none of them there is no delta to review.
 
 ### Variable files
@@ -40,7 +40,7 @@ values is found. A finding that only one file's values produce names that file.
 
 A variable file Terraform does not load by itself — `prod.tfvars` beside the root,
 `envs/prod/vars/prod.tfvars`, `config/staging.tfvars` — is passed with `-var-file` in CI, so the
-engine matches it to the root that declares its variables: the root it lives under first, then the
+Action matches it to the root that declares its variables: the root it lives under first, then the
 root whose path shares its name (`config/staging.tfvars` → `envs/staging`). A file that fits several
 roots, such as one shared by every environment, is not guessed at: the log names it, and `var_files`
 names its root.
@@ -64,7 +64,7 @@ URI or an SSM parameter path), read as the commit that added it, is not reported
 store is the remedy. The report does not say where on the line the match is, so a line with anything
 else on it, a second value or a comment included, is reported.
 
-Nothing leaves the runner: betterleaks can check a found credential against its provider, and the engine
+Nothing leaves the runner: betterleaks can check a found credential against its provider, and the Action
 switches that off explicitly. The report is redacted, so the value never reaches a log, a file or a
 comment, and the reviewer is told never to quote it. The [example workflow](../examples/terraform-code-review.yml)
 has the install step, checksum-verified, commented out. betterleaks v1 is not supported: v2 changed the
@@ -94,7 +94,7 @@ Every finding lands in one bucket:
 | **unchanged** | on both | counted (in the roots the PR reaches), never commented on |
 
 A resource renamed, or moved into a module, without a `moved {}` block has a new address, so its
-findings look introduced. The engine marks those *possibly pre-existing* and pairs each with the
+findings look introduced. The Action marks those *possibly pre-existing* and pairs each with the
 resource that vanished. The verdict names every such rename once — old address, new address, how
 many findings ride on it — and says that without a `moved` block `terraform apply` destroys the old
 resource and creates the new one, whether or not the gate fails. Those findings still count toward
@@ -141,14 +141,14 @@ counts and the gate cannot.
 
 | What | How |
 | --- | --- |
-| **Where a comment came from** | The engine adds a scanner-backed comment's source line itself — scanner, rule, its severity, whether it fails the gate, and the mapped controls. The model cannot mislabel a judgement as a scanner finding, or the reverse. |
+| **Where a comment came from** | The Action adds a scanner-backed comment's source line itself — scanner, rule, its severity, whether it fails the gate, and the mapped controls. The model cannot mislabel a judgement as a scanner finding, or the reverse. |
 | **Two severities, one gate** | The marker a comment opens with (🚨 ⚠️ ℹ️) is the reviewer's reading of the risk *in this configuration* — an unencrypted volume with no data on it can be ℹ️. The gate counts the **scanner's** severity (and `required_controls`), so the source line says `fails the gate` or `below the gate`, and says so explicitly when the two disagree. |
-| **The verdict** | The engine writes the top of the review from the scan: **❌ Blocks merge** or **✅ Passes the gate**, why, and what to do next. It cannot disagree with the check. |
+| **The verdict** | The Action writes the top of the review from the scan: **❌ Blocks merge** or **✅ Passes the gate**, why, and what to do next. It cannot disagree with the check. |
 | **Proven suggestions** | Each suggested fix is applied to a scratch copy of the head, then run through `terraform fmt`, `validate` and every scanner. It becomes a committable `suggestion` block, badged **Proven by re-scan**, only when the finding is gone and nothing new appeared. Otherwise it is shown as plain code marked **Unproven**. A judgement's suggestion is always unproven. A proof holds for the commit it was made on: after a push, the next review re-proves every open proven suggestion at its thread's current lines and replies **Still proven by re-scan on `<commit>`**; one that no longer holds gets no reply. |
 | **Withheld comments** | A comment that fails its audit, cites a resource the file does not declare, or restates a thread already open on the PR is withheld instead of posted. |
-| **Comment limit** | One review posts at most `review_comment_limit` inline comments (default 25; `0` for no limit). Past it, the comments on the most severe findings stay inline — a scanner-backed comment ranks by its finding's scanner severity, a judgement by its 🚨/⚠️/ℹ️ marker — with a proven fix ahead of an equal one without. The others are listed in full in the review body, each collapsed under its `file:line`, suggestion and proof included; only past the body size GitHub allows is the remainder cut to place and first line, and past that to a count, and the review says so. A folded finding keeps its hidden marker at every step. A folded finding opens no thread, so the engine itself refuses a later approval while the PR still introduces it, unless that review dismisses it with a reason. The gate is unaffected. The setting is read from the base branch, so a PR cannot lower it for itself. |
-| **Fixed findings** | On a later push the engine re-scans. It replies to and resolves the thread of every scanner finding the PR no longer introduces, before the model runs. The model resolves judgement threads the new code plainly addresses. A thread a human opened is never resolved. |
-| **One review per commit** | A push reviews only the new commits. When the head commit already has a review — a PR closed and reopened, a re-run — no model runs: the engine re-checks the gate and says where the review is. |
+| **Comment limit** | One review posts at most `review_comment_limit` inline comments (default 25; `0` for no limit). Past it, the comments on the most severe findings stay inline — a scanner-backed comment ranks by its finding's scanner severity, a judgement by its 🚨/⚠️/ℹ️ marker — with a proven fix ahead of an equal one without. The others are listed in full in the review body, each collapsed under its `file:line`, suggestion and proof included; only past the body size GitHub allows is the remainder cut to place and first line, and past that to a count, and the review says so. A folded finding keeps its hidden marker at every step. A folded finding opens no thread, so the Action itself refuses a later approval while the PR still introduces it, unless that review dismisses it with a reason. The gate is unaffected. The setting is read from the base branch, so a PR cannot lower it for itself. |
+| **Fixed findings** | On a later push the Action re-scans. It replies to and resolves the thread of every scanner finding the PR no longer introduces, before the model runs. The model resolves judgement threads the new code plainly addresses. A thread a human opened is never resolved. |
+| **One review per commit** | A push reviews only the new commits. When the head commit already has a review — a PR closed and reopened, a re-run — no model runs: the Action re-checks the gate and says where the review is. |
 
 ### The diagram
 
@@ -233,7 +233,7 @@ the whole review.
 
 | Workflow | Needs |
 | --- | --- |
-| Review | `pull-requests: write` to submit the review. `contents: write` too if the engine should resolve the threads of fixed findings: GitHub requires it for resolving threads with `GITHUB_TOKEN`. Without it those threads stay open, and the review's verdict says how many. |
+| Review | `pull-requests: write` to submit the review. `contents: write` too if the Action should resolve the threads of fixed findings: GitHub requires it for resolving threads with `GITHUB_TOKEN`. Without it those threads stay open, and the review's verdict says how many. |
 | Apply | `contents: write` for the fix commit, `pull-requests: write` to resolve the applied threads. |
 
 A review is posted as a comment: the findings gate (the check) carries the decision. To let it submit a binding verdict instead (APPROVE, or REQUEST_CHANGES), set `pr_approve: "true"` in the workflow. It is read only from the workflow file, never from `.infraweaver.yml` or the Cloud, and a run steered by someone below write access never approves. The verdict is also judged on the pull request itself when it is submitted: on a pull request from a fork, or by an author who is not an owner, member or collaborator, or in a run bound to no pull request (`workflow_dispatch`, a schedule, the CLI), it is posted as a comment; on any pull request other than the one the run is bound to, it is refused.

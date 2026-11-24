@@ -1,8 +1,8 @@
 # Cross-project contract fixtures
 
 `cloud-suppressions.infraweaver.yml` is the one seam between the **Cloud UI**
-(`infraweaver-ui`) and the **engine** (`infraweaver-action`): the UI authors a
-suppression policy and writes it to `.infraweaver.yml`; the engine parses that file
+(`infraweaver-ui`) and the **Action** (`infraweaver-action`): the UI authors a
+suppression policy and writes it to `.infraweaver.yml`; the Action parses that file
 and decides which findings to silence. The two sides share no code — only this
 file format — so it can drift silently (change the shape on one side and a user's
 Cloud suppression stops working in their PR, with no error).
@@ -12,7 +12,7 @@ This fixture pins the seam from both sides:
 | Side | Test | Asserts |
 |------|------|---------|
 | UI serializer | `infraweaver-ui/tests/suppression-yaml.test.ts` | `policyToYaml` still **produces** this exact YAML |
-| Engine parser | `infraweaver-action/src/mcp/terraform/suppressions.contract.test.ts` | the engine still **honours** it (rule match, expiry, path scope) |
+| Action parser | `infraweaver-action/src/mcp/terraform/suppressions.contract.test.ts` | the Action still **honours** it (rule match, expiry, path scope) |
 
 The file is exactly what `policyToYaml` emits for the canonical policy set in the
 UI test. **Regenerate it from `policyToYaml`; never hand-edit it** — a hand-edit
@@ -56,7 +56,7 @@ package to decide it.
 | Side | Test | Asserts |
 |------|------|---------|
 | The package | `infraweaver-packages/packages/policy-spec/src/spec.test.ts` | the shared implementation answers every case in **both** repos' copies of this fixture |
-| Engine emitter | `infraweaver-action/src/mcp/terraform/policyAuthor.contract.test.ts` | the package version this repo resolves still reaches every pinned verdict before it emits Rego |
+| Action emitter | `infraweaver-action/src/mcp/terraform/policyAuthor.contract.test.ts` | the package version this repo resolves still reaches every pinned verdict before it emits Rego |
 | Cloud gate | `infraweaver-ui/tests/policy-rule-contract.test.ts` | the same, plus `gateSpec` still refusing what it must |
 
 **The file stays committed in both repos.** The package's test reads both
@@ -73,8 +73,8 @@ everything is worse than no policy, because a control owner ticks the box and
 nothing in the diff shows it.
 
 Both sides therefore refuse such a rule — the Cloud when a human saves it into
-the org library, the engine when the agent tries to emit it. If the two ever
-disagree, an org can store a rule the engine will never emit, and the refusal
+the org library, the Action when the agent tries to emit it. If the two ever
+disagree, an org can store a rule the Action will never emit, and the refusal
 that protects them silently stops existing. The `VACUOUS` case in the fixture is
 the one that matters most; it must stay.
 
@@ -87,7 +87,7 @@ update both sides in the same change.
 
 ## report wire — RETIRED as a fixture, now `@infraweaver-io/report-contract`
 
-The seam every run crosses. The engine POSTs a full findings snapshot to
+The seam every run crosses. The Action POSTs a full findings snapshot to
 `/api/repo/{owner}/{repo}/report`; the Cloud parses it with `reportSchema`.
 
 `contracts/report-wire.json` **no longer exists in either repo.** Both sides build
@@ -99,7 +99,7 @@ prevent.
 | Side | Test | Asserts |
 |------|------|---------|
 | Cloud schema | `infraweaver-ui/tests/report-wire-contract.test.ts` | `reportSchema` carries every declared field and applies each cap to the right one |
-| Engine emitter | `infraweaver-action/src/utils/cloudReport.contract.test.ts` | `buildReportBody` emits only declared keys, truncates to the shared caps, and emits only control ids the contract lists |
+| Action emitter | `infraweaver-action/src/utils/cloudReport.contract.test.ts` | `buildReportBody` emits only declared keys, truncates to the shared caps, and emits only control ids the contract lists |
 
 The three tests that used to compare `CLOUD_RUN_MODES` / `REFACTOR_VERDICTS` /
 `CLOUD_POSTURES` against the fixture are gone rather than retargeted: those names
@@ -113,19 +113,19 @@ is quieter and worse: the value simply stops arriving, and the dashboard renders
 blank column, which reads as "nothing to report" rather than as a fault.
 
 **Apply the Cloud side FIRST**, unchanged by any of this. Widen the schema, deploy,
-then publish the package, then bump the engine.
+then publish the package, then bump the Action.
 
-**Caps are part of the contract.** The engine truncates to them before sending; the
-Cloud rejects above them. An engine cap ABOVE the Cloud's 400s the whole snapshot
-rather than trimming one field. The engine keeps its own `capWire` on top of the
-shared numbers: the package's clips silently, the engine's leaves a `…` so a
+**Caps are part of the contract.** The Action truncates to them before sending; the
+Cloud rejects above them. An Action cap ABOVE the Cloud's 400s the whole snapshot
+rather than trimming one field. The Action keeps its own `capWire` on top of the
+shared numbers: the package's clips silently, the Action's leaves a `…` so a
 truncated field cannot be read as a complete one.
 
 ---
 
 ## `frameworks.json` — the compliance framework registry
 
-The engine's `FRAMEWORKS` (indicative crosswalk narration) and the Cloud's
+The Action's `FRAMEWORKS` (indicative crosswalk narration) and the Cloud's
 `CROSSWALK_PACK` (the maintained subscription pack) describe the same frameworks.
 They no longer each declare them: the registry metadata is
 `@infraweaver-io/crosswalk`, and each side attaches it by id — a layer naming a
@@ -135,15 +135,15 @@ framework the registry does not carry throws at module load.
 |------|------|---------|
 | The package | `infraweaver-packages/packages/crosswalk/src/frameworks.test.ts` | `FRAMEWORKS` reproduces **both** repos' copies of this fixture |
 | Cloud pack | `infraweaver-ui/tests/crosswalk-pack.test.ts` | the pack that repo ships still matches the contract on all eight shared fields |
-| Engine registry | `infraweaver-action/src/mcp/frameworks.contract.test.ts` | the registry this repo ships still matches, and every entry is either shared or listed `engine_only` |
+| Action registry | `infraweaver-action/src/mcp/frameworks.contract.test.ts` | the registry this repo ships still matches, and every entry is either shared or listed `engine_only` |
 
 `revision` is the field that matters most: it is the auditor-facing provenance
 string naming the instrument revision the mapping was authored against, so two
 values for it is a compliance defect, not a cosmetic one. It drifted before the
-package existed — the engine carried the subset it emits while the pack carried
+package existed — the Action carried the subset it emits while the pack carried
 the authored scope.
 
-`reviewed` is deliberately **not** shared. The engine's means when the registry
+`reviewed` is deliberately **not** shared. The Action's means when the registry
 ENTRY (name, revision, licence classification) was last checked; the Cloud pack's
 means when that framework's MAPPING was last reviewed. The layers are re-reviewed
 independently, so one field would force a false lockstep — each side keeps its own.
@@ -153,14 +153,14 @@ independently, so one field would force a false lockstep — each side keeps its
 is absent, and each repo's own test is now an acceptance check that a package
 upgrade did not quietly restate a `revision` or a `licence`.
 
-`engine_only` lists the starter frameworks the engine narrates with no Cloud pack
+`engine_only` lists the starter frameworks the Action narrates with no Cloud pack
 rows. It exists so that a framework's absence from the pack is a recorded
-decision rather than an oversight, and the engine test fails if a registry entry
+decision rather than an oversight, and the Action test fails if a registry entry
 appears in neither list.
 
 ---
 
-## `doc-links.json` — the docs deep links the engine prints
+## `doc-links.json` — the docs deep links the Action prints
 
 `src/brand.ts`'s `DOC_LINKS` values go into workflow logs and PR comments when a
 setup is broken. On the Cloud side they are ordinary `id` attributes on headings.
@@ -168,7 +168,7 @@ setup is broken. On the Cloud side they are ordinary `id` attributes on headings
 | Side | Test | Asserts |
 |------|------|---------|
 | Cloud docs | `infraweaver-ui/tests/docs-deep-links.test.ts` | each anchor exists in the page source, and `next.config.js` keeps every legacy redirect |
-| Engine links | `infraweaver-action/src/brand.contract.test.ts` | `DOC_LINKS` resolves to the pinned page + anchor, with no unpinned key |
+| Action links | `infraweaver-action/src/brand.contract.test.ts` | `DOC_LINKS` resolves to the pinned page + anchor, with no unpinned key |
 
 The reader of one of these links is by definition **already stuck**, so a 404
 fails them at the worst possible moment. Every one of them 404'd until

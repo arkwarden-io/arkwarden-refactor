@@ -19,11 +19,11 @@ name: Infraweaver Self-Heal Remediation PRs
 #     branch's contents.
 # A GITHUB_TOKEN force-push does not itself re-trigger the watched CI (GitHub
 # suppresses workflow triggers from GITHUB_TOKEN pushes), so this can't loop; the
-# engine's own "escalate, don't force-push a still-failing fix" guard is the backstop.
+# Action's own "escalate, don't force-push a still-failing fix" guard is the backstop.
 # See: https://docs.github.com/actions/reference/security/secure-use
 #
 # ── BOUNDED RETRIES (on by default) ──────────────────────────────────────────
-# Self-heal is enabled by default in RefreshRemediation, but capped: the engine
+# Self-heal is enabled by default in RefreshRemediation, but capped: the Action
 # auto re-derives a red PR at most 3 times (tracked via `infraweaver-self-heal-attempt-N`
 # labels on the PR). After the cap it labels the PR `needs-human` and stops — a fix
 # that keeps failing the consumer's CI is handed to a human, never retried forever.
@@ -101,7 +101,7 @@ jobs:
       - name: Infraweaver self-heal (RefreshRemediation)
         uses: infraweaver-io/infraweaver-action@v0.3
         with:
-          # Vetted, engine-owned sweep: finds open remediation PRs, re-derives the
+          # Vetted, Action-owned sweep: finds open remediation PRs, re-derives the
           # ones whose base moved OR whose CI is red, re-proves green or escalates.
           mode: RefreshRemediation
           # Heal the highest-severity red PR this run (the branch that just failed

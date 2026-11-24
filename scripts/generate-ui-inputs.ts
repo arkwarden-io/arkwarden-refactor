@@ -7,14 +7,14 @@
  *
  * The website is a SEPARATE, independently-deployed repo (a sibling checkout,
  * `../infraweaver-ui`), so it can't read `action.yml` at its own build time. This
- * engine script (the repo that OWNS `action.yml`) writes a committed TS data
+ * Action script (the repo that OWNS `action.yml`) writes a committed TS data
  * module into that sibling instead:
  *   ../infraweaver-ui/src/app/[locale]/(marketing)/docs/action-inputs/generated-manifest.ts
  *
  * - regenerate: `pnpm docs:ui-inputs` (writes only when the sibling exists)
  * - drift guard: `test/uiInputDocs.test.ts` imports the committed sibling module
  *   and deep-equals its rows against `actionRows()`, and SKIPS when the sibling
- *   isn't checked out (e.g. the engine's own isolated CI). Run the engine test
+ *   isn't checked out (e.g. the Action's own isolated CI). Run the Action test
  *   suite locally, where both repos live side by side, to catch an `action.yml`
  *   change that wasn't regenerated into the website.
  *
@@ -129,7 +129,7 @@ export function renderUiInputsModule(): string {
 
   return `${[
     "// GENERATED FILE — do not edit by hand.",
-    "// Source of truth: infraweaver/action.yml. Regenerate from the infraweaver engine",
+    "// Source of truth: infraweaver-action/action.yml. Regenerate from the infraweaver-action",
     "// repo with `pnpm docs:ui-inputs`; drift-guarded by infraweaver's",
     "// test/uiInputDocs.test.ts (which fails locally when both repos are checked out",
     "// side by side and action.yml changed without a re-render).",

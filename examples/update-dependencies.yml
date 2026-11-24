@@ -8,7 +8,7 @@
 # `terraform plan` (or shipped `proposed — unproven` when no cloud creds). It
 # never auto-merges.
 #
-# `mode: updatedependencies` ships a vetted, engine-owned standard — no `prompt:`.
+# `mode: updatedependencies` ships a vetted, Action-owned standard — no `prompt:`.
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
 # are SHA-pinned (version in the trailing comment); pin `infraweaver-io/infraweaver-action` to a
 # release tag or SHA too.

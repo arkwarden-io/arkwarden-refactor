@@ -101,7 +101,7 @@ jobs:
           fix_memory: "false" # "true" captures each finding-type that passes the ✗→✓ proof as a reusable pattern and offers it as a proven prior when that finding-type recurs (via the terraform_fix_memory tool). The fixer still adapts it to this repo and re-scans ✗→✓ per target — never blind-applied. Fleet reuse rides Cloud (Team plan); a committed .infraweaver.fix-library.json gives in-repo reuse standalone. See examples/fix-memory.yml.
           pr_approve: "false" # "true" lets a review submit APPROVE / REQUEST_CHANGES instead of only COMMENT (a binding verdict). Workflow-file only: never read from .infraweaver.yml or Cloud; only ever lands on a same-repository PR by an owner, member or collaborator; always off for a run steered by someone below write access.
 
-          # ── network for the tools the engine runs ────────────────────────────
+          # ── network for the tools the Action runs ────────────────────────────
           # Terraform/OpenTofu (init, validate, plan) runs in the same sandbox as the agent's
           # shell, reaching only the shell's allow-list (registries, GitHub, plus
           # shell_network_allow in .infraweaver.yml on the base branch); scanners reach only
@@ -153,7 +153,7 @@ jobs:
           # API_URL: ${{ secrets.API_URL }}   # enables learnings persistence
           # api_token (an INPUT, not env): set `api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}` under `with:`
           #   above — a iwvr_ org token (report:write) that POSTs this run's findings/posture to the Infraweaver
-          #   Cloud dashboard after a successful run. Omit for pure OSS (results stay in CI). The GitHub App path
+          #   Cloud dashboard after a successful run. Omit to run without Infraweaver Cloud (results stay in CI). The GitHub App path
           #   is tokenless and reports separately.
 
       # Optional: publish the scan to the Security tab. The scan emits

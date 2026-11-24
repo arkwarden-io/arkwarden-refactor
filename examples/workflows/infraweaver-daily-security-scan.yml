@@ -8,9 +8,9 @@ name: Infraweaver Daily Security Scan
 # Generic coding agents take a paragraph of English ("you are a security agent,
 # find vulnerabilities and fix them") as the instruction. That is non-deterministic
 # and prompt-injectable. Infraweaver is the opposite: `mode: remediate` runs a VETTED,
-# engine-owned Terraform-security standard (encryption, public-exposure, least-
+# Action-owned Terraform-security standard (encryption, public-exposure, least-
 # privilege IAM, host hardening, no plaintext secrets, ...). The deterministic
-# scanners decide what is wrong; the engine applies the minimal fix and PROVES it
+# scanners decide what is wrong; the Action applies the minimal fix and PROVES it
 # (re-scans ✗→✓). You don't write — and CAN'T override — the security logic from
 # the workflow; that's the security boundary. So there is intentionally NO `prompt:`
 # here: a workflow prompt for a vetted mode is ignored.
@@ -84,7 +84,7 @@ jobs:
       - name: Infraweaver daily security remediation
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
         with:
-          # `mode: remediate` ships the engine-owned vetted standard — no prompt.
+          # `mode: remediate` ships the Action-owned vetted standard — no prompt.
           mode: remediate
           # Focus the daily sweep on the issues that matter most.
           severity_threshold: ${{ inputs.severity_threshold || 'high' }}

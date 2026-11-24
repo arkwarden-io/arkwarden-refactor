@@ -2,7 +2,7 @@
 
 # Refactor fixture corpus
 
-Ground-truth Terraform trees for the module-standardisation engine. Each fixture is a **complete, self-contained Terraform repo** that the harness runs real `terraform` and real scanners against.
+Ground-truth Terraform trees for the module standardisation in Infraweaver Action. Each fixture is a **complete, self-contained Terraform repo** that the harness runs real `terraform` and real scanners against.
 
 > **Not to be confused with `../../fixtures/`** (repo root). That directory holds *scanner eval targets* — deliberately-vulnerable Terraform used by `pnpm eval:scan` to measure detection drift against a committed baseline. This directory holds *refactor oracles*: before/after trees that prove a conversion preserves behaviour.
 
@@ -10,9 +10,9 @@ Ground-truth Terraform trees for the module-standardisation engine. Each fixture
 
 ## Why this exists
 
-The engine's headline claim is that a refactor is **behaviour-preserving, and provably so**. Until this corpus existed, nothing in CI ran `terraform` at all — every plan and scanner test parsed hand-written JSON, so the proof machinery was tested against its own assumptions rather than against Terraform.
+The Action's headline claim is that a refactor is **behaviour-preserving, and provably so**. Until this corpus existed, nothing in CI ran `terraform` at all — every plan and scanner test parsed hand-written JSON, so the proof machinery was tested against its own assumptions rather than against Terraform.
 
-A fixture is the only artefact that can falsify the claim: a tree where we know, independently of the engine, what the correct outcome is.
+A fixture is the only artefact that can falsify the claim: a tree where we know, independently of the Action, what the correct outcome is.
 
 ## Layout
 
@@ -27,7 +27,7 @@ test/fixtures/<suite>-<nn>-<slug>/
 
 `after/` is **not a byte-golden target.** The editor is an LLM and its output is not byte-stable — nor does it need to be. `after/` is a hand-authored *reference outcome*: the harness plans it, scans it and re-runs the detectors on it to prove the oracles are satisfiable and that a correct tree passes. Agent output is judged by the same oracles, never by diffing against `after/`.
 
-Fixtures whose whole point is that the engine should **decline** (partial interface, divergent near-duplicates, unpinnable source) have no `after/` — declining *is* the correct outcome, and `assert.yaml` says so.
+Fixtures whose whole point is that the Action should **decline** (partial interface, divergent near-duplicates, unpinnable source) have no `after/` — declining *is* the correct outcome, and `assert.yaml` says so.
 
 `must_reject-*/` trees are the inverse, and they are what actually tests a gate. A gate is only demonstrated by something it refuses: feed it a plausible-looking but wrong outcome and require a fail. Without these, an equivalence check that returned `proven` unconditionally would pass every other fixture in this corpus.
 
@@ -71,10 +71,10 @@ Oracles, as defined in the test plan:
 | **O2** | Attribute fidelity | *nothing* — plans from empty state | `planned_values` of `before/` and `after/`, compared under the address mapping, are identical |
 | **O3** | Partial interface | — | a module that does not expose an argument the resource SETS is declined before any edit, with a reason naming the argument |
 | **O4** | Keys-free | — | O1–O3 complete with no cloud credentials in the environment, and the run fails closed if it attempts credential use |
-| **O5** | Idempotency | — | re-running the detectors on `after/` yields no candidates — the engine must not refactor its own output |
+| **O5** | Idempotency | — | re-running the detectors on `after/` yields no candidates — the Action must not refactor its own output |
 | **O6** | Scanner delta | scanners on PATH | targeted findings ✗→✓, no new findings introduced |
 
-`rank` and `selection_reason_matches` are only worth declaring on a cluster with **more than one** candidate, which is the only situation in which the engine makes a choice. Without `rank`, a fixture declaring two candidates passes in whichever order they come back — so the thing it was authored to pin is the one thing it does not check (`ma-06`). `selection_reason` is product surface, not a debug string: it is what the agent copies into the refactor PR body, because a reviewer's first question when two modules could have been adopted is *why this one*, and an answer the agent composed is an answer nobody can check.
+`rank` and `selection_reason_matches` are only worth declaring on a cluster with **more than one** candidate, which is the only situation in which the Action makes a choice. Without `rank`, a fixture declaring two candidates passes in whichever order they come back — so the thing it was authored to pin is the one thing it does not check (`ma-06`). `selection_reason` is product surface, not a debug string: it is what the agent copies into the refactor PR body, because a reviewer's first question when two modules could have been adopted is *why this one*, and an answer the agent composed is an answer nobody can check.
 
 **O2 is the one that earns its keep and it is the cheapest.** It needs no state and no credentials: plan both trees from an empty state, and every resource shows up as a `create` carrying its full attribute set. Map `aws_s3_bucket.data` → `module.data.aws_s3_bucket.this`, diff the attributes, and silent config loss — the failure mode where a module simply doesn't expose an attribute the inline resource set — becomes impossible to miss. Build O2 first.
 
@@ -82,7 +82,7 @@ O1 is the stronger claim and the more expensive one, because it needs state. Two
 
 **"0 add, 0 destroy, 0 replace" is not the pass condition** — it is a subset of it. A module adoption that forces a `Name` tag or flips `enable_dns_hostnames` produces *in-place updates* that satisfy that phrasing while changing infrastructure. The condition is **zero changes of any kind**: `terraform plan -detailed-exitcode` returning `0`, and every `resource_changes[].actions` equal to `["no-op"]`.
 
-**A clean move is distinguishable from a no-op.** A moved resource's plan entry carries `previous_address`. Without checking it, "the refactor moved everything correctly" and "the engine did nothing at all" produce the same empty plan — and a fixture that can't tell those apart passes when the engine is broken.
+**A clean move is distinguishable from a no-op.** A moved resource's plan entry carries `previous_address`. Without checking it, "the refactor moved everything correctly" and "the Action did nothing at all" produce the same empty plan — and a fixture that can't tell those apart passes when the Action is broken.
 
 ## Verified feasibility (2026-08-20, Terraform 1.15.8, AWS provider 5.100.0)
 
@@ -102,7 +102,7 @@ Two nondeterminism sources observed and to be stripped before diffing: the top-l
 
 ## State fixtures
 
-State is **generated, never hand-authored.** Hand-writing `.tfstate` means hand-writing provider schema, and a fixture whose state is subtly invalid fails in ways that look like engine bugs.
+State is **generated, never hand-authored.** Hand-writing `.tfstate` means hand-writing provider schema, and a fixture whose state is subtly invalid fails in ways that look like Action bugs.
 
 `pnpm fixtures:state` (`scripts/synthesise-state.ts`) produces one `state/<root>/terraform.tfstate` per root module for every fixture declaring `O1`. It plans `before/` from empty, projects the planned creates into state shape, then plans AGAIN so the references that were unknown the first time resolve, merges those in, and repeats until the tree plans clean against its own state.
 

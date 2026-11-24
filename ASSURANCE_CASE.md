@@ -273,7 +273,7 @@ turns it into a writing one.
 **Claim.** A free-form prompt is ignored, with a warning, when a vetted mode is pinned.
 
 **Mechanism.** [`src/utils/prompt/modePrompts.ts`](src/utils/prompt/modePrompts.ts) resolves the
-effective prompt from the engine-owned vetted set. Organisation instruction inputs are **appended**
+effective prompt from the Action-owned vetted set. Organisation instruction inputs are **appended**
 under fixed headings — they compose, they never replace. Tool availability is narrowed to the pinned
 mode, so the surface shrinks with the verb.
 
@@ -313,7 +313,7 @@ The rules the code is held to, stated once because they explain the shape of the
 - **Fail closed on a gate, fail open on a view.** A guardrail that cannot evaluate refuses. A
   telemetry export, an activity feed or a progress comment that fails costs a log line and never a
   run.
-- **Refuse rather than warn.** Where a claim cannot be established, the engine declines to make it.
+- **Refuse rather than warn.** Where a claim cannot be established, the Action declines to make it.
   `unverifiable` is a first-class verdict, not an error path.
 - **Deterministic where it must not be wrong.** Tools decide; the model assists. Fix verification,
   comment anchoring, duplicate suppression, move generation and suppression scoping are all
@@ -349,7 +349,7 @@ against. It is not a benchmark, and it does not predict recall or precision on r
 - **Run.** The `Eval scan` workflow, run `37512518505`, 2026-10-06, on pull request #75 (merged the
   same day).
 - **Toolchain.** Terraform 1.16.4 (`fmt` and `validate`), TFLint 0.64.0, Trivy 0.74.0, Checkov
-  3.3.22 — the pins the shipped image uses — plus the engine's own native rules at that commit.
+  3.3.22 — the pins the shipped image uses — plus the Action's own native rules at that commit.
 - **What is counted.** Recall is declared defects detected at or above their declared minimum
   severity, over the declared defects a covering scanner ran for. Precision is matched findings over
   matched findings plus findings that map to a canonical class but to no declared defect. A finding

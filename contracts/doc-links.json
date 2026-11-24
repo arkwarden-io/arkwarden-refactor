@@ -1,5 +1,5 @@
 {
-  "$comment": "Cross-repo contract for the docs deep links the engine prints into CI logs and PR comments. Committed in BOTH infraweaver-action (src/brand.ts DOC_LINKS) and infraweaver-ui (the docs page heading ids + next.config.js redirects); each side's test reads its own copy and byte-compares with the sibling when it is checked out. The reader of one of these links is by definition already stuck, so a 404 fails them at the worst moment — it happened before, and every link 404'd until 2026-08-13.",
+  "$comment": "Cross-repo contract for the docs deep links the Action prints into CI logs and PR comments. Committed in BOTH infraweaver-action (src/brand.ts DOC_LINKS) and infraweaver-ui (the docs page heading ids + next.config.js redirects); each side's test reads its own copy and byte-compares with the sibling when it is checked out. The reader of one of these links is by definition already stuck, so a 404 fails them at the worst moment — it happened before, and every link 404'd until 2026-08-13.",
   "version": 1,
   "links": [
     {
@@ -34,7 +34,7 @@
     }
   ],
   "legacy_redirects": {
-    "$comment": "Short URLs earlier engine releases printed. Those strings survive in PR comments and CI logs long after the release that wrote them, so the Cloud keeps a 308 for each. Entries are only ever ADDED here — removing one breaks links already in the wild.",
+    "$comment": "Short URLs earlier Action releases printed. Those strings survive in PR comments and CI logs long after the release that wrote them, so the Cloud keeps a 308 for each. Entries are only ever ADDED here — removing one breaks links already in the wild.",
     "/docs/bedrock": "/docs/models#amazon-bedrock",
     "/docs/vertex": "/docs/models#google-vertex-ai",
     "/docs/openai-compatible": "/docs/models#openai-compatible",

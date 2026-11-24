@@ -6,7 +6,7 @@ on:
     inputs:
       mode:
         type: choice
-        description: Infraweaver mode (the engine-owned vetted standard for that verb)
+        description: Infraweaver mode (the Action-owned vetted standard for that verb)
         default: remediate
         # GitHub caps a choice input at 10 options. This lists the atomic verbs;
         # the composite `remediateandrefactor` is still pinnable by setting the
@@ -38,7 +38,7 @@ jobs:
   infraweaver:
     runs-on: ubuntu-latest
     # Hard backstop so a wedged runner can't burn GitHub's 6h default; above the
-    # engine's own 1h self-timeout, so it never cuts a legitimate run.
+    # Action's own 1h self-timeout, so it never cuts a legitimate run.
     timeout-minutes: 90
     permissions:
       contents: read

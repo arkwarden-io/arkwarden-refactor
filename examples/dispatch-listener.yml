@@ -123,7 +123,7 @@ jobs:
         uses: infraweaver-io/infraweaver-action@v0.3 # pin a SHA in your own setup
         with:
           mode: ${{ github.event.client_payload.mode || 'remediate' }}
-          # The task is engine-owned (the vetted Remediate standard). The dashboard
+          # The task is Action-owned (the vetted Remediate standard). The dashboard
           # sends only structured scope; `concern_ids` focuses the run on the exact
           # findings clicked (empty for a `refresh` sweep — no per-finding scope).
           concern_ids: ${{ join(github.event.client_payload.concern_ids, ',') }}
@@ -141,7 +141,7 @@ jobs:
           # (non-secret) host; the TOKEN is the repo secret below, never the payload.
           registry_host: ${{ github.event.client_payload.registry_host || '' }}
           # Refactor `third-party`: the (non-secret) module(s) the run may adopt, as
-          # the dashboard's "Modules to consider" field set them. The engine matches
+          # the dashboard's "Modules to consider" field set them. The Action matches
           # your resources against this list — it never crawls a registry namespace.
           module_catalogue: ${{ github.event.client_payload.module_catalogue || '' }}
           # A refactor variant may need a credential (a read-only PAT for an

@@ -3,7 +3,7 @@ name: Infraweaver PR Security Gate
 # Blocks a pull request that INTRODUCES a new high/critical Terraform security
 # finding — without flooding on a messy repo's pre-existing backlog. Runs a
 # read-only assessment (`mode: assess`, opens no PRs) and fails the check only on
-# the `findings-gate` the engine computes.
+# the `findings-gate` the Action computes.
 #
 # ── HOW THE GATE WORKS (won't block on legacy debt) ──────────────────────────
 # The action emits a `findings-gate` output that is `fail` when a finding is NEW
@@ -40,7 +40,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2 # the engine fetches the base ref it reads the policy and baseline from
+          fetch-depth: 2 # the Action fetches the base ref it reads the policy and baseline from
           persist-credentials: false
 
       - name: Setup Terraform
@@ -84,7 +84,7 @@ jobs:
         with:
           sarif_file: infraweaver.sarif
 
-      # Fail the check on the engine's gate (new high/critical, or a
+      # Fail the check on the Action's gate (new high/critical, or a
       # required-control regression). Only `pass` passes: `inconclusive` (a
       # scanner did not run, as on a fork pull request) fails the check too, so a
       # required check never goes green unchecked. `findings-gate` is unset when

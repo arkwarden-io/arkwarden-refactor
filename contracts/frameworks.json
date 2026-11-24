@@ -1,11 +1,11 @@
 {
-  "$comment": "Cross-repo contract for the compliance framework registry. Committed in BOTH infraweaver-action (src/mcp/frameworks.ts FRAMEWORKS) and infraweaver-ui (src/features/crosswalk/pack.ts CROSSWALK_PACK); each side's test reads its own copy and byte-compares with the sibling when it is checked out. Covers only the frameworks BOTH sides carry — the engine ships extra starter frameworks with no Cloud pack rows, and those are listed under engine_only so their absence here is a recorded decision rather than an oversight.",
+  "$comment": "Cross-repo contract for the compliance framework registry. Committed in BOTH infraweaver-action (src/mcp/frameworks.ts FRAMEWORKS) and infraweaver-ui (src/features/crosswalk/pack.ts CROSSWALK_PACK); each side's test reads its own copy and byte-compares with the sibling when it is checked out. Covers only the frameworks BOTH sides carry — the Action ships extra starter frameworks with no Cloud pack rows, and those are listed under engine_only so their absence here is a recorded decision rather than an oversight.",
   "version": 1,
   "enums": {
     "licence": ["public-domain", "open-government", "cc-by-4.0", "ids-only"],
     "tier": ["starter", "maintained"]
   },
-  "$reviewed_comment": "`reviewed` is deliberately NOT pinned. The engine's indicative crosswalk layer and the Cloud's maintained pack are re-reviewed independently and legitimately carry different dates; pinning it would force a false lockstep. `revision` IS pinned — it is the auditor-facing provenance string naming the instrument revision the mapping was authored against, so two different values is a compliance defect, not a cosmetic one. It has drifted before.",
+  "$reviewed_comment": "`reviewed` is deliberately NOT pinned. The Action's indicative crosswalk layer and the Cloud's maintained pack are re-reviewed independently and legitimately carry different dates; pinning it would force a false lockstep. `revision` IS pinned — it is the auditor-facing provenance string naming the instrument revision the mapping was authored against, so two different values is a compliance defect, not a cosmetic one. It has drifted before.",
   "frameworks": [
     {
       "id": "cyber-essentials",
@@ -99,7 +99,7 @@
     }
   ],
   "engine_only": {
-    "$comment": "Engine registry entries with no Cloud pack rows. They exist solely as the OSS engine's indicative narration, so there is nothing on the Cloud side to keep in sync. Listed so a future addition here is a deliberate choice rather than a forgotten one.",
+    "$comment": "Action registry entries with no Cloud pack rows. They exist solely as the Action's indicative narration, so there is nothing on the Cloud side to keep in sync. Listed so a future addition here is a deliberate choice rather than a forgotten one.",
     "ids": [
       "cis-controls-v8",
       "nhs-dspt",

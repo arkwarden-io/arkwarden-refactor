@@ -30,14 +30,14 @@ is built the other way around:
 
 | | Generic coding agent | **Infraweaver** |
 | --- | --- | --- |
-| Security logic | A free-text prompt you write | A **vetted, engine-owned** Terraform standard you *can't* override from the workflow (the security boundary) |
+| Security logic | A free-text prompt you write | A **vetted, Action-owned** Terraform standard you *can't* override from the workflow (the security boundary) |
 | What's flagged | Whatever the model decides | **Deterministic scanners** (terraform validate, trivy, checkov, …) decide; severity + dedup are stable |
 | Proof a fix works | "Trust me" | Every fix **re-scanned ✗→✓**, `terraform plan`-gated, blast-radius + cost surfaced |
 | Stale / broken fix PRs | Pile up | **Self-heal + weekly refresh** (the workflows above) |
 | Where your code runs | The vendor's cloud VM | Your own CI runner — GitHub-hosted **or self-hosted** (incl. air-gapped); managed models route via an **EU Bedrock** proxy, or bring any OpenAI-compatible endpoint (self-hosted vLLM / Ollama / TGI, HuggingFace, Azure OpenAI) |
 
 Because `mode: assess` / `mode: remediate` / `mode: RefreshRemediation` ship the
-engine-owned standard, these examples deliberately carry **no `prompt:`** — a
+Action-owned standard, these examples deliberately carry **no `prompt:`** — a
 workflow prompt for a vetted mode is ignored.
 
 ## Security notes
@@ -56,7 +56,7 @@ workflow prompt for a vetted mode is ignored.
 
 ## Reporting to Infraweaver Cloud (optional)
 
-These run as pure OSS — results stay in CI (PR + SARIF). To also light up the
+These run on the Action alone — results stay in CI (PR + SARIF). To also light up the
 Infraweaver Cloud dashboard, the run has to authenticate to Cloud one of two ways
 (set `API_URL` / `API_ALLOWED_HOSTS` either way):
 
@@ -70,5 +70,5 @@ Infraweaver Cloud dashboard, the run has to authenticate to Cloud one of two way
   `id-token: write` or aren't using the App.
 
 If you grant neither, the run can't reach Cloud and logs a one-line hint saying so
-(`run-context HTTP 401`); it still completes as pure OSS. See the Cloud docs for the
+(`run-context HTTP 401`); it still completes without Infraweaver Cloud. See the Cloud docs for the
 full connect contract.

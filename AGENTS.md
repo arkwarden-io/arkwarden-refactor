@@ -1,4 +1,4 @@
-# infraweaver-action — the engine
+# infraweaver-action — Infraweaver Action
 
 TypeScript ESM GitHub Action + CLI, bundled with esbuild, **pnpm**, Biome, Vitest,
 Stryker mutation testing, Docker for local dogfooding. AGPL-3.0. Sibling repo:
@@ -76,14 +76,14 @@ develop against unreleased package changes, temporarily flip a specifier back to
   `reviewed` dates and throws on a framework the package does not carry.
   `contracts/frameworks.json` stays as an acceptance test on the installed package —
   and because the package's own suite reads THIS checkout's copy, so deleting it
-  narrows that suite silently. An engine entry with no Cloud pack rows still goes in
+  narrows that suite silently. An Action entry with no Cloud pack rows still goes in
   the fixture's `engine_only` list.
 - ~~`src/utils/cloud/cloudReport.ts` ⇄ UI `src/domain/wire/schemas.ts`~~ — **retired.** Both
   sides build their enums, field lists and caps from `@infraweaver-io/report-contract`;
   `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
   is unchanged**: the server rejects a value its enum does not carry, and a report is a
   full snapshot, so a drift 400s every customer's run at once. Order is Cloud → package
-  → engine. The engine no longer forks `capWire`: `cloudReport.ts` imports it (and
+  → Action. The Action no longer forks `capWire`: `cloudReport.ts` imports it (and
   `WIRE_LIMITS`) from `@infraweaver-io/report-contract/limits`, which carries the `…`
   marker.
 - `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
@@ -105,11 +105,11 @@ develop against unreleased package changes, temporarily flip a specifier back to
   **retired.** The rule-spec semantics are `@infraweaver-io/policy-spec`; this module
   keeps only the emitters (Rego, tfpolicy HCL, plan fixture). The theme vocabulary came
   with it — `authorPolicy` advertises `CROSSWALK_THEMES`, and `crosswalk.test.ts` pins
-  it against this engine's `THEME_TO_NIST` keys, which is what turns a theme into a
+  it against this Action's `THEME_TO_NIST` keys, which is what turns a theme into a
   control citation. `contracts/policy-rule-selftest.json` stays for the same two reasons
   as `frameworks.json`.
 - `src/brand.ts` `DOC_LINKS` ⇄ UI `src/app/[locale]/(marketing)/docs/{models,
-  configuration}/page.tsx` heading ids — the deep links this engine prints into
+  configuration}/page.tsx` heading ids — the deep links this Action prints into
   CI logs and PR comments. Pinned from both sides by `contracts/doc-links.json`;
   the UI also keeps 308 redirects for the short URLs older releases printed, and
   that list is append-only (those URLs live on in PR comments already sent).

@@ -8,8 +8,8 @@
 
 > 🌐 **Languages:** [🇩🇪 Deutsch](docs/i18n/README.de.md) · [🇪🇸 Español](docs/i18n/README.es.md) · [🇵🇱 Polski](docs/i18n/README.pl.md) · [🇷🇴 Română](docs/i18n/README.ro.md) — condensed summaries; this English README is canonical.
 
-Infraweaver is an open-source ([AGPL-3.0](#licence)) GitHub Action and agent runtime. Point it at a
-repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
+Infraweaver Action is the open-source ([AGPL-3.0](#licence)) part of Infraweaver: a GitHub Action and
+agent runtime that runs in your CI. Point it at a repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
 reviewable pull request per concern** that fixes the issue and **proves it fixed** by re-scanning the
 branch (✗ → ✓). It never auto-merges — a human always reviews.
 
@@ -106,7 +106,7 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 ## Modes
 
 A run is one **mode** — the verb it performs. Pin it with the `mode:` input for a deterministic CI
-run (the Terraform CI modes ship an engine-owned prompt that a workflow can't override), or omit it
+run (the Terraform CI modes ship an Action-owned prompt that a workflow can't override), or omit it
 to let Infraweaver pick from the trigger. Full reference: **<https://infraweaver.io/docs/modes>**.
 
 | Mode | Commits? | What it does |
@@ -159,7 +159,7 @@ recorded in the public [Rekor][rekor] transparency log. There is nothing to dist
 checks the certificate identity (the workflow + the GitHub OIDC issuer), auditable in a public log. It
 reuses the `id-token: write` permission Infraweaver already requires, so **no extra workflow permission
 is needed**, and it's best-effort (a Fulcio/Rekor hiccup never blocks emitting evidence). Verify it
-with the Cloud MCP server's `infraweaver_verify_keyless` tool.
+with the Infraweaver MCP server's `infraweaver_verify_keyless` tool.
 
 [fulcio]: https://github.com/sigstore/fulcio
 [rekor]: https://github.com/sigstore/rekor
@@ -212,7 +212,7 @@ machine-generated references next to the code.
 | [Native rules](docs/native-rules.md)             | The `source: infraweaver` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
 | [MCP server (local)](docs/mcp.md)                | `infraweaver mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://infraweaver.io/docs/mcp>            |
-| MCP server (Cloud)                               | `npx -y infraweaver-mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://infraweaver.io/docs/mcp-cloud>      |
+| Infraweaver MCP server                           | `npx -y infraweaver-mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://infraweaver.io/docs/mcp-cloud>      |
 | [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://infraweaver.io/docs/tools>          |
 | [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |
 

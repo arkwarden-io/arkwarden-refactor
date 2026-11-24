@@ -8,7 +8,7 @@
 # `terraform plan` when cloud creds are present — otherwise it ships the PR
 # labelled `proposed — unproven` for you to review. It never auto-merges.
 #
-# `mode: modernizedeprecated` ships a vetted, engine-owned standard — no `prompt:`.
+# `mode: modernizedeprecated` ships a vetted, Action-owned standard — no `prompt:`.
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
 # are SHA-pinned (version in the trailing comment).
 

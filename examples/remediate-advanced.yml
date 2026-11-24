@@ -13,12 +13,12 @@
 # RESIDUAL RISK — read before copying. Unlike examples/drift-detect.yml, this
 # workflow CANNOT be split into a credential-free agent job and a credentialed
 # plan job: the plan gate plans each fix the agent just wrote, inside the run and
-# before the push, and the engine has no input that takes a plan produced in
+# before the push, and the Action has no input that takes a plan produced in
 # another job. So the agent runs in the same job as the cloud role, which means:
 #   - live (short-lived) cloud session credentials are in the job's environment, and
-#   - `id-token: write` lets anything that reaches the engine's environment mint an
+#   - `id-token: write` lets anything that reaches the Action's environment mint an
 #     OIDC token for ANY audience for as long as the job runs.
-# The engine keeps both out of the agent's shell environment (docs/security-model.md),
+# The Action keeps both out of the agent's shell environment (docs/security-model.md),
 # but that is a barrier, not a boundary: a prompt-injected agent that gets past it
 # holds the role. So shrink what the role can do:
 #   - read-only plus the state backend, and nothing else (never an apply role);

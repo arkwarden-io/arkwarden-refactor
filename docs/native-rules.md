@@ -393,7 +393,7 @@ either direction.
 
 ### Why detection only
 
-Every other relocation this engine proves is a `moved {}` — a **state move**, expressible in
+Every other relocation this Action proves is a `moved {}` — a **state move**, expressible in
 reviewable code and reversible by reverting the commit. This one is not. The v4 sub-resources are
 **new state entries**, so the migration is an `import`, and rewriting the configuration without
 importing would make the next apply *destroy* the setting and recreate it.

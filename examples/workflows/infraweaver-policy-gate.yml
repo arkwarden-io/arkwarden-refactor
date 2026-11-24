@@ -8,9 +8,9 @@ name: Infraweaver Policy Gate
 # INCONCLUSIVE rather than a false green.
 #
 # ── HOW THE GATE WORKS ───────────────────────────────────────────────────────
-# The engine computes the verdict itself, before the agent starts, and exposes it
+# The Action computes the verdict itself, before the agent starts, and exposes it
 # as the `policy-gate` output (pass | fail | inconclusive) — never reported by the
-# model. On a pull request the Rego comes from the BASE branch (the engine
+# model. On a pull request the Rego comes from the BASE branch (the Action
 # fetches it itself, so `fetch-depth: 2` is enough), so a PR cannot relax the
 # policy reviewing it, and the run stops if the base cannot be fetched. `mode:
 # policygate` adds a read-only explanation. It opens no PR and modifies nothing —
@@ -90,7 +90,7 @@ jobs:
         id: policy
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
         with:
-          mode: policygate # vetted, read-only — explains the verdict the engine computed
+          mode: policygate # vetted, read-only — explains the verdict the Action computed
           model: opencode/big-pickle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

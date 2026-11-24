@@ -25,7 +25,7 @@ reports/*
 # Coverage directory used by testing tools
 coverage
 
-# Internal/private design docs — kept local, never published (OSS repo is public)
+# Internal/private design docs — kept local, never published (this repo is public)
 ARCHITECTURE.md
 ROADMAP.md
 DELIVERY-PLAN.md

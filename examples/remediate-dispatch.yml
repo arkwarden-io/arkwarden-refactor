@@ -4,7 +4,7 @@
 #   • workflow_dispatch inputs    → tune severity / PR count at run time.
 #   • mode: remediate             → uses Infraweaver's vetted built-in standard
 #                                   (security → correctness → style → tagging →
-#                                   cost). The prompt is engine-owned for a pinned
+#                                   cost). The prompt is Action-owned for a pinned
 #                                   mode — you don't (and can't) author it here.
 #   • full scanner toolchain      → terraform / tflint / trivy / checkov (+ conftest).
 #   • SARIF emit + upload         → findings land in the repo's Security tab.

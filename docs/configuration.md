@@ -55,7 +55,7 @@ value applies" never depends on a per-key notion of stricter-or-looser.
 
 In CI the agent's sandboxed shell (and the repo's setup, post-checkout and pre-push hooks, which run in
 the same sandbox) has **no direct network**. It runs in its own network namespace and reaches the
-internet only through a proxy the engine runs outside the sandbox, which tunnels HTTPS (port 443)
+internet only through a proxy the Action runs outside the sandbox, which tunnels HTTPS (port 443)
 to an allow-list of hostnames and refuses everything else: IP addresses, plain `http://`, other
 ports, and any name that resolves to a private, loopback or link-local address (the cloud metadata
 endpoint included). See the [security model](security-model.md) for how it works.
@@ -112,7 +112,7 @@ the **base ref**, so a PR cannot allow-list the host it wants to send to, or swi
 off, for the run that reviews it. If the event has no base ref (`issue_comment`,
 `pull_request_review`, `pull_request_review_comment`, `workflow_run`), the repository's own values are
 ignored, the default policy applies and the run log says so. Neither is an action input, and neither
-is read from Cloud. The engine does not chain to an upstream (corporate) proxy: a runner that must use
+is read from Cloud. The Action does not chain to an upstream (corporate) proxy: a runner that must use
 one sets `shell_network: open`.
 
 ## Zero-credential ingestion paths
@@ -170,7 +170,7 @@ The action sets no equivalent for the OpenCode harness.
 
 ## Explaining a path: `infraweaver explain`
 
-Configuration is layered — engine default, a preset the repo `extends`, the repo's own file, the
+Configuration is layered — built-in default, a preset the repo `extends`, the repo's own file, the
 workflow input — and a finding can be waived by a policy entry nobody has re-read since it was
 written. When a scan reports too much or too little, the question is always *which layer decided
 that*.
@@ -201,7 +201,7 @@ It reads configuration and nothing else — no scanner, no model, no network —
 safe to run against any tree. `--format json` for a machine-readable report, `--cwd` to point it at
 another checkout.
 
-Two things it will not do. It never restates an engine default as though the repo had set it: an
+Two things it will not do. It never restates a built-in default as though the repo had set it: an
 unset key reads `unset (engine default)`, because the default has one home and this is not it. And
 it always explains **the checkout in front of you** — on a pull request the run sources gate keys
 from the base ref instead (see above), and the output says so.
