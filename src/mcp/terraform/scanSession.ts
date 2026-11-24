@@ -114,6 +114,9 @@ export interface ScanSession {
   // Empty/undefined = every enabled scanner ran. A gate that would pass with
   // gaps is emitted as "inconclusive", never "pass".
   gateCoverage?: { gaps: string[] };
+  // the gaps behind a findings-gate emitted as "inconclusive" (never set for a pass or
+  // a fail), read by `inconclusiveGateFailure` when `block_on_inconclusive` is on.
+  gateInconclusive?: string[];
   // each gate concern's lineage key (see lineage.ts), resolved from the SAME
   // tree as `gateConcerns`: the key names the enclosing resource, and by
   // end-of-run the agent may have moved the lines it would be read at. Plus the

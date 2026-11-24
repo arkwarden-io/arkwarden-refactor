@@ -49,6 +49,7 @@ import { handleAgentResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
   finalizeSuccessRun,
+  inconclusiveGateFailure,
   persistRunArtifacts,
   writeRunErrorOutputs,
 } from "#app/utils/run/runLifecycle";
@@ -212,6 +213,7 @@ vi.mock("#app/utils/run/runErrorRenderer", () => ({
 }));
 vi.mock("#app/utils/run/runLifecycle", () => ({
   finalizeSuccessRun: vi.fn(async () => {}),
+  inconclusiveGateFailure: vi.fn((): string | undefined => undefined),
   persistRunArtifacts: vi.fn(async () => {}),
   writeRunErrorOutputs: vi.fn(async () => {}),
 }));
@@ -405,6 +407,33 @@ describe("main – happy path", () => {
     // mcp url is written back onto the shared tool context
     expect(getToolContext().mcpServerUrl).toBe("http://127.0.0.1:7777/mcp");
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining("MCP server started at"));
+  });
+
+  describe("block_on_inconclusive", () => {
+    const blocked = "block_on_inconclusive: findings-gate is inconclusive (trivy did not run).";
+
+    it("leaves a successful run successful when the input is off", async () => {
+      vi.mocked(resolvePayload).mockReturnValue(makePayload({ blockOnInconclusive: false }));
+      const result = await main();
+      expect(inconclusiveGateFailure).toHaveBeenCalledWith(expect.anything(), false);
+      expect(result.success).toBe(true);
+    });
+
+    it("fails an otherwise successful run with the gate's own reasons when a gate is inconclusive", async () => {
+      vi.mocked(resolvePayload).mockReturnValue(makePayload({ blockOnInconclusive: true }));
+      vi.mocked(inconclusiveGateFailure).mockReturnValueOnce(blocked);
+      const result = await main();
+      expect(inconclusiveGateFailure).toHaveBeenCalledWith(expect.anything(), true);
+      expect(result).toMatchObject({ success: false, error: blocked });
+    });
+
+    it("keeps the run's own failure when the agent failed", async () => {
+      vi.mocked(resolvePayload).mockReturnValue(makePayload({ blockOnInconclusive: true }));
+      vi.mocked(handleAgentResult).mockResolvedValueOnce({ success: false, error: "agent failed" });
+      vi.mocked(inconclusiveGateFailure).mockReturnValueOnce(blocked);
+      const result = await main();
+      expect(result).toMatchObject({ success: false, error: "agent failed" });
+    });
   });
 
   it("applies env overrides when UNSAFE_OVERRIDES is set", async () => {

@@ -70,6 +70,12 @@ describe("resolveConfigAcrossRefs", () => {
     expect(r.notes[0]).toMatch(/cannot relax the gates reviewing it/);
   });
 
+  it("takes the BASE block_on_inconclusive — a PR cannot switch off the block it would fail", () => {
+    const r = resolve({ block_on_inconclusive: "false" }, base("block_on_inconclusive: true"));
+    expect(r.values.block_on_inconclusive).toBe("true");
+    expect(r.notes[0]).toMatch(/block_on_inconclusive/);
+  });
+
   it("takes the BASE review_comment_limit — a PR cannot fold its own findings out of the diff", () => {
     const r = resolve({ review_comment_limit: "1" }, base("review_comment_limit: 25"));
     expect(r.values.review_comment_limit).toBe("25");

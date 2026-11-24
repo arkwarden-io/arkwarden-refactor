@@ -716,6 +716,7 @@ describe("resolvePayload — string prompt defaults", () => {
       shell: "restricted",
       gitleaks: false,
       terratest: false,
+      blockOnInconclusive: false,
       remediationCommand: null,
     });
     expect(payload.cwd).toBeUndefined();
@@ -1026,6 +1027,22 @@ describe("resolvePayload — .infraweaver.yml layering (input wins, file fills g
 
     expect(p.scanScope).toBe("full"); // input beats the file's "diff"
     expect(p.protectedPaths).toEqual(["iam/**"]); // input beats the file's prod/**
+  });
+
+  it("reads block_on_inconclusive from the input, then the file; off by default", () => {
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(false);
+
+    setInputs({ block_on_inconclusive: "true" });
+    expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(true);
+
+    withConfig("block_on_inconclusive: true");
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(true);
+
+    // the input wins over the file, either way.
+    setInputs({ block_on_inconclusive: "false" });
+    expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(false);
   });
 
   it("is a clean no-op when the repo has no .infraweaver.yml", () => {

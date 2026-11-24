@@ -88,6 +88,7 @@ jobs:
 
           # ── compliance gate ──────────────────────────────────────────────────
           required_controls: "" # crosswalk controls that MUST stay clean — any OPEN finding mapping to one fails `findings-gate` at ANY severity. Comma/newline list; each entry matches a framework ("Cyber Essentials"), a control or pack id ("Secure Configuration" / "Cyber Essentials|Secure Configuration" / "A2.1"), or a theme ("encryption-at-rest"). Also settable in .infraweaver.yml (input wins). An org's Cloud "Required controls" policy is merged in automatically over run-context. Default: none.
+          block_on_inconclusive: "false" # "true" fails the step when `findings-gate` or `policy-gate` is inconclusive (a scanner did not run, a value needs a plan, or the Cloud rules were unavailable) and neither gate failed. Never a pass. Also settable in .infraweaver.yml (input wins). Default: false.
 
           # ── modules & generation ─────────────────────────────────────────────
           module_catalogue:

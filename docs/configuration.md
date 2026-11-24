@@ -28,7 +28,7 @@ file is the PR's own: the keys that decide how strictly the run judges the code 
 
 | Read from the base ref (gate-relevant) | Read from the PR's own head |
 | --- | --- |
-| `allowed_paths`, `protected_paths`, `required_controls`, `severity_threshold`, `autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, `shell_network_allow`, `shell_network`, and the `suppressions:` block | `language`, `grouping`, `module_catalogue` |
+| `allowed_paths`, `protected_paths`, `required_controls`, `block_on_inconclusive`, `severity_threshold`, `autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, `shell_network_allow`, `shell_network`, and the `suppressions:` block | `language`, `grouping`, `module_catalogue` |
 
 Without this, a PR could widen `allowed_paths`, empty `required_controls`, raise
 `severity_threshold`, disable a scanner, or add a `suppressions:` entry — and the run reviewing that

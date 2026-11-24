@@ -131,6 +131,7 @@ export const Inputs = type({
   "var_files?": type.string.or("undefined"),
   "review_comment_limit?": type.string.or("undefined"),
   "required_controls?": type.string.or("undefined"),
+  "block_on_inconclusive?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
   "module_catalogue?": type.string.or("undefined"),
@@ -246,6 +247,7 @@ function resolveNonPromptInputs() {
     var_files: core.getInput("var_files") || undefined,
     review_comment_limit: core.getInput("review_comment_limit") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
+    block_on_inconclusive: core.getInput("block_on_inconclusive") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
     module_catalogue: core.getInput("module_catalogue") || undefined,
@@ -755,6 +757,11 @@ export function resolvePayload(
     requiredControls: mergeRequiredControls(
       parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
       orgRequiredControls,
+    ),
+    // fail the step when `findings-gate` or `policy-gate` is inconclusive and no gate
+    // failed (input > `.infraweaver.yml`; read from the base ref on a pull request).
+    blockOnInconclusive: parseBooleanInput(
+      inputs.block_on_inconclusive ?? fileConfig.block_on_inconclusive,
     ),
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).

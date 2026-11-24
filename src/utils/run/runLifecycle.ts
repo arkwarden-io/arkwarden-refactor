@@ -37,6 +37,7 @@ import { evaluateGate } from "#app/mcp/terraform/baseline";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { lineageKeyOf } from "#app/mcp/terraform/lineage";
+import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
@@ -328,6 +329,7 @@ async function emitFindingsOutputs(
     core.setOutput("findings-gate", verdict);
     if (verdict !== "inconclusive") session.gateVerdict = verdict;
     if (verdict === "inconclusive") {
+      session.gateInconclusive = gaps;
       log.warning(`» gate: INCONCLUSIVE — ${gaps.join("; ")}`);
       core.warning(
         `findings-gate is inconclusive, not a pass: the scan did not cover everything (${gaps.join("; ")}).`,
@@ -398,6 +400,50 @@ function emitPolicyOutputs(toolState: ToolState): void {
   } catch (error) {
     log.debug(`policy output emit failed: ${error}`);
   }
+}
+
+/** why a policy gate that is "inconclusive" could not judge, from its own records. */
+function policyInconclusiveReasons(gate: PolicyGateResult): string[] {
+  const reasons = gate.inconclusive.map((o) => `${o.rule_id} on ${o.resource}: ${o.reason}`);
+  if (gate.repo && "skipped" in gate.repo) reasons.push(`repo policy: ${gate.repo.skipped}`);
+  return reasons.length > 0 ? reasons : ["the repo policy could not be read from the base branch"];
+}
+
+/** the most reasons a failure message lists before it counts the rest. */
+const INCONCLUSIVE_REASONS_SHOWN = 5;
+
+function listReasons(reasons: string[]): string {
+  const shown = reasons.slice(0, INCONCLUSIVE_REASONS_SHOWN).join("; ");
+  const more = reasons.length - INCONCLUSIVE_REASONS_SHOWN;
+  return more > 0 ? `${shown}; and ${more} more` : shown;
+}
+
+/**
+ * `block_on_inconclusive`: the error that fails the step when `findings-gate` or
+ * `policy-gate` ended `inconclusive` — a gate that could not look at everything is
+ * not a pass. Undefined (the step stands) when the input is off, when neither gate
+ * is inconclusive, or when either gate FAILED: the Action never fails the step on a
+ * `fail` (it sets the output and the workflow decides), and this input does not
+ * change that. Names what did not run, from the gate's own gaps and reasons.
+ */
+export function inconclusiveGateFailure(
+  toolState: ToolState,
+  enabled: boolean,
+): string | undefined {
+  if (!enabled) return undefined;
+  const session = scanSessionOf(toolState);
+  const policy = session.policyGate;
+  if (session.gateVerdict === "fail" || policy?.verdict === "fail") return undefined;
+  const parts: string[] = [];
+  if (session.gateInconclusive) {
+    parts.push(`findings-gate is inconclusive (${listReasons(session.gateInconclusive)})`);
+  }
+  if (policy?.verdict === "inconclusive") {
+    parts.push(`policy-gate is inconclusive (${listReasons(policyInconclusiveReasons(policy))})`);
+  }
+  if (parts.length === 0) return undefined;
+  const message = `block_on_inconclusive: ${parts.join("; ")}. An inconclusive gate is not a pass.`;
+  return redactSecrets(message);
 }
 
 /**

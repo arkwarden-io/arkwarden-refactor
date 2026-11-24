@@ -14,7 +14,7 @@ import { INFRAWEAVER_DIVIDER } from "#app/utils/github/buildInfraweaverFooter";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import type { MainResult } from "#app/utils/run/run";
-import { finalizeWithoutAgent } from "#app/utils/run/runLifecycle";
+import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 import { sharedTempDirectory } from "#app/utils/setup/setup";
 
 /** The mode that reviews a human's Terraform pull request. */
@@ -140,6 +140,8 @@ export async function runReviewWithoutAgent(
           : "No Terraform was scanned.",
       ].join("\n");
   await finalizeWithoutAgent({ toolState: input.toolState, requiredControls, summary });
+  const blocked = inconclusiveGateFailure(input.toolState, input.payload.blockOnInconclusive);
+  if (blocked) return { success: false, error: blocked };
   return { success: true };
 }
 

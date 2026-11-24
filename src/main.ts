@@ -33,6 +33,7 @@ import { handleAgentResult, type MainResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
   finalizeSuccessRun,
+  inconclusiveGateFailure,
   persistRunArtifacts,
   writeRunErrorOutputs,
 } from "#app/utils/run/runLifecycle";
@@ -341,11 +342,17 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     // contradictory terminal line.
     markRunTerminalReported();
 
-    return await handleAgentResult({
+    const handled = await handleAgentResult({
       result,
       toolContext: built.toolContext,
       silent: payload.event.silent ?? false,
     });
+    // an inconclusive gate fails a run that otherwise succeeded, when asked to.
+    const blocked = inconclusiveGateFailure(toolState, payload.blockOnInconclusive);
+    if (handled.success && blocked) {
+      return { ...handled, success: false, error: blocked };
+    }
+    return handled;
   } catch (error) {
     // NOT `errorMessage()` from @infraweaver-io/core/errors: this string is
     // both classified by `renderRunError` (startsWith/substring matches) and

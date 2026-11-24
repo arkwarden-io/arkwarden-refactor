@@ -37,6 +37,7 @@ import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
   finalizeSuccessRun,
   finalizeWithoutAgent,
+  inconclusiveGateFailure,
   persistRunArtifacts,
   writeRunErrorOutputs,
 } from "#app/utils/run/runLifecycle";
@@ -619,5 +620,94 @@ describe("finalizeWithoutAgent", () => {
       summary: "Not reviewed: draft.",
     });
     expect(outputValue("findings-gate")).toBeUndefined();
+  });
+});
+
+describe("inconclusiveGateFailure — block_on_inconclusive", () => {
+  const gaps = ["trivy did not run: trivy not installed", "checkov timed out"];
+  const policyInconclusive = {
+    verdict: "inconclusive",
+    violations: [],
+    inconclusive: [
+      {
+        rule_id: "policy/s3-sse-kms",
+        severity: "high",
+        message: "encryption",
+        resource: "aws_s3_bucket.b",
+        reason: "sse_algorithm is set by a variable and needs a plan",
+      },
+    ],
+    repo: { skipped: "no plan JSON from the workflow in the workspace" },
+  };
+
+  /** Finalize a run whose gate scan had these results, then ask the question. */
+  async function judged(scanSession: Record<string, unknown>, enabled: boolean) {
+    const input = finalizeInput({ scanSession } as never);
+    await finalizeSuccessRun(input);
+    return inconclusiveGateFailure(input.toolState, enabled);
+  }
+
+  it("changes nothing when the input is off, even with an inconclusive gate", async () => {
+    expect(await judged({ gateConcerns: [], gateCoverage: { gaps } }, false)).toBeUndefined();
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+  });
+
+  it("fails an inconclusive findings gate and names what did not run", async () => {
+    const message = await judged({ gateConcerns: [], gateCoverage: { gaps } }, true);
+    expect(message).toContain("findings-gate is inconclusive");
+    expect(message).toContain("trivy did not run: trivy not installed");
+    expect(message).toContain("checkov timed out");
+    expect(message).toContain("not a pass");
+  });
+
+  it("fails an inconclusive policy gate with the rule's reason and the skipped repo policy", async () => {
+    const message = await judged({ policyGate: policyInconclusive }, true);
+    expect(message).toContain("policy-gate is inconclusive");
+    expect(message).toContain("policy/s3-sse-kms on aws_s3_bucket.b");
+    expect(message).toContain("needs a plan");
+    expect(message).toContain("repo policy: no plan JSON");
+    expect(message).not.toContain("findings-gate");
+  });
+
+  it("names both gates when both are inconclusive, and caps a long list", async () => {
+    const many = Array.from({ length: 8 }, (_, i) => `scanner-${i} did not run`);
+    const message = await judged(
+      { gateConcerns: [], gateCoverage: { gaps: many }, policyGate: policyInconclusive },
+      true,
+    );
+    expect(message).toContain("findings-gate is inconclusive");
+    expect(message).toContain("policy-gate is inconclusive");
+    expect(message).toContain("and 3 more");
+    expect(message).not.toContain("scanner-7");
+  });
+
+  it("does not fail a pass, or a run where no gate ran", async () => {
+    expect(await judged({ gateConcerns: [] }, true)).toBeUndefined();
+    expect(outputValue("findings-gate")).toBe("pass");
+    expect(
+      await judged({ policyGate: { verdict: "pass", violations: [], inconclusive: [] } }, true),
+    ).toBeUndefined();
+    expect(await judged({}, true)).toBeUndefined();
+  });
+
+  it("leaves a failing gate as it is: the Action reports a fail and the workflow decides", async () => {
+    vi.mocked(evaluateGate).mockReturnValueOnce({
+      newConcerns: [concern("a")],
+      gating: [concern("a")],
+      pass: false,
+      hasBaseline: false,
+    } as never);
+    // the findings gate failed; the policy gate beside it is only inconclusive.
+    expect(
+      await judged({ gateConcerns: [concern("a")], policyGate: policyInconclusive }, true),
+    ).toBeUndefined();
+    expect(outputValue("findings-gate")).toBe("fail");
+
+    // and the other way round: a policy failure beside an inconclusive findings gate.
+    vi.clearAllMocks();
+    const policyFail = { verdict: "fail", violations: [{ rule_id: "r" }], inconclusive: [] };
+    expect(
+      await judged({ gateConcerns: [], gateCoverage: { gaps }, policyGate: policyFail }, true),
+    ).toBeUndefined();
   });
 });

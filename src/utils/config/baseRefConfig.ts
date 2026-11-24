@@ -11,6 +11,7 @@
  *
  *   allowed_paths / protected_paths  → what the fix loop may write
  *   required_controls                → which controls must be clean to pass
+ *   block_on_inconclusive            → whether an inconclusive gate fails the step
  *   severity_threshold               → what counts as reportable at all
  *   autonomy_threshold               → what escalates to a human
  *   tools_enabled                    → which scanners run
@@ -75,6 +76,9 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   "allowed_paths",
   "protected_paths",
   "required_controls",
+  // turning it off from the PR that is being gated would let that PR wave through
+  // the very verdict it would otherwise fail on.
+  "block_on_inconclusive",
   "severity_threshold",
   "autonomy_threshold",
   "tools_enabled",

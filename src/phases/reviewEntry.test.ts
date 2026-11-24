@@ -12,10 +12,13 @@ import type { ToolState } from "#app/toolState";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
-import { finalizeWithoutAgent } from "#app/utils/run/runLifecycle";
+import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 
 vi.mock("#app/mcp/terraform/gateScan", () => ({ captureGateScan: vi.fn(async () => {}) }));
-vi.mock("#app/utils/run/runLifecycle", () => ({ finalizeWithoutAgent: vi.fn(async () => {}) }));
+vi.mock("#app/utils/run/runLifecycle", () => ({
+  finalizeWithoutAgent: vi.fn(async () => {}),
+  inconclusiveGateFailure: vi.fn((): string | undefined => undefined),
+}));
 vi.mock("#app/utils/setup/setup", () => ({ sharedTempDirectory: vi.fn(() => "/tmp/iw") }));
 
 const PR: PullRequestRunContext = {
@@ -132,6 +135,22 @@ describe("runReviewWithoutAgent", () => {
         noTerraformChanged: false,
       }),
     );
+  });
+
+  it("a fork scan fails the step on an inconclusive gate only when block_on_inconclusive is on", async () => {
+    const message = "block_on_inconclusive: findings-gate is inconclusive (trivy did not run).";
+    const run = {
+      payload: { cwd: "/repo", blockOnInconclusive: true } as unknown as ResolvedPayload,
+      toolState: {} as ToolState,
+    };
+    const entry = { kind: "scan-only", pr: { ...PR, fork: true } } as const;
+
+    vi.mocked(inconclusiveGateFailure).mockReturnValueOnce(message);
+    expect(await runReviewWithoutAgent(entry, run)).toEqual({ success: false, error: message });
+    expect(inconclusiveGateFailure).toHaveBeenCalledWith(run.toolState, true);
+
+    // nothing inconclusive (or the input off): the scan-only run still succeeds.
+    expect(await runReviewWithoutAgent(entry, run)).toEqual({ success: true });
   });
 
   it("a PR with no Terraform tells the gate it passes; a draft does not", async () => {

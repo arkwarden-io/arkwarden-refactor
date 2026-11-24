@@ -59,6 +59,7 @@ export const INFRAWEAVER_CONFIG_KEYS = [
   "module_catalogue",
   "repeated_literal_threshold",
   "required_controls",
+  "block_on_inconclusive",
   "var_files",
   "review_comment_limit",
   "shell_network_allow",
