@@ -212,7 +212,7 @@ export function buildExplainReport(
 function originText(origin: ValueOrigin): string {
   if (origin.kind === "file") return origin.filename;
   if (origin.kind === "preset") return `extends: ${origin.preset}`;
-  return "unset (engine default)";
+  return "unset (Action default)";
 }
 
 /**
@@ -251,7 +251,7 @@ export function renderExplainReport(report: ExplainReport): string {
   lines.push(
     `  writable (allowed_paths)   ${
       report.path.allowed === undefined
-        ? "— (repo sets none; engine default applies)"
+        ? "— (repo sets none; Action default applies)"
         : report.path.allowed
     }`,
   );

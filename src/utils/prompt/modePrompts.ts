@@ -251,7 +251,7 @@ export function resolveEffectivePrompt(
   if (!fromJsonPayload && vetted && !isRemediationCommand) {
     if (rawPrompt.trim()) {
       log.warning(
-        `» ignoring the free-form workflow prompt for pinned mode ${mode} — ${PRODUCT_NAME} uses its built-in standard for this mode (the prompt is engine-owned).`,
+        `» ignoring the free-form workflow prompt for pinned mode ${mode} — ${PRODUCT_NAME} uses its built-in standard for this mode (the prompt is Action-owned).`,
       );
     }
     return vetted;

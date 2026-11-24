@@ -513,7 +513,7 @@ export function renderAssessmentMarkdown(
   if (v.counts.not_code_verifiable > 0) {
     lines.push("");
     lines.push(
-      `> ${v.counts.not_code_verifiable} concern(s) are **not code-verifiable** — they need a human/process decision (e.g. IAM least-privilege, a KMS key policy) the engine can flag but not prove.`,
+      `> ${v.counts.not_code_verifiable} concern(s) are **not code-verifiable** — they need a human/process decision (e.g. IAM least-privilege, a KMS key policy) the Action can flag but not prove.`,
     );
   }
   lines.push("");

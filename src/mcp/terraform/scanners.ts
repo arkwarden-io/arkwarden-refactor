@@ -1194,7 +1194,7 @@ function notRunUnsafeConfig(tool: "trivy" | "checkov", what: string): ScannerOut
     tool,
     `not run: ${tool} reads ${what} from the checked-out tree, which is untrusted (${
       untrustedTreeReason() ?? "unknown origin"
-    }), and the engine-owned config it runs with could not be set up here. This is neither a pass nor a failure.`,
+    }), and the Action-owned config it runs with could not be set up here. This is neither a pass nor a failure.`,
   );
 }
 
@@ -1203,7 +1203,7 @@ function notRunChangedConfig(tool: "trivy" | "checkov"): ScannerOutcome {
   log.info(`» ${tool} not run: its engine-owned config was changed before the scan`);
   return skipped(
     tool,
-    `not run: ${tool}'s engine-owned config was changed before the scan; this is neither a pass nor a failure.`,
+    `not run: ${tool}'s Action-owned config was changed before the scan; this is neither a pass nor a failure.`,
   );
 }
 
@@ -1266,7 +1266,7 @@ export async function scanTflint(
     log.info("» tflint not run: its engine-owned config or plugin dir was changed before the scan");
     return skipped(
       "tflint",
-      "not run: tflint's engine-owned config or plugin dir was changed before the scan; this is neither a pass nor a failure.",
+      "not run: tflint's Action-owned config or plugin dir was changed before the scan; this is neither a pass nor a failure.",
     );
   }
   const r = await runAsync(scan.cmd, scan.args, cwd, env);
@@ -1277,7 +1277,7 @@ export async function scanTflint(
     );
     return skipped(
       "tflint",
-      "not run: tflint's engine-owned config or plugin dir changed during the scan, so its result was discarded; this is neither a pass nor a failure.",
+      "not run: tflint's Action-owned config or plugin dir changed during the scan, so its result was discarded; this is neither a pass nor a failure.",
     );
   }
   return tflintOutcome(r, cwd, egress);

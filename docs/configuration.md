@@ -184,7 +184,7 @@ resolved settings:
   allowed_paths              env/**/*.tf                  .infraweaver.yml
   severity_threshold         high                         .infraweaver.yml
   grouping                   rule                         extends: infraweaver:strict
-  module_catalogue           —                            unset (engine default)
+  module_catalogue           —                            unset (Action default)
 
 this path:
   writable (allowed_paths)   true
@@ -202,7 +202,7 @@ safe to run against any tree. `--format json` for a machine-readable report, `--
 another checkout.
 
 Two things it will not do. It never restates a built-in default as though the repo had set it: an
-unset key reads `unset (engine default)`, because the default has one home and this is not it. And
+unset key reads `unset (Action default)`, because the default has one home and this is not it. And
 it always explains **the checkout in front of you** — on a pull request the run sources gate keys
 from the base ref instead (see above), and the output says so.
 

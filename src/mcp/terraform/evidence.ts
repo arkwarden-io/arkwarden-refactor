@@ -439,7 +439,7 @@ const EGRESS_ASSERTS =
   "network namespace with no route out; `partial` — an environment-level proxy denial only, " +
   "which a binary can ignore; `open` — no restriction.";
 const EGRESS_DOES_NOT_ASSERT =
-  "Covers only the listed scanners — not the engine, `terraform`, or any other process in the " +
+  "Covers only the listed scanners — not the Action, `terraform`, or any other process in the " +
   "run. `kernel` bounds the scanner's own connections; it does not stop a scanner leaving a file " +
   "or message for a process outside its namespace to act on later. A scanner that did not run " +
   "is not listed.";
