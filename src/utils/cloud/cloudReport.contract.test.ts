@@ -6,6 +6,7 @@ import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import {
+  buildBranchGateBlock,
   buildReportBody,
   buildReviewBlock,
   buildReviewReportBody,
@@ -381,5 +382,23 @@ describe("report wire contract — review block", () => {
       );
     }
     expect(contract.enums.review_gate).toContain(block.gate);
+  });
+
+  it("emits only keys the contract declares for the block of a run on a branch", () => {
+    vi.stubEnv("GITHUB_SHA", "c".repeat(40));
+    const found = concern({ id: "x" });
+    const state = {
+      scanSession: { gateConcerns: [found], gateNewConcerns: [found], gateVerdict: "fail" },
+    } as unknown as ToolState;
+    const block = buildBranchGateBlock(state);
+    if (!block) throw new Error("no branch gate block");
+    expect(Object.keys(block).filter((k) => !contract.fields.review?.includes(k))).toEqual([]);
+    for (const f of block.introduced_findings) {
+      expect(Object.keys(f).filter((k) => !contract.fields.review_finding?.includes(k))).toEqual(
+        [],
+      );
+    }
+    expect(contract.enums.review_gate).toContain(block.gate);
+    vi.unstubAllEnvs();
   });
 });

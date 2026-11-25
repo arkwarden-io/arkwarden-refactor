@@ -194,13 +194,32 @@ function buildRefactorReport(toolState: ToolState):
 }
 
 /**
+ * The review block as sent. `gate` also names `inconclusive`: a gate that ran
+ * and could not reach a verdict. The Cloud already accepts it; the published
+ * report-contract adds it to its gate verdicts in its next release, so the
+ * union is stated here to compile against the version before and after.
+ */
+type ReviewBlockWire = Omit<ReviewBlock, "gate"> & { gate: ReviewBlock["gate"] | "inconclusive" };
+
+/**
+ * The findings-gate verdict as the report states it: what the outputs emitted,
+ * `inconclusive` when the gate ran and could not look at everything, and null
+ * when it was never evaluated. Never a pass for either of the last two.
+ */
+function reportedGate(toolState: ToolState): ReviewBlockWire["gate"] {
+  const session = scanSessionOf(toolState);
+  return session.gateVerdict ?? (session.gateInconclusive ? "inconclusive" : null);
+}
+
+/**
  * The `run.review` block of a customer-PR review, or undefined on every other
  * run. A review is PR-scoped: the Cloud records the run and this block and
  * leaves the repository's findings and posture as they were, which is why a
  * review report carries no findings of its own. The gate is the verdict the
- * findings outputs emitted; null when it was never evaluated, never a pass.
+ * findings outputs emitted; `inconclusive` when it could not decide, null when
+ * it was never evaluated, never a pass.
  */
-export function buildReviewBlock(toolState: ToolState): ReviewBlock | undefined {
+export function buildReviewBlock(toolState: ToolState): ReviewBlockWire | undefined {
   const session = scanSessionOf(toolState);
   const delta = session.gateDelta;
   if (!delta) return undefined;
@@ -212,7 +231,7 @@ export function buildReviewBlock(toolState: ToolState): ReviewBlock | undefined 
     introduced: delta.introduced.length,
     resolved: delta.resolved.length,
     unchanged: delta.unchanged.length,
-    gate: session.gateVerdict ?? null,
+    gate: reportedGate(toolState),
     comments_posted: outcome?.commentsPosted ?? 0,
     comments_withheld: outcome?.commentsWithheld ?? 0,
     suggestions_proven: outcome?.suggestionsProven ?? 0,
@@ -226,6 +245,43 @@ export function buildReviewBlock(toolState: ToolState): ReviewBlock | undefined 
       severity: f.concern.severity,
       file: capWire(f.concern.location.file, WIRE_CAPS.file),
       ...(f.address ? { resource: capWire(f.address, WIRE_CAPS.review_resource) } : {}),
+    })),
+  };
+}
+
+/**
+ * The `run.review` block of a run that belongs to no pull request, which is what
+ * fills the Cloud's "latest gate by branch" card: the gate is the whole point,
+ * so a run on a branch states it even though it reviewed nothing. Undefined when
+ * the gate was never evaluated (nothing to state) or there is no commit to state
+ * it for. There is no base scan on a branch, so the counts are against the
+ * committed baseline (every active finding is new without one), `resolved` is 0
+ * and `base_sha` repeats the head. Nothing was posted, so the review counts are 0.
+ */
+export function buildBranchGateBlock(toolState: ToolState): ReviewBlockWire | undefined {
+  const session = scanSessionOf(toolState);
+  const gate = reportedGate(toolState);
+  const sha = runnerEnv.GITHUB_SHA;
+  const newConcerns = session.gateNewConcerns;
+  if (session.gateDelta || !session.gateConcerns || !newConcerns || gate === null || !sha) {
+    return undefined;
+  }
+  const active = session.gateConcerns.filter((c) => !c.suppression);
+  return {
+    base_sha: capWire(sha, WIRE_CAPS.review_sha),
+    head_sha: capWire(sha, WIRE_CAPS.review_sha),
+    introduced: newConcerns.length,
+    resolved: 0,
+    unchanged: active.length - newConcerns.length,
+    gate,
+    comments_posted: 0,
+    comments_withheld: 0,
+    suggestions_proven: 0,
+    suggestions_unproven: 0,
+    introduced_findings: newConcerns.slice(0, WIRE_CAPS.review_findings).map((c) => ({
+      rule_id: capWire(c.rule_id, WIRE_CAPS.rule_id),
+      severity: c.severity,
+      file: capWire(c.location.file, WIRE_CAPS.file),
     })),
   };
 }
@@ -367,6 +423,7 @@ export function buildReportBody(toolState: ToolState) {
   // The refactor (modularise) proof, present only on a Refactor run — keeps the
   // wire clean (and the server's run.refactor optional) on every other mode.
   const refactor = buildRefactorReport(toolState);
+  const branchGate = buildBranchGateBlock(toolState);
   // the proven-fix patterns captured this run (a finding-type that went
   // ✗→✓). Only present when fix_memory is on (capture is gated in verify), and
   // deduped to one per finding-type. Cloud upserts these into the org library.
@@ -448,6 +505,10 @@ export function buildReportBody(toolState: ToolState) {
       // the rule-pack moves (Cloud stamps its own pack version at ingest).
       engine_crosswalk_version: ENGINE_CROSSWALK_VERSION,
       ...(refactor ? { refactor } : {}),
+      // A run on a branch states its gate, so the Cloud's branch card fills for
+      // pushes and not only for pull request reviews. A run with a pull request
+      // never does: its block would be read as that PR's review.
+      ...(prNumber === undefined && branchGate ? { review: branchGate } : {}),
     },
   };
 }
@@ -458,7 +519,7 @@ export function buildReportBody(toolState: ToolState) {
  * and must not replace the repository's snapshot or posture with it. The mode
  * is named explicitly: any other mode takes the Cloud's full repository path.
  */
-export function buildReviewReportBody(review: ReviewBlock) {
+export function buildReviewReportBody(review: ReviewBlockWire) {
   const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   return {
     commit_sha: runnerEnv.GITHUB_SHA || undefined,

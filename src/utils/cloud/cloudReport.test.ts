@@ -6,6 +6,7 @@ import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import {
+  buildBranchGateBlock,
   buildReportBody,
   buildReviewBlock,
   buildReviewReportBody,
@@ -841,8 +842,119 @@ describe("review runs — PR-scoped report", () => {
     expect(sent.findings).toEqual([]);
   });
 
+  it("sends inconclusive when the gate ran and could not decide, never null or a pass", () => {
+    const state = reviewState();
+    const session = state.scanSession as ScanSession;
+    delete session.gateVerdict;
+    session.gateInconclusive = ["trivy did not run"];
+    expect(buildReviewBlock(state)?.gate).toBe("inconclusive");
+  });
+
   it("maps the TfReview alias onto the wire mode", () => {
     const body = buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "TfReview" }));
     expect(body.run.mode).toBe("terraformcodereview");
+  });
+});
+
+describe("runs on a branch — the gate the branch card shows", () => {
+  const branchState = (
+    session: { [K in keyof ScanSession]?: unknown } = {},
+    concerns?: Concern[],
+  ) => {
+    const all = concerns ?? [
+      concern({ id: "a", location: { file: "a.tf", line: 1 } }),
+      concern({ id: "b", severity: "low", location: { file: "b.tf", line: 2 } }),
+    ];
+    return {
+      scanSession: {
+        lastScanConcerns: [concern()],
+        gateConcerns: all,
+        // without a baseline every active concern is new
+        gateNewConcerns: all.filter((c) => !c.suppression),
+        gateVerdict: "fail",
+        ...session,
+      },
+    } as unknown as ToolState;
+  };
+
+  const onBranch = () => {
+    vi.stubEnv("GITHUB_REF", "refs/heads/main");
+    vi.stubEnv("GITHUB_SHA", "c".repeat(40));
+  };
+
+  it("states a pass or a fail on a push run, counted against no baseline", () => {
+    onBranch();
+    const body = buildReportBody(branchState());
+    expect(body.run.review).toEqual({
+      base_sha: "c".repeat(40),
+      head_sha: "c".repeat(40),
+      introduced: 2,
+      resolved: 0,
+      unchanged: 0,
+      gate: "fail",
+      comments_posted: 0,
+      comments_withheld: 0,
+      suggestions_proven: 0,
+      suggestions_unproven: 0,
+      introduced_findings: [
+        { rule_id: "trivy:AVD-AWS-0088", severity: "high", file: "a.tf" },
+        { rule_id: "trivy:AVD-AWS-0088", severity: "low", file: "b.tf" },
+      ],
+    });
+    expect(buildBranchGateBlock(branchState({ gateVerdict: "pass" }))?.gate).toBe("pass");
+  });
+
+  it("states inconclusive when the gate could not decide, not null and not a pass", () => {
+    onBranch();
+    const body = buildReportBody(
+      branchState({ gateVerdict: undefined, gateInconclusive: ["tflint did not run"] }, []),
+    );
+    expect(body.run.review?.gate).toBe("inconclusive");
+    expect(body.run.review?.introduced).toBe(0);
+  });
+
+  it("counts what the gate counted as new, and no suppressed finding as unchanged", () => {
+    onBranch();
+    const known = concern({ id: "a", location: { file: "a.tf", line: 1 } });
+    const fresh = concern({ id: "b", location: { file: "b.tf", line: 2 } });
+    const hidden = concern({
+      id: "c",
+      suppression: { source: "inline", reason: "accepted" },
+    } as Partial<Concern>);
+    const block = buildBranchGateBlock(
+      branchState({ gateNewConcerns: [fresh] }, [known, fresh, hidden]),
+    );
+    expect(block?.introduced).toBe(1);
+    expect(block?.unchanged).toBe(1);
+    expect(block?.introduced_findings.map((f) => f.file)).toEqual(["b.tf"]);
+  });
+
+  it("states nothing when the gate never ran, so it cannot be read as a verdict", () => {
+    onBranch();
+    expect(buildReportBody(branchState({ gateVerdict: undefined })).run.review).toBeUndefined();
+    expect(buildReportBody(branchState({ gateConcerns: undefined })).run.review).toBeUndefined();
+    expect(buildReportBody(branchState({ gateNewConcerns: undefined })).run.review).toBeUndefined();
+  });
+
+  it("states nothing on a pull request run, where it would read as that PR's review", () => {
+    vi.stubEnv("GITHUB_REF", "refs/pull/9/merge");
+    vi.stubEnv("GITHUB_SHA", "c".repeat(40));
+    expect(buildReportBody(branchState()).run.review).toBeUndefined();
+  });
+
+  it("leaves a reviewed pull request to its own block", () => {
+    onBranch();
+    const delta = { baseSha: "b", headSha: "h", introduced: [], resolved: [], unchanged: [] };
+    expect(buildBranchGateBlock(branchState({ gateDelta: delta }))).toBeUndefined();
+  });
+
+  it("caps the list but not the count", () => {
+    onBranch();
+    const many = Array.from({ length: 60 }, (_, i) =>
+      concern({ id: `id${i}`, location: { file: `f${i}.tf`, line: 1 } }),
+    );
+    const block = buildBranchGateBlock(branchState({}, many));
+    expect(block?.introduced).toBe(60);
+    expect(block?.introduced_findings).toHaveLength(50);
   });
 });

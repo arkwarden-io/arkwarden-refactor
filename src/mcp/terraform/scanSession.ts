@@ -109,6 +109,10 @@ export interface ScanSession {
   // the findings-gate verdict as emitted at end of run, for the Cloud report.
   // undefined until the outputs are emitted, and when no gate scan ran.
   gateVerdict?: "pass" | "fail";
+  // the active concerns the gate counted as new (against the committed baseline, or
+  // all of them without one), as emitted at end of run. Read by the Cloud report of
+  // a run on a branch; undefined until the outputs are emitted.
+  gateNewConcerns?: Concern[];
   // what the gate scan could not look at (scanCoverage.ts): an enabled scanner
   // that did not run, validate roots it could not parse, roots whose init failed.
   // Empty/undefined = every enabled scanner ran. A gate that would pass with

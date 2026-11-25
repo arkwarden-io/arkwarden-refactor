@@ -319,6 +319,7 @@ async function emitFindingsOutputs(
     const pass = gate.pass && requiredViolations.length === 0;
 
     core.setOutput("findings-new-count", String(gate.newConcerns.length));
+    session.gateNewConcerns = gate.newConcerns;
     core.setOutput("findings-required-count", String(requiredViolations.length));
     // A scan that could not look at everything cannot vouch for a pass: findings
     // a scanner never examined are not absent. A FAIL stands (what was found is

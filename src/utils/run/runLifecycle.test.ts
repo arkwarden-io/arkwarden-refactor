@@ -391,6 +391,21 @@ describe("finalizeSuccessRun — findings outputs", () => {
     expect(outputValue("findings-gate")).toBe("inconclusive");
   });
 
+  it("keeps the concerns the gate counted as new for the report of a run on a branch", async () => {
+    const found = concern("a");
+    vi.mocked(evaluateGate).mockReturnValueOnce({
+      newConcerns: [found],
+      gating: [],
+      pass: true,
+      hasBaseline: true,
+    } as never);
+    const state = scanned([found, concern("b")]);
+    await finalizeSuccessRun(finalizeInput(state));
+    expect(
+      (state.scanSession as { gateNewConcerns?: unknown } | undefined)?.gateNewConcerns,
+    ).toEqual([found]);
+  });
+
   it("keeps a fail a fail when the scan also had gaps", async () => {
     vi.mocked(evaluateGate).mockReturnValueOnce({
       newConcerns: [concern("a")],
