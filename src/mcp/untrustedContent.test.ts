@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import {
   fenceUntrusted,
+  MAX_FIELD_CHARS,
+  neutralizeCapped,
+  neutralizeCappedOptional,
   neutralizeMarkup,
   neutralizeOptional,
   UNTRUSTED_DATA_NOTICE,
@@ -66,6 +69,96 @@ describe("neutralizeMarkup", () => {
     const out = neutralizeMarkup("Publicly readable bucket (CKV_AWS_20) — fix by setting acl");
     expect(out).toContain("CKV_AWS_20");
     expect(out).toContain("Publicly readable bucket");
+  });
+});
+
+const ZWSP = "\u200b";
+
+describe("neutralizeMarkup: things GitHub turns into links and notifications", () => {
+  // what a renderer would act on: strip our own defusing character and look
+  const live = (out: string) => out.replaceAll(ZWSP, "");
+
+  it("defuses an @mention of a user or a team", () => {
+    const out = neutralizeMarkup("ping @org/security-team and @octocat now");
+    expect(out).not.toMatch(/@[a-z]/i);
+    expect(out).toContain(`@${ZWSP}org/security-team`);
+    expect(out).toContain(`@${ZWSP}octocat`);
+  });
+
+  it("defuses an inline link and an image", () => {
+    const link = neutralizeMarkup("[click here](https://evil.example/x)");
+    const image = neutralizeMarkup("![](https://evil.example/p.png)");
+    expect(link).not.toContain("](");
+    expect(image).not.toContain("](");
+    expect(link).not.toContain("://");
+    expect(image).not.toContain("://");
+    expect(link).toContain("click here");
+  });
+
+  it("defuses a reference-style link", () => {
+    expect(neutralizeMarkup("[a][b]")).not.toContain("][");
+  });
+
+  it("defuses a bare autolink and www.", () => {
+    expect(neutralizeMarkup("see https://evil.example/x")).not.toContain("://");
+    expect(neutralizeMarkup("see www.evil.example")).not.toMatch(/www\./i);
+    expect(live(neutralizeMarkup("see https://evil.example/x"))).toBe("see https://evil.example/x");
+  });
+
+  it("defuses an issue or pull request reference", () => {
+    for (const ref of ["#123", "see #123 and org/repo#9", "GH-123"]) {
+      const out = neutralizeMarkup(ref);
+      expect(out).not.toMatch(/#\d/);
+      expect(out).not.toMatch(/GH-\d/i);
+    }
+  });
+
+  it("leaves a resource address with an index, and a plain hash, readable", () => {
+    expect(neutralizeMarkup('aws_instance.web[0] and module.a["x"].b')).toBe(
+      'aws_instance.web[0] and module.a["x"].b',
+    );
+    expect(neutralizeMarkup("see C# and #hashtag")).toBe("see C# and #hashtag");
+  });
+
+  it("stays stable under a second pass, hostile input included", () => {
+    const hostile =
+      "# @org/team [x](https://evil) ![](https://evil/p.png) www.evil.example #123 GH-7 [a][b]";
+    const once = neutralizeMarkup(hostile);
+    expect(neutralizeMarkup(once)).toBe(once);
+  });
+});
+
+describe("neutralizeCapped", () => {
+  it("passes a short field through exactly as neutralizeMarkup would", () => {
+    expect(neutralizeCapped("<b>x</b>")).toBe(neutralizeMarkup("<b>x</b>"));
+  });
+
+  it("cuts a long field and says so, in bounded time", () => {
+    const out = neutralizeCapped("a".repeat(5_000_000));
+    expect(out.length).toBeLessThanOrEqual(MAX_FIELD_CHARS + 20);
+    expect(out.endsWith("[truncated]")).toBe(true);
+  });
+
+  it("counts escaped text, which is longer than what came in", () => {
+    const out = neutralizeCapped("<".repeat(400));
+    expect(out.length).toBeLessThanOrEqual(MAX_FIELD_CHARS + 20);
+    expect(out.endsWith("[truncated]")).toBe(true);
+  });
+
+  it("never leaves half a surrogate pair", () => {
+    const out = neutralizeCapped("😀".repeat(400), 11);
+    expect(out).toBe("😀😀😀😀😀… [truncated]");
+  });
+
+  it("keeps a cut field neutralised", () => {
+    const out = neutralizeCapped(`@org/team ${"x".repeat(900)}`);
+    expect(out).toContain(`@${ZWSP}org`);
+  });
+
+  it("returns null for an absent or empty optional field", () => {
+    expect(neutralizeCappedOptional(null)).toBeNull();
+    expect(neutralizeCappedOptional(ZWSP)).toBeNull();
+    expect(neutralizeCappedOptional("ok")).toBe("ok");
   });
 });
 

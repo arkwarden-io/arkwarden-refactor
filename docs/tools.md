@@ -128,8 +128,26 @@ compliance/documentation tool family (until the site page catches up):
   compatible type — which names the exact address, module chain and root directory, so a resource whose
   id is not written in the HCL still lands on the right file (`matches` has the address, module calls
   and how it joined). A resource Import left out comes back unmapped as `unmanaged_*` (import it
-  first, no fix); an ambiguous join, an address no longer in the code and a module outside the repo are
-  `inventory_ambiguous`, `inventory_address_not_in_code` and `module_source_not_in_repo`, never a guess.
+  first, no fix); an ambiguous join and an address no longer in the code are `inventory_ambiguous` and
+  `inventory_address_not_in_code`, never a guess. Each mapped concern also gets a `fixes` entry
+  saying what to do and what proves it: a resource in a root file is fixed in its block; one in a
+  **local module** is fixed in the module call's input when the check fired on some of the module's
+  instances but not all (the value differs per instance), otherwise once in the module's own source,
+  and the entry names every instance the change touches (a module reached through others has one
+  per call of each outer module, so the source is changed only when the check is on all of them);
+  text from the feed and the repo is neutralised and capped, and a fix lists at most 20 live
+  findings and counts the rest (`live_omitted`); one in a module **outside the repo** (registry,
+  git) is fixed through the call's inputs if the module exposes the setting, otherwise reported as
+  needing a module change, naming the module and its version. For Prowler on AWS a crosswalk of 30
+  checks (`src/mcp/terraform/prowlerCrosswalk.aws.json`, with its source and date) names the attribute
+  the plan has to change and the Checkov / Trivy rules that read the same setting;
+  `terraform_verify_remediation` then reports each as `cleared` (it fired on the resource the fix edits
+  before the fix and no longer does — a fix to another resource in the same file clears nothing),
+  `still_firing` (the finding stays open), `suppressed` (a skip comment now silences it: still open) or
+  `not_flagged_before` (nothing shown). Only `cleared` is `resolved`; a finding nothing static proves is
+  listed under `unproven` and `verified` is false, so the plan is the proof and the PR says so.
+  A check with no static rule gets a plan-only proof and says so; a check no Terraform fixes (a user's
+  MFA device, a key's age) comes back `cloud_only_check` and never becomes a PR.
   No inventory, or one that cannot be used (the `iac_inventory` block of the result says why), leaves
   the heuristic above as it was. Infraweaver never touches the cloud —
   the CSPM already did, and Infraweaver never runs Prowler. Admission is capped (default 5 per rule,

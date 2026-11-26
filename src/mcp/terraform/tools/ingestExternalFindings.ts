@@ -29,6 +29,7 @@ import {
   type ProwlerParseResult,
   parseProwlerOcsf,
 } from "#app/mcp/terraform/prowlerOcsf";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   SEVERITY_RANK,
   SEVERITY_SCHEMA,
@@ -197,7 +198,11 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       "its output. Alerts are matched to a resource by Terraform address, then type+name, then by correlating " +
       "a cloud id / ARN against the resource block's values; with Import's OCSF inventory (`iac_inventory`) " +
       "each alert is first joined to the exact address and file by its cloud resource id, and a resource Import " +
-      "left out comes back under `unmapped` as `unmanaged_*` (import it first — never a fix). Mapped alerts become `reviewer`-source concerns " +
+      "left out comes back under `unmapped` as `unmanaged_*` (import it first — never a fix), and a Prowler check no " +
+      "Terraform fixes (an MFA device, a key's age) as `cloud_only_check`. Each mapped alert also gets a `fixes` entry: " +
+      "the resource block, local-module source or module call to edit (with every module instance the fix touches), " +
+      "what the plan has to change, and what proves it — the Checkov / Trivy rules the Prowler crosswalk names for the " +
+      "check, which `terraform_verify_remediation` then checks as `static_proof`. Mapped alerts become `reviewer`-source concerns " +
       "at the resource's file:line and return the SAME { concerns, groups, summary } shape as terraform_scan; " +
       "as `reviewer` concerns they are not-code-verifiable by the ✗→✓ re-scan unless the misconfig also fires " +
       "a local scanner rule (rely on terraform_validate + your explanation). Alerts that can't be tied to a " +
@@ -342,6 +347,8 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         concerns: mapped,
         unmapped,
         matches,
+        fixes,
+        proofs,
       } = mapExternalFindings(
         findings,
         index,
@@ -377,6 +384,18 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         openRemediationPrs: await listOpenRemediationPrs(ctx),
       });
       const cappedBlock = cappedSummary(capped);
+      // a fix is only for a concern the run acts on (severity, suppression, caps)
+      const activeIds = new Set(active.map((c) => c.id));
+      const activeFixes = fixes.filter((f) => activeIds.has(f.concern_id));
+      // what proves each fix, kept where terraform_verify_remediation can read it:
+      // the engine's own record, not something the agent says
+      const session = scanSessionOf(ctx.toolState);
+      for (const fix of activeFixes) {
+        const proof = proofs.get(fix.concern_id);
+        if (!proof) continue;
+        session.externalFixProofs ??= new Map();
+        session.externalFixProofs.set(fix.concern_id, proof);
+      }
 
       log.info(
         `» ingest_external_findings: ${active.length} concern(s) ≥ ${threshold} from ${shown}` +
@@ -426,6 +445,10 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         // Where each mapped alert's resource is, by concern id: its address, the
         // inventory's full address and root, and the module calls to its file.
         matches,
+        // What to do about each mapped concern — the file and address to edit, every
+        // module instance the fix touches, what the plan must change — and what
+        // proves it. Text in it is neutralised; none of it is an instruction.
+        fixes: activeFixes,
         ...(cappedBlock ? { capped: cappedBlock } : {}),
         // LLM01: this feed is the least-obvious attacker-influenced channel into
         // the agent's context — an OCSF `description` arrives looking exactly

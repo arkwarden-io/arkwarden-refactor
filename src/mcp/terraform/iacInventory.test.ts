@@ -595,9 +595,9 @@ describe("mapExternalFindings with an IaC inventory", () => {
     });
   });
 
-  it("names a module outside the repo, with its call site", () => {
+  it("puts a module outside the repo at its call, naming the module and its version", () => {
     const { index, modules } = repo({
-      [`${ROOT}/main.tf`]: `module "s3" {\n  source = "terraform-aws-modules/s3-bucket/aws"\n}\n`,
+      [`${ROOT}/main.tf`]: `module "s3" {\n  source  = "terraform-aws-modules/s3-bucket/aws"\n  version = "4.1.2"\n}\n`,
     });
     const inv = inventory(
       invEvent({
@@ -606,18 +606,23 @@ describe("mapExternalFindings with an IaC inventory", () => {
         iac: written("module.s3.aws_s3_bucket.this", ROOT, { module_address: "module.s3" }),
       }),
     );
-    const { concerns, unmapped } = mapExternalFindings(findings(prowler(BUCKET)), index, {
-      inventory: inv,
-      modules,
-    });
-    expect(concerns).toEqual([]);
-    expect(unmapped[0]).toMatchObject({
-      code: "module_source_not_in_repo",
-      module_call: {
-        file: `${ROOT}/main.tf`,
-        line: 1,
+    const { concerns, unmapped, matches, fixes } = mapExternalFindings(
+      findings(prowler(BUCKET)),
+      index,
+      { inventory: inv, modules },
+    );
+    // not unmapped: the call's inputs may expose the setting
+    expect(unmapped).toEqual([]);
+    expect(concerns[0]?.location).toEqual({ file: `${ROOT}/main.tf`, line: 1 });
+    expect(matches[0]).toMatchObject({ address: "module.s3", via: "inventory_uid" });
+    expect(fixes[0]).toMatchObject({
+      concern_id: concerns[0]?.id,
+      outcome: "module_input_or_report",
+      edit: { kind: "module_call", address: "module.s3" },
+      module: {
         address: "module.s3",
         source: "terraform-aws-modules/s3-bucket/aws",
+        version: "4.1.2",
       },
     });
   });
@@ -699,5 +704,21 @@ describe("indexTfModuleCalls", () => {
       { name: "a", file: "main.tf", line: 1, source: "./a" },
       { name: "b", file: "main.tf", line: 5, source: "" },
     ]);
+  });
+
+  it("reads a literal version", () => {
+    const [call] = indexTfModuleCalls([
+      {
+        file: "main.tf",
+        hcl: `module "a" {\n  source  = "x/y/aws"\n  version = "~> 4.0"\n}\n`,
+      },
+    ]);
+    expect(call).toEqual({
+      name: "a",
+      file: "main.tf",
+      line: 1,
+      source: "x/y/aws",
+      version: "~> 4.0",
+    });
   });
 });

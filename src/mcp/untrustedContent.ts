@@ -78,6 +78,9 @@ export function fenceUntrusted(label: string, content: string): string {
   ].join("\n");
 }
 
+/** Zero-width space: invisible, and enough to stop `@x`, `://` and `#1` linking. */
+const ZWSP = "\u200b";
+
 /**
  * Neutralise Markdown/HTML control constructs in externally-authored text.
  *
@@ -92,6 +95,11 @@ export function fenceUntrusted(label: string, content: string): string {
  *   - fences/backticks defused    code blocks escaping their container
  *   - leading `>` → `\>`          blockquotes + GitHub callouts (voice forgery)
  *   - leading `#` → `\#`          headings that restructure a rendered report
+ *   - `@name` → `@<ZWSP>name`    a mention pings a person or team the author named
+ *   - `](` / `][` → `]\(` / `]\[`  inline and reference links and images, which
+ *                                render attacker text as a link to attacker content
+ *   - `://`, `www.`            bare autolinks (a ZWSP after the colon / the `www`)
+ *   - `#123`, `GH-123`          issue and pull request references, which notify and link
  *
  * Idempotent in effect (re-running never corrupts already-safe text) and a no-op
  * for the overwhelmingly common case of ordinary prose.
@@ -110,6 +118,17 @@ export function neutralizeMarkup(text: string): string {
       .replace(/</g, "&lt;")
       .replace(/```/g, "'''")
       .replace(/`/g, "'")
+      // Anything GitHub turns into a live link, a mention or a notification. A
+      // zero-width space is the defusing character: it is added AFTER the strip
+      // above, so a second pass removes it and puts it back (stable), and in a
+      // code span it is simply invisible. Brackets are escaped only where they
+      // would form a link, so `aws_instance.web[0]` stays as written.
+      .replace(/@(?=[\p{L}\p{N}_])/gu, `@${ZWSP}`)
+      .replace(/\]([([])/g, "]\\$1")
+      .replace(/:\/\//g, `:${ZWSP}//`)
+      .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}${ZWSP}.`)
+      .replace(/#(?=\d)/g, `#${ZWSP}`)
+      .replace(/\bGH-(?=\d)/gi, (m) => `${m}${ZWSP}`)
       // After newline collapsing, only a LEADING marker can restructure output.
       .replace(/^\s*>+/, (m) => m.replace(/>/g, "\\>"))
       .replace(/^\s*#+/, (m) => m.replace(/#/g, "\\#"))
@@ -125,5 +144,38 @@ export function neutralizeMarkup(text: string): string {
 export function neutralizeOptional(text: string | null | undefined): string | null {
   if (text === null || text === undefined) return null;
   const safe = neutralizeMarkup(text);
+  return safe === "" ? null : safe;
+}
+
+/** The longest a single third-party field (a title, an id, an address) may be
+ *  once it is quoted into a fix, a concern or a PR body. */
+export const MAX_FIELD_CHARS = 512;
+
+/**
+ * `neutralizeMarkup`, then at most `max` characters, with the cut marked.
+ *
+ * A feed field has no length of its own: one 5 MB title would otherwise land in
+ * the model's context and in every PR body that quotes it. The raw text is
+ * clipped before the regexes run, so a huge value costs a bounded amount of
+ * work, and again after, since escaping can lengthen it. The cut never leaves
+ * half of a surrogate pair.
+ */
+export function neutralizeCapped(text: string, max: number = MAX_FIELD_CHARS): string {
+  const clipped = text.length > max * 4;
+  const safe = neutralizeMarkup(clipped ? text.slice(0, max * 4) : text);
+  if (!clipped && safe.length <= max) return safe;
+  let cut = safe.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+  return `${cut.trimEnd()}… [truncated]`;
+}
+
+/** `neutralizeCapped` for an optional field: absent, or nothing left, is null. */
+export function neutralizeCappedOptional(
+  text: string | null | undefined,
+  max: number = MAX_FIELD_CHARS,
+): string | null {
+  if (text === null || text === undefined) return null;
+  const safe = neutralizeCapped(text, max);
   return safe === "" ? null : safe;
 }

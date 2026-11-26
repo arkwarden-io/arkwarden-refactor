@@ -1,3 +1,4 @@
+import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
 import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
@@ -83,6 +84,14 @@ export interface ScanSession {
   // on one resource while the rule still fires on another (see verifySites).
   siteById?: Map<string, string | null>;
   firstSitesByKey?: Map<string, Set<string | null>>;
+  // what proves each ingested cloud finding's fix, by its concern id: the Checkov
+  // / Trivy rules (`checkov:CKV_AWS_19`) the Prowler crosswalk names for its
+  // check, the file and the resource they are read on after the fix — or, for a
+  // check no static rule reads, that the plan is the only proof. Recorded by
+  // ingest_external_findings; terraform_verify_remediation reads it to say whether
+  // each rule fired on that resource before the fix and no longer does. The
+  // repo's own spelling of file and address, never agent-supplied.
+  externalFixProofs?: Map<string, ExternalFixProof>;
   // the findings gate's concern set: scanned by the engine itself before the
   // agent starts, on the tree the run was invoked on, at the CONFIGURED
   // threshold and scope. read at end-of-run by finalizeSuccessRun for the

@@ -2,6 +2,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
+import { externalProofs } from "#app/mcp/terraform/externalProof";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
 import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
 import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
@@ -127,7 +128,53 @@ export async function runVerifyRemediation(
     }
   }
   const remaining = [...keyedVerdict.remaining, ...fallbackVerdict.remaining];
-  const verified = remaining.length === 0 && unverifiable.length === 0;
+  // An ingested cloud finding is never in a re-scan, so on its own it would read as
+  // resolved the moment it was asked about. Its proof is the static rules the
+  // crosswalk names: they must have fired on ITS resource before the fix and not
+  // fire there now, with no skip comment standing in for the fix. A fix with no
+  // such rule, or whose rules never fired there, is not proven: it leaves
+  // `resolved`, and the plan is all that is said for it.
+  const proof = externalProofs({
+    concernIds: concern_ids,
+    proofs: session.externalFixProofs,
+    current: currentConcerns,
+    blind,
+    baselineKeys: session.baselineConcernKeys ? new Set(session.baselineConcernKeys) : null,
+    firstSites: session.firstSitesByKey ?? new Map(),
+    read,
+  });
+  const unproven: { concern_id: string; reason: string }[] = [];
+  const leaveResolved = (id: string): boolean => {
+    const at = resolved.indexOf(id);
+    if (at === -1) return false;
+    resolved.splice(at, 1);
+    return true;
+  };
+  for (const p of proof.planOnly) {
+    if (leaveResolved(p.concern_id)) unproven.push(p);
+  }
+  for (const p of proof.static) {
+    if (p.verdict === "cleared") continue;
+    if (!leaveResolved(p.concern_id)) continue;
+    if (p.verdict === "still_firing" || p.verdict === "suppressed") {
+      // a rule still firing on the resource, or silenced by a skip comment, is
+      // the finding still open
+      remaining.push(p.concern_id);
+    } else if (p.verdict === "unverifiable") {
+      unverifiable.push({
+        concern_id: p.concern_id,
+        source: p.rules.find((r) => r.status === "unverifiable")?.rule.split(":")[0] ?? "checkov",
+        reason: "the scanner that reads its static rule did not run",
+      });
+    } else {
+      unproven.push({
+        concern_id: p.concern_id,
+        reason:
+          "no static rule fired on this resource before the fix (or no scan came first), so none can show it cleared; the plan is the only proof",
+      });
+    }
+  }
+  const verified = remaining.length === 0 && unverifiable.length === 0 && unproven.length === 0;
 
   // concerns the fix INTRODUCED, on the SAME line-independent key basis
   // (a pre-existing concern that merely shifted lines is NOT a regression).
@@ -191,6 +238,7 @@ export async function runVerifyRemediation(
     `» terraform_verify_remediation: ${resolved.length}/${concern_ids.length} resolved` +
       ` (${remaining.length} still present` +
       (unverifiable.length ? `, ${unverifiable.length} unverifiable (scanner did not look)` : "") +
+      (unproven.length ? `, ${unproven.length} unproven (plan only)` : "") +
       (regressionsKnown ? `, ${regressions.length} regression(s)` : "") +
       `) — confidence: ${confidence.level} — from [${ran.join(", ")}]`,
   );
@@ -204,6 +252,10 @@ export async function runVerifyRemediation(
     // not validate a root): not proven fixed, and `verified` is false
     unverifiable_count: unverifiable.length,
     unverifiable,
+    // an ingested cloud finding nothing static proves fixed: not in `resolved`,
+    // and `verified` is false. The plan is the proof, and the PR says so
+    unproven_count: unproven.length,
+    unproven,
     // regression guard
     has_regressions: regressions.length > 0,
     regressions,
@@ -217,6 +269,8 @@ export async function runVerifyRemediation(
     confidence: confidence.level,
     confidence_reasons: confidence.reasons,
     scanners_ran: ran,
+    // the static half of an ingested cloud finding's proof, when it has one
+    ...(proof.static.length ? { static_proof: proof.static } : {}),
   });
 }
 
@@ -228,7 +282,11 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
       "`concern_ids` into `resolved` (gone from the re-scan) and `remaining` (still present), with a " +
       "`verified` flag that is true ONLY when every id is gone. An id whose scanner did not run on the " +
       "re-scan (or whose terraform root could not be validated) is listed in `unverifiable`, never " +
-      "`resolved`, and `verified` is false. Also reports `regressions` — NEW concern " +
+      "`resolved`, and `verified` is false. A cloud finding from `ingest_external_findings` is " +
+      "`resolved` only when a static rule fired on ITS resource before the fix and does not now " +
+      "(`static_proof`); one a skip comment silences is `remaining`, and one nothing static proves " +
+      "(or whose check no static rule reads) is in `unproven`, never `resolved`, with `verified` " +
+      "false. Also reports `regressions` — NEW concern " +
       "ids the fix introduced that were not in the pre-fix scan: when `has_regressions` is true the " +
       "PR must be labelled `needs-human` and the new concerns listed. Finally returns a deterministic " +
       "`confidence` (high/medium/low) computed from the verification evidence (verified + no " +

@@ -14,7 +14,7 @@
  * collapsing two of them into one costs them the diagnosis.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -73,7 +73,7 @@ function makeWorkspace(files: Record<string, string> = {}): string {
 }
 
 function makeCtx(cwd: string, payload: Record<string, unknown> = {}): LocalToolContext {
-  return { payload: { cwd, ...payload } } as unknown as LocalToolContext;
+  return { payload: { cwd, ...payload }, toolState: {} } as unknown as LocalToolContext;
 }
 
 /**
@@ -460,6 +460,64 @@ describe("ingest_external_findings — IaC inventory", () => {
       if (saved === undefined) delete process.env.INFRAWEAVER_IAC_INVENTORY_PATH;
       else process.env.INFRAWEAVER_IAC_INVENTORY_PATH = saved;
     }
+  });
+
+  type Session = { scanSession?: { externalFixProofs?: Map<string, unknown> } };
+  const sessionOf = (ctx: LocalToolContext) => (ctx as unknown as { toolState: Session }).toolState;
+
+  /** The same Prowler file, for another check. */
+  function useCheck(cwd: string, check: string) {
+    const feed = JSON.parse(readFileSync(join(cwd, "external-findings.json"), "utf8"));
+    feed[0].metadata.event_code = check;
+    writeFileSync(join(cwd, "external-findings.json"), JSON.stringify(feed));
+  }
+
+  it("returns what to fix and what proves it; a check outside the crosswalk claims no static rule", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    const ctx = makeCtx(cwd);
+    const out = await ingest(ctx, { iac_inventory: "iac-inventory.json" });
+    expect(out.__text).toContain("fixes[1]:");
+    expect(out.__text).toContain("outcome: fix_in_root");
+    expect(out.__text).toContain(`file: ${ROOT}/main.tf`);
+    expect(out.__text).toContain("kind: plan_only");
+    expect(out.__text).toContain("not in the Prowler crosswalk");
+    // recorded as plan-only, so the verifier does not read it as resolved
+    expect([...(sessionOf(ctx).scanSession?.externalFixProofs?.values() ?? [])]).toEqual([
+      { kind: "plan_only", rules: [], file: null, address: null },
+    ]);
+  });
+
+  it("records the static rules of a crosswalked check for the verifier, not for the agent to supply", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    useCheck(cwd, "s3_bucket_default_encryption");
+    const ctx = makeCtx(cwd);
+    const out = await ingest(ctx, { iac_inventory: "iac-inventory.json" });
+    expect(out.__text).toContain("kind: plan_and_static_rule");
+    expect(out.__text).toContain("checkov:CKV_AWS_19");
+    expect(out.__text).toContain("trivy:AVD-AWS-0088");
+    expect(out.__text).toContain(
+      "aws_s3_bucket_server_side_encryption_configuration,rule.apply_server_side_encryption_by_default.sse_algorithm",
+    );
+    const proofs = sessionOf(ctx).scanSession?.externalFixProofs;
+    expect([...(proofs?.values() ?? [])]).toEqual([
+      {
+        kind: "plan_and_static_rule",
+        rules: ["checkov:CKV_AWS_19", "trivy:AVD-AWS-0088"],
+        file: `${ROOT}/main.tf`,
+        address: "aws_s3_bucket.logs",
+      },
+    ]);
+  });
+
+  it("reports a check no Terraform fixes, and opens nothing for it", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    useCheck(cwd, "iam_root_mfa_enabled");
+    const ctx = makeCtx(cwd);
+    const out = await ingest(ctx, { iac_inventory: "iac-inventory.json" });
+    expect((out.summary as Record<string, number>).total).toBe(0);
+    expect(out.__text).not.toContain("fixes[");
+    expect(out.__text).toContain(",cloud_only_check,");
+    expect(sessionOf(ctx).scanSession?.externalFixProofs).toBeUndefined();
   });
 
   it("falls back to the heuristic, by name, for an inventory it cannot use", async () => {

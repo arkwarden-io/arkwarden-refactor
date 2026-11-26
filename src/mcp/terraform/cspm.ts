@@ -1,6 +1,14 @@
 import { posix } from "node:path";
 import { type } from "arktype";
 import {
+  type ExternalFixProof,
+  type FindingFix,
+  type FixCandidate,
+  MAX_LIVE_PER_FIX,
+  planFixes,
+  presentFix,
+} from "#app/mcp/terraform/findingFix";
+import {
   BLOCK_LABEL,
   parseBlocks,
   topLevelAssignments,
@@ -12,8 +20,9 @@ import {
   joinResource,
   splitAddress,
 } from "#app/mcp/terraform/iacInventory";
+import { crosswalkFor } from "#app/mcp/terraform/prowlerCrosswalk";
 import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
-import { neutralizeMarkup, neutralizeOptional } from "#app/mcp/untrustedContent";
+import { neutralizeCapped, neutralizeCappedOptional } from "#app/mcp/untrustedContent";
 
 /**
  * Ingest EXTERNAL findings — a CSPM / cloud-security alert feed the customer already
@@ -186,6 +195,8 @@ export interface TfModuleCall {
   line: number;
   /** The `source` as written, or "" when the block has none. */
   source: string;
+  /** The `version` as written, when the block has one (a registry module). */
+  version?: string;
 }
 
 /** Index every `module` call across the given `.tf` files. */
@@ -198,7 +209,16 @@ export function indexTfModuleCalls(
       const name = block.labels[0];
       if (!name) continue;
       const raw = topLevelAssignments(block.body).find((a) => a.name === "source")?.value ?? "";
-      out.push({ name, file, line: block.line, source: /^"([^"]*)"$/.exec(raw)?.[1] ?? "" });
+      const version = /^"([^"]*)"$/.exec(
+        topLevelAssignments(block.body).find((a) => a.name === "version")?.value ?? "",
+      )?.[1];
+      out.push({
+        name,
+        file,
+        line: block.line,
+        source: /^"([^"]*)"$/.exec(raw)?.[1] ?? "",
+        ...(version ? { version } : {}),
+      });
     }
   }
   return out;
@@ -411,8 +431,12 @@ export function matchResource(
  * - `inventory_entry_incomplete` — the entry is Written but names no address or path;
  * - `inventory_address_not_in_code` — the inventory's address is not at its path any
  *   more (the code changed since Import ran), or is there more than once;
- * - `module_source_not_in_repo` — the resource is in a module whose code is not in
- *   the repo (registry, git, a variable).
+ * - `cloud_only_check` — the scanner's check is one no Terraform fixes (a user's MFA
+ *   device, a key's age): reported, never a fix.
+ *
+ * A resource in a module whose code is not in the repo (registry, git, a variable)
+ * is not unmapped: its concern is at the `module` call, whose inputs may expose the
+ * setting (see `FindingFix`).
  */
 type UnmappedCode =
   | "no_resource_match"
@@ -423,7 +447,10 @@ type UnmappedCode =
   | "inventory_ambiguous"
   | "inventory_entry_incomplete"
   | "inventory_address_not_in_code"
-  | "module_source_not_in_repo";
+  | "cloud_only_check";
+
+/** The longest remediation text kept from a feed. */
+const MAX_REMEDIATION_CHARS = 2000;
 
 /** Why an alert couldn't be mapped to a resource in code (for honest reporting). */
 interface UnmappedFinding {
@@ -439,8 +466,8 @@ interface UnmappedFinding {
     module_address: string | null;
     path: string | null;
   };
-  /** The module call whose source is outside the repo. */
-  module_call?: { file: string; line: number; address: string; source: string };
+  /** The scanner's check, when the crosswalk had something to say about it. */
+  check?: string;
 }
 
 /** How a mapped alert reached its resource. */
@@ -466,6 +493,11 @@ export interface MappedExternalFindings {
   concerns: Concern[];
   unmapped: UnmappedFinding[];
   matches: MatchedFinding[];
+  /** What to do about each mapped concern, and what proves it. By `concern_id`. */
+  fixes: FindingFix[];
+  /** What the verifier reads to prove each fix, by `concern_id`: the repo's own
+   *  file and address, unchanged. The engine's record, never shown to the agent. */
+  proofs: Map<string, ExternalFixProof>;
 }
 
 export interface MapExternalOptions {
@@ -532,10 +564,17 @@ export function mapExternalFindings(
   index: TfResourceEntry[],
   options: MapExternalOptions = {},
 ): MappedExternalFindings {
-  const concerns: Concern[] = [];
   const unmapped: UnmappedFinding[] = [];
-  const matches: MatchedFinding[] = [];
   const modules = options.modules ?? [];
+  // every finding that found its place, before its fix is decided: where an
+  // instance-wide fix goes depends on which OTHER findings landed in the module
+  const resolved: Array<{
+    finding: ExternalFinding;
+    candidate: FixCandidate;
+    via: MatchVia;
+    located: Extract<LocateResult, { kind: "found" }> | null;
+    inventoryAddress: InventoryEntry | null;
+  }> = [];
   for (const finding of findings) {
     const base = {
       rule_id: finding.rule_id,
@@ -546,6 +585,21 @@ export function mapExternalFindings(
     let via: MatchVia = "heuristic";
     let located: Extract<LocateResult, { kind: "found" }> | null = null;
     let inventoryAddress: InventoryEntry | null = null;
+    // a resource in a module whose code is not in the repo: the finding is at the call
+    let external: TfModuleCall | null = null;
+
+    // A check no Terraform fixes is reported as it is, before anything is joined:
+    // wherever its resource is, there is no code to change.
+    const known = crosswalkFor(finding.rule_id);
+    if (known?.status === "cloud_only") {
+      unmapped.push({
+        ...base,
+        code: "cloud_only_check",
+        check: known.check,
+        reason: `no Terraform fixes this check: ${known.note ?? "it is a runtime or console fact"} — reported, no pull request`,
+      });
+      continue;
+    }
 
     // The join: the cloud resource id against Import's inventory, which names the
     // exact address and root. A hit decides the finding — it is never second-guessed
@@ -586,22 +640,10 @@ export function mapExternalFindings(
       }
       const result = locateResource(entry.address, entry.path, index, modules);
       if (result.kind === "module_not_in_repo") {
-        unmapped.push({
-          ...base,
-          code: "module_source_not_in_repo",
-          reason:
-            "the resource is in a module whose code is not in this repo (a registry, git or variable source), so there is no resource block here to fix",
-          inventory: inventoryDetail(entry),
-          module_call: {
-            file: result.call.file,
-            line: result.call.line,
-            address: `module.${neutralizeMarkup(result.call.name)}`,
-            source: neutralizeMarkup(result.call.source),
-          },
-        });
-        continue;
-      }
-      if (result.kind !== "found") {
+        external = result.call;
+        inventoryAddress = entry;
+        via = joined.via;
+      } else if (result.kind !== "found") {
         unmapped.push({
           ...base,
           code: "inventory_address_not_in_code",
@@ -612,15 +654,16 @@ export function mapExternalFindings(
           inventory: inventoryDetail(entry),
         });
         continue;
+      } else {
+        match = result.entry;
+        located = result;
+        via = joined.via;
+        inventoryAddress = entry;
       }
-      match = result.entry;
-      located = result;
-      via = joined.via;
-      inventoryAddress = entry;
     } else {
       match = matchResource(finding, index, modules);
     }
-    if (!match) {
+    if (!match && !external) {
       unmapped.push({
         ...base,
         code: finding.resource ? "no_resource_match" : "no_resource_identifier",
@@ -630,6 +673,42 @@ export function mapExternalFindings(
       });
       continue;
     }
+    const resource = finding.resource;
+    const at = match ?? {
+      address: `module.${external?.name ?? ""}`,
+      file: external?.file ?? "",
+      line: external?.line ?? 1,
+    };
+    resolved.push({
+      finding,
+      via,
+      located,
+      inventoryAddress,
+      candidate: {
+        check: finding.rule_id,
+        title: finding.title ?? finding.message ?? finding.rule_id,
+        resourceUid: resource?.uid ?? resource?.arn ?? resource?.id ?? null,
+        region: resource?.region ?? null,
+        fullAddress: inventoryAddress?.address ?? null,
+        file: at.file,
+        line: at.line,
+        address: match ? match.address : `module.${external?.name ?? ""}`,
+        chain: external ? [...(located?.calls ?? []), external] : (located?.calls ?? []),
+        external: external !== null,
+      },
+    });
+  }
+
+  const decisions = planFixes(
+    resolved.map((r) => r.candidate),
+    modules,
+  );
+  const concerns: Concern[] = [];
+  const matches: MatchedFinding[] = [];
+  const fixes = new Map<string, FindingFix>();
+  const proofs = new Map<string, ExternalFixProof>();
+  resolved.forEach(({ finding, via, located, inventoryAddress, candidate }, i) => {
+    const decision = decisions[i] as (typeof decisions)[number];
     // LLM01: `title` / `message` / `remediation` are free text from a
     // third-party feed — the least-obvious attacker-influenced channel into the
     // agent's context, and from there into PR bodies, review comments and
@@ -637,44 +716,62 @@ export function mapExternalFindings(
     // where the text ENTERS our data model, so every downstream surface is
     // covered once instead of each having to remember. See mcp/untrustedContent.ts.
     const evidence =
-      neutralizeOptional(finding.title) ?? neutralizeOptional(finding.message) ?? finding.rule_id;
+      neutralizeCappedOptional(finding.title) ??
+      neutralizeCappedOptional(finding.message) ??
+      finding.rule_id;
     const concern = buildConcern({
       source: "reviewer",
       rule: ruleToken(finding),
-      file: match.file,
-      line: match.line,
+      // where the fix is made: the resource block, or the module call that
+      // carries the input (see planFixes)
+      file: decision.edit.file,
+      line: decision.edit.line,
       severity: normalizeExternalSeverity(finding.severity),
       category: "security",
       evidence,
-      remediation_hint: neutralizeOptional(finding.remediation),
+      remediation_hint: neutralizeCappedOptional(finding.remediation, MAX_REMEDIATION_CHARS),
     });
-    concerns.push(concern);
+    const merged = fixes.get(concern.id);
+    if (merged) {
+      // the same fix reached through another finding: name it too, up to a cap
+      for (const live of decision.live) {
+        if (merged.live.length < MAX_LIVE_PER_FIX) merged.live.push(live);
+        else merged.live_omitted += 1;
+      }
+    } else {
+      concerns.push(concern);
+      fixes.set(concern.id, { concern_id: concern.id, ...decision });
+      proofs.set(concern.id, {
+        kind: decision.proof.kind,
+        rules: decision.proof.static_rules,
+        file: decision.proof.static_file,
+        address: decision.proof.kind === "plan_and_static_rule" ? candidate.address : null,
+      });
+    }
     const chain = located?.calls ?? [];
     matches.push({
       concern_id: concern.id,
       via,
-      address: match.address,
-      full_address: inventoryAddress?.address ? neutralizeMarkup(inventoryAddress.address) : null,
-      module_address: inventoryAddress?.moduleAddress
-        ? neutralizeMarkup(inventoryAddress.moduleAddress)
-        : null,
-      path: inventoryAddress?.path ? neutralizeMarkup(inventoryAddress.path) : null,
+      address: candidate.external ? decision.edit.address : neutralizeCapped(candidate.address),
+      full_address: neutralizeCappedOptional(inventoryAddress?.address),
+      module_address: neutralizeCappedOptional(inventoryAddress?.moduleAddress),
+      path: neutralizeCappedOptional(inventoryAddress?.path),
       module_calls: chain.map((c) => ({
-        file: c.file,
+        file: neutralizeCapped(c.file),
         line: c.line,
-        address: `module.${neutralizeMarkup(c.name)}`,
+        address: `module.${neutralizeCapped(c.name, 128)}`,
       })),
     });
-  }
-  return { concerns, unmapped, matches };
+  });
+  return { concerns, unmapped, matches, fixes: [...fixes.values()].map(presentFix), proofs };
 }
 
 /** What the inventory said about an entry, for an unmapped alert's report. */
 function inventoryDetail(entry: InventoryEntry): NonNullable<UnmappedFinding["inventory"]> {
   return {
     outcome: entry.outcome,
-    address: neutralizeOptional(entry.address),
-    module_address: neutralizeOptional(entry.moduleAddress),
-    path: neutralizeOptional(entry.path),
+    address: neutralizeCappedOptional(entry.address),
+    module_address: neutralizeCappedOptional(entry.moduleAddress),
+    path: neutralizeCappedOptional(entry.path),
   };
 }

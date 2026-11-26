@@ -47,6 +47,10 @@
 # through variables, locals and modules, instead of searching the HCL for the id. A resource
 # Import left out is reported `unmanaged_*` (import it first); an ambiguous or stale join is
 # reported with its own `code` rather than guessed. Without the file nothing changes.
+# With it, each fix also says where to edit (a resource block, a local module's source or
+# its call's input, or a module outside the repo) and what proves it: for the AWS checks the
+# crosswalk covers, the plan must change one attribute and the matching Checkov / Trivy rule
+# must stop firing. A check no Terraform fixes (a user's MFA device) is reported, never a PR.
 #
 # A mapped alert becomes a `reviewer`-source concern at the resource's file:line,
 # so — like other reviewer findings — it is not re-verifiable by Infraweaver's own

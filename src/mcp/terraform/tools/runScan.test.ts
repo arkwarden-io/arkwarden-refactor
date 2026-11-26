@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BASELINE_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
+import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import {
   runVerifyRemediation,
@@ -558,5 +560,231 @@ describe("runVerifyRemediation: a finding is not resolved when its scanner did n
       { runScanners: async () => [{ ...ranOutcome("terraform-validate", []), unvalidated: 1 }] },
     );
     expect(result).toMatchObject({ verified: false, resolved: [], unverifiable_count: 1 });
+  });
+});
+
+describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
+  // A Prowler finding is a `reviewer` concern, which no re-scan ever reports, so
+  // on its own it would read as resolved the moment it was asked about. The
+  // crosswalk's static rules are what can be checked: they fired on the resource
+  // before the fix, and must not fire on it after.
+  const TWO =
+    'resource "aws_s3_bucket" "a" {\n  bucket = "a"\n}\n\nresource "aws_s3_bucket" "b" {\n  bucket = "b"\n}\n';
+  // `a` is on line 1, `b` on line 5
+  const ckv = (line: number) => concern("checkov", "CKV_AWS_19", "main.tf", line, "high");
+  const RULES = ["checkov:CKV_AWS_19", "trivy:AVD-AWS-0088"];
+
+  async function ingestedThenFixed(opts: {
+    baseline: Concern[];
+    rescan: ScannerOutcome[];
+    scan?: boolean;
+    /** the file the scan and the fix see */
+    tf?: string;
+    /** the resource the fix edits */
+    address?: string;
+    /** edits made between the pre-fix scan and the re-scan */
+    afterScan?: (cwd: string) => void;
+    proof?: ExternalFixProof;
+  }) {
+    const cwd = makeDir({ "main.tf": opts.tf ?? TWO });
+    const ctx = makeCtx(cwd);
+    const live = concern("reviewer", "aws-s3_bucket_default_encryption", "main.tf", 1, "high");
+    if (opts.scan !== false) {
+      await runScan(
+        ctx,
+        {},
+        {
+          runScannersCached: async () => [ranOutcome("checkov", opts.baseline)],
+          changedTerraformFiles: () => null,
+        },
+      );
+    }
+    const session = scanSessionOf(ctx.toolState as never);
+    recordConcernKeys(session, [live]);
+    session.externalFixProofs = new Map([
+      [
+        live.id,
+        opts.proof ?? {
+          kind: "plan_and_static_rule",
+          rules: RULES,
+          file: "main.tf",
+          address: opts.address ?? "aws_s3_bucket.a",
+        },
+      ],
+    ]);
+    opts.afterScan?.(cwd);
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [live.id] },
+      { runScanners: async () => opts.rescan },
+    );
+    return { live, result };
+  }
+
+  const clean = [ranOutcome("checkov", []), ranOutcome("trivy", [])];
+
+  it("is cleared when the rule fired on the resource before the fix and does not fire after", async () => {
+    const { live, result } = await ingestedThenFixed({ baseline: [ckv(1)], rescan: clean });
+    expect(result).toMatchObject({ verified: true, resolved: [live.id], remaining: [] });
+    expect(result.static_proof).toEqual([
+      {
+        concern_id: live.id,
+        file: "main.tf",
+        address: "aws_s3_bucket.a",
+        verdict: "cleared",
+        rules: [
+          { rule: "checkov:CKV_AWS_19", status: "cleared" },
+          { rule: "trivy:AVD-AWS-0088", status: "not_flagged_before" },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps a finding open while its rule still fires on its resource", async () => {
+    const { live, result } = await ingestedThenFixed({
+      baseline: [ckv(1)],
+      rescan: [ranOutcome("checkov", [ckv(2)]), ranOutcome("trivy", [])],
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], remaining: [live.id] });
+    expect(result.static_proof?.[0]?.verdict).toBe("still_firing");
+  });
+
+  it("keeps it open when the rule fires where the scanner cannot say which resource", async () => {
+    const { live, result } = await ingestedThenFixed({
+      baseline: [ckv(1)],
+      rescan: [ranOutcome("checkov", [ckv(99)]), ranOutcome("trivy", [])],
+    });
+    expect(result).toMatchObject({ resolved: [], remaining: [live.id] });
+  });
+
+  it("does not let a fix on one bucket clear the finding on another in the same file", async () => {
+    // the rule fires on both buckets; the finding is on `b`, and the fix was made to
+    // `a` only: the rule still fires on `b`, so `b`'s finding is not cleared
+    const { live, result } = await ingestedThenFixed({
+      address: "aws_s3_bucket.b",
+      baseline: [ckv(1), ckv(5)],
+      rescan: [ranOutcome("checkov", [ckv(5)]), ranOutcome("trivy", [])],
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], remaining: [live.id] });
+    expect(result.static_proof?.[0]).toMatchObject({
+      address: "aws_s3_bucket.b",
+      verdict: "still_firing",
+    });
+  });
+
+  it("clears a bucket whose rule is gone even though it still fires on the other", async () => {
+    // the fix to `a` is real; the rule still firing on `b` is `b`'s own finding
+    const { live, result } = await ingestedThenFixed({
+      address: "aws_s3_bucket.a",
+      baseline: [ckv(1), ckv(5)],
+      rescan: [ranOutcome("checkov", [ckv(5)]), ranOutcome("trivy", [])],
+    });
+    expect(result).toMatchObject({ verified: true, resolved: [live.id], remaining: [] });
+    expect(result.static_proof?.[0]?.rules[0]).toEqual({
+      rule: "checkov:CKV_AWS_19",
+      status: "cleared",
+    });
+  });
+
+  it("does not take a rule that fired only on another resource as proof for this one", async () => {
+    const { live, result } = await ingestedThenFixed({
+      address: "aws_s3_bucket.a",
+      baseline: [ckv(5)],
+      rescan: clean,
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+    expect(result.unproven?.[0]?.concern_id).toBe(live.id);
+    expect(result.static_proof?.[0]?.rules[0]?.status).toBe("not_flagged_before");
+  });
+
+  it("reports a skip comment added on the resource as suppressed, not cleared", async () => {
+    const { live, result } = await ingestedThenFixed({
+      baseline: [ckv(1)],
+      afterScan: (cwd) =>
+        writeFileSync(
+          join(cwd, "main.tf"),
+          TWO.replace('bucket = "a"', 'bucket = "a" # checkov:skip=CKV_AWS_19: not for now'),
+        ),
+      rescan: clean,
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], remaining: [live.id] });
+    expect(result.static_proof?.[0]).toMatchObject({ verdict: "suppressed" });
+    expect(result.static_proof?.[0]?.rules[0]?.status).toBe("suppressed");
+  });
+
+  it("does not take a skip comment on the other bucket for this one's", async () => {
+    const { live, result } = await ingestedThenFixed({
+      baseline: [ckv(1)],
+      afterScan: (cwd) =>
+        writeFileSync(
+          join(cwd, "main.tf"),
+          TWO.replace('bucket = "b"', 'bucket = "b" # checkov:skip=CKV_AWS_19: b only'),
+        ),
+      rescan: clean,
+    });
+    expect(result).toMatchObject({ verified: true, resolved: [live.id] });
+  });
+
+  it("does not call a finding resolved when its rule never fired here", async () => {
+    const { live, result } = await ingestedThenFixed({ baseline: [], rescan: clean });
+    expect(result).toMatchObject({
+      verified: false,
+      resolved: [],
+      remaining: [],
+      unproven_count: 1,
+    });
+    expect(result.unproven).toEqual([
+      { concern_id: live.id, reason: expect.stringMatching(/plan is the only proof/) },
+    ]);
+    expect(result.static_proof?.[0]).toMatchObject({ verdict: "unproven" });
+    expect(result.static_proof?.[0]?.rules.every((r) => r.status === "not_flagged_before")).toBe(
+      true,
+    );
+  });
+
+  it("does not call the finding resolved when the scanner behind its rule did not run", async () => {
+    const { live, result } = await ingestedThenFixed({
+      baseline: [ckv(1)],
+      rescan: [skipped("checkov", "checkov not installed"), ranOutcome("trivy", [])],
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], unverifiable_count: 1 });
+    expect(result.unverifiable?.[0]).toMatchObject({ concern_id: live.id, source: "checkov" });
+    expect(result.static_proof?.[0]?.verdict).toBe("unverifiable");
+  });
+
+  it("says there is no baseline rather than guessing when no scan came first", async () => {
+    const { result } = await ingestedThenFixed({ baseline: [], scan: false, rescan: clean });
+    expect(result.static_proof?.[0]?.rules.map((r) => r.status)).toEqual([
+      "no_baseline",
+      "no_baseline",
+    ]);
+    expect(result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+  });
+
+  it("is not verified when no static rule reads the setting: the plan is all there is", async () => {
+    const { live, result } = await ingestedThenFixed({
+      baseline: [],
+      rescan: clean,
+      proof: { kind: "plan_only", rules: [], file: null, address: null },
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+    expect(result.unproven?.[0]?.concern_id).toBe(live.id);
+    expect(result.static_proof).toBeUndefined();
+  });
+
+  it("adds nothing for a finding the engine recorded no proof for", async () => {
+    const cwd = makeDir({ "main.tf": TF });
+    const ctx = makeCtx(cwd);
+    const live = concern("reviewer", "aws-iam_root_mfa_enabled", "main.tf", 1, "high");
+    recordConcernKeys(scanSessionOf(ctx.toolState as never), [live]);
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [live.id] },
+      {
+        runScanners: async () => [ranOutcome("checkov", [])],
+      },
+    );
+    expect(result.static_proof).toBeUndefined();
+    expect(result.unproven_count).toBe(0);
   });
 });

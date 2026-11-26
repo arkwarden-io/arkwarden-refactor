@@ -1,0 +1,239 @@
+{
+  "provider": "aws",
+  "source": {
+    "project": "prowler-cloud/prowler",
+    "release": "5.52.0",
+    "commit": "dea664572ca5b3795c25bbf10ad291766a08ca59",
+    "list": "prowler/providers/aws/services/*/*/*.metadata.json (683 AWS checks at this release)",
+    "retrieved": "2026-11-26"
+  },
+  "selection": "Prowler publishes no failure statistics, so this is not a measured ranking. The 30 are checks that fail most often on default-configuration AWS accounts, chosen by judgement from the release's check list across S3, security groups, EBS and RDS encryption, CloudTrail, IAM and logging.",
+  "rule_sources": {
+    "checkov": "checkov 3.3.22 policy index, as ids in checkovSeverities.ts",
+    "trivy": "trivy-checks 3ae9f4cc1967, as ids in the canonical classes of taxonomy.ts"
+  },
+  "checks": [
+    {
+      "check": "s3_bucket_default_encryption",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_19", "trivy:AVD-AWS-0088"],
+      "change": [
+        {
+          "resource": "aws_s3_bucket_server_side_encryption_configuration",
+          "attribute": "rule.apply_server_side_encryption_by_default.sse_algorithm"
+        }
+      ]
+    },
+    {
+      "check": "s3_bucket_kms_encryption",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_145"],
+      "change": [
+        {
+          "resource": "aws_s3_bucket_server_side_encryption_configuration",
+          "attribute": "rule.apply_server_side_encryption_by_default.kms_master_key_id"
+        }
+      ]
+    },
+    {
+      "check": "s3_bucket_server_access_logging_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_18", "trivy:AVD-AWS-0089"],
+      "change": [{ "resource": "aws_s3_bucket_logging", "attribute": "target_bucket" }]
+    },
+    {
+      "check": "s3_bucket_object_versioning",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_21"],
+      "change": [
+        {
+          "resource": "aws_s3_bucket_versioning",
+          "attribute": "versioning_configuration.status"
+        }
+      ]
+    },
+    {
+      "check": "s3_bucket_level_public_access_block",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AWS_53",
+        "checkov:CKV_AWS_54",
+        "checkov:CKV_AWS_55",
+        "checkov:CKV_AWS_56",
+        "checkov:CKV2_AWS_6",
+        "trivy:AVD-AWS-0086",
+        "trivy:AVD-AWS-0087",
+        "trivy:AVD-AWS-0091",
+        "trivy:AVD-AWS-0093",
+        "trivy:AVD-AWS-0094"
+      ],
+      "change": [
+        {
+          "resource": "aws_s3_bucket_public_access_block",
+          "attribute": "block_public_acls, block_public_policy, ignore_public_acls, restrict_public_buckets"
+        }
+      ]
+    },
+    {
+      "check": "s3_bucket_secure_transport_policy",
+      "status": "no_rule",
+      "change": [{ "resource": "aws_s3_bucket_policy", "attribute": "policy" }],
+      "note": "needs a statement that denies requests where aws:SecureTransport is false; no Checkov or Trivy rule reads it, so the proof is the plan alone"
+    },
+    {
+      "check": "ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_24"],
+      "change": [
+        {
+          "resource": "aws_vpc_security_group_ingress_rule",
+          "attribute": "cidr_ipv4 (or cidr_blocks in an inline ingress block)"
+        }
+      ]
+    },
+    {
+      "check": "ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_25"],
+      "change": [
+        {
+          "resource": "aws_vpc_security_group_ingress_rule",
+          "attribute": "cidr_ipv4 (or cidr_blocks in an inline ingress block)"
+        }
+      ]
+    },
+    {
+      "check": "ec2_securitygroup_default_restrict_traffic",
+      "status": "static",
+      "rules": ["checkov:CKV2_AWS_12"],
+      "change": [{ "resource": "aws_default_security_group", "attribute": "ingress, egress" }]
+    },
+    {
+      "check": "ec2_instance_imdsv2_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_79", "trivy:AVD-AWS-0028"],
+      "change": [{ "resource": "aws_instance", "attribute": "metadata_options.http_tokens" }]
+    },
+    {
+      "check": "ec2_instance_public_ip",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_88"],
+      "change": [{ "resource": "aws_instance", "attribute": "associate_public_ip_address" }]
+    },
+    {
+      "check": "ec2_ebs_volume_encryption",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_3", "trivy:AVD-AWS-0026"],
+      "change": [{ "resource": "aws_ebs_volume", "attribute": "encrypted" }],
+      "replaces": true
+    },
+    {
+      "check": "ec2_ebs_default_encryption",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_106"],
+      "change": [{ "resource": "aws_ebs_encryption_by_default", "attribute": "enabled" }]
+    },
+    {
+      "check": "vpc_flow_logs_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV2_AWS_11"],
+      "change": [{ "resource": "aws_flow_log", "attribute": "vpc_id" }]
+    },
+    {
+      "check": "rds_instance_storage_encrypted",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_16", "trivy:AVD-AWS-0080"],
+      "change": [{ "resource": "aws_db_instance", "attribute": "storage_encrypted" }],
+      "replaces": true
+    },
+    {
+      "check": "rds_instance_no_public_access",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_17"],
+      "change": [{ "resource": "aws_db_instance", "attribute": "publicly_accessible" }]
+    },
+    {
+      "check": "rds_instance_backup_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_133"],
+      "change": [{ "resource": "aws_db_instance", "attribute": "backup_retention_period" }]
+    },
+    {
+      "check": "rds_instance_multi_az",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_157"],
+      "change": [{ "resource": "aws_db_instance", "attribute": "multi_az" }]
+    },
+    {
+      "check": "rds_instance_deletion_protection",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_293"],
+      "change": [{ "resource": "aws_db_instance", "attribute": "deletion_protection" }]
+    },
+    {
+      "check": "cloudtrail_multi_region_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_67"],
+      "change": [{ "resource": "aws_cloudtrail", "attribute": "is_multi_region_trail" }]
+    },
+    {
+      "check": "cloudtrail_log_file_validation_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_36"],
+      "change": [{ "resource": "aws_cloudtrail", "attribute": "enable_log_file_validation" }]
+    },
+    {
+      "check": "cloudtrail_kms_encryption_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_35"],
+      "change": [{ "resource": "aws_cloudtrail", "attribute": "kms_key_id" }]
+    },
+    {
+      "check": "kms_cmk_rotation_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_7"],
+      "change": [{ "resource": "aws_kms_key", "attribute": "enable_key_rotation" }]
+    },
+    {
+      "check": "cloudwatch_log_group_retention_policy_specific_days_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_338"],
+      "change": [{ "resource": "aws_cloudwatch_log_group", "attribute": "retention_in_days" }],
+      "note": "Prowler's default threshold is 365 days; the Checkov rule asks for at least a year, so an account that lowers the threshold may see the rule still fire after a correct fix"
+    },
+    {
+      "check": "efs_encryption_at_rest_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_42"],
+      "change": [{ "resource": "aws_efs_file_system", "attribute": "encrypted" }],
+      "replaces": true
+    },
+    {
+      "check": "sns_topics_kms_encryption_at_rest_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_26"],
+      "change": [{ "resource": "aws_sns_topic", "attribute": "kms_master_key_id" }]
+    },
+    {
+      "check": "sqs_queues_server_side_encryption_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_AWS_27"],
+      "change": [{ "resource": "aws_sqs_queue", "attribute": "sqs_managed_sse_enabled" }]
+    },
+    {
+      "check": "iam_root_mfa_enabled",
+      "status": "cloud_only",
+      "note": "the root user's MFA device is registered in the console; Terraform cannot create it"
+    },
+    {
+      "check": "iam_user_mfa_enabled_console_access",
+      "status": "cloud_only",
+      "note": "a user's MFA device is registered by that user; Terraform cannot create it"
+    },
+    {
+      "check": "iam_rotate_access_key_90_days",
+      "status": "cloud_only",
+      "note": "the age of an access key is a runtime fact; the fix is rotating the key, which Terraform does not hold"
+    }
+  ]
+}
