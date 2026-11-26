@@ -217,22 +217,35 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // operator's workflow, not by the pull request.
       const envPath = actionEnv.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
       let feedPath: string;
+      // the agent-named and repo-default paths show workspace-relative; the
+      // operator's env path shows as its bare file name — never a runner path.
+      const feedInWorkspace = Boolean(path) || !envPath;
       try {
-        feedPath =
-          path || !envPath ? resolveWithinCwd(cwd, path ?? "external-findings.json") : envPath;
+        feedPath = feedInWorkspace
+          ? resolveWithinCwd(cwd, path ?? "external-findings.json")
+          : (envPath as string);
       } catch (error) {
         // A refused path is a named skip like every other unusable feed, not a
         // tool error: the run must not die because a link points outside.
         return unusableFeed("external_findings_outside_workspace", errorMessage(error));
       }
+      const shown = displayPath(cwd, feedPath, feedInWorkspace);
       // size gate BEFORE the read: the feed is untrusted input and JSON.parse
       // needs the whole string in memory — refuse oversized feeds by name.
       try {
-        const size = statSync(feedPath).size;
+        const stat = statSync(feedPath);
+        // A FIFO, socket or device would hang or never end in readFileSync.
+        if (!stat.isFile()) {
+          return unusableFeed(
+            "external_findings_unreadable",
+            `the findings file at ${shown} is not a regular file — point the path at the scanner's JSON output`,
+          );
+        }
+        const size = stat.size;
         if (size > MAX_FEED_BYTES) {
           return unusableFeed(
             "external_findings_too_large",
-            `the findings file at ${feedPath} is ${size} bytes, over the ${MAX_FEED_BYTES}-byte cap — split the feed or filter it before ingestion`,
+            `the findings file at ${shown} is ${size} bytes, over the ${MAX_FEED_BYTES}-byte cap — split the feed or filter it before ingestion`,
           );
         }
       } catch (error) {
@@ -245,12 +258,12 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         if (code && code !== "ENOENT") {
           return unusableFeed(
             "external_findings_unreadable",
-            `the findings file at ${feedPath} exists but could not be read (${code}) — check its permissions and that the path is a file`,
+            `the findings file at ${shown} exists but could not be read (${code}) — check its permissions and that the path is a file`,
           );
         }
         return unusableFeed(
           "external_findings_not_found",
-          `no external-findings file at ${feedPath} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
+          `no external-findings file at ${shown} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
         );
       }
       // statSync already succeeded, so a null here is a READ failure, not absence.
@@ -258,7 +271,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       if (raw === null) {
         return unusableFeed(
           "external_findings_unreadable",
-          `the findings file at ${feedPath} could not be read — check its permissions and that the path is a file`,
+          `the findings file at ${shown} could not be read — check its permissions and that the path is a file`,
         );
       }
 
@@ -268,7 +281,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       if (isUnterminatedJsonArray(raw)) {
         return unusableFeed(
           "external_findings_incomplete",
-          `the findings file at ${feedPath} is an unterminated JSON array — the scan may still be running or crashed before closing the file`,
+          `the findings file at ${shown} is an unterminated JSON array — the scan may still be running or crashed before closing the file`,
         );
       }
 
@@ -279,7 +292,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       if (raw.trim() === "") {
         return unusableFeed(
           "external_findings_empty",
-          `the findings file at ${feedPath} is empty — the scan may have failed before writing any output`,
+          `the findings file at ${shown} is empty — the scan may have failed before writing any output`,
         );
       }
 
@@ -287,7 +300,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       try {
         parsed = JSON.parse(raw);
       } catch {
-        return unusableFeed("external_findings_parse_error", `could not parse JSON at ${feedPath}`);
+        return unusableFeed("external_findings_parse_error", `could not parse JSON at ${shown}`);
       }
 
       // Format dispatch: the native feed first (unchanged behaviour), then
@@ -307,7 +320,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         if (feed instanceof type.errors) {
           return unusableFeed(
             "external_findings_invalid",
-            `external-findings file at ${feedPath} does not match a supported shape (infraweaver.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
+            `external-findings file at ${shown} does not match a supported shape (infraweaver.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
           );
         }
         findings = feed.findings;
@@ -366,7 +379,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       const cappedBlock = cappedSummary(capped);
 
       log.info(
-        `» ingest_external_findings: ${active.length} concern(s) ≥ ${threshold} from ${feedPath}` +
+        `» ingest_external_findings: ${active.length} concern(s) ≥ ${threshold} from ${shown}` +
           (prowler ? ` [prowler ocsf: ${prowler.failed} fail / ${prowler.passed} pass]` : "") +
           (unmapped.length ? `, ${unmapped.length} unmapped` : "") +
           (suppressed.length ? ` (${suppressed.length} suppressed)` : "") +
@@ -376,7 +389,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
 
       return toolOk({
         found: true,
-        source_file: feedPath,
+        source_file: shown,
         grouping,
         summary: {
           total: active.length,

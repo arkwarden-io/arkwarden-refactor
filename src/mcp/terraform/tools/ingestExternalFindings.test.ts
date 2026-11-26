@@ -52,7 +52,7 @@ vi.mock("node:fs", async (importOriginal) => {
       if (fsOverride.error) throw fsOverride.error;
       return fsOverride.size === undefined
         ? actual.statSync(path, opts)
-        : ({ size: fsOverride.size } as never);
+        : ({ size: fsOverride.size, isFile: () => true } as never);
     },
   };
 });
@@ -142,6 +142,25 @@ describe("ingest_external_findings — absent or unusable feed", () => {
     } finally {
       delete fsOverride.error;
     }
+  });
+
+  it("refuses a feed that is not a regular file instead of hanging on it", async () => {
+    // readFileSync on a FIFO blocks forever; a directory is no feed either.
+    const cwd = makeWorkspace();
+    mkdirSync(join(cwd, "a-dir.json"));
+    execFileSync("mkfifo", [join(cwd, "pipe.json")]);
+    for (const p of ["a-dir.json", "pipe.json"]) {
+      const out = await ingest(makeCtx(cwd), { path: p });
+      expect(out.found).toBe(false);
+      expect(out.code).toBe("external_findings_unreadable");
+      expect(String(out.reason)).toBe(
+        `the findings file at ${p} is not a regular file — point the path at the scanner's JSON output`,
+      );
+    }
+    // the repo-default path is just as exposed: a committed FIFO / dir named so
+    mkdirSync(join(cwd, "external-findings.json"));
+    const dflt = await ingest(makeCtx(cwd));
+    expect(dflt.code).toBe("external_findings_unreadable");
   });
 
   it("names an empty feed as empty, not as a shape mismatch", async () => {
@@ -290,6 +309,33 @@ describe("ingest_external_findings — a usable feed", () => {
     const cwd = makeWorkspace({ "external-findings.json": nativeFeed([S3_FINDING]) });
     const out = await ingest(makeCtx(cwd));
     expect(out.untrusted_data).toBe(UNTRUSTED_DATA_NOTICE);
+  });
+
+  it("never shows an absolute runner path for the feed", async () => {
+    const cwd = makeWorkspace({ "feeds.json": nativeFeed([S3_FINDING]), "bad.json": "{not json" });
+    // agent-named and default paths: workspace-relative
+    const used = await ingest(makeCtx(cwd), { path: "feeds.json" });
+    expect(used.source_file).toBe("feeds.json");
+    const missing = await ingest(makeCtx(cwd), { path: "sub/nope.json" });
+    expect(String(missing.reason)).toContain("no external-findings file at sub/nope.json (");
+    expect(String(missing.reason)).not.toContain(cwd);
+    const bad = await ingest(makeCtx(cwd), { path: "bad.json" });
+    expect(bad.reason).toBe("could not parse JSON at bad.json");
+    // the operator's env path: the bare file name
+    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "env-missing.json");
+    try {
+      const env = await ingest(makeCtx(cwd));
+      expect(String(env.reason)).toContain("no external-findings file at env-missing.json (");
+      expect(String(env.reason)).not.toContain(cwd);
+    } finally {
+      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+    }
+    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "feeds.json");
+    try {
+      expect((await ingest(makeCtx(cwd))).source_file).toBe("feeds.json");
+    } finally {
+      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+    }
   });
 
   it("reports the file it actually read", async () => {
