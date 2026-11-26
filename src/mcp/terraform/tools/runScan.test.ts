@@ -725,6 +725,136 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
     expect(result).toMatchObject({ verified: true, resolved: [live.id] });
   });
 
+  it("does not call a finding cleared when its resource was deleted", async () => {
+    const { live, result } = await ingestedThenFixed({
+      baseline: [ckv(1)],
+      afterScan: (cwd) =>
+        writeFileSync(join(cwd, "main.tf"), 'resource "aws_s3_bucket" "b" {\n  bucket = "b"\n}\n'),
+      rescan: clean,
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+    expect(result.unproven?.[0]?.concern_id).toBe(live.id);
+    expect(result.static_proof?.[0]).toMatchObject({ verdict: "unproven" });
+    expect(result.static_proof?.[0]?.rules[0]?.status).toBe("not_placed");
+  });
+
+  it("does not call a finding cleared when its rule moved to a resource it did not fire on", async () => {
+    // fired on `a`; now silent on `a` and firing on `b`, which it never did before
+    const { result } = await ingestedThenFixed({
+      baseline: [ckv(1)],
+      rescan: [ranOutcome("checkov", [ckv(5)]), ranOutcome("trivy", [])],
+    });
+    expect(result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+    expect(result.static_proof?.[0]?.rules[0]?.status).toBe("not_placed");
+  });
+
+  describe("a skip that silences the rule is never a fix", () => {
+    const trivyRule = (line: number) => concern("trivy", "AVD-AWS-0088", "main.tf", line, "high");
+    const onlyTrivy: ExternalFixProof = {
+      kind: "plan_and_static_rule",
+      rules: ["trivy:AVD-AWS-0088"],
+      file: "main.tf",
+      address: "aws_s3_bucket.a",
+    };
+    const onlyCheckov: ExternalFixProof = {
+      kind: "plan_and_static_rule",
+      rules: ["checkov:CKV_AWS_19"],
+      file: "main.tf",
+      address: "aws_s3_bucket.a",
+    };
+
+    async function suppressedBy(opts: {
+      files?: Record<string, string>;
+      tf?: string;
+      proof?: ExternalFixProof;
+      baseline?: Concern[];
+    }) {
+      return ingestedThenFixed({
+        baseline: opts.baseline ?? [trivyRule(1)],
+        proof: opts.proof ?? onlyTrivy,
+        afterScan: (cwd) => {
+          if (opts.tf !== undefined) writeFileSync(join(cwd, "main.tf"), opts.tf);
+          for (const [name, body] of Object.entries(opts.files ?? {}))
+            writeFileSync(join(cwd, name), body);
+        },
+        rescan: clean,
+      });
+    }
+    const expectSuppressed = (
+      r: Awaited<ReturnType<typeof suppressedBy>>,
+      status = "suppressed",
+    ) => {
+      expect(r.result).toMatchObject({ verified: false, resolved: [], remaining: [r.live.id] });
+      expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "suppressed" });
+      expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe(status);
+    };
+
+    it.each([
+      ["a tfsec skip by long id", "# tfsec:ignore:aws-s3-enable-bucket-encryption"],
+      ["a tfsec skip by AVD id", "# tfsec:ignore:AVD-AWS-0088"],
+      ["a trivy skip by long id", "# trivy:ignore:aws-s3-enable-bucket-encryption"],
+      ["a trivy skip by the short id", "# trivy:ignore:AWS-0088"],
+      ["a // comment skip", "// trivy:ignore:AVD-AWS-0088"],
+    ])("catches %s", async (_name, comment) => {
+      expectSuppressed(
+        await suppressedBy({ tf: TWO.replace('bucket = "a"', `bucket = "a" ${comment}`) }),
+      );
+    });
+
+    it("catches a tfsec skip on the line above the resource", async () => {
+      expectSuppressed(
+        await suppressedBy({ tf: `#tfsec:ignore:aws-s3-enable-bucket-encryption\n${TWO}` }),
+      );
+    });
+
+    it.each([
+      [".trivyignore", "# accepted\nAVD-AWS-0088 exp:2030-01-01\n"],
+      [".trivyignore", "aws-s3-enable-bucket-encryption\n"],
+      [".trivyignore.yaml", "misconfigurations:\n  - id: AVD-AWS-0088\n    statement: accepted\n"],
+    ])("catches an entry in %s", async (name, body) => {
+      expectSuppressed(await suppressedBy({ files: { [name]: body } }));
+    });
+
+    it("catches a skip-check in a Checkov config", async () => {
+      expectSuppressed(
+        await suppressedBy({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          files: { ".checkov.yaml": "framework:\n  - terraform\nskip-check:\n  - CKV_AWS_19\n" },
+        }),
+      );
+      expectSuppressed(
+        await suppressedBy({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          files: { ".checkov.yml": "skip-check: CKV_AWS_20,CKV_AWS_*\n" },
+        }),
+      );
+    });
+
+    it("cannot tell when a Checkov config does not parse, and says so", async () => {
+      const r = await suppressedBy({
+        baseline: [ckv(1)],
+        proof: onlyCheckov,
+        files: { ".checkov.yaml": "skip-check: [CKV_AWS_19\n  - oops: : :" },
+      });
+      expect(r.result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+      expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "unproven" });
+      expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("skip_unreadable");
+    });
+
+    it("is not suppressed by an ignore file that names other rules, nor another scanner's", async () => {
+      const r = await suppressedBy({
+        files: {
+          ".trivyignore": "AVD-AWS-0001\n",
+          ".checkov.yaml": "skip-check:\n  - CKV_AWS_19\n",
+        },
+      });
+      expect(r.result).toMatchObject({ verified: true, resolved: [r.live.id] });
+      expect(r.result.static_proof?.[0]?.verdict).toBe("cleared");
+    });
+  });
+
   it("does not call a finding resolved when its rule never fired here", async () => {
     const { live, result } = await ingestedThenFixed({ baseline: [], rescan: clean });
     expect(result).toMatchObject({

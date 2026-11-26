@@ -1,6 +1,9 @@
+import { parse as parseYaml } from "yaml";
 import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";
+import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
 import { collectNativeSkips } from "#app/mcp/terraform/suppressions";
+import { CANONICAL_CLASSES } from "#app/mcp/terraform/taxonomy";
 import { type Concern, canonicalTrivyRule, concernKeyOf } from "#app/mcp/terraform/types";
 import { siteOf } from "#app/mcp/terraform/verifySites";
 
@@ -15,7 +18,10 @@ import { siteOf } from "#app/mcp/terraform/verifySites";
  *
  * - the rule fires on that resource now                  — `still_firing`
  * - it fired there before and a skip comment on the
- *   resource now silences it                              — `suppressed`
+ *   resource, an ignore file or a Checkov config now
+ *   silences it                                           — `suppressed`
+ * - it fired there before, and the resource is gone from
+ *   the file or the rule now fires somewhere it did not   — `not_placed`
  * - it never fired on that resource (or there was no
  *   pre-fix scan that placed it)                          — `not_flagged_before`, `no_baseline`
  * - the scanner behind it did not run                    — `unverifiable`
@@ -32,8 +38,13 @@ export type StaticRuleStatus =
   | "cleared"
   /** fires on the resource now (or on something in the file that cannot be placed) */
   | "still_firing"
-  /** fired on the resource before, and a skip comment on it now silences the scanner */
+  /** fired on the resource before, and a skip comment, ignore file or config now silences the scanner */
   | "suppressed"
+  /** the rule is quiet, but the resource is no longer declared in the file, or the rule now
+   *  fires on a resource it did not fire on before: its silence says nothing about this one */
+  | "not_placed"
+  /** the rule is quiet and a skip file that could name it could not be read: it may be a skip */
+  | "skip_unreadable"
   /** did not fire on the resource before either, so its passing shows nothing */
   | "not_flagged_before"
   /** no pre-fix scan placed the rule on a resource, so there is no "before" */
@@ -63,17 +74,43 @@ export interface ExternalProofs {
 const PLAN_ONLY_REASON =
   "no Checkov or Trivy rule reads this setting on this resource, so the plan is the only proof";
 
+/** trivy rule id (either spelling) -> its canonical class, from the cross-scanner taxonomy */
+const TRIVY_CLASS: ReadonlyMap<string, string> = new Map(
+  CANONICAL_CLASSES.flatMap((c) =>
+    c.rules.filter((r) => !/^ckv/i.test(r)).map((r) => [canonicalTrivyRule(r), c.id] as const),
+  ),
+);
+
+/**
+ * A trivy or tfsec skip against a trivy rule. Trivy reports `AVD-AWS-0088`, a skip may
+ * say `AWS-0088` or the long id `aws-s3-enable-bucket-encryption`: the long ids and the AVD
+ * ids of one misconfiguration share a class in the taxonomy, and a skip naming any of them
+ * counts. A class holds several ids of one setting, so this errs towards "suppressed".
+ */
+function trivyIdMatches(skip: string, rule: string): boolean {
+  const a = canonicalTrivyRule(skip);
+  const b = canonicalTrivyRule(rule);
+  if (a === "*" || a === b) return true;
+  const cls = TRIVY_CLASS.get(a);
+  return cls !== undefined && cls === TRIVY_CLASS.get(b);
+}
+
+/** tfsec's skips are honoured by trivy, which absorbed it */
+function scannerOf(tool: string): string {
+  const lower = tool.toLowerCase();
+  return lower === "tfsec" ? "trivy" : lower;
+}
+
 /** A skip directive's rule against a crosswalk rule, in each scanner's spelling. */
 function sameRule(skip: string, rule: string): boolean {
   const [skipTool = "", ...skipRest] = skip.split(":");
   const [ruleTool = "", ...ruleRest] = rule.split(":");
-  if (skipTool.toLowerCase() !== ruleTool.toLowerCase()) return false;
+  const tool = scannerOf(ruleTool);
+  if (scannerOf(skipTool) !== tool) return false;
   const a = skipRest.join(":");
   const b = ruleRest.join(":");
   if (a === "*") return true;
-  return ruleTool.toLowerCase() === "trivy"
-    ? canonicalTrivyRule(a) === canonicalTrivyRule(b)
-    : a.toLowerCase() === b.toLowerCase();
+  return tool === "trivy" ? trivyIdMatches(a, b) : a.toLowerCase() === b.toLowerCase();
 }
 
 /**
@@ -87,6 +124,100 @@ function skippedOn(text: string, file: string, address: string, rule: string): b
   return collectNativeSkips(text, file).some(
     (s) => sameRule(s.rule, rule) && s.line >= block.line - 1 && s.line <= block.endLine,
   );
+}
+
+const TRIVY_IGNORE_FILES = [".trivyignore", ".trivyignore.yaml", ".trivyignore.yml"];
+const CHECKOV_CONFIG_FILES = [".checkov.yaml", ".checkov.yml"];
+
+/** the directories from the repo root down to the file's own, as scanners look from each root */
+function dirsAbove(file: string): string[] {
+  const parts = file.split("/").slice(0, -1);
+  return ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("/"))];
+}
+
+type FileSkip = "suppressed" | "unreadable" | null;
+
+/** Whether a trivy ignore file lists the rule: plain lines, or `misconfigurations[].id` in YAML. */
+function trivyIgnoreNames(text: string, name: string, bare: string): FileSkip {
+  if (!/\.ya?ml$/.test(name)) {
+    const ids = text
+      .split(/\r?\n/)
+      .map((l) => l.replace(/#.*$/, "").trim().split(/\s+/)[0] ?? "")
+      .filter(Boolean);
+    return ids.some((id) => trivyIdMatches(id, bare)) ? "suppressed" : null;
+  }
+  let doc: unknown;
+  try {
+    doc = parseYaml(text);
+  } catch {
+    return "unreadable";
+  }
+  if (doc === null || doc === undefined) return null;
+  if (typeof doc !== "object") return "unreadable";
+  const entries = (doc as { misconfigurations?: unknown }).misconfigurations;
+  if (!Array.isArray(entries)) return null;
+  return entries.some(
+    (e) =>
+      typeof (e as { id?: unknown })?.id === "string" &&
+      trivyIdMatches((e as { id: string }).id, bare),
+  )
+    ? "suppressed"
+    : null;
+}
+
+/** Whether a Checkov config's `skip-check` lists the rule (a trailing `*` is a prefix). */
+function checkovConfigNames(text: string, bare: string): FileSkip {
+  let doc: unknown;
+  try {
+    doc = parseYaml(text);
+  } catch {
+    return "unreadable";
+  }
+  if (doc === null || doc === undefined) return null;
+  if (typeof doc !== "object") return "unreadable";
+  const raw = (doc as Record<string, unknown>)["skip-check"];
+  const ids = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [])
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => v.trim().toLowerCase());
+  const want = bare.toLowerCase();
+  return ids.some((id) => (id.endsWith("*") ? want.startsWith(id.slice(0, -1)) : id === want))
+    ? "suppressed"
+    : null;
+}
+
+/**
+ * A skip for the rule kept outside the Terraform: a `.trivyignore` or
+ * `.trivyignore.yaml`, or a `.checkov.yaml` / `.checkov.yml` `skip-check`, at the repo root
+ * or in any directory above the file. Whether the scanner honoured it on this run is not
+ * asked: an ignore file that names the rule is a reason its silence proves nothing.
+ */
+function skippedInFiles(
+  read: (file: string) => string | null,
+  file: string,
+  rule: string,
+): FileSkip {
+  const [tool = "", ...rest] = rule.split(":");
+  const bare = rest.join(":");
+  const names =
+    scannerOf(tool) === "trivy"
+      ? TRIVY_IGNORE_FILES
+      : scannerOf(tool) === "checkov"
+        ? CHECKOV_CONFIG_FILES
+        : [];
+  let result: FileSkip = null;
+  for (const dir of dirsAbove(file)) {
+    for (const name of names) {
+      const text = read(dir === "" ? name : `${dir}/${name}`);
+      if (text === null) continue;
+      const found =
+        scannerOf(tool) === "trivy"
+          ? trivyIgnoreNames(text, name, bare)
+          : checkovConfigNames(text, bare);
+      if (found === "suppressed") return "suppressed";
+      if (found === "unreadable") result = "unreadable";
+    }
+  }
+  return result;
 }
 
 export function externalProofs(params: {
@@ -148,7 +279,23 @@ export function externalProofs(params: {
         else if (!before.has(address)) status = "not_flagged_before";
         else {
           const text = params.read(file);
-          status = text !== null && skippedOn(text, file, address, rule) ? "suppressed" : "cleared";
+          // the same gate resolvedAtSite holds a resolution to: the resource is still
+          // declared, and wherever the rule fires now it already fired before the fix
+          const declared = new Set(declaredAddresses(text ?? ""));
+          const sites = firingNow(key);
+          if (!declared.has(address) || sites.some((site) => site === null || !before.has(site))) {
+            status = "not_placed";
+          } else if (text !== null && skippedOn(text, file, address, rule)) {
+            status = "suppressed";
+          } else {
+            const skip = skippedInFiles(params.read, file, rule);
+            status =
+              skip === "suppressed"
+                ? "suppressed"
+                : skip === "unreadable"
+                  ? "skip_unreadable"
+                  : "cleared";
+          }
         }
       }
       return { rule, status };
@@ -165,9 +312,11 @@ export function externalProofs(params: {
           ? "unverifiable"
           : has("suppressed")
             ? "suppressed"
-            : has("cleared")
-              ? "cleared"
-              : "unproven",
+            : has("not_placed") || has("skip_unreadable")
+              ? "unproven"
+              : has("cleared")
+                ? "cleared"
+                : "unproven",
     });
   }
   return out;

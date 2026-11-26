@@ -169,8 +169,11 @@ export async function runVerifyRemediation(
     } else {
       unproven.push({
         concern_id: p.concern_id,
-        reason:
-          "no static rule fired on this resource before the fix (or no scan came first), so none can show it cleared; the plan is the only proof",
+        reason: p.rules.some((r) => r.status === "not_placed")
+          ? "its static rule is quiet, but the resource is no longer declared in the file or the rule now fires on a resource it did not before, so that shows nothing about this one; the plan is the only proof"
+          : p.rules.some((r) => r.status === "skip_unreadable")
+            ? "its static rule is quiet, but a scanner skip file that could silence it could not be read; the plan is the only proof"
+            : "no static rule fired on this resource before the fix (or no scan came first), so none can show it cleared; the plan is the only proof",
       });
     }
   }

@@ -148,17 +148,17 @@ const NATIVE_PATTERNS: readonly NativePattern[] = [
   // checkov:skip=CKV_AWS_20[:optional reason]
   {
     tool: "checkov",
-    re: /#\s*checkov:skip=([A-Za-z0-9_]+)(?::\s*(.*\S))?\s*$/i,
+    re: /(?:#|\/\/)\s*checkov:skip=([A-Za-z0-9_]+)(?::\s*(.*\S))?\s*$/i,
   },
   // tfsec:ignore:rule[:exp:YYYY-MM-DD]
   {
     tool: "tfsec",
-    re: /#\s*tfsec:ignore:([A-Za-z0-9._-]+)(?::exp:(\d{4}-\d{2}-\d{2}))?\s*$/i,
+    re: /(?:#|\/\/)\s*tfsec:ignore:([A-Za-z0-9._-]+)(?::exp:(\d{4}-\d{2}-\d{2}))?\s*$/i,
   },
   // trivy:ignore:rule [exp:YYYY-MM-DD]
   {
     tool: "trivy",
-    re: /#\s*trivy:ignore:([A-Za-z0-9._\-*]+)(?:\s+exp:(\d{4}-\d{2}-\d{2}))?\s*$/i,
+    re: /(?:#|\/\/)\s*trivy:ignore:([A-Za-z0-9._\-*]+)(?:\s+exp:(\d{4}-\d{2}-\d{2}))?\s*$/i,
   },
 ];
 
