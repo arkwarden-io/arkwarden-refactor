@@ -134,6 +134,9 @@ jobs:
           # INFRAWEAVER_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json  # a CSPM / external
           #   feed (Wiz/Orca/Prisma, infraweaver.external-findings/v1). Remediate maps each cloud alert to the
           #   offending Terraform resource and fixes it — no cloud creds. See examples/ingest-cspm.yml.
+          # INFRAWEAVER_IAC_INVENTORY_PATH: ${{ github.workspace }}/iac-inventory.json  # Import's OCSF inventory
+          #   (infraharvest export --format ocsf). Joins each CSPM alert to its exact Terraform address and file by
+          #   cloud resource id, so ids written through variables and modules still map. See examples/ingest-cspm.yml.
           # INFRAWEAVER_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json  # a `terraform show -json` plan artifact.
           #   DriftDetect reports drift from it without holding cloud creds. See examples/drift-detect.yml.
           # INFRAWEAVER_FINDINGS_PATH: ${{ github.workspace }}/findings.json  # a reviewer findings.json or SARIF for

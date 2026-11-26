@@ -288,6 +288,7 @@ export function parseProwlerOcsf(items: readonly unknown[]): ProwlerParseResult 
     const compliance = freeComplianceRefs(finding);
     if (compliance.length > 0) remediationParts.push(`Compliance: ${compliance.join("; ")}`);
     const hints = tagHints(resource?.labels);
+    const region = resource?.region ?? finding.cloud?.region;
 
     const message = finding.status_detail?.trim() || finding.message?.trim();
     const remediation = remediationParts.join(" ");
@@ -301,10 +302,16 @@ export function parseProwlerOcsf(items: readonly unknown[]): ProwlerParseResult 
       // NB: OCSF `resources[].type` is a CLOUD type ("AwsS3Bucket"), not a
       // Terraform type ("aws_s3_bucket"). Passing it through as `resource.type`
       // would make the correlator's type-narrowed passes silently never match,
-      // so it is deliberately omitted and correlation runs on uid/name instead.
+      // so it is deliberately omitted there and correlation runs on uid/name
+      // instead. It travels as `cloud_type` for the IaC inventory join alone,
+      // which uses it to tell a bucket from a topic of the same name, together
+      // with the account and region that join also checks.
       resource: {
-        ...(resource?.uid ? { arn: resource.uid } : {}),
+        ...(resource?.uid ? { arn: resource.uid, uid: resource.uid } : {}),
         ...(resource?.name ? { id: resource.name } : {}),
+        ...(resource?.type ? { cloud_type: resource.type } : {}),
+        ...(finding.cloud?.account?.uid ? { account: finding.cloud.account.uid } : {}),
+        ...(region ? { region } : {}),
         ...(hints.length > 0 ? { tags: hints } : {}),
       },
     });

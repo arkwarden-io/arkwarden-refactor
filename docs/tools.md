@@ -120,7 +120,18 @@ compliance/documentation tool family (until the site page catches up):
   for Prowler only `FAIL` findings become concerns, while PASS/MANUAL/mutelisted are tallied in the
   `feed` summary, and compliance references are kept for free frameworks only (ENS, NIS2, GDPR, C5,
   NIST 800-53, NIST CSF), never CIS/ISO/PCI. Mapped alerts are `reviewer`-source (not re-verifiable
-  by our scanners); unmatched alerts come back under `unmapped`. Infraweaver never touches the cloud —
+  by our scanners); unmatched alerts come back under `unmapped`, each with a stable `code`. With
+  **Import's OCSF inventory** (`iac_inventory`, or `$INFRAWEAVER_IAC_INVENTORY_PATH`: the file
+  `infraharvest export --format ocsf` writes) the alert is first joined to the resource by its cloud
+  id — the scanner's resource `uid` against the inventory's canonical `uid` (ARM ids compared
+  case-insensitively), then on AWS its name against the import id with the same account, region and a
+  compatible type — which names the exact address, module chain and root directory, so a resource whose
+  id is not written in the HCL still lands on the right file (`matches` has the address, module calls
+  and how it joined). A resource Import left out comes back unmapped as `unmanaged_*` (import it
+  first, no fix); an ambiguous join, an address no longer in the code and a module outside the repo are
+  `inventory_ambiguous`, `inventory_address_not_in_code` and `module_source_not_in_repo`, never a guess.
+  No inventory, or one that cannot be used (the `iac_inventory` block of the result says why), leaves
+  the heuristic above as it was. Infraweaver never touches the cloud —
   the CSPM already did, and Infraweaver never runs Prowler. Admission is capped (default 5 per rule,
   50 in total, most severe kept; `max_per_rule` / `max_total`, 0 lifts a cap) so one misfiring check
   cannot flood the fix loop — the rest are counted by rule under `capped`, never dropped silently.

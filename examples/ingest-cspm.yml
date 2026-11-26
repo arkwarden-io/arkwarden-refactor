@@ -40,6 +40,14 @@
 # carried for FREE frameworks only (ENS, NIS2, GDPR, C5, NIST 800-53, NIST CSF);
 # CIS/ISO/PCI references are dropped at parse time and never stored.
 #
+# IMPORT INVENTORY (optional, recommended with Prowler): run `infraharvest export --format ocsf`
+# in a credentialed job (without --hash-ids or --drop-addresses) and point
+# INFRAWEAVER_IAC_INVENTORY_PATH at the file. Each alert is then joined to the Terraform
+# address and file that manage the live resource by its cloud id (ARN or Azure resource id),
+# through variables, locals and modules, instead of searching the HCL for the id. A resource
+# Import left out is reported `unmanaged_*` (import it first); an ambiguous or stale join is
+# reported with its own `code` rather than guessed. Without the file nothing changes.
+#
 # A mapped alert becomes a `reviewer`-source concern at the resource's file:line,
 # so — like other reviewer findings — it is not re-verifiable by Infraweaver's own
 # scanners (rely on terraform_validate + the PR explanation) unless the same

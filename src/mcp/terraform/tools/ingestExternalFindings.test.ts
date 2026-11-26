@@ -13,7 +13,8 @@
  * `reason` code is a distinct thing an operator has to do something about, and
  * collapsing two of them into one costs them the diagnosis.
  */
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -326,5 +327,165 @@ describe("ingest_external_findings — admission caps", () => {
     const calls = vi.mocked(buildConcernResult).mock.calls;
     expect(calls.at(-2)?.[2]).toMatchObject({ seedCaps: { maxPerRule: 5, maxTotal: 50 } });
     expect(calls.at(-1)?.[2]).toMatchObject({ seedCaps: { maxPerRule: 0, maxTotal: 10 } });
+  });
+});
+
+describe("ingest_external_findings — IaC inventory", () => {
+  const ROOT = "aws/123456789012/eu-west-2";
+  const BUCKET_ARN = "arn:aws:s3:::acme-prod-logs";
+
+  /** A Prowler file for one bucket and Import's inventory that says where it is written. */
+  function inventoryWorkspace(inventory: Record<string, unknown>) {
+    const cwd = makeWorkspace({
+      "external-findings.json": JSON.stringify([
+        {
+          type_uid: 200401,
+          metadata: { event_code: "s3_bucket_public_access", product: { name: "Prowler" } },
+          status_code: "FAIL",
+          severity: "High",
+          finding_info: { title: "Bucket is public" },
+          resources: [
+            { uid: BUCKET_ARN, name: "acme-prod-logs", type: "AwsS3Bucket", region: "eu-west-2" },
+          ],
+          cloud: { provider: "aws", account: { uid: "123456789012" }, region: "eu-west-2" },
+        },
+      ]),
+      "iac-inventory.json": JSON.stringify(inventory),
+    });
+    mkdirSync(join(cwd, ROOT), { recursive: true });
+    // the bucket name comes in through a variable: it is not literal in the HCL
+    writeFileSync(
+      join(cwd, ROOT, "main.tf"),
+      `resource "aws_s3_bucket" "logs" {\n  bucket = var.logs_bucket\n}\n`,
+    );
+    return cwd;
+  }
+
+  const INVENTORY = {
+    schema: "infraharvest/ocsf-inventory/v1",
+    redaction: { ids_hashed: false, addresses_dropped: false },
+    events: [
+      {
+        class_uid: 5023,
+        cloud: { provider: "AWS", account: { uid: "123456789012" }, region: "eu-west-2" },
+        resources: [
+          {
+            type: "aws_s3_bucket",
+            uid: BUCKET_ARN,
+            uid_alt: "acme-prod-logs",
+            iac: { outcome_id: 1, outcome: "Written", address: "aws_s3_bucket.logs", path: ROOT },
+          },
+        ],
+      },
+    ],
+  };
+
+  it("joins the finding to the inventory's file and reports where it joined", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    const out = await ingest(makeCtx(cwd), { iac_inventory: "iac-inventory.json" });
+    expect(out.unmapped).toEqual([]);
+    // concerns render as a table: the row carries the file and line the join found
+    expect(out.__text).toContain(`,${ROOT}/main.tf,1,`);
+    expect((out.summary as Record<string, number>).total).toBe(1);
+    expect(out.iac_inventory).toMatchObject({ used: true, resources: 1, malformed: 0 });
+    expect(out.__text).toContain("via: inventory_uid");
+    expect(out.__text).toContain("full_address: aws_s3_bucket.logs");
+    expect(out.__text).toContain(`path: ${ROOT}`);
+  });
+
+  it("without an inventory the same finding is unmapped, as before, and the result says nothing of one", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    const out = await ingest(makeCtx(cwd));
+    expect((out.summary as Record<string, number>).total).toBe(0);
+    expect((out.summary as Record<string, number>).unmapped).toBe(1);
+    expect(out.__text).toContain(",no_resource_match,");
+    expect(out).not.toHaveProperty("iac_inventory");
+  });
+
+  it("takes the inventory from $INFRAWEAVER_IAC_INVENTORY_PATH, which the operator sets", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    const saved = process.env.INFRAWEAVER_IAC_INVENTORY_PATH;
+    process.env.INFRAWEAVER_IAC_INVENTORY_PATH = join(cwd, "iac-inventory.json");
+    try {
+      const out = await ingest(makeCtx(cwd));
+      expect((out.summary as Record<string, number>).total).toBe(1);
+      expect(out.iac_inventory).toMatchObject({ used: true });
+    } finally {
+      if (saved === undefined) delete process.env.INFRAWEAVER_IAC_INVENTORY_PATH;
+      else process.env.INFRAWEAVER_IAC_INVENTORY_PATH = saved;
+    }
+  });
+
+  it("falls back to the heuristic, by name, for an inventory it cannot use", async () => {
+    const cases: [Record<string, unknown> | string, string][] = [
+      [{ ...INVENTORY, redaction: { ids_hashed: true } }, "iac_inventory_ids_hashed"],
+      [{ ...INVENTORY, redaction: { addresses_dropped: true } }, "iac_inventory_addresses_dropped"],
+      [{ schema: "other/v1", events: [] }, "iac_inventory_invalid"],
+    ];
+    for (const [inventory, code] of cases) {
+      const cwd = inventoryWorkspace(inventory as Record<string, unknown>);
+      const out = await ingest(makeCtx(cwd), { iac_inventory: "iac-inventory.json" });
+      // the run still succeeds and the feed is still read
+      expect(out.found).toBe(true);
+      expect(out.iac_inventory).toMatchObject({ used: false, code });
+      expect((out.summary as Record<string, number>).unmapped).toBe(1);
+    }
+  });
+
+  it("names a missing, unparsable or non-JSON inventory, never an error", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    const missing = await ingest(makeCtx(cwd), { iac_inventory: "nope.json" });
+    expect(missing.iac_inventory).toMatchObject({ used: false, code: "iac_inventory_not_found" });
+    writeFileSync(join(cwd, "bad.json"), "{not json");
+    const bad = await ingest(makeCtx(cwd), { iac_inventory: "bad.json" });
+    expect(bad.iac_inventory).toMatchObject({ used: false, code: "iac_inventory_parse_error" });
+  });
+
+  it("refuses an inventory that is not a regular file instead of hanging on it", () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    // a directory and a FIFO: readFileSync on the FIFO would block forever
+    mkdirSync(join(cwd, "a-dir.json"));
+    execFileSync("mkfifo", [join(cwd, "pipe.json")]);
+    return Promise.all(
+      ["a-dir.json", "pipe.json"].map(async (p) => {
+        const out = await ingest(makeCtx(cwd), { iac_inventory: p });
+        expect(out.iac_inventory).toMatchObject({ used: false, code: "iac_inventory_unreadable" });
+        expect(String(out.__text)).toContain("not a regular file");
+      }),
+    );
+  });
+
+  it("never shows an absolute runner path for the inventory", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    const used = await ingest(makeCtx(cwd), { iac_inventory: "iac-inventory.json" });
+    expect((used.iac_inventory as { source_file: string }).source_file).toBe("iac-inventory.json");
+    const missing = await ingest(makeCtx(cwd), { iac_inventory: "sub/nope.json" });
+    expect((missing.iac_inventory as { reason: string }).reason).toBe(
+      "no inventory file at sub/nope.json",
+    );
+    process.env.INFRAWEAVER_IAC_INVENTORY_PATH = join(cwd, "env-missing.json");
+    try {
+      const env = await ingest(makeCtx(cwd));
+      expect((env.iac_inventory as { reason: string }).reason).toBe(
+        "no inventory file at env-missing.json",
+      );
+    } finally {
+      delete process.env.INFRAWEAVER_IAC_INVENTORY_PATH;
+    }
+  });
+
+  it("confines an agent-named inventory to the workspace", async () => {
+    const cwd = inventoryWorkspace(INVENTORY);
+    const outside = mkdtempSync(join(tmpdir(), "iw-inv-out-"));
+    dirs.push(outside);
+    writeFileSync(join(outside, "inv.json"), JSON.stringify(INVENTORY));
+    symlinkSync(join(outside, "inv.json"), join(cwd, "link.json"));
+    for (const p of ["../../etc/passwd", join(outside, "inv.json"), "link.json"]) {
+      const out = await ingest(makeCtx(cwd), { iac_inventory: p });
+      expect(out.iac_inventory).toMatchObject({
+        used: false,
+        code: "iac_inventory_outside_workspace",
+      });
+    }
   });
 });

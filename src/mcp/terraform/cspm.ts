@@ -1,7 +1,19 @@
+import { posix } from "node:path";
 import { type } from "arktype";
-import { BLOCK_LABEL, unquoteLabel } from "#app/mcp/terraform/hcl";
+import {
+  BLOCK_LABEL,
+  parseBlocks,
+  topLevelAssignments,
+  unquoteLabel,
+} from "#app/mcp/terraform/hcl";
+import {
+  type IacInventory,
+  type InventoryEntry,
+  joinResource,
+  splitAddress,
+} from "#app/mcp/terraform/iacInventory";
 import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
-import { neutralizeOptional } from "#app/mcp/untrustedContent";
+import { neutralizeMarkup, neutralizeOptional } from "#app/mcp/untrustedContent";
 
 /**
  * Ingest EXTERNAL findings — a CSPM / cloud-security alert feed the customer already
@@ -35,6 +47,21 @@ const ExternalResource = type({
   "id?": "string",
   /** A cloud ARN — correlated by looking for a resource whose identifier is a suffix. */
   "arn?": "string",
+  /** The scanner's canonical resource id (an ARN, an ARM id, a Google full name).
+   *  Joined to the IaC inventory's `uid`. */
+  "uid?": "string",
+  /** The scanner's cloud type (`AwsS3Bucket`), NOT a Terraform type. Only the
+   *  inventory join reads it, to tell a bucket from a topic of the same name. */
+  "cloud_type?": "string",
+  /** Cloud account / subscription / project and region of the resource, so a name
+   *  shared by two accounts or regions is not joined to the wrong one. */
+  "account?": "string",
+  "region?": "string",
+  /** With `address`: the module call the resource is in, and the directory of the
+   *  root that holds the call — what the IaC inventory says. An `address` plus a
+   *  `path` is matched in that directory, through that module chain. */
+  "module_address?": "string",
+  "path?": "string",
   /** Cloud TAG VALUES (lower-cased) offered as a last-resort correlation hint,
    *  e.g. a `Name` tag that also appears in the resource block. Lowest priority
    *  and deliberately strict: see the tag pass in `matchResource`. */
@@ -151,6 +178,149 @@ export function indexTfResources(
   return index;
 }
 
+/** A `module "name" { source = … }` call, for walking an address's module chain. */
+export interface TfModuleCall {
+  name: string;
+  file: string;
+  /** 1-based line of the `module` header. */
+  line: number;
+  /** The `source` as written, or "" when the block has none. */
+  source: string;
+}
+
+/** Index every `module` call across the given `.tf` files. */
+export function indexTfModuleCalls(
+  files: ReadonlyArray<{ file: string; hcl: string }>,
+): TfModuleCall[] {
+  const out: TfModuleCall[] = [];
+  for (const { file, hcl } of files) {
+    for (const block of parseBlocks(hcl, ["module"])) {
+      const name = block.labels[0];
+      if (!name) continue;
+      const raw = topLevelAssignments(block.body).find((a) => a.name === "source")?.value ?? "";
+      out.push({ name, file, line: block.line, source: /^"([^"]*)"$/.exec(raw)?.[1] ?? "" });
+    }
+  }
+  return out;
+}
+
+const dirOf = (file: string): string => {
+  const d = posix.dirname(file.replace(/\\/g, "/"));
+  return d === "." ? "" : d;
+};
+
+/** A local module source (`./x`, `../x`) — the only kind whose code is in the repo. */
+const isLocalSource = (source: string): boolean => /^\.{1,2}(\/|$)/.test(source);
+
+/** Lookup tables over one index, built once however many findings are matched. */
+interface Locator {
+  modules: TfModuleCall[];
+  resources: Map<string, TfResourceEntry[]>;
+  calls: Map<string, TfModuleCall[]>;
+  dirs: Set<string>;
+}
+const locators = new WeakMap<object, Locator>();
+
+function locatorFor(index: TfResourceEntry[], modules: TfModuleCall[]): Locator {
+  const cached = locators.get(index);
+  if (cached && cached.modules === modules) return cached;
+  const resources = new Map<string, TfResourceEntry[]>();
+  const calls = new Map<string, TfModuleCall[]>();
+  const dirs = new Set<string>();
+  const add = <T>(map: Map<string, T[]>, key: string, value: T) => {
+    const list = map.get(key);
+    if (list) list.push(value);
+    else map.set(key, [value]);
+  };
+  for (const e of index) {
+    const d = dirOf(e.file);
+    dirs.add(d);
+    add(resources, `${d}\0${e.address}`, e);
+  }
+  for (const c of modules) {
+    const d = dirOf(c.file);
+    dirs.add(d);
+    add(calls, `${d}\0${c.name}`, c);
+  }
+  const built: Locator = { modules, resources, calls, dirs };
+  locators.set(index, built);
+  return built;
+}
+
+export type LocateResult =
+  | { kind: "found"; entry: TfResourceEntry; calls: TfModuleCall[] }
+  /** The address is not in the code at `path` any more (or never was). */
+  | { kind: "not_found" }
+  /** More than one place in the repo fits the address and path. */
+  | { kind: "ambiguous" }
+  /** A module in the chain has a source outside the repo (registry, git, a
+   *  variable): the resource's code is not here to edit. */
+  | { kind: "module_not_in_repo"; call: TfModuleCall };
+
+/**
+ * Where an inventory address lives: the root directory `path`, then the module
+ * chain of the address — each `module "x"` call in the root and, through its
+ * LOCAL source, in the module that call names — then the `type.name` of the
+ * resource in the last directory. `path` is relative to Import's output
+ * directory, which is somewhere under the repo, so a directory matches when it
+ * IS `path` or ends in `/path`; an exact match is preferred over a suffix one,
+ * and anything left that is not exactly one place is `ambiguous`.
+ */
+export function locateResource(
+  address: string,
+  path: string,
+  index: TfResourceEntry[],
+  modules: TfModuleCall[] = [],
+): LocateResult {
+  const split = splitAddress(address);
+  if (!split) return { kind: "not_found" };
+  const loc = locatorFor(index, modules);
+  const all = [...loc.dirs];
+  // Candidate roots, most specific first; the first set that holds the resource wins.
+  const rootSets =
+    path === "."
+      ? [[""], all]
+      : [all.filter((d) => d === path), all.filter((d) => d.endsWith(`/${path}`))];
+
+  const found = new Map<TfResourceEntry, TfModuleCall[]>();
+  let remote: TfModuleCall | null = null;
+  for (const roots of rootSets) {
+    if (found.size > 0) break;
+    for (const root of roots) {
+      let dir = root;
+      const chain: TfModuleCall[] = [];
+      let ok = true;
+      for (const name of split.modules) {
+        const hits = loc.calls.get(`${dir}\0${name}`) ?? [];
+        const call = hits.length === 1 ? hits[0] : undefined;
+        if (!call) {
+          ok = false;
+          break;
+        }
+        chain.push(call);
+        if (!isLocalSource(call.source)) {
+          remote ??= call;
+          ok = false;
+          break;
+        }
+        dir = posix.normalize(posix.join(dir, call.source)).replace(/^\.$/, "");
+        if (dir === ".." || dir.startsWith("../")) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      for (const e of loc.resources.get(`${dir}\0${split.resource}`) ?? []) found.set(e, chain);
+    }
+  }
+  if (found.size === 1) {
+    const [[entry, calls]] = [...found.entries()] as [[TfResourceEntry, TfModuleCall[]]];
+    return { kind: "found", entry, calls };
+  }
+  if (found.size > 1) return { kind: "ambiguous" };
+  return remote ? { kind: "module_not_in_repo", call: remote } : { kind: "not_found" };
+}
+
 // --- mapping -----------------------------------------------------------------
 
 /** The final `type.name` of a possibly module-qualified address. */
@@ -165,9 +335,18 @@ function bareAddress(address: string): string {
 export function matchResource(
   finding: ExternalFinding,
   index: TfResourceEntry[],
+  modules: TfModuleCall[] = [],
 ): TfResourceEntry | null {
   const r = finding.resource;
   if (!r) return null;
+
+  // 1a. A FULL address with the directory of its root (what the IaC inventory
+  // gives): walk the module chain from that root rather than dropping the module
+  // prefix, which would match a same-named resource in another module or root.
+  if (r.address && r.path) {
+    const located = locateResource(r.address, r.path, index, modules);
+    if (located.kind === "found") return located.entry;
+  }
 
   // 1. Explicit Terraform address.
   if (r.address) {
@@ -219,18 +398,94 @@ export function matchResource(
   return null;
 }
 
+/**
+ * Why an alert couldn't be mapped to a resource in code, as a stable code a
+ * consumer can branch on (the `reason` text is for people):
+ *
+ * - `no_resource_match` — nothing in the inventory (if one was given) or the HCL;
+ * - `no_resource_identifier` — the alert names no resource at all;
+ * - `unmanaged_left_out` / `unmanaged_excluded` / `unmanaged_not_imported` — the
+ *   inventory knows the resource but Import wrote no configuration for it: no PR,
+ *   import it first;
+ * - `inventory_ambiguous` — two or more inventory entries fit the alert;
+ * - `inventory_entry_incomplete` — the entry is Written but names no address or path;
+ * - `inventory_address_not_in_code` — the inventory's address is not at its path any
+ *   more (the code changed since Import ran), or is there more than once;
+ * - `module_source_not_in_repo` — the resource is in a module whose code is not in
+ *   the repo (registry, git, a variable).
+ */
+type UnmappedCode =
+  | "no_resource_match"
+  | "no_resource_identifier"
+  | "unmanaged_left_out"
+  | "unmanaged_excluded"
+  | "unmanaged_not_imported"
+  | "inventory_ambiguous"
+  | "inventory_entry_incomplete"
+  | "inventory_address_not_in_code"
+  | "module_source_not_in_repo";
+
 /** Why an alert couldn't be mapped to a resource in code (for honest reporting). */
 interface UnmappedFinding {
   rule_id: string;
   provider: string | null;
   resource: ExternalFinding["resource"] | null;
+  code: UnmappedCode;
   reason: string;
+  /** What the inventory said, when it was the reason. Text is markup-neutralised. */
+  inventory?: {
+    outcome: string | null;
+    address: string | null;
+    module_address: string | null;
+    path: string | null;
+  };
+  /** The module call whose source is outside the repo. */
+  module_call?: { file: string; line: number; address: string; source: string };
+}
+
+/** How a mapped alert reached its resource. */
+type MatchVia = "inventory_uid" | "inventory_import_id" | "heuristic";
+
+/** Where a mapped alert's resource is: what the fix needs besides file:line. */
+interface MatchedFinding {
+  /** The id of the concern this alert became. */
+  concern_id: string;
+  via: MatchVia;
+  /** The resource's address in its file (`type.name`). */
+  address: string;
+  /** The full address with its module chain, when the inventory named one. */
+  full_address: string | null;
+  module_address: string | null;
+  /** The root directory the inventory named. */
+  path: string | null;
+  /** The `module` calls from the root to the resource's file. */
+  module_calls: Array<{ file: string; line: number; address: string }>;
 }
 
 export interface MappedExternalFindings {
   concerns: Concern[];
   unmapped: UnmappedFinding[];
+  matches: MatchedFinding[];
 }
+
+export interface MapExternalOptions {
+  /** Import's OCSF inventory. Absent: the HCL heuristic alone, as before. */
+  inventory?: IacInventory;
+  /** The repo's `module` calls, for resolving an inventory address through modules. */
+  modules?: TfModuleCall[];
+}
+
+const UNMANAGED_CODES = {
+  "Left Out": "unmanaged_left_out",
+  Excluded: "unmanaged_excluded",
+  "Not Imported": "unmanaged_not_imported",
+} as const;
+
+const UNMANAGED_TEXT = {
+  "Left Out": "Import could not import or generate it",
+  Excluded: "the selection, or its owner, excluded it from the import",
+  "Not Imported": "it was listed but not taken on",
+} as const;
 
 const SEVERITY_WORDS: Record<string, Severity> = {
   critical: "critical",
@@ -275,16 +530,100 @@ function ruleToken(finding: ExternalFinding): string {
 export function mapExternalFindings(
   findings: ReadonlyArray<ExternalFinding>,
   index: TfResourceEntry[],
+  options: MapExternalOptions = {},
 ): MappedExternalFindings {
   const concerns: Concern[] = [];
   const unmapped: UnmappedFinding[] = [];
+  const matches: MatchedFinding[] = [];
+  const modules = options.modules ?? [];
   for (const finding of findings) {
-    const match = matchResource(finding, index);
+    const base = {
+      rule_id: finding.rule_id,
+      provider: finding.provider ?? null,
+      resource: finding.resource ?? null,
+    };
+    let match: TfResourceEntry | null = null;
+    let via: MatchVia = "heuristic";
+    let located: Extract<LocateResult, { kind: "found" }> | null = null;
+    let inventoryAddress: InventoryEntry | null = null;
+
+    // The join: the cloud resource id against Import's inventory, which names the
+    // exact address and root. A hit decides the finding — it is never second-guessed
+    // by the heuristic, which could pin a resource Import wrote elsewhere.
+    const joined =
+      options.inventory && finding.resource
+        ? joinResource(finding.resource, finding.provider, options.inventory)
+        : ({ kind: "none" } as const);
+    if (joined.kind === "ambiguous") {
+      unmapped.push({
+        ...base,
+        code: "inventory_ambiguous",
+        reason: `${joined.candidates} entries of the IaC inventory fit this alert's cloud resource, so it is not pinned to either`,
+      });
+      continue;
+    }
+    if (joined.kind === "unmanaged") {
+      const outcome = joined.entry.outcome ?? "Not Imported";
+      unmapped.push({
+        ...base,
+        code: UNMANAGED_CODES[outcome as keyof typeof UNMANAGED_CODES] ?? "unmanaged_not_imported",
+        reason: `no Terraform manages this resource: Import did not write its configuration (${outcome}: ${UNMANAGED_TEXT[outcome as keyof typeof UNMANAGED_TEXT] ?? "it was not taken on"}) — import it first`,
+        inventory: inventoryDetail(joined.entry),
+      });
+      continue;
+    }
+    if (joined.kind === "matched") {
+      const entry = joined.entry;
+      if (!entry.address || !entry.path) {
+        unmapped.push({
+          ...base,
+          code: "inventory_entry_incomplete",
+          reason:
+            "the IaC inventory has this resource as written but names no address or path for it",
+          inventory: inventoryDetail(entry),
+        });
+        continue;
+      }
+      const result = locateResource(entry.address, entry.path, index, modules);
+      if (result.kind === "module_not_in_repo") {
+        unmapped.push({
+          ...base,
+          code: "module_source_not_in_repo",
+          reason:
+            "the resource is in a module whose code is not in this repo (a registry, git or variable source), so there is no resource block here to fix",
+          inventory: inventoryDetail(entry),
+          module_call: {
+            file: result.call.file,
+            line: result.call.line,
+            address: `module.${neutralizeMarkup(result.call.name)}`,
+            source: neutralizeMarkup(result.call.source),
+          },
+        });
+        continue;
+      }
+      if (result.kind !== "found") {
+        unmapped.push({
+          ...base,
+          code: "inventory_address_not_in_code",
+          reason:
+            result.kind === "ambiguous"
+              ? "more than one place in the repo fits the inventory's address and path"
+              : "the inventory's address is not in the code at its path any more — the code changed since Import ran, or the inventory is from another checkout",
+          inventory: inventoryDetail(entry),
+        });
+        continue;
+      }
+      match = result.entry;
+      located = result;
+      via = joined.via;
+      inventoryAddress = entry;
+    } else {
+      match = matchResource(finding, index, modules);
+    }
     if (!match) {
       unmapped.push({
-        rule_id: finding.rule_id,
-        provider: finding.provider ?? null,
-        resource: finding.resource ?? null,
+        ...base,
+        code: finding.resource ? "no_resource_match" : "no_resource_identifier",
         reason: finding.resource
           ? "no Terraform resource in the repo matched this alert's cloud resource"
           : "the alert carries no resource identifier to map",
@@ -299,18 +638,43 @@ export function mapExternalFindings(
     // covered once instead of each having to remember. See mcp/untrustedContent.ts.
     const evidence =
       neutralizeOptional(finding.title) ?? neutralizeOptional(finding.message) ?? finding.rule_id;
-    concerns.push(
-      buildConcern({
-        source: "reviewer",
-        rule: ruleToken(finding),
-        file: match.file,
-        line: match.line,
-        severity: normalizeExternalSeverity(finding.severity),
-        category: "security",
-        evidence,
-        remediation_hint: neutralizeOptional(finding.remediation),
-      }),
-    );
+    const concern = buildConcern({
+      source: "reviewer",
+      rule: ruleToken(finding),
+      file: match.file,
+      line: match.line,
+      severity: normalizeExternalSeverity(finding.severity),
+      category: "security",
+      evidence,
+      remediation_hint: neutralizeOptional(finding.remediation),
+    });
+    concerns.push(concern);
+    const chain = located?.calls ?? [];
+    matches.push({
+      concern_id: concern.id,
+      via,
+      address: match.address,
+      full_address: inventoryAddress?.address ? neutralizeMarkup(inventoryAddress.address) : null,
+      module_address: inventoryAddress?.moduleAddress
+        ? neutralizeMarkup(inventoryAddress.moduleAddress)
+        : null,
+      path: inventoryAddress?.path ? neutralizeMarkup(inventoryAddress.path) : null,
+      module_calls: chain.map((c) => ({
+        file: c.file,
+        line: c.line,
+        address: `module.${neutralizeMarkup(c.name)}`,
+      })),
+    });
   }
-  return { concerns, unmapped };
+  return { concerns, unmapped, matches };
+}
+
+/** What the inventory said about an entry, for an unmapped alert's report. */
+function inventoryDetail(entry: InventoryEntry): NonNullable<UnmappedFinding["inventory"]> {
+  return {
+    outcome: entry.outcome,
+    address: neutralizeOptional(entry.address),
+    module_address: neutralizeOptional(entry.moduleAddress),
+    path: neutralizeOptional(entry.path),
+  };
 }

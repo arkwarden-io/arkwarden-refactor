@@ -169,6 +169,16 @@ describe("parseProwlerOcsf", () => {
     expect(f?.resource?.type).toBeUndefined();
   });
 
+  it("carries the canonical uid, cloud type, account and region for the inventory join", () => {
+    const f = parseProwlerOcsf([finding()]).findings[0];
+    expect(f?.resource).toMatchObject({
+      uid: "arn:aws:s3:::acme-prod-logs",
+      cloud_type: "AwsS3Bucket",
+      account: "1234567890",
+      region: "eu-west-2",
+    });
+  });
+
   it("counts PASS / MANUAL / muted without mapping them", () => {
     const { findings, summary } = parseProwlerOcsf([
       finding(),

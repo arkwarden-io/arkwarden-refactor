@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
@@ -13,10 +13,16 @@ import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/c
 import {
   type ExternalFinding,
   ExternalFindingsFile,
+  indexTfModuleCalls,
   indexTfResources,
   mapExternalFindings,
 } from "#app/mcp/terraform/cspm";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
+import {
+  type IacInventory,
+  type InventoryRejectCode,
+  parseIacInventory,
+} from "#app/mcp/terraform/iacInventory";
 import {
   isProwlerOcsf,
   isUnterminatedJsonArray,
@@ -37,6 +43,9 @@ const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
     "path to a CSPM / external-findings JSON file. Defaults to $INFRAWEAVER_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
   ),
+  "iac_inventory?": type.string.describe(
+    "path to Import's OCSF inventory (`infraharvest export --format ocsf`, schema infraharvest/ocsf-inventory/v1). When given, each alert is joined to the exact Terraform address and file by its cloud resource id before the HCL heuristic runs. Defaults to $INFRAWEAVER_IAC_INVENTORY_PATH; with neither, only the heuristic runs.",
+  ),
   "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
@@ -50,6 +59,108 @@ const IngestExternalFindingsParams = type({
  * one shot — cap it well below V8's ~1 GiB string limit so a hostile or
  * runaway feed degrades to a named skip instead of an OOM crash. */
 export const MAX_FEED_BYTES = 100 * 1024 * 1024;
+
+/** the IaC inventory is untrusted input of the same kind: one event per cloud
+ * resource, parsed whole, but a far smaller ceiling than the feed — an
+ * inventory this size already holds a million resources. */
+const MAX_INVENTORY_BYTES = 32 * 1024 * 1024;
+
+/** How a file is named in output: the workspace-relative path, or the bare file
+ * name for the operator's own env path — never an absolute runner path. */
+function displayPath(cwd: string, file: string, inWorkspace: boolean): string {
+  if (!inWorkspace) return basename(file);
+  const rel = relative(cwd, file);
+  return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? basename(file) : rel;
+}
+
+type InventoryLoad =
+  | { used: true; inventory: IacInventory; source_file: string }
+  | {
+      used: false;
+      code:
+        | InventoryRejectCode
+        | "iac_inventory_not_found"
+        | "iac_inventory_outside_workspace"
+        | "iac_inventory_unreadable"
+        | "iac_inventory_parse_error";
+      reason: string;
+    };
+
+/**
+ * Read and validate Import's OCSF inventory. Never an error and never a failed
+ * run: an inventory that cannot be used is a NAMED reason on the result and the
+ * HCL heuristic carries on, as an unreadable Prowler row degrades to `unmapped`
+ * rather than breaking the scan. The file is untrusted input: confined to the
+ * workspace when the agent names it, size-gated before the read, validated, and
+ * only ever compared, never executed or used as a path to read.
+ */
+function loadInventory(
+  cwd: string,
+  param: string | undefined,
+  envPath: string | undefined,
+): InventoryLoad | null {
+  if (!param && !envPath) return null;
+  let file: string;
+  const inWorkspace = Boolean(param);
+  try {
+    // an agent-supplied path is confined to the workspace; only the operator's
+    // env var stays free (see the findings feed in the tool below).
+    file = param ? resolveWithinCwd(cwd, param) : (envPath as string);
+  } catch (error) {
+    return { used: false, code: "iac_inventory_outside_workspace", reason: errorMessage(error) };
+  }
+  const shown = displayPath(cwd, file, inWorkspace);
+  try {
+    const stat = statSync(file);
+    // A FIFO, socket or device would hang or never end in readFileSync.
+    if (!stat.isFile()) {
+      return {
+        used: false,
+        code: "iac_inventory_unreadable",
+        reason: `the inventory at ${shown} is not a regular file`,
+      };
+    }
+    const size = stat.size;
+    if (size > MAX_INVENTORY_BYTES) {
+      return {
+        used: false,
+        code: "iac_inventory_too_large",
+        reason: `the inventory at ${shown} is ${size} bytes, over the ${MAX_INVENTORY_BYTES}-byte cap`,
+      };
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    return code && code !== "ENOENT"
+      ? {
+          used: false,
+          code: "iac_inventory_unreadable",
+          reason: `the inventory at ${shown} exists but could not be read (${code})`,
+        }
+      : { used: false, code: "iac_inventory_not_found", reason: `no inventory file at ${shown}` };
+  }
+  const raw = readTextCapped(file, MAX_INVENTORY_BYTES);
+  if (raw === null) {
+    return {
+      used: false,
+      code: "iac_inventory_unreadable",
+      reason: `the inventory at ${shown} could not be read`,
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      used: false,
+      code: "iac_inventory_parse_error",
+      reason: `could not parse JSON at ${shown}`,
+    };
+  }
+  const result = parseIacInventory(parsed);
+  return result.ok
+    ? { used: true, inventory: result.inventory, source_file: shown }
+    : { used: false, code: result.code, reason: result.reason };
+}
 
 /** Read every `.tf` file under `cwd` into `{ file, hcl }` pairs for the resource index. */
 function readTfFiles(cwd: string): { file: string; hcl: string }[] {
@@ -84,7 +195,9 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       "to the exact Terraform resource in the repo, so a runtime cloud finding can enter Remediate WITHOUT " +
       `${PRODUCT_NAME} holding cloud credentials — the customer's tool holds them and emits the JSON; we only read ` +
       "its output. Alerts are matched to a resource by Terraform address, then type+name, then by correlating " +
-      "a cloud id / ARN against the resource block's values. Mapped alerts become `reviewer`-source concerns " +
+      "a cloud id / ARN against the resource block's values; with Import's OCSF inventory (`iac_inventory`) " +
+      "each alert is first joined to the exact address and file by its cloud resource id, and a resource Import " +
+      "left out comes back under `unmapped` as `unmanaged_*` (import it first — never a fix). Mapped alerts become `reviewer`-source concerns " +
       "at the resource's file:line and return the SAME { concerns, groups, summary } shape as terraform_scan; " +
       "as `reviewer` concerns they are not-code-verifiable by the ✗→✓ re-scan unless the misconfig also fires " +
       "a local scanner rule (rely on terraform_validate + your explanation). Alerts that can't be tied to a " +
@@ -200,8 +313,29 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         findings = feed.findings;
       }
 
-      const index = indexTfResources(readTfFiles(cwd));
-      const { concerns: mapped, unmapped } = mapExternalFindings(findings, index);
+      const tfFiles = readTfFiles(cwd);
+      const index = indexTfResources(tfFiles);
+      const loaded = loadInventory(
+        cwd,
+        input.iac_inventory,
+        actionEnv.INFRAWEAVER_IAC_INVENTORY_PATH,
+      );
+      if (loaded && !loaded.used) {
+        log.warning(
+          `» ingest_external_findings: IaC inventory not used (${loaded.code}): ${loaded.reason} — mapping by the HCL heuristic alone`,
+        );
+      }
+      const {
+        concerns: mapped,
+        unmapped,
+        matches,
+      } = mapExternalFindings(
+        findings,
+        index,
+        loaded?.used
+          ? { inventory: loaded.inventory, modules: indexTfModuleCalls(tfFiles) }
+          : undefined,
+      );
 
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
@@ -251,6 +385,19 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
           groups: groups.length,
           by_severity,
         },
+        // Present only when an inventory was asked for: whether it joined, and if
+        // not, the named reason the heuristic carried on alone.
+        ...(loaded
+          ? {
+              iac_inventory: loaded.used
+                ? {
+                    used: true as const,
+                    source_file: loaded.source_file,
+                    ...loaded.inventory.summary,
+                  }
+                : { used: false as const, code: loaded.code, reason: loaded.reason },
+            }
+          : {}),
         // Prowler-only: the pass/manual/muted tallies the failures alone can't
         // convey — a requirement is only "covered" if its checks actually ran.
         ...(prowler ? { feed: { format: "prowler-ocsf" as const, ...prowler } } : {}),
@@ -263,6 +410,9 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         // Surfaced honestly so an alert with no matching resource in code is visible,
         // not silently swallowed — the operator can widen the repo or fix the mapping.
         unmapped,
+        // Where each mapped alert's resource is, by concern id: its address, the
+        // inventory's full address and root, and the module calls to its file.
+        matches,
         ...(cappedBlock ? { capped: cappedBlock } : {}),
         // LLM01: this feed is the least-obvious attacker-influenced channel into
         // the agent's context — an OCSF `description` arrives looking exactly
