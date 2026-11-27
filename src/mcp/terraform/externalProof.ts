@@ -4,7 +4,12 @@ import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";
 import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
 import { collectNativeSkips } from "#app/mcp/terraform/suppressions";
 import { CANONICAL_CLASSES } from "#app/mcp/terraform/taxonomy";
-import { type Concern, canonicalTrivyRule, concernKeyOf } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  canonicalTrivyRule,
+  concernKeyOf,
+  type ScannerSkips,
+} from "#app/mcp/terraform/types";
 import { siteOf } from "#app/mcp/terraform/verifySites";
 
 /**
@@ -19,7 +24,8 @@ import { siteOf } from "#app/mcp/terraform/verifySites";
  * - the rule fires on that resource now                  — `still_firing`
  * - it fired there before and a skip comment on the
  *   resource, an ignore file or a Checkov config now
- *   silences it                                           — `suppressed`
+ *   silences it, or the scanner itself reports it
+ *   skipped on that resource                              — `suppressed`
  * - it fired there before, and the resource is gone from
  *   the file or the rule now fires somewhere it did not   — `not_placed`
  * - it never fired on that resource (or there was no
@@ -38,12 +44,14 @@ export type StaticRuleStatus =
   | "cleared"
   /** fires on the resource now (or on something in the file that cannot be placed) */
   | "still_firing"
-  /** fired on the resource before, and a skip comment, ignore file or config now silences the scanner */
+  /** fired on the resource before, and a skip comment, ignore file or config now silences the
+   *  scanner, or the scanner reports the rule skipped on the resource */
   | "suppressed"
   /** the rule is quiet, but the resource is no longer declared in the file, or the rule now
    *  fires on a resource it did not fire on before: its silence says nothing about this one */
   | "not_placed"
-  /** the rule is quiet and a skip file that could name it could not be read: it may be a skip */
+  /** the rule is quiet and a skip file that could name it, or the scanner's own report of what
+   *  its skips silenced, could not be read: it may be a skip */
   | "skip_unreadable"
   /** did not fire on the resource before either, so its passing shows nothing */
   | "not_flagged_before"
@@ -165,7 +173,19 @@ function trivyIgnoreNames(text: string, name: string, bare: string): FileSkip {
     : null;
 }
 
-/** Whether a Checkov config's `skip-check` lists the rule (a trailing `*` is a prefix). */
+/** whether a config value is set to anything at all (fail closed: any value but an empty one) */
+function isSet(value: unknown): boolean {
+  if (value === undefined || value === null || value === false) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  return !Array.isArray(value) || value.length > 0;
+}
+
+/**
+ * Whether a Checkov config can silence the rule: its `skip-check` lists it (a trailing `*` is a
+ * prefix), or it names a `skip-path` or a `baseline`, which hide whatever they cover from the
+ * report without saying which rules. Those two are read as a skip for every rule: the config is
+ * all there is to go on, and a silence it may explain proves nothing.
+ */
 function checkovConfigNames(text: string, bare: string): FileSkip {
   let doc: unknown;
   try {
@@ -175,7 +195,9 @@ function checkovConfigNames(text: string, bare: string): FileSkip {
   }
   if (doc === null || doc === undefined) return null;
   if (typeof doc !== "object") return "unreadable";
-  const raw = (doc as Record<string, unknown>)["skip-check"];
+  const config = doc as Record<string, unknown>;
+  if (isSet(config["skip-path"]) || isSet(config.baseline)) return "suppressed";
+  const raw = config["skip-check"];
   const ids = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [])
     .filter((v): v is string => typeof v === "string")
     .map((v) => v.trim().toLowerCase());
@@ -220,6 +242,42 @@ function skippedInFiles(
   return result;
 }
 
+/** Whether the scanner's own skip run reports the rule failing on the resource. */
+function failingInSkipRun(
+  skips: ScannerSkips | undefined,
+  key: string,
+  address: string,
+  read: (file: string) => string | null,
+): boolean {
+  if (skips === undefined || !skips.read) return false;
+  return skips.failing.some((c) => {
+    if (concernKeyOf(c) !== key) return false;
+    const site = siteOf(c, read);
+    return site === null || site === address;
+  });
+}
+
+/**
+ * Whether the scanner itself reports the rule silenced on the resource: `suppressed` when it
+ * names the rule on that resource (or where it cannot be told which resource), `unread` when it
+ * was asked and could not say, null when it said there is none or was not asked.
+ */
+function skippedAtRuntime(
+  skips: ScannerSkips | undefined,
+  key: string,
+  address: string,
+  read: (file: string) => string | null,
+): "suppressed" | "unread" | null {
+  if (skips === undefined) return null;
+  if (!skips.read) return "unread";
+  const silenced = skips.suppressed.some((c) => {
+    if (concernKeyOf(c) !== key) return false;
+    const site = siteOf(c, read);
+    return site === null || site === address;
+  });
+  return silenced ? "suppressed" : null;
+}
+
 export function externalProofs(params: {
   concernIds: readonly string[];
   proofs: ReadonlyMap<string, ExternalFixProof> | undefined;
@@ -231,6 +289,14 @@ export function externalProofs(params: {
   baselineKeys: ReadonlySet<string> | null;
   /** per key, the resources the rule fired on in the first scan of the run */
   firstSites: ReadonlyMap<string, ReadonlySet<string | null>>;
+  /**
+   * What each scanner that was asked says its skips silenced, by source (Checkov's
+   * `skipped_checks`). A rule it names on the resource is `suppressed` however the skip was
+   * written, which the static reading of comments and config files is a second layer to. A
+   * scanner that was asked and could not say leaves its rules `skip_unreadable`; one that was
+   * not asked (Trivy offers no such report for `trivy config`) leaves only the static layer.
+   */
+  skips?: ReadonlyMap<string, ScannerSkips> | undefined;
   read: (file: string) => string | null;
 }): ExternalProofs {
   const out: ExternalProofs = { static: [], planOnly: [] };
@@ -269,6 +335,10 @@ export function externalProofs(params: {
         // a finding the scanner reports outside any resource block cannot be told
         // from this one, so it counts against the fix
         status = "still_firing";
+      } else if (failingInSkipRun(params.skips?.get(source), key, address, params.read)) {
+        // the skip run's `--check` overrides what the config leaves out of the plain run, and
+        // it says the rule fails here: the plain run's silence was the config's
+        status = "still_firing";
       } else if (params.baselineKeys === null) {
         status = "no_baseline";
       } else if (!params.baselineKeys.has(key)) {
@@ -283,16 +353,25 @@ export function externalProofs(params: {
           // declared, and wherever the rule fires now it already fired before the fix
           const declared = new Set(declaredAddresses(text ?? ""));
           const sites = firingNow(key);
+          const runtimeSkip = skippedAtRuntime(
+            params.skips?.get(source),
+            key,
+            address,
+            params.read,
+          );
           if (!declared.has(address) || sites.some((site) => site === null || !before.has(site))) {
             status = "not_placed";
-          } else if (text !== null && skippedOn(text, file, address, rule)) {
+          } else if (
+            runtimeSkip === "suppressed" ||
+            (text !== null && skippedOn(text, file, address, rule))
+          ) {
             status = "suppressed";
           } else {
             const skip = skippedInFiles(params.read, file, rule);
             status =
               skip === "suppressed"
                 ? "suppressed"
-                : skip === "unreadable"
+                : skip === "unreadable" || runtimeSkip === "unread"
                   ? "skip_unreadable"
                   : "cleared";
           }

@@ -3,6 +3,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { externalProofs } from "#app/mcp/terraform/externalProof";
+import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
 import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
 import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
@@ -32,6 +33,22 @@ const TerraformVerifyRemediationParams = type({
     "default false. Set true when verifying a refactor that ADOPTED a third-party module, so the re-scan looks INSIDE the adopted module — otherwise findings hidden in the module would vanish and falsely read as resolved (finding-laundering). Must match the resolution used for the baseline scan.",
   ),
 });
+
+/** The Checkov rule ids (`CKV_AWS_19`) the proofs of these ingested findings read, once each. */
+function checkovRulesOf(
+  concernIds: readonly string[],
+  proofs: ReadonlyMap<string, ExternalFixProof> | undefined,
+): string[] {
+  const rules = new Set<string>();
+  for (const id of concernIds) {
+    const proof = proofs?.get(id);
+    if (proof?.kind !== "plan_and_static_rule") continue;
+    for (const rule of proof.rules) {
+      if (rule.startsWith("checkov:")) rules.add(rule.slice("checkov:".length));
+    }
+  }
+  return [...rules];
+}
 
 export interface VerifyScanners {
   runScanners: typeof runScanners;
@@ -63,6 +80,9 @@ export async function runVerifyRemediation(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
+    // an ingested cloud finding is cleared only if no skip silenced its rules: checkov says so
+    // in a run of its own, for the rules those findings' proofs read
+    checkovSkipRules: checkovRulesOf(concern_ids, session.externalFixProofs),
   });
   const currentConcerns = dedupe(outcomes.flatMap((o) => o.concerns));
   const currentIds = currentConcerns.map((c) => c.id);
@@ -141,6 +161,7 @@ export async function runVerifyRemediation(
     blind,
     baselineKeys: session.baselineConcernKeys ? new Set(session.baselineConcernKeys) : null,
     firstSites: session.firstSitesByKey ?? new Map(),
+    skips: new Map(outcomes.flatMap((o) => (o.skips ? [[o.source, o.skips] as const] : []))),
     read,
   });
   const unproven: { concern_id: string; reason: string }[] = [];
@@ -172,7 +193,7 @@ export async function runVerifyRemediation(
         reason: p.rules.some((r) => r.status === "not_placed")
           ? "its static rule is quiet, but the resource is no longer declared in the file or the rule now fires on a resource it did not before, so that shows nothing about this one; the plan is the only proof"
           : p.rules.some((r) => r.status === "skip_unreadable")
-            ? "its static rule is quiet, but a scanner skip file that could silence it could not be read; the plan is the only proof"
+            ? "its static rule is quiet, but a scanner skip file or report that could say a skip silenced it could not be read; the plan is the only proof"
             : "no static rule fired on this resource before the fix (or no scan came first), so none can show it cleared; the plan is the only proof",
       });
     }

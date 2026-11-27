@@ -81,6 +81,7 @@ import {
   lowerSeverity,
   rebaseConcern,
   type ScannerOutcome,
+  type ScannerSkips,
   type Severity,
   skipped,
 } from "#app/mcp/terraform/types";
@@ -1701,12 +1702,14 @@ const TrivyOutput = type({ "Results?": TrivyResult.array().or("null") });
 
 // --- checkov --------------------------------------------------------------
 
-function checkovArgs(
+export function checkovArgs(
   downloadDir: string | undefined,
   frameworks: string[],
   /** the directory to scan; an absolute one is passed as `--directory=<dir>` (see checkovRuns) */
   directory = ".",
   absolute = false,
+  /** run only these checks and report every skip (see {@link scanCheckovSkips}) */
+  skipRules?: readonly string[],
 ): string[] {
   // `--framework` pins checkov to EXACTLY the languages this run scopes to
   // (derived from `iac_languages` ∩ what the tree contains — see
@@ -1741,8 +1744,13 @@ function checkovArgs(
     ...frameworks,
     "-o",
     "json",
-    "--quiet",
   ];
+  // `--quiet` is what keeps the JSON to `results.failed_checks`: without it checkov lists every
+  // passed check too, and `skipped_checks` and the names of `parsing_errors` with them (the count
+  // stays in `summary`). A skip report is the one run that wants them, and is limited to the
+  // checks asked about so it stays small.
+  if (skipRules) args.push("--check", skipRules.join(","));
+  else args.push("--quiet");
   if (downloadDir) {
     args.push("--download-external-modules", "true");
     args.push("--external-modules-download-path", downloadDir);
@@ -1776,17 +1784,20 @@ function checkovOutcome(
   cwd: string,
   egress: unknown,
   downloadDir: string | undefined,
+  /** this was the skip report run: read the skipped checks too */
+  skipReport = false,
 ): ScannerOutcome {
   if (r.missing) return skipped("checkov", "checkov not installed");
   const crashed = noReport("checkov", r);
   if (crashed) return crashed;
   try {
-    const parsingErrors = checkovParsingErrors(r.stdout);
+    const unparsed = checkovUnparsedFiles(r.stdout);
     return {
       source: "checkov",
       ran: true,
       concerns: parseCheckovOutput(r.stdout, cwd, downloadDir),
-      ...(parsingErrors.length ? { partial: [readErrors("checkov", parsingErrors)] } : {}),
+      ...(skipReport ? { skips: readCheckovSkips(r.stdout, cwd, downloadDir) } : {}),
+      ...(unparsed.count > 0 ? { partial: [checkovUnparsed(unparsed)] } : {}),
       ...(egress ? { egress_isolation: egressIsolationOf("checkov") } : {}),
     };
   } catch (error) {
@@ -1801,6 +1812,7 @@ async function scanCheckov(
   downloadExternalModules = false,
   frameworks: string[] = ["terraform", "terraform_json"],
   network?: ToolsNetworkDirective,
+  skipRules?: readonly string[],
 ): Promise<ScannerOutcome> {
   // Same integrity gate as trivy/tflint. No checkov advisory exists today, so
   // this is a no-op denylist check — but it also probes the version, which the
@@ -1818,10 +1830,48 @@ async function scanCheckov(
     ? mkdtempSync(join(tmpdir(), "iw-checkov-modules-"))
     : undefined;
   try {
-    return await checkovRuns(cwd, layout, scope, downloadDir, frameworks, egress, network);
+    return await checkovRuns(
+      cwd,
+      layout,
+      scope,
+      downloadDir,
+      frameworks,
+      egress,
+      network,
+      skipRules,
+    );
   } finally {
     if (downloadDir) rmSync(downloadDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * The checks a skip silenced, for the rules asked about. Checkov reports its skips only in a
+ * run that is not `--quiet`, which lists every passed check as well, so this is its own run,
+ * limited with `--check` to the rules the proof reads. A run that cannot say is `read: false`,
+ * never an empty list: an unread skip must not look like no skip.
+ */
+async function scanCheckovSkips(
+  scan: [
+    cwd: string,
+    layout: TreeLayout,
+    scope: readonly string[] | undefined,
+    downloadExternalModules: boolean | undefined,
+    frameworks: string[] | undefined,
+    network: ToolsNetworkDirective | undefined,
+  ],
+  rules: readonly string[],
+): Promise<ScannerSkips> {
+  if (!rules.every((r) => CHECKOV_RULE_ID.test(r))) {
+    return { read: false, reason: "a rule to look up skips for is not a checkov rule id" };
+  }
+  const probe = await scanCheckov(...scan, rules);
+  return (
+    probe.skips ?? {
+      read: false,
+      reason: probe.skipped_reason ?? "checkov did not report which checks a skip silenced",
+    }
+  );
 }
 
 /** The plain checkov run and one per variable file, sharing one module download. */
@@ -1833,6 +1883,7 @@ async function checkovRuns(
   frameworks: string[],
   egress: Record<string, string> | null,
   network: ToolsNetworkDirective | undefined,
+  skipRules?: readonly string[],
 ): Promise<ScannerOutcome> {
   // an untrusted tree's own .checkov.yaml is never read: see checkovArgs
   const untrusted = untrustedTreeReason() !== undefined;
@@ -1847,7 +1898,13 @@ async function checkovRuns(
   const route = untrusted ? "host" : treeToolRoute();
   if (route === "refused") return skipped("checkov", treeToolRefusal("checkov"));
   const dirArgs = (dir: string, downloadTo = downloadDir) =>
-    checkovArgs(downloadTo, frameworks, setup ? join(cwd, dir) : dir || ".", setup !== undefined);
+    checkovArgs(
+      downloadTo,
+      frameworks,
+      setup ? join(cwd, dir) : dir || ".",
+      setup !== undefined,
+      skipRules,
+    );
   const runCheckov = async (args: string[], dir: string) => {
     if (setup && !setup.intact()) return notRunChangedConfig("checkov");
     // Python's UTF-8 mode: on a Windows host checkov otherwise decodes source
@@ -1862,7 +1919,7 @@ async function checkovRuns(
         downloadDir !== undefined ? "shell" : "none",
         SUBPROCESS_TIMEOUT_MS,
       );
-      return checkovOutcome(r, join(cwd, dir), egress, downloadDir);
+      return checkovOutcome(r, join(cwd, dir), egress, downloadDir, skipRules !== undefined);
     }
     // checkov scans offline unless it is fetching external modules.
     const scan = scannerSpawn(
@@ -1875,11 +1932,14 @@ async function checkovRuns(
       ...egress,
       PYTHONUTF8: "1",
     });
-    return checkovOutcome(r, join(cwd, dir), egress, downloadDir);
+    return checkovOutcome(r, join(cwd, dir), egress, downloadDir, skipRules !== undefined);
   };
   const skip = scope ? checkovSkipPaths(layout.tfDirs, skipDirsFor(layout.tfDirs, scope)) : [];
   const outcome = await runCheckov([...dirArgs(""), ...skip], "");
-  if (!outcome.ran) return outcome;
+  // a skip is placed by its file and line, which a variable file does not move: it can add
+  // instances of the same resource (`a[1]` beside `a[0]`), and the proof reads a skip by the
+  // line, so the plain run's list names the resource as a variable run would
+  if (!outcome.ran || skipRules) return outcome;
   // checkov loads each directory's terraform.tfvars and *.auto.tfvars itself.
   // A `-var-file` file applies to every directory it scans, so each runs over
   // its own root — checkov follows `../modules` from there, and reports their
@@ -1914,7 +1974,13 @@ async function checkovRuns(
 /** parse `checkov -o json` output (object for one framework, array for several).
  *  Each block's `check_type` names the framework that produced it (terraform /
  *  cloudformation / kubernetes / …) — carried onto every concern as its language. */
-export function parseCheckovOutput(stdout: string, cwd = "", downloadDir?: string): Concern[] {
+export function parseCheckovOutput(
+  stdout: string,
+  cwd = "",
+  downloadDir?: string,
+  /** `skipped_checks` reads the checks a skip silenced instead of the ones that failed */
+  list: "failed_checks" | "skipped_checks" = "failed_checks",
+): Concern[] {
   const fetched = downloadDir ? { cwd, dir: downloadDir } : undefined;
   const parsed = parseScannerJson(CheckovOutputs, stdout, "checkov");
   const blocks = Array.isArray(parsed) ? parsed : [parsed];
@@ -1922,7 +1988,9 @@ export function parseCheckovOutput(stdout: string, cwd = "", downloadDir?: strin
   const inModules: ModuleFinding[] = [];
   for (const block of blocks) {
     const language = checkovTypeToLanguage(block.check_type);
-    for (const check of block.results?.failed_checks ?? []) {
+    for (const check of list === "failed_checks"
+      ? (block.results?.failed_checks ?? [])
+      : skippedChecksOf(block)) {
       // checkov emits 0 for "no specific line"; normalize to null (matching the
       // trivy parser and the reviewer's findings.json) so the content id is
       // stable and a reviewer-loaded checkov concern re-verifies ✗→✓.
@@ -1953,6 +2021,44 @@ export function parseCheckovOutput(stdout: string, cwd = "", downloadDir?: strin
     }
   }
   return [...concerns, ...relocateToCalls(inModules)];
+}
+
+/**
+ * The checks checkov says a skip silenced. A block with results always lists them when the run
+ * is not `--quiet`; a block without results, a missing list or a malformed one is an error, never
+ * an empty list, so that a skip checkov did not tell us about is not read as no skip.
+ */
+function skippedChecksOf(block: CheckovBlock): CheckovFailedCheck[] {
+  // A block with no `results` is checkov's bare summary: it printed that when nothing matched
+  // `--check`, and also when a `skip-path` or a `baseline` in its config silenced everything it
+  // found. Which of those it was is not said, so the skips are unread, not none.
+  if (!block.results) {
+    throw new Error("checkov printed only its summary, so what a skip silenced is unknown");
+  }
+  const checks = CheckovFailedCheck.array()(block.results.skipped_checks);
+  if (checks instanceof type.errors) {
+    throw new Error(`checkov skipped_checks shape mismatch: ${checks.summary}`);
+  }
+  return checks;
+}
+
+/** What a run asked to report its skips found: every silenced check, or why they are unread. */
+function readCheckovSkips(
+  stdout: string,
+  cwd: string,
+  downloadDir: string | undefined,
+): ScannerSkips {
+  try {
+    return {
+      read: true,
+      suppressed: parseCheckovOutput(stdout, cwd, downloadDir, "skipped_checks"),
+      // `--check` on the command line overrides the config's own selection of checks, so this
+      // run can fail a rule the plain run never ran
+      failing: parseCheckovOutput(stdout, cwd, downloadDir),
+    };
+  } catch (error) {
+    return { read: false, reason: unparsedReason("checkov", error) };
+  }
 }
 
 /**
@@ -2013,18 +2119,47 @@ const CheckovOutput = type({
     // files checkov could not parse, which it therefore did not check
     // typed loosely on purpose: a shape drift here must not fail the whole scan
     "parsing_errors?": "unknown",
+    // present only without `--quiet`; read by `skippedChecksOf`, which refuses a drifted shape
+    "skipped_checks?": "unknown",
   },
+  // a `--quiet` run keeps only the count of the files it could not parse, here
+  "summary?": { "parsing_errors?": "unknown" },
 });
+type CheckovBlock = typeof CheckovOutput.infer;
 
-/** The files checkov reported it could not parse (empty when it reported none). */
-function checkovParsingErrors(stdout: string): string[] {
+/**
+ * The files checkov could not parse, which it therefore did not check. A `--quiet` run (the
+ * engine's own) drops the list of names from its JSON and keeps only the count in `summary`;
+ * a run that is not quiet names them.
+ */
+function checkovUnparsedFiles(stdout: string): { files: string[]; count: number } {
   const parsed = parseScannerJson(CheckovOutputs, stdout, "checkov");
   const blocks = Array.isArray(parsed) ? parsed : [parsed];
-  const files = blocks.flatMap((b) => {
-    const errors = b.results?.parsing_errors;
-    return Array.isArray(errors) ? errors.map((f: unknown) => String(f)) : [];
-  });
-  return [...new Set(files)];
+  const files = [
+    ...new Set(
+      blocks.flatMap((b) => {
+        const errors = b.results?.parsing_errors;
+        return Array.isArray(errors) ? errors.map((f: unknown) => String(f)) : [];
+      }),
+    ),
+  ];
+  const counted = blocks.reduce((sum, b) => {
+    const n = b.summary?.parsing_errors;
+    return sum + (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
+  }, 0);
+  return { files, count: Math.max(files.length, counted) };
+}
+
+/** the partial coverage a checkov run that could not parse files leaves behind */
+function checkovUnparsed(unparsed: { files: string[]; count: number }): {
+  check: string;
+  reason: string;
+} {
+  if (unparsed.files.length > 0) return readErrors("checkov", unparsed.files);
+  return {
+    check: READ_ERRORS_CHECK,
+    reason: `checkov could not parse ${unparsed.count} file(s) and did not check what they affect`,
+  };
 }
 // object for one framework, array for several — see parseCheckovOutput.
 const CheckovOutputs = CheckovOutput.or(CheckovOutput.array());
@@ -2100,7 +2235,17 @@ export interface RunScannersOptions {
   scope?: string[] | undefined;
   /** `-var-file` files whose root the `var_files` setting names. */
   varFiles?: VarFileMapping[] | undefined;
+  /**
+   * Checkov rule ids (`CKV_AWS_19`) to report skips for. The proof of a cloud finding's fix
+   * asks which of its rules a skip silenced on the resource; checkov says so only in a run that
+   * is not `--quiet`, so the checkov outcome gets one more, narrow run and carries its answer
+   * in `skips`. Undefined asks nothing and costs nothing.
+   */
+  checkovSkipRules?: readonly string[] | undefined;
 }
+
+/** A checkov rule id as the crosswalk spells it, and so safe to hand `--check`. */
+const CHECKOV_RULE_ID = /^CKV2?_[A-Z0-9]+_\d+$/;
 
 /** run every scanner once over `cwd`. shared by `terraform_scan` and the
  * deterministic remediation verifier so both see the identical toolchain. A
@@ -2118,6 +2263,7 @@ export async function runScanners(
     checkovFrameworks,
     toolsNetwork,
     scope,
+    checkovSkipRules,
   } = opts;
   const layout = treeLayout(cwd, opts.varFiles, snap);
   reportUnmatchedVarFiles(layout);
@@ -2158,9 +2304,23 @@ export async function runScanners(
     gate("terraform-validate", () => validateRoots(roots, snap)),
     gate("tflint", () => scanTflint(cwd, toolsNetwork)),
     gate("trivy", () => scanTrivy(cwd, layout, scope, toolsNetwork)),
-    gate("checkov", () =>
-      scanCheckov(cwd, layout, scope, downloadExternalModules, checkovFrameworks, toolsNetwork),
-    ),
+    gate("checkov", async () => {
+      const outcome = await scanCheckov(
+        cwd,
+        layout,
+        scope,
+        downloadExternalModules,
+        checkovFrameworks,
+        toolsNetwork,
+      );
+      const rules = [...new Set(checkovSkipRules ?? [])];
+      if (!outcome.ran || rules.length === 0) return outcome;
+      const skips = await scanCheckovSkips(
+        [cwd, layout, scope, downloadExternalModules, checkovFrameworks, toolsNetwork],
+        rules,
+      );
+      return { ...outcome, skips };
+    }),
   ];
   // Not `Promise.all`: an integrity gate REFUSING a compromised scanner throws,
   // and with Promise.all the other rejections would surface as unhandled while

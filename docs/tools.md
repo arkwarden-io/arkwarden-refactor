@@ -143,7 +143,9 @@ compliance/documentation tool family (until the site page catches up):
   the plan has to change and the Checkov / Trivy rules that read the same setting;
   `terraform_verify_remediation` then reports each as `cleared` (it fired on the resource the fix edits
   before the fix and no longer does — a fix to another resource in the same file clears nothing),
-  `still_firing` (the finding stays open), `suppressed` (a skip comment now silences it: still open) or
+  `still_firing` (the finding stays open), `suppressed` (a skip silences it: still open — Checkov's own
+  report of the checks its skips silenced is read, as are skip comments and ignore or config files;
+  Trivy has no such report for `trivy config`, so for it only the static reading applies) or
   `not_flagged_before` (nothing shown). Only `cleared` is `resolved`; a finding nothing static proves is
   listed under `unproven` and `verified` is false, so the plan is the proof and the PR says so.
   A check with no static rule gets a plan-only proof and says so; a check no Terraform fixes (a user's

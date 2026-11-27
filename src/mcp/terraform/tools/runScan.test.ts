@@ -585,6 +585,8 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
     /** edits made between the pre-fix scan and the re-scan */
     afterScan?: (cwd: string) => void;
     proof?: ExternalFixProof;
+    /** sees the options the verifier scans with */
+    onScan?: (scanOptions: Parameters<VerifyScanners["runScanners"]>[1]) => void;
   }) {
     const cwd = makeDir({ "main.tf": opts.tf ?? TWO });
     const ctx = makeCtx(cwd);
@@ -616,7 +618,12 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
     const result = await runVerifyRemediation(
       ctx,
       { concern_ids: [live.id] },
-      { runScanners: async () => opts.rescan },
+      {
+        runScanners: async (_cwd, scanOptions) => {
+          opts.onScan?.(scanOptions);
+          return opts.rescan;
+        },
+      },
     );
     return { live, result };
   }
@@ -841,6 +848,157 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
       expect(r.result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
       expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "unproven" });
       expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("skip_unreadable");
+    });
+
+    describe("the scanner's own report of what a skip silenced", () => {
+      // checkov names a skipped check however the skip was written, including one the static
+      // reading of comments and config files cannot see (a module's, or one from a source it
+      // does not know), so the report is read first and the static reading stays a second layer
+      const reported = (skips: NonNullable<ScannerOutcome["skips"]>) => [
+        { ...ranOutcome("checkov", []), skips },
+        ranOutcome("trivy", []),
+      ];
+
+      it("is suppressed, not cleared, when checkov reports the rule skipped on the resource", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [ckv(1)], failing: [] }),
+        });
+        expect(r.result).toMatchObject({ verified: false, resolved: [], remaining: [r.live.id] });
+        expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "suppressed" });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("suppressed");
+      });
+
+      it("is suppressed when the skip is reported where it cannot be placed on a resource", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [ckv(99)], failing: [] }),
+        });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("suppressed");
+        expect(r.result).toMatchObject({ verified: false, remaining: [r.live.id] });
+      });
+
+      it("does not take a skip on the other bucket for this one's", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [ckv(5)], failing: [] }),
+        });
+        expect(r.result).toMatchObject({ verified: true, resolved: [r.live.id] });
+        expect(r.result.static_proof?.[0]?.verdict).toBe("cleared");
+      });
+
+      it("does not take a skip of the same rule in another file for this one's", async () => {
+        const elsewhere = concern("checkov", "CKV_AWS_19", "other.tf", 1, "high");
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [elsewhere], failing: [] }),
+        });
+        expect(r.result).toMatchObject({ verified: true, resolved: [r.live.id] });
+      });
+
+      it("does not take a skip of another rule for this one's", async () => {
+        const other = concern("checkov", "CKV_AWS_145", "main.tf", 1, "high");
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [other], failing: [] }),
+        });
+        expect(r.result).toMatchObject({ verified: true, resolved: [r.live.id] });
+      });
+
+      it("clears the finding when checkov reports no skip at all", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [], failing: [] }),
+        });
+        expect(r.result).toMatchObject({ verified: true, resolved: [r.live.id] });
+      });
+
+      it("is still firing when the skip run fails the rule on the resource the plain run left quiet", async () => {
+        // `--check` on the command line overrides what the config leaves out of the plain run
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [], failing: [ckv(1)] }),
+        });
+        expect(r.result).toMatchObject({ verified: false, resolved: [], remaining: [r.live.id] });
+        expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "still_firing" });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("still_firing");
+      });
+
+      it("does not take the skip run's failure on the other bucket for this one's", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: true, suppressed: [], failing: [ckv(5)] }),
+        });
+        expect(r.result).toMatchObject({ verified: true, resolved: [r.live.id] });
+      });
+
+      it("is not cleared by a checkov config that skips a path or holds a baseline", async () => {
+        for (const config of ["skip-path:\n  - main.tf\n", "baseline: .checkov.baseline\n"]) {
+          const r = await ingestedThenFixed({
+            baseline: [ckv(1)],
+            proof: onlyCheckov,
+            afterScan: (cwd) => writeFileSync(join(cwd, ".checkov.yaml"), config),
+            rescan: reported({ read: true, suppressed: [], failing: [] }),
+          });
+          expect(r.result).toMatchObject({ verified: false, resolved: [] });
+          expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("suppressed");
+        }
+      });
+
+      it("is not cleared when it asked checkov and checkov could not say", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          rescan: reported({ read: false, reason: "checkov exited 2 without a report" }),
+        });
+        expect(r.result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+        expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "unproven" });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("skip_unreadable");
+        expect(r.result.unproven?.[0]?.reason).toMatch(/skip file or report/);
+      });
+
+      it("still reads a skip comment when checkov reports none", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          afterScan: (cwd) =>
+            writeFileSync(
+              join(cwd, "main.tf"),
+              TWO.replace('bucket = "a"', 'bucket = "a" # checkov:skip=CKV_AWS_19: not for now'),
+            ),
+          rescan: reported({ read: true, suppressed: [], failing: [] }),
+        });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("suppressed");
+      });
+
+      it("asks the scan for the checkov rules the proofs read, and only those", async () => {
+        let asked: unknown;
+        await ingestedThenFixed({
+          baseline: [ckv(1)],
+          rescan: clean,
+          onScan: (o) => {
+            asked = o?.checkovSkipRules;
+          },
+        });
+        expect(asked).toEqual(["CKV_AWS_19"]);
+        await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyTrivy,
+          rescan: clean,
+          onScan: (o) => {
+            asked = o?.checkovSkipRules;
+          },
+        });
+        expect(asked).toEqual([]);
+      });
     });
 
     it("is not suppressed by an ignore file that names other rules, nor another scanner's", async () => {

@@ -240,6 +240,21 @@ export interface CoverageGap {
   reason: string;
 }
 
+/**
+ * What a scanner says it did not report because a skip silenced it: Checkov's
+ * `results.skipped_checks`, read only when a run asks for them (a proof of a cloud finding's
+ * fix needs them; `--quiet` drops them from every other run). `read: false` says the run
+ * asked and could not read them, which a proof treats as a skip it cannot rule out.
+ */
+export type ScannerSkips =
+  | {
+      read: true;
+      suppressed: Concern[];
+      /** what the same run reports failing: `--check` overrides the config the plain run obeys */
+      failing: Concern[];
+    }
+  | { read: false; reason: string };
+
 export type ScannerOutcome = {
   source: Concern["source"];
   ran: boolean;
@@ -252,6 +267,8 @@ export type ScannerOutcome = {
    */
   disabled?: boolean;
   concerns: Concern[];
+  /** The findings a skip silenced, when the run asked for them (see {@link ScannerSkips}). */
+  skips?: ScannerSkips;
   /**
    * For `terraform validate` only: count of roots where terraform RAN but its
    * `-json` output could not be parsed (a real CLI-level failure, not a missing
