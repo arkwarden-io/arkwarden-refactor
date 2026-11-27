@@ -48,7 +48,7 @@ const ProwlerFinding = type({
   "message?": "string",
   "severity?": "string",
   "severity_id?": "number",
-  "finding_info?": type({ "title?": "string", "desc?": "string" }),
+  "finding_info?": type({ "title?": "string", "desc?": "string", "uid?": "string" }),
   "remediation?": type({ "desc?": "string", "references?": "string[]" }),
   "resources?": ProwlerResource.array(),
   "cloud?": type({
@@ -177,9 +177,30 @@ export function freeComplianceRefs(finding: ProwlerFindingInput): string[] {
   return refs;
 }
 
+/**
+ * A check Prowler reported as PASS, reduced to what closes a finding: its id, the check and the
+ * resource. Nothing of the finding's text is kept.
+ */
+export interface ProwlerPass {
+  /** Prowler's own finding uid (`finding_info.uid`). */
+  uid: string;
+  /** the scanner's check id (`metadata.event_code`). */
+  check: string;
+  /** the provider, lower-cased (`aws`), as a failing finding carries it. */
+  provider: string;
+  /** the live resource's canonical id, when the finding named one. */
+  resource_uid: string | null;
+}
+
+/** The most PASS records one feed keeps: a scan passes far more checks than it fails, and only the
+ *  ones a finding can be closed by are of use. */
+export const MAX_PASS_RECORDS = 20_000;
+
 export interface ProwlerParseResult {
   /** FAIL findings mapped into the shared external-finding shape. */
   findings: ExternalFinding[];
+  /** PASS findings, as ids only, so a finding that was failing under the same uid can be closed. */
+  passes: ProwlerPass[];
   summary: {
     total: number;
     /** mapped to concerns (status_code FAIL, not muted). */
@@ -213,6 +234,7 @@ export interface ProwlerParseResult {
  */
 export function parseProwlerOcsf(items: readonly unknown[]): ProwlerParseResult {
   const findings: ExternalFinding[] = [];
+  const passes: ProwlerPass[] = [];
   let failed = 0;
   let passed = 0;
   let manual = 0;
@@ -255,6 +277,16 @@ export function parseProwlerOcsf(items: readonly unknown[]): ProwlerParseResult 
     // tally, so folding it into `muted` would understate what actually ran.
     if (status === "PASS") {
       passed++;
+      const uid = finding.finding_info?.uid?.trim();
+      const check = finding.metadata?.event_code?.trim();
+      if (uid && check && passes.length < MAX_PASS_RECORDS) {
+        passes.push({
+          uid,
+          check,
+          provider: finding.cloud?.provider?.trim().toLowerCase() || "prowler",
+          resource_uid: finding.resources?.[0]?.uid?.trim() || null,
+        });
+      }
       continue;
     }
     if (status === "MANUAL") {
@@ -294,6 +326,7 @@ export function parseProwlerOcsf(items: readonly unknown[]): ProwlerParseResult 
     const remediation = remediationParts.join(" ");
     findings.push({
       rule_id: checkId,
+      ...(finding.finding_info?.uid?.trim() ? { uid: finding.finding_info.uid.trim() } : {}),
       provider: finding.cloud?.provider?.trim().toLowerCase() || "prowler",
       severity: prowlerSeverity(finding),
       title: finding.finding_info?.title?.trim() || checkId,
@@ -319,6 +352,7 @@ export function parseProwlerOcsf(items: readonly unknown[]): ProwlerParseResult 
 
   return {
     findings,
+    passes,
     summary: {
       total: items.length,
       failed,

@@ -30,6 +30,7 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { cloudOidcAudience, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { cloudOnlyFindings, cloudRefFields } from "#app/utils/cloud/cloudFindings";
 import { mintOidcToken } from "#app/utils/github/github";
 import { runnerEnv } from "#app/utils/processEnv";
 
@@ -363,7 +364,8 @@ function standardsReportWire(r: StandardsReport) {
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
   const concerns = scanSessionOf(toolState).lastScanConcerns ?? [];
-  const findings = concerns.slice(0, WIRE_CAPS.findings).map((c) => ({
+  const cloud = scanSessionOf(toolState).cloudFindings;
+  const concernFindings = concerns.slice(0, WIRE_CAPS.findings).map((c) => ({
     concern_id: c.id,
     concern_key: concernKeyOf(c),
     source: c.source,
@@ -400,6 +402,8 @@ export function buildReportBody(toolState: ToolState) {
     // 2b-viii: the composite risk score (CVSS anchor + exposure + fix-with-proof
     // boost) so the Cloud dashboard can surface the "top N that matter".
     risk_score: riskScore(c),
+    // a live-cloud finding's scanner uid, its resource and what Import says of it
+    ...cloudRefFields(cloud?.refs.get(c.id)),
     ...(c.suppression
       ? {
           suppressed: true as const,
@@ -412,6 +416,13 @@ export function buildReportBody(toolState: ToolState) {
         }
       : {}),
   }));
+
+  // The scan's findings first, then the live-cloud ones that have no concern (a resource no Terraform
+  // manages, a passing check): the report's cap never costs a failing concern its place.
+  // The Cloud reads every key a cloud-only finding omits as optional (it has no file, no snippet, no
+  // score), so they join the scan's findings under that one shape.
+  const cloudOnly = cloudOnlyFindings(cloud) as unknown as typeof concernFindings;
+  const findings = [...concernFindings, ...cloudOnly].slice(0, WIRE_CAPS.findings);
 
   const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   // DASH-1 which pull request this run belongs to, so the Cloud can group runs by

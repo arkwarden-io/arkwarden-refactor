@@ -38,7 +38,7 @@ import {
 } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
-import { actionEnv } from "#app/utils/processEnv";
+import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 
 const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
@@ -187,6 +187,14 @@ function unusableFeed(code: string, reason: string) {
   });
 }
 
+/**
+ * Whether this run may report passing checks: only a run no pull request steers. An allow-list,
+ * so an event this does not know, or none, is treated as one that may be.
+ */
+function passRunAllowed(eventName: string | undefined): boolean {
+  return eventName === "push" || eventName === "schedule" || eventName === "workflow_dispatch";
+}
+
 export function IngestExternalFindingsTool(ctx: LocalToolContext) {
   return tool({
     name: "ingest_external_findings",
@@ -234,6 +242,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         // tool error: the run must not die because a link points outside.
         return unusableFeed("external_findings_outside_workspace", errorMessage(error));
       }
+      const feedIsOperatorOwned = !feedInWorkspace && passRunAllowed(runnerEnv.GITHUB_EVENT_NAME);
       const shown = displayPath(cwd, feedPath, feedInWorkspace);
       // size gate BEFORE the read: the feed is untrusted input and JSON.parse
       // needs the whole string in memory — refuse oversized feeds by name.
@@ -313,9 +322,14 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // downstream — correlation, concerns, grouping, reporting — is identical.
       let findings: ExternalFinding[];
       let prowler: ProwlerParseResult["summary"] | null = null;
+      let passes: ProwlerParseResult["passes"] = [];
       if (isProwlerOcsf(parsed)) {
         const result = parseProwlerOcsf(parsed as unknown[]);
         findings = result.findings;
+        // A PASS record closes a finding the Cloud holds open, so only a feed the operator
+        // supplied may carry one: not a file in the checkout, not a path the agent chose, and
+        // never on a pull-request run, where the head is the PR author's.
+        passes = feedIsOperatorOwned ? result.passes : [];
         prowler = result.summary;
         if (prowler.schema_warning) {
           log.warning(`» ingest_external_findings: ${prowler.schema_warning}`);
@@ -345,6 +359,8 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       }
       const {
         concerns: mapped,
+        cloudRefs,
+        unmanagedFindings,
         unmapped,
         matches,
         fixes,
@@ -390,6 +406,12 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // what proves each fix, kept where terraform_verify_remediation can read it:
       // the engine's own record, not something the agent says
       const session = scanSessionOf(ctx.toolState);
+      session.cloudFindings = {
+        refs: cloudRefs,
+        // the same severity floor as the concerns: a finding below it is not reported
+        unmanaged: unmanagedFindings.filter((u) => SEVERITY_RANK[u.severity] >= minRank),
+        passes,
+      };
       for (const fix of activeFixes) {
         const proof = proofs.get(fix.concern_id);
         if (!proof) continue;

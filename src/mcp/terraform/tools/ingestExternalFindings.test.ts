@@ -21,6 +21,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   IngestExternalFindingsTool,
   MAX_FEED_BYTES,
@@ -342,6 +343,54 @@ describe("ingest_external_findings — a usable feed", () => {
     const cwd = makeWorkspace({ "feeds.json": nativeFeed([S3_FINDING]) });
     const out = await ingest(makeCtx(cwd), { path: "feeds.json" });
     expect(String(out.source_file)).toContain("feeds.json");
+  });
+});
+
+describe("ingest_external_findings — passing checks", () => {
+  const PASS = {
+    type_uid: 200401,
+    metadata: { event_code: "s3_bucket_public_access", product: { name: "Prowler" } },
+    status_code: "PASS",
+    severity: "High",
+    finding_info: { title: "Bucket is private", uid: "prowler-aws-s3-ok" },
+    resources: [
+      { uid: "arn:aws:s3:::acme-prod-logs", name: "acme-prod-logs", type: "AwsS3Bucket" },
+    ],
+    cloud: { provider: "aws" },
+  };
+
+  /** Run the tool on a Prowler feed with the given path and event; the passes it kept. */
+  async function passesKept(opts: { envFeed: boolean; event: string | undefined; path?: string }) {
+    const cwd = makeWorkspace({ "feeds.json": JSON.stringify([PASS]) });
+    const ctx = makeCtx(cwd);
+    const saved = process.env.GITHUB_EVENT_NAME;
+    if (opts.event === undefined) delete process.env.GITHUB_EVENT_NAME;
+    else process.env.GITHUB_EVENT_NAME = opts.event;
+    if (opts.envFeed) process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "feeds.json");
+    try {
+      const out = await ingest(ctx, opts.path ? { path: opts.path } : {});
+      expect(out.found).toBe(true);
+    } finally {
+      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      if (saved === undefined) delete process.env.GITHUB_EVENT_NAME;
+      else process.env.GITHUB_EVENT_NAME = saved;
+    }
+    return scanSessionOf(ctx.toolState).cloudFindings?.passes;
+  }
+
+  it("keeps them from the operator env path on a push, a schedule or a manual run", async () => {
+    for (const event of ["push", "schedule", "workflow_dispatch"])
+      expect(await passesKept({ envFeed: true, event })).toHaveLength(1);
+  });
+
+  it("keeps none from a file in the checkout, or one the agent named", async () => {
+    expect(await passesKept({ envFeed: false, event: "push", path: "feeds.json" })).toEqual([]);
+    expect(await passesKept({ envFeed: true, event: "push", path: "feeds.json" })).toEqual([]);
+  });
+
+  it("keeps none on a pull-request run, or one not known to be otherwise", async () => {
+    for (const event of ["pull_request", "pull_request_target", "issue_comment", undefined])
+      expect(await passesKept({ envFeed: true, event })).toEqual([]);
   });
 });
 

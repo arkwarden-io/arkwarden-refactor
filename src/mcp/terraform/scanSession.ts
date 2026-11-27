@@ -1,3 +1,4 @@
+import type { CloudRef, UnmanagedFinding } from "#app/mcp/terraform/cspm";
 import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
@@ -5,6 +6,7 @@ import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
 import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
+import type { ProwlerPass } from "#app/mcp/terraform/prowlerOcsf";
 import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import type { NativeSkip } from "#app/mcp/terraform/suppressions";
@@ -92,6 +94,16 @@ export interface ScanSession {
   // each rule fired on that resource before the fix and no longer does. The
   // repo's own spelling of file and address, never agent-supplied.
   externalFixProofs?: Map<string, ExternalFixProof>;
+  // what the Cloud report carries of the live-cloud findings the last ingest_external_findings
+  // read, beyond the concerns themselves: each concern's scanner uid, resource and Import outcome
+  // (by concern id), the findings on resources no Terraform manages (no concern, so no file),
+  // and the checks the scanner reported as passing (ids only). Replaced by each ingest, so the
+  // report states the feed it was last given.
+  cloudFindings?: {
+    refs: Map<string, CloudRef>;
+    unmanaged: UnmanagedFinding[];
+    passes: ProwlerPass[];
+  };
   // the findings gate's concern set: scanned by the engine itself before the
   // agent starts, on the tree the run was invoked on, at the CONFIGURED
   // threshold and scope. read at end-of-run by finalizeSuccessRun for the

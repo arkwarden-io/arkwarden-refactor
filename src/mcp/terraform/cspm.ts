@@ -80,6 +80,9 @@ const ExternalResource = type({
 const ExternalFinding = type({
   /** The external tool's rule / policy id — provenance is preserved in `rule_id`. */
   rule_id: "string",
+  /** The tool's own id of THIS finding (a Prowler finding uid): one per resource, which the
+   *  Cloud keys the finding's history on. */
+  "uid?": "string",
   /** The CSPM / tool name (wiz | orca | prisma | ...), prefixed onto the rule. */
   "provider?": "string",
   "severity?": "string",
@@ -489,8 +492,52 @@ interface MatchedFinding {
   module_calls: Array<{ file: string; line: number; address: string }>;
 }
 
+/**
+ * What Import says about a finding's resource, as the report states it (`import_outcome`):
+ * - `imported`: the inventory has the resource as written, so the fix is in code;
+ * - `import_available`: the inventory knows the live resource but no Terraform manages it, and
+ *   Import can take it on (the selection left it out, or it was listed and not taken on);
+ * - `not_applicable`: Import could not import it.
+ * A finding the inventory did not join says none of these.
+ */
+export type CloudImportOutcome = "imported" | "import_available" | "not_applicable";
+
+/** The Import outcome of an inventory entry Import wrote no configuration for. */
+export function importOutcomeOf(outcome: string | null): CloudImportOutcome {
+  // "Left Out" is a resource Import could not import or generate: nothing to offer.
+  return outcome === "Left Out" ? "not_applicable" : "import_available";
+}
+
+/**
+ * The live-cloud facts the report carries for a concern: the scanner's finding uid, the resource's
+ * canonical id and the Import outcome. A field is null unless it is the same for EVERY live finding
+ * the concern answers: a concern that merges several resources keeps the identity of its
+ * `concern_key`, and never picks one of their uids.
+ */
+export interface CloudRef {
+  uid: string | null;
+  resource_uid: string | null;
+  import_outcome: CloudImportOutcome | null;
+}
+
+/** A live finding on a resource no Terraform manages: reported with no file or concern, only a place
+ *  to start an import from. Text fields are markup-neutralised. */
+export interface UnmanagedFinding {
+  /** `<provider>-<check>`, the token a mapped finding's rule carries after `reviewer:`. */
+  rule: string;
+  severity: Severity;
+  title: string;
+  uid: string | null;
+  resource_uid: string | null;
+  import_outcome: CloudImportOutcome;
+}
+
 export interface MappedExternalFindings {
   concerns: Concern[];
+  /** The live-cloud facts of each concern that has any, by `concern_id`. */
+  cloudRefs: Map<string, CloudRef>;
+  /** Findings on resources the inventory knows and no Terraform manages. */
+  unmanagedFindings: UnmanagedFinding[];
   unmapped: UnmappedFinding[];
   matches: MatchedFinding[];
   /** What to do about each mapped concern, and what proves it. By `concern_id`. */
@@ -546,7 +593,7 @@ export function normalizeExternalSeverity(raw: string | undefined): Severity {
 }
 
 /** A safe bare-rule token: `<provider>-<external rule id>`, provider omitted when absent. */
-function ruleToken(finding: ExternalFinding): string {
+export function ruleToken(finding: ExternalFinding): string {
   const provider = finding.provider?.trim().toLowerCase();
   const base = finding.rule_id.trim();
   const combined = provider ? `${provider}-${base}` : base;
@@ -565,6 +612,7 @@ export function mapExternalFindings(
   options: MapExternalOptions = {},
 ): MappedExternalFindings {
   const unmapped: UnmappedFinding[] = [];
+  const unmanagedFindings: UnmanagedFinding[] = [];
   const modules = options.modules ?? [];
   // every finding that found its place, before its fix is decided: where an
   // instance-wide fix goes depends on which OTHER findings landed in the module
@@ -618,6 +666,17 @@ export function mapExternalFindings(
     }
     if (joined.kind === "unmanaged") {
       const outcome = joined.entry.outcome ?? "Not Imported";
+      unmanagedFindings.push({
+        rule: ruleToken(finding),
+        severity: normalizeExternalSeverity(finding.severity),
+        title:
+          neutralizeCappedOptional(finding.title) ??
+          neutralizeCappedOptional(finding.message) ??
+          finding.rule_id,
+        uid: finding.uid ?? null,
+        resource_uid: finding.resource?.uid ?? finding.resource?.arn ?? null,
+        import_outcome: importOutcomeOf(joined.entry.outcome),
+      });
       unmapped.push({
         ...base,
         code: UNMANAGED_CODES[outcome as keyof typeof UNMANAGED_CODES] ?? "unmanaged_not_imported",
@@ -707,6 +766,17 @@ export function mapExternalFindings(
   const matches: MatchedFinding[] = [];
   const fixes = new Map<string, FindingFix>();
   const proofs = new Map<string, ExternalFixProof>();
+  const refAcc = new Map<
+    string,
+    {
+      count: number;
+      uids: Set<string>;
+      withUid: number;
+      resources: Set<string>;
+      withResource: number;
+      imported: number;
+    }
+  >();
   resolved.forEach(({ finding, via, located, inventoryAddress, candidate }, i) => {
     const decision = decisions[i] as (typeof decisions)[number];
     // LLM01: `title` / `message` / `remediation` are free text from a
@@ -731,6 +801,26 @@ export function mapExternalFindings(
       evidence,
       remediation_hint: neutralizeCappedOptional(finding.remediation, MAX_REMEDIATION_CHARS),
     });
+    const acc = refAcc.get(concern.id) ?? {
+      count: 0,
+      uids: new Set<string>(),
+      withUid: 0,
+      resources: new Set<string>(),
+      withResource: 0,
+      imported: 0,
+    };
+    acc.count += 1;
+    if (finding.uid) {
+      acc.uids.add(finding.uid);
+      acc.withUid += 1;
+    }
+    const resourceId = finding.resource?.uid ?? finding.resource?.arn;
+    if (resourceId) {
+      acc.resources.add(resourceId);
+      acc.withResource += 1;
+    }
+    if (inventoryAddress !== null) acc.imported += 1;
+    refAcc.set(concern.id, acc);
     const merged = fixes.get(concern.id);
     if (merged) {
       // the same fix reached through another finding: name it too, up to a cap
@@ -763,7 +853,28 @@ export function mapExternalFindings(
       })),
     });
   });
-  return { concerns, unmapped, matches, fixes: [...fixes.values()].map(presentFix), proofs };
+  const cloudRefs = new Map<string, CloudRef>();
+  for (const [id, a] of refAcc) {
+    const only = (set: Set<string>, seen: number) =>
+      seen === a.count && set.size === 1 ? ([...set][0] ?? null) : null;
+    const ref: CloudRef = {
+      uid: only(a.uids, a.withUid),
+      resource_uid: only(a.resources, a.withResource),
+      import_outcome: a.imported === a.count ? "imported" : null,
+    };
+    if (ref.uid !== null || ref.resource_uid !== null || ref.import_outcome !== null) {
+      cloudRefs.set(id, ref);
+    }
+  }
+  return {
+    concerns,
+    cloudRefs,
+    unmanagedFindings,
+    unmapped,
+    matches,
+    fixes: [...fixes.values()].map(presentFix),
+    proofs,
+  };
 }
 
 /** What the inventory said about an entry, for an unmapped alert's report. */
