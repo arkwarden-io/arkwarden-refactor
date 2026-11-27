@@ -1,5 +1,7 @@
 import { type } from "arktype";
 import aws from "./prowlerCrosswalk.aws.json" with { type: "json" };
+import azure from "./prowlerCrosswalk.azure.json" with { type: "json" };
+import gcp from "./prowlerCrosswalk.gcp.json" with { type: "json" };
 
 /**
  * The Prowler check → static rule crosswalk (finding-to-fix phase 2).
@@ -65,8 +67,8 @@ function load(raw: unknown): CrosswalkFile {
   return parsed;
 }
 
-/** Every provider's crosswalk. Only AWS so far; Azure and Google follow. */
-export const PROWLER_CROSSWALKS: readonly CrosswalkFile[] = [load(aws)];
+/** Every provider's crosswalk: AWS, Azure and Google Cloud. */
+export const PROWLER_CROSSWALKS: readonly CrosswalkFile[] = [load(aws), load(azure), load(gcp)];
 
 const BY_CHECK: ReadonlyMap<string, CrosswalkCheck> = new Map(
   PROWLER_CROSSWALKS.flatMap((file) => file.checks.map((c) => [c.check, c] as const)),

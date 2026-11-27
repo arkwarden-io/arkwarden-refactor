@@ -138,8 +138,8 @@ compliance/documentation tool family (until the site page catches up):
   text from the feed and the repo is neutralised and capped, and a fix lists at most 20 live
   findings and counts the rest (`live_omitted`); one in a module **outside the repo** (registry,
   git) is fixed through the call's inputs if the module exposes the setting, otherwise reported as
-  needing a module change, naming the module and its version. For Prowler on AWS a crosswalk of 30
-  checks (`src/mcp/terraform/prowlerCrosswalk.aws.json`, with its source and date) names the attribute
+  needing a module change, naming the module and its version. For Prowler on AWS, Azure and Google Cloud a crosswalk of 30
+  checks each (`src/mcp/terraform/prowlerCrosswalk.{aws,azure,gcp}.json`, with source and date) names the attribute
   the plan has to change and the Checkov / Trivy rules that read the same setting;
   `terraform_verify_remediation` then reports each as `cleared` (it fired on the resource the fix edits
   before the fix and no longer does — a fix to another resource in the same file clears nothing),

@@ -1,0 +1,280 @@
+{
+  "provider": "gcp",
+  "source": {
+    "project": "prowler-cloud/prowler",
+    "release": "5.52.0",
+    "commit": "dea664572ca5b3795c25bbf10ad291766a08ca59",
+    "list": "prowler/providers/gcp/services/*/*/*.metadata.json (118 GCP checks at this release)",
+    "retrieved": "2026-11-27"
+  },
+  "selection": "Prowler publishes no failure statistics, so this is not a measured ranking. The 30 are checks that fail most often on default-configuration Google Cloud projects, chosen by judgement from the release's check list across Cloud Storage, Compute Engine, Cloud SQL, BigQuery, Cloud KMS, Cloud DNS, Cloud Functions, GKE and key rotation. A check is left out when no Checkov or Trivy rule reads the same setting, or when the rule's threshold or scope differs from the check's.",
+  "rule_sources": {
+    "checkov": "checkov 3.3.22 policy index, as ids in checkovSeverities.ts",
+    "trivy": "trivy-checks 3ae9f4cc1967, as AVD aliases in each check's own metadata, pinned in prowlerCrosswalk.test.ts"
+  },
+  "checks": [
+    {
+      "check": "cloudstorage_bucket_uniform_bucket_level_access",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_29", "trivy:AVD-GCP-0002"],
+      "change": [
+        { "resource": "google_storage_bucket", "attribute": "uniform_bucket_level_access" }
+      ]
+    },
+    {
+      "check": "cloudstorage_bucket_public_access",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_28", "trivy:AVD-GCP-0001"],
+      "change": [
+        {
+          "resource": "google_storage_bucket_iam_member",
+          "attribute": "member (or members in google_storage_bucket_iam_binding)"
+        }
+      ]
+    },
+    {
+      "check": "cloudstorage_bucket_versioning_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_78", "trivy:AVD-GCP-0078"],
+      "change": [{ "resource": "google_storage_bucket", "attribute": "versioning.enabled" }]
+    },
+    {
+      "check": "cloudstorage_bucket_logging_enabled",
+      "status": "no_rule",
+      "change": [{ "resource": "google_storage_bucket", "attribute": "logging.log_bucket" }],
+      "note": "Checkov's CKV_GCP_62 reports nothing, not a failure, for a logging block with no log_bucket, and Trivy's AVD-GCP-0077 exempts a bucket that another bucket logs to, which Prowler still fails; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "compute_firewall_ssh_access_from_the_internet_allowed",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0071"],
+      "change": [{ "resource": "google_compute_firewall", "attribute": "source_ranges" }],
+      "note": "Checkov's CKV_GCP_2 reports nothing, not a failure, for a rule whose allow block it cannot resolve, for a rule open on every protocol with no ports, and for an IPv6 source, which Prowler fails, so only Trivy's AVD-GCP-0071, which fires on them, is named"
+    },
+    {
+      "check": "compute_firewall_rdp_access_from_the_internet_allowed",
+      "status": "no_rule",
+      "change": [{ "resource": "google_compute_firewall", "attribute": "source_ranges" }],
+      "note": "Checkov's CKV_GCP_3 reports nothing, not a failure, for a rule whose allow block it cannot resolve, for a rule open on every protocol with no ports, and for an IPv6 source, and Trivy's RDP rule only fires on a rule with no source or target tags, which Prowler still fails; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "compute_instance_public_ip",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0031"],
+      "change": [
+        { "resource": "google_compute_instance", "attribute": "network_interface.access_config" }
+      ],
+      "note": "Checkov's CKV_GCP_40 reports nothing, not a failure, for an instance created from a template once the setting is gone from it, which can still fail live, so only Trivy's AVD-GCP-0031, which does not read a template at all, is named"
+    },
+    {
+      "check": "compute_instance_serial_ports_in_use",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0032"],
+      "change": [
+        { "resource": "google_compute_instance", "attribute": "metadata.serial-port-enable" }
+      ],
+      "note": "Checkov's CKV_GCP_35 reports nothing, not a failure, for an instance created from a template once the setting is gone from it, which can still fail live, so only Trivy's AVD-GCP-0032, which does not read a template at all, is named"
+    },
+    {
+      "check": "compute_instance_ip_forwarding_is_enabled",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0043"],
+      "change": [{ "resource": "google_compute_instance", "attribute": "can_ip_forward" }],
+      "note": "Checkov's CKV_GCP_36 reports nothing, not a failure, for an instance created from a template once the setting is gone from it, which can still fail live, so only Trivy's AVD-GCP-0043, which does not read a template at all, is named"
+    },
+    {
+      "check": "compute_instance_block_project_wide_ssh_keys_disabled",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0030"],
+      "change": [
+        { "resource": "google_compute_instance", "attribute": "metadata.block-project-ssh-keys" }
+      ],
+      "note": "Checkov's CKV_GCP_32 reports nothing, not a failure, for an instance created from a template once the setting is gone from it, which can still fail live, so only Trivy's AVD-GCP-0030, which does not read a template at all, is named"
+    },
+    {
+      "check": "compute_instance_shielded_vm_enabled",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0041", "trivy:AVD-GCP-0045"],
+      "change": [
+        {
+          "resource": "google_compute_instance",
+          "attribute": "shielded_instance_config.enable_vtpm, shielded_instance_config.enable_integrity_monitoring"
+        }
+      ],
+      "note": "Checkov's CKV_GCP_39 reports nothing, not a failure, for an instance created from a template once the setting is gone from it, which can still fail live, so only Trivy's AVD-GCP-0041 and AVD-GCP-0045, which does not read a template at all, is named"
+    },
+    {
+      "check": "compute_instance_default_service_account_in_use",
+      "status": "no_rule",
+      "change": [{ "resource": "google_compute_instance", "attribute": "service_account.email" }],
+      "note": "Checkov's CKV_GCP_30 reports nothing, not a failure, for an instance with no service_account block, and neither it nor Trivy's AVD-GCP-0044 reads the service account an instance created from a template inherits, which Prowler fails; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "compute_instance_default_service_account_in_use_with_full_api_access",
+      "status": "no_rule",
+      "change": [
+        {
+          "resource": "google_compute_instance",
+          "attribute": "service_account.email, service_account.scopes"
+        }
+      ],
+      "note": "Checkov's CKV_GCP_31 reports nothing, not a failure, for an instance created from a template with no service_account block, whose service account Prowler reads from the template; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "compute_project_os_login_enabled",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_33", "trivy:AVD-GCP-0042"],
+      "change": [
+        { "resource": "google_compute_project_metadata", "attribute": "metadata.enable-oslogin" }
+      ]
+    },
+    {
+      "check": "compute_subnet_flow_logs_enabled",
+      "status": "no_rule",
+      "change": [{ "resource": "google_compute_subnetwork", "attribute": "log_config" }],
+      "note": "Checkov's CKV_GCP_26 and Trivy's AVD-GCP-0076 both skip a subnet whose purpose is a managed proxy, which Prowler still fails for having no flow logs; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "cloudsql_instance_public_access",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_11"],
+      "change": [
+        {
+          "resource": "google_sql_database_instance",
+          "attribute": "settings.ip_configuration.authorized_networks"
+        }
+      ],
+      "note": "Trivy's public-access rule also fires while the instance keeps a public IPv4 address, which this check does not read, so it is not named"
+    },
+    {
+      "check": "cloudsql_instance_public_ip",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_60"],
+      "change": [
+        {
+          "resource": "google_sql_database_instance",
+          "attribute": "settings.ip_configuration.ipv4_enabled"
+        }
+      ],
+      "note": "Trivy's public-access rule also fires on a public authorized network, which this check does not read, so it is not named"
+    },
+    {
+      "check": "cloudsql_instance_ssl_connections",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_6", "trivy:AVD-GCP-0015"],
+      "change": [
+        {
+          "resource": "google_sql_database_instance",
+          "attribute": "settings.ip_configuration.ssl_mode"
+        }
+      ]
+    },
+    {
+      "check": "cloudsql_instance_automated_backups",
+      "status": "no_rule",
+      "change": [
+        {
+          "resource": "google_sql_database_instance",
+          "attribute": "settings.backup_configuration.enabled"
+        }
+      ],
+      "note": "Checkov's CKV_GCP_14 reports nothing, not a failure, for a read replica, and Trivy's AVD-GCP-0024 skips one, which Prowler still fails for having no automated backups; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "cloudsql_instance_postgres_log_connections_flag",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_52", "trivy:AVD-GCP-0016"],
+      "change": [
+        {
+          "resource": "google_sql_database_instance",
+          "attribute": "settings.database_flags (log_connections)"
+        }
+      ]
+    },
+    {
+      "check": "cloudsql_instance_postgres_log_disconnections_flag",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_53", "trivy:AVD-GCP-0022"],
+      "change": [
+        {
+          "resource": "google_sql_database_instance",
+          "attribute": "settings.database_flags (log_disconnections)"
+        }
+      ]
+    },
+    {
+      "check": "cloudsql_instance_mysql_local_infile_flag",
+      "status": "no_rule",
+      "change": [
+        {
+          "resource": "google_sql_database_instance",
+          "attribute": "settings.database_flags (local_infile)"
+        }
+      ],
+      "note": "Prowler fails a MySQL instance until local_infile is explicitly off, because the flag is on by default, while Checkov's CKV_GCP_50 and Trivy's AVD-GCP-0026 go quiet once the flag is removed; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "bigquery_dataset_public_access",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_15"],
+      "change": [{ "resource": "google_bigquery_dataset", "attribute": "access" }],
+      "note": "Trivy's AVD-GCP-0046 reads allAuthenticatedUsers only, so a dataset switched to allUsers would read as fixed, which Prowler still fails; only the Checkov rule, which reads both, is named"
+    },
+    {
+      "check": "bigquery_dataset_cmk_encryption",
+      "status": "static",
+      "rules": ["checkov:CKV_GCP_81"],
+      "change": [
+        {
+          "resource": "google_bigquery_dataset",
+          "attribute": "default_encryption_configuration.kms_key_name"
+        }
+      ]
+    },
+    {
+      "check": "kms_key_rotation_max_90_days",
+      "status": "no_rule",
+      "change": [{ "resource": "google_kms_crypto_key", "attribute": "rotation_period" }],
+      "note": "Prowler also needs the key's next rotation time to fall within 90 days, which Terraform does not hold, and Checkov's CKV_GCP_43 and Trivy's AVD-GCP-0065 read the rotation period alone (CKV_GCP_43 reports nothing for an asymmetric key); a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "dns_dnssec_disabled",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0013"],
+      "change": [{ "resource": "google_dns_managed_zone", "attribute": "dnssec_config.state" }],
+      "note": "Checkov's CKV_GCP_16 accepts a state of transfer, which Prowler fails because it passes only a state of on, so only Trivy's AVD-GCP-0013, which fires on it, is named"
+    },
+    {
+      "check": "cloudfunction_function_not_publicly_accessible",
+      "status": "no_rule",
+      "change": [
+        {
+          "resource": "google_cloudfunctions_function_iam_member",
+          "attribute": "member (or members in google_cloudfunctions_function_iam_binding)"
+        }
+      ],
+      "note": "Checkov's CKV_GCP_107 reads allUsers only, so a function switched to allAuthenticatedUsers would read as fixed, and it reports nothing for a member it cannot resolve, which Prowler still fails; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "gke_cluster_no_default_service_account",
+      "status": "static",
+      "rules": ["trivy:AVD-GCP-0050"],
+      "change": [
+        {
+          "resource": "google_container_node_pool",
+          "attribute": "node_config.service_account (or the cluster's node_config.service_account)"
+        }
+      ]
+    },
+    {
+      "check": "iam_sa_user_managed_key_rotate_90_days",
+      "status": "cloud_only",
+      "note": "the age of a user-managed service account key is a runtime fact; the fix is rotating the key, which Terraform does not hold"
+    },
+    {
+      "check": "apikeys_key_rotated_in_90_days",
+      "status": "cloud_only",
+      "note": "the age of an API key is a runtime fact; the fix is rotating the key, which Terraform does not hold"
+    }
+  ]
+}

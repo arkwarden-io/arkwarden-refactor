@@ -1,0 +1,131 @@
+{
+  "source": "aquasecurity/trivy-checks",
+  "commit": "3ae9f4cc196767047a2a1fdae2d24a82944dfd6b",
+  "note": "Each AVD id below is an alias in the check's own metadata at this commit, and the check is not deprecated. Read the check's rego before adding one to a Prowler crosswalk: the rule must read the same setting, on the same resource, as the Prowler check.",
+  "checks": {
+    "AVD-AZU-0006": {
+      "title": "Web App uses latest TLS version",
+      "check": "azure/appservice/use_secure_tls_policy"
+    },
+    "AVD-AZU-0008": {
+      "title": "Storage accounts should be configured to only accept transfers that are over secure connections",
+      "check": "azure/storage/enforce_https"
+    },
+    "AVD-AZU-0012": {
+      "title": "The default action on Storage account network rules should be set to deny",
+      "check": "azure/storage/default_action_deny"
+    },
+    "AVD-AZU-0014": {
+      "title": "Ensure that the expiration date is set on all keys",
+      "check": "azure/keyvault/ensure_key_expiry"
+    },
+    "AVD-AZU-0016": {
+      "title": "Key vault should have purge protection enabled",
+      "check": "azure/keyvault/no_purge"
+    },
+    "AVD-AZU-0017": {
+      "title": "Key Vault Secret should have an expiration date set",
+      "check": "azure/keyvault/ensure_secret_expiry"
+    },
+    "AVD-AZU-0026": {
+      "title": "Databases should have the minimum TLS set for connections",
+      "check": "azure/database/secure_tls_policy"
+    },
+    "AVD-AZU-0039": {
+      "title": "Password authentication should be disabled on Azure virtual machines",
+      "check": "azure/compute/disable_password_authentication"
+    },
+    "AVD-AZU-0042": {
+      "title": "Ensure RBAC is enabled on AKS clusters",
+      "check": "azure/container/use_rbac_permissions"
+    },
+    "AVD-AZU-0043": {
+      "title": "Ensure AKS cluster has Network Policy configured",
+      "check": "azure/container/configured_network_policy"
+    },
+    "AVD-AZU-0048": {
+      "title": "A security group should not allow unrestricted ingress to the RDP port from any IP address.",
+      "check": "azure/network/disable_rdp_from_internet"
+    },
+    "AVD-AZU-0050": {
+      "title": "Security group should not allow unrestricted ingress to SSH port from any IP address.",
+      "check": "azure/network/ssh_blocked_from_internet"
+    },
+    "AVD-AZU-0061": {
+      "title": "Storage account should have infrastructure encryption enabled",
+      "check": "azure/storage/infrastructure_encryption_enabled"
+    },
+    "AVD-AZU-0071": {
+      "title": "App Service FTPS Enforce Disabled",
+      "check": "azure/appservice/enforce_ftps"
+    },
+    "AVD-AZU-0072": {
+      "title": "Web App Accepting Traffic Other Than HTTPS",
+      "check": "azure/appservice/web_app_https_only"
+    },
+    "AVD-GCP-0001": {
+      "title": "Ensure that Cloud Storage bucket is not anonymously or publicly accessible.",
+      "check": "google/storage/no_public_access"
+    },
+    "AVD-GCP-0002": {
+      "title": "Ensure that Cloud Storage buckets have uniform bucket-level access enabled",
+      "check": "google/storage/enable_ubla"
+    },
+    "AVD-GCP-0013": {
+      "title": "Cloud DNS should use DNSSEC",
+      "check": "google/dns/enable_dnssec"
+    },
+    "AVD-GCP-0015": {
+      "title": "SSL connections to a SQL database instance should be enforced.",
+      "check": "google/sql/encrypt_in_transit_data"
+    },
+    "AVD-GCP-0016": {
+      "title": "Ensure that logging of connections is enabled.",
+      "check": "google/sql/pg_log_connections"
+    },
+    "AVD-GCP-0022": {
+      "title": "Ensure that logging of disconnections is enabled.",
+      "check": "google/sql/pg_log_disconnections"
+    },
+    "AVD-GCP-0030": {
+      "title": "Disable project-wide SSH keys for all instances",
+      "check": "google/compute/no_project_wide_ssh_keys"
+    },
+    "AVD-GCP-0031": {
+      "title": "Instances should not have public IP addresses",
+      "check": "google/compute/no_public_ip"
+    },
+    "AVD-GCP-0032": {
+      "title": "Disable serial port connectivity for all instances",
+      "check": "google/compute/no_serial_port"
+    },
+    "AVD-GCP-0041": {
+      "title": "Instances should have Shielded VM VTPM enabled",
+      "check": "google/compute/enable_shielded_vm_vtpm"
+    },
+    "AVD-GCP-0042": {
+      "title": "OS Login should be enabled at project level",
+      "check": "google/compute/project_level_oslogin"
+    },
+    "AVD-GCP-0043": {
+      "title": "Instances should not have IP forwarding enabled",
+      "check": "google/compute/no_ip_forwarding"
+    },
+    "AVD-GCP-0045": {
+      "title": "Instances should have Shielded VM integrity monitoring enabled",
+      "check": "google/compute/enable_shielded_vm_im"
+    },
+    "AVD-GCP-0050": {
+      "title": "Checks for service account defined for GKE nodes",
+      "check": "google/gke/use_service_account"
+    },
+    "AVD-GCP-0071": {
+      "title": "SSH Access Is Not Restricted",
+      "check": "google/compute/restrict_ssh_access"
+    },
+    "AVD-GCP-0078": {
+      "title": "Cloud Storage Bucket Versioning Disabled",
+      "check": "google/storage/enable_bucket_versioning"
+    }
+  }
+}

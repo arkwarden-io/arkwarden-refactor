@@ -1,0 +1,406 @@
+{
+  "provider": "azure",
+  "source": {
+    "project": "prowler-cloud/prowler",
+    "release": "5.52.0",
+    "commit": "dea664572ca5b3795c25bbf10ad291766a08ca59",
+    "list": "prowler/providers/azure/services/*/*/*.metadata.json (207 Azure checks at this release)",
+    "retrieved": "2026-11-27"
+  },
+  "selection": "Prowler publishes no failure statistics, so this is not a measured ranking. The 30 are checks that fail most often on default-configuration Azure subscriptions, chosen by judgement from the release's check list across storage accounts, Key Vault, network security groups, SQL, App Service, AKS, container registries, Cosmos DB, virtual machines and Defender. A check is left out when no Checkov or Trivy rule reads the same setting, or when the rule's threshold or scope differs from the check's.",
+  "rule_sources": {
+    "checkov": "checkov 3.3.22 policy index, as ids in checkovSeverities.ts",
+    "trivy": "trivy-checks 3ae9f4cc1967, as AVD aliases in each check's own metadata, pinned in prowlerCrosswalk.test.ts"
+  },
+  "checks": [
+    {
+      "check": "storage_secure_transfer_required_is_enabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_3",
+        "trivy:AVD-AZU-0008"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_storage_account",
+          "attribute": "https_traffic_only_enabled"
+        }
+      ]
+    },
+    {
+      "check": "storage_ensure_minimum_tls_version_12",
+      "status": "no_rule",
+      "change": [
+        {
+          "resource": "azurerm_storage_account",
+          "attribute": "min_tls_version"
+        }
+      ],
+      "note": "Prowler passes a storage account on TLS1_2 only, while Checkov's CKV_AZURE_44 and Trivy's AVD-AZU-0011 also accept TLS1_3, which Prowler still fails; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "storage_blob_public_access_level_is_disabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_190"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_storage_account",
+          "attribute": "allow_nested_items_to_be_public"
+        }
+      ]
+    },
+    {
+      "check": "storage_account_public_network_access_disabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_59"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_storage_account",
+          "attribute": "public_network_access_enabled"
+        }
+      ]
+    },
+    {
+      "check": "storage_default_network_access_rule_is_denied",
+      "status": "static",
+      "rules": [
+        "trivy:AVD-AZU-0012"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_storage_account_network_rules",
+          "attribute": "default_action (or network_rules.default_action inline)"
+        }
+      ],
+      "note": "Checkov's CKV_AZURE_35 reports nothing, not a failure, for a storage account with no network rules, which Azure leaves open by default and Prowler fails, so only Trivy's AVD-AZU-0012, which fires on it, is named"
+    },
+    {
+      "check": "storage_account_key_access_disabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV2_AZURE_40"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_storage_account",
+          "attribute": "shared_access_key_enabled"
+        }
+      ]
+    },
+    {
+      "check": "storage_infrastructure_encryption_is_enabled",
+      "status": "static",
+      "rules": [
+        "trivy:AVD-AZU-0061"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_storage_account",
+          "attribute": "infrastructure_encryption_enabled"
+        }
+      ],
+      "replaces": true
+    },
+    {
+      "check": "keyvault_recoverable",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_42",
+        "checkov:CKV_AZURE_110",
+        "trivy:AVD-AZU-0016"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_key_vault",
+          "attribute": "purge_protection_enabled, soft_delete_retention_days"
+        }
+      ],
+      "note": "purge protection cannot be switched off again once it is on"
+    },
+    {
+      "check": "keyvault_rbac_key_expiration_set",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_40",
+        "trivy:AVD-AZU-0014"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_key_vault_key",
+          "attribute": "expiration_date"
+        }
+      ]
+    },
+    {
+      "check": "keyvault_rbac_secret_expiration_set",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_41",
+        "trivy:AVD-AZU-0017"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_key_vault_secret",
+          "attribute": "expiration_date"
+        }
+      ]
+    },
+    {
+      "check": "network_ssh_internet_access_restricted",
+      "status": "static",
+      "rules": [
+        "trivy:AVD-AZU-0050"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_network_security_rule",
+          "attribute": "source_address_prefix (or source_address_prefixes, or the inline security_rule block's)"
+        }
+      ],
+      "note": "Checkov's CKV_AZURE_10 reports nothing, not a failure, for a security rule block it cannot resolve, which Prowler still fails, so only Trivy's AVD-AZU-0050, which fires on it, is named"
+    },
+    {
+      "check": "network_rdp_internet_access_restricted",
+      "status": "static",
+      "rules": [
+        "trivy:AVD-AZU-0048"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_network_security_rule",
+          "attribute": "source_address_prefix (or source_address_prefixes, or the inline security_rule block's)"
+        }
+      ],
+      "note": "Checkov's CKV_AZURE_9 reports nothing, not a failure, for a security rule block it cannot resolve, which Prowler still fails, so only Trivy's AVD-AZU-0048, which fires on it, is named"
+    },
+    {
+      "check": "sqlserver_unrestricted_inbound_access",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_11"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_mssql_firewall_rule",
+          "attribute": "start_ip_address, end_ip_address"
+        }
+      ],
+      "note": "the Checkov rule reads the 0.0.0.0 to 255.255.255.255 rule the check reads; Trivy's firewall rule also fires on any other public range, so it is not named"
+    },
+    {
+      "check": "sqlserver_auditing_enabled",
+      "status": "no_rule",
+      "change": [
+        {
+          "resource": "azurerm_mssql_server_extended_auditing_policy",
+          "attribute": "server_id, enabled"
+        }
+      ],
+      "note": "Checkov's CKV_AZURE_23 and Trivy's AVD-AZU-0027 read whether an auditing policy is declared, not its enabled flag, so a policy declared and switched off reads as fixed, which Prowler still fails; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "sqlserver_recommended_minimal_tls_version",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_52",
+        "trivy:AVD-AZU-0026"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_mssql_server",
+          "attribute": "minimum_tls_version"
+        }
+      ]
+    },
+    {
+      "check": "sqlserver_tde_encryption_enabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV2_AZURE_25"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_mssql_database",
+          "attribute": "transparent_data_encryption_enabled"
+        }
+      ]
+    },
+    {
+      "check": "app_ensure_http_is_redirected_to_https",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_14",
+        "trivy:AVD-AZU-0072"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_linux_web_app",
+          "attribute": "https_only (the same on azurerm_windows_web_app)"
+        }
+      ]
+    },
+    {
+      "check": "app_minimum_tls_version_12",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_15",
+        "trivy:AVD-AZU-0006"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_linux_web_app",
+          "attribute": "site_config.minimum_tls_version (the same on azurerm_windows_web_app)"
+        }
+      ]
+    },
+    {
+      "check": "app_ftp_deployment_disabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_78",
+        "trivy:AVD-AZU-0071"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_linux_web_app",
+          "attribute": "site_config.ftps_state (the same on azurerm_windows_web_app)"
+        }
+      ]
+    },
+    {
+      "check": "app_client_certificates_on",
+      "status": "no_rule",
+      "change": [
+        {
+          "resource": "azurerm_linux_web_app",
+          "attribute": "client_certificate_enabled, client_certificate_mode (the same on azurerm_windows_web_app)"
+        }
+      ],
+      "note": "Checkov's CKV_AZURE_17 and Trivy's AVD-AZU-0001 read whether client certificates are enabled, not the mode, so an account set to Optional reads as fixed, which Prowler still fails because it wants Required; a quiet rule would not show the check passes, so the proof is the plan alone"
+    },
+    {
+      "check": "aks_cluster_rbac_enabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_5",
+        "trivy:AVD-AZU-0042"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_kubernetes_cluster",
+          "attribute": "role_based_access_control_enabled"
+        }
+      ],
+      "replaces": true
+    },
+    {
+      "check": "aks_network_policy_enabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_7",
+        "trivy:AVD-AZU-0043"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_kubernetes_cluster",
+          "attribute": "network_profile.network_policy"
+        }
+      ]
+    },
+    {
+      "check": "aks_cluster_local_accounts_disabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_141"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_kubernetes_cluster",
+          "attribute": "local_account_disabled"
+        }
+      ]
+    },
+    {
+      "check": "containerregistry_admin_user_disabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_137"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_container_registry",
+          "attribute": "admin_enabled"
+        }
+      ]
+    },
+    {
+      "check": "containerregistry_not_publicly_accessible",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_139"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_container_registry",
+          "attribute": "public_network_access_enabled"
+        }
+      ]
+    },
+    {
+      "check": "cosmosdb_account_public_network_access_disabled",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_101"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_cosmosdb_account",
+          "attribute": "public_network_access_enabled"
+        }
+      ]
+    },
+    {
+      "check": "vm_linux_enforce_ssh_authentication",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_1",
+        "checkov:CKV_AZURE_149",
+        "trivy:AVD-AZU-0039"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_linux_virtual_machine",
+          "attribute": "disable_password_authentication"
+        }
+      ],
+      "replaces": true
+    },
+    {
+      "check": "defender_ensure_defender_for_server_is_on",
+      "status": "static",
+      "rules": [
+        "checkov:CKV_AZURE_55"
+      ],
+      "change": [
+        {
+          "resource": "azurerm_security_center_subscription_pricing",
+          "attribute": "tier"
+        }
+      ]
+    },
+    {
+      "check": "entra_privileged_user_has_mfa",
+      "status": "cloud_only",
+      "note": "an administrator registers their own MFA method; Terraform cannot enrol a user's authenticator"
+    },
+    {
+      "check": "entra_non_privileged_user_has_mfa",
+      "status": "cloud_only",
+      "note": "a user registers their own MFA method; Terraform cannot enrol a user's authenticator"
+    }
+  ]
+}
