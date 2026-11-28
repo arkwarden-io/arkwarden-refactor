@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  importOutcomeOf,
   indexTfResources,
   isExternalFindings,
+  MAX_EXTERNAL_FINDINGS,
   mapExternalFindings,
   matchResource,
   normalizeExternalSeverity,
@@ -101,6 +103,111 @@ resource "aws_s3_bucket" "other" {
   });
 });
 
+describe("matchResource — a heuristic match is one resource or none", () => {
+  const files = (...hcls: string[]) =>
+    indexTfResources(hcls.map((hcl, i) => ({ file: `d${i}/main.tf`, hcl })));
+  const bucket = (name: string, body = "") => `resource "aws_s3_bucket" "${name}" {\n${body}}\n`;
+
+  it("is unmapped when an address is declared in more than one directory", () => {
+    const idx = files(bucket("logs"), bucket("logs"));
+    expect(
+      matchResource({ rule_id: "r", resource: { address: "aws_s3_bucket.logs" } }, idx),
+    ).toBeNull();
+  });
+
+  it("is unmapped when type + name is declared in more than one directory", () => {
+    const idx = files(bucket("logs"), bucket("logs"));
+    expect(
+      matchResource({ rule_id: "r", resource: { type: "aws_s3_bucket", name: "logs" } }, idx),
+    ).toBeNull();
+  });
+
+  it("is unmapped when a cloud id fits two blocks, and mapped when it fits one", () => {
+    const two = files(
+      bucket("a", '  bucket = "shared-name"\n'),
+      bucket("b", '  bucket = "shared-name"\n'),
+    );
+    const one = files(
+      bucket("a", '  bucket = "shared-name"\n'),
+      bucket("b", '  bucket = "other"\n'),
+    );
+    const finding = { rule_id: "r", resource: { type: "aws_s3_bucket", id: "shared-name" } };
+    expect(matchResource(finding, two)).toBeNull();
+    expect(matchResource(finding, one)?.name).toBe("a");
+  });
+
+  it.each([
+    ["the partition", "aws"],
+    ["the service", "s3"],
+    ["the region", "us-east-1"],
+    ["the account id", "123456789012"],
+  ])("never matches an ARN on %s", (_what, literal) => {
+    const idx = files(bucket("other", `  note = "${literal}"\n`));
+    expect(
+      matchResource(
+        { rule_id: "r", resource: { arn: "arn:aws:s3:us-east-1:123456789012:acme-prod-logs" } },
+        idx,
+      ),
+    ).toBeNull();
+    // the resource part of the same ARN still does
+    const named = files(bucket("other", '  bucket = "acme-prod-logs"\n'));
+    expect(
+      matchResource(
+        { rule_id: "r", resource: { arn: "arn:aws:s3:us-east-1:123456789012:acme-prod-logs" } },
+        named,
+      )?.name,
+    ).toBe("other");
+  });
+
+  it("never matches the finding's own region or account on a literal either", () => {
+    const idx = files(bucket("other", '  note = "eu-west-2"\n'));
+    expect(
+      matchResource(
+        { rule_id: "r", resource: { id: "eu-west-2", region: "eu-west-2", account: "42" } },
+        idx,
+      ),
+    ).toBeNull();
+  });
+
+  it("reports an ambiguous match as unmapped, not as the first block", () => {
+    const idx = files(bucket("a", '  bucket = "dup"\n'), bucket("b", '  bucket = "dup"\n'));
+    const { concerns, unmapped, matches } = mapExternalFindings(
+      [{ rule_id: "r", resource: { id: "dup" } }],
+      idx,
+    );
+    expect([concerns.length, matches.length]).toEqual([0, 0]);
+    expect(unmapped[0]?.code).toBe("no_resource_match");
+  });
+});
+
+describe("mapExternalFindings — the number of findings it takes on", () => {
+  it("maps the first MAX_EXTERNAL_FINDINGS and counts the rest as skipped", () => {
+    const rows = Array.from({ length: MAX_EXTERNAL_FINDINGS + 3 }, (_, i) => ({
+      rule_id: `rule-${i}`,
+    }));
+    const out = mapExternalFindings(rows, index());
+    expect(out.unmapped).toHaveLength(MAX_EXTERNAL_FINDINGS);
+    expect(out.findingsSkipped).toBe(3);
+  });
+
+  it("skips nothing at or under the cap", () => {
+    expect(mapExternalFindings([{ rule_id: "r" }], index()).findingsSkipped).toBe(0);
+  });
+});
+
+describe("importOutcomeOf", () => {
+  it("offers an import only for a resource that was listed and not taken on", () => {
+    expect(importOutcomeOf("Not Imported")).toBe("import_available");
+  });
+
+  it.each(["Left Out", "Excluded", "Written", null, "something new", "constructor"])(
+    "offers no import for %s",
+    (outcome) => {
+      expect(importOutcomeOf(outcome)).toBe("not_applicable");
+    },
+  );
+});
+
 describe("normalizeExternalSeverity", () => {
   it("maps severity words and numeric CVSS onto our scale", () => {
     expect(normalizeExternalSeverity("CRITICAL")).toBe("critical");
@@ -109,6 +216,13 @@ describe("normalizeExternalSeverity", () => {
     expect(normalizeExternalSeverity("5.1")).toBe("medium");
     expect(normalizeExternalSeverity(undefined)).toBe("medium");
   });
+
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"])(
+    "reads a severity named like an object member (%s) as the default, not as that member",
+    (word) => {
+      expect(normalizeExternalSeverity(word)).toBe("medium");
+    },
+  );
 });
 
 describe("mapExternalFindings", () => {

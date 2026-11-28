@@ -15,7 +15,7 @@ import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { riskScore } from "#app/mcp/terraform/risk";
-import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
+import { type CloudFeed, scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import { captureProvenTransforms } from "#app/mcp/terraform/transformPacks";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
@@ -30,7 +30,11 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { cloudOidcAudience, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
-import { cloudOnlyFindings, cloudRefFields } from "#app/utils/cloud/cloudFindings";
+import {
+  type CloudOnlyFinding,
+  cloudOnlyFindings,
+  cloudRefFields,
+} from "#app/utils/cloud/cloudFindings";
 import { mintOidcToken } from "#app/utils/github/github";
 import { runnerEnv } from "#app/utils/processEnv";
 
@@ -195,12 +199,20 @@ function buildRefactorReport(toolState: ToolState):
 }
 
 /**
- * The review block as sent. `gate` also names `inconclusive`: a gate that ran
- * and could not reach a verdict. The Cloud already accepts it; the published
- * report-contract adds it to its gate verdicts in its next release, so the
- * union is stated here to compile against the version before and after.
+ * The gate verdicts the report sends. `inconclusive` is a gate that ran and could not reach a
+ * verdict: the Cloud already accepts it, and the pinned report-contract (0.2.0) lists only `pass`
+ * and `fail` in `REVIEW_GATE_VERDICTS`. The release that adds it replaces this list; the contract
+ * test compares the two and fails once they would disagree.
  */
-type ReviewBlockWire = Omit<ReviewBlock, "gate"> & { gate: ReviewBlock["gate"] | "inconclusive" };
+export const REVIEW_GATE_WIRE_VERDICTS = ["pass", "fail", "inconclusive"] as const;
+
+/**
+ * The review block as sent, its `gate` typed to `REVIEW_GATE_WIRE_VERDICTS`, so it compiles
+ * against the contract version before and after the one that adds `inconclusive`.
+ */
+type ReviewBlockWire = Omit<ReviewBlock, "gate"> & {
+  gate: ReviewBlock["gate"] | (typeof REVIEW_GATE_WIRE_VERDICTS)[number];
+};
 
 /**
  * The findings-gate verdict as the report states it: what the outputs emitted,
@@ -360,12 +372,9 @@ function standardsReportWire(r: StandardsReport) {
   };
 }
 
-/** Build the `/report` request body from the finished run's tool state. Exported
- *  for tests; pure (reads only `toolState` + GitHub env). */
-export function buildReportBody(toolState: ToolState) {
-  const concerns = scanSessionOf(toolState).lastScanConcerns ?? [];
-  const cloud = scanSessionOf(toolState).cloudFindings;
-  const concernFindings = concerns.slice(0, WIRE_CAPS.findings).map((c) => ({
+/** One scan concern as a report finding, with the live-cloud facts of the feed that raised it. */
+function concernFindingOf(c: Concern, cloud: CloudFeed | undefined) {
+  return {
     concern_id: c.id,
     concern_key: concernKeyOf(c),
     source: c.source,
@@ -415,14 +424,38 @@ export function buildReportBody(toolState: ToolState) {
           ),
         }
       : {}),
-  }));
+  };
+}
+
+/**
+ * One finding as the report carries it: a scan concern, or a live-cloud finding with no concern.
+ * The second has none of the first's file, snippet, score or hint, which the Cloud reads as
+ * optional, so each is typed as absent rather than the union being cast to the first shape.
+ */
+type ConcernFinding = ReturnType<typeof concernFindingOf>;
+type ReportFinding =
+  | ConcernFinding
+  | (CloudOnlyFinding & {
+      [K in Exclude<keyof ConcernFinding, keyof CloudOnlyFinding>]?: undefined;
+    });
+
+/** Build the `/report` request body from the finished run's tool state. Exported
+ *  for tests; pure (reads only `toolState` + GitHub env). */
+export function buildReportBody(toolState: ToolState) {
+  const concerns = scanSessionOf(toolState).lastScanConcerns ?? [];
+  const cloud = scanSessionOf(toolState).cloudFindings;
+  const concernFindings = concerns
+    .slice(0, WIRE_CAPS.findings)
+    .map((c) => concernFindingOf(c, cloud));
 
   // The scan's findings first, then the live-cloud ones that have no concern (a resource no Terraform
   // manages, a passing check): the report's cap never costs a failing concern its place.
   // The Cloud reads every key a cloud-only finding omits as optional (it has no file, no snippet, no
   // score), so they join the scan's findings under that one shape.
-  const cloudOnly = cloudOnlyFindings(cloud) as unknown as typeof concernFindings;
-  const findings = [...concernFindings, ...cloudOnly].slice(0, WIRE_CAPS.findings);
+  const findings: ReportFinding[] = [...concernFindings, ...cloudOnlyFindings(cloud)].slice(
+    0,
+    WIRE_CAPS.findings,
+  );
 
   const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   // DASH-1 which pull request this run belongs to, so the Cloud can group runs by

@@ -48,6 +48,13 @@ import type { Concern } from "#app/mcp/terraform/types";
  * Reach it through {@link scanSessionOf} so a partially-constructed `ToolState`
  * (chiefly in tests) lazily gets a session rather than throwing.
  */
+/** The live-cloud findings of one feed, or of every feed of the run merged. */
+export interface CloudFeed {
+  refs: Map<string, CloudRef>;
+  unmanaged: UnmanagedFinding[];
+  passes: ProwlerPass[];
+}
+
 export interface ScanSession {
   // full pre-fix scan id set (the deduped union of every scanner's concern ids,
   // unfiltered by severity), captured by terraform_scan. read by
@@ -97,13 +104,13 @@ export interface ScanSession {
   // what the Cloud report carries of the live-cloud findings the last ingest_external_findings
   // read, beyond the concerns themselves: each concern's scanner uid, resource and Import outcome
   // (by concern id), the findings on resources no Terraform manages (no concern, so no file),
-  // and the checks the scanner reported as passing (ids only). Replaced by each ingest, so the
-  // report states the feed it was last given.
-  cloudFindings?: {
-    refs: Map<string, CloudRef>;
-    unmanaged: UnmanagedFinding[];
-    passes: ProwlerPass[];
-  };
+  // and the checks the scanner reported as passing (ids only). The merge of every feed ingested
+  // this run (`cloudFeeds`): ingesting a feed again replaces that feed's own rows only.
+  cloudFindings?: CloudFeed;
+  // each feed this run ingested, by its path, with the concern ids whose fix proofs it recorded:
+  // what lets a second ingest add to the first and a repeat replace only its own rows, with the
+  // proofs in `externalFixProofs` kept for exactly the concerns the session still holds
+  cloudFeeds?: Map<string, CloudFeed & { proofIds: Set<string> }>;
   // the findings gate's concern set: scanned by the engine itself before the
   // agent starts, on the tree the run was invoked on, at the CONFIGURED
   // threshold and scope. read at end-of-run by finalizeSuccessRun for the

@@ -59,7 +59,15 @@ export function cloudRefFields(ref: CloudRef | undefined) {
 
 const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
 
-type CloudOnlyFinding = {
+/**
+ * The finding keys a live-cloud finding adds, and the values of `import_outcome`. The pinned
+ * `@infraweaver-io/report-contract` (0.2.0) does not list them yet; the contract release that
+ * does replaces these two lists (the contract test fails the day it carries them, so they go).
+ */
+export const CLOUD_FINDING_KEYS = ["uid", "resource_uid", "import_outcome"] as const;
+export const IMPORT_OUTCOMES = ["imported", "import_available", "not_applicable"] as const;
+
+export type CloudOnlyFinding = {
   concern_id: string;
   concern_key: string;
   source: "reviewer";
@@ -71,7 +79,7 @@ type CloudOnlyFinding = {
   compliance: string[];
   uid?: string;
   resource_uid?: string;
-  import_outcome?: "imported" | "import_available" | "not_applicable";
+  import_outcome?: (typeof IMPORT_OUTCOMES)[number];
 };
 
 /**

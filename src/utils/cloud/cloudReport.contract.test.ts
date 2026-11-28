@@ -1,16 +1,19 @@
 import { reportWireContract } from "@infraweaver-io/report-contract/contract";
+import { REVIEW_GATE_VERDICTS } from "@infraweaver-io/report-contract/enums";
 import { describe, expect, it, vi } from "vitest";
 import { emittableControlIds } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
+import { CLOUD_FINDING_KEYS, IMPORT_OUTCOMES } from "#app/utils/cloud/cloudFindings";
 import {
   buildBranchGateBlock,
   buildReportBody,
   buildReviewBlock,
   buildReviewReportBody,
   derivePosture,
+  REVIEW_GATE_WIRE_VERDICTS,
 } from "#app/utils/cloud/cloudReport";
 
 /**
@@ -73,14 +76,48 @@ function concern(overrides: Partial<Concern> = {}): Concern {
 }
 
 function toolState(
-  partial: Partial<ToolState> & Partial<Pick<ScanSession, "lastScanConcerns">> = {},
+  partial: Partial<ToolState> &
+    Partial<Pick<ScanSession, "lastScanConcerns" | "cloudFindings">> = {},
 ): ToolState {
-  const { lastScanConcerns, ...rest } = partial;
+  const { lastScanConcerns, cloudFindings, ...rest } = partial;
   return {
     ...rest,
-    scanSession: { lastScanConcerns },
+    scanSession: { lastScanConcerns, cloudFindings },
   } as unknown as ToolState;
 }
+
+/** Live-cloud findings of every kind the report adds: a concern's refs, a finding on a resource no
+ *  Terraform manages, and a passing check. */
+const CLOUD: NonNullable<ScanSession["cloudFindings"]> = {
+  refs: new Map([
+    [
+      "abc123def456",
+      {
+        uid: "prowler-aws-s3-1",
+        resource_uid: "arn:aws:s3:::acme-logs",
+        import_outcome: "imported" as const,
+      },
+    ],
+  ]),
+  unmanaged: [
+    {
+      rule: "aws-s3_bucket_public_access",
+      severity: "high",
+      title: "Bucket is public",
+      uid: "prowler-aws-s3-2",
+      resource_uid: "arn:aws:s3:::unmanaged",
+      import_outcome: "import_available",
+    },
+  ],
+  passes: [
+    {
+      uid: "prowler-aws-s3-3",
+      check: "s3_bucket_versioning",
+      provider: "aws",
+      resource_uid: "arn:aws:s3:::acme-logs",
+    },
+  ],
+};
 
 describe("report wire contract — engine side", () => {
   it("reads a contract with enums, fields and limits (an empty fixture would pass everything)", () => {
@@ -206,6 +243,7 @@ describe("report wire contract — emitted body", () => {
             } as never,
           }),
         ],
+        cloudFindings: CLOUD,
         selectedMode: "Remediate",
         remediationPrsOpened: 1,
       }),
@@ -226,13 +264,73 @@ describe("report wire contract — emitted body", () => {
     }
   });
 
-  it("emits no finding key the Cloud schema does not carry", () => {
-    const allowed = new Set(contract.fields.finding);
+  // The pinned contract (0.2.0) does not list the live-cloud keys; the release that does replaces
+  // CLOUD_FINDING_KEYS and IMPORT_OUTCOMES, and the test below fails the day it carries them.
+  it("emits no finding key the Cloud schema does not carry, the live-cloud ones apart", () => {
+    const allowed = new Set([...(contract.fields.finding ?? []), ...CLOUD_FINDING_KEYS]);
     for (const finding of widestBody().findings) {
       for (const key of Object.keys(finding)) {
         expect(allowed.has(key), `finding key "${key}" is not in the contract`).toBe(true);
       }
     }
+  });
+
+  it("emits every live-cloud key somewhere in the body, so the key check is not vacuous", () => {
+    const emitted = new Set(widestBody().findings.flatMap((f) => Object.keys(f)));
+    for (const key of CLOUD_FINDING_KEYS) expect(emitted.has(key), key).toBe(true);
+    // a finding with no concern (an unmanaged resource, a passing check) is in the body too
+    expect(widestBody().findings.some((f) => f.assessability === "pass")).toBe(true);
+    expect(widestBody().findings.some((f) => f.import_outcome === "import_available")).toBe(true);
+  });
+
+  it("keeps the local live-cloud key list to what the contract does not carry yet", () => {
+    const carried = CLOUD_FINDING_KEYS.filter((k) => contract.fields.finding?.includes(k));
+    expect(
+      carried,
+      "report-contract now carries these finding keys: delete them from CLOUD_FINDING_KEYS " +
+        "(and IMPORT_OUTCOMES from the contract's enum) in cloudFindings.ts",
+    ).toEqual([]);
+  });
+
+  it("emits enum values the contract carries on every finding, live-cloud ones included", () => {
+    const outcomes = contract.enums.import_outcome ?? [...IMPORT_OUTCOMES];
+    for (const f of widestBody().findings) {
+      expect(contract.enums.severity, f.concern_id).toContain(f.severity);
+      expect(contract.enums.assessability, f.concern_id).toContain(f.assessability);
+      expect(contract.enums.source ?? [f.source], f.concern_id).toContain(f.source);
+      if (f.category !== undefined) expect(contract.enums.category).toContain(f.category);
+      if (f.import_outcome !== undefined) expect(outcomes).toContain(f.import_outcome);
+    }
+  });
+
+  it("emits a concern's scanner uid, resource and Import outcome beside its own fields", () => {
+    const f = widestBody().findings.find((x) => x.concern_id === "abc123def456");
+    expect(f).toMatchObject({
+      uid: "prowler-aws-s3-1",
+      resource_uid: "arn:aws:s3:::acme-logs",
+      import_outcome: "imported",
+    });
+  });
+
+  it("agrees with the contract's review gate verdicts, once it has the local one", () => {
+    // every verdict the contract names is one the engine can send
+    for (const verdict of REVIEW_GATE_VERDICTS) {
+      expect(REVIEW_GATE_WIRE_VERDICTS as readonly string[]).toContain(verdict);
+    }
+    // what is local only is `inconclusive`, until the contract release that adds it; from then
+    // on the two lists are the same list, and this local one is deleted
+    const localOnly = REVIEW_GATE_WIRE_VERDICTS.filter(
+      (v) => !(REVIEW_GATE_VERDICTS as readonly string[]).includes(v),
+    );
+    if ((REVIEW_GATE_VERDICTS as readonly string[]).includes("inconclusive")) {
+      expect(
+        localOnly,
+        "the contract carries `inconclusive`: delete REVIEW_GATE_WIRE_VERDICTS",
+      ).toEqual([]);
+    } else {
+      expect(localOnly).toEqual(["inconclusive"]);
+    }
+    expect(contract.enums.review_gate).toEqual([...REVIEW_GATE_VERDICTS]);
   });
 
   it("emits a suppressed finding with the full suppression field set", () => {

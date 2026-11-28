@@ -1,9 +1,9 @@
-import { statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
+import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -15,9 +15,11 @@ import {
   ExternalFindingsFile,
   indexTfModuleCalls,
   indexTfResources,
+  MAX_EXTERNAL_FINDINGS,
   mapExternalFindings,
 } from "#app/mcp/terraform/cspm";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
+import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import {
   type IacInventory,
   type InventoryRejectCode,
@@ -26,10 +28,11 @@ import {
 import {
   isProwlerOcsf,
   isUnterminatedJsonArray,
+  MAX_PASS_RECORDS,
   type ProwlerParseResult,
   parseProwlerOcsf,
 } from "#app/mcp/terraform/prowlerOcsf";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { type CloudFeed, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   SEVERITY_RANK,
   SEVERITY_SCHEMA,
@@ -61,6 +64,12 @@ const IngestExternalFindingsParams = type({
  * runaway feed degrades to a named skip instead of an OOM crash. */
 export const MAX_FEED_BYTES = 100 * 1024 * 1024;
 
+/** The findings of one feed that are mapped; the rest are named in the result as skipped. */
+export const MAX_FEED_FINDINGS = MAX_EXTERNAL_FINDINGS;
+
+/** The `unmapped` and `matches` rows a result lists; the rest are counted under `omitted`. */
+export const MAX_REPORTED_ROWS = 1000;
+
 /** the IaC inventory is untrusted input of the same kind: one event per cloud
  * resource, parsed whole, but a far smaller ceiling than the feed — an
  * inventory this size already holds a million resources. */
@@ -69,9 +78,18 @@ const MAX_INVENTORY_BYTES = 32 * 1024 * 1024;
 /** How a file is named in output: the workspace-relative path, or the bare file
  * name for the operator's own env path — never an absolute runner path. */
 function displayPath(cwd: string, file: string, inWorkspace: boolean): string {
-  if (!inWorkspace) return basename(file);
+  if (!inWorkspace) return stripControl(basename(file));
   const rel = relative(cwd, file);
-  return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? basename(file) : rel;
+  return stripControl(rel === "" || rel.startsWith("..") || isAbsolute(rel) ? basename(file) : rel);
+}
+
+/**
+ * Text that can reach the job log with no control, format or line-separator character in it. A
+ * file name or a feed-derived message is attacker-controlled: a newline in it would start a new
+ * log line, and a line that begins `::` is a workflow command.
+ */
+function stripControl(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "");
 }
 
 type InventoryLoad =
@@ -111,42 +129,38 @@ function loadInventory(
     return { used: false, code: "iac_inventory_outside_workspace", reason: errorMessage(error) };
   }
   const shown = displayPath(cwd, file, inWorkspace);
-  try {
-    const stat = statSync(file);
-    // A FIFO, socket or device would hang or never end in readFileSync.
-    if (!stat.isFile()) {
-      return {
-        used: false,
-        code: "iac_inventory_unreadable",
-        reason: `the inventory at ${shown} is not a regular file`,
-      };
-    }
-    const size = stat.size;
-    if (size > MAX_INVENTORY_BYTES) {
-      return {
-        used: false,
-        code: "iac_inventory_too_large",
-        reason: `the inventory at ${shown} is ${size} bytes, over the ${MAX_INVENTORY_BYTES}-byte cap`,
-      };
-    }
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    return code && code !== "ENOENT"
-      ? {
-          used: false,
-          code: "iac_inventory_unreadable",
-          reason: `the inventory at ${shown} exists but could not be read (${code})`,
-        }
-      : { used: false, code: "iac_inventory_not_found", reason: `no inventory file at ${shown}` };
+  // opened once and checked on the descriptor: the path is never statted apart from the read,
+  // and a link in the last position is refused for a path the pull request controls
+  const read = readRegularFileBounded(file, MAX_INVENTORY_BYTES, { followSymlinks: !inWorkspace });
+  if (read.kind === "absent") {
+    return {
+      used: false,
+      code: "iac_inventory_not_found",
+      reason: `no inventory file at ${shown}`,
+    };
   }
-  const raw = readTextCapped(file, MAX_INVENTORY_BYTES);
-  if (raw === null) {
+  if (read.kind === "not_regular") {
     return {
       used: false,
       code: "iac_inventory_unreadable",
-      reason: `the inventory at ${shown} could not be read`,
+      reason: `the inventory at ${shown} is not a regular file`,
     };
   }
+  if (read.kind === "too_large") {
+    return {
+      used: false,
+      code: "iac_inventory_too_large",
+      reason: `the inventory at ${shown} is over the ${MAX_INVENTORY_BYTES}-byte cap`,
+    };
+  }
+  if (read.kind === "error") {
+    return {
+      used: false,
+      code: "iac_inventory_unreadable",
+      reason: `the inventory at ${shown} exists but could not be read (${read.code})`,
+    };
+  }
+  const raw = read.text;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -193,6 +207,22 @@ function unusableFeed(code: string, reason: string) {
  */
 function passRunAllowed(eventName: string | undefined): boolean {
   return eventName === "push" || eventName === "schedule" || eventName === "workflow_dispatch";
+}
+
+/** The findings of every feed of the run as one: a pass is kept once per scanner uid. */
+function mergeCloudFeeds(feeds: Iterable<CloudFeed>): CloudFeed {
+  const merged: CloudFeed = { refs: new Map(), unmanaged: [], passes: [] };
+  const seen = new Set<string>();
+  for (const feed of feeds) {
+    for (const [id, ref] of feed.refs) merged.refs.set(id, ref);
+    merged.unmanaged.push(...feed.unmanaged);
+    for (const pass of feed.passes) {
+      if (seen.has(pass.uid) || merged.passes.length >= MAX_PASS_RECORDS) continue;
+      seen.add(pass.uid);
+      merged.passes.push(pass);
+    }
+  }
+  return merged;
 }
 
 export function IngestExternalFindingsTool(ctx: LocalToolContext) {
@@ -244,50 +274,43 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       }
       const feedIsOperatorOwned = !feedInWorkspace && passRunAllowed(runnerEnv.GITHUB_EVENT_NAME);
       const shown = displayPath(cwd, feedPath, feedInWorkspace);
-      // size gate BEFORE the read: the feed is untrusted input and JSON.parse
-      // needs the whole string in memory — refuse oversized feeds by name.
-      try {
-        const stat = statSync(feedPath);
-        // A FIFO, socket or device would hang or never end in readFileSync.
-        if (!stat.isFile()) {
-          return unusableFeed(
-            "external_findings_unreadable",
-            `the findings file at ${shown} is not a regular file — point the path at the scanner's JSON output`,
-          );
-        }
-        const size = stat.size;
-        if (size > MAX_FEED_BYTES) {
-          return unusableFeed(
-            "external_findings_too_large",
-            `the findings file at ${shown} is ${size} bytes, over the ${MAX_FEED_BYTES}-byte cap — split the feed or filter it before ingestion`,
-          );
-        }
-      } catch (error) {
-        // "absent" and "present but unreadable" are opposite diagnoses and must
-        // not share a reason code. A feed mounted with the wrong permissions, or
-        // a path that is a directory, reported as `not_found` reads to an
-        // operator as "no CSPM configured" — so a scan that never ran looks
-        // exactly like a repo that opted out, and the gap is invisible.
-        const code = (error as NodeJS.ErrnoException | null)?.code;
-        if (code && code !== "ENOENT") {
-          return unusableFeed(
-            "external_findings_unreadable",
-            `the findings file at ${shown} exists but could not be read (${code}) — check its permissions and that the path is a file`,
-          );
-        }
+      // The feed is untrusted input and JSON.parse needs the whole string in memory. It is opened
+      // ONCE and the descriptor is checked (a regular file within the cap) and read, so nothing
+      // can be swapped in between a check and the read; a link in the last position is refused for
+      // a path the pull request controls. An oversize, non-regular or unreadable feed is a named
+      // skip.
+      const fed = readRegularFileBounded(feedPath, MAX_FEED_BYTES, {
+        followSymlinks: !feedInWorkspace,
+      });
+      if (fed.kind === "not_regular") {
+        return unusableFeed(
+          "external_findings_unreadable",
+          `the findings file at ${shown} is not a regular file — point the path at the scanner's JSON output`,
+        );
+      }
+      if (fed.kind === "too_large") {
+        return unusableFeed(
+          "external_findings_too_large",
+          `the findings file at ${shown} is over the ${MAX_FEED_BYTES}-byte cap — split the feed or filter it before ingestion`,
+        );
+      }
+      // "absent" and "present but unreadable" are opposite diagnoses and must not share a reason
+      // code. A feed mounted with the wrong permissions, or a path that is a directory, reported as
+      // `not_found` reads to an operator as "no CSPM configured" — so a scan that never ran looks
+      // exactly like a repo that opted out, and the gap is invisible.
+      if (fed.kind === "error") {
+        return unusableFeed(
+          "external_findings_unreadable",
+          `the findings file at ${shown} exists but could not be read (${fed.code}) — check its permissions and that the path is a file`,
+        );
+      }
+      if (fed.kind === "absent") {
         return unusableFeed(
           "external_findings_not_found",
           `no external-findings file at ${shown} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
         );
       }
-      // statSync already succeeded, so a null here is a READ failure, not absence.
-      const raw = readTextCapped(feedPath, MAX_FEED_BYTES);
-      if (raw === null) {
-        return unusableFeed(
-          "external_findings_unreadable",
-          `the findings file at ${shown} could not be read — check its permissions and that the path is a file`,
-        );
-      }
+      const raw = fed.text;
 
       // A Prowler scan that crashed (or is still running) leaves its JSON array
       // unterminated — JSON.parse would report a position offset no operator can
@@ -332,7 +355,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         passes = feedIsOperatorOwned ? result.passes : [];
         prowler = result.summary;
         if (prowler.schema_warning) {
-          log.warning(`» ingest_external_findings: ${prowler.schema_warning}`);
+          log.warning(stripControl(`» ingest_external_findings: ${prowler.schema_warning}`));
         }
       } else {
         const feed = ExternalFindingsFile(parsed);
@@ -354,7 +377,9 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       );
       if (loaded && !loaded.used) {
         log.warning(
-          `» ingest_external_findings: IaC inventory not used (${loaded.code}): ${loaded.reason} — mapping by the HCL heuristic alone`,
+          stripControl(
+            `» ingest_external_findings: IaC inventory not used (${loaded.code}): ${loaded.reason} — mapping by the HCL heuristic alone`,
+          ),
         );
       }
       const {
@@ -365,6 +390,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         matches,
         fixes,
         proofs,
+        findingsSkipped,
       } = mapExternalFindings(
         findings,
         index,
@@ -406,23 +432,43 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // what proves each fix, kept where terraform_verify_remediation can read it:
       // the engine's own record, not something the agent says
       const session = scanSessionOf(ctx.toolState);
-      session.cloudFindings = {
+      // A run can ingest more than one feed (the operator's, then one the agent names), and the
+      // report and the verifier must see them all: a feed ingested again replaces its OWN rows
+      // and proofs, and no other feed's. (Replacing the lot dropped the operator feed's passes
+      // and unmanaged findings while its proofs stayed, so the two disagreed.)
+      const feedProofs = new Map<string, ExternalFixProof>();
+      for (const fix of activeFixes) {
+        const proof = proofs.get(fix.concern_id);
+        if (proof) feedProofs.set(fix.concern_id, proof);
+      }
+      session.cloudFeeds ??= new Map();
+      const feeds = session.cloudFeeds;
+      const before = feeds.get(feedPath);
+      feeds.set(feedPath, {
         refs: cloudRefs,
         // the same severity floor as the concerns: a finding below it is not reported
         unmanaged: unmanagedFindings.filter((u) => SEVERITY_RANK[u.severity] >= minRank),
         passes,
-      };
-      for (const fix of activeFixes) {
-        const proof = proofs.get(fix.concern_id);
-        if (!proof) continue;
+        proofIds: new Set(feedProofs.keys()),
+      });
+      session.cloudFindings = mergeCloudFeeds(feeds.values());
+      const heldElsewhere = (id: string) =>
+        [...feeds.entries()].some(([k, f]) => k !== feedPath && f.proofIds.has(id));
+      for (const id of before?.proofIds ?? []) {
+        if (!feedProofs.has(id) && !heldElsewhere(id)) session.externalFixProofs?.delete(id);
+      }
+      for (const [id, proof] of feedProofs) {
         session.externalFixProofs ??= new Map();
-        session.externalFixProofs.set(fix.concern_id, proof);
+        session.externalFixProofs.set(id, proof);
       }
 
       log.info(
         `» ingest_external_findings: ${active.length} concern(s) ≥ ${threshold} from ${shown}` +
           (prowler ? ` [prowler ocsf: ${prowler.failed} fail / ${prowler.passed} pass]` : "") +
           (unmapped.length ? `, ${unmapped.length} unmapped` : "") +
+          (findingsSkipped > 0
+            ? `, ${findingsSkipped} finding(s) past the ${MAX_FEED_FINDINGS}-finding cap skipped`
+            : "") +
           (suppressed.length ? ` (${suppressed.length} suppressed)` : "") +
           (cappedBlock ? ` (${cappedBlock.count} capped)` : "") +
           ` (${groups.length} ${grouping}-group(s))`,
@@ -461,12 +507,33 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         })),
         batch_plan: batchPlan,
         concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+        // A feed past the finding cap is ingested up to it, and says so.
+        ...(findingsSkipped > 0
+          ? {
+              skipped: {
+                code: "external_findings_capped" as const,
+                total: findingsSkipped + MAX_FEED_FINDINGS,
+                ingested: MAX_FEED_FINDINGS,
+                skipped: findingsSkipped,
+                reason: `the feed has more than ${MAX_FEED_FINDINGS} findings: the first ${MAX_FEED_FINDINGS} were ingested and the rest were not — filter the feed or split it`,
+              },
+            }
+          : {}),
+        // Rows past the cap are counted, not listed: summary.unmapped is the total.
+        ...(unmapped.length > MAX_REPORTED_ROWS || matches.length > MAX_REPORTED_ROWS
+          ? {
+              omitted: {
+                unmapped: Math.max(0, unmapped.length - MAX_REPORTED_ROWS),
+                matches: Math.max(0, matches.length - MAX_REPORTED_ROWS),
+              },
+            }
+          : {}),
         // Surfaced honestly so an alert with no matching resource in code is visible,
         // not silently swallowed — the operator can widen the repo or fix the mapping.
-        unmapped,
+        unmapped: unmapped.slice(0, MAX_REPORTED_ROWS),
         // Where each mapped alert's resource is, by concern id: its address, the
         // inventory's full address and root, and the module calls to its file.
-        matches,
+        matches: matches.slice(0, MAX_REPORTED_ROWS),
         // What to do about each mapped concern — the file and address to edit, every
         // module instance the fix touches, what the plan must change — and what
         // proves it. Text in it is neutralised; none of it is an instruction.

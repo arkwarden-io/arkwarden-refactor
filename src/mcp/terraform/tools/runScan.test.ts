@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -848,6 +848,60 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
       expect(r.result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
       expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "unproven" });
       expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("skip_unreadable");
+    });
+
+    describe("a skip file that cannot be read safely is never read as no skip", () => {
+      const unreadableOutcome = async (afterScan: (cwd: string) => void) => {
+        const r = await ingestedThenFixed({
+          baseline: [trivyRule(1)],
+          proof: onlyTrivy,
+          afterScan,
+          rescan: clean,
+        });
+        expect(r.result).toMatchObject({ verified: false, resolved: [], unproven_count: 1 });
+        expect(r.result.static_proof?.[0]).toMatchObject({ verdict: "unproven" });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("skip_unreadable");
+      };
+
+      it("a directory named like the ignore file", async () => {
+        await unreadableOutcome((cwd) => mkdirSync(join(cwd, ".trivyignore")));
+      });
+
+      it("a symlink to a device that never ends, without reading it", async () => {
+        await unreadableOutcome((cwd) => symlinkSync("/dev/zero", join(cwd, ".trivyignore")));
+      });
+
+      it("a symlink to a file, which the scanner would follow and we do not", async () => {
+        await unreadableOutcome((cwd) => {
+          writeFileSync(join(cwd, "real-ignore"), "AVD-AWS-0088\n");
+          symlinkSync("real-ignore", join(cwd, ".trivyignore"));
+        });
+      });
+
+      it("a file over the byte cap", async () => {
+        await unreadableOutcome((cwd) =>
+          writeFileSync(join(cwd, ".trivyignore"), `${"# pad\n".repeat(400_000)}AVD-AWS-0088\n`),
+        );
+      });
+
+      it("a Checkov config that is a directory", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [ckv(1)],
+          proof: onlyCheckov,
+          afterScan: (cwd) => mkdirSync(join(cwd, ".checkov.yaml")),
+          rescan: clean,
+        });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("skip_unreadable");
+      });
+
+      it("still reads a missing ignore file as no skip", async () => {
+        const r = await ingestedThenFixed({
+          baseline: [trivyRule(1)],
+          proof: onlyTrivy,
+          rescan: clean,
+        });
+        expect(r.result.static_proof?.[0]?.rules[0]?.status).toBe("cleared");
+      });
     });
 
     describe("the scanner's own report of what a skip silenced", () => {

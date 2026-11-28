@@ -14,7 +14,17 @@
  * collapsing two of them into one costs them the diagnosis.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -25,8 +35,11 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   IngestExternalFindingsTool,
   MAX_FEED_BYTES,
+  MAX_FEED_FINDINGS,
+  MAX_REPORTED_ROWS,
 } from "#app/mcp/terraform/tools/ingestExternalFindings";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
+import { log } from "#app/utils/cli";
 
 // The concern pipeline is shared with terraform_scan and has its own suite; stub
 // it so these tests are about THIS module's parsing, dispatch and precedence.
@@ -41,19 +54,24 @@ vi.mock("#app/mcp/terraform/concernResult", () => ({
   })),
 }));
 
-/** Set to force statSync().size for the oversize gate; cleared otherwise. An
- *  ESM spy cannot rebind the `statSync` the module imported, so the override
- *  has to live in the module mock itself. */
-const fsOverride: { size?: number; error?: NodeJS.ErrnoException } = {};
+/** What the module did to the filesystem: every path it statted by name, and every `open`
+ *  with its flags. An ESM spy cannot rebind what the module imported, so the record lives in
+ *  the module mock itself. */
+const fsCalls: { stat: string[]; open: Array<{ path: string; flags: number }> } = {
+  stat: [],
+  open: [],
+};
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
     ...actual,
     statSync: (path: never, opts: never) => {
-      if (fsOverride.error) throw fsOverride.error;
-      return fsOverride.size === undefined
-        ? actual.statSync(path, opts)
-        : ({ size: fsOverride.size, isFile: () => true } as never);
+      fsCalls.stat.push(String(path));
+      return actual.statSync(path, opts);
+    },
+    openSync: (path: never, flags: never, mode: never) => {
+      fsCalls.open.push({ path: String(path), flags: flags as number });
+      return actual.openSync(path, flags, mode);
     },
   };
 });
@@ -62,6 +80,9 @@ const dirs: string[] = [];
 afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the point is that none survive
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 
 const TF = `resource "aws_s3_bucket" "logs" {\n  bucket = "acme-logs"\n}\n`;
 
@@ -134,15 +155,13 @@ describe("ingest_external_findings — absent or unusable feed", () => {
     // never ran — looks identical to a repo that deliberately opted out. The
     // two demand opposite responses, so they cannot share a reason code.
     const cwd = makeWorkspace({ "external-findings.json": "[]" });
-    fsOverride.error = Object.assign(new Error("EACCES"), { code: "EACCES" });
-    try {
-      const out = await ingest(makeCtx(cwd));
-      expect(out.found).toBe(false);
-      expect(out.code).toBe("external_findings_unreadable");
-      expect(out.code).not.toBe("external_findings_not_found");
-    } finally {
-      delete fsOverride.error;
-    }
+    chmodSync(join(cwd, "external-findings.json"), 0o000);
+    // root reads anything, so the case cannot be made there
+    if (process.getuid?.() === 0) return;
+    const out = await ingest(makeCtx(cwd));
+    expect(out.found).toBe(false);
+    expect(out.code).toBe("external_findings_unreadable");
+    expect(out.code).not.toBe("external_findings_not_found");
   });
 
   it("refuses a feed that is not a regular file instead of hanging on it", async () => {
@@ -191,15 +210,63 @@ describe("ingest_external_findings — absent or unusable feed", () => {
   it("refuses an oversized feed BEFORE reading it into memory", async () => {
     // JSON.parse needs the whole string; a hostile multi-GB feed must degrade to
     // a named skip rather than an OOM that takes the run with it. The size is
-    // stubbed because the point is the gate, not writing 100 MB to disk.
+    // sparse, so the point is the gate, not writing 100 MB to disk.
     const cwd = makeWorkspace({ "external-findings.json": "[]" });
-    fsOverride.size = MAX_FEED_BYTES + 1;
+    truncateSync(join(cwd, "external-findings.json"), MAX_FEED_BYTES + 1);
+    const out = await ingest(makeCtx(cwd));
+    expect(out.found).toBe(false);
+    expect(out.code).toBe("external_findings_too_large");
+  });
+
+  it("opens the feed once, without following a link, and never stats it by name", async () => {
+    // the check and the read must be on one descriptor, or the file can be swapped between them
+    const cwd = makeWorkspace({ "external-findings.json": nativeFeed([S3_FINDING]) });
+    fsCalls.stat.length = 0;
+    fsCalls.open.length = 0;
+    const out = await ingest(makeCtx(cwd));
+    expect(out.found).toBe(true);
+    const feedOpens = fsCalls.open.filter((o) => o.path.endsWith("external-findings.json"));
+    expect(feedOpens).toHaveLength(1);
+    if (constants.O_NOFOLLOW !== undefined) {
+      expect((feedOpens[0]?.flags ?? 0) & constants.O_NOFOLLOW).toBe(constants.O_NOFOLLOW);
+    }
+    expect(fsCalls.stat.filter((p) => p.endsWith("external-findings.json"))).toEqual([]);
+  });
+
+  it("refuses a link in the last position of an in-workspace path, as a swap target", async () => {
+    const cwd = makeWorkspace({ "real.json": nativeFeed([S3_FINDING]) });
+    symlinkSync("real.json", join(cwd, "link.json"));
+    const out = await ingest(makeCtx(cwd), { path: "link.json" });
+    expect(out.found).toBe(false);
+    expect(out.code).toBe("external_findings_unreadable");
+  });
+
+  it("does not log a file name that carries a workflow command", async () => {
+    // the operator's own env path shows as its file name, which can hold any byte
+    const name = "evil\n::error::injected\u001b[31m.json";
+    const cwd = makeWorkspace({ [name]: nativeFeed([S3_FINDING]) });
+    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, name);
+    const lines: string[] = [];
+    const info = vi
+      .spyOn(log, "info")
+      .mockImplementation((m: unknown) => void lines.push(String(m)));
+    const warn = vi
+      .spyOn(log, "warning")
+      .mockImplementation((m: unknown) => void lines.push(String(m)));
     try {
       const out = await ingest(makeCtx(cwd));
-      expect(out.found).toBe(false);
-      expect(out.code).toBe("external_findings_too_large");
+      expect(out.found, String(out.__text).slice(0, 500)).toBe(true);
+      expect(String(out.source_file)).not.toMatch(CONTROL_CHARS);
     } finally {
-      delete fsOverride.size;
+      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      info.mockRestore();
+      warn.mockRestore();
+    }
+    expect(lines.join(" ")).toContain("ingest_external_findings");
+    // each message is one line with no control character, so no line can begin a workflow command
+    for (const m of lines) {
+      expect(m).not.toMatch(CONTROL_CHARS);
+      expect(m.startsWith("::")).toBe(false);
     }
   });
 });
@@ -346,6 +413,54 @@ describe("ingest_external_findings — a usable feed", () => {
   });
 });
 
+describe("ingest_external_findings — a feed too large to report whole", () => {
+  const many = (n: number, resource?: Record<string, unknown>) =>
+    Array.from({ length: n }, (_, i) => ({
+      rule_id: `rule-${i}`,
+      severity: "low",
+      ...(resource ? { resource } : {}),
+    }));
+
+  it("ingests the first findings up to the cap and names what it skipped", async () => {
+    const cwd = makeWorkspace({
+      "external-findings.json": nativeFeed(many(MAX_FEED_FINDINGS + 5)),
+    });
+    const out = await ingest(makeCtx(cwd));
+    expect(out.found).toBe(true);
+    expect(out.skipped).toMatchObject({
+      code: "external_findings_capped",
+      total: MAX_FEED_FINDINGS + 5,
+      ingested: MAX_FEED_FINDINGS,
+      skipped: 5,
+    });
+    expect((out.summary as { unmapped: number }).unmapped).toBe(MAX_FEED_FINDINGS);
+  });
+
+  it("lists a bounded number of unmapped alerts and says how many it left out", async () => {
+    const cwd = makeWorkspace({
+      "external-findings.json": nativeFeed(many(MAX_REPORTED_ROWS + 50)),
+    });
+    const out = await ingest(makeCtx(cwd));
+    expect(out.skipped).toBeUndefined();
+    // rows render as compact tables, so count them by the rule each one names
+    expect(String(out.__text).match(/rule-\d+/g)).toHaveLength(MAX_REPORTED_ROWS);
+    expect((out.summary as { unmapped: number }).unmapped).toBe(MAX_REPORTED_ROWS + 50);
+    expect(out.omitted).toMatchObject({ unmapped: 50 });
+  });
+
+  it("lists a bounded number of matches and says how many it left out", async () => {
+    const cwd = makeWorkspace({
+      "external-findings.json": nativeFeed(
+        many(MAX_REPORTED_ROWS + 20, { address: "aws_s3_bucket.logs" }),
+      ),
+    });
+    const out = await ingest(makeCtx(cwd));
+    // one concern per rule, each matched to the same bucket
+    expect(String(out.__text).match(/\bheuristic\b/g)).toHaveLength(MAX_REPORTED_ROWS);
+    expect(out.omitted).toMatchObject({ matches: 20 });
+  });
+});
+
 describe("ingest_external_findings — passing checks", () => {
   const PASS = {
     type_uid: 200401,
@@ -391,6 +506,68 @@ describe("ingest_external_findings — passing checks", () => {
   it("keeps none on a pull-request run, or one not known to be otherwise", async () => {
     for (const event of ["pull_request", "pull_request_target", "issue_comment", undefined])
       expect(await passesKept({ envFeed: true, event })).toEqual([]);
+  });
+});
+
+describe("ingest_external_findings — a second feed in the same run", () => {
+  const record = (status: string, check: string, uid: string) => ({
+    type_uid: 200401,
+    metadata: { event_code: check, product: { name: "Prowler" } },
+    status_code: status,
+    severity: "High",
+    status_detail: `${check} on the bucket`,
+    finding_info: { title: check, uid },
+    resources: [{ uid: "arn:aws:s3:::acme-logs", name: "acme-logs", type: "AwsS3Bucket" }],
+    cloud: { provider: "aws" },
+  });
+  const operatorFeed = [
+    record("PASS", "s3_bucket_versioning", "uid-pass"),
+    record("FAIL", "check_a", "uid-a"),
+  ];
+
+  async function twoFeeds(second: unknown[]) {
+    const cwd = makeWorkspace({
+      "operator.json": JSON.stringify(operatorFeed),
+      "second.json": JSON.stringify(second),
+    });
+    const ctx = makeCtx(cwd);
+    const savedEvent = process.env.GITHUB_EVENT_NAME;
+    process.env.GITHUB_EVENT_NAME = "push";
+    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "operator.json");
+    try {
+      expect((await ingest(ctx)).found).toBe(true);
+    } finally {
+      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      if (savedEvent === undefined) delete process.env.GITHUB_EVENT_NAME;
+      else process.env.GITHUB_EVENT_NAME = savedEvent;
+    }
+    expect((await ingest(ctx, { path: "second.json" })).found).toBe(true);
+    return { ctx, session: scanSessionOf(ctx.toolState) };
+  }
+
+  it("keeps the first feed's passes, findings and proofs when a second is ingested", async () => {
+    const { session } = await twoFeeds([record("FAIL", "check_b", "uid-b")]);
+    expect(session.cloudFindings?.passes.map((p) => p.uid)).toEqual(["uid-pass"]);
+    expect([...(session.cloudFindings?.refs.values() ?? [])].map((r) => r.uid).sort()).toEqual([
+      "uid-a",
+      "uid-b",
+    ]);
+    // a proof for every concern the session still holds, from both feeds
+    expect(session.externalFixProofs?.size).toBe(2);
+  });
+
+  it("replaces a feed's own rows, proofs included, when the same feed is ingested again", async () => {
+    const { ctx, session } = await twoFeeds([record("FAIL", "check_b", "uid-b")]);
+    const cwd = ctx.payload.cwd as string;
+    writeFileSync(join(cwd, "second.json"), JSON.stringify([record("FAIL", "check_c", "uid-c")]));
+    expect((await ingest(ctx, { path: "second.json" })).found).toBe(true);
+    expect([...(session.cloudFindings?.refs.values() ?? [])].map((r) => r.uid).sort()).toEqual([
+      "uid-a",
+      "uid-c",
+    ]);
+    // check_b's proof went with its feed's old rows; none is left for a finding no longer held
+    expect(session.externalFixProofs?.size).toBe(2);
+    expect(session.cloudFindings?.passes).toHaveLength(1);
   });
 });
 

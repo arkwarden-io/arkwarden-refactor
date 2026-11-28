@@ -91,6 +91,14 @@ describe("isUnterminatedJsonArray", () => {
 });
 
 describe("prowlerSeverity", () => {
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "reads a severity named like an object member (%s) as the default, not as that member",
+    (word) => {
+      expect(prowlerSeverity({ severity: word })).toBe("medium");
+      expect(prowlerSeverity({ severity: word, severity_id: 4 })).toBe("high");
+    },
+  );
+
   it("maps the OCSF severity NAME", () => {
     expect(prowlerSeverity({ severity: "Critical" })).toBe("critical");
     expect(prowlerSeverity({ severity: "Informational" })).toBe("info");

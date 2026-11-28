@@ -22,6 +22,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
@@ -40,6 +41,31 @@ export function fileReader(cwd: string): (file: string) => string | null {
       cache.set(file, text);
     }
     return cache.get(file) ?? null;
+  };
+}
+
+/** The most a scanner skip file (`.trivyignore*`, `.checkov.y*ml`) is read for: well past any real one. */
+const MAX_SKIP_FILE_BYTES = 1024 * 1024;
+
+/** What a skip file is: its text, nothing there, or there and not safe to read. */
+export type SkipFileRead =
+  | { kind: "text"; text: string }
+  | { kind: "absent" }
+  | { kind: "unreadable" };
+
+/**
+ * A reader for the skip files in the checkout, which a pull request author controls. Only a
+ * missing file is `absent` (no skip); a directory, device, FIFO, symlink, oversize file or one
+ * that cannot be opened is `unreadable`, so a silenced rule is never counted as cleared because
+ * its ignore file was made unreadable. Nothing is read past the cap, and no link is followed.
+ */
+export function skipFileReader(cwd: string): (file: string) => SkipFileRead {
+  return (file) => {
+    const r = readRegularFileBounded(join(cwd, file), MAX_SKIP_FILE_BYTES, {
+      followSymlinks: false,
+    });
+    if (r.kind === "text") return r;
+    return r.kind === "absent" ? { kind: "absent" } : { kind: "unreadable" };
   };
 }
 

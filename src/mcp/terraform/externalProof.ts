@@ -10,7 +10,7 @@ import {
   concernKeyOf,
   type ScannerSkips,
 } from "#app/mcp/terraform/types";
-import { siteOf } from "#app/mcp/terraform/verifySites";
+import { type SkipFileRead, siteOf } from "#app/mcp/terraform/verifySites";
 
 /**
  * What proves a fix to an ingested cloud finding, after the fix.
@@ -214,7 +214,7 @@ function checkovConfigNames(text: string, bare: string): FileSkip {
  * asked: an ignore file that names the rule is a reason its silence proves nothing.
  */
 function skippedInFiles(
-  read: (file: string) => string | null,
+  read: (file: string) => SkipFileRead,
   file: string,
   rule: string,
 ): FileSkip {
@@ -229,12 +229,17 @@ function skippedInFiles(
   let result: FileSkip = null;
   for (const dir of dirsAbove(file)) {
     for (const name of names) {
-      const text = read(dir === "" ? name : `${dir}/${name}`);
-      if (text === null) continue;
+      const got = read(dir === "" ? name : `${dir}/${name}`);
+      if (got.kind === "absent") continue;
+      if (got.kind === "unreadable") {
+        // there, and not safe to read: it may name the rule
+        result = "unreadable";
+        continue;
+      }
       const found =
         scannerOf(tool) === "trivy"
-          ? trivyIgnoreNames(text, name, bare)
-          : checkovConfigNames(text, bare);
+          ? trivyIgnoreNames(got.text, name, bare)
+          : checkovConfigNames(got.text, bare);
       if (found === "suppressed") return "suppressed";
       if (found === "unreadable") result = "unreadable";
     }
@@ -298,6 +303,8 @@ export function externalProofs(params: {
    */
   skips?: ReadonlyMap<string, ScannerSkips> | undefined;
   read: (file: string) => string | null;
+  /** the scanner skip files, which tell a missing file from one that cannot be read safely */
+  readSkipFile: (file: string) => SkipFileRead;
 }): ExternalProofs {
   const out: ExternalProofs = { static: [], planOnly: [] };
   // where each rule fires now, by key — placed once, however many concerns ask
@@ -367,7 +374,7 @@ export function externalProofs(params: {
           ) {
             status = "suppressed";
           } else {
-            const skip = skippedInFiles(params.read, file, rule);
+            const skip = skippedInFiles(params.readSkipFile, file, rule);
             status =
               skip === "suppressed"
                 ? "suppressed"

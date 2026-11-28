@@ -270,7 +270,7 @@ describe("locateResource / matchResource with a path", () => {
     "aws/999999999999/eu-west-2/main.tf": ROOT_HCL,
   };
 
-  it("takes the file from the root named by `path`, not the first same-named block", () => {
+  it("takes the file from the root named by `path`, and none when no path says which same-named block", () => {
     const { index } = repo(files);
     const other = index.find((e) => e.file.startsWith("aws/999999999999"));
     expect(other).toBeDefined();
@@ -279,12 +279,12 @@ describe("locateResource / matchResource with a path", () => {
       index,
     );
     expect(hit?.file).toBe(`${ROOT}/main.tf`);
-    // the old reading (no path) takes whichever block comes first
+    // with no path the same address fits both blocks: unmapped, not whichever comes first
     const first = matchResource(
       { rule_id: "r", resource: { address: "aws_s3_bucket.logs" } },
       index,
     );
-    expect(first?.file).toBe(`${ROOT}/main.tf`);
+    expect(first).toBeNull();
     const second = matchResource(
       {
         rule_id: "r",
@@ -766,10 +766,10 @@ describe("mapExternalFindings: the uid, resource and Import outcome of each find
     });
   });
 
-  it("reports a finding on an unmanaged resource as import_available, and Left Out as not_applicable", () => {
+  it("reports a finding on an unmanaged resource as import_available only when it was not imported, and otherwise not_applicable", () => {
     const { index } = repo({ [`${ROOT}/main.tf`]: ROOT_HCL });
     for (const [outcome, id, expected] of [
-      ["Excluded", 3, "import_available"],
+      ["Excluded", 3, "not_applicable"],
       ["Not Imported", 4, "import_available"],
       ["Left Out", 2, "not_applicable"],
     ] as const) {

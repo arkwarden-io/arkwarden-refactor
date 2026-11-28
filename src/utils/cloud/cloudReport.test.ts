@@ -233,9 +233,9 @@ describe("buildReportBody", () => {
     const f = body.findings[0];
     if (!f) throw new Error("expected the finding to survive");
     expect(f.rule_id.length).toBeLessThanOrEqual(256);
-    expect(f.evidence.length).toBeLessThanOrEqual(2000);
-    expect(f.evidence.endsWith("…")).toBe(true);
-    expect(f.file.length).toBeLessThanOrEqual(1024);
+    expect(f.evidence?.length).toBeLessThanOrEqual(2000);
+    expect(f.evidence?.endsWith("…")).toBe(true);
+    expect(f.file?.length).toBeLessThanOrEqual(1024);
     expect(f.remediation_hint?.length).toBeLessThanOrEqual(2000);
     expect(f.code_snippet?.length).toBeLessThanOrEqual(2000);
     expect(f.suppression_reason?.length).toBeLessThanOrEqual(500);

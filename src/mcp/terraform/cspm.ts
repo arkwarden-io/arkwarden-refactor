@@ -353,8 +353,71 @@ function bareAddress(address: string): string {
   return parts.length >= 2 ? parts.slice(-2).join(".") : address;
 }
 
-/** Correlate one external finding to a resource block, best key first. Returns the
- *  matched entry, or null when the alert can't be tied to code. */
+/** The index of resource blocks by each key a heuristic match reads, built once per index. */
+interface HeuristicLookup {
+  byAddress: Map<string, TfResourceEntry[]>;
+  byTypeName: Map<string, TfResourceEntry[]>;
+  /** every block holding the (lower-cased) literal, each once */
+  byIdentifier: Map<string, Set<TfResourceEntry>>;
+}
+
+const heuristicLookups = new WeakMap<TfResourceEntry[], HeuristicLookup>();
+
+function heuristicLookupFor(index: TfResourceEntry[]): HeuristicLookup {
+  const cached = heuristicLookups.get(index);
+  if (cached) return cached;
+  const built: HeuristicLookup = {
+    byAddress: new Map(),
+    byTypeName: new Map(),
+    byIdentifier: new Map(),
+  };
+  const push = (map: Map<string, TfResourceEntry[]>, key: string, e: TfResourceEntry) => {
+    const list = map.get(key);
+    if (list) list.push(e);
+    else map.set(key, [e]);
+  };
+  for (const e of index) {
+    push(built.byAddress, e.address, e);
+    push(built.byTypeName, `${e.type}\0${e.name}`, e);
+    for (const v of e.identifiers) {
+      const set = built.byIdentifier.get(v);
+      if (set) set.add(e);
+      else built.byIdentifier.set(v, new Set([e]));
+    }
+  }
+  heuristicLookups.set(index, built);
+  return built;
+}
+
+/** The one entry of a list, or null when it holds none or several: a match is never a pick. */
+function onlyEntry(hits: Iterable<TfResourceEntry>): TfResourceEntry | null {
+  let found: TfResourceEntry | null = null;
+  for (const e of hits) {
+    if (found !== null) return null;
+    found = e;
+  }
+  return found;
+}
+
+/**
+ * The parts of an ARN or resource id that can name one resource. An ARN is
+ * `arn:partition:service:region:account:resource`: the first five fields are the same for every
+ * resource of a service in an account and region, so a block that happens to hold `"aws"`,
+ * `"s3"`, a region or an account id says nothing about this resource. Only the resource part is
+ * split further (on `:` and `/`). A value that is not an ARN is split whole.
+ */
+function arnNameSegments(arn: string): string[] {
+  const fields = arn.split(":");
+  const named = fields[0] === "arn" && fields.length >= 6 ? fields.slice(5).join(":") : arn;
+  return named.split(/[:/]/).filter(Boolean);
+}
+
+/**
+ * Correlate one external finding to a resource block, best key first. Returns the matched entry,
+ * or null when the alert can't be tied to code. It feeds the fix target and the proof, so a key
+ * must name ONE block: a key that fits several (an address in two directories, an id in two
+ * blocks) is ambiguous and the alert stays unmapped, never the first of them.
+ */
 export function matchResource(
   finding: ExternalFinding,
   index: TfResourceEntry[],
@@ -362,6 +425,7 @@ export function matchResource(
 ): TfResourceEntry | null {
   const r = finding.resource;
   if (!r) return null;
+  const lookup = heuristicLookupFor(index);
 
   // 1a. A FULL address with the directory of its root (what the IaC inventory
   // gives): walk the module chain from that root rather than dropping the module
@@ -373,31 +437,36 @@ export function matchResource(
 
   // 1. Explicit Terraform address.
   if (r.address) {
-    const want = bareAddress(r.address);
-    const hit = index.find((e) => e.address === want);
-    if (hit) return hit;
+    const hits = lookup.byAddress.get(bareAddress(r.address)) ?? [];
+    if (hits.length > 0) return onlyEntry(hits);
   }
 
   // 2. type + name.
   if (r.type && r.name) {
-    const hit = index.find((e) => e.type === r.type && e.name === r.name);
-    if (hit) return hit;
+    const hits = lookup.byTypeName.get(`${r.type}\0${r.name}`) ?? [];
+    if (hits.length > 0) return onlyEntry(hits);
   }
 
   // 3. type + a cloud id / ARN correlated against the block's identifier values.
   // ARN matching is SEGMENT-exact (split on `:` and `/`), never substring — an
   // unanchored `includes` would let an incidental literal like `"private"` in one
   // block claim `arn:aws:s3:::private-bucket` and pin the alert to the wrong
-  // resource. Wrong-file mapping is worse than honest `unmapped`.
-  const idNeedle = r.id?.toLowerCase();
-  const arn = r.arn?.toLowerCase();
-  const arnSegments = arn ? new Set(arn.split(/[:/]/).filter(Boolean)) : null;
-  if (idNeedle || arnSegments) {
-    const candidates = r.type ? index.filter((e) => e.type === r.type) : index;
-    const hit = candidates.find((e) =>
-      e.identifiers.some((v) => (idNeedle && v === idNeedle) || arnSegments?.has(v) === true),
-    );
-    if (hit) return hit;
+  // resource. The ARN's own partition, service, region and account are never
+  // segments, nor is the finding's own region or account. Wrong-file mapping is worse
+  // than honest `unmapped`, so the hits across every needle must be exactly one block.
+  const generic = new Set([r.region, r.account].flatMap((v) => (v ? [v.toLowerCase()] : [])));
+  const needles = new Set<string>();
+  if (r.id) needles.add(r.id.toLowerCase());
+  if (r.arn) for (const seg of arnNameSegments(r.arn.toLowerCase())) needles.add(seg);
+  for (const g of generic) needles.delete(g);
+  if (needles.size > 0) {
+    const hits = new Set<TfResourceEntry>();
+    for (const needle of needles) {
+      for (const e of lookup.byIdentifier.get(needle) ?? []) {
+        if (!r.type || e.type === r.type) hits.add(e);
+      }
+    }
+    if (hits.size > 0) return onlyEntry(hits);
   }
 
   // 4. Tag hints — lowest priority, for feeds (Prowler) whose alerts carry cloud
@@ -413,9 +482,9 @@ export function matchResource(
   if (tags.length > 0) {
     const hits = new Set<TfResourceEntry>();
     for (const tag of tags) {
-      for (const e of index) if (e.identifiers.includes(tag)) hits.add(e);
+      for (const e of lookup.byIdentifier.get(tag) ?? []) hits.add(e);
     }
-    if (hits.size === 1) return [...hits][0] as TfResourceEntry;
+    return onlyEntry(hits);
   }
 
   return null;
@@ -496,16 +565,19 @@ interface MatchedFinding {
  * What Import says about a finding's resource, as the report states it (`import_outcome`):
  * - `imported`: the inventory has the resource as written, so the fix is in code;
  * - `import_available`: the inventory knows the live resource but no Terraform manages it, and
- *   Import can take it on (the selection left it out, or it was listed and not taken on);
- * - `not_applicable`: Import could not import it.
+ *   Import can take it on (it was listed and not taken on);
+ * - `not_applicable`: Import cannot or will not import it (left out, excluded, or an outcome it
+ *   does not write).
  * A finding the inventory did not join says none of these.
  */
 export type CloudImportOutcome = "imported" | "import_available" | "not_applicable";
 
 /** The Import outcome of an inventory entry Import wrote no configuration for. */
 export function importOutcomeOf(outcome: string | null): CloudImportOutcome {
-  // "Left Out" is a resource Import could not import or generate: nothing to offer.
-  return outcome === "Left Out" ? "not_applicable" : "import_available";
+  // Only a resource that was listed and not taken on is one Import can take on. "Left Out" could
+  // not be imported or generated, "Excluded" was left out on purpose, and an outcome that is
+  // missing or not one Import writes today says nothing that licenses an offer.
+  return outcome === "Not Imported" ? "import_available" : "not_applicable";
 }
 
 /**
@@ -532,7 +604,16 @@ export interface UnmanagedFinding {
   import_outcome: CloudImportOutcome;
 }
 
+/**
+ * The most findings of one feed that are mapped. A feed is third-party output the pull request
+ * can supply, and every finding costs a match, a concern and a row: past this the rest are
+ * counted, not mapped (`findingsSkipped`).
+ */
+export const MAX_EXTERNAL_FINDINGS = 20_000;
+
 export interface MappedExternalFindings {
+  /** how many findings of the feed were past `MAX_EXTERNAL_FINDINGS` and not mapped */
+  findingsSkipped: number;
   concerns: Concern[];
   /** The live-cloud facts of each concern that has any, by `concern_id`. */
   cloudRefs: Map<string, CloudRef>;
@@ -566,21 +647,23 @@ const UNMANAGED_TEXT = {
   "Not Imported": "it was listed but not taken on",
 } as const;
 
-const SEVERITY_WORDS: Record<string, Severity> = {
-  critical: "critical",
-  high: "high",
-  medium: "medium",
-  moderate: "medium",
-  low: "low",
-  info: "info",
-  informational: "info",
-  none: "info",
-};
+// a Map, not an object: the key is a word from the feed, and `constructor` or `__proto__` on a
+// plain object is a function or a prototype, not a severity
+const SEVERITY_WORDS: ReadonlyMap<string, Severity> = new Map<string, Severity>([
+  ["critical", "critical"],
+  ["high", "high"],
+  ["medium", "medium"],
+  ["moderate", "medium"],
+  ["low", "low"],
+  ["info", "info"],
+  ["informational", "info"],
+  ["none", "info"],
+]);
 
 /** Normalise an external severity string (word or numeric CVSS) to our scale. */
 export function normalizeExternalSeverity(raw: string | undefined): Severity {
   if (!raw) return "medium";
-  const word = SEVERITY_WORDS[raw.trim().toLowerCase()];
+  const word = SEVERITY_WORDS.get(raw.trim().toLowerCase());
   if (word) return word;
   const num = Number(raw);
   if (Number.isFinite(num)) {
@@ -607,10 +690,11 @@ export function ruleToken(finding: ExternalFinding): string {
  * can report them honestly rather than drop them.
  */
 export function mapExternalFindings(
-  findings: ReadonlyArray<ExternalFinding>,
+  allFindings: ReadonlyArray<ExternalFinding>,
   index: TfResourceEntry[],
   options: MapExternalOptions = {},
 ): MappedExternalFindings {
+  const findings = allFindings.slice(0, MAX_EXTERNAL_FINDINGS);
   const unmapped: UnmappedFinding[] = [];
   const unmanagedFindings: UnmanagedFinding[] = [];
   const modules = options.modules ?? [];
@@ -867,6 +951,7 @@ export function mapExternalFindings(
     }
   }
   return {
+    findingsSkipped: allFindings.length - findings.length,
     concerns,
     cloudRefs,
     unmanagedFindings,

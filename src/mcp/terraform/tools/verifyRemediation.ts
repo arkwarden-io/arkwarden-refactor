@@ -18,7 +18,7 @@ import {
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
-import { fileReader, resolvedAtSite, siteOf } from "#app/mcp/terraform/verifySites";
+import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
 import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -163,6 +163,7 @@ export async function runVerifyRemediation(
     firstSites: session.firstSitesByKey ?? new Map(),
     skips: new Map(outcomes.flatMap((o) => (o.skips ? [[o.source, o.skips] as const] : []))),
     read,
+    readSkipFile: skipFileReader(cwd),
   });
   const unproven: { concern_id: string; reason: string }[] = [];
   const leaveResolved = (id: string): boolean => {

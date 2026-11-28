@@ -90,26 +90,28 @@ export function isUnterminatedJsonArray(raw: string): boolean {
 }
 
 /** OCSF severity_id → our scale. Explicitly NOT the CVSS band reading. */
-const SEVERITY_BY_ID: Record<number, Severity> = {
-  0: "info", // Unknown — the honest floor, never assumed severe
-  1: "info", // Informational
-  2: "low",
-  3: "medium",
-  4: "high",
-  5: "critical",
-  6: "critical", // Fatal
-};
+// Maps, not objects: the name comes from the feed, and `constructor` or `__proto__` on a plain
+// object is a function or a prototype, not a severity
+const SEVERITY_BY_ID: ReadonlyMap<number, Severity> = new Map<number, Severity>([
+  [0, "info"], // Unknown — the honest floor, never assumed severe
+  [1, "info"], // Informational
+  [2, "low"],
+  [3, "medium"],
+  [4, "high"],
+  [5, "critical"],
+  [6, "critical"], // Fatal
+]);
 
-const SEVERITY_BY_NAME: Record<string, Severity> = {
-  critical: "critical",
-  fatal: "critical",
-  high: "high",
-  medium: "medium",
-  low: "low",
-  informational: "info",
-  info: "info",
-  unknown: "info",
-};
+const SEVERITY_BY_NAME: ReadonlyMap<string, Severity> = new Map<string, Severity>([
+  ["critical", "critical"],
+  ["fatal", "critical"],
+  ["high", "high"],
+  ["medium", "medium"],
+  ["low", "low"],
+  ["informational", "info"],
+  ["info", "info"],
+  ["unknown", "info"],
+]);
 
 /**
  * Resolve a finding's severity: the OCSF severity NAME first (what Prowler
@@ -118,9 +120,10 @@ const SEVERITY_BY_NAME: Record<string, Severity> = {
  */
 export function prowlerSeverity(finding: ProwlerFindingInput): Severity {
   const name = finding.severity?.trim().toLowerCase();
-  if (name && SEVERITY_BY_NAME[name]) return SEVERITY_BY_NAME[name] as Severity;
+  const byName = name ? SEVERITY_BY_NAME.get(name) : undefined;
+  if (byName) return byName;
   if (typeof finding.severity_id === "number") {
-    const byId = SEVERITY_BY_ID[finding.severity_id];
+    const byId = SEVERITY_BY_ID.get(finding.severity_id);
     if (byId) return byId;
   }
   return "medium";
