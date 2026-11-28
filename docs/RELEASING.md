@@ -20,6 +20,24 @@ Three gated stages on every push to `main`:
    publishing** (no npm token exists anywhere), attach SBOM to the Release,
    move the `vN` / `vN.M` float tags consumers pin.
 
+## After a release: move the web app's Action pin
+
+The web app (`infraweaver-ui`) pins this Action by commit in `src/config/action.ts`
+(`ACTION_REF`); every workflow the Cloud generates and every docs snippet
+uses it. Once the release is tagged, with `infraweaver-ui` checked out beside this
+repo and this clone holding the new tag (`git fetch --tags`):
+
+```sh
+pnpm docs:ui-inputs
+```
+
+then commit the changed `infraweaver-ui` files there. The command also
+regenerates the inputs page, and it moves `ACTION_COMMIT` / `ACTION_VERSION` to the
+commit that `v<package.json version>` points at. If the tag does not resolve
+locally (shallow clone, no tags, release not tagged yet) it says so and leaves the pin
+alone. `test/uiInputDocs.test.ts` fails when the pin is behind the latest tag, and
+skips with a message in the same cases.
+
 ## Secrets this repo uses
 
 | Secret | What it is | Used by | If missing/expired |

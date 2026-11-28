@@ -39,7 +39,7 @@ import { type SkipFileRead, siteOf } from "#app/mcp/terraform/verifySites";
  * firing where the fix did not touch cannot make it look unfixed either.
  */
 
-export type StaticRuleStatus =
+type StaticRuleStatus =
   /** fired on the resource before the fix, and does not now */
   | "cleared"
   /** fires on the resource now (or on something in the file that cannot be placed) */
@@ -69,7 +69,7 @@ export interface StaticProof {
 }
 
 /** A fix whose proof is the plan alone: no static rule reads what it changes. */
-export interface PlanOnlyProof {
+interface PlanOnlyProof {
   concern_id: string;
   reason: string;
 }

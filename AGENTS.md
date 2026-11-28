@@ -117,6 +117,8 @@ develop against unreleased package changes, temporarily flip a specifier back to
   the worst possible moment to fail them.
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
+  After a release, `pnpm docs:ui-inputs` also moves the UI's `ACTION_REF` pin to the
+  new tag's commit (see `docs/RELEASING.md`).
 
 **Mutation testing.** Both configs cover the same twenty-six security-critical modules
 (≈7 500 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's

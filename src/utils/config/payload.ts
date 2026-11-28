@@ -49,7 +49,6 @@ export {
   parseConcernIds,
   parseLanguage,
   parseRefactorSource,
-  type RefactorSource,
   type UserFacingLanguage,
   withConcernFocus,
   withLanguageDirective,

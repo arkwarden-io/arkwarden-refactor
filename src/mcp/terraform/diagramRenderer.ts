@@ -16,7 +16,7 @@ export const DIAGRAM_RENDERER_URL: string = pin.url;
 export const DIAGRAM_RENDERER_SHA256: string = pin.sha256;
 
 /** The whole download, connection and body, is given this long: a review is not held up for a picture. */
-export const DIAGRAM_FETCH_TIMEOUT_MS = 15_000;
+const DIAGRAM_FETCH_TIMEOUT_MS = 15_000;
 
 /** The pinned file is about 1.2 MB; anything near this is not it. */
 const MAX_RENDERER_BYTES = 8 * 1024 * 1024;
