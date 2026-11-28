@@ -149,17 +149,50 @@ Each artefact then ships with a sibling `.sig` plus the public key + fingerprint
 `signature` metadata; verify with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 Without the secret nothing breaks — artefacts honestly record `"signature": null`.
 
-#### Keyless (Sigstore) attestation — no key to manage
+#### Signed evidence bundle — keyless, kept by the Cloud
 
-For a second, key-free tier, set `INFRAWEAVER_KEYLESS_SIGNING: true` on a GitHub Actions run that emits
-evidence. Infraweaver then also writes a `<artefact>.sigstore.json` — an in-toto attestation of the
-artefact (by sha256 digest) signed with the **workflow's ephemeral OIDC identity**: [Fulcio][fulcio]
-issues a short-lived certificate bound to *this repo + workflow + run*, and the signing event is
-recorded in the public [Rekor][rekor] transparency log. There is nothing to distribute — a verifier
-checks the certificate identity (the workflow + the GitHub OIDC issuer), auditable in a public log. It
-reuses the `id-token: write` permission Infraweaver already requires, so **no extra workflow permission
-is needed**, and it's best-effort (a Fulcio/Rekor hiccup never blocks emitting evidence). Verify it
-with the Infraweaver MCP server's `infraweaver_verify_keyless` tool.
+For evidence with no key to manage, set `INFRAWEAVER_KEYLESS_SIGNING: true` on a GitHub Actions run that
+emits evidence, with `id-token: write` on the job. At the end of the run Infraweaver collects the files
+the emit tools wrote (`terraform_emit_evidence`, `_oscal`, `_vex`), in the format every Infraweaver engine
+shares:
+
+- a **flat directory** of those files and a `manifest.json` (schema `infraweaver/evidence-manifest/v1`,
+  kind `review`: the repository, the engine run id, the GitHub workflow run, the commit and each file's
+  role and size);
+- **`SHA256SUMS`**, in `sha256sum` format, listing every file by its bare name, `manifest.json` included;
+- **`SHA256SUMS.sigstore.json`**, a Sigstore bundle (the protobuf-JSON `v0.3` format) holding a *message
+  signature* over the exact bytes of `SHA256SUMS`, made with the **workflow's ephemeral OIDC identity**:
+  [Fulcio][fulcio] issues a short-lived certificate bound to *this repo + workflow + commit + run*, and
+  the signing is recorded in the public [Rekor][rekor] transparency log. It is never a DSSE attestation:
+  the Cloud refuses one.
+
+Only a file that still holds what its tool wrote is signed; one the agent edited afterwards is left out
+and named in the log. The signature is made by the job, so a job that redeems a run-token claim (the
+split-job form, which drops the job's OIDC identity) can not sign: it says so and uploads nothing.
+
+The bundle is then uploaded to Infraweaver Cloud with the run's token (`POST /api/v1/evidence`, each
+file `PUT` to its signed URL, then completion), where the Cloud verifies the signature, the certificate's
+repository, commit and workflow run, re-hashes what it stored against `SHA256SUMS`, and keeps it for the
+plan's retention (Team 365 days, Enterprise 1095). A plan with no hosted evidence gets a notice, any other
+refusal a warning: the upload never fails the run. Anyone can check a downloaded bundle offline:
+
+```bash
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity 'https://github.com/<owner>/<repo>/.github/workflows/<file>@refs/heads/<default-branch>' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS && sha256sum --check SHA256SUMS
+```
+
+Pin `--certificate-identity` to the workflow file on your default branch, as above, rather than a
+repo-wide pattern: a pattern such as `^https://github.com/<owner>/<repo>/` also accepts a workflow on any
+branch or pull request of the repository.
+
+The signed URLs the Cloud answers are followed only to a storage host: the Cloud's own host,
+`*.infraweaver.io` and `*.supabase.co` by default, or the comma-separated hosts (exact, or `.suffix` for
+every subdomain) in `EVIDENCE_STORAGE_HOSTS` for a self-hosted Cloud. A run signs and uploads at most 50 MiB
+of evidence and the upload gives up after five minutes.
+
+Signing writes the workflow's identity into the public Rekor log, which is why it is opt-in.
 
 [fulcio]: https://github.com/sigstore/fulcio
 [rekor]: https://github.com/sigstore/rekor

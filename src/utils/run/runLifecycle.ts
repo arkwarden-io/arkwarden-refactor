@@ -44,6 +44,7 @@ import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
 import { persistLearnings } from "#app/utils/cloud/learnings";
 import { cloudScopeNotice } from "#app/utils/cloud/runContext";
+import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
@@ -217,6 +218,15 @@ export async function finalizeSuccessRun(input: {
     apiToken: input.cloudApiToken,
   }).catch((error) => {
     log.debug(`cloud report failed: ${error}`);
+  });
+
+  // the evidence the emit tools wrote, signed and uploaded (opt-in, best-effort); after the
+  // report, so the run it belongs to is already on the Cloud
+  await publishSignedEvidence({
+    toolState: input.toolState,
+    apiToken: input.cloudApiToken,
+  }).catch((error) => {
+    log.debug(`signed evidence upload failed: ${error}`);
   });
 }
 

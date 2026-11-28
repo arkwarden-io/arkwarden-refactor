@@ -113,6 +113,8 @@
     "@octokit/openapi-webhooks-types": "^12.2.0",
     "@octokit/plugin-throttling": "^11.0.5",
     "@octokit/rest": "^22.0.1",
+    "@sigstore/bundle": "5.0.1",
+    "@sigstore/sign": "5.1.0",
     "@opencode-ai/sdk": "1.19.5",
     "@standard-schema/spec": "1.1.0",
     "@stryker-mutator/core": "10.0.0",

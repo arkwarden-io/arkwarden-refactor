@@ -22,8 +22,8 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 const ARTEFACT_DIR = "compliance/";
 
 /** The id git gives a blob with these contents — what `git rev-parse HEAD:<path>` prints. */
-export function gitBlobId(bytes: string): string {
-  const content = Buffer.from(bytes, "utf8");
+export function gitBlobId(bytes: string | Uint8Array): string {
+  const content = typeof bytes === "string" ? Buffer.from(bytes, "utf8") : Buffer.from(bytes);
   return createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
 }
 

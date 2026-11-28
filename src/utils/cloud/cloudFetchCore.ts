@@ -86,7 +86,7 @@ export type CloudFetchOptions = {
   path: string;
   method?: string | undefined;
   headers?: Record<string, string> | undefined;
-  body?: string | undefined;
+  body?: string | Uint8Array | undefined;
   signal?: AbortSignal | undefined;
   /** how a redirect is handled; fetch's default (`follow`) when omitted. A request that
    *  carries a credential nobody should forward passes `manual`, so a redirect is an answer, never a hop. */

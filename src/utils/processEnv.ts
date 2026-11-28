@@ -103,6 +103,7 @@ export const actionEnv = liveGroup([
 export const cloudEnv = liveGroup([
   "ANTHROPIC_AUTH_TOKEN",
   "API_ALLOWED_HOSTS",
+  "EVIDENCE_STORAGE_HOSTS",
   "API_URL",
   "GEMINI_API_KEY",
   "GITHUB_OIDC_AUDIENCE",

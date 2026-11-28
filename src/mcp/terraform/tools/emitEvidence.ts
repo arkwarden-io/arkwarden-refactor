@@ -1,6 +1,5 @@
 import { mkdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -16,12 +15,6 @@ import {
   DEFAULT_EVIDENCE_PATH,
   proposedChangeOf,
 } from "#app/mcp/terraform/evidence";
-import {
-  buildInTotoStatement,
-  keylessBundlePath,
-  keylessSigningPossible,
-  keylessSignStatement,
-} from "#app/mcp/terraform/keyless";
 import { collectWorkspaceProvenance } from "#app/mcp/terraform/refactor/provenance";
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
@@ -156,42 +149,6 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         if (signingKey)
           writeEmittedArtefact(ctx.toolState, sigPath, `${signBytes(bytes, signingKey)}\n`);
 
-        // Second tier: keyless Sigstore attestation (opt-in via INFRAWEAVER_KEYLESS_SIGNING,
-        // CI-only). Best-effort — a Fulcio/Rekor failure logs and leaves the evidence
-        // (+ Ed25519 sig) intact rather than aborting the emit. The in-toto statement's
-        // subject is this file (by sha256 digest), so the attestation binds the exact
-        // bytes to the workflow's OIDC identity, auditable in the public Rekor log.
-        let keylessBundleFile: string | undefined;
-        if (keylessSigningPossible()) {
-          try {
-            const statement = buildInTotoStatement({
-              subjectName: basename(target),
-              artifactBytes: bytes,
-              predicate: {
-                posture: bundle.posture,
-                control_statements: bundle.control_statements.length,
-                verification: bundle.summary.verification,
-                tool: bundle.tool,
-                generated_at: bundle.generated_at,
-                subject: bundle.subject,
-              },
-            });
-            const sigstoreBundle = await keylessSignStatement(statement);
-            keylessBundleFile = keylessBundlePath(target);
-            writeEmittedArtefact(
-              ctx.toolState,
-              keylessBundleFile,
-              `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
-            );
-            log.info(
-              `» terraform_emit_evidence: keyless Sigstore attestation → ${keylessBundleFile}`,
-            );
-          } catch (e) {
-            log.warning(
-              `» terraform_emit_evidence: keyless signing failed (evidence still emitted): ${errorMessage(e)}`,
-            );
-          }
-        }
         log.info(
           `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +
             (signingKey
@@ -208,8 +165,6 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
           ...(signingKey
             ? { signature_path: sigPath, key_fingerprint_sha256: signingKey.fingerprint }
             : {}),
-          keyless_signed: keylessBundleFile !== undefined,
-          ...(keylessBundleFile ? { keyless_bundle_path: keylessBundleFile } : {}),
         });
       },
     ),

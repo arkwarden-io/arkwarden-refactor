@@ -1,6 +1,5 @@
 import { mkdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -8,12 +7,6 @@ import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
-import {
-  buildInTotoStatement,
-  keylessBundlePath,
-  keylessSigningPossible,
-  keylessSignStatement,
-} from "#app/mcp/terraform/keyless";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
 import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import {
@@ -84,36 +77,6 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       if (signingKey)
         writeEmittedArtefact(ctx.toolState, sigPath, `${signBytes(bytes, signingKey)}\n`);
 
-      // Second tier: keyless Sigstore attestation of the VEX (opt-in, CI-only,
-      // best-effort — same contract as terraform_emit_evidence). Binds the exact
-      // VEX bytes to the workflow OIDC identity, logged to Rekor.
-      let keylessBundleFile: string | undefined;
-      if (keylessSigningPossible()) {
-        try {
-          const statement = buildInTotoStatement({
-            subjectName: basename(target),
-            artifactBytes: bytes,
-            predicate: {
-              spec_version: CYCLONEDX_SPEC_VERSION,
-              vulnerabilities: doc.vulnerabilities.length,
-              generated_at: doc.metadata.timestamp,
-              subject: { repo: gh.repository, ref: gh.refName, commit: gh.sha },
-            },
-          });
-          const sigstoreBundle = await keylessSignStatement(statement);
-          keylessBundleFile = keylessBundlePath(target);
-          writeEmittedArtefact(
-            ctx.toolState,
-            keylessBundleFile,
-            `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
-          );
-          log.info(`» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`);
-        } catch (e) {
-          log.warning(
-            `» terraform_emit_vex: keyless signing failed (VEX still emitted): ${errorMessage(e)}`,
-          );
-        }
-      }
       log.info(
         `» terraform_emit_vex: ${doc.vulnerabilities.length} vulnerability statement(s) → ${target}` +
           (signingKey ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)` : ""),
@@ -129,8 +92,6 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
               key_fingerprint_sha256: signingKey.fingerprint,
             }
           : {}),
-        keyless_signed: keylessBundleFile !== undefined,
-        ...(keylessBundleFile ? { keyless_bundle_path: keylessBundleFile } : {}),
         note: `${basename(target)} is CycloneDX ${CYCLONEDX_SPEC_VERSION} (ECMA-424 2nd ed.), written inside the ${CYCLONEDX_COMPATIBLE_SPEC_VERSION} structural subset so older consumers still parse it — attach it to the compliance trail or feed it to an SBOM-aware scanner.`,
       });
     }),

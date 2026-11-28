@@ -29,8 +29,8 @@ export type CloudRequest = {
   headers?: Record<string, string> | undefined;
   /** a JSON body — serialized here, with `content-type: application/json` set. */
   json?: unknown;
-  /** a pre-serialized body (used when the body is not JSON). */
-  body?: string | undefined;
+  /** a pre-serialized body (used when the body is not JSON), e.g. a gzipped one. */
+  body?: string | Uint8Array | undefined;
   /** request timeout in ms; defaults to the shared cloud ceiling. */
   timeoutMs?: number | undefined;
   /** how a redirect is handled (fetch's default, `follow`, when omitted). */
@@ -42,7 +42,7 @@ export async function cloudRequest(req: CloudRequest): Promise<Response> {
   const headers: Record<string, string> = { ...req.headers };
   if (req.credential) Object.assign(headers, bearer(req.credential));
 
-  let body = req.body;
+  let body: string | Uint8Array | undefined = req.body;
   if (req.json !== undefined) {
     body = JSON.stringify(req.json);
     headers["content-type"] = "application/json";

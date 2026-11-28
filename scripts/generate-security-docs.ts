@@ -175,19 +175,35 @@ export function renderSecurityModelDoc(): string {
     "environments (it matches the sensitive-name redaction and the default-deny env filter).",
   );
   lines.push("");
-  lines.push("### Keyless (Sigstore) attestation — second tier");
+  lines.push("### Signed evidence bundle (Sigstore, keyless) — kept by the Cloud");
   lines.push("");
   lines.push(
-    "In GitHub Actions, set `INFRAWEAVER_KEYLESS_SIGNING=true` to ALSO emit a keyless Sigstore attestation",
-    "(`<artefact>.sigstore.json`) beside each evidence/VEX file. It signs an in-toto v1 statement — whose",
-    "subject is the artefact by sha256 digest — with the workflow's ephemeral GitHub Actions OIDC identity:",
-    "Fulcio issues a short-lived cert bound to *this repo + workflow + run*, and the event is recorded in the",
-    "public **Rekor** transparency log. There is no key to distribute — a verifier checks the CERTIFICATE",
-    "IDENTITY (the workflow SAN + the GitHub OIDC issuer), not a pinned fingerprint. It reuses the same OIDC",
-    "identity Infraweaver already mints tokens with, so **no extra workflow permission is needed beyond the",
-    "`id-token: write` Infraweaver already requires**. Best-effort: a Fulcio/Rekor outage logs and leaves the",
-    "deterministic bundle (+ Ed25519 `.sig`) intact — it never blocks emitting evidence. Verify it with the",
-    "Infraweaver MCP server's `infraweaver_verify_keyless` tool.",
+    "In GitHub Actions, set `INFRAWEAVER_KEYLESS_SIGNING=true` (with `id-token: write`) and the end of the run",
+    "turns the artefacts the emit tools wrote into the Cloud's signed-evidence format: a flat directory of the",
+    "files plus `manifest.json` (`infraweaver/evidence-manifest/v1`, kind `review`), `SHA256SUMS` listing every",
+    "file by bare name, and `SHA256SUMS.sigstore.json`, a v0.3 protobuf-JSON Sigstore bundle holding a message",
+    "signature over the exact bytes of `SHA256SUMS` — never a DSSE attestation, which the Cloud refuses. The",
+    "signature is made with the workflow's ephemeral GitHub Actions OIDC identity: Fulcio issues a short-lived",
+    "cert bound to *this repo + workflow + commit + run*, and the event is recorded in the public **Rekor**",
+    "transparency log (so it is opt-in: it publishes the workflow's identity). There is no key to distribute —",
+    "a verifier checks the CERTIFICATE IDENTITY (the workflow SAN + the GitHub OIDC issuer), not a pinned",
+    "fingerprint.",
+  );
+  lines.push("");
+  lines.push(
+    "What is signed is what the tools wrote: a file whose bytes no longer match what its emit tool recorded",
+    "(the agent edited it), a link, or a file the Cloud's storage would refuse is left out and named in the",
+    "log. The bundle is uploaded with the run token (an organisation token is refused), each file to a signed",
+    "URL that is masked in the log and never sent the token, and the Cloud verifies and re-hashes it before it",
+    "keeps it. The step is best-effort end to end: a Fulcio, Rekor or Cloud failure, or a plan that keeps no",
+    "hosted evidence, is a notice or a warning and never fails the run. A signed URL is followed only to a",
+    "storage host (the Cloud's own host, `*.infraweaver.io` and `*.supabase.co`, or the hosts in",
+    "`EVIDENCE_STORAGE_HOSTS`), never with user info, only over https (plain http only to this machine when",
+    "the Cloud is this machine), with the content type its file's extension calls for, and a file is",
+    "re-hashed against `SHA256SUMS` just before it is sent. At most 50 MiB is signed and uploaded, and the",
+    "upload gives up after five minutes. Verify a bundle with `--certificate-identity` pinned to the",
+    "default-branch workflow, not a repo-wide pattern. The Ed25519 `.sig` above is separate",
+    "and unchanged.",
   );
   lines.push("");
   lines.push("## Policy-as-code");

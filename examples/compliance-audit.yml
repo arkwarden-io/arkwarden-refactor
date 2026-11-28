@@ -18,8 +18,8 @@ on:
   workflow_dispatch: {} # allow an on-demand audit
 
 # Least privilege: read the code; no write scopes — the audit opens nothing.
-# (To enable the keyless Sigstore attestation below, also grant `id-token: write`
-# here — it lets Infraweaver sign evidence with the workflow's OIDC identity.)
+# (To enable the signed evidence bundle below, also grant `id-token: write` here
+# — it lets Infraweaver sign the evidence with the workflow's OIDC identity.)
 permissions:
   contents: read
   # id-token: write   # uncomment for INFRAWEAVER_KEYLESS_SIGNING (Sigstore) below
@@ -77,10 +77,11 @@ jobs:
           # "Signed evidence" note). Unset ⇒ artefacts record "signature": null.
           # INFRAWEAVER_SIGNING_KEY: ${{ secrets.INFRAWEAVER_SIGNING_KEY }}
           #
-          # Second tier — keyless Sigstore attestation: also writes
-          # <artefact>.sigstore.json signed with THIS workflow's OIDC identity
-          # (Fulcio cert + Rekor transparency log), verified by certificate
-          # identity, no key to manage. Requires `id-token: write` above.
+          # Signed evidence bundle: signs the emitted files' SHA256SUMS with
+          # THIS workflow's OIDC identity (Fulcio cert + Rekor transparency log,
+          # no key to manage) and uploads the bundle to the Cloud, which keeps it
+          # for the plan's retention. Needs `id-token: write` above and the
+          # run's Cloud token (see the README "Signed evidence" note).
           # INFRAWEAVER_KEYLESS_SIGNING: "true"
 
       # The audit writes the OSCAL assessment-results document to
