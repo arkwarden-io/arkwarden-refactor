@@ -458,6 +458,19 @@ function parseBooleanInput(raw: string | undefined): boolean {
   return ["true", "1", "yes", "on"].includes(raw.trim().toLowerCase());
 }
 
+/** parseBooleanInput for an input whose silent "false" would weaken a gate: the accepted
+ * spellings are the same (true/1/yes/on, and false/0/no/off, any case, trimmed; empty is
+ * unset), but anything else fails the run. A typo like "ture" must not switch the gate off. */
+function parseStrictBooleanInput(name: string, raw: string | undefined): boolean {
+  const text = raw?.trim().toLowerCase();
+  if (!text || ["false", "0", "no", "off"].includes(text)) return false;
+  if (parseBooleanInput(text)) return true;
+  throw new Error(
+    `invalid ${name}: "${raw?.trim()}" is not a boolean. Use true or false — an input that cannot be ` +
+      "read would otherwise be taken as false and the gate it controls switched off without notice.",
+  );
+}
+
 /** parse the base_branch override; trims and strips a leading `refs/heads/`,
  * undefined when unset (downstream resolves the run-start branch / default). */
 export function parseBaseBranch(raw: string | undefined): string | undefined {
@@ -760,7 +773,8 @@ export function resolvePayload(
     ),
     // fail the step when `findings-gate` or `policy-gate` is inconclusive and no gate
     // failed (input > `.infraweaver.yml`; read from the base ref on a pull request).
-    blockOnInconclusive: parseBooleanInput(
+    blockOnInconclusive: parseStrictBooleanInput(
+      "block_on_inconclusive",
       inputs.block_on_inconclusive ?? fileConfig.block_on_inconclusive,
     ),
     // opt in to the external gitleaks engine on top of the built-in

@@ -277,7 +277,7 @@ async function emitGateOutputs(toolState: ToolState, requiredControls: string[])
  * An agent-emitted SARIF at a custom path is left in place for whoever asked
  * for it, but the output never points at it.
  *
- * Unset outputs when no scan ran; `0` + a results-free SARIF when the scan was
+ * Unset outputs when no scan applied; `inconclusive` when the scan crashed; `0` + a results-free SARIF when the scan was
  * clean — so a workflow gate can distinguish "clean scan" from "not scanned".
  * Best-effort like every other finalize step: an emit failure must not flip the
  * run outcome.
@@ -290,7 +290,18 @@ async function emitFindingsOutputs(
   // never lastScanConcerns: the agent picks that set's threshold and scope, and
   // may have scanned an edited tree — see ScanSession.gateConcerns.
   const concerns = session.gateConcerns;
-  if (!concerns) return;
+  if (!concerns) {
+    // no scan result because the scan crashed: the gate is inconclusive, not unset.
+    // (Unset still means no scan applied to this run.)
+    if (session.gateInconclusive) {
+      core.setOutput("findings-gate", "inconclusive");
+      core.warning(
+        `findings-gate is inconclusive, not a pass: ${redactSecrets(listReasons(session.gateInconclusive))}.`,
+        { title: "findings gate inconclusive" },
+      );
+    }
+    return;
+  }
   const active = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.length - active.length;
   const tail = suppressed ? ` (${suppressed} suppressed)` : "";

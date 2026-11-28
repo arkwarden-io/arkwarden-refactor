@@ -1045,6 +1045,30 @@ describe("resolvePayload — .infraweaver.yml layering (input wins, file fills g
     expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(false);
   });
 
+  it("accepts every boolean spelling for block_on_inconclusive, trimmed and in any case", () => {
+    for (const on of ["true", "TRUE", " Yes ", "1", "on"]) {
+      setInputs({ block_on_inconclusive: on });
+      expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(true);
+    }
+    for (const off of ["false", "False", " no ", "0", "off", "", "  "]) {
+      setInputs({ block_on_inconclusive: off });
+      expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(false);
+    }
+  });
+
+  it("fails the run on a block_on_inconclusive it cannot read, instead of turning the block off", () => {
+    for (const typo of ["ture", "enabled", "y"]) {
+      setInputs({ block_on_inconclusive: typo });
+      expect(() => resolvePayload("p", makeRepoSettings())).toThrow(
+        new RegExp(`invalid block_on_inconclusive: "${typo}"`),
+      );
+    }
+    // the file's value is read the same way when the input is unset.
+    withConfig("block_on_inconclusive: sometimes");
+    setInputs({});
+    expect(() => resolvePayload("p", makeRepoSettings())).toThrow(/invalid block_on_inconclusive/);
+  });
+
   it("is a clean no-op when the repo has no .infraweaver.yml", () => {
     const dir = mkdtempSync(join(tmpdir(), "infraweaver-payload-"));
     dirs.push(dir);

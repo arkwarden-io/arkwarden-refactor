@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PolicyRuleSpec } from "@infraweaver-io/policy-spec/spec";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LocalToolContext } from "#app/mcp/localContext";
 import type { runConftest } from "#app/mcp/policy";
 import { emitPolicyHcl, emitRego } from "#app/mcp/terraform/policyAuthor";
-import { evaluatePolicyGate, staticValues } from "#app/mcp/terraform/policyGate";
+import { capturePolicyGate, evaluatePolicyGate, staticValues } from "#app/mcp/terraform/policyGate";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import type { ToolState } from "#app/toolState";
 
 const tempDirs: string[] = [];
 
@@ -536,5 +539,25 @@ describe("evaluatePolicyGate — the Rego the Cloud's policy PR committed for an
     const gate = evaluatePolicyGate(cwd, rules, { conftest });
     expect(seen).toEqual([["s3-sse-kms.rego"]]);
     expect(gate?.verdict).toBe("fail");
+  });
+});
+
+describe("capturePolicyGate — an evaluation that crashed", () => {
+  it("records an inconclusive policy gate instead of leaving it unset, and does not throw", () => {
+    const ctx = {
+      payload: { cwd: makeDir() },
+      toolState: {},
+      tmpdir: makeDir(),
+    } as unknown as LocalToolContext;
+    const session = scanSessionOf(ctx.toolState as ToolState);
+    Object.defineProperty(session, "policyRules", {
+      get() {
+        throw new Error("rules blob unreadable");
+      },
+    });
+    expect(() => capturePolicyGate(ctx)).not.toThrow();
+    expect(session.policyGate?.verdict).toBe("inconclusive");
+    expect(session.policyGate?.violations).toEqual([]);
+    expect(session.policyGate?.inconclusive[0]?.reason).toContain("rules blob unreadable");
   });
 });

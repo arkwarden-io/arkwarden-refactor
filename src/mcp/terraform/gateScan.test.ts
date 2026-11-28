@@ -149,6 +149,21 @@ describe("captureGateScan", () => {
     expect(scanSessionOf(ctx.toolState as ToolState).gateConcerns).toBeUndefined();
   });
 
+  it("records a crashed scan as inconclusive, so it can never read as a pass or as not evaluated", async () => {
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    const throwing: ScanScanners = {
+      runScannersCached: async () => {
+        throw new Error("scanner crashed");
+      },
+      changedTerraformFiles: () => null,
+    };
+    await captureGateScan(ctx, throwing);
+    const session = scanSessionOf(ctx.toolState as ToolState);
+    expect(session.gateInconclusive).toEqual([expect.stringContaining("scanner crashed")]);
+    expect(session.gateInconclusive?.[0]).toContain("findings scan failed");
+    expect(session.gateVerdict).toBeUndefined();
+  });
+
   it("resolves the baseline together with the scan, before the agent runs", async () => {
     const cwd = makeDir({
       "main.tf": TF,

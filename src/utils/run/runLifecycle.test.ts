@@ -696,6 +696,17 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
     expect(message).not.toContain("scanner-7");
   });
 
+  it("fails a findings scan that crashed, and sets findings-gate to inconclusive rather than unset", async () => {
+    const crashed = { gateInconclusive: ["findings scan failed: scanner crashed"] };
+    expect(await judged(crashed, false)).toBeUndefined();
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+    vi.clearAllMocks();
+    const message = await judged(crashed, true);
+    expect(message).toContain("findings-gate is inconclusive");
+    expect(message).toContain("scanner crashed");
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+  });
+
   it("does not fail a pass, or a run where no gate ran", async () => {
     expect(await judged({ gateConcerns: [] }, true)).toBeUndefined();
     expect(outputValue("findings-gate")).toBe("pass");

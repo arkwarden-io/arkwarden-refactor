@@ -927,8 +927,8 @@ function repoViolations(result: PolicyResult): RuleOutcome[] {
   }));
 }
 
-/** Record the policy gate on the session. Never throws: a failure leaves the
- *  outputs unset, which a workflow can tell apart from a pass. */
+/** Record the policy gate on the session. Never throws: an evaluation that
+ *  crashed is recorded as an inconclusive gate, never a pass and never unset. */
 export function capturePolicyGate(ctx: LocalToolContext): void {
   const session = scanSessionOf(ctx.toolState);
   try {
@@ -955,6 +955,21 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
         (result.cloudSource ? ` (Cloud rules judged from ${result.cloudSource})` : ""),
     );
   } catch (error) {
-    log.warning(`» policy gate: evaluation failed, policy-* outputs will be unset — ${error}`);
+    const reason = error instanceof Error ? error.message : String(error);
+    session.policyGate = {
+      verdict: "inconclusive",
+      violations: [],
+      inconclusive: [
+        {
+          rule_id: "(policy gate)",
+          severity: "high",
+          message: "the policy gate could not be evaluated",
+          resource: "(policy gate)",
+          reason: `evaluation failed: ${reason}`,
+        },
+      ],
+      notes: [],
+    };
+    log.warning(`» policy gate: evaluation failed, so policy-gate is inconclusive — ${reason}`);
   }
 }

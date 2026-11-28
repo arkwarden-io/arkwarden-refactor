@@ -360,8 +360,9 @@ function deltaOf(cwd: string, base: BaseCheckout, head: Concern[], baseConcerns:
 }
 
 /**
- * Record the gate scan on the session. A failure leaves `gateConcerns` unset —
- * the outputs then read "not scanned", never a pass — and must not stop the run.
+ * Record the gate scan on the session. A failure leaves `gateConcerns` unset and
+ * marks the gate inconclusive (`gateInconclusive`) — never a pass — and must not
+ * stop the run.
  *
  * With `review`, the run reviews that pull request: the base is scanned too and
  * the gate then judges only the findings the PR introduced.
@@ -414,7 +415,11 @@ async function captureGateScanInner(
     const active = concerns.filter((c) => !c.suppression).length;
     log.info(`» findings gate: scanned ${active} concern(s) before the agent started`);
   } catch (error) {
-    log.warning(`» findings gate: scan failed, findings-* outputs will be unset — ${error}`);
+    // a gate that crashed has not judged anything: it is inconclusive, never a pass and
+    // never "not evaluated", so block_on_inconclusive stops the step and the report says so.
+    const reason = error instanceof Error ? error.message : String(error);
+    scanSessionOf(ctx.toolState).gateInconclusive = [`findings scan failed: ${reason}`];
+    log.warning(`» findings gate: scan failed, so findings-gate is inconclusive — ${reason}`);
   }
 }
 
