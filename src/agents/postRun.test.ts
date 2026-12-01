@@ -444,6 +444,12 @@ describe("buildLearningsReflectionPrompt", () => {
     expect(prompt).not.toContain("high-confidence");
   });
 
+  it("rules out tool-quirk bullets", () => {
+    const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
+    expect(prompt).toContain("no tool quirks");
+    expect(prompt).not.toContain("tool workaround");
+  });
+
   it("tells the agent to shrink first when the file is over the 50,000-character budget", () => {
     const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
     expect(prompt).toContain("over 50,000 characters, shrink FIRST");

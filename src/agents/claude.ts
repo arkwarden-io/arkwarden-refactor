@@ -187,6 +187,16 @@ const INFRAWEAVER_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
 export const CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT = "4" as const;
 
 /**
+ * How long (ms) claude-code in print mode waits for background work, such as a
+ * subagent the model chose to run in the background, once the main turn wants
+ * to stop. Without a ceiling the run can end with that subagent abandoned
+ * half-way and its findings lost. 5 minutes lets a lens finish without letting
+ * a stuck one hold the run open. An operator value wins. Exported so the test
+ * quotes one source.
+ */
+export const CLAUDE_BG_WAIT_CEILING_MS_DEFAULT = "300000" as const;
+
+/**
  * How long Claude Code waits for one call to the engine's MCP server. `checkout_pr`
  * and the scanners legitimately run for minutes (the server caps a call at 600s), and
  * an HTTP server that sends no progress notifications is otherwise cut off at 300s.
@@ -1727,6 +1737,9 @@ export const claude = agent({
       }
       env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT;
     }
+    // A backgrounded subagent must not be abandoned when the main turn stops: give
+    // print mode a bounded wait for it. The operator's value wins.
+    env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ||= CLAUDE_BG_WAIT_CEILING_MS_DEFAULT;
     if (onBedrock) {
       env.CLAUDE_CODE_USE_BEDROCK = "1";
     }

@@ -23,6 +23,7 @@ import {
   buildAgentsJson,
   buildManagedSettings,
   buildStopHookScript,
+  CLAUDE_BG_WAIT_CEILING_MS_DEFAULT,
   CLAUDE_EXEC_TOOL_DENY_RULES,
   CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT,
   claude,
@@ -1613,6 +1614,18 @@ describe("claude.run", () => {
     await claude.run(makeRunCtx());
     env = lastSpawnOptions().env ?? {};
     expect(env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe("9");
+  });
+
+  it("waits a bounded time for background subagents at stop unless the operator set it", async () => {
+    await claude.run(makeRunCtx());
+    expect(lastSpawnOptions().env?.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS).toBe(
+      CLAUDE_BG_WAIT_CEILING_MS_DEFAULT,
+    );
+    expect(CLAUDE_BG_WAIT_CEILING_MS_DEFAULT).toBe("300000");
+
+    vi.stubEnv("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", "60000");
+    await claude.run(makeRunCtx());
+    expect(lastSpawnOptions().env?.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS).toBe("60000");
   });
 
   it.each(["0", "-1", "4.5", "abc", " "])(
