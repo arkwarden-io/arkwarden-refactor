@@ -46,7 +46,7 @@
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -86,6 +86,7 @@ import { nativeFileDenyOpencode } from "#app/agents/nativeReadDenies";
 import {
   buildOpencodeSubagentGateSource,
   INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME,
+  skipOpencodePluginInstall,
 } from "#app/agents/opencodePlugin";
 import {
   autoSelectModel,
@@ -1537,6 +1538,11 @@ export const opencode = agent({
         webFetchHostsOf(ctx),
       ),
     );
+    // the gate imports nothing: do not make the first request wait for opencode to install
+    // its plugin SDK into each of this run's config directories (minutes on a hosted runner).
+    // `~/.opencode` is one of them because the bundled skills live there.
+    skipOpencodePluginInstall(dirname(opencodePluginDir));
+    skipOpencodePluginInstall(join(homeEnv.HOME, ".opencode"));
 
     // materialize CODEX_AUTH_JSON into the runner's real $HOME/.local/share/
     // opencode/auth.json so OpenCode's CodexAuthPlugin picks it up. see

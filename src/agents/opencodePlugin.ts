@@ -29,6 +29,8 @@
  * plugin receives EVERY event via `bus.subscribeAll()`, regardless of session.
  */
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
 import { GATE_CORE_SOURCE } from "#app/agents/gateCore";
 import { DEFAULT_WEB_FETCH_HOSTS, WEB_FETCH_GATE_HELPERS_SOURCE } from "#app/agents/webFetchPolicy";
@@ -43,6 +45,34 @@ import { PRODUCT_NAME } from "#app/brand";
 export const OPENCODE_WRITE_TOOL_NAMES = ["write", "edit", "patch"] as const;
 
 export const INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME = "infraweaver-subagent-gate.ts" as const;
+
+/**
+ * Record `@opencode-ai/plugin` as already installed in one of opencode's config
+ * directories (`<XDG_CONFIG_HOME>/opencode`, `~/.opencode`), so the first request
+ * does not wait for it.
+ *
+ * opencode installs that package, with its dependency tree, into every config
+ * directory that exists in the background, and holds its first request until all of
+ * the installs are done whenever a plugin is loaded. The run's directories are new
+ * every run, so the gate plugin cost a full install in each, in parallel: about 80
+ * seconds on a laptop and 2 to 3 minutes on a hosted runner, spent before the model
+ * saw the prompt. Every directory the run creates needs this. The gate
+ * imports nothing (see `buildOpencodeSubagentGateSource`), so the package is never
+ * needed. opencode skips the install when `node_modules` exists and the lockfile
+ * already names every dependency `package.json` declares, which is what this writes.
+ */
+export function skipOpencodePluginInstall(opencodeConfigDir: string): void {
+  const dependencies = { "@opencode-ai/plugin": "*" };
+  mkdirSync(join(opencodeConfigDir, "node_modules"), { recursive: true });
+  writeFileSync(
+    join(opencodeConfigDir, "package.json"),
+    JSON.stringify({ private: true, dependencies }),
+  );
+  writeFileSync(
+    join(opencodeConfigDir, "package-lock.json"),
+    JSON.stringify({ lockfileVersion: 3, requires: true, packages: { "": { dependencies } } }),
+  );
+}
 
 /**
  * Standalone subagent gate plugin written to
