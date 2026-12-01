@@ -67,9 +67,32 @@ describe("persistLearnings — when it PATCHes", () => {
       path: "/api/repo/acme/platform/learnings",
       method: "PATCH",
       credential: "tok",
-      json: { learnings: "## Build\n\n- pnpm test", model: "claude-opus-5" },
+      json: { learnings: "## Build\n\n- pnpm test", seed: "", model: "claude-opus-5" },
       timeoutMs: 10_000,
     });
+  });
+
+  it("sends the body the run started from with its edit, so the server merges instead of overwriting", async () => {
+    const seed = "## Build\n\n- pnpm test";
+    const ctx = await ctxWith({ body: `${seed}\n- pnpm lint\n`, seed });
+    await persistLearnings(ctx);
+
+    const [opts] = patched.mock.calls[0]!;
+    expect((opts as { json: unknown }).json).toEqual({
+      learnings: `${seed}\n- pnpm lint`,
+      seed,
+      model: "claude-opus-5",
+    });
+  });
+
+  it("sends no seed when the run never recorded one, so the server replaces the body whole as before", async () => {
+    const ctx = await ctxWith({ body: "edited" }, { learningsSeed: undefined });
+    await persistLearnings(ctx);
+
+    const [opts] = patched.mock.calls[0]!;
+    const json = (opts as { json: Record<string, unknown> }).json;
+    expect(json).toEqual({ learnings: "edited", model: "claude-opus-5" });
+    expect("seed" in json).toBe(false);
   });
 
   it("keeps the run's appended bullets when the body is over the cap", async () => {

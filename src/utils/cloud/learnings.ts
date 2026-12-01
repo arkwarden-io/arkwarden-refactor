@@ -29,7 +29,9 @@ import {
  *   3. agent edits the file in place at end-of-run during the reflection
  *      turn (see src/agents/postRun.ts buildLearningsReflectionPrompt)
  *   4. main.ts reads the file back at end-of-run and PATCHes
- *      `/api/repo/[owner]/[repo]/learnings` if the body changed
+ *      `/api/repo/[owner]/[repo]/learnings` if the body changed, sending the
+ *      seed it started from with the edit so the server merges the two instead
+ *      of overwriting a run that saved in the meantime
  *
  * Edit-in-place avoids stuffing the entire learnings list into both the
  * prompt context and an `update_learnings` MCP tool call (which previously
@@ -80,8 +82,8 @@ export async function readLearningsFile(path: string, seed?: string): Promise<st
 }
 
 /**
- * Read the agent-edited repo-level learnings tmpfile and PATCH it to
- * `Repo.learnings`.
+ * Read the agent-edited repo-level learnings tmpfile and PATCH it, with the seed it
+ * started from, to `Repo.learnings`.
  *
  * Best-effort: any failure is logged and does not affect the run's success
  * status. Skips the PATCH when the file is byte-trim-identical to its seed —
@@ -132,6 +134,10 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
       credential: ctx.apiToken,
       json: {
         learnings: current,
+        // the body this run started from: the server replays the run's edit (seed -> learnings)
+        // onto whatever is stored now, so a run that finished while this one was editing is not
+        // overwritten. an unseeded run sends none and replaces the body whole, as before.
+        ...(ctx.toolState.learningsSeed === undefined ? {} : { seed }),
         model: ctx.toolState.model,
       },
       timeoutMs: 10_000,
