@@ -49,6 +49,7 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
   let blockCount = 0;
   let reflectionDelivered = false;
   let summaryStaleNudged = false;
+  let missingOutputNudged = false;
   // task output captured when the reflection nudge is delivered, restored on the
   // next /gates call so a set_output during reflection can't clobber the result.
   // a flag (not an undefined sentinel) because the snapshot value may itself be
@@ -105,7 +106,10 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
         res.end(body);
       };
       try {
-        const issues = await collectPostRunIssues(ctx, { skipSummaryStale: summaryStaleNudged });
+        const issues = await collectPostRunIssues(ctx, {
+          skipSummaryStale: summaryStaleNudged,
+          skipMissingOutput: missingOutputNudged,
+        });
         if (hasPostRunIssues(issues)) {
           if (blockCount >= MAX_POST_RUN_RETRIES) {
             log.info("» gate-server: retry budget exhausted, allowing stop for terminal hard-fail");
@@ -117,6 +121,7 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
           log.info(`» gate-server: blocking (attempt ${attempt}/${MAX_POST_RUN_RETRIES})`);
           send(JSON.stringify({ block: true, reason }), () => {
             if (issues.summaryStale) summaryStaleNudged = true;
+            if (issues.missingOutput) missingOutputNudged = true;
             blockCount = attempt;
             blockAwaitingRefetch = true;
           });

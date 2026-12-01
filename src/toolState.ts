@@ -186,6 +186,9 @@ export interface ToolState {
   };
   // comments and dismissals stage_review holds for the next review submission
   stagedReview?: StagedReview | undefined;
+  // refusals per inline-comment position of comments that carried neither text
+  // nor a suggestion; a comment refused too often is dropped (mcp/review.ts)
+  emptyCommentRefusals?: Map<string, number>;
   // dedupe key: parent review comment_id → most-recent reply written this
   // session by reply_to_review_comment. used by duplicateReplyDecision to
   // skip identical-body re-emissions of the same call (PR #610 root cause).
@@ -247,6 +250,10 @@ export interface ToolState {
   // the error-path / exit-signal callers from a redundant second PATCH
   // after the success path already persisted.
   learningsPersistAttempted?: boolean;
+  // true when the workflow passed `output_schema`: the run owes a `set_output`
+  // call. set by main.ts once the schema resolves; the post-run gates nudge for
+  // it once, and main.ts fails the run if a successful agent still never called it.
+  outputRequired?: boolean;
   output?: string | undefined;
   usageEntries: AgentUsage[];
   // specialist-routing watch (see agents/dispatchMetrics.ts). accumulates

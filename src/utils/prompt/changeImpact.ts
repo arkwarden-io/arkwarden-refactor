@@ -258,6 +258,26 @@ export function parseGrepHits(output: string): GrepHit[] {
   return hits;
 }
 
+const MAX_STDERR_HEAD_CHARS = 200;
+
+/**
+ * Why `git grep` failed: its exit status and the head of its stderr. The status alone
+ * ("exit 128") left the operator and the agent with no cause for the missing leads —
+ * git names it on stderr (a missing blob in a partial clone, a dubious-ownership
+ * refusal, a bad pathspec). Credentials a remote URL may carry are masked, and the
+ * text is cut to one short line, since the note lands in the artifact the agent reads.
+ */
+export function describeGrepFailure(status: number, stderr: string): string {
+  const head = stderr
+    .replace(/(\/\/)[^/@\s]+@/g, "$1***@")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, MAX_STDERR_HEAD_CHARS);
+  return head ? `git grep exit ${status}: ${head}` : `git grep exit ${status}`;
+}
+
 /**
  * Runtime entry point: extract the changed declarations, grep the checked-out
  * head for pre-existing references to each, and write the artifact to tmpdir.
@@ -278,6 +298,7 @@ export function createChangeImpactArtifact(params: {
   let lookupError: string | undefined;
   for (const atom of atoms) {
     let status = 0;
+    let stderr = "";
     // word-bounded, tracked-files-only, skip-binary grep of the checked-out head.
     // `-w` keeps `var.env` from matching `var.environment`; `-E`/`-F` per atom
     // (outputs grep a `module.<caller>.<name>` regex, the rest fixed strings).
@@ -296,10 +317,16 @@ export function createChangeImpactArtifact(params: {
         "*.tf",
         "*.tfvars",
       ],
-      { log: false, onError: (r) => (status = r.status) },
+      {
+        log: false,
+        onError: (r) => {
+          status = r.status;
+          stderr = r.stderr;
+        },
+      },
     );
     if (status > 1) {
-      lookupError = `git grep exit ${status}`;
+      lookupError = describeGrepFailure(status, stderr);
       continue;
     }
     hitsByRef.set(atom.ref, parseGrepHits(out));

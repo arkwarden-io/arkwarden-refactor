@@ -41,6 +41,16 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // model produced no output at all … usually transient; re-running often
   // succeeds" while the same log held nine of these (upstream #1308).
   { regex: /\bthe usage limit has been reached\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // opencode's newer wordings of the same cap. The free-tier text comes first:
+  // it ends with "Connect a provider", so the fix is a credential, i.e. the
+  // billing label, and the generic pattern below would otherwise claim it.
+  //   Free usage limit reached. Connect a provider …
+  //   usage limit reached (monthly, resets in 4h 34m)
+  //   weekly usage limit reached. It will reset in …
+  //   Key limit exceeded (monthly limit)
+  { regex: /\bfree usage limit reached\b/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
+  { regex: /\busage limit reached\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  { regex: /\bkey limit exceeded\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   // auth patterns must come BEFORE rate-limit patterns. OpenRouter 401 error
   // payloads carry `x-ratelimit-*` response headers in the dump, and the
   // free-form rate-limit regex below would otherwise win on word-boundary
@@ -117,11 +127,22 @@ const EXCERPT_MAX_BYTES = 600;
 const LINES_BEFORE = 1;
 const LINES_AFTER = 2;
 
+// "resets in 4h 34m" / "will reset in 2d 3h": how long until a capped plan works again.
+const RESET_IN = /\bresets?\s+in\s+((?:\d+\s*[dhms]\b\s*)+)/i;
+
 export function findProviderErrorMatch(text: string): ProviderErrorMatch | null {
   for (const entry of PROVIDER_ERROR_PATTERNS) {
     const m = entry.regex.exec(text);
     if (!m) continue;
-    return { label: entry.label, excerpt: extractExcerpt(text, m.index) };
+    let label = entry.label;
+    if (label === PROVIDER_USAGE_LIMIT_LABEL) {
+      // the reset time follows the cap wording on the same line. Putting it in the
+      // label carries it into the run's headline, where it tells the operator to
+      // wait rather than re-run.
+      const reset = RESET_IN.exec(text.slice(m.index, m.index + 240));
+      if (reset?.[1]) label = `${label} (resets in ${reset[1].trim()})`;
+    }
+    return { label, excerpt: extractExcerpt(text, m.index) };
   }
   return null;
 }

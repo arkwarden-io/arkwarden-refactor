@@ -996,6 +996,22 @@ describe("main – agent run plumbing", () => {
     expect(result.error).toContain("output_schema was provided but agent did not call set_output");
     expect(finalizeSuccessRun).not.toHaveBeenCalled();
   });
+
+  it("reports the agent's own failure, not a missing set_output, when a failed run owes output", async () => {
+    vi.mocked(resolveOutputSchema).mockReturnValueOnce({ type: "object" });
+    agent = makeAgent("opencode", async () => ({
+      success: false,
+      error: "usage limit reached",
+    }));
+
+    await main();
+
+    expect(handleAgentResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: expect.objectContaining({ error: "usage limit reached" }),
+      }),
+    );
+  });
 });
 
 describe("main – error path", () => {

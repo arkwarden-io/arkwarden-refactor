@@ -141,12 +141,33 @@ describe("gate decisions", () => {
     expect(await first.json()).toMatchObject({ block: true });
     expect(collectPostRunIssuesMock).toHaveBeenLastCalledWith(expect.anything(), {
       skipSummaryStale: false,
+      skipMissingOutput: false,
     });
 
     const second = await gateFetch(server);
     expect(await second.json()).toEqual({ block: false });
     expect(collectPostRunIssuesMock).toHaveBeenLastCalledWith(expect.anything(), {
       skipSummaryStale: true,
+      skipMissingOutput: false,
+    });
+  });
+
+  it("nudges a missing set_output exactly once, then skips it on later collections", async () => {
+    collectPostRunIssuesMock
+      .mockResolvedValueOnce({ missingOutput: true })
+      .mockResolvedValue(noIssues);
+    const server = await startServer(makeCtx());
+
+    const first = await gateFetch(server);
+    const body = (await first.json()) as { block: boolean; reason: string };
+    expect(body.block).toBe(true);
+    expect(body.reason).toContain("missingOutput");
+
+    const second = await gateFetch(server);
+    expect(await second.json()).toEqual({ block: false });
+    expect(collectPostRunIssuesMock).toHaveBeenLastCalledWith(expect.anything(), {
+      skipSummaryStale: false,
+      skipMissingOutput: true,
     });
   });
 

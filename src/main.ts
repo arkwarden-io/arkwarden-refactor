@@ -226,6 +226,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       },
     });
     const { outputSchema } = built;
+    if (outputSchema) toolState.outputRequired = true;
 
     await using mcpHttpServer = await startMcpHttpServer(built.toolContext, { outputSchema });
     built.toolContext.mcpServerUrl = mcpHttpServer.url;
@@ -309,8 +310,10 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       toolState.usageEntries.push(result.usage);
     }
 
-    // validate this before writing job summary to avoid masking the error
-    if (outputSchema && !toolState.output) {
+    // validate this before writing job summary to avoid masking the error. a failed
+    // run is reported by its own error below: its missing output is a symptom, and
+    // naming it here would replace the real cause (usage limit, provider failure).
+    if (result.success && outputSchema && !toolState.output) {
       throw new Error(
         "output_schema was provided but agent did not call set_output — structured output is required",
       );

@@ -24,7 +24,7 @@
 // node_modules for sha-pinned consumers. Enforced by
 // `entryPost.stdlibOnly.test.ts`, which walks this module transitively.
 
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { PRODUCT_NAME } from "#app/brand";
 import { detectCodexRefresh } from "#app/utils/agent/codexRefreshDetect";
 import { cloudFetch } from "#app/utils/cloud/cloudFetchCore";
@@ -78,15 +78,18 @@ export async function runCodexWriteback(): Promise<CodexWritebackOutcome> {
     return "incomplete-state";
   }
 
-  if (!existsSync(state.authPath)) {
-    core.info(`codex post-hook: ${state.authPath} not found — nothing to write back`);
-    return "auth-file-missing";
-  }
-
+  // ONE read, and only ENOENT means there is nothing to write back. A separate
+  // `existsSync` first reads EACCES (a directory another runner user owns, a
+  // chmod 700 parent) as "not found" and logs it at info level, so a rotated
+  // refresh chain was lost with nothing to say why.
   let authFileContent: string;
   try {
     authFileContent = readFileSync(state.authPath, "utf8");
   } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      core.info(`codex post-hook: ${state.authPath} not found — nothing to write back`);
+      return "auth-file-missing";
+    }
     core.warning(`codex post-hook: cannot read ${state.authPath} — ${err}`);
     return "auth-file-unreadable";
   }

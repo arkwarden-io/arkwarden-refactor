@@ -40,3 +40,37 @@ export function truncateAtLineBoundary(body: string, cap: number): string {
   if (cap - lastNewline > TRUNCATION_LINE_BOUNDARY_TOLERANCE) return head;
   return head.slice(0, lastNewline);
 }
+
+/** size above which the reflection turn is told to shrink the file before it adds
+ * anything. well under {@link MAX_LEARNINGS_LENGTH}: the hard cap is a backstop for
+ * a payload, this is the size at which a future run has stopped reading the file
+ * and started skimming it. */
+export const LEARNINGS_SHRINK_BUDGET = 50_000;
+
+/**
+ * cap a learnings body without throwing away what this run just wrote. a plain
+ * tail cut ({@link truncateAtLineBoundary}) removes the END of the file, which is
+ * exactly where a run appends, so an over-cap file lost the run's own additions
+ * and kept the oldest text. here the lines that were already in the `seed` give
+ * way first, last to first, until the body fits; new lines and headings stay, so
+ * the file keeps its structure. when the run's own text alone exceeds the cap
+ * there is nothing older left to drop and it falls back to the tail cut.
+ */
+export function truncateKeepingNew(body: string, cap: number, seed: string): string {
+  if (body.length <= cap) return body;
+  const seeded = new Set(seed.split("\n").map((line) => line.trim()));
+  const lines = body.split("\n");
+  const droppable = (line: string): boolean => {
+    const t = line.trim();
+    return t !== "" && !t.startsWith("#") && seeded.has(t);
+  };
+  let length = body.length;
+  const dropped = new Set<number>();
+  for (let i = lines.length - 1; i >= 0 && length > cap; i--) {
+    if (!droppable(lines[i] as string)) continue;
+    dropped.add(i);
+    length -= (lines[i] as string).length + 1;
+  }
+  if (length > cap) return truncateAtLineBoundary(body, cap);
+  return lines.filter((_, i) => !dropped.has(i)).join("\n");
+}

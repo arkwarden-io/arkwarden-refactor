@@ -138,6 +138,53 @@ function setup(toolState: Record<string, unknown> = {}) {
   return { ctx, run, posted, body };
 }
 
+describe("create_pull_request_review with an inline comment that says nothing", () => {
+  const empty = { path: "main.tf", line: 2 };
+
+  it("refuses a comment with neither text nor suggestion, and submits nothing", async () => {
+    const { run, posted } = setup({ scanSession: {} });
+    await expect(
+      run({ comments: [empty, { path: "main.tf", line: 2, body: "  " }] }),
+    ).rejects.toThrow(
+      /refusing 2 inline comment\(s\) with neither `body` nor `suggestion`: `main.tf:2`, `main.tf:2`/,
+    );
+    expect(posted()).toBeUndefined();
+  });
+
+  it("accepts a comment with only a suggestion", async () => {
+    const { run, posted } = setup({ scanSession: {} });
+    await run({ comments: [{ path: "main.tf", line: 2, suggestion: '  bucket = "logs2"' }] });
+    expect(posted()).toHaveLength(1);
+  });
+
+  it("refuses the same empty comment 8 times, then drops it and names it in the review", async () => {
+    const { run, posted, body } = setup({ scanSession: {} });
+    const real = { path: "main.tf", line: 6, body: "audit bucket is unencrypted" };
+    for (let i = 0; i < 8; i++) {
+      await expect(run({ comments: [empty, real] })).rejects.toThrow(/refusing 1 inline comment/);
+    }
+    await run({ comments: [empty, real] });
+    expect(posted()?.map((c) => c.line)).toEqual([6]);
+    expect(body()).toContain(
+      "1 inline comment(s) dropped because they could not be posted as written",
+    );
+    expect(body()).toContain("`main.tf:2` (RIGHT) — no text and no suggestion, refused 8 times");
+  });
+
+  it("refuses an empty comment at stage_review too, so a staged batch cannot trap the submission", async () => {
+    const { ctx } = setup({ scanSession: {} });
+    const stage = (params: Record<string, unknown>) =>
+      (StageReviewTool(ctx).execute as (p: unknown) => Promise<Record<string, unknown>>)({
+        pull_number: 5,
+        ...params,
+      });
+    await expect(stage({ comments: [empty] })).rejects.toThrow(/refusing 1 inline comment/);
+    expect(
+      (ctx.toolState as { stagedReview?: { comments: unknown[] } }).stagedReview?.comments ?? [],
+    ).toHaveLength(0);
+  });
+});
+
 describe("create_pull_request_review on a customer PR (scan delta present)", () => {
   it("nudges once when an introduced finding is neither commented nor dismissed", async () => {
     const { run, body } = setup();

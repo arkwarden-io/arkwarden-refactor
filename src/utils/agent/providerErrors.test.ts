@@ -18,6 +18,34 @@ describe("subscription usage cap (upstream #1308)", () => {
     expect(isProviderBillingExhausted(zenCap)).toBe(false);
   });
 
+  it.each([
+    [
+      "usage limit reached (monthly, resets in 4h 34m)",
+      "provider usage limit reached (resets in 4h 34m)",
+    ],
+    [
+      "weekly usage limit reached. It will reset in 2d 3h",
+      "provider usage limit reached (resets in 2d 3h)",
+    ],
+    ["usage limit reached", "provider usage limit reached"],
+    ["Key limit exceeded (monthly limit)", "provider usage limit reached"],
+  ])("classifies opencode's newer wording %j as a usage limit", (message, label) => {
+    const text = `ERROR providerID=opencode error={"message":"${message}"}`;
+    expect(detectProviderError(text)).toBe(label);
+    expect(isProviderBillingExhausted(text)).toBe(false);
+  });
+
+  it("classifies the free-tier cap as billing, since the fix is to connect a provider", () => {
+    const text = 'error={"message":"Free usage limit reached. Connect a provider to continue."}';
+    expect(detectProviderError(text)).toBe("provider billing exhausted");
+    expect(isProviderBillingExhausted(text)).toBe(true);
+  });
+
+  it("does not read a reset time from a different line", () => {
+    const text = `usage limit reached\n${"x".repeat(300)} resets in 9h`;
+    expect(detectProviderError(text)).toBe("provider usage limit reached");
+  });
+
   it("is not tripped by a rate-limit message that merely mentions a limit", () => {
     expect(detectProviderError("rate_limit_exceeded: try again later")).toBe("rate limited");
   });

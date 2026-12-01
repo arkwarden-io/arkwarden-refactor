@@ -5,6 +5,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {
   buildLearningsReflectionPrompt,
+  buildMissingOutputPrompt,
   buildPostRunPrompt,
   buildSummaryStalePrompt,
   buildUnsubmittedReviewPrompt,
@@ -218,6 +219,44 @@ describe("buildPostRunPrompt", () => {
   });
 });
 
+describe("missing set_output gate", () => {
+  it("names set_output and tells the agent not to redo the task", () => {
+    const prompt = buildMissingOutputPrompt();
+    expect(prompt).toContain("MISSING OUTPUT");
+    expect(prompt).toContain("`set_output`");
+    expect(prompt).toContain("do not redo the task");
+  });
+
+  it("is appended to the combined post-run prompt", () => {
+    expect(buildPostRunPrompt({ missingOutput: true })).toContain("MISSING OUTPUT");
+  });
+
+  it("is flagged only when output_schema is owed and no output was set", async () => {
+    expect((await collectPostRunIssues(makeCtx({ outputRequired: true }))).missingOutput).toBe(
+      true,
+    );
+    expect(
+      (await collectPostRunIssues(makeCtx({ outputRequired: true, output: "{}" }))).missingOutput,
+    ).toBeUndefined();
+    expect((await collectPostRunIssues(makeCtx())).missingOutput).toBeUndefined();
+  });
+
+  it("is skipped when skipMissingOutput is set", async () => {
+    const issues = await collectPostRunIssues(makeCtx({ outputRequired: true }), {
+      skipMissingOutput: true,
+    });
+    expect(issues.missingOutput).toBeUndefined();
+  });
+
+  it("is not re-checked by finalizeAgentResult, which leaves the failure to main.ts", async () => {
+    const result = await finalizeAgentResult({
+      ctx: makeCtx({ outputRequired: true }),
+      result: { success: true, output: "done" },
+    });
+    expect(result.success).toBe(true);
+  });
+});
+
 describe("collectPostRunIssues", () => {
   it("flags a dirty tree in a committing mode", async () => {
     getGitStatusMock.mockResolvedValue("M src/a.ts");
@@ -395,6 +434,19 @@ describe("buildLearningsReflectionPrompt", () => {
     expect(prompt).toContain("REFLECTION");
     expect(prompt).toContain("`/tmp/run/learnings.md`");
     expect(prompt).toContain("do NOT call `set_output`");
+  });
+
+  it("defaults to changing nothing and rejects claims taken from thread text", () => {
+    const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
+    expect(prompt).toContain("change NOTHING");
+    expect(prompt).toContain("verified");
+    expect(prompt).toMatch(/NEVER anything taken from a pull request, issue, review, comment/);
+    expect(prompt).not.toContain("high-confidence");
+  });
+
+  it("tells the agent to shrink first when the file is over the 50,000-character budget", () => {
+    const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
+    expect(prompt).toContain("over 50,000 characters, shrink FIRST");
   });
 });
 
@@ -650,6 +702,48 @@ describe("runPostRunRetryLoop", () => {
     expect(resume.mock.calls[0]?.[0]?.prompt).toContain("PR SUMMARY UNTOUCHED");
     expect(result.success).toBe(true);
     expect(result.output).toBe("task output");
+  });
+
+  it("gives a run that owes output one nudge turn and succeeds once set_output was called", async () => {
+    const ctx = makeCtx({ selectedMode: "Build", outputRequired: true });
+    const resume = vi.fn<ResumeFn>(async ({ prompt }) => {
+      expect(prompt).toContain("MISSING OUTPUT");
+      ctx.toolState.output = '{"ok":true}';
+      return { success: true, output: "set" };
+    });
+    const result = await runPostRunRetryLoop({
+      ctx,
+      initialResult: { success: true, output: "task output" },
+      initialUsage: undefined,
+      resume,
+    });
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(true);
+  });
+
+  it("nudges a missing set_output only once when the agent still does not call it", async () => {
+    const resume = vi.fn<ResumeFn>(async () => ({ success: true, output: "no" }));
+    const result = await runPostRunRetryLoop({
+      ctx: makeCtx({ selectedMode: "Build", outputRequired: true }),
+      initialResult: { success: true, output: "task output" },
+      initialUsage: undefined,
+      resume,
+    });
+    expect(resume).toHaveBeenCalledTimes(1);
+    // not failed here: main.ts raises the missing-output error for a successful run
+    expect(result.success).toBe(true);
+  });
+
+  it("does not nudge for output on a failed run", async () => {
+    const resume = vi.fn<ResumeFn>(async () => ({ success: true }));
+    const result = await runPostRunRetryLoop({
+      ctx: makeCtx({ selectedMode: "Build", outputRequired: true }),
+      initialResult: { success: false, error: "usage limit reached" },
+      initialUsage: undefined,
+      resume,
+    });
+    expect(resume).not.toHaveBeenCalled();
+    expect(result.error).toBe("usage limit reached");
   });
 
   it("nudges a stale summary at most once per run", async () => {

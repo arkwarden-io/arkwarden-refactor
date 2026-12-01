@@ -437,7 +437,7 @@ export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
   if (remainder > 0) shown.push(`- …and ${remainder} more dropped comment(s) not shown`);
   return (
     `\n\n---\n\n` +
-    `**Note:** ${dropped.length} inline comment(s) dropped because they did not anchor to lines inside the PR diff:\n` +
+    `**Note:** ${dropped.length} inline comment(s) dropped because they could not be posted as written:\n` +
     shown.join("\n")
   );
 }
@@ -545,6 +545,67 @@ export interface StagedReview {
   dismissed: Dismissal[];
 }
 
+/** Refusals of one empty inline comment after which it is dropped instead of refused again. */
+const MAX_EMPTY_COMMENT_REFUSALS = 8;
+
+const hasContent = (c: SubmittedComment): boolean =>
+  Boolean(c.body?.trim()) || c.suggestion !== undefined;
+
+/**
+ * Inline comments with neither text nor a suggestion say nothing: GitHub rejects
+ * them, or posts a blank thread. They are REFUSED, with a message, so the agent
+ * fixes the payload; the same comment sent again after 8
+ * refusals is DROPPED instead (and named in the review's note), because a model that
+ * resends one verbatim will not stop on its own, and each resend costs a turn.
+ * Counted per comment position, across calls, in `toolState.emptyCommentRefusals`.
+ */
+function refuseEmptyComments(
+  ctx: GitHubWriteToolContext,
+  comments: SubmittedComment[],
+): { kept: SubmittedComment[]; refused: SubmittedComment[]; dropped: DroppedComment[] } {
+  const refusals = ctx.toolState.emptyCommentRefusals ?? new Map<string, number>();
+  ctx.toolState.emptyCommentRefusals = refusals;
+  const kept: SubmittedComment[] = [];
+  const refused: SubmittedComment[] = [];
+  const dropped: DroppedComment[] = [];
+  for (const c of comments) {
+    if (hasContent(c)) {
+      kept.push(c);
+      continue;
+    }
+    const key = JSON.stringify([c.path, c.start_line, c.line, c.side]);
+    const count = (refusals.get(key) ?? 0) + 1;
+    refusals.set(key, count);
+    if (count <= MAX_EMPTY_COMMENT_REFUSALS) {
+      refused.push(c);
+      continue;
+    }
+    const entry: DroppedComment = {
+      path: c.path,
+      line: c.line,
+      side: c.side === "LEFT" ? "LEFT" : "RIGHT",
+      reason: `no text and no suggestion, refused ${MAX_EMPTY_COMMENT_REFUSALS} times`,
+    };
+    if (c.start_line != null) entry.startLine = c.start_line;
+    dropped.push(entry);
+  }
+  return { kept, refused, dropped };
+}
+
+function emptyCommentRefusal(refused: SubmittedComment[]): Error {
+  const where = refused
+    .map(
+      (c) =>
+        `\`${c.path}:${c.start_line != null && c.start_line !== c.line ? `${c.start_line}-` : ""}${c.line}\``,
+    )
+    .join(", ");
+  return new Error(
+    `refusing ${refused.length} inline comment(s) with neither \`body\` nor \`suggestion\`: ${where}. ` +
+      `an empty comment says nothing and would post a blank thread. send each with the text of the finding in \`body\`, ` +
+      `or the replacement code in \`suggestion\`, or leave it out. nothing was submitted.`,
+  );
+}
+
 /** Each comment once, in the order first sent. */
 function uniqueComments(comments: SubmittedComment[]): SubmittedComment[] {
   const seen = new Set<string>();
@@ -606,7 +667,9 @@ export function StageReviewTool(ctx: GitHubWriteToolContext) {
         current?.pullNumber === pull_number
           ? current
           : { pullNumber: pull_number, comments: [], dismissed: [] };
-      staged.comments = uniqueComments([...staged.comments, ...comments]);
+      const emptied = refuseEmptyComments(ctx, comments);
+      if (emptied.refused.length > 0) throw emptyCommentRefusal(emptied.refused);
+      staged.comments = uniqueComments([...staged.comments, ...emptied.kept]);
       staged.dismissed = uniqueDismissals([...staged.dismissed, ...dismissed]);
       ctx.toolState.stagedReview = staged;
       const delta = scanSessionOf(ctx.toolState).gateDelta;
@@ -614,6 +677,11 @@ export function StageReviewTool(ctx: GitHubWriteToolContext) {
       return {
         success: true,
         staged: { comments: staged.comments.length, dismissed: staged.dismissed.length },
+        ...(emptied.dropped.length > 0
+          ? {
+              droppedEmptyComments: emptied.dropped.map((d) => `${d.path}:${d.line} — ${d.reason}`),
+            }
+          : {}),
         ...(delta
           ? {
               unaddressed_finding_ids: unaddressedFindings(delta, cited, staged.dismissed).map(
@@ -656,10 +724,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // ways is submitted once
       const staged = ctx.toolState.stagedReview;
       const fromStage = staged?.pullNumber === pull_number ? staged : undefined;
-      const comments = uniqueComments([
-        ...(fromStage?.comments ?? []),
-        ...(reviewInput.comments ?? []),
-      ]);
+      const sent = refuseEmptyComments(ctx, reviewInput.comments ?? []);
+      if (sent.refused.length > 0) throw emptyCommentRefusal(sent.refused);
+      const comments = uniqueComments([...(fromStage?.comments ?? []), ...sent.kept]);
       const dismissed = uniqueDismissals([
         ...(fromStage?.dismissed ?? []),
         ...(reviewInput.dismissed ?? []),
@@ -1133,6 +1200,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // deliberate: an all-dropped review still posts the note (see the
       // "posts the dropped-comments note as the review body" test) so the
       // drop is visible and the agent can re-anchor on retry.
+      droppedComments = [...sent.dropped, ...droppedComments];
       if (droppedComments.length > 0) {
         const note = formatDroppedCommentsNote(droppedComments);
         body = body ? body + note : note.replace(/^\n\n/, "");

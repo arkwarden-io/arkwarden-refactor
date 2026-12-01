@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary } from "#app/utils/cloud/learningsTruncate";
+import {
+  LEARNINGS_SHRINK_BUDGET,
+  MAX_LEARNINGS_LENGTH,
+  truncateAtLineBoundary,
+  truncateKeepingNew,
+} from "#app/utils/cloud/learningsTruncate";
 
 describe("truncateAtLineBoundary", () => {
   it("returns the body unchanged when within the cap", () => {
@@ -35,5 +40,44 @@ describe("truncateAtLineBoundary", () => {
 
   it("exports a six-figure cap for the learnings body", () => {
     expect(MAX_LEARNINGS_LENGTH).toBe(100_000);
+  });
+});
+
+describe("truncateKeepingNew", () => {
+  const seedLines = ["## Build", ...Array.from({ length: 10 }, (_, i) => `- old fact ${i}`)];
+  const seed = seedLines.join("\n");
+
+  it("returns a body that fits untouched", () => {
+    expect(truncateKeepingNew(seed, 1000, seed)).toBe(seed);
+  });
+
+  it("keeps what the run appended and drops the oldest tail instead", () => {
+    const body = `${seed}\n- new fact A\n- new fact B`;
+    const result = truncateKeepingNew(body, body.length - 25, seed);
+    expect(result.length).toBeLessThanOrEqual(body.length - 25);
+    expect(result).toContain("- new fact A");
+    expect(result).toContain("- new fact B");
+    expect(result).toContain("## Build");
+    expect(result).toContain("- old fact 0");
+    expect(result).not.toContain("- old fact 9");
+  });
+
+  it("keeps a heading the run added, and every heading", () => {
+    const body = `${seed}\n## Deploy\n- new fact`;
+    const result = truncateKeepingNew(body, 60, seed);
+    expect(result).toContain("## Deploy");
+    expect(result).toContain("- new fact");
+  });
+
+  it("falls back to the tail cut when the run's own text exceeds the cap", () => {
+    const fresh = `${"- new line\n".repeat(50)}`;
+    const body = `${seed}\n${fresh}`;
+    const result = truncateKeepingNew(body, 100, seed);
+    expect(result.length).toBeLessThanOrEqual(100);
+  });
+
+  it("sets the shrink budget at half the hard cap", () => {
+    expect(LEARNINGS_SHRINK_BUDGET).toBe(50_000);
+    expect(LEARNINGS_SHRINK_BUDGET).toBeLessThan(MAX_LEARNINGS_LENGTH);
   });
 });

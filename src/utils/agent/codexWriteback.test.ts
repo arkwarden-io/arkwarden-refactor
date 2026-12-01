@@ -14,14 +14,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fs, gha, cloud } = vi.hoisted(() => ({
-  fs: { existsSync: vi.fn(), readFileSync: vi.fn() },
+  fs: { readFileSync: vi.fn() },
   gha: { getState: vi.fn(), info: vi.fn(), warning: vi.fn() },
   cloud: { cloudFetch: vi.fn() },
 }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, existsSync: fs.existsSync, readFileSync: fs.readFileSync };
+  return { ...actual, readFileSync: fs.readFileSync };
 });
 vi.mock("#app/utils/github/ghaCore", () => gha);
 vi.mock("#app/utils/cloud/cloudFetchCore", () => cloud);
@@ -59,7 +59,6 @@ const okResponse = () => ({ ok: true, status: 200, text: async () => "" });
 /** Arrange the happy path; individual tests override one step. */
 function arrangeRefreshed(): void {
   gha.getState.mockReturnValue(state());
-  fs.existsSync.mockReturnValue(true);
   fs.readFileSync.mockReturnValue(authFile("refresh-token-v2"));
   cloud.cloudFetch.mockResolvedValue(okResponse());
 }
@@ -122,7 +121,6 @@ describe("runCodexWriteback — the write path", () => {
     arrangeRefreshed();
     await runCodexWriteback();
 
-    expect(fs.existsSync).toHaveBeenCalledWith(AUTH_PATH);
     expect(fs.readFileSync).toHaveBeenCalledWith(AUTH_PATH, "utf8");
   });
 });
@@ -158,16 +156,18 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
 
   it("stops when the auth file is absent — the agent never wrote one", async () => {
     gha.getState.mockReturnValue(state());
-    fs.existsSync.mockReturnValue(false);
+    fs.readFileSync.mockImplementation(() => {
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    });
 
     expect(await runCodexWriteback()).toBe("auth-file-missing");
-    expect(fs.readFileSync).not.toHaveBeenCalled();
+    expect(fs.readFileSync).toHaveBeenCalledTimes(1);
+    expect(gha.warning).not.toHaveBeenCalled();
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
   });
 
   it("stops when the auth file cannot be read", async () => {
     gha.getState.mockReturnValue(state());
-    fs.existsSync.mockReturnValue(true);
     fs.readFileSync.mockImplementation(() => {
       throw Object.assign(new Error("EACCES"), { code: "EACCES" });
     });
@@ -176,12 +176,22 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
   });
 
+  it("surfaces a permission error as a warning rather than reading it as 'not found'", async () => {
+    gha.getState.mockReturnValue(state());
+    fs.readFileSync.mockImplementation(() => {
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    });
+
+    expect(await runCodexWriteback()).toBe("auth-file-unreadable");
+    expect(gha.warning).toHaveBeenCalledWith(expect.stringContaining("cannot read"));
+    expect(gha.warning).toHaveBeenCalledWith(expect.stringContaining("EACCES"));
+  });
+
   it("does NOT write when the chain never rotated", async () => {
     // The common case for a short run: OpenCode loaded the token and never had
     // to refresh it. Writing anyway would be a pointless secret-store round trip
     // on every single run.
     gha.getState.mockReturnValue(state());
-    fs.existsSync.mockReturnValue(true);
     fs.readFileSync.mockReturnValue(authFile(ORIGINAL_REFRESH));
 
     expect(await runCodexWriteback()).toBe("unchanged");
@@ -190,7 +200,6 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
 
   it("does NOT write when the auth file is unparseable or the wrong shape", async () => {
     gha.getState.mockReturnValue(state());
-    fs.existsSync.mockReturnValue(true);
 
     for (const content of [
       "not json at all",

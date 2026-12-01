@@ -7,7 +7,11 @@ import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
-import { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary } from "#app/utils/cloud/learningsTruncate";
+import {
+  MAX_LEARNINGS_LENGTH,
+  truncateAtLineBoundary,
+  truncateKeepingNew,
+} from "#app/utils/cloud/learningsTruncate";
 
 /**
  * Repo-level learnings — operational facts about a repo (setup steps, test
@@ -60,15 +64,19 @@ export async function seedLearningsFile(params: {
 
 /** read the agent-edited learnings file. returns null when the file is
  * missing or unreadable (treated as "no change"). caps content at the
- * server's max length to avoid a 400 round-trip. */
-export async function readLearningsFile(path: string): Promise<string | null> {
+ * server's max length to avoid a 400 round-trip. given the run's `seed`, an
+ * over-cap body sheds seeded lines first so the run's own additions survive. */
+export async function readLearningsFile(path: string, seed?: string): Promise<string | null> {
   let raw: string;
   try {
     raw = await readFile(path, "utf8");
   } catch {
     return null;
   }
-  return truncateAtLineBoundary(raw.trim(), MAX_LEARNINGS_LENGTH);
+  const body = raw.trim();
+  return seed === undefined
+    ? truncateAtLineBoundary(body, MAX_LEARNINGS_LENGTH)
+    : truncateKeepingNew(body, MAX_LEARNINGS_LENGTH, seed);
 }
 
 /**
@@ -107,7 +115,7 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
     log.info(`» learnings not saved: ${untrusted}`);
     return;
   }
-  const current = await readLearningsFile(filePath);
+  const current = await readLearningsFile(filePath, ctx.toolState.learningsSeed ?? "");
   if (current === null) {
     log.debug(`learnings tmpfile missing or unreadable at ${filePath} — skipping persist`);
     return;

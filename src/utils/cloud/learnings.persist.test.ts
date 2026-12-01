@@ -72,6 +72,19 @@ describe("persistLearnings — when it PATCHes", () => {
     });
   });
 
+  it("keeps the run's appended bullets when the body is over the cap", async () => {
+    const seed =
+      `## Build\n${"- old fact that fills the file to the brim of the cap\n".repeat(2000)}`.trim();
+    const body = `${seed}\n- fact this run verified`;
+    const ctx = await ctxWith({ body, seed });
+    await persistLearnings(ctx);
+
+    const [opts] = patched.mock.calls[0]!;
+    const sent = (opts as { json: { learnings: string } }).json.learnings;
+    expect(sent.length).toBeLessThanOrEqual(100_000);
+    expect(sent.endsWith("- fact this run verified")).toBe(true);
+  });
+
   it("marks the attempt so a signal handler cannot PATCH a second time", async () => {
     const ctx = await ctxWith({ body: "edited", seed: "" });
     await persistLearnings(ctx);

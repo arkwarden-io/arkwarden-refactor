@@ -31,6 +31,7 @@ vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   };
 });
 
+let root: string;
 let dir: string;
 let kept: string;
 
@@ -45,6 +46,10 @@ async function validate(): Promise<void> {
 
 beforeEach(() => {
   state.initEnvs.length = 0;
+  // a temp directory of its own: suites running in parallel make and remove "iw-tf-plugins-*" in the shared one,
+  // which would show up in the listing taken before and after.
+  root = mkdtempSync(join(tmpdir(), "iw-init-root-"));
+  for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, root);
   dir = mkdtempSync(join(tmpdir(), "iw-init-cache-"));
   kept = join(dir, "kept-cache");
   mkdirSync(join(dir, "env/a"), { recursive: true });
@@ -56,7 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe("the plugin cache of init", () => {

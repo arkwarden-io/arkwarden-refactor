@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { accessSync, existsSync, mkdtempSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runInfraweaverCli } from "#app/runCli";
 import actionPackageJson from "#package.json" with { type: "json" };
@@ -107,7 +107,7 @@ describe("runInfraweaverCli – npx bootstrap path", () => {
 
   it("falls back to corepack pnpm dlx when npx is missing", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    allowExecutables((path) => path.includes("corepack"));
+    allowExecutables((path) => basename(path).startsWith("corepack"));
 
     await runInfraweaverCli({ cliArgs: ["gha"] });
 

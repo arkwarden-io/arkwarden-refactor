@@ -82,12 +82,20 @@ export interface PostRunIssues {
    * `MAX_POST_RUN_RETRIES`.
    */
   unsubmittedReview?: "Review" | "IncrementalReview" | "TerraformCodeReview";
+  /**
+   * populated when the workflow passed `output_schema` and the agent has not
+   * called `set_output`. a soft gate: it nudges once via a resume turn and
+   * never fails the run itself, because main.ts owns the terminal failure and
+   * only raises it for a run that otherwise succeeded.
+   */
+  missingOutput?: true;
 }
 
 export function hasPostRunIssues(issues: PostRunIssues): boolean {
   return (
     issues.dirtyTree !== undefined ||
     issues.summaryStale !== undefined ||
+    issues.missingOutput !== undefined ||
     issues.unsubmittedReview !== undefined
   );
 }

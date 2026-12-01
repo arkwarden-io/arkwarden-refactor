@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { describe, expect, it, vi } from "vitest";
+
+const gitExecMock = vi.hoisted(() => vi.fn());
+vi.mock("#app/utils/gitExec", () => ({ gitExec: gitExecMock }));
+
 import {
   type ChangedFile,
+  createChangeImpactArtifact,
+  describeGrepFailure,
   extractTerraformAtoms,
   type GrepHit,
   parseGrepHits,
@@ -143,5 +151,55 @@ describe("renderChangeImpactArtifact", () => {
       lookupError: "git grep exit 128",
     });
     expect(out.content).toContain("Reference lookup unavailable: git grep exit 128");
+  });
+});
+
+describe("describeGrepFailure", () => {
+  it("keeps just the status when git said nothing", () => {
+    expect(describeGrepFailure(128, "")).toBe("git grep exit 128");
+  });
+
+  it("adds the head of git's stderr on one line", () => {
+    expect(describeGrepFailure(128, "fatal: unable to read 1a2b3c\nremote: promisor gone\n")).toBe(
+      "git grep exit 128: fatal: unable to read 1a2b3c remote: promisor gone",
+    );
+  });
+
+  it("cuts a long stderr and masks credentials in a URL", () => {
+    const out = describeGrepFailure(
+      128,
+      `fatal: could not fetch https://x-access-token:ghs_secret@github.com/o/r.git ${"x".repeat(500)}`,
+    );
+    expect(out).not.toContain("ghs_secret");
+    expect(out).toContain("https://***@github.com");
+    expect(out.length).toBeLessThan(260);
+  });
+});
+
+describe("createChangeImpactArtifact", () => {
+  it("names git's stderr in the artifact when the reference lookup fails", () => {
+    gitExecMock.mockImplementation(
+      (_args: string[], options: { onError?: (r: object) => void }) => {
+        options.onError?.({
+          status: 128,
+          stdout: "",
+          stderr: "fatal: bad object in promisor pack",
+        });
+        return "";
+      },
+    );
+    const result = createChangeImpactArtifact({
+      files: [file("main.tf", ["@@ -1,0 +1,1 @@", '+variable "region" {'].join("\n"))],
+      tmpdir: tmpdir(),
+      pullNumber: 7,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+    });
+    expect(result).not.toBeNull();
+    const content = readFileSync(result?.path ?? "", "utf8");
+    rmSync(result?.path ?? "", { force: true });
+    expect(content).toContain(
+      "Reference lookup unavailable: git grep exit 128: fatal: bad object in promisor pack.",
+    );
   });
 });
