@@ -4,12 +4,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { gitBlobId } from "#app/mcp/terraform/emittedArtefacts";
 import { fakeParts } from "#app/utils/evidence/__fixtures__/fakeSigning";
 import {
@@ -23,8 +24,17 @@ import {
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
+// Every scratch directory is removed after its test: /tmp is often RAM-backed, and each run of
+// this file used to leave about 60 MB behind per directory.
+const scratchDirs: string[] = [];
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
 function scratch(): string {
-  return mkdtempSync(join(tmpdir(), "infraweaver-evidence-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-evidence-test-"));
+  scratchDirs.push(dir);
+  return dir;
 }
 
 /** A file an emit tool "wrote": on disk, and recorded the way `writeEmittedArtefact` records it. */
