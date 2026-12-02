@@ -62,7 +62,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver (with proven-fix memory)
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           mode: remediate
           fix_memory: "true" # capture proven fixes; offer them as priors on later runs

@@ -99,7 +99,7 @@ jobs:
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       - name: Infraweaver self-heal (RefreshRemediation)
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           # Vetted, Action-owned sweep: finds open remediation PRs, re-derives the
           # ones whose base moved OR whose CI is red, re-proves green or escalates.

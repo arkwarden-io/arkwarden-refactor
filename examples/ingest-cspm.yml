@@ -138,7 +138,7 @@ jobs:
           echo '{"schema":"infraweaver.external-findings/v1","findings":[]}' > cspm-findings.json
 
       - name: Infraweaver — remediate CSPM findings
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           mode: remediate # opens one scoped, proven fix PR per mapped concern
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token; no GitHub token is sent

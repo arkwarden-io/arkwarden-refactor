@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Run Infraweaver (un-pinned, free-form)
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           # NO `mode:` here — that's what makes the prompt effective. Pinning a
           # vetted mode alongside `prompt:` runs the mode's built-in standard

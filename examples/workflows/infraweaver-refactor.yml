@@ -76,7 +76,7 @@ jobs:
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       - name: Infraweaver refactor
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           mode: Refactor
           max_prs: ${{ inputs.max_prs || '1' }}

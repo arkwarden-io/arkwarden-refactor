@@ -46,7 +46,7 @@ jobs:
       - run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           mode: remediate
           severity_threshold: medium # nur auf medium+ Concerns reagieren
@@ -57,7 +57,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
-> **Versionierung:** Verwende immer ein Tag, nie `@main`. `@v0.3` ist der Minor-Float — er liefert Patches (0.3.0 → 0.3.1), überspringt aber nie einen Breaking Change: vor 1.0 erhöht ein Breaking Change die Minor-Version, weshalb `@v0` hier der falsche Float wäre. Details: [Versioning and pinning](../../README.md#versioning-and-pinning).
+> **Versionierung:** Verwende immer ein Tag, nie `@main`. `@v0.4` ist der Minor-Float — er liefert Patches (0.4.0 → 0.4.1), überspringt aber nie einen Breaking Change: vor 1.0 erhöht ein Breaking Change die Minor-Version, weshalb `@v0` hier der falsche Float wäre. Details: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 > **Sofort nutzbare Workflows:** [`examples/`](../../examples/) enthält kopierfertige Workflows — geplante [Remediation](../../examples/remediate.yml), [verhaltenserhaltende Refactors](../../examples/refactor.yml), [kommentargesteuerte Fixes](../../examples/comment-fix.yml) und das komplette [SARIF- + Plan-Gate- + Policy-Setup](../../examples/remediate-advanced.yml).
 

@@ -199,27 +199,11 @@ function buildRefactorReport(toolState: ToolState):
 }
 
 /**
- * The gate verdicts the report sends. `inconclusive` is a gate that ran and could not reach a
- * verdict: the Cloud already accepts it, and the pinned report-contract (0.2.0) lists only `pass`
- * and `fail` in `REVIEW_GATE_VERDICTS`. The release that adds it replaces this list; the contract
- * test compares the two and fails once they would disagree.
- */
-export const REVIEW_GATE_WIRE_VERDICTS = ["pass", "fail", "inconclusive"] as const;
-
-/**
- * The review block as sent, its `gate` typed to `REVIEW_GATE_WIRE_VERDICTS`, so it compiles
- * against the contract version before and after the one that adds `inconclusive`.
- */
-type ReviewBlockWire = Omit<ReviewBlock, "gate"> & {
-  gate: ReviewBlock["gate"] | (typeof REVIEW_GATE_WIRE_VERDICTS)[number];
-};
-
-/**
  * The findings-gate verdict as the report states it: what the outputs emitted,
  * `inconclusive` when the gate ran and could not look at everything, and null
  * when it was never evaluated. Never a pass for either of the last two.
  */
-function reportedGate(toolState: ToolState): ReviewBlockWire["gate"] {
+function reportedGate(toolState: ToolState): ReviewBlock["gate"] {
   const session = scanSessionOf(toolState);
   return session.gateVerdict ?? (session.gateInconclusive ? "inconclusive" : null);
 }
@@ -232,7 +216,7 @@ function reportedGate(toolState: ToolState): ReviewBlockWire["gate"] {
  * findings outputs emitted; `inconclusive` when it could not decide, null when
  * it was never evaluated, never a pass.
  */
-export function buildReviewBlock(toolState: ToolState): ReviewBlockWire | undefined {
+export function buildReviewBlock(toolState: ToolState): ReviewBlock | undefined {
   const session = scanSessionOf(toolState);
   const delta = session.gateDelta;
   if (!delta) return undefined;
@@ -271,7 +255,7 @@ export function buildReviewBlock(toolState: ToolState): ReviewBlockWire | undefi
  * committed baseline (every active finding is new without one), `resolved` is 0
  * and `base_sha` repeats the head. Nothing was posted, so the review counts are 0.
  */
-export function buildBranchGateBlock(toolState: ToolState): ReviewBlockWire | undefined {
+export function buildBranchGateBlock(toolState: ToolState): ReviewBlock | undefined {
   const session = scanSessionOf(toolState);
   const gate = reportedGate(toolState);
   const sha = runnerEnv.GITHUB_SHA;
@@ -563,7 +547,7 @@ export function buildReportBody(toolState: ToolState) {
  * and must not replace the repository's snapshot or posture with it. The mode
  * is named explicitly: any other mode takes the Cloud's full repository path.
  */
-export function buildReviewReportBody(review: ReviewBlockWire) {
+export function buildReviewReportBody(review: ReviewBlock) {
   const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   return {
     commit_sha: runnerEnv.GITHUB_SHA || undefined,

@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Apply the proven fixes
-        uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
+        uses: infraweaver-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # the review's own mode: it reads the command from the comment
         env:

@@ -56,7 +56,7 @@ jobs:
       - run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -277,7 +277,7 @@ decides both the changelog section and the version bump. See
 Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
 
 ```yaml
-- uses: infraweaver-io/infraweaver-action@v0.3 # recommended
+- uses: infraweaver-io/infraweaver-action@v0.4 # recommended
 ```
 
 Three tags are published for every release, and which one you pick is a real trade-off:

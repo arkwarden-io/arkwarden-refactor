@@ -48,7 +48,7 @@ Env vars: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`.
 | `anthropic/claude-fable` | Claude Fable | `anthropic/claude-fable-5-1` | `openrouter/~anthropic/claude-fable-latest` | hidden — left out of auto-select and the pickers; an explicit request still resolves; review subagents run on `anthropic/claude-sonnet` |
 | `anthropic/claude-opus` | Claude Opus | `anthropic/claude-opus-5-5` | `openrouter/anthropic/claude-opus-5.5` | **preferred** (auto-select pick); review subagents run on `anthropic/claude-sonnet` |
 | `anthropic/claude-sonnet` | Claude Sonnet | `anthropic/claude-sonnet-5-5` | `openrouter/anthropic/claude-sonnet-5.5` | — |
-| `anthropic/claude-haiku` | Claude Haiku | `anthropic/claude-haiku-4-5` | `openrouter/anthropic/claude-haiku-4.5` | — |
+| `anthropic/claude-haiku` | Claude Haiku | `anthropic/claude-haiku-5-5` | `openrouter/anthropic/claude-haiku-5.5` | — |
 
 ## OpenAI (`openai/`)
 
@@ -64,7 +64,7 @@ Env vars: `OPENAI_API_KEY`. CLI-managed: `CODEX_AUTH_JSON`.
 | `openai/gpt` | GPT | `openai/gpt-5.5` | `openrouter/openai/gpt-5.5` | deprecated — resolves via `openai/gpt-sol` |
 | `openai/gpt-mini` | GPT Mini | `openai/gpt-5.4-mini` | `openrouter/openai/gpt-5.4-mini` | deprecated — resolves via `openai/gpt-luna` |
 | `openai/gpt-5.4` | GPT 5.4 | `openai/gpt-5.4` | `openrouter/openai/gpt-5.4` | deprecated — resolves via `openai/gpt-sol` |
-| `openai/o3` | O3 | `openai/o3` | `openrouter/openai/o3` | — |
+| `openai/o3` | O3 | `openai/o3` | `openrouter/openai/o3` | deprecated — resolves via `openai/gpt-sol` |
 
 ## Google (`google/`)
 
@@ -72,7 +72,7 @@ Env vars: `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`.
 
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
-| `google/gemini-pro` | Gemini Pro | `google/gemini-3.1-pro-preview` | `openrouter/google/gemini-3.1-pro-preview` | **preferred** (auto-select pick) |
+| `google/gemini-pro` | Gemini Pro | `google/gemini-4-argon` | `openrouter/google/gemini-4-argon` | **preferred** (auto-select pick) |
 | `google/gemini-flash` | Gemini Flash | `google/gemini-3.8-flash` | `openrouter/google/gemini-3.8-flash` | — |
 
 ## xAI (`xai/`)
@@ -98,8 +98,8 @@ Env vars: `MOONSHOT_API_KEY`.
 
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
-| `moonshotai/kimi-k3` | Kimi K3 | `moonshotai/kimi-k3` | `openrouter/moonshotai/kimi-k3` | **preferred** (auto-select pick); review subagents run on `moonshotai/kimi-k2` |
-| `moonshotai/kimi-k2` | Kimi K2 | `moonshotai/kimi-k2.7-code` | `openrouter/moonshotai/kimi-k2.7-code` | — |
+| `moonshotai/kimi-k3` | Kimi K3 | `moonshotai/kimi-k3` | `openrouter/moonshotai/kimi-k3` | **preferred** (auto-select pick) |
+| `moonshotai/kimi-k2` | Kimi K2 | `moonshotai/kimi-k2.7-code` | `openrouter/moonshotai/kimi-k2.7-code` | deprecated — resolves via `moonshotai/kimi-k3` |
 
 ## OpenCode (`opencode/`)
 
@@ -111,7 +111,7 @@ Env vars: `OPENCODE_API_KEY`.
 | `opencode/claude-fable` | Claude Fable | `opencode/claude-fable-5-1` | `openrouter/~anthropic/claude-fable-latest` | review subagents run on `opencode/claude-sonnet` |
 | `opencode/claude-opus` | Claude Opus | `opencode/claude-opus-5-5` | `openrouter/anthropic/claude-opus-5.5` | deprecated — resolves via `opencode/claude-sonnet`; review subagents run on `opencode/claude-sonnet` |
 | `opencode/claude-sonnet` | Claude Sonnet | `opencode/claude-sonnet-5-5` | `openrouter/anthropic/claude-sonnet-5.5` | — |
-| `opencode/claude-haiku` | Claude Haiku | `opencode/claude-haiku-4-5` | `openrouter/anthropic/claude-haiku-4.5` | — |
+| `opencode/claude-haiku` | Claude Haiku | `opencode/claude-haiku-5-5` | `openrouter/anthropic/claude-haiku-5.5` | — |
 | `opencode/gpt-astra` | GPT Astra | `opencode/gpt-6-astra` | `openrouter/openai/gpt-6-astra` | review subagents run on `opencode/gpt-sol` |
 | `opencode/gpt-sol` | GPT Sol | `opencode/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | — |
 | `opencode/gpt-terra` | GPT Terra | `opencode/gpt-5.6-terra` | `openrouter/openai/gpt-5.6-terra` | — |
@@ -120,11 +120,11 @@ Env vars: `OPENCODE_API_KEY`.
 | `opencode/gpt` | GPT | `opencode/gpt-5.5` | `openrouter/openai/gpt-5.5` | deprecated — resolves via `opencode/gpt-sol` |
 | `opencode/gpt-mini` | GPT Mini | `opencode/gpt-5.4-mini` | `openrouter/openai/gpt-5.4-mini` | deprecated — resolves via `opencode/gpt-luna` |
 | `opencode/gpt-5.4` | GPT 5.4 | `opencode/gpt-5.4` | `openrouter/openai/gpt-5.4` | deprecated — resolves via `opencode/gpt-sol` |
-| `opencode/gemini-pro` | Gemini Pro | `opencode/gemini-4-carbon` | `openrouter/google/gemini-3.1-pro-preview` | — |
+| `opencode/gemini-pro` | Gemini Pro | `opencode/gemini-4-argon` | `openrouter/google/gemini-4-argon` | — |
 | `opencode/gemini-flash` | Gemini Flash | `opencode/gemini-3.8-flash` | `openrouter/google/gemini-3.8-flash` | — |
 | `opencode/grok` | Grok | `opencode/grok-4.7` | `openrouter/x-ai/grok-4.7` | — |
-| `opencode/kimi-k3` | Kimi K3 | `opencode/kimi-k3` | `openrouter/moonshotai/kimi-k3` | review subagents run on `opencode/kimi-k2` |
-| `opencode/kimi-k2` | Kimi K2 | `opencode/kimi-k2.7-code` | `openrouter/moonshotai/kimi-k2.7-code` | — |
+| `opencode/kimi-k3` | Kimi K3 | `opencode/kimi-k3.1-pro` | `openrouter/moonshotai/kimi-k3.1-pro` | review subagents run on `opencode/kimi-k2` |
+| `opencode/kimi-k2` | Kimi K2 | `opencode/kimi-k3` | `openrouter/moonshotai/kimi-k2.7-code` | — |
 | `opencode/minimax-m3` | MiniMax M3 | `opencode/minimax-m3` | `openrouter/minimax/minimax-m3` | — |
 | `opencode/minimax-m2.5` | MiniMax M2.5 | `opencode/minimax-m2.5` | `openrouter/minimax/minimax-m2.5` | — |
 | `opencode/gpt-5-nano` | GPT Nano | `opencode/gpt-5-nano` | `openrouter/openai/gpt-5-nano` | — |
@@ -163,7 +163,7 @@ Env vars: `OPENROUTER_API_KEY`.
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `openrouter/claude-opus` | Claude Opus | `openrouter/anthropic/claude-opus-5.5` | `openrouter/anthropic/claude-opus-5.5` | **preferred** (auto-select pick); review subagents run on `openrouter/claude-sonnet` |
 | `openrouter/claude-sonnet` | Claude Sonnet | `openrouter/anthropic/claude-sonnet-5.5` | `openrouter/anthropic/claude-sonnet-5.5` | — |
-| `openrouter/claude-haiku` | Claude Haiku | `openrouter/anthropic/claude-haiku-4.5` | `openrouter/anthropic/claude-haiku-4.5` | — |
+| `openrouter/claude-haiku` | Claude Haiku | `openrouter/anthropic/claude-haiku-5.5` | `openrouter/anthropic/claude-haiku-5.5` | — |
 | `openrouter/gpt-astra` | GPT Astra | `openrouter/openai/gpt-6-astra` | `openrouter/openai/gpt-6-astra` | review subagents run on `openrouter/gpt-sol` |
 | `openrouter/gpt-sol` | GPT Sol | `openrouter/openai/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | — |
 | `openrouter/gpt-terra` | GPT Terra | `openrouter/openai/gpt-5.6-terra` | `openrouter/openai/gpt-5.6-terra` | — |
@@ -173,7 +173,7 @@ Env vars: `OPENROUTER_API_KEY`.
 | `openrouter/gpt-mini` | GPT Mini | `openrouter/openai/gpt-5.4-mini` | `openrouter/openai/gpt-5.4-mini` | deprecated — resolves via `openrouter/gpt-luna` |
 | `openrouter/gpt-5.4` | GPT 5.4 | `openrouter/openai/gpt-5.4` | `openrouter/openai/gpt-5.4` | deprecated — resolves via `openrouter/gpt-sol` |
 | `openrouter/o4-mini` | O4 Mini | `openrouter/openai/o4-mini` | `openrouter/openai/o4-mini` | deprecated — resolves via `openrouter/gpt-luna` |
-| `openrouter/gemini-pro` | Gemini Pro | `openrouter/google/gemini-3.1-pro-preview` | `openrouter/google/gemini-3.1-pro-preview` | — |
+| `openrouter/gemini-pro` | Gemini Pro | `openrouter/google/gemini-4-argon` | `openrouter/google/gemini-4-argon` | — |
 | `openrouter/gemini-flash` | Gemini Flash | `openrouter/google/gemini-3.8-flash` | `openrouter/google/gemini-3.8-flash` | — |
 | `openrouter/grok` | Grok | `openrouter/x-ai/grok-4.7` | `openrouter/x-ai/grok-4.7` | — |
 | `openrouter/deepseek-pro` | DeepSeek Pro | `openrouter/deepseek/deepseek-v4-pro-0813` | `openrouter/deepseek/deepseek-v4-pro-0813` | — |
@@ -191,12 +191,12 @@ Env vars: `AI_GATEWAY_API_KEY`.
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `vercel/claude-opus` | Claude Opus | `vercel/anthropic/claude-opus-5.5` | — | **preferred** (auto-select pick); review subagents run on `vercel/claude-sonnet` |
 | `vercel/claude-sonnet` | Claude Sonnet | `vercel/anthropic/claude-sonnet-5.5` | — | — |
-| `vercel/claude-haiku` | Claude Haiku | `vercel/anthropic/claude-haiku-4.5` | — | — |
+| `vercel/claude-haiku` | Claude Haiku | `vercel/anthropic/claude-haiku-5.5` | — | — |
 | `vercel/gpt-astra` | GPT Astra | `vercel/openai/gpt-6-astra` | — | review subagents run on `vercel/gpt-sol` |
 | `vercel/gpt-sol` | GPT Sol | `vercel/openai/gpt-6-sol` | — | — |
 | `vercel/gpt-terra` | GPT Terra | `vercel/openai/gpt-5.6-terra` | — | — |
 | `vercel/gpt-luna` | GPT Luna | `vercel/openai/gpt-6-luna` | — | — |
-| `vercel/gemini-pro` | Gemini Pro | `vercel/google/gemini-3.1-pro-preview` | — | — |
+| `vercel/gemini-pro` | Gemini Pro | `vercel/google/gemini-4-argon` | — | — |
 | `vercel/gemini-flash` | Gemini Flash | `vercel/google/gemini-3.8-flash` | — | — |
 | `vercel/deepseek-pro` | DeepSeek Pro | `vercel/deepseek/deepseek-v4-pro-0813` | — | — |
 | `vercel/deepseek-flash` | DeepSeek Flash | `vercel/deepseek/deepseek-v4.1-flash` | — | — |

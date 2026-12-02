@@ -68,7 +68,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
+        uses: infraweaver-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
         with:
           mode: updatedependencies
           max_prs: ${{ inputs.max_prs || '1' }}

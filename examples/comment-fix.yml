@@ -61,7 +61,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           mode: remediate
           # Forward the comment — Infraweaver reads the `@infraweaver fix …` scope from it.

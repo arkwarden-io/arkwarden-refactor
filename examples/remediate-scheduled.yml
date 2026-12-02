@@ -71,7 +71,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Remediate (bounded batch)
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           mode: remediate
           severity_threshold: medium
@@ -117,7 +117,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Refresh open remediation PRs + dashboard
-        uses: infraweaver-io/infraweaver-action@v0.3
+        uses: infraweaver-io/infraweaver-action@v0.4
         with:
           # RefreshRemediation: re-derive stale PRs on the current base, close the
           # ones already resolved (a human fixed it / the file moved), label

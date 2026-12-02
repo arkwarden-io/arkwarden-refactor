@@ -41,29 +41,29 @@ importers:
         specifier: ^0.5.0
         version: 0.5.0(vitest@5.1.1)
       '@infraweaver-io/attest':
-        specifier: ^0.2.0
-        version: 0.2.0(supports-color@7.2.0)
+        specifier: ^0.2.1
+        version: 0.2.1(supports-color@7.2.0)
       '@infraweaver-io/ci':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@infraweaver-io/core':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@infraweaver-io/crosswalk':
-        specifier: ^2.0.0
-        version: 2.0.0
+        specifier: ^2.0.1
+        version: 2.0.1
       '@infraweaver-io/models':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@infraweaver-io/policy-spec':
-        specifier: ^2.0.0
-        version: 2.0.0
+        specifier: ^2.0.1
+        version: 2.0.1
       '@infraweaver-io/report-contract':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@infraweaver-io/sandbox':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@modelcontextprotocol/client':
         specifier: ^2.3.1
         version: 2.3.1
@@ -799,36 +799,36 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@infraweaver-io/attest@0.2.0':
-    resolution: {integrity: sha512-YwsJRoF26CHLFUu11KUegZEzefme+sMItD9p1cKsIM3nEyqrizMLM+Jhs8eg+5Aj6TjItGz1QvsMzurQKF7B9A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.2.0/935754f546c451fcff68f46e89281987d48bae30}
+  '@infraweaver-io/attest@0.2.1':
+    resolution: {integrity: sha512-CsGiMExo/BqF4HjKnNxhWssUeCDdjsgxtbEZQy+rEApZ1x3vvmUCZ1HIQIzbeif3JGFgDcp0Ol5P2/cs4ljRng==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.2.1/6ed2e56feb1cd571c4d6a6353bc8940371629fd2}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/ci@0.2.0':
-    resolution: {integrity: sha512-BzwaGid52nifo9sPwy3cLh9pFE8XWfdyceDkPRw+gUSq68dTH6vatrUZOr2vCBxx12bhthFlaPBv62jyYLvrZg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.2.0/4f70e22bbc8899ee969d355bdc178d9e81098bc7}
+  '@infraweaver-io/ci@0.2.1':
+    resolution: {integrity: sha512-33rnp3j0fUQgexuoe0cGKNID6WkU1pnXOUla3vECJUYYoGLlUqEuEpPPezZDNg4qPfxVMbqRHRP4gYaX1KIrEw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.2.1/e49950a08167b34703e541703807e410b759ad8e}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/core@0.2.0':
-    resolution: {integrity: sha512-OhBaBFdjEpiGY6viGZdZc8dEZ9BDmzREzVDk1zrKFwYIEBlg6oSOPBSzvRLDIqtFdXsBDEz52G1+Jlp9yTjGLg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.2.0/fc108733f8abe03a1f524a941ced4e7f1b4a2bc5}
+  '@infraweaver-io/core@0.2.1':
+    resolution: {integrity: sha512-+G4Gmx5422LhLkKOhnIx30rjwleCUhYZIRTUzLBubkN+xJyvasSnIZwoB8WEHEgRN+x0tffNiTSiLv3uRZos2A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.2.1/51c742a64f1d367986beca14d21af6a2dfba6dd5}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/crosswalk@2.0.0':
-    resolution: {integrity: sha512-bQWlKKJHNkieaO99pJhsUDSMZg2ERTfEqI9H9fyiQsZRazFjrkHpUKMtyJQ2dAa5Vl6qrdujA7MdcrRq2Eadsw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/2.0.0/735c8227d4e35960e7c55c9ad9be60d70f29493f}
+  '@infraweaver-io/crosswalk@2.0.1':
+    resolution: {integrity: sha512-UofYbPTu+rcUUJBBAiHo9AEGb/O5fcnCippRCY7FbcdSxh3iEAqO9OE/kiq0l5WtZMw7BvKK0otIyl/SQ9ECPA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/2.0.1/a216fd42d01de93862ca257275ef7e1a7b887a91}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/models@0.2.0':
-    resolution: {integrity: sha512-siGS3B79bDg1usPcxnwPkI7WZLOP0RuocVOXT2qpwZPpVWcqyv2GAZb1XZZrec0MGOYCEuaQpcAaE3NTjsm+eQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.2.0/8f0da29ccc5107301a9e67d9fdff9ceb430e5a80}
+  '@infraweaver-io/models@0.2.1':
+    resolution: {integrity: sha512-9UDJCt+GkaRq06xYZs1PthY0mGPIs9JFfS5OLIDIR/OHL8dx8nn7cnymI1f/8/duKRv/J6ToytAT0AI7zmEOqg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.2.1/5b748487fd29f32110f255c3aa332921fa0b8832}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/policy-spec@2.0.0':
-    resolution: {integrity: sha512-C9WQmt6oSlPUvMKh8EJfxJbj3JPM7TqwRH6WcdzEmbe/6rQZao79NeWL722wA1x59CLDEINi6/QoluxW8/eOkw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/2.0.0/c1e67bf2c42bafb9f0f283ceab0c564c9050e9ff}
+  '@infraweaver-io/policy-spec@2.0.1':
+    resolution: {integrity: sha512-RQofRsZcWKEWz+7Nv7eNg+SWCmDUXhSp6R2z9qnS6ScIO2GFn9GXOu0wiH3+Qrf5s1gANKmmAlVQTFrolZHclw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/2.0.1/983a65e36ebb7da3b078fac6cc777aa0b0e6db2c}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/report-contract@0.2.0':
-    resolution: {integrity: sha512-25yAuhBb1ZDBGM6vj0kXyUnktUQMe+XgoNtJrdu/+yu3IQa5DI18OozNgk8U4PN9Wm1PXrwT5iE2xXr9tRHqYw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.2.0/1dce8adbde1cd84c4c2feb1dbade4664f0dfa29f}
+  '@infraweaver-io/report-contract@0.2.1':
+    resolution: {integrity: sha512-c01V4KcGVJCzwxg4w8WjjRYGwoXHIBLhHSAD1cWAer9+8rzWQqIGTfG7/9QuR3ysrU9np0r9//buG6dTYIn4pQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.2.1/539638f365c8d03a02077b22e5996da81426e48e}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/sandbox@0.2.0':
-    resolution: {integrity: sha512-m1ir4WhS4oCLc2u+/WplwljfJd1CMkY4B/pE+8EAbTpbBhiw2XyC0qedgjXF5sdLZQU7dt20FzGko6pyFVBnRA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.2.0/0ecefcb400108c415465886f32dbc844341f5ae0}
+  '@infraweaver-io/sandbox@0.2.1':
+    resolution: {integrity: sha512-AsxNRN2dq5u3lSL2T1yU1UjRn7NT1JbjIavzGO8Y/q7wFGInitbcf4K73UMP8u9+sb9l4h9nJLeua9kDEZDAiA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.2.1/ba1c4dac1cfc00a67ad48894822117b247bd3bb2}
     engines: {node: '>=24'}
 
   '@inquirer/ansi@2.0.8':
@@ -3845,38 +3845,38 @@ snapshots:
     dependencies:
       hono: 4.13.23
 
-  '@infraweaver-io/attest@0.2.0(supports-color@7.2.0)':
+  '@infraweaver-io/attest@0.2.1(supports-color@7.2.0)':
     dependencies:
-      '@infraweaver-io/core': 0.2.0
+      '@infraweaver-io/core': 0.2.1
       '@sigstore/bundle': 5.0.1
       '@sigstore/sign': 5.1.0(supports-color@7.2.0)
     transitivePeerDependencies:
       - kerberos
       - supports-color
 
-  '@infraweaver-io/ci@0.2.0':
+  '@infraweaver-io/ci@0.2.1':
     dependencies:
-      '@infraweaver-io/core': 0.2.0
-      '@infraweaver-io/sandbox': 0.2.0
+      '@infraweaver-io/core': 0.2.1
+      '@infraweaver-io/sandbox': 0.2.1
 
-  '@infraweaver-io/core@0.2.0':
+  '@infraweaver-io/core@0.2.1':
     dependencies:
       semver: 7.8.6
 
-  '@infraweaver-io/crosswalk@2.0.0': {}
+  '@infraweaver-io/crosswalk@2.0.1': {}
 
-  '@infraweaver-io/models@0.2.0': {}
+  '@infraweaver-io/models@0.2.1': {}
 
-  '@infraweaver-io/policy-spec@2.0.0':
+  '@infraweaver-io/policy-spec@2.0.1':
     dependencies:
-      '@infraweaver-io/crosswalk': 2.0.0
-      '@infraweaver-io/report-contract': 0.2.0
+      '@infraweaver-io/crosswalk': 2.0.1
+      '@infraweaver-io/report-contract': 0.2.1
 
-  '@infraweaver-io/report-contract@0.2.0': {}
+  '@infraweaver-io/report-contract@0.2.1': {}
 
-  '@infraweaver-io/sandbox@0.2.0':
+  '@infraweaver-io/sandbox@0.2.1':
     dependencies:
-      '@infraweaver-io/core': 0.2.0
+      '@infraweaver-io/core': 0.2.1
 
   '@inquirer/ansi@2.0.8': {}
 
@@ -4488,7 +4488,7 @@ snapshots:
       '@stryker-mutator/api': 10.0.0
       '@stryker-mutator/util': 10.0.0
       angular-html-parser: 10.11.0
-      semver: 7.8.5
+      semver: 7.8.6
       tslib: 2.8.1
       weapon-regex: 2.0.5
 
