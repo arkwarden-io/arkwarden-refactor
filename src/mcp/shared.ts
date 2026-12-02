@@ -64,6 +64,7 @@ export const MODE_SCOPED_TOOLS: Readonly<Record<string, readonly string[]>> = {
     "RemediateAndRefactor",
     "UpdateDependencies",
   ],
+  terraform_fold_for_each: ["Refactor"],
   terraform_generate_moved: ["ModernizeDeprecated", "Refactor", "RemediateAndRefactor"],
   terraform_module_docs: ["Refactor", "RemediateAndRefactor"],
   // finding intake + the remediation-PR fleet

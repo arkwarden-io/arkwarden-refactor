@@ -107,6 +107,17 @@ compliance/documentation tool family (until the site page catches up):
   refuses rather than writes. A file terratag reports it failed to process fails the call even
   though terratag itself exits 0. Needs the directory `terraform init`-ed (terratag reads the
   installed provider schema); returns the files it changed for `terraform_validate` to gate.
+- `terraform_fold_for_each` — the Refactor verb’s fold: three or more same-type resources of one file
+  that differ only in literal values become ONE resource with a `for_each` (keys = their old labels,
+  what differs in a local, references rewritten, a `moved {}` block per resource). The rewriting is
+  done by the infraharvest engine (`infraharvest fold`, which must be on `PATH`), deterministically;
+  the agent only chooses which groups (`dry_run: true` lists them, `groups` picks). It is proven by a
+  plan: the tool folds, runs `terraform_plan`, and keeps a group only when the plan shows nothing
+  but moves — a group the plan blames is put back byte for byte and the plan read again (at most
+  three plans), and with no cloud credentials or a tree that must not be executed nothing is kept.
+  Bounded by `allowed_paths` **before** the engine writes (it adds `moves.tf` and appends to
+  `locals.tf`). Returns `pr_summary`, the `## Plan proof` section of the PR body. The recorded plan
+  is what the push gate takes as the proof, so the equivalence check is not run on a fold.
 - `terraform_module_docs` — evidence-backed module README on the Refactor flow (opt-in via the
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to

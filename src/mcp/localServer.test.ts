@@ -37,6 +37,8 @@ describe("buildLocalTools", () => {
       "terraform_emit_vex",
       "terraform_equivalence_check",
       "terraform_fix_memory",
+      // folds same-type resources into one for_each with moved blocks, keeping only what a plan shows as moves; writes .tf files.
+      "terraform_fold_for_each",
       "terraform_generate_moved",
       "terraform_module_docs",
       "terraform_module_graph",

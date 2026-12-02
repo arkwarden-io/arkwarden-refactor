@@ -294,6 +294,7 @@ Build the body in this EXACT order. Every status is backed by a tool result; omi
 
 One GitHub alert blockquote, picked from the proof:
 
+- \`> [!NOTE]\` — **fold proven by plan**: \`terraform_fold_for_each\` kept the fold because a plan showed nothing but moves. One sentence: what was folded.
 - \`> [!NOTE]\` — **equivalence proven** (b.1/b.2/b.3): \`terraform_equivalence_check\` returned \`equivalent: true\`. One sentence: what was modularised.
 - \`> [!CAUTION]\` — **proposed — unproven** (b.4 default, no read creds): the change ADOPTS a third-party module and ALTERS behaviour; equivalence is false and NOT claimed, and no plan ran. Use the proposed-unproven banner verbatim (below). This label must be unmissable.
 - \`> [!WARNING]\` — a caveat (a required module variable left unset, an environment twin needing the same change, or a \`needs-fork\` control).
@@ -332,6 +333,10 @@ Lead with the proposed-unproven banner (§1), then:
 - It is asserted as **nothing more than a proposal** — "review the plan yourself."
 
 When read-only state IS supplied (opt-in), REPLACE this section with **\`## Reviewed plan delta\`**: the \`terraform_plan\` output (collapsed), reviewed — the change is then proven by the plan, not by equivalence. The supplied credential and the plan output are consumed at runtime and never stored.
+
+#### 4c. \`## Plan proof\` (a fold — built ONLY from \`terraform_fold_for_each\`)
+
+The tool's \`pr_summary\`, verbatim: the plan that showed only moves, each group folded with its keys, and each group left as separate resources with the plan's reason. A fold has no equivalence section (the check compares resource counts, which a fold changes by design) — never write one, and never claim more than the plan showed.
 
 #### 5. Composition (when this PR also carries a remediation fix)
 

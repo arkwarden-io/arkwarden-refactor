@@ -365,6 +365,22 @@ describe("runPlan (injected runners)", () => {
     });
   });
 
+  it("names what the plan would change, by address, for the tools that trace it to a cause", async () => {
+    const changed = [{ address: 'aws_sqs_queue.queues["a"]', action: "update" }];
+    const result = await runPlan(
+      makeCtx(),
+      runners({
+        planOneRoot: async () => ({
+          ran: true,
+          summary: summary({ change: 1, changed }),
+          stable: true,
+        }),
+      }),
+    );
+    expect(result.changed).toEqual(changed);
+    expect((await runPlan(makeCtx(), runners())).changed).toBeUndefined();
+  });
+
   it("records the pure-move VERDICT, not just the totals (the refactor proof gate reads it)", async () => {
     // an empty plan is not a pure move — a pure move MOVES something. The gate
     // that accepts a plan in place of the equivalence check must be able to

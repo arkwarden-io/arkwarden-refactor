@@ -440,6 +440,9 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     // state-only moves and the modularization no-op gate.
     moved_count: agg.moved.length,
     ...(agg.moved.length ? { moved: agg.moved.slice(0, 50) } : {}),
+    // what the plan would create/update/delete, by address (capped): terraform_fold_for_each
+    // reads it to tell which folded group a non-move belongs to.
+    ...(agg.changed.length ? { changed: agg.changed.slice(0, 200) } : {}),
     refactor_safe: isPureMovePlan(agg),
     // deterministic escalation to human review.
     needs_human: escalationReasons.length > 0,

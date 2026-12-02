@@ -13,6 +13,7 @@ export { TerraformEmitSarifTool } from "#app/mcp/terraform/tools/emitSarif";
 export { TerraformEmitVexTool } from "#app/mcp/terraform/tools/emitVex";
 export { TerraformEquivalenceCheckTool } from "#app/mcp/terraform/tools/equivalenceCheck";
 export { TerraformFixMemoryTool } from "#app/mcp/terraform/tools/fixMemory";
+export { TerraformFoldForEachTool } from "#app/mcp/terraform/tools/foldForEach";
 export { TerraformGenerateMovedTool } from "#app/mcp/terraform/tools/generateMoved";
 export { InfracostDiffTool } from "#app/mcp/terraform/tools/infracostDiff";
 export { IngestExternalFindingsTool } from "#app/mcp/terraform/tools/ingestExternalFindings";

@@ -210,6 +210,8 @@ describe("subagentDeniedToolNames", () => {
     "start_dependency_installation",
     // writes cost.md into the working tree (part of the PR diff) — orchestrator-only.
     "terraform_emit_cost",
+    // rewrites .tf files (folds resources into a for_each, adds moves.tf) — orchestrator-only.
+    "terraform_fold_for_each",
     // writes a README into the working tree (part of the PR diff) — orchestrator-only.
     "terraform_module_docs",
     "update_pull_request_body",
