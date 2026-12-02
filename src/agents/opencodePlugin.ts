@@ -29,8 +29,17 @@
  * plugin receives EVERY event via `bus.subscribeAll()`, regardless of session.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
 import { GATE_CORE_SOURCE } from "#app/agents/gateCore";
 import { DEFAULT_WEB_FETCH_HOSTS, WEB_FETCH_GATE_HELPERS_SOURCE } from "#app/agents/webFetchPolicy";
@@ -61,17 +70,154 @@ export const INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME = "infraweaver-subagent-g
  * needed. opencode skips the install when `node_modules` exists and the lockfile
  * already names every dependency `package.json` declares, which is what this writes.
  */
-export function skipOpencodePluginInstall(opencodeConfigDir: string): void {
+export function skipOpencodePluginInstall(
+  opencodeConfigDir: string,
+  options: { exclusive?: boolean } = {},
+): void {
   const dependencies = { "@opencode-ai/plugin": "*" };
-  mkdirSync(join(opencodeConfigDir, "node_modules"), { recursive: true });
+  // Exclusive (for a checkout the run does not own): every entry must be new, and an
+  // existing one, a dangling symlink included, fails the write instead of being followed.
+  const flag = options.exclusive ? "wx" : "w";
+  mkdirSync(join(opencodeConfigDir, "node_modules"), { recursive: !options.exclusive });
   writeFileSync(
     join(opencodeConfigDir, "package.json"),
     JSON.stringify({ private: true, dependencies }),
+    { flag },
   );
   writeFileSync(
     join(opencodeConfigDir, "package-lock.json"),
     JSON.stringify({ lockfileVersion: 3, requires: true, packages: { "": { dependencies } } }),
+    { flag },
   );
+}
+
+/** Whether anything is at `path`, a dangling symlink included (`existsSync` follows links). */
+function present(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The ignore file opencode writes for itself the first time it installs into a directory. */
+const OPENCODE_GITIGNORE = [
+  "node_modules",
+  "package.json",
+  "package-lock.json",
+  "bun.lock",
+  ".gitignore",
+].join("\n");
+
+/** What `skipOpencodePluginInstall` writes, all of which must stay out of the repo's history. */
+const SEEDED_NAMES = ["node_modules", "package.json", "package-lock.json"] as const;
+
+/** Sub-directories opencode imports code from, which needs its plugin SDK installed first. */
+const CODE_DIRS = ["plugin", "plugins", "tool", "tools"] as const;
+
+/**
+ * The `.opencode` directories opencode reads project config from: one in the working
+ * directory and one in each parent up to the repository root. A symlink is not followed,
+ * so a link in the checkout can never send a write outside it.
+ */
+function projectOpencodeDirs(repoDir: string): string[] {
+  const found: string[] = [];
+  let dir = resolve(repoDir);
+  for (;;) {
+    const candidate = join(dir, ".opencode");
+    try {
+      if (lstatSync(candidate).isDirectory()) found.push(candidate);
+    } catch {
+      // no config directory at this level
+    }
+    if (existsSync(join(dir, ".git"))) break;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return found;
+}
+
+function hasOpencodeCode(opencodeDir: string): boolean {
+  return CODE_DIRS.some((sub) => {
+    try {
+      return readdirSync(join(opencodeDir, sub)).some((name) => /\.[jt]s$/.test(name));
+    } catch {
+      return false;
+    }
+  });
+}
+
+function isGitIgnored(cwd: string, name: string): boolean {
+  try {
+    execFileSync("git", ["check-ignore", "-q", "--", name], { cwd, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Do for a customer repository's own `.opencode` directory what
+ * `skipOpencodePluginInstall` does for the run's directories. opencode installs its plugin
+ * SDK there too, and the first request waits for that install in the same way (83 seconds
+ * on a laptop), for a directory that usually holds only agents, commands or skills.
+ *
+ * opencode has no setting for this. `OPENCODE_DISABLE_PROJECT_CONFIG` would also stop it
+ * reading the repository's `opencode.json`, agents, commands, skills and `AGENTS.md`. So the
+ * seed goes into the checkout, and it must never reach a commit or a push. A directory is
+ * seeded only when
+ *   - it has no `package.json`, lockfile or `node_modules` of the customer's, and no plugin
+ *     or tool code that imports the SDK, so nothing of theirs is touched or left unresolved, and
+ *   - git ignores every file written, which is checked and not assumed (the ignore file
+ *     opencode writes for itself is added when the directory has none).
+ * Any other directory is left to opencode, which waits for the install as before.
+ *
+ * Returns the undo, which removes exactly what was written so the checkout ends the run as
+ * it was found.
+ */
+export function skipOpencodeProjectPluginInstall(repoDir: string): () => void {
+  const undo: (() => void)[] = [];
+  for (const dir of projectOpencodeDirs(repoDir)) {
+    if (SEEDED_NAMES.some((name) => present(join(dir, name)))) continue;
+    if (hasOpencodeCode(dir)) continue;
+    // The directory itself must not resolve elsewhere (lstat already found it a real
+    // directory; this also rules out a swap since), so no write can land outside the checkout.
+    try {
+      if (realpathSync(dir) !== join(realpathSync(dirname(dir)), ".opencode")) continue;
+    } catch {
+      continue;
+    }
+    const gitignore = join(dir, ".gitignore");
+    const ownsGitignore = !present(gitignore);
+    if (!ownsGitignore && lstatSync(gitignore).isSymbolicLink()) continue;
+    const remove = (): void => {
+      for (const name of SEEDED_NAMES) rmSync(join(dir, name), { recursive: true, force: true });
+      if (ownsGitignore) rmSync(gitignore, { force: true });
+    };
+    try {
+      if (ownsGitignore) writeFileSync(gitignore, OPENCODE_GITIGNORE, { flag: "wx" });
+      skipOpencodePluginInstall(dir, { exclusive: true });
+      if (!SEEDED_NAMES.every((name) => isGitIgnored(dir, name))) {
+        remove();
+        continue;
+      }
+    } catch {
+      remove();
+      continue;
+    }
+    undo.push(remove);
+  }
+  return () => {
+    for (const remove of undo) {
+      try {
+        remove();
+      } catch {
+        // the checkout goes with the runner, and what is left is git-ignored
+      }
+    }
+  };
 }
 
 /**

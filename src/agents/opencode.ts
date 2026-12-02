@@ -87,6 +87,7 @@ import {
   buildOpencodeSubagentGateSource,
   INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME,
   skipOpencodePluginInstall,
+  skipOpencodeProjectPluginInstall,
 } from "#app/agents/opencodePlugin";
 import {
   autoSelectModel,
@@ -1614,7 +1615,13 @@ export const opencode = agent({
     log.debug(`» working directory: ${repoDir}`);
 
     // ── boot server + create session ─────────────────────────────────────────
-    const server = await bootOpencodeServer({ cliPath, env, cwd: repoDir });
+    // the customer repo's own `.opencode` directory gets the same install wait. Its seed
+    // is git-ignored, checked, and removed once the server has closed.
+    const undoProjectSeed = skipOpencodeProjectPluginInstall(repoDir);
+    const server = await bootOpencodeServer({ cliPath, env, cwd: repoDir }).catch((err) => {
+      undoProjectSeed();
+      throw err;
+    });
     // the SDK's bundled fetch tries to disable per-request timeouts via the
     // bun-only `req.timeout = false` no-op, which does nothing under node/undici
     // — so undici's default 300s headers/body timeout aborts any turn that
@@ -1885,6 +1892,7 @@ export const opencode = agent({
         log.debug(`opencode server close failed: ${errorMessage(err)}`);
       });
       await dispatcher.close().catch(() => {});
+      undoProjectSeed();
     }
   },
 });
