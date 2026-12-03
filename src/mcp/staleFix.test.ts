@@ -22,7 +22,7 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
   it("recognises remediate and generate branches, rejects others", () => {
     expect(isRemediationBranch("remediate/abc123")).toBe(true);
     expect(isRemediationBranch("remediate/batch-deadbeef")).toBe(true);
-    expect(isRemediationBranch("infraweaver/generate-s3-site")).toBe(true);
+    expect(isRemediationBranch("arkwarden/generate-s3-site")).toBe(true);
     expect(isRemediationBranch("feature/foo")).toBe(false);
     expect(isRemediationBranch("main")).toBe(false);
   });
@@ -30,7 +30,7 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
   it("extracts the group id from a remediate branch only", () => {
     expect(groupIdFromBranch("remediate/abc123")).toBe("abc123");
     expect(groupIdFromBranch("remediate/batch-deadbeef")).toBe("batch-deadbeef");
-    expect(groupIdFromBranch("infraweaver/generate-s3")).toBeNull();
+    expect(groupIdFromBranch("arkwarden/generate-s3")).toBeNull();
     expect(groupIdFromBranch("main")).toBeNull();
   });
 
@@ -177,7 +177,7 @@ describe("listOpenRemediationPrs", () => {
     const paginate = vi.fn(async () => [
       pr("remediate/abc", "release/2.x"),
       pr("feature/x", "main"),
-      pr("infraweaver/generate-s3", "main"),
+      pr("arkwarden/generate-s3", "main"),
       // a fork's branch of the same name is not ours to push
       pr("remediate/def", "main", 2),
       pr("remediate/ghi", "main", null),
@@ -249,9 +249,9 @@ describe("listOpenRemediationPrs", () => {
 });
 
 describe("isBotActor", () => {
-  it("treats infraweaver logins and any [bot] as bot; a null login as non-human", () => {
-    expect(isBotActor("infraweaver[bot]")).toBe(true);
-    expect(isBotActor("infraweaverdev")).toBe(true);
+  it("treats arkwarden logins and any [bot] as bot; a null login as non-human", () => {
+    expect(isBotActor("arkwarden[bot]")).toBe(true);
+    expect(isBotActor("arkwardendev")).toBe(true);
     expect(isBotActor("dependabot[bot]")).toBe(true);
     expect(isBotActor(null)).toBe(true); // unmapped author → not provably human
     expect(isBotActor(undefined)).toBe(true);
@@ -265,21 +265,21 @@ describe("isBotActor", () => {
 
 describe("isBotCommit", () => {
   it("uses a resolved login when present: bot login → bot, human login → human", () => {
-    expect(isBotCommit({ author: { login: "infraweaver[bot]" } })).toBe(true);
+    expect(isBotCommit({ author: { login: "arkwarden[bot]" } })).toBe(true);
     expect(isBotCommit({ author: { login: "dependabot[bot]" } })).toBe(true);
     expect(isBotCommit({ author: { login: "alice" } })).toBe(false);
   });
 
-  it("classifies an absent login by git identity — Infraweaver's own commit is a bot", () => {
-    // Infraweaver's `[bot]` noreply email doesn't map to a GitHub account, so its
+  it("classifies an absent login by git identity — Arkwarden's own commit is a bot", () => {
+    // Arkwarden's `[bot]` noreply email doesn't map to a GitHub account, so its
     // own commits arrive with a null login; the git author identity identifies them.
     expect(
       isBotCommit({
         author: { login: null },
         commit: {
           author: {
-            name: "infraweaver[bot]",
-            email: "infraweaver[bot]@users.noreply.github.com",
+            name: "arkwarden[bot]",
+            email: "arkwarden[bot]@users.noreply.github.com",
           },
         },
       }),
@@ -488,17 +488,17 @@ describe("selfHealAttempts / nextSelfHealLabel", () => {
   it("counts only the attempt labels and proposes the next", () => {
     const labels = [
       "needs-human",
-      "infraweaver-self-heal-attempt-1",
-      "infraweaver-self-heal-attempt-2",
+      "arkwarden-self-heal-attempt-1",
+      "arkwarden-self-heal-attempt-2",
       "enhancement",
     ];
     expect(selfHealAttempts(labels)).toBe(2);
-    expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe("infraweaver-self-heal-attempt-3");
+    expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe("arkwarden-self-heal-attempt-3");
   });
 
   it("is zero when no attempt labels are present", () => {
     expect(selfHealAttempts(["needs-human", "bug"])).toBe(0);
-    expect(nextSelfHealLabel(0)).toBe("infraweaver-self-heal-attempt-1");
+    expect(nextSelfHealLabel(0)).toBe("arkwarden-self-heal-attempt-1");
   });
 });
 
@@ -550,7 +550,7 @@ describe("ListRemediationPrsTool", () => {
         title: "fix a",
         head: { ref: "remediate/aaa" },
         base: { ref: "main" },
-        labels: [{ name: "infraweaver" }],
+        labels: [{ name: "arkwarden" }],
       },
       {
         number: 2,
@@ -573,12 +573,12 @@ describe("ListRemediationPrsTool", () => {
       "remediate/aaa": {
         ahead_by: 1,
         behind_by: 0,
-        commits: [{ author: { login: "infraweaver[bot]" } }],
+        commits: [{ author: { login: "arkwarden[bot]" } }],
       },
       "remediate/bbb": {
         ahead_by: 1,
         behind_by: 4,
-        commits: [{ author: { login: "infraweaver[bot]" } }],
+        commits: [{ author: { login: "arkwarden[bot]" } }],
       },
     };
     const ctx = makeCtx(openPrs, compares);
@@ -609,7 +609,7 @@ describe("ListRemediationPrsTool", () => {
       "remediate/ccc": {
         ahead_by: 2,
         behind_by: 3,
-        commits: [{ author: { login: "infraweaver[bot]" } }, { author: { login: "alice" } }],
+        commits: [{ author: { login: "arkwarden[bot]" } }, { author: { login: "alice" } }],
       },
     };
     const ctx = makeCtx(openPrs, compares);
@@ -649,7 +649,7 @@ describe("ListRemediationPrsTool", () => {
               data: {
                 ahead_by: 1,
                 behind_by: 0,
-                commits: [{ author: { login: "infraweaver[bot]" } }],
+                commits: [{ author: { login: "arkwarden[bot]" } }],
               },
             })),
           },
@@ -700,7 +700,7 @@ describe("ListRemediationPrsTool", () => {
               data: {
                 ahead_by: 1,
                 behind_by: 0,
-                commits: [{ author: { login: "infraweaver[bot]" } }],
+                commits: [{ author: { login: "arkwarden[bot]" } }],
               },
             })),
           },
@@ -740,7 +740,7 @@ describe("ListRemediationPrsTool", () => {
                 data: {
                   ahead_by: 1,
                   behind_by: 2,
-                  commits: [{ author: { login: "infraweaver[bot]" } }],
+                  commits: [{ author: { login: "arkwarden[bot]" } }],
                 },
               })),
             },
@@ -775,9 +775,9 @@ describe("ListRemediationPrsTool", () => {
         head: { ref: "remediate/eee", sha: "sha-eee" },
         base: { ref: "main" },
         labels: [
-          { name: "infraweaver-self-heal-attempt-1" },
-          { name: "infraweaver-self-heal-attempt-2" },
-          { name: "infraweaver-self-heal-attempt-3" },
+          { name: "arkwarden-self-heal-attempt-1" },
+          { name: "arkwarden-self-heal-attempt-2" },
+          { name: "arkwarden-self-heal-attempt-3" },
         ],
       },
     ];
@@ -793,7 +793,7 @@ describe("ListRemediationPrsTool", () => {
               data: {
                 ahead_by: 1,
                 behind_by: 0,
-                commits: [{ author: { login: "infraweaver[bot]" } }],
+                commits: [{ author: { login: "arkwarden[bot]" } }],
               },
             })),
           },

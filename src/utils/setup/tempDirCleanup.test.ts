@@ -22,7 +22,7 @@ describe("cleanupTempDir", () => {
   });
 
   it("removes the directory the main step handed over via state", () => {
-    const dir = join(scratch, "infraweaver-abc123");
+    const dir = join(scratch, "arkwarden-abc123");
     mkdirSync(join(dir, "nested"), { recursive: true });
     writeFileSync(join(dir, "nested", "file.txt"), "x");
     process.env[STATE_ENV] = dir;
@@ -40,7 +40,7 @@ describe("cleanupTempDir", () => {
 
   // only ever remove a directory we recognise as ours — state is written by
   // the main step, but a wrong value must never turn into `rm -rf` elsewhere.
-  it("refuses a path whose leaf is not an infraweaver temp dir", () => {
+  it("refuses a path whose leaf is not an arkwarden temp dir", () => {
     const dir = join(scratch, "customer-data");
     mkdirSync(dir);
     process.env[STATE_ENV] = dir;
@@ -51,7 +51,7 @@ describe("cleanupTempDir", () => {
   });
 
   it("tolerates an already-removed directory", () => {
-    process.env[STATE_ENV] = join(scratch, "infraweaver-gone");
+    process.env[STATE_ENV] = join(scratch, "arkwarden-gone");
     expect(() => cleanupTempDir()).not.toThrow();
   });
 });

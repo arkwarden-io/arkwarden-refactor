@@ -23,7 +23,7 @@ provider "aws" {
 module "data" {
   source = "../../modules/s3"
 
-  bucket_name        = "infraweaver-fixture-dev-data"
+  bucket_name        = "arkwarden-fixture-dev-data"
   versioning_enabled = true
 
   tags = {
@@ -32,7 +32,7 @@ module "data" {
 }
 
 resource "aws_iam_policy" "reader" {
-  name = "infraweaver-fixture-dev-data-reader"
+  name = "arkwarden-fixture-dev-data-reader"
 
   policy = jsonencode({
     Version = "2012-10-17"

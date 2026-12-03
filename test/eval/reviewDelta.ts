@@ -62,7 +62,7 @@ if (cases.length === 0) {
 }
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.email=eval@infraweaver", "-c", "user.name=eval", ...args], {
+  execFileSync("git", ["-c", "user.email=eval@arkwarden", "-c", "user.name=eval", ...args], {
     cwd,
     encoding: "utf-8",
   }).trim();

@@ -1,6 +1,6 @@
 # Telemetry — OpenTelemetry traces
 
-Infraweaver can export one OpenTelemetry trace per run: where the time went, which tools the agent
+Arkwarden can export one OpenTelemetry trace per run: where the time went, which tools the agent
 called, and what the run cost. It is **off** unless you point it at a collector, and it never leaves
 the runner when it is off.
 
@@ -8,14 +8,14 @@ Source of truth: [`src/utils/telemetry.ts`](../src/utils/telemetry.ts).
 
 ## Turn it on
 
-Set a collector endpoint in the `env:` block of the Infraweaver step. Nothing else is required.
+Set a collector endpoint in the `env:` block of the Arkwarden step. Nothing else is required.
 
 Put these variables on the **step**, not the job. Only this process reads them, and a collector
 credential in job-level `env:` is handed to every other step in the job — `actions/checkout`
 included — for no benefit.
 
 ```yaml
-- uses: arkwarden-io/infraweaver-action@v0.4
+- uses: arkwarden-io/arkwarden-refactor@v0.4
   env:
     OTEL_EXPORTER_OTLP_ENDPOINT: https://otel.example.internal:4318
   with:
@@ -28,27 +28,27 @@ With authentication, and a service name of your choosing:
   env:
     OTEL_EXPORTER_OTLP_ENDPOINT: https://otel.example.internal:4318
     OTEL_EXPORTER_OTLP_HEADERS: authorization=Bearer ${{ secrets.OTEL_TOKEN }}
-    OTEL_SERVICE_NAME: infraweaver-ci
+    OTEL_SERVICE_NAME: arkwarden-ci
 ```
 
 ## Configuration
 
 All of it is standard OpenTelemetry environment configuration. There is no action input and no
-`.infraweaver.yml` key — see [Why environment only](#why-environment-only).
+`.arkwarden.yml` key — see [Why environment only](#why-environment-only).
 
 | Variable | Effect |
 | --- | --- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector base URL. `/v1/traces` is appended. Setting it (or the traces-specific one below) is what turns telemetry on. |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Full traces URL, used verbatim. Wins over the base URL above — use it when your collector does not sit at the conventional path. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Collector auth and routing, as `k=v,k2=v2`. Whitespace around keys and values is trimmed, and values are percent-decoded as the OpenTelemetry spec defines (`Authorization=Basic%20…`). |
-| `OTEL_SERVICE_NAME` | `service.name` on the exported resource. Defaults to `infraweaver`. |
+| `OTEL_SERVICE_NAME` | `service.name` on the exported resource. Defaults to `arkwarden`. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | Only `http/json` is supported. Any other value **turns telemetry off** — see below. |
 | `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | The traces-specific form of the same setting. |
 
 ### Only `http/json`
 
 The exporter speaks OTLP over HTTP with a JSON body, and nothing else. If you set
-`OTEL_EXPORTER_OTLP_PROTOCOL=grpc` or `http/protobuf`, Infraweaver **disables telemetry and says so in
+`OTEL_EXPORTER_OTLP_PROTOCOL=grpc` or `http/protobuf`, Arkwarden **disables telemetry and says so in
 the job log** rather than sending a payload your collector would reject:
 
 ```text
@@ -69,7 +69,7 @@ without its query string.
 
 ### Why there is no SDK
 
-The exporter is about two hundred lines and has **no dependencies**. Infraweaver ships as a bundled
+The exporter is about two hundred lines and has **no dependencies**. Arkwarden ships as a bundled
 action into other people's CI, so every runtime dependency is supply-chain surface a customer
 inherits — and a telemetry seam is off for almost everyone who installs it. The OTLP wire format is
 the stable, versioned part of OpenTelemetry; the SDK is not.
@@ -80,7 +80,7 @@ One trace per run. All spans share that run's trace id.
 
 | Span | When | Attributes |
 | --- | --- | --- |
-| `infraweaver run` | The whole run, success or failure | `run.mode`, `run.model`, `run.tokens`, `run.cost_usd` |
+| `arkwarden run` | The whole run, success or failure | `run.mode`, `run.model`, `run.tokens`, `run.cost_usd` |
 | `tool <name>` | Each MCP tool call the agent makes | `tool.name`, `tool.mutates` |
 
 Notes on the attributes:
@@ -119,7 +119,7 @@ who configured it is not necessarily the person whose secret is in the tree.
 
 ### Why environment only
 
-There is deliberately no `.infraweaver.yml` key for the endpoint. Repository configuration is
+There is deliberately no `.arkwarden.yml` key for the endpoint. Repository configuration is
 authored by whoever opens a pull request, and a pull request that could name the collector could
 redirect its own run's telemetry to a host it controls. Environment variables come from the workflow
 file. A pull request can edit that file too, but a pull request that rewrites its own workflow
@@ -127,7 +127,7 @@ already controls the whole job — including every step and, on a same-repositor
 secrets — so reading the endpoint from there adds nothing an attacker did not already have, whereas
 a config key would hand the collector to anyone who can edit a YAML file the scan reads. The same
 reasoning governs the other run-shape settings — see
-[Configuration](configuration.md#infraweaveryml-on-a-pull-request-gate-keys-come-from-the-base-ref).
+[Configuration](configuration.md#arkwardenyml-on-a-pull-request-gate-keys-come-from-the-base-ref).
 
 ## Failure is silent by design
 

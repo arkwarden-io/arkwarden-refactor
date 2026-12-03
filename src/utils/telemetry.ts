@@ -29,7 +29,7 @@ import packageJson from "#package.json" with { type: "json" };
  * egress and the operator who configured it is not necessarily the person whose
  * secret is in the tree.
  *
- * CONFIGURED BY ENVIRONMENT ONLY. Never from `.infraweaver.yml`: an endpoint
+ * CONFIGURED BY ENVIRONMENT ONLY. Never from `.arkwarden.yml`: an endpoint
  * readable from the repo under review would let a PR redirect its own run's
  * telemetry.
  *

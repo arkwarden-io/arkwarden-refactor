@@ -21,7 +21,7 @@ vi.mock("@arkwarden-io/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
 }));
 vi.mock("@arkwarden-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
-vi.mock("#app/utils/agent/codexHome", () => ({ INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver" }));
+vi.mock("#app/utils/agent/codexHome", () => ({ ARKWARDEN_DATA_DIR: "/var/lib/arkwarden" }));
 vi.mock("#app/utils/prompt/todoTracking", () => ({
   createTodoTracker: vi.fn(() => ({
     cancel: vi.fn(),
@@ -247,16 +247,16 @@ describe("phase 4 — progress callback", () => {
 });
 
 describe("phase 4 — agent wiring", () => {
-  it("denies the infraweaver data dir, plus the vertex secret dir when present", async () => {
+  it("denies the arkwarden data dir, plus the vertex secret dir when present", async () => {
     await runAgentWithWatchdogs(
       makeParams({ vertexCredentials: { secretDir: "/tmp/vertex" } }),
     ).then((r) => r);
-    expect(runCtx?.secretDenyPaths).toEqual(["/var/lib/infraweaver", "/tmp/vertex"]);
+    expect(runCtx?.secretDenyPaths).toEqual(["/var/lib/arkwarden", "/tmp/vertex"]);
   });
 
-  it("denies only the infraweaver data dir when there are no vertex credentials", async () => {
+  it("denies only the arkwarden data dir when there are no vertex credentials", async () => {
     await runAgentWithWatchdogs(makeParams());
-    expect(runCtx?.secretDenyPaths).toEqual(["/var/lib/infraweaver"]);
+    expect(runCtx?.secretDenyPaths).toEqual(["/var/lib/arkwarden"]);
   });
 
   it("logs both quotas as disabled when the inputs are zero", async () => {

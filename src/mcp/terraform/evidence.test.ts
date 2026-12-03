@@ -68,7 +68,7 @@ describe("buildEvidenceBundle", () => {
     expect(b.schema).toBe(EVIDENCE_SCHEMA);
     expect(b.schema).not.toMatch(/oscal/i);
     expect(b.generated_at).toBe("2026-06-13T00:00:00.000Z");
-    expect(b.tool).toEqual({ name: "infraweaver", version: "0.2.0" });
+    expect(b.tool).toEqual({ name: "arkwarden", version: "0.2.0" });
     expect(b.subject).toMatchObject({ repo: "acme/infra", ref: "main", commit: "abc123" });
     expect(b.posture).toBe("action-required");
   });
@@ -140,7 +140,7 @@ describe("buildEvidenceBundle", () => {
 
   it("records an explicit signature: null when no signing key is configured — never fake", () => {
     const b = bundleFor([concern()]);
-    expect(b.schema).toBe("infraweaver-evidence/v0.11");
+    expect(b.schema).toBe("arkwarden-evidence/v0.11");
     expect(b.signature).toBeNull();
     // the field must be PRESENT (explicit null), not merely absent.
     expect(Object.hasOwn(b, "signature")).toBe(true);
@@ -163,7 +163,7 @@ describe("buildEvidenceBundle", () => {
         algorithm: "Ed25519",
         public_key: "-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n",
         fingerprint_sha256: "b".repeat(64),
-        detached_signature: "infraweaver-evidence.json.sig",
+        detached_signature: "arkwarden-evidence.json.sig",
       },
     });
     expect(signed.seal.level).toBe("simple");
@@ -249,12 +249,12 @@ describe("buildEvidenceBundle signature embedding", () => {
         algorithm: "Ed25519",
         public_key: "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
         fingerprint_sha256: "ab".repeat(32),
-        detached_signature: "infraweaver-evidence.json.sig",
+        detached_signature: "arkwarden-evidence.json.sig",
       },
     });
     expect(b.signature?.algorithm).toBe("Ed25519");
     expect(b.signature?.fingerprint_sha256).toBe("ab".repeat(32));
-    expect(b.signature?.detached_signature).toBe("infraweaver-evidence.json.sig");
+    expect(b.signature?.detached_signature).toBe("arkwarden-evidence.json.sig");
   });
 });
 
@@ -567,7 +567,7 @@ describe("buildEgressStatement", () => {
     const st = buildEgressStatement([
       { source: "trivy", ran: false },
       { source: "terraform-fmt", ran: true },
-      { source: "infraweaver", ran: true },
+      { source: "arkwarden", ran: true },
     ]);
     expect(st.scanners).toEqual({});
   });

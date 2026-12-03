@@ -1,4 +1,4 @@
-name: Infraweaver PR Security Gate
+name: Arkwarden PR Security Gate
 
 # Blocks a pull request that INTRODUCES a new high/critical Terraform security
 # finding — without flooding on a messy repo's pre-existing backlog. Runs a
@@ -7,7 +7,7 @@ name: Infraweaver PR Security Gate
 #
 # ── HOW THE GATE WORKS (won't block on legacy debt) ──────────────────────────
 # The action emits a `findings-gate` output that is `fail` when a finding is NEW
-# relative to a committed `.infraweaver.baseline.json` AND is high/critical, OR maps
+# relative to a committed `.arkwarden.baseline.json` AND is high/critical, OR maps
 # to a `required_controls` control. Pre-existing findings never fail the gate, so a
 # team can adopt this on day one without a red wall. Commit a baseline to "accept"
 # today's backlog; everything new is then gated.
@@ -27,7 +27,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: infraweaver-pr-gate-${{ github.event.pull_request.number }}
+  group: arkwarden-pr-gate-${{ github.event.pull_request.number }}
   cancel-in-progress: true # a newer push supersedes the in-flight gate
 
 jobs:
@@ -67,9 +67,9 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Infraweaver assess
+      - name: Arkwarden assess
         id: assess
-        uses: arkwarden-io/infraweaver-action@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: assess # vetted, read-only — opens no PRs, modifies nothing
           scan_scope: full
@@ -78,11 +78,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('infraweaver.sarif') != ''
+        if: always() && hashFiles('arkwarden.sarif') != ''
         continue-on-error: true # don't fail the gate if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: infraweaver.sarif
+          sarif_file: arkwarden.sarif
 
       # Fail the check on the Action's gate (new high/critical, or a
       # required-control regression). Only `pass` passes: `inconclusive` (a
@@ -97,7 +97,7 @@ jobs:
           TOTAL_COUNT: ${{ steps.assess.outputs.findings-count }}
         run: |
           if [ "$GATE" = "fail" ]; then
-            echo "::error::Infraweaver gate failed — this PR introduces a new high/critical Terraform finding."
+            echo "::error::Arkwarden gate failed — this PR introduces a new high/critical Terraform finding."
             echo "New findings: $NEW_COUNT (total: $TOTAL_COUNT)"
             echo "See the Security → Code scanning tab for details, or run the Remediate workflow to open a fix PR."
           else

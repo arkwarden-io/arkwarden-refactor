@@ -9,7 +9,7 @@
  * LIVE, NOT A SNAPSHOT. Each property is a getter that reads `process.env` at the moment
  * it is accessed. That is deliberate: the run mutates its own environment as it goes
  * (`ANTHROPIC_AUTH_TOKEN` after the proxy token is minted, `XDG_DATA_HOME` once the codex
- * home exists, `INFRAWEAVER_TEMP_DIR` after setup), and tests set variables per case. A
+ * home exists, `ARKWARDEN_TEMP_DIR` after setup), and tests set variables per case. A
  * value captured at import would go stale. Values are returned exactly as the process
  * holds them (`string | undefined`, no trimming, no defaults), so every call site keeps
  * its own parsing and its own fallback.
@@ -79,21 +79,21 @@ export const runnerEnv = liveGroup([
 export const actionEnv = liveGroup([
   "CLI_VERSION",
   "INFRACOST_API_KEY",
-  "INFRAWEAVER_AGENT",
-  "INFRAWEAVER_DISABLE_CHANGE_IMPACT",
-  "INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS",
-  "INFRAWEAVER_EXTERNAL_FINDINGS_PATH",
-  "INFRAWEAVER_FINDINGS_PATH",
-  "INFRAWEAVER_FORCE_LOCAL_CLI",
-  "INFRAWEAVER_IAC_INVENTORY_PATH",
-  "INFRAWEAVER_MCP_PORT",
-  "INFRAWEAVER_MODEL",
-  "INFRAWEAVER_OIDC_HANDOFF",
-  "INFRAWEAVER_PLAN_JSON_PATH",
-  "INFRAWEAVER_SECRET_HOME",
-  "INFRAWEAVER_TEMP_DIR",
-  "INFRAWEAVER_TEST_REPO_SETUP",
-  "INFRAWEAVER_USAGE_SUMMARY_PATH",
+  "ARKWARDEN_AGENT",
+  "ARKWARDEN_DISABLE_CHANGE_IMPACT",
+  "ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS",
+  "ARKWARDEN_EXTERNAL_FINDINGS_PATH",
+  "ARKWARDEN_FINDINGS_PATH",
+  "ARKWARDEN_FORCE_LOCAL_CLI",
+  "ARKWARDEN_IAC_INVENTORY_PATH",
+  "ARKWARDEN_MCP_PORT",
+  "ARKWARDEN_MODEL",
+  "ARKWARDEN_OIDC_HANDOFF",
+  "ARKWARDEN_PLAN_JSON_PATH",
+  "ARKWARDEN_SECRET_HOME",
+  "ARKWARDEN_TEMP_DIR",
+  "ARKWARDEN_TEST_REPO_SETUP",
+  "ARKWARDEN_USAGE_SUMMARY_PATH",
   "LOG_LEVEL",
   "NPM_REGISTRY",
   "UNSAFE_OVERRIDES",
@@ -108,7 +108,7 @@ export const cloudEnv = liveGroup([
   "GEMINI_API_KEY",
   "GITHUB_OIDC_AUDIENCE",
   "GOOGLE_GENERATIVE_AI_API_KEY",
-  "INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS",
+  "ARKWARDEN_MODEL_PROXY_ALLOWED_HOSTS",
   "VERCEL_AUTOMATION_BYPASS_SECRET",
 ] as const);
 

@@ -6,12 +6,12 @@ import { PRODUCT_SLUG } from "#app/brand";
 import * as core from "#app/utils/github/ghaCore";
 
 /** `$GITHUB_STATE` key `createTempDirectory()` writes and `cleanupTempDir()` reads. */
-export const TEMP_DIR_STATE_KEY = "infraweaver_temp_dir";
+export const TEMP_DIR_STATE_KEY = "arkwarden_temp_dir";
 
 /**
  * Delete the shared temp directory created by `createTempDirectory()`.
  *
- * `mkdtempSync(join(tmpdir(), "infraweaver-"))` had no counterpart anywhere in
+ * `mkdtempSync(join(tmpdir(), "arkwarden-"))` had no counterpart anywhere in
  * the action, so every run left its checkout and tool installs behind. On
  * GitHub-hosted runners that is invisible — the VM is destroyed with the job —
  * but a self-hosted runner accumulates one per run forever. It is worst when

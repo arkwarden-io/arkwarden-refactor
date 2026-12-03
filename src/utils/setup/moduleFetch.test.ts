@@ -74,7 +74,7 @@ describe("resolveModuleFetchEnv", () => {
       { sshKeyDir: "/tmp/run", writeKey: (path, contents) => writes.push({ path, contents }) },
     );
     expect(env?.GIT_SSH_COMMAND).toContain(
-      'ssh -i "/tmp/run/.infraweaver-credentials/module_fetch_key"',
+      'ssh -i "/tmp/run/.arkwarden-credentials/module_fetch_key"',
     );
     expect(env?.GIT_SSH_COMMAND).toContain("IdentitiesOnly=yes");
     expect(env?.GIT_SSH_COMMAND).toContain("StrictHostKeyChecking=accept-new");

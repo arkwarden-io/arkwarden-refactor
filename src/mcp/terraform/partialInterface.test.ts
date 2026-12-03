@@ -17,7 +17,7 @@ afterAll(() => {
 
 /** materialise a repo-shaped tree of `path → hcl` and return its root. */
 function tree(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "infraweaver-partial-"));
+  const root = mkdtempSync(join(tmpdir(), "arkwarden-partial-"));
   scratch.push(root);
   for (const [rel, hcl] of Object.entries(files)) {
     const full = join(root, rel);

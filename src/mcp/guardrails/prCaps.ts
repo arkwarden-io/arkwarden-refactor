@@ -145,7 +145,7 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
 }
 
 /** the head branches this engine opens its own PRs from. */
-const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|infraweaver\/)/;
+const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|arkwarden\/)/;
 
 /** the modes that cut a fresh branch, and so a fresh PR, for each change.
  *  Remediate is not one: its branch is named by the concern group, so a re-run

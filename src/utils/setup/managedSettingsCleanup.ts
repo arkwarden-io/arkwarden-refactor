@@ -10,7 +10,7 @@ export const MANAGED_SETTINGS_DIR = "/etc/claude-code";
 export const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
 
 /** `$GITHUB_STATE` key the Claude harness writes and `cleanupManagedSettings()` reads. */
-export const MANAGED_SETTINGS_STATE_KEY = "infraweaver_managed_settings";
+export const MANAGED_SETTINGS_STATE_KEY = "arkwarden_managed_settings";
 
 export function managedSettingsDigest(content: string): string {
   return createHash("sha256").update(content).digest("hex");

@@ -37,7 +37,7 @@ function makeCtx(overrides?: {
   const ctx = {
     payload: { shell: overrides?.shell ?? "restricted" },
     toolState,
-    tmpdir: join("/tmp", "infraweaver"),
+    tmpdir: join("/tmp", "arkwarden"),
   } as unknown as ToolContext;
   return { ctx, toolState };
 }
@@ -143,7 +143,7 @@ describe("startInstallation", () => {
       ignoreScripts: true,
       ignoreNodeScripts: true,
       allowPythonSourceBuilds: false,
-      binDir: join(join("/tmp", "infraweaver"), "pm-bin"),
+      binDir: join(join("/tmp", "arkwarden"), "pm-bin"),
     });
   });
 
@@ -382,7 +382,7 @@ describe("AwaitDependencyInstallationTool", () => {
     const ctx = {
       payload: { shell: "restricted" },
       toolState,
-      tmpdir: join("/tmp", "infraweaver"),
+      tmpdir: join("/tmp", "arkwarden"),
     } as unknown as ToolContext;
     const result = await runTool(AwaitDependencyInstallationTool(ctx), {});
 

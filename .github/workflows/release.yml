@@ -197,15 +197,15 @@ jobs:
       # below, the companion to the customer-facing VEX the action emits.
       - run: pnpm run sbom
       # Ed25519-sign the SBOM so a consumer can verify the inventory offline with
-      # only the public key. Writes the detached infraweaver.cdx.json.sig plus a
+      # only the public key. Writes the detached arkwarden.cdx.json.sig plus a
       # .sig.json carrying the public key + sha256 fingerprint. Fail-closed: a
-      # release with INFRAWEAVER_SIGNING_KEY unset aborts here rather than ship an
+      # release with ARKWARDEN_SIGNING_KEY unset aborts here rather than ship an
       # unsigned SBOM (pass --allow-unsigned locally to skip). npm provenance
       # still attests the build below; this adds the key-based signature on top.
       - name: Sign the SBOM
         run: pnpm run sign:sbom
         env:
-          INFRAWEAVER_SIGNING_KEY: ${{ secrets.INFRAWEAVER_SIGNING_KEY }}
+          ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
       # PRIVATE-REPO GATE. GitHub artifact attestations are free only on PUBLIC
       # repos; on Free/Pro/Team a private or internal repo cannot attest at all
       # (it needs Enterprise Cloud). This repo is private today, so the step is
@@ -224,9 +224,9 @@ jobs:
             dist/index.js
             dist/internal.js
             dist/chunk-*.js
-            infraweaver.cdx.json
-            infraweaver.cdx.json.sig
-            infraweaver.cdx.json.sig.json
+            arkwarden.cdx.json
+            arkwarden.cdx.json.sig
+            arkwarden.cdx.json.sig.json
       # SECURITY: there is deliberately NO NODE_AUTH_TOKEN / NPM_TOKEN here. npm
       # authenticates via OIDC trusted publishing — the runner mints a short-lived,
       # workflow-scoped id-token that npm exchanges for a publish grant, so this
@@ -256,8 +256,8 @@ jobs:
         run: |
           set -euo pipefail
           ver="$(node -p "require('./package.json').version")"
-          if [ "$(npm view "infraweaver@${ver}" version 2>/dev/null || true)" = "$ver" ]; then
-            echo "already published: infraweaver@${ver}"
+          if [ "$(npm view "@arkwarden/refactor@${ver}" version 2>/dev/null || true)" = "$ver" ]; then
+            echo "already published: @arkwarden/refactor@${ver}"
             echo "published=true" >> "$GITHUB_OUTPUT"
           else
             echo "published=false" >> "$GITHUB_OUTPUT"
@@ -277,9 +277,9 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG_NAME" \
-            infraweaver.cdx.json infraweaver.cdx.json.sig infraweaver.cdx.json.sig.json \
+            arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json \
             --clobber
-      # Consumers pin `arkwarden-io/infraweaver-action@v0` (or @v0.3), so those
+      # Consumers pin `arkwarden-io/arkwarden-refactor@v0` (or @v0.3), so those
       # float tags must follow the exact version tag. Last step on purpose: only
       # move them once npm and the Release are both good.
       #

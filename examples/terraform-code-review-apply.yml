@@ -1,9 +1,9 @@
-# Example: `@infraweaver apply` — commit a Terraform review's proven fixes.
+# Example: `@arkwarden apply` — commit a Terraform review's proven fixes.
 #
 # Pairs with terraform-code-review.yml. When a review marks a suggestion
 # "Proven by re-scan", anyone who can push to the repository can comment
 #
-#     @infraweaver apply
+#     @arkwarden apply
 #
 # on the pull request, and the proven suggestions are committed to its branch
 # as ONE commit. No model runs and the PR's code is never checked out or
@@ -17,12 +17,12 @@
 #
 # Note: GitHub treats a commit made with the default GITHUB_TOKEN as the bot's:
 # the review of the fix commit may wait for approval in the Actions tab, or not
-# start — approve it, or push any change. With the Infraweaver GitHub App the
+# start — approve it, or push any change. With the Arkwarden GitHub App the
 # review re-runs as usual.
 #
 # Copy into .github/workflows/.
 
-name: infraweaver-apply
+name: arkwarden-apply
 
 on:
   issue_comment:
@@ -33,7 +33,7 @@ permissions:
   pull-requests: write # reply to and resolve the applied threads
 
 concurrency:
-  group: infraweaver-apply-${{ github.event.issue.number }}
+  group: arkwarden-apply-${{ github.event.issue.number }}
   cancel-in-progress: false # serialise repeated commands on one PR
 
 jobs:
@@ -41,13 +41,13 @@ jobs:
     # Only a PR comment carrying the command, from someone with write access.
     if: >-
       github.event.issue.pull_request &&
-      contains(github.event.comment.body, '@infraweaver apply') &&
+      contains(github.event.comment.body, '@arkwarden apply') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Apply the proven fixes
-        uses: arkwarden-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
+        uses: arkwarden-io/arkwarden-refactor@v0.4 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # the review's own mode: it reads the command from the comment
         env:

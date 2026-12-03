@@ -10,12 +10,12 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 
 /**
  * The per-repo "Remediation Dashboard" issue (Renovate's single pinned
- * Dependency Dashboard, mapped to Infraweaver). ONE issue per repo gives the
+ * Dependency Dashboard, mapped to Arkwarden). ONE issue per repo gives the
  * maintainer a stable, at-a-glance view of the Terraform remediation state:
  * which remediation PRs are open, which concern-groups are waiting (held back by
  * the per-run/concurrency caps), and which findings are suppressed. A waiting
  * group is opened on demand from the dashboard's Remediate button or a
- * `@infraweaver fix …` comment — the surfaces that actually dispatch a run.
+ * `@arkwarden fix …` comment — the surfaces that actually dispatch a run.
  *
  * This file is the engine seam: a pure body renderer (`buildDashboardBody`) and
  * an upsert tool that finds-or-creates the single issue. Each waiting row carries
@@ -27,9 +27,9 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
  */
 
 /** trailing marker that identifies the dashboard issue when we search for it. */
-export const DASHBOARD_MARKER = "<!-- infraweaver:remediation-dashboard -->";
+export const DASHBOARD_MARKER = "<!-- arkwarden:remediation-dashboard -->";
 /** label applied to the dashboard issue (the primary find key + a pin target). */
-export const DASHBOARD_LABEL = "infraweaver-dashboard";
+export const DASHBOARD_LABEL = "arkwarden-dashboard";
 export const DASHBOARD_TITLE = `${PRODUCT_NAME} — Remediation Dashboard`;
 
 interface DashboardOpenPr {

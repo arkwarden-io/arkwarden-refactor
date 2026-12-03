@@ -22,7 +22,7 @@ rests on a property no test currently protects, it says so.
 
 ## 1. Purpose and operating context
 
-Infraweaver runs an AI coding agent inside someone else's CI, with a repository token, over
+Arkwarden runs an AI coding agent inside someone else's CI, with a repository token, over
 infrastructure-as-code it did not write. It scans Terraform with external scanners, opens pull
 requests that fix what it found, and re-runs the same scanners to prove the fix resolved the
 finding without regressing others.
@@ -35,7 +35,7 @@ Three facts about that context shape everything below.
    examined.
 2. **The agent is non-deterministic.** It can be wrong, and it can be persuaded. No claim here
    depends on the model behaving.
-3. **A human merge is always the last gate.** Infraweaver opens pull requests. It never merges
+3. **A human merge is always the last gate.** Arkwarden opens pull requests. It never merges
    them, and it holds no cloud credentials, so nothing it does reaches live infrastructure on its
    own.
 
@@ -47,8 +47,8 @@ Three facts about that context shape everything below.
 | B2 | The agent → the working tree and the remote | — | file writes, commits, pushes, PRs, review comments |
 | B3 | The runner → a model provider | prompts and tool results | completions and tool calls |
 | B4 | The runner → the package registries and scanner distributors | — | the agent CLI tarball, scanner binaries |
-| B5 | The runner → Infraweaver Cloud (optional) | run token | findings, posture, activity |
-| B6 | Workflow inputs and repo config → the run's own gates | `mode`, `push`, `shell`, `.infraweaver.yml` | — |
+| B5 | The runner → Arkwarden Cloud (optional) | run token | findings, posture, activity |
+| B6 | Workflow inputs and repo config → the run's own gates | `mode`, `push`, `shell`, `.arkwarden.yml` | — |
 
 B1 and B6 are the two an attacker controls by opening a pull request. They receive the most
 attention below.
@@ -78,7 +78,7 @@ itself is not claimed to be preventable.
 2. **Deterministic.** Externally-authored short text is stripped of Markdown and HTML control
    structure as it enters the data model, in
    [`src/mcp/untrustedContent.ts`](src/mcp/untrustedContent.ts). This removes a class outright:
-   injected markup can no longer forge Infraweaver's own voice in a PR body or review comment, hide
+   injected markup can no longer forge Arkwarden's own voice in a PR body or review comment, hide
    content inside `<details>`, or smuggle zero-width characters past the human being asked to
    approve. Channels that must stay byte-faithful (job logs, commit subjects) are wrapped in a
    fence they cannot close from the inside.
@@ -97,7 +97,7 @@ cannot bound.
 
 ### T2 — A pull request widens its own gates
 
-**Threat.** An attacker opens a pull request that edits `.infraweaver.yml` to raise the severity
+**Threat.** An attacker opens a pull request that edits `.arkwarden.yml` to raise the severity
 threshold, add itself to `allowed_paths`, suppress the rule that would catch it, or drop a control
 from `required_controls` — and the run then gates on the attacker's settings.
 
@@ -150,7 +150,7 @@ does not depend on it.
 
 ### T4 — A credential leaves the runner
 
-**Threat.** The repository token, a model API key, or an Infraweaver Cloud token is exfiltrated —
+**Threat.** The repository token, a model API key, or an Arkwarden Cloud token is exfiltrated —
 echoed into a PR comment, written to a file the agent can read back, planted in a dependency
 manifest, or carried in a git remote URL.
 
@@ -163,7 +163,7 @@ output is redacted before it is written.
 [`src/utils/normalizeEnv.ts`](src/utils/normalizeEnv.ts)). Git authentication is injected through
 `GIT_ASKPASS` rather than embedded in a remote URL, so no token is written into `.git/config`
 ([`src/mcp/checkout.ts`](src/mcp/checkout.ts)). Every log and comment sink passes through
-[`src/utils/redact.ts`](src/utils/redact.ts), which registers the `iwvr_` token prefix **at import
+[`src/utils/redact.ts`](src/utils/redact.ts), which registers the `akw_` token prefix **at import
 time** — which is why that module must not be tree-shaken, and why `"sideEffects": false` is
 refused. The action starts without the OIDC request variables in the environment of any process of the
 run (its entry point replaces itself with a fresh process first, so `/proc/<pid>/environ` never shows them),
@@ -178,7 +178,7 @@ is one of the twelve modules under mutation testing.
 ### T5 — A compromised scanner or agent CLI executes on the runner
 
 **Threat.** A scanner binary or the agent CLI is replaced upstream — the class of attack the Trivy
-compromise exploited — and Infraweaver executes it.
+compromise exploited — and Arkwarden executes it.
 
 **Claim.** The pinned version is verified before execution, and a version that resolves off-pin
 fails the run.
@@ -187,7 +187,7 @@ fails the run.
 resolved) and the downloaded tarball is checked against the registry's published digest **before it
 is unpacked**; a missing digest fails the run rather than executing unverified code. Installing a
 toolchain by piping a remote script into a shell requires explicit opt-in
-(`INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT`). Scanner versions are asserted at image build time, and
+(`ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT`). Scanner versions are asserted at image build time, and
 [`src/mcp/terraform/toolchainIntegrity.ts`](src/mcp/terraform/toolchainIntegrity.ts) verifies the
 toolchain at runtime before any scanner executes. Per-scanner egress can be denied
 ([`src/mcp/terraform/scannerEgress.ts`](src/mcp/terraform/scannerEgress.ts), the `tools_network`
@@ -205,14 +205,14 @@ makes that visible in the artefact. Inside the namespace the scanner's own conne
 route, but it can still leave something behind for a process outside it to act on later.
 
 **Supply chain of our own release.** Each release ships a CycloneDX SBOM with a detached Ed25519
-signature, verifiable offline with `infraweaver verify-evidence`. `npm publish --provenance` and
+signature, verifiable offline with `arkwarden verify-evidence`. `npm publish --provenance` and
 build-provenance attestation are wired and gate on repository visibility. A CI job diffs Trivy
 scans of the merge base against the branch to block a newly-vulnerable dependency
 ([`scripts/dep-cve-gate.ts`](scripts/dep-cve-gate.ts)).
 
 ### T6 — A refactor destroys infrastructure
 
-**Threat.** Infraweaver proposes a change that reads as a safe rename but re-addresses resources, so
+**Threat.** Arkwarden proposes a change that reads as a safe rename but re-addresses resources, so
 the next `terraform apply` destroys and recreates live infrastructure.
 
 **Claim.** No refactor is proposed without the `moved` blocks that make it a state move, and the
@@ -251,7 +251,7 @@ it, and a suppressed finding is **listed in the review body, never silently dele
 filter eats true positives invisibly. Verification failure **keeps** the finding and marks it
 unverified; it does not drop it.
 
-### T8 — Infraweaver acts on the wrong pull request
+### T8 — Arkwarden acts on the wrong pull request
 
 **Threat.** A steered agent submits a review — or worse, an approval that satisfies a
 required-reviews branch protection gate — on a pull request other than the one the run was
@@ -262,7 +262,7 @@ opened.
 
 **Mechanism.** `assertTargetInScope` in [`src/mcp/scope.ts`](src/mcp/scope.ts) throws on a
 cross-target write; it guards review submission and the push path alike. Approval is refused
-outright while any unresolved Infraweaver thread remains open on the pull request, enforced
+outright while any unresolved Arkwarden thread remains open on the pull request, enforced
 mechanically against the full thread set rather than the latest commit's diff.
 
 ### T9 — A prompt-level bypass of a pinned mode

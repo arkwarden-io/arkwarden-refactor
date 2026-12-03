@@ -32,11 +32,11 @@ beforeEach(() => {
 
 describe("restoreTarball", () => {
   it("restores by the version-specific key and reports a hit", async () => {
-    cache.restoreCache.mockResolvedValue("infraweaver-npm-tarball-opencode-ai-1.18.18");
+    cache.restoreCache.mockResolvedValue("arkwarden-npm-tarball-opencode-ai-1.18.18");
     expect(await restoreTarball(params)).toBe(true);
     expect(cache.restoreCache).toHaveBeenCalledWith(
       [params.tarballPath],
-      "infraweaver-npm-tarball-opencode-ai-1.18.18",
+      "arkwarden-npm-tarball-opencode-ai-1.18.18",
     );
   });
 
@@ -63,7 +63,7 @@ describe("saveTarball", () => {
     await saveTarball(params);
     expect(cache.saveCache).toHaveBeenCalledWith(
       [params.tarballPath],
-      "infraweaver-npm-tarball-opencode-ai-1.18.18",
+      "arkwarden-npm-tarball-opencode-ai-1.18.18",
     );
   });
 

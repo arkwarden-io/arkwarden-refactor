@@ -2,17 +2,17 @@
  * Comment-command interface. A developer can scope a remediation run from
  * a PR/issue comment that mentions the bot:
  *
- *   @infraweaver fix #3a9f1c2          → fix exactly one concern (by id or short id)
- *   @infraweaver fix all high-severity → fix every concern at/above a severity
- *   @infraweaver fix all               → fix everything (still bounded by max_prs)
- *   @infraweaver fix main.tf           → fix one file's group
+ *   @arkwarden fix #3a9f1c2          → fix exactly one concern (by id or short id)
+ *   @arkwarden fix all high-severity → fix every concern at/above a severity
+ *   @arkwarden fix all               → fix everything (still bounded by max_prs)
+ *   @arkwarden fix main.tf           → fix one file's group
  *
  * Propose, then let me steer — when a non-trivial finding has several
  * genuinely distinct valid fixes, Remediate proposes 2–3 labelled strategies in
  * a comment instead of guessing, and the reviewer picks one by replying:
  *
- *   @infraweaver fix #3a9f1c2 with strategy B   → apply strategy B to that concern
- *   @infraweaver strategy 2                      → pick strategy 2 (concern from the thread)
+ *   @arkwarden fix #3a9f1c2 with strategy B   → apply strategy B to that concern
+ *   @arkwarden strategy 2                      → pick strategy 2 (concern from the thread)
  *
  * The parsing is pure + deterministic so the scoping doesn't depend on the
  * model's reading of the comment. The Remediate mode applies the parsed scope
@@ -28,7 +28,7 @@ export type RemediationCommand =
   | { kind: "severity"; severity: Severity }
   | { kind: "file"; file: string }
   // bulk remediation — sweep ONE scanner rule across every file it fires in
-  // (one coherent PR via by-rule grouping). e.g. `@infraweaver fix rule CKV_AWS_23`.
+  // (one coherent PR via by-rule grouping). e.g. `@arkwarden fix rule CKV_AWS_23`.
   | { kind: "rule"; ruleId: string }
   // a bare strategy pick (e.g. an in-thread reply to a proposal); the
   // concern is resolved from the comment thread the run was triggered on.
@@ -61,7 +61,7 @@ function parseStrategyToken(text: string): string | undefined {
 }
 
 /**
- * Parse a `@infraweaver fix …` command out of a comment body. Returns null when
+ * Parse a `@arkwarden fix …` command out of a comment body. Returns null when
  * the body isn't a recognised fix command (the run then falls back to its
  * default scope). Tolerant of surrounding prose — it scans for the mention then
  * the `fix` verb and its argument.

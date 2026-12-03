@@ -45,12 +45,12 @@ describe("getApiUrl host allowlist", () => {
     else process.env.API_ALLOWED_HOSTS = savedHosts;
   });
 
-  it("allows infraweaver.io and its subdomains", () => {
+  it("allows arkwarden.io and its subdomains", () => {
     delete process.env.API_ALLOWED_HOSTS;
-    process.env.API_URL = "https://infraweaver.io";
-    expect(getApiUrl()).toBe("https://infraweaver.io");
-    process.env.API_URL = "https://app.infraweaver.io";
-    expect(getApiUrl()).toBe("https://app.infraweaver.io");
+    process.env.API_URL = "https://arkwarden.io";
+    expect(getApiUrl()).toBe("https://arkwarden.io");
+    process.env.API_URL = "https://app.arkwarden.io";
+    expect(getApiUrl()).toBe("https://app.arkwarden.io");
   });
 
   it("allows localhost over http (local dev exemption)", () => {
@@ -61,14 +61,14 @@ describe("getApiUrl host allowlist", () => {
 
   it("rejects an unknown host so bearer creds are never sent there", () => {
     delete process.env.API_ALLOWED_HOSTS;
-    process.env.API_URL = "https://infraweaver-ui-production.up.railway.app";
+    process.env.API_URL = "https://arkwarden-cloud-production.up.railway.app";
     expect(() => getApiUrl()).toThrow(/not allowed/);
   });
 
   it("allows a host explicitly pinned in API_ALLOWED_HOSTS (self-hosted / Railway)", () => {
-    process.env.API_ALLOWED_HOSTS = "infraweaver-ui-production.up.railway.app, other.example.com";
-    process.env.API_URL = "https://infraweaver-ui-production.up.railway.app";
-    expect(getApiUrl()).toBe("https://infraweaver-ui-production.up.railway.app");
+    process.env.API_ALLOWED_HOSTS = "arkwarden-cloud-production.up.railway.app, other.example.com";
+    process.env.API_URL = "https://arkwarden-cloud-production.up.railway.app";
+    expect(getApiUrl()).toBe("https://arkwarden-cloud-production.up.railway.app");
   });
 
   it("still enforces https for a pinned non-local host", () => {

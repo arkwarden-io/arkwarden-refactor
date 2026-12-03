@@ -40,7 +40,7 @@ describe("terraform_advise", () => {
     writeFileSync(
       join(dir, "net/sg.tf"),
       [
-        "# infraweaver:ignore:checkov:CKV_AWS_24: bastion is IP-allowlisted upstream",
+        "# arkwarden:ignore:checkov:CKV_AWS_24: bastion is IP-allowlisted upstream",
         'resource "aws_security_group" "bastion" {}',
       ].join("\n"),
     );
@@ -118,7 +118,7 @@ describe("terraform_advise", () => {
       writeFileSync(
         join(dir, "net/sg.tf"),
         [
-          "# infraweaver:ignore:checkov:CKV_AWS_24: trust me",
+          "# arkwarden:ignore:checkov:CKV_AWS_24: trust me",
           'resource "aws_security_group" "bastion" {}',
         ].join("\n"),
       );
@@ -134,7 +134,7 @@ describe("terraform_advise", () => {
       writeFileSync(
         join(dir, "net/sg.tf"),
         [
-          "# infraweaver:ignore:checkov:CKV_AWS_24: bastion is IP-allowlisted upstream",
+          "# arkwarden:ignore:checkov:CKV_AWS_24: bastion is IP-allowlisted upstream",
           'resource "aws_security_group" "bastion" {}',
         ].join("\n"),
       );
@@ -167,7 +167,7 @@ describe("terraform_advise", () => {
 
     it("reads the suppression policy from the base ref, not the change", () => {
       writeFileSync(
-        join(dir, ".infraweaver.yml"),
+        join(dir, ".arkwarden.yml"),
         [
           "suppressions:",
           "  - rule: checkov:CKV_AWS_18",

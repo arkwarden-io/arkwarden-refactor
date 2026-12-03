@@ -11,7 +11,7 @@ import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { getTempDir } from "#app/utils/env";
 import { resolveBodyAssets } from "#app/utils/github/body";
-import { stripExistingFooter } from "#app/utils/github/buildInfraweaverFooter";
+import { stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
 import { log } from "#app/utils/log";
 import { type HunkHeader, parseDiffLines } from "#app/utils/unifiedDiff";
 
@@ -82,7 +82,7 @@ query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
  * Lightweight PAGINATED query for the approval and duplicate gates. It fetches
  * each thread's resolved/outdated state, its anchor span, and its ROOT author
  * (oldest comment, hence `comments(first: 1)`) — everything
- * {@link listOpenInfraweaverThreads} needs and nothing more. Distinct from
+ * {@link listOpenArkwardenThreads} needs and nothing more. Distinct from
  * {@link REVIEW_THREADS_QUERY} (pages of `first: 100` with full comment
  * bodies) precisely because the invariant must hold on PRs with more than 100
  * threads: a silent first-page cap would let a finding beyond thread #100 slip
@@ -141,7 +141,7 @@ export type OutstandingThreadsResponse = {
   } | null;
 };
 
-export type OpenInfraweaverThread = {
+export type OpenArkwardenThread = {
   isOutdated: boolean;
   /** anchor span on the current diff — absent for an outdated thread */
   span?: ThreadSpan;
@@ -159,7 +159,7 @@ export type OpenInfraweaverThread = {
 
 /**
  * Every unresolved review thread on a PR whose ROOT comment was authored by
- * Infraweaver's bot — the full set of open Infraweaver findings on the PR.
+ * Arkwarden's bot — the full set of open Arkwarden findings on the PR.
  *
  * Human-reviewer threads are excluded: they belong to those reviewers to
  * resolve. Walks every page (bounded) so a long-lived PR with >100 threads
@@ -171,13 +171,13 @@ export type OpenInfraweaverThread = {
  * for the approval gate, but carries no line range the duplicate gate could
  * compare against.
  */
-export async function listOpenInfraweaverThreads(input: {
+export async function listOpenArkwardenThreads(input: {
   octokit: Octokit;
   owner: string;
   name: string;
   pullNumber: number;
-}): Promise<OpenInfraweaverThread[]> {
-  const open: OpenInfraweaverThread[] = [];
+}): Promise<OpenArkwardenThread[]> {
+  const open: OpenArkwardenThread[] = [];
   let cursor: string | null = null;
   // bound the walk so a misbehaving cursor can't loop forever; 50 pages = 5000
   // threads, orders of magnitude beyond any real PR.
@@ -204,7 +204,7 @@ export async function listOpenInfraweaverThreads(input: {
         ? { login: root.author.login, type: root.author.__typename }
         : null;
       if (!root || !isOwnReviewComment(author, root.body)) continue;
-      const entry: OpenInfraweaverThread = { isOutdated: thread.isOutdated === true };
+      const entry: OpenArkwardenThread = { isOutdated: thread.isOutdated === true };
       if (thread.id) entry.id = thread.id;
       if (typeof root.databaseId === "number") entry.rootCommentId = root.databaseId;
       const marker = parseCommentMarker(root.body);
@@ -458,7 +458,7 @@ function threadHasThumbsUpFrom(thread: ReviewThread, username: string): boolean 
 
 /**
  * render 👍/👎 totals as a `reactions=` tag attribute so the agent sees
- * human feedback on its findings inline with the thread (a 👎 on a infraweaver
+ * human feedback on its findings inline with the thread (a 👎 on an arkwarden
  * root comment is false-positive signal; see the IncrementalReview prompt).
  * Only the thumbs contents — the other six reaction types carry no
  * accept/reject semantics — and only when at least one is nonzero, so the

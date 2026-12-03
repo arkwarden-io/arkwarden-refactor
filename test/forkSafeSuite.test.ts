@@ -137,12 +137,12 @@ describe("test.yml fork wiring", () => {
   it("checks the Cloud UI out beside this repo on trusted runs, and only requires it when it is there", () => {
     const token = steps.find((step) => step.id === "siblings");
     expect(token?.uses).toContain("actions/create-github-app-token@");
-    expect(token?.with.repositories).toBe("infraweaver-ui");
+    expect(token?.with.repositories).toBe("arkwarden-cloud");
     expect(token?.with["permission-contents"]).toBe("read");
-    const checkout = steps.find((step) => step.with?.path === ".siblings/infraweaver-ui");
+    const checkout = steps.find((step) => step.with?.path === ".siblings/arkwarden-cloud");
     expect(checkout?.with["persist-credentials"]).toBe(false);
     const link = steps.find((step) => String(step.run).includes("ln -s"));
-    expect(link?.run).toContain("../infraweaver-ui");
+    expect(link?.run).toContain("../arkwarden-cloud");
     for (const step of [token, checkout, link]) {
       expect(trustedOnlyStep(step as Record<string, any>), String(step?.name)).toBe(true);
     }

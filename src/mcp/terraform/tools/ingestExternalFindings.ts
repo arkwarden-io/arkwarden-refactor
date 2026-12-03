@@ -45,10 +45,10 @@ import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 
 const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
-    "path to a CSPM / external-findings JSON file. Defaults to $INFRAWEAVER_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
+    "path to a CSPM / external-findings JSON file. Defaults to $ARKWARDEN_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
   ),
   "iac_inventory?": type.string.describe(
-    "path to Import's OCSF inventory (`infraharvest export --format ocsf`, schema infraharvest/ocsf-inventory/v1). When given, each alert is joined to the exact Terraform address and file by its cloud resource id before the HCL heuristic runs. Defaults to $INFRAWEAVER_IAC_INVENTORY_PATH; with neither, only the heuristic runs.",
+    "path to Import's OCSF inventory (`infraharvest export --format ocsf`, schema infraharvest/ocsf-inventory/v1). When given, each alert is joined to the exact Terraform address and file by its cloud resource id before the HCL heuristic runs. Defaults to $ARKWARDEN_IAC_INVENTORY_PATH; with neither, only the heuristic runs.",
   ),
   "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
@@ -229,7 +229,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
   return tool({
     name: "ingest_external_findings",
     description:
-      "Ingest a CSPM / external cloud-security feed — native `infraweaver.external-findings/v1` OR a Prowler " +
+      "Ingest a CSPM / external cloud-security feed — native `arkwarden.external-findings/v1` OR a Prowler " +
       "OCSF file (`*.ocsf.json`), auto-detected — and map each alert " +
       "to the exact Terraform resource in the repo, so a runtime cloud finding can enter Remediate WITHOUT " +
       `${PRODUCT_NAME} holding cloud credentials — the customer's tool holds them and emits the JSON; we only read ` +
@@ -256,9 +256,9 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // guard as much as the argument does: it resolves inside the PR's own
       // checkout, so committing `external-findings.json` as a symlink aims it
       // anywhere on the runner WITHOUT needing to influence the agent at all.
-      // Only $INFRAWEAVER_EXTERNAL_FINDINGS_PATH stays free — it is set by the
+      // Only $ARKWARDEN_EXTERNAL_FINDINGS_PATH stays free — it is set by the
       // operator's workflow, not by the pull request.
-      const envPath = actionEnv.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      const envPath = actionEnv.ARKWARDEN_EXTERNAL_FINDINGS_PATH;
       let feedPath: string;
       // the agent-named and repo-default paths show workspace-relative; the
       // operator's env path shows as its bare file name — never a runner path.
@@ -307,7 +307,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       if (fed.kind === "absent") {
         return unusableFeed(
           "external_findings_not_found",
-          `no external-findings file at ${shown} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
+          `no external-findings file at ${shown} (set the path arg or $ARKWARDEN_EXTERNAL_FINDINGS_PATH)`,
         );
       }
       const raw = fed.text;
@@ -362,7 +362,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         if (feed instanceof type.errors) {
           return unusableFeed(
             "external_findings_invalid",
-            `external-findings file at ${shown} does not match a supported shape (infraweaver.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
+            `external-findings file at ${shown} does not match a supported shape (arkwarden.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
           );
         }
         findings = feed.findings;
@@ -373,7 +373,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       const loaded = loadInventory(
         cwd,
         input.iac_inventory,
-        actionEnv.INFRAWEAVER_IAC_INVENTORY_PATH,
+        actionEnv.ARKWARDEN_IAC_INVENTORY_PATH,
       );
       if (loaded && !loaded.used) {
         log.warning(

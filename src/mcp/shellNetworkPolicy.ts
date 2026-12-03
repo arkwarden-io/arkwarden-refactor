@@ -1,6 +1,6 @@
 /**
  * What the sandboxed shell may reach, and how a repo changes it (SEC-06): the
- * default allow-list and the parsing of the two `.infraweaver.yml` keys that
+ * default allow-list and the parsing of the two `.arkwarden.yml` keys that
  * adjust it. Pure, with no imports, so the docs generator and the config
  * resolver can read it without pulling in the run's logging or the proxy. The
  * mechanism that enforces it is `shellNetwork.ts` and `shellEgressProxy.ts`.

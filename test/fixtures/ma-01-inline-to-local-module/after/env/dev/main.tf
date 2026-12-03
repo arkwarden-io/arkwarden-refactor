@@ -23,7 +23,7 @@ provider "aws" {
 module "data" {
   source = "../../modules/s3"
 
-  bucket_name        = "infraweaver-fixture-dev-data"
+  bucket_name        = "arkwarden-fixture-dev-data"
   versioning_enabled = true
 
   tags = {

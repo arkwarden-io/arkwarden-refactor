@@ -35,7 +35,7 @@ import { runnerEnv } from "#app/utils/processEnv";
  * agent-readable OS temp root. Keep this in sync with the deny check in
  * `src/mcp/upload.ts`.
  */
-export const MODULE_FETCH_CRED_SUBDIR = ".infraweaver-credentials";
+export const MODULE_FETCH_CRED_SUBDIR = ".arkwarden-credentials";
 
 /** the `x-access-token:<token>` Basic header value Git sends per request. */
 function basicAuthHeader(token: string): string {

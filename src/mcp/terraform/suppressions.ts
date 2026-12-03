@@ -12,8 +12,8 @@ import {
 } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
+import { ARKWARDEN_CONFIG_FILENAMES } from "#app/utils/config/arkwardenConfig";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
-import { INFRAWEAVER_CONFIG_FILENAMES } from "#app/utils/config/infraweaverConfig";
 import { runnerEnv } from "#app/utils/processEnv";
 
 type SuppressionSource = ConcernSuppression["source"];
@@ -34,7 +34,7 @@ export interface Suppression {
    *  instead of the whole file. Policy entries have none. */
   line?: number;
   /** Set when this came from a NATIVE scanner skip directive (checkov/tfsec/trivy)
-   *  rather than a `#infraweaver:ignore`. The owning scanner already honours it; we
+   *  rather than a `#arkwarden:ignore`. The owning scanner already honours it; we
    *  carry the provenance so the unified audit trail shows where it came from. */
   tool?: string;
 }
@@ -51,13 +51,13 @@ const NAMESPACES: ReadonlySet<string> = new Set([
   "tfsec",
   "terraform-fmt",
   "terraform-validate",
-  // the native rule pack — `#infraweaver:ignore:infraweaver:<rule>: reason`. The bare
-  // form (`#infraweaver:ignore:<rule>: reason`) also works via `ruleMatches`.
+  // the native rule pack — `#arkwarden:ignore:arkwarden:<rule>: reason`. The bare
+  // form (`#arkwarden:ignore:<rule>: reason`) also works via `ruleMatches`.
   NATIVE_SOURCE,
 ]);
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const INLINE_DIRECTIVE = /#\s*infraweaver:ignore:(.+)$/i;
+const INLINE_DIRECTIVE = /#\s*arkwarden:ignore:(.+)$/i;
 const EXPIRES_TOKEN = /\b(?:expires|until)=(\d{4}-\d{2}-\d{2})\b/i;
 
 function splitRuleAndReason(rest: string): { rule: string; reason: string } | null {
@@ -102,7 +102,7 @@ export function parseInlineSuppressions(content: string, file: string): ParsedSu
     const split = splitRuleAndReason((directive[1] ?? "").trim());
     if (!split) {
       warnings.push(
-        `${file}:${i + 1}: #infraweaver:ignore needs <rule>:<reason> — "${line.trim()}" ignored`,
+        `${file}:${i + 1}: #arkwarden:ignore needs <rule>:<reason> — "${line.trim()}" ignored`,
       );
       continue;
     }
@@ -117,7 +117,7 @@ export function parseInlineSuppressions(content: string, file: string): ParsedSu
     // reason — it falls into the existing "needs a reason" warning below.
     const reason = neutralizeMarkup(rawReason);
     if (!reason) {
-      warnings.push(`${file}:${i + 1}: #infraweaver:ignore needs a reason — ignored`);
+      warnings.push(`${file}:${i + 1}: #arkwarden:ignore needs a reason — ignored`);
       continue;
     }
     suppressions.push({
@@ -140,9 +140,9 @@ interface NativePattern {
 }
 
 // Native scanner skip directives. The owning scanner already honours these (so the
-// finding never reaches Infraweaver), but we parse them too so a native skip is
-// VISIBLE in Infraweaver's unified audit trail — carrying the scanner provenance —
-// instead of silently vanishing. `#infraweaver:ignore` (above) remains the portable,
+// finding never reaches Arkwarden), but we parse them too so a native skip is
+// VISIBLE in Arkwarden's unified audit trail — carrying the scanner provenance —
+// instead of silently vanishing. `#arkwarden:ignore` (above) remains the portable,
 // reason-mandatory form; these stay honoured by their own scanners (pass-through).
 const NATIVE_PATTERNS: readonly NativePattern[] = [
   // checkov:skip=CKV_AWS_20[:optional reason]
@@ -212,7 +212,7 @@ export function collectNativeSkips(content: string, file: string): NativeSkip[] 
 /**
  * Parse native scanner skip directives (`#checkov:skip=…`, `#tfsec:ignore:…`,
  * `#trivy:ignore:…`) into the unified `Suppression` shape so they can be honoured
- * and audited alongside `#infraweaver:ignore`. Native skips don't mandate a reason
+ * and audited alongside `#arkwarden:ignore`. Native skips don't mandate a reason
  * (their tools don't), so a synthetic one records the provenance. The rule is
  * namespaced (`checkov:CKV_AWS_20`) so it matches a surviving concern's `rule_id`.
  */
@@ -233,7 +233,7 @@ export function parseNativeSuppressions(content: string, file: string): ParsedSu
 
 /**
  * Native skips that NO concern corresponds to — the owning scanner already dropped
- * the finding (or the rule never fired), so the skip is invisible to Infraweaver's
+ * the finding (or the rule never fired), so the skip is invisible to Arkwarden's
  * gate and posture. Surfacing these keeps scanner-native suppressions auditable
  * (a `#checkov:skip` can silently hide a real issue forever). A skip "matches" a
  * concern when its rule matches (exact / bare / `:suffix`) AND the file is the same.
@@ -379,7 +379,7 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
 
 export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
-  for (const name of INFRAWEAVER_CONFIG_FILENAMES) {
+  for (const name of ARKWARDEN_CONFIG_FILENAMES) {
     let raw: string;
     try {
       raw = readFileSync(join(root, name), "utf-8");

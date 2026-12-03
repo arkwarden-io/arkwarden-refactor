@@ -1,8 +1,8 @@
 /**
  * Shareable config presets — the Renovate `extends:` analog.
  *
- * A repo can write `extends: [infraweaver:recommended]` (or `:strict`,
- * `:ukCyberEssentials`) in `.infraweaver.yml`/`.infraweaver.json` instead of spelling
+ * A repo can write `extends: [arkwarden:recommended]` (or `:strict`,
+ * `:ukCyberEssentials`) in `.arkwarden.yml`/`.arkwarden.json` instead of spelling
  * out every policy knob. A preset is just a named bundle of the SAME repo-level
  * keys the file already supports, so resolution is a plain merge with a strict
  * precedence chain:
@@ -15,22 +15,19 @@
  * licence gate (a named non-permissive tool is still the repo owner's opt-in).
  */
 
-import type {
-  InfraweaverConfigKey,
-  InfraweaverFileValues,
-} from "#app/utils/config/infraweaverConfig";
+import type { ArkwardenConfigKey, ArkwardenFileValues } from "#app/utils/config/arkwardenConfig";
 
 /** A preset is a partial bundle of the repo-level config keys. */
-export type Preset = InfraweaverFileValues;
+export type Preset = ArkwardenFileValues;
 
 /**
  * The built-in preset registry. Values are written in the SAME normalized string
  * shape the file parser produces, so they feed the existing input parsers as-is.
  */
-export const INFRAWEAVER_PRESETS: Readonly<Record<string, Preset>> = {
+export const ARKWARDEN_PRESETS: Readonly<Record<string, Preset>> = {
   // Balanced defaults for most repos: act on medium+ findings, one PR per file
   // (small blast radius), escalate only high-severity security to a human.
-  "infraweaver:recommended": {
+  "arkwarden:recommended": {
     scan_scope: "full",
     severity_threshold: "medium",
     grouping: "file",
@@ -38,7 +35,7 @@ export const INFRAWEAVER_PRESETS: Readonly<Record<string, Preset>> = {
   },
   // Strict posture: surface everything (low+), run the full toolchain, group a
   // rule's fixes into one sweeping PR, and escalate medium+ security to a human.
-  "infraweaver:strict": {
+  "arkwarden:strict": {
     scan_scope: "full",
     severity_threshold: "low",
     grouping: "rule",
@@ -47,7 +44,7 @@ export const INFRAWEAVER_PRESETS: Readonly<Record<string, Preset>> = {
   },
   // Tuned for UK Cyber Essentials: the CE-relevant scanners, all severities, with
   // human review for high-severity security findings.
-  "infraweaver:ukCyberEssentials": {
+  "arkwarden:ukCyberEssentials": {
     scan_scope: "full",
     severity_threshold: "low",
     grouping: "file",
@@ -57,7 +54,7 @@ export const INFRAWEAVER_PRESETS: Readonly<Record<string, Preset>> = {
 };
 
 export interface ResolvedPresets {
-  values: InfraweaverFileValues;
+  values: ArkwardenFileValues;
   warnings: string[];
 }
 
@@ -67,19 +64,19 @@ export interface ResolvedPresets {
  * ones; the caller then overlays the file's own explicit keys on top.
  */
 export function resolvePresets(names: readonly string[]): ResolvedPresets {
-  const values: InfraweaverFileValues = {};
+  const values: ArkwardenFileValues = {};
   const warnings: string[] = [];
   for (const raw of names) {
     const name = raw.trim();
     if (!name) continue;
-    const preset = INFRAWEAVER_PRESETS[name];
+    const preset = ARKWARDEN_PRESETS[name];
     if (!preset) {
-      const known = Object.keys(INFRAWEAVER_PRESETS).join(", ");
+      const known = Object.keys(ARKWARDEN_PRESETS).join(", ");
       warnings.push(`extends: unknown preset "${name}" — ignored (known: ${known})`);
       continue;
     }
     for (const [key, value] of Object.entries(preset)) {
-      values[key as InfraweaverConfigKey] = value as string;
+      values[key as ArkwardenConfigKey] = value as string;
     }
   }
   return { values, warnings };

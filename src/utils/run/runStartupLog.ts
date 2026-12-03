@@ -19,8 +19,8 @@ function resolveModelForLog(ctx: {
   payload: ResolvedPayload;
   resolvedModel: string | undefined;
 }): string {
-  const envModel = actionEnv.INFRAWEAVER_MODEL?.trim();
-  if (envModel) return `${envModel} (override via INFRAWEAVER_MODEL)`;
+  const envModel = actionEnv.ARKWARDEN_MODEL?.trim();
+  if (envModel) return `${envModel} (override via ARKWARDEN_MODEL)`;
   if (ctx.resolvedModel && ctx.payload.model && ctx.payload.model !== ctx.resolvedModel) {
     return `${ctx.resolvedModel} (resolved from ${ctx.payload.model})`;
   }
@@ -30,9 +30,9 @@ function resolveModelForLog(ctx: {
 }
 
 function resolveAgentForLog(ctx: { agentName: string; resolvedModel: string | undefined }): string {
-  const envAgent = actionEnv.INFRAWEAVER_AGENT?.trim();
+  const envAgent = actionEnv.ARKWARDEN_AGENT?.trim();
   if (envAgent && envAgent === ctx.agentName) {
-    return `${ctx.agentName} (override via INFRAWEAVER_AGENT)`;
+    return `${ctx.agentName} (override via ARKWARDEN_AGENT)`;
   }
   if (ctx.agentName === "claude" && ctx.resolvedModel) {
     return `${ctx.agentName} (auto-selected for ${ctx.resolvedModel})`;

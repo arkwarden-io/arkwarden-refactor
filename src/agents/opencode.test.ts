@@ -35,7 +35,7 @@ import {
   runTurnGuarded,
   startInnerActivityWatchdog,
 } from "#app/agents/opencode";
-import { INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME } from "#app/agents/opencodePlugin";
+import { ARKWARDEN_OPENCODE_GATE_PLUGIN_FILENAME } from "#app/agents/opencodePlugin";
 import { runPostRunRetryLoop } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
@@ -198,13 +198,13 @@ describe("buildSecurityConfig", () => {
     });
   });
 
-  it("injects the infraweaver MCP server with the extended tool timeout and bearer auth", () => {
+  it("injects the arkwarden MCP server with the extended tool timeout and bearer auth", () => {
     const config = parseConfig(undefined);
-    expect(config.mcp.infraweaver).toEqual({
+    expect(config.mcp.arkwarden).toEqual({
       type: "remote",
       url: MCP_URL,
       // env-expansion placeholder — opencode resolves {env:VAR} from its env.
-      headers: { Authorization: "Bearer {env:INFRAWEAVER_MCP_TOKEN}" },
+      headers: { Authorization: "Bearer {env:ARKWARDEN_MCP_TOKEN}" },
       timeout: 300_000,
     });
   });
@@ -226,11 +226,11 @@ describe("buildSecurityConfig", () => {
         command: ["docker", "run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
         enabled: true,
       });
-      // the infraweaver server is unaffected by the second registration.
-      expect(config.mcp.infraweaver).toEqual({
+      // the arkwarden server is unaffected by the second registration.
+      expect(config.mcp.arkwarden).toEqual({
         type: "remote",
         url: MCP_URL,
-        headers: { Authorization: "Bearer {env:INFRAWEAVER_MCP_TOKEN}" },
+        headers: { Authorization: "Bearer {env:ARKWARDEN_MCP_TOKEN}" },
         timeout: 300_000,
       });
     } finally {
@@ -1290,7 +1290,7 @@ describe("processTerminalToolPart", () => {
     processTerminalToolPart(
       ctx,
       sdkToolPart({
-        tool: "infraweaver_report_progress",
+        tool: "arkwarden_report_progress",
         callID: "call_rp",
         status: "completed",
       }),
@@ -1527,7 +1527,7 @@ describe("runPromptTurn", () => {
     expect(result.success).toBe(true);
     expect(result.output).toBe("turn answer");
     expect(result.usage).toEqual({
-      agent: "infraweaver",
+      agent: "arkwarden",
       inputTokens: 115,
       outputTokens: 25,
       cacheReadTokens: 10,
@@ -1562,7 +1562,7 @@ describe("runPromptTurn", () => {
 
     expect(result.success).toBe(true);
     expect(result.usage).toEqual({
-      agent: "infraweaver",
+      agent: "arkwarden",
       inputTokens: 57, // 50 + cache read 3 + cache write 4
       outputTokens: 9,
       cacheReadTokens: 3,
@@ -1786,7 +1786,7 @@ describe("buildUsage", () => {
     turn.costUsd = 1.5;
 
     expect(buildUsage(turn, assistantInfo())).toEqual({
-      agent: "infraweaver",
+      agent: "arkwarden",
       inputTokens: 130,
       outputTokens: 30,
       cacheReadTokens: 20,
@@ -1878,7 +1878,7 @@ describe("opencode.run", () => {
     todoTracker: ReturnType<typeof makeTodoTracker>;
     onToolUse: ReturnType<typeof vi.fn>;
   } {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-opencode-run-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-opencode-run-"));
     tempDirs.push(dir);
     const toolState = {
       dispatchMetrics: new DispatchRecorder(),
@@ -1984,7 +1984,7 @@ describe("opencode.run", () => {
     expect(result.success).toBe(true);
     expect(result.output).toBe("all done");
     expect(result.usage).toEqual({
-      agent: "infraweaver",
+      agent: "arkwarden",
       inputTokens: 115,
       outputTokens: 25,
       cacheReadTokens: 10,
@@ -2017,8 +2017,8 @@ describe("opencode.run", () => {
     expect(seedModelsCatalog).toHaveBeenCalledWith(join(ctx.tmpdir, ".cache"));
     expect(spawnOptions.env.PWD).toBe(process.cwd());
     // the MCP bearer token reaches the opencode server via env so it can expand
-    // {env:INFRAWEAVER_MCP_TOKEN} in the remote-MCP Authorization header.
-    expect(spawnOptions.env.INFRAWEAVER_MCP_TOKEN).toBe(MCP_TOKEN);
+    // {env:ARKWARDEN_MCP_TOKEN} in the remote-MCP Authorization header.
+    expect(spawnOptions.env.ARKWARDEN_MCP_TOKEN).toBe(MCP_TOKEN);
     const securityConfig = JSON.parse(
       spawnOptions.env.OPENCODE_CONFIG_CONTENT ?? "{}",
     ) as ParsedSecurityConfig;
@@ -2041,13 +2041,7 @@ describe("opencode.run", () => {
     // gate plugin dropped into the tmpdir-redirected XDG plugin dir
     expect(
       existsSync(
-        join(
-          ctx.tmpdir,
-          ".config",
-          "opencode",
-          "plugin",
-          INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME,
-        ),
+        join(ctx.tmpdir, ".config", "opencode", "plugin", ARKWARDEN_OPENCODE_GATE_PLUGIN_FILENAME),
       ),
     ).toBe(true);
 
@@ -2090,8 +2084,8 @@ describe("opencode.run", () => {
   it("redirects XDG_DATA_HOME and strips OPENAI_API_KEY when codex auth is installed", async () => {
     vi.stubEnv("OPENAI_API_KEY", "sk-should-be-stripped");
     installCodexAuthMock.mockReturnValue({
-      authPath: "/var/lib/infraweaver/opencode/auth.json",
-      xdgDataHome: "/var/lib/infraweaver",
+      authPath: "/var/lib/arkwarden/opencode/auth.json",
+      xdgDataHome: "/var/lib/arkwarden",
       originalRefresh: "refresh-token-1",
     });
     const { ctx } = makeRunCtx();
@@ -2102,7 +2096,7 @@ describe("opencode.run", () => {
     const spawnOptions = nodeSpawnMock.mock.calls[0]?.[2] as {
       env: NodeJS.ProcessEnv;
     };
-    expect(spawnOptions.env.XDG_DATA_HOME).toBe("/var/lib/infraweaver");
+    expect(spawnOptions.env.XDG_DATA_HOME).toBe("/var/lib/arkwarden");
     expect("OPENAI_API_KEY" in spawnOptions.env).toBe(false);
   });
 
@@ -2293,7 +2287,7 @@ describe("watchdog re-arm and per-turn abort", () => {
 });
 
 describe("watchdogBudgetMs", () => {
-  const ENV = "INFRAWEAVER_E2E_ACTIVITY_TIMEOUT_MS";
+  const ENV = "ARKWARDEN_E2E_ACTIVITY_TIMEOUT_MS";
   afterEach(() => {
     delete process.env[ENV];
   });

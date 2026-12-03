@@ -22,7 +22,7 @@ vi.mock("#app/utils/github/github", () => ({
   parseRepoContext: () => ({ owner: "acme", name: "infra" }),
 }));
 vi.mock("#app/utils/cloud/apiUrl", () => ({
-  cloudOidcAudience: () => "infraweaver-api",
+  cloudOidcAudience: () => "arkwarden-api",
 }));
 vi.mock("#app/utils/cli", () => ({ log: { info: vi.fn(), warning: vi.fn() } }));
 
@@ -48,12 +48,12 @@ beforeEach(() => {
 
 describe("resolveRunContextData — Cloud bearer selection", () => {
   it("uses the api_token as the run-context bearer when set (org-token path)", async () => {
-    getInput.mockImplementation((n) => (n === "api_token" ? "iwvr_orgtoken" : ""));
+    getInput.mockImplementation((n) => (n === "api_token" ? "akw_orgtoken" : ""));
 
     await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
 
     expect(fetchRunContext).toHaveBeenCalledWith(
-      expect.objectContaining({ token: "iwvr_orgtoken" }),
+      expect.objectContaining({ token: "akw_orgtoken" }),
     );
   });
 
@@ -69,11 +69,11 @@ describe("resolveRunContextData — Cloud bearer selection", () => {
   });
 
   it("masks the run token the Cloud mints, as it does the org token", async () => {
-    fetchRunContext.mockResolvedValue({ ...RC, apiToken: "iwvr_minted_run_token" });
+    fetchRunContext.mockResolvedValue({ ...RC, apiToken: "akw_minted_run_token" });
 
     await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
 
-    expect(setSecret).toHaveBeenCalledWith("iwvr_minted_run_token");
+    expect(setSecret).toHaveBeenCalledWith("akw_minted_run_token");
   });
 
   it("tells run-context whether the fix_memory input is on", async () => {

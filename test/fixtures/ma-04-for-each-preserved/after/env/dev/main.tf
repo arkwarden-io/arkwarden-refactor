@@ -28,7 +28,7 @@ module "data" {
   source   = "../../modules/bucket"
   for_each = local.buckets
 
-  bucket_name = "infraweaver-fixture-dev-${each.key}"
+  bucket_name = "arkwarden-fixture-dev-${each.key}"
 
   tags = {
     Environment = "dev"

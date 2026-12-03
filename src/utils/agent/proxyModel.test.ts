@@ -112,7 +112,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate,
       plan: "payg",
-      credential: "iwvr_x",
+      credential: "akw_x",
       resolveAgent,
       mint: mintWith({ ok: true, token: "t", endpoint: "e" }),
     });
@@ -124,7 +124,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate,
       plan: "none",
-      credential: "iwvr_x",
+      credential: "akw_x",
       resolveAgent,
       mint: mintWith({ ok: true, token: "t", endpoint: "e" }),
     });
@@ -135,7 +135,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
-      credential: "iwvr_x",
+      credential: "akw_x",
       resolveAgent,
       mint: mintWith({ ok: true, token: "tmpx_t", endpoint: "https://proxy" }),
     });
@@ -154,7 +154,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
-      credential: "iwvr_x",
+      credential: "akw_x",
       resolveAgent,
       slug: "anthropic/claude-fable",
       mint: async ({ model }) => {
@@ -173,7 +173,7 @@ describe("applyManagedProxy", () => {
       applyManagedProxy({
         gate: fallbackGate(),
         plan: "payg",
-        credential: "iwvr_x",
+        credential: "akw_x",
         resolveAgent,
         slug: "anthropic/claude-fable",
         mint: mintWith({ ok: false, reason: "requires_upgrade" }),
@@ -186,7 +186,7 @@ describe("applyManagedProxy", () => {
       applyManagedProxy({
         gate: fallbackGate(),
         plan: "payg",
-        credential: "iwvr_x",
+        credential: "akw_x",
         resolveAgent,
         mint: mintWith({ ok: false, reason: "requires_card" }),
       }),
@@ -207,7 +207,7 @@ describe("applyManagedProxy", () => {
       const out = await applyManagedProxy({
         gate,
         plan: "payg",
-        credential: "iwvr_x",
+        credential: "akw_x",
         resolveAgent,
         mint: mintWith({ ok: false, reason: reason as keyof typeof notes }),
       });
@@ -261,7 +261,7 @@ describe("refreshManagedProxyToken", () => {
     await applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
-      credential: "iwvr_x",
+      credential: "akw_x",
       resolveAgent,
       mint: async () => ({
         ok: true,
@@ -300,7 +300,7 @@ describe("refreshManagedProxyToken", () => {
     await engage(3_600_000);
     const { calls, mint } = recordingMint("tmpx_second", 7_200_000);
     expect(await refreshManagedProxyToken({ now: T0 + 56 * 60_000, mint })).toBe(true);
-    expect(calls).toEqual([{ credential: "iwvr_x", model: "anthropic/claude-sonnet" }]);
+    expect(calls).toEqual([{ credential: "akw_x", model: "anthropic/claude-sonnet" }]);
     expect(process.env[key]).toBe("tmpx_second");
     // the new expiry is remembered, so the next check is quiet again
     expect(await refreshManagedProxyToken({ now: T0 + 57 * 60_000, mint })).toBe(false);
@@ -357,7 +357,7 @@ describe("managedCostMultiplier", () => {
     await applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
-      credential: "iwvr_x",
+      credential: "akw_x",
       resolveAgent,
       mint: async () => ({ ok: true, token: "tmpx_t", endpoint: "https://proxy" }),
     });

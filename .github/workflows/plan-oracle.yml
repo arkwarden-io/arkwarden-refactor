@@ -155,7 +155,7 @@ jobs:
       # bound on terraform, not CPU, so parallelism bought nothing anyway.
       - name: Run the plan oracles
         env:
-          INFRAWEAVER_PLAN_ORACLE: "1"
+          ARKWARDEN_PLAN_ORACLE: "1"
           TF_PLUGIN_CACHE_DIR: ~/.terraform.d/plugin-cache
         run: |
           mkdir -p ~/.terraform.d/plugin-cache

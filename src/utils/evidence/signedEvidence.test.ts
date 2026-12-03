@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-evidence-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-evidence-test-"));
   scratchDirs.push(dir);
   return dir;
 }
@@ -49,17 +49,17 @@ describe("selectEvidenceFiles", () => {
     const dir = scratch();
     const files = selectEvidenceFiles({
       ...Object.fromEntries([
-        emitted(dir, "infraweaver-evidence.json", '{"a":1}\n'),
-        emitted(dir, "infraweaver-vex.cdx.json", '{"v":1}\n'),
-        emitted(dir, "infraweaver-oscal.json", '{"o":1}\n'),
+        emitted(dir, "arkwarden-evidence.json", '{"a":1}\n'),
+        emitted(dir, "arkwarden-vex.cdx.json", '{"v":1}\n'),
+        emitted(dir, "arkwarden-oscal.json", '{"o":1}\n'),
         emitted(dir, "plan-notes.md", "# notes\n"),
       ]),
     });
     expect(files.skipped).toEqual([]);
     expect(files.files.map((f) => [f.name, f.role])).toEqual([
-      ["infraweaver-evidence.json", "evidence"],
-      ["infraweaver-oscal.json", "oscal"],
-      ["infraweaver-vex.cdx.json", "vex"],
+      ["arkwarden-evidence.json", "evidence"],
+      ["arkwarden-oscal.json", "oscal"],
+      ["arkwarden-vex.cdx.json", "vex"],
       ["plan-notes.md", "document"],
     ]);
   });
@@ -75,8 +75,8 @@ describe("selectEvidenceFiles", () => {
     const reserved = emitted(dir, "manifest.json", "{}\n");
     mkdirSync(join(dir, "sub"));
     const dup = emitted(join(dir, "sub"), "Real.JSON", "{}\n");
-    const detached = emitted(dir, "infraweaver-evidence.json.sig", "sig\n");
-    const oldBundle = emitted(dir, "infraweaver-evidence.json.sigstore.json", "{}\n");
+    const detached = emitted(dir, "arkwarden-evidence.json.sig", "sig\n");
+    const oldBundle = emitted(dir, "arkwarden-evidence.json.sigstore.json", "{}\n");
 
     const result = selectEvidenceFiles({
       [editedPath]: editedBlobs,

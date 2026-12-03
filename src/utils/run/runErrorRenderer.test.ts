@@ -25,9 +25,9 @@ describe("renderRunError BYOK provider billing exhausted (#835)", () => {
     });
     expect(result.summary).toContain("`deepseek` account is out of credit");
     expect(result.summary).toContain("https://platform.deepseek.com/top_up");
-    expect(result.summary).toContain("### ❌ Infraweaver failed");
+    expect(result.summary).toContain("### ❌ Arkwarden failed");
     expect(result.comment).toContain("`deepseek` account is out of credit");
-    expect(result.comment).not.toContain("### ❌ Infraweaver failed");
+    expect(result.comment).not.toContain("### ❌ Arkwarden failed");
   });
 
   it("matches Anthropic 'credit balance is too low' (#835 Anthropic case)", () => {
@@ -69,7 +69,7 @@ describe("renderRunError OpenCode Zen free-tier gate", () => {
     expect(result.comment).toContain("free tier refused a request");
     expect(result.comment).toContain("`opencode.json`");
     expect(result.comment).toContain(raw);
-    expect(result.summary).toContain("### ❌ Infraweaver failed");
+    expect(result.summary).toContain("### ❌ Arkwarden failed");
   });
 
   it("links Anthropic billing on the host it now lives on", () => {
@@ -95,7 +95,7 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       repo,
       agentDiagnostic: undefined,
     });
-    expect(result.summary).toContain("Infraweaver's free fallback model is no longer available");
+    expect(result.summary).toContain("Arkwarden's free fallback model is no longer available");
     expect(result.summary).toContain("`acme/widget`");
     expect(result.summary).toContain("retired-free-model");
     expect(result.comment).toBe(result.summary);
@@ -107,7 +107,7 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       repo,
       agentDiagnostic: undefined,
     });
-    expect(result.summary).toContain("Infraweaver's free fallback model is no longer available");
+    expect(result.summary).toContain("Arkwarden's free fallback model is no longer available");
     expect(result.summary).toContain("big-pickle");
   });
 
@@ -126,14 +126,14 @@ describe("renderRunError absent credential (upstream #1256)", () => {
     "AI_LoadAPIKeyError: OpenAI API key is missing. Pass it using the 'apiKey' parameter or the OPENAI_API_KEY environment variable.";
 
   it("renders the no-credential CTA on both surfaces, not the rotate-your-key one", () => {
-    vi.stubEnv("API_URL", "https://api.infraweaver.io");
+    vi.stubEnv("API_URL", "https://api.arkwarden.io");
     const result = renderRunError({ errorMessage: raw, repo, agentDiagnostic: undefined });
-    expect(result.summary).toContain("### ❌ Infraweaver failed");
+    expect(result.summary).toContain("### ❌ Arkwarden failed");
     expect(result.summary).toContain("No credential reached the model provider");
     expect(result.comment).toContain("No credential reached the model provider");
     expect(result.comment).toContain("/console/acme/widget");
     expect(result.comment).not.toContain("Rotate the key");
-    expect(result.comment).not.toContain("### ❌ Infraweaver failed");
+    expect(result.comment).not.toContain("### ❌ Arkwarden failed");
   });
 });
 
@@ -159,7 +159,7 @@ describe("renderRunError BYOK setup incomplete (upstream #1306)", () => {
     "Google Vertex AI model selected but required configuration is missing: VERTEX_LOCATION.\n\nadd the missing secret(s)…";
 
   it("passes the routing-slug refusal through to the PR comment verbatim", () => {
-    vi.stubEnv("API_URL", "https://api.infraweaver.io");
+    vi.stubEnv("API_URL", "https://api.arkwarden.io");
     const result = renderRunError({
       errorMessage: routingSlugRaw,
       repo,
@@ -174,7 +174,7 @@ describe("renderRunError BYOK setup incomplete (upstream #1306)", () => {
   it("passes the per-provider validator message through too", () => {
     const result = renderRunError({ errorMessage: validatorRaw, repo, agentDiagnostic: undefined });
     expect(result.comment).toContain("VERTEX_LOCATION");
-    expect(result.summary).toContain("### ❌ Infraweaver failed");
+    expect(result.summary).toContain("### ❌ Arkwarden failed");
   });
 
   it("does not republish text that merely QUOTES a setup error", () => {
@@ -189,7 +189,7 @@ describe("renderRunError BYOK setup incomplete (upstream #1306)", () => {
 
 describe("renderRunError hang explanation (upstream #1183, #1258)", () => {
   const diagnostic = (overrides: Partial<AgentDiagnostic>): AgentDiagnostic => ({
-    label: "Infraweaver",
+    label: "Arkwarden",
     recentStderr: [],
     lastProviderError: undefined,
     eventCount: 3,

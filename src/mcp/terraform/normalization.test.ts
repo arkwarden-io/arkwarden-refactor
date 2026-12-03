@@ -26,7 +26,7 @@ import { NormalizationCandidatesTool } from "#app/mcp/terraform/tools/normalizat
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-normalize-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-normalize-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
@@ -224,7 +224,7 @@ describe("findNormalizationCandidates (workspace)", () => {
 describe("legacy-interpolation / legacy-block-assignment (the native rules)", () => {
   const ids = (files: SourceFile[]) =>
     scanNormalizationRules(files)
-      .map((c) => c.rule_id.replace("infraweaver:", ""))
+      .map((c) => c.rule_id.replace("arkwarden:", ""))
       .sort();
 
   /** an interpolation inside a map literal — a position `terraform fmt` leaves. */

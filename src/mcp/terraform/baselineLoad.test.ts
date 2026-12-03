@@ -11,11 +11,11 @@ import { loadBaseline, loadBaselineWithMeta } from "#app/mcp/terraform/baseline"
  * whole backlog. Both loaders must fail SOFT (null) on absent/unreadable/
  * malformed input — never throw mid-scan.
  */
-const BASELINE_FILENAME = ".infraweaver.baseline.json";
+const BASELINE_FILENAME = ".arkwarden.baseline.json";
 const dirs: string[] = [];
 
 function tempRepo(contents?: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-baseline-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-baseline-"));
   dirs.push(dir);
   if (contents !== undefined) writeFileSync(join(dir, BASELINE_FILENAME), contents, "utf-8");
   return dir;

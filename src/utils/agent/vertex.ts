@@ -41,7 +41,7 @@ export function readProjectIdFromVertexServiceAccountJson(): string | undefined 
 }
 
 function createSecretDir(): string {
-  const base = actionEnv.INFRAWEAVER_SECRET_HOME || runnerEnv.HOME || homedir();
+  const base = actionEnv.ARKWARDEN_SECRET_HOME || runnerEnv.HOME || homedir();
   const secretDir = join(base, `.${PRODUCT_SLUG}`, "secrets", randomUUID());
   mkdirSync(secretDir, { recursive: true, mode: 0o700 });
   return secretDir;

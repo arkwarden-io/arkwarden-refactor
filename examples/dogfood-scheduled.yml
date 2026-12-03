@@ -1,23 +1,23 @@
-# Example: the DOGFOOD recipe — run Infraweaver on a real Terraform repo on a
+# Example: the DOGFOOD recipe — run Arkwarden on a real Terraform repo on a
 # schedule and measure the P1 "done-when": ≥80% of merged remediation PRs need NO
 # hand-edit, sustained over two consecutive weeks.
 #
 # Point this at the sanctioned dogfood target (terraform-aws-repo-examples), NOT
 # at production infra. Each run opens a small, bounded batch of fix PRs; a human
-# reviews + merges them; Infraweaver Cloud records whether each merge needed
+# reviews + merges them; Arkwarden Cloud records whether each merge needed
 # edits. That record is made server-side, not by this workflow: the run that
 # OPENS a PR is long finished by the time a human merges it, so only the Cloud is
-# still around to observe the close. `npm run dogfood:metrics` (in infraweaver-ui)
+# still around to observe the close. `npm run dogfood:metrics` (in arkwarden-cloud)
 # reads those outcomes and prints the gate verdict.
 #
 # The merge-without-edit RATE is what proves the Action is good enough to ship the
-# Infraweaver Action confidently — it's an OUTCOME only real review-and-merge over time
+# Arkwarden Refactor confidently — it's an OUTCOME only real review-and-merge over time
 # produces; this workflow + the metrics script are the instrument, not the result.
 #
 # Copy into .github/workflows/ of the dogfood repo. Third-party actions below are
 # SHA-pinned (version in the trailing comment); bump the SHA with the version.
 
-name: infraweaver-dogfood
+name: arkwarden-dogfood
 
 on:
   workflow_dispatch: {}
@@ -32,7 +32,7 @@ permissions:
 
 # Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
 concurrency:
-  group: infraweaver-dogfood
+  group: arkwarden-dogfood
   cancel-in-progress: false
 
 jobs:
@@ -67,7 +67,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Remediate the dogfood repo (bounded batch, module-aware)
-        uses: arkwarden-io/infraweaver-action@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: remediate
           severity_threshold: medium
@@ -77,7 +77,7 @@ jobs:
           pr_concurrent_limit: "8"
           push: restricted
           # report the run + its outcomes to Cloud so dogfood:metrics can read them.
-          api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}
+          api_token: ${{ secrets.ARKWARDEN_API_TOKEN }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

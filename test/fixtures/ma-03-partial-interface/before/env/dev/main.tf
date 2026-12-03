@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "data" {
-  bucket = "infraweaver-fixture-dev-data"
+  bucket = "arkwarden-fixture-dev-data"
 
   # Neither of these is exposed by modules/s3.
   force_destroy       = true

@@ -4,7 +4,7 @@ import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
-import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
+import { buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
 import { createOctokit, parseRepoContext } from "#app/utils/github/github";
 import { getGitHubInstallationToken, getMcpTokenRefresh } from "#app/utils/github/token";
 import { runnerEnv } from "#app/utils/processEnv";
@@ -43,7 +43,7 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
     customParts.push(`[${label} ➔](${target})`);
   }
 
-  const footer = buildInfraweaverFooter({
+  const footer = buildArkwardenFooter({
     triggeredBy: true,
     customParts,
     model: ctx.toolState.model,

@@ -7,7 +7,7 @@ import {
 
 const ids = (files: SourceFile[]) =>
   scanVersionRequirements(files)
-    .map((c) => c.rule_id.replace("infraweaver:", ""))
+    .map((c) => c.rule_id.replace("arkwarden:", ""))
     .sort();
 
 /** a conforming root: provider configured, both requirements declared, pinned.
@@ -141,7 +141,7 @@ describe("missing-required-version / missing-required-providers", () => {
         hcl: `# a comment\n\nterraform {\n  required_version = "~> 1.9"\n}\n\nprovider "aws" {}`,
       },
     ]);
-    expect(concern?.rule_id).toBe("infraweaver:missing-required-providers");
+    expect(concern?.rule_id).toBe("arkwarden:missing-required-providers");
     // the fix is an argument INSIDE that block, so that is where a reviewer
     // should be sent — not line 1 of an arbitrary file.
     expect(concern?.location).toEqual({ file: "main.tf", line: 3 });
@@ -273,7 +273,7 @@ provider "aws" {}`,
 
   it("anchors on the required_version line and quotes the constraint", () => {
     const [concern] = scanVersionRequirements(withCore(">= 0.12"));
-    expect(concern?.rule_id).toBe("infraweaver:unpinned-required-version");
+    expect(concern?.rule_id).toBe("arkwarden:unpinned-required-version");
     expect(concern?.location).toEqual({ file: "main.tf", line: 2 });
     expect(concern?.evidence).toContain(`required_version = ">= 0.12"`);
   });

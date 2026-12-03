@@ -31,12 +31,12 @@ function tmp(): string {
 function origin(): { dir: string; base: string } {
   const dir = tmp();
   git(dir, "init", "-q", "-b", "main");
-  writeFileSync(join(dir, ".infraweaver.yml"), "severity_threshold: low\n");
+  writeFileSync(join(dir, ".arkwarden.yml"), "severity_threshold: low\n");
   git(dir, "add", ".");
   git(dir, "commit", "-qm", "base");
   const base = git(dir, "rev-parse", "HEAD");
   git(dir, "checkout", "-q", "-b", "feature");
-  writeFileSync(join(dir, ".infraweaver.yml"), "severity_threshold: critical\n");
+  writeFileSync(join(dir, ".arkwarden.yml"), "severity_threshold: critical\n");
   git(dir, "commit", "-qam", "relax the policy");
   git(dir, "checkout", "-q", "main");
   return { dir, base };
@@ -96,7 +96,7 @@ describe("ensureBaseRef", () => {
     const o = origin();
     const cwd = shallowHead(o.dir);
 
-    const source = readFileAtBaseRef(cwd, "main", ".infraweaver.yml");
+    const source = readFileAtBaseRef(cwd, "main", ".arkwarden.yml");
 
     expect(source).toMatchObject({ kind: "file", raw: "severity_threshold: low\n" });
   });

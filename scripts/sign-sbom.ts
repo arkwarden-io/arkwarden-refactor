@@ -1,24 +1,24 @@
 /**
- * Ed25519-signs the release SBOM (`infraweaver.cdx.json`) so a consumer can prove the
- * dependency inventory they hold is the one Infraweaver published — the signing companion
+ * Ed25519-signs the release SBOM (`arkwarden.cdx.json`) so a consumer can prove the
+ * dependency inventory they hold is the one Arkwarden published — the signing companion
  * to `generate-sbom.ts`. `npm publish --provenance` + `attest-build-provenance` already
  * bind the SBOM to *this build*; this adds an offline, key-based signature verifiable
  * with nothing but the public key, mirroring Cloud's `EVIDENCE_SIGNING_KEY` story and
  * reusing the exact same primitive as the action's runtime evidence signing
- * (`src/mcp/terraform/signing.ts`, verified by `infraweaver verify-evidence`).
+ * (`src/mcp/terraform/signing.ts`, verified by `arkwarden verify-evidence`).
  *
  * Produces two sibling files next to the SBOM:
- *   - `infraweaver.cdx.json.sig`      — the base64 detached Ed25519 signature over the
+ *   - `arkwarden.cdx.json.sig`      — the base64 detached Ed25519 signature over the
  *                                     exact SBOM bytes.
- *   - `infraweaver.cdx.json.sig.json` — the public key (SPKI PEM) + sha256 fingerprint +
+ *   - `arkwarden.cdx.json.sig.json` — the public key (SPKI PEM) + sha256 fingerprint +
  *                                     algorithm, so a verifier needs no side channel.
  *
- * Key: `INFRAWEAVER_SIGNING_KEY` (base64-encoded PKCS#8 Ed25519 PEM) — the same env var
+ * Key: `ARKWARDEN_SIGNING_KEY` (base64-encoded PKCS#8 Ed25519 PEM) — the same env var
  * the runtime signer reads. **Fail-closed**: an unset key aborts (a "sign" step that
  * silently produces nothing is a footgun), a set-but-malformed key throws loudly. Pass
  * `--allow-unsigned` to skip when no key is configured (local runs / pre-secret rollout).
  *
- * - run: `pnpm run sign:sbom` (after `pnpm run sbom`) → infraweaver.cdx.json.sig(.json)
+ * - run: `pnpm run sign:sbom` (after `pnpm run sbom`) → arkwarden.cdx.json.sig(.json)
  * - core signing is covered offline in `test/sign-sbom.test.ts`.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -35,7 +35,7 @@ import {
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
-const SBOM_FILE = "infraweaver.cdx.json";
+const SBOM_FILE = "arkwarden.cdx.json";
 const SIG_FILE = `${SBOM_FILE}.sig`;
 const SIG_META_FILE = `${SBOM_FILE}.sig.json`;
 

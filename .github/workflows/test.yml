@@ -146,7 +146,7 @@ jobs:
       - if: env.FORK_PR != 'true'
         run: pnpm check:unused-exports
       # The contract tests compare fixtures and the generated input manifest with the private
-      # infraweaver-ui. Once the read-only cross-repo App exists (client id in the
+      # arkwarden-cloud. Once the read-only cross-repo App exists (client id in the
       # CROSS_REPO_APP_CLIENT_ID org variable, key in the CROSS_REPO_APP_KEY org secret), CI
       # mints a short-lived contents:read token for that repo alone, checks it out beside this
       # one (after lint and knip, so no scan sees it) and sets CROSS_REPO_REQUIRED, so a
@@ -160,20 +160,20 @@ jobs:
           client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
           private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
           owner: arkwarden-io
-          repositories: infraweaver-ui
+          repositories: arkwarden-cloud
           permission-contents: read
-      - name: Check out infraweaver-ui
+      - name: Check out arkwarden-cloud
         if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: arkwarden-io/infraweaver-ui
+          repository: arkwarden-io/arkwarden-cloud
           token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/infraweaver-ui
+          path: .siblings/arkwarden-cloud
           persist-credentials: false
       # The tests look one level above this repo, where checkout cannot write.
       - name: Place the sibling beside this repo
         if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
-        run: ln -s "$PWD/.siblings/infraweaver-ui" ../infraweaver-ui
+        run: ln -s "$PWD/.siblings/arkwarden-cloud" ../arkwarden-cloud
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
       - if: env.FORK_PR != 'true'

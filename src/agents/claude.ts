@@ -100,7 +100,7 @@ import {
 } from "#app/agents/toolPlaneWatch";
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
-import { infraweaverMcpName } from "#app/external";
+import { arkwardenMcpName } from "#app/external";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import {
   hasManagedProxySession,
@@ -140,7 +140,7 @@ async function installClaudeCli(): Promise<string> {
 
 /**
  * Native claude-code tools that execute arbitrary shell/code and therefore
- * bypass Infraweaver's security boundary (the restricted MCP `shell` tool with a
+ * bypass Arkwarden's security boundary (the restricted MCP `shell` tool with a
  * filtered, secret-free env). These run inside the agent process with full env,
  * so leaving any of them enabled defeats both `shell: "disabled"` AND the
  * env-filtering that the MCP shell relies on even when shell is enabled.
@@ -173,7 +173,7 @@ const CLAUDE_DISALLOWED_TOOLS = CLAUDE_EXEC_TOOL_DENY_RULES.join(",");
 // `headers` (code.claude.com/docs/en/mcp-configuration "Environment variable
 // expansion"), so the on-disk mcp.json carries only this placeholder — never the
 // raw token, which travels via MCP_SERVER_TOKEN_ENV on the agent's spawn env.
-const INFRAWEAVER_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
+const ARKWARDEN_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
 
 /**
  * Default subagent concurrency set on the claude-code process unless the
@@ -201,7 +201,7 @@ export const CLAUDE_BG_WAIT_CEILING_MS_DEFAULT = "300000" as const;
  * and the scanners legitimately run for minutes (the server caps a call at 600s), and
  * an HTTP server that sends no progress notifications is otherwise cut off at 300s.
  */
-const INFRAWEAVER_MCP_TOOL_TIMEOUT_MS = 660_000;
+const ARKWARDEN_MCP_TOOL_TIMEOUT_MS = 660_000;
 
 export function writeMcpConfig(ctx: AgentRunContext): string {
   const configDir = join(ctx.tmpdir, ".claude");
@@ -212,11 +212,11 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
     configPath,
     JSON.stringify({
       mcpServers: {
-        [infraweaverMcpName]: {
+        [arkwardenMcpName]: {
           type: "http",
           url: ctx.mcpServerUrl,
-          headers: { Authorization: INFRAWEAVER_MCP_AUTH_HEADER },
-          timeout: INFRAWEAVER_MCP_TOOL_TIMEOUT_MS,
+          headers: { Authorization: ARKWARDEN_MCP_AUTH_HEADER },
+          timeout: ARKWARDEN_MCP_TOOL_TIMEOUT_MS,
         },
         ...(terraformMcp.kind === "available"
           ? {
@@ -263,7 +263,7 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
  */
 /** where the PreToolUse hook records the hosts a web fetch was refused for. */
 function webFetchRefusalLogPath(tmpdir: string): string {
-  return join(tmpdir, "infraweaver-webfetch-refusals.log");
+  return join(tmpdir, "arkwarden-webfetch-refusals.log");
 }
 
 /**
@@ -304,13 +304,13 @@ function writePretoolGateAssets(
     }),
   );
   chmodSync(scriptPath, 0o755);
-  const settingsPath = join(ctx.tmpdir, "infraweaver-claude-settings.json");
+  const settingsPath = join(ctx.tmpdir, "arkwarden-claude-settings.json");
   const settings = buildClaudePretoolGateSettings(scriptPath, CLAUDE_EXEC_TOOL_DENY_RULES);
   // the harness-owned tmpdir files (this gate script, the Stop hook, the
   // write-policy JSON) are executed/re-read during the run, so a native write
   // to any of them is command execution — deny in the flag settings too so
   // non-CI runs (no managed settings) carry the same fence.
-  settings.permissions.deny.push(...harnessTmpdirWriteDenyClaude(ctx.tmpdir, "infraweaver-"));
+  settings.permissions.deny.push(...harnessTmpdirWriteDenyClaude(ctx.tmpdir, "arkwarden-"));
   if (stopHookPath) {
     // register the Stop hook here as well as in managed settings: in CI
     // `allowManagedHooksOnly` filters this flag-settings copy (no double
@@ -1385,11 +1385,11 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
  * hook curls it on every stop; an absent value disables the hook (e.g.
  * non-CI local dev paths that don't install managed settings either).
  */
-const STOP_HOOK_GATE_URL_ENV = "INFRAWEAVER_GATE_URL";
+const STOP_HOOK_GATE_URL_ENV = "ARKWARDEN_GATE_URL";
 // `_TOKEN` suffix is intentional: filterEnv() strips it from the agent's shell
 // sandbox, so only the Stop hook (a child of this process) can authenticate to
 // the gate server. See gateServer.ts.
-const STOP_HOOK_GATE_TOKEN_ENV = "INFRAWEAVER_GATE_TOKEN";
+const STOP_HOOK_GATE_TOKEN_ENV = "ARKWARDEN_GATE_TOKEN";
 
 /**
  * managed Stop hook. swaps the old `--resume <sessionId>` follow-up
@@ -1419,7 +1419,7 @@ export function buildStopHookScript(): string {
     // silent allow). fail the same way, but say why — the gate server's
     // delivery accounting (commit-on-flush) keeps its state consistent either
     // way, this is purely for operator visibility.
-    'command -v jq >/dev/null 2>&1 || { echo "infraweaver-stop-hook: jq not found — allowing stop" >&2; exit 0; }',
+    'command -v jq >/dev/null 2>&1 || { echo "arkwarden-stop-hook: jq not found — allowing stop" >&2; exit 0; }',
     "cat >/dev/null",
     // a curl failure (timeout, refused) falls back to an allow. the gate
     // server only commits budget/one-shot state once the response has flushed
@@ -1428,7 +1428,7 @@ export function buildStopHookScript(): string {
     'response=$(curl -fsS --max-time 30 -H "Authorization: Bearer $tok" "$url" 2>/dev/null || printf \'{"block":false}\')',
     // tolerate an unparseable body (proxy interference, truncation): fall
     // back to an allow with a stderr note instead of dying under `set -e`.
-    'block=$(printf "%s" "$response" | jq -r ".block // false" 2>/dev/null || { echo "infraweaver-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
+    'block=$(printf "%s" "$response" | jq -r ".block // false" 2>/dev/null || { echo "arkwarden-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
     'if [ "$block" != "true" ]; then exit 0; fi',
     'reason=$(printf "%s" "$response" | jq -r ".reason // \\"\\"")',
     'if [ -z "$reason" ]; then exit 0; fi',
@@ -1650,7 +1650,7 @@ export const claude = agent({
     // `buildStopHookScript` for the cost rationale (PR #792 audit) and
     // `gateServer.ts` for the decision policy. Written before the gate assets
     // so its path can be registered in the flag settings too (non-CI parity).
-    const stopHookPath = join(ctx.tmpdir, "infraweaver-stop-hook.sh");
+    const stopHookPath = join(ctx.tmpdir, "arkwarden-stop-hook.sh");
     writeFileSync(stopHookPath, buildStopHookScript(), { mode: 0o755 });
 
     // PreToolUse gate that hard-blocks state-mutating MCP tool calls from
@@ -1704,7 +1704,7 @@ export const claude = agent({
     // AWS_REGION are already in process.env from the workflow's `env:` block.
     // see https://docs.claude.com/en/docs/claude-code/amazon-bedrock.
     //
-    // we only force CLAUDE_CODE_USE_BEDROCK=1 when this is a Infraweaver-routed
+    // we only force CLAUDE_CODE_USE_BEDROCK=1 when this is an Arkwarden-routed
     // bedrock run; if the user has set the env var manually for some other
     // reason (e.g. always-Bedrock org policy), `...process.env` already
     // carries it through and we don't disturb it.
@@ -1808,7 +1808,7 @@ export const claude = agent({
         ...env,
         [STOP_HOOK_GATE_URL_ENV]: gateServer.url,
         [STOP_HOOK_GATE_TOKEN_ENV]: gateServer.token,
-        // the MCP client (this Claude process) expands ${INFRAWEAVER_MCP_TOKEN}
+        // the MCP client (this Claude process) expands ${ARKWARDEN_MCP_TOKEN}
         // in mcp.json headers from here; filterEnv() strips it from the MCP
         // shell sandbox so a sandboxed command can't read it.
         [MCP_SERVER_TOKEN_ENV]: ctx.mcpServerToken,

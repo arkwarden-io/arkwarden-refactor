@@ -26,7 +26,7 @@ describe("the native rule registry", () => {
 
   it("looks up by both the bare and the namespaced form", () => {
     expect(nativeRuleOf("secret-persisted-to-state")?.id).toBe("secret-persisted-to-state");
-    expect(nativeRuleOf("infraweaver:secret-persisted-to-state")?.id).toBe(
+    expect(nativeRuleOf("arkwarden:secret-persisted-to-state")?.id).toBe(
       "secret-persisted-to-state",
     );
     expect(nativeRuleOf("trivy:AVD-AWS-0088")).toBeNull();

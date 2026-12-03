@@ -7,7 +7,7 @@ import {
 } from "#app/mcp/frameworks";
 
 /**
- * The framework registry is HAND-SYNCED with infraweaver-ui's
+ * The framework registry is HAND-SYNCED with arkwarden-cloud's
  * src/domain/crosswalk/pack.ts. The Cloud side pins the shared `revision`
  * strings from its own suite (tests/crosswalk-pack.test.ts); this side pins the
  * invariants that live here — lookup keys and the licence gate that decides

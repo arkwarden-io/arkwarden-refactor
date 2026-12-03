@@ -68,17 +68,17 @@ afterEach(() => {
 });
 
 describe("initConcurrency", () => {
-  it("defaults to 3 and reads INFRAWEAVER_INIT_CONCURRENCY", () => {
+  it("defaults to 3 and reads ARKWARDEN_INIT_CONCURRENCY", () => {
     expect(initConcurrency({})).toBe(3);
-    expect(initConcurrency({ INFRAWEAVER_INIT_CONCURRENCY: "1" })).toBe(1);
-    expect(initConcurrency({ INFRAWEAVER_INIT_CONCURRENCY: " 5 " })).toBe(5);
+    expect(initConcurrency({ ARKWARDEN_INIT_CONCURRENCY: "1" })).toBe(1);
+    expect(initConcurrency({ ARKWARDEN_INIT_CONCURRENCY: " 5 " })).toBe(5);
   });
 
   it("falls back to the default for anything that is not a positive integer, and caps it", () => {
     for (const bad of ["0", "-2", "x", "2.5", ""]) {
-      expect(initConcurrency({ INFRAWEAVER_INIT_CONCURRENCY: bad })).toBe(3);
+      expect(initConcurrency({ ARKWARDEN_INIT_CONCURRENCY: bad })).toBe(3);
     }
-    expect(initConcurrency({ INFRAWEAVER_INIT_CONCURRENCY: "500" })).toBe(8);
+    expect(initConcurrency({ ARKWARDEN_INIT_CONCURRENCY: "500" })).toBe(8);
   });
 });
 
@@ -119,8 +119,8 @@ describe("terraform init across roots", () => {
     expect(state.peak).toBe(1);
   });
 
-  it("runs one at a time when INFRAWEAVER_INIT_CONCURRENCY is 1", async () => {
-    vi.stubEnv("INFRAWEAVER_INIT_CONCURRENCY", "1");
+  it("runs one at a time when ARKWARDEN_INIT_CONCURRENCY is 1", async () => {
+    vi.stubEnv("ARKWARDEN_INIT_CONCURRENCY", "1");
     for (const r of ["a", "b", "c", "d"]) write(`env/${r}/main.tf`, provider("aws"));
     await scanValidate(dir);
 

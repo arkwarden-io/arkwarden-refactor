@@ -4,7 +4,7 @@
  *
  * Architecture, post v2-in-process migration:
  *
- *   1. Spawn ONE `opencode serve --port <p>` subprocess per Infraweaver run via
+ *   1. Spawn ONE `opencode serve --port <p>` subprocess per Arkwarden run via
  *      `node:child_process.spawn` directly (NOT our `spawn()` wrapper — see
  *      `bootOpencodeServer` for why: long-lived stdio streaming, manual
  *      activity gating against the SDK event loop, killGroup teardown).
@@ -35,7 +35,7 @@
  * What stays identical:
  *   - native bash blocked (listed as "ask", thrown on by the gate plugin)
  *   - OPENCODE_PERMISSION filesystem sandbox — deny-all + allow /tmp
- *   - MCP Infraweaver server injected via `mcp.<name> = { type: "remote", url }`
+ *   - MCP Arkwarden server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
  *   - codex auth materialization + post-hook writeback
  *   - loupe subagent config / model derivation
@@ -84,8 +84,8 @@ import {
 } from "#app/agents/harness";
 import { nativeFileDenyOpencode } from "#app/agents/nativeReadDenies";
 import {
+  ARKWARDEN_OPENCODE_GATE_PLUGIN_FILENAME,
   buildOpencodeSubagentGateSource,
-  INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME,
   skipOpencodePluginInstall,
   skipOpencodeProjectPluginInstall,
 } from "#app/agents/opencodePlugin";
@@ -120,7 +120,7 @@ import {
 } from "#app/agents/shared";
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
-import { infraweaverMcpName } from "#app/external";
+import { arkwardenMcpName } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { installCodexAuth } from "#app/utils/agent/codexHome";
@@ -182,7 +182,7 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
       // `{env:VAR}` in remote-MCP header values (opencode.ai/docs/mcp-servers),
       // so the config holds only the placeholder; the raw token reaches the
       // opencode server via MCP_SERVER_TOKEN_ENV on its spawn env (below).
-      [infraweaverMcpName]: {
+      [arkwardenMcpName]: {
         type: "remote",
         url: ctx.mcpServerUrl,
         headers: { Authorization: `Bearer {env:${MCP_SERVER_TOKEN_ENV}}` },
@@ -575,7 +575,7 @@ export interface RunnerContext {
    */
   loggedToolCallIDs: Set<string>;
   /**
-   * Count of orchestrator calls to an Infraweaver MCP tool. Every artifact a
+   * Count of orchestrator calls to an Arkwarden MCP tool. Every artifact a
    * run can leave behind — a review, a progress report, a push, a commit
    * through the shell — goes through one, whereas `read`/`grep`/`glob` leave
    * nothing. The salvage gate reads it to tell work from talk.
@@ -902,7 +902,7 @@ export function processTerminalToolPart(
   const input = state.input ?? {};
   logToolCall(label, toolName, input);
   if (isOrchestrator) ctx.loggedToolCallIDs.add(toolId);
-  if (isOrchestrator && toolName.startsWith(`${infraweaverMcpName}_`)) ctx.mcpToolCalls++;
+  if (isOrchestrator && toolName.startsWith(`${arkwardenMcpName}_`)) ctx.mcpToolCalls++;
 
   if (state.status === "completed") {
     log.debug(withLabel(label, `  output: ${state.output}`));
@@ -1310,7 +1310,7 @@ async function aggregateTurnUsage(
 
   return {
     usage: {
-      agent: "infraweaver",
+      agent: "arkwarden",
       inputTokens: total,
       outputTokens,
       cacheReadTokens: cacheReadTokens || undefined,
@@ -1334,7 +1334,7 @@ export function buildUsage(
   // errored before any step-finish events landed).
   const t = turn.tokens;
   const fromAccumulator = buildAgentUsage({
-    agent: "infraweaver",
+    agent: "arkwarden",
     input: t.input,
     output: t.output,
     cacheRead: t.cacheRead,
@@ -1345,7 +1345,7 @@ export function buildUsage(
   if (assistant) {
     const at = assistant.tokens;
     return buildAgentUsage({
-      agent: "infraweaver",
+      agent: "arkwarden",
       input: at.input || 0,
       output: at.output || 0,
       cacheRead: at.cache?.read || 0,
@@ -1444,8 +1444,8 @@ export function startInnerActivityWatchdog(params: {
       : watchdogBudgetMs(
           compiledMs,
           params.ctx.diagnostic.sawModelOutput
-            ? "INFRAWEAVER_E2E_ACTIVITY_TIMEOUT_MS"
-            : "INFRAWEAVER_E2E_FIRST_EVENT_TIMEOUT_MS",
+            ? "ARKWARDEN_E2E_ACTIVITY_TIMEOUT_MS"
+            : "ARKWARDEN_E2E_FIRST_EVENT_TIMEOUT_MS",
         );
     if (idleMs <= budgetMs) return;
     fired = true;
@@ -1532,7 +1532,7 @@ export const opencode = agent({
     // not the events re-emitter — it reads subagent events off the SDK stream,
     // so the re-emitter would be dead weight. see src/agents/opencodePlugin.ts.
     writeFileSync(
-      join(opencodePluginDir, INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME),
+      join(opencodePluginDir, ARKWARDEN_OPENCODE_GATE_PLUGIN_FILENAME),
       buildOpencodeSubagentGateSource(
         ctx.subagentDeniedTools,
         writePolicyPath(ctx.tmpdir),
@@ -1553,7 +1553,7 @@ export const opencode = agent({
     // OPENCODE_PERMISSION has absolute highest precedence (merged after managed/MDM configs).
     // external_directory gates ALL native filesystem tools (Read, Write, Edit, Glob, Grep, etc.)
     // for paths outside the project root. last-match-wins: deny everything, then allow /tmp.
-    // codex auth lives at /var/lib/infraweaver/opencode/auth.json in CI (see codexHome.ts),
+    // codex auth lives at /var/lib/arkwarden/opencode/auth.json in CI (see codexHome.ts),
     // which is outside /tmp/* — deny-default protects it from native FS tools.
     //
     // read + edit rules deny git surfaces INSIDE the project root, where
@@ -1591,7 +1591,7 @@ export const opencode = agent({
       ...baseAgentEnv(homeEnv, repoDir),
       OPENCODE_CONFIG_CONTENT: buildSecurityConfig(ctx, model),
       OPENCODE_PERMISSION: permissionOverride,
-      // the opencode server expands {env:INFRAWEAVER_MCP_TOKEN} in the MCP header
+      // the opencode server expands {env:ARKWARDEN_MCP_TOKEN} in the MCP header
       // from here; set only on this spawn env (not process.env) so the MCP shell
       // sandbox + any dependency-install subprocess never inherit it.
       [MCP_SERVER_TOKEN_ENV]: ctx.mcpServerToken,
@@ -1840,7 +1840,7 @@ export const opencode = agent({
         // the workflow-run totals. the post-run loop merges across its own
         // resumes but sits above this, so the pair is merged here.
         const usage = mergeAgentUsage(result.usage, salvaged.usage);
-        // a salvage that reached no Infraweaver tool left nothing behind. Review
+        // a salvage that reached no Arkwarden tool left nothing behind. Review
         // gates itself on `create_pull_request_review`, but Remediate/Build/Plan
         // have no terminal gate — so letting prose alone stand as success would
         // post "sorry, I was cut off" as the run's answer and report green where

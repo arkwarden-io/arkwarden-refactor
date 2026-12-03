@@ -29,7 +29,7 @@ let repo: string;
 const origWorkspace = process.env.GITHUB_WORKSPACE;
 
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), "infraweaver-upload-"));
+  work = mkdtempSync(join(tmpdir(), "arkwarden-upload-"));
   repo = join(work, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
   writeFileSync(join(repo, "main.tf"), "resource {}");

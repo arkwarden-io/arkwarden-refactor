@@ -187,8 +187,8 @@ describe("scanGovernanceFile", () => {
     const hcl = `${WITH_TRIGGER}\nresource "aws_s3_bucket" "b" {\n  lifecycle {\n    prevent_destroy = var.protect\n  }\n}\n`;
     const scan = scanGovernanceFile(hcl, "main.tf");
     expect(scan.concerns.map((c) => c.rule_id).sort()).toEqual([
-      "infraweaver:dynamic-destroy-protection",
-      "infraweaver:imperative-action-trigger",
+      "arkwarden:dynamic-destroy-protection",
+      "arkwarden:imperative-action-trigger",
     ]);
     expect(scan.actionDeclarations).toHaveLength(1);
     expect(scan.actionDeclarations[0]?.file).toBe("main.tf");

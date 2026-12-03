@@ -248,8 +248,8 @@ function isProvenFixPattern(value: unknown): value is ProvenFixPattern {
  *  its in-repo recall across the upgrade instead of silently losing it. */
 const LEGACY_FIX_MEMORY_FILENAME = FIX_MEMORY_FILENAME.replace(".fix-library.", ".fix-memory.");
 
-/** Load `.infraweaver.fix-library.json` under `cwd` (falling back to the legacy
- *  `.infraweaver.fix-memory.json` name); [] when absent/unreadable/malformed.
+/** Load `.arkwarden.fix-library.json` under `cwd` (falling back to the legacy
+ *  `.arkwarden.fix-memory.json` name); [] when absent/unreadable/malformed.
  *  The parse sits INSIDE the try: this loader runs before main()'s error
  *  handling, so a malformed committed file must degrade, never crash the run. */
 export function loadFixMemory(cwd: string | undefined): ProvenFixPattern[] {

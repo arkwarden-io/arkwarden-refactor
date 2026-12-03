@@ -27,7 +27,7 @@ const ENV = [
   VERTEX_SERVICE_ACCOUNT_JSON_ENV,
   GOOGLE_CLOUD_PROJECT_ENV,
   "GOOGLE_APPLICATION_CREDENTIALS",
-  "INFRAWEAVER_SECRET_HOME",
+  "ARKWARDEN_SECRET_HOME",
 ] as const;
 let saved: Record<string, string | undefined>;
 let home: string;
@@ -35,8 +35,8 @@ let home: string;
 beforeEach(() => {
   saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
   for (const k of ENV) delete process.env[k];
-  home = mkdtempSync(join(tmpdir(), "infraweaver-vertex-"));
-  process.env.INFRAWEAVER_SECRET_HOME = home;
+  home = mkdtempSync(join(tmpdir(), "arkwarden-vertex-"));
+  process.env.ARKWARDEN_SECRET_HOME = home;
 });
 afterEach(() => {
   for (const k of ENV) {
@@ -74,7 +74,7 @@ describe("materializeVertexCredentials", () => {
     expect(materializeVertexCredentials({ model: "claude-opus-5" })).toBeUndefined();
     expect(materializeVertexCredentials({ model: undefined })).toBeUndefined();
     expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
-    expect(existsSync(join(home, ".infraweaver"))).toBe(false);
+    expect(existsSync(join(home, ".arkwarden"))).toBe(false);
   });
 
   it("does nothing on the Vertex route without a blob", () => {
@@ -94,7 +94,7 @@ describe("materializeVertexCredentials", () => {
     const creds = materializeVertexCredentials({ model: "gemini-2.5-pro" });
     expect(creds).toBeDefined();
     expect(creds!.credentialsPath).toBe(join(creds!.secretDir, "vertex-sa.json"));
-    expect(creds!.secretDir.startsWith(join(home, ".infraweaver", "secrets"))).toBe(true);
+    expect(creds!.secretDir.startsWith(join(home, ".arkwarden", "secrets"))).toBe(true);
     expect(readFileSync(creds!.credentialsPath, "utf8")).toBe(SA);
     expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(creds!.credentialsPath);
     if (process.platform !== "win32") {

@@ -587,8 +587,8 @@ describe("computeScanDelta — findings in other named blocks", () => {
     const d = delta({
       base: { "main.tf": `${provider}${bucket("logs")}` },
       head: { "main.tf": bucket("logs"), "providers.tf": provider },
-      baseConcerns: [concern("main.tf", 2, "unpinned", "infraweaver")],
-      headConcerns: [concern("providers.tf", 2, "unpinned", "infraweaver")],
+      baseConcerns: [concern("main.tf", 2, "unpinned", "arkwarden")],
+      headConcerns: [concern("providers.tf", 2, "unpinned", "arkwarden")],
     });
     expect(d.introduced).toEqual([]);
     expect(d.resolved).toEqual([]);
@@ -598,10 +598,10 @@ describe("computeScanDelta — findings in other named blocks", () => {
     const d = delta({
       base: { "main.tf": variable("region") },
       head: { "main.tf": "", "variables.tf": `${variable("region")}${variable("zone")}` },
-      baseConcerns: [concern("main.tf", 1, "untyped", "infraweaver")],
+      baseConcerns: [concern("main.tf", 1, "untyped", "arkwarden")],
       headConcerns: [
-        concern("variables.tf", 1, "untyped", "infraweaver"),
-        concern("variables.tf", 4, "untyped", "infraweaver"),
+        concern("variables.tf", 1, "untyped", "arkwarden"),
+        concern("variables.tf", 4, "untyped", "arkwarden"),
       ],
     });
     expect(d.introduced).toEqual(["variables.tf:4 null"]);

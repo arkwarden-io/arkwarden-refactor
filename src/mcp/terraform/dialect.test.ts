@@ -221,7 +221,7 @@ describe("scanDialect — the emitted concerns", () => {
       { path: "b.tofu", hcl: ACTION_BLOCK },
     ]);
     expect(concerns).toHaveLength(2);
-    expect(concerns[0]?.rule_id).toBe(`infraweaver:${CROSS_DIALECT_SYNTAX}`);
+    expect(concerns[0]?.rule_id).toBe(`arkwarden:${CROSS_DIALECT_SYNTAX}`);
     expect(concerns[0]?.severity).toBe("medium");
     expect(concerns[0]?.location).toEqual({ file: "a.tf", line: 2 });
     for (const c of concerns) expect(c.evidence).toContain("NEITHER");
@@ -243,7 +243,7 @@ describe("scanDialect — the emitted concerns", () => {
       { path: "main.tf", hcl: 'resource "aws_s3_bucket" "b" {}' },
       { path: "main.tofu", hcl: 'resource "aws_s3_bucket" "b" {}' },
     ]);
-    const shadow = concerns.find((c) => c.rule_id === `infraweaver:${SHADOWED_CONFIGURATION_FILE}`);
+    const shadow = concerns.find((c) => c.rule_id === `arkwarden:${SHADOWED_CONFIGURATION_FILE}`);
     expect(shadow?.severity).toBe("low");
     expect(shadow?.location).toEqual({ file: "main.tf", line: null });
     expect(shadow?.remediation_hint).toContain("If this pair is intentional");
@@ -259,7 +259,7 @@ describe("scanDialect — the emitted concerns", () => {
       { path: "actions.tofu", hcl: ACTION_BLOCK },
     ];
     const conflicts = scanDialect(files).filter(
-      (c) => c.rule_id === `infraweaver:${CROSS_DIALECT_SYNTAX}`,
+      (c) => c.rule_id === `arkwarden:${CROSS_DIALECT_SYNTAX}`,
     );
     expect(conflicts).toHaveLength(20);
   });
@@ -271,7 +271,7 @@ describe("scanDialect — the emitted concerns", () => {
       { path: "net.tf.json", hcl: '{"terraform": {"encryption": {}}}' },
       { path: "net.tofu.json", hcl: "{}" },
     ]);
-    expect(concerns.map((c) => c.rule_id)).toEqual([`infraweaver:${SHADOWED_CONFIGURATION_FILE}`]);
+    expect(concerns.map((c) => c.rule_id)).toEqual([`arkwarden:${SHADOWED_CONFIGURATION_FILE}`]);
   });
 });
 

@@ -31,7 +31,7 @@ locals {
 module "data" {
   source = "../../modules/bucket"
 
-  bucket_name = "infraweaver-fixture-dev-logs"
+  bucket_name = "arkwarden-fixture-dev-logs"
 
   tags = {
     Environment = "dev"

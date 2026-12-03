@@ -33,7 +33,7 @@ if (!flags.includes("no-reexec")) {
   }
 }
 
-const handoffPath = readRawEnv("INFRAWEAVER_OIDC_HANDOFF");
+const handoffPath = readRawEnv("ARKWARDEN_OIDC_HANDOFF");
 const handoffExistedBeforeAdopt = handoffPath ? existsSync(handoffPath) : false;
 adoptHandedOffOidc();
 
@@ -55,7 +55,7 @@ if (mode === "report") {
       processEnvHasOidc: Boolean(
         runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL || runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
       ),
-      handoffEnvAfterAdopt: readRawEnv("INFRAWEAVER_OIDC_HANDOFF") ?? null,
+      handoffEnvAfterAdopt: readRawEnv("ARKWARDEN_OIDC_HANDOFF") ?? null,
       handoffExistedBeforeAdopt,
       handoffGone: handoffPath ? !existsSync(handoffPath) : null,
       held: heldOidcCreds() ?? null,

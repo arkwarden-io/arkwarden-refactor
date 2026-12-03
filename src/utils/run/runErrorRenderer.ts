@@ -43,14 +43,14 @@
  *      top-up CTA that the comment keeps verbatim.
  *
  *   6. Default — the job summary gets a plain-English lead sentence plus the
- *      raw error in a fenced code block under the `### ❌ Infraweaver failed`
+ *      raw error in a fenced code block under the `### ❌ Arkwarden failed`
  *      banner; the PR comment collapses to the same one-line logs link as
  *      the hang case, since the raw internal string helps nobody on the PR.
  *
  * Net: the actionable classifications (billing, API-key, model-not-found)
  * render identical bodies on both surfaces; the non-actionable ones (hang,
  * generic) keep the forensics in the Actions job summary and show a calm
- * one-liner in the PR comment, whose footer already carries Infraweaver
+ * one-liner in the PR comment, whose footer already carries Arkwarden
  * branding + rerun links.
  */
 
@@ -87,7 +87,7 @@ function isProviderModelNotFoundError(message: string): boolean {
  * so the user isn't staring at a raw internal string like
  * `opencode prompt failed: fetch failed`, followed by the actual error in a
  * fenced code block for anyone who needs the detail. Shared by both surfaces;
- * the job summary adds the `### ❌ Infraweaver failed` banner on top.
+ * the job summary adds the `### ❌ Arkwarden failed` banner on top.
  */
 function formatGenericFailure(errorMessage: string): string {
   return [
@@ -275,7 +275,7 @@ export function renderRunError(input: {
   // gated on isHang because the harness sets `agentDiagnostic` on entry, so
   // any non-hang throw that hits the outer catch (e.g. post-success
   // output_schema validator, or a late cleanup throw after the run already
-  // succeeded) would otherwise render "Infraweaver failed" with stale event
+  // succeeded) would otherwise render "Arkwarden failed" with stale event
   // counts and silently drop the real errorMessage.
   const isHang =
     input.errorMessage.startsWith("activity timeout") ||

@@ -1,8 +1,8 @@
 // Codex credential write-back — the work the GitHub Actions `post:` hook does.
 //
-// THIS IS WHY `CODEX_AUTH_JSON` HAS TO LIVE IN INFRAWEAVER'S OWN SECRET STORE,
+// THIS IS WHY `CODEX_AUTH_JSON` HAS TO LIVE IN ARKWARDEN'S OWN SECRET STORE,
 // NOT IN GITHUB ACTIONS SECRETS. The refresh chain rotates on every use; this
-// PUTs the rotated chain back to Infraweaver Postgres so the next run starts
+// PUTs the rotated chain back to Arkwarden Postgres so the next run starts
 // from a fresh token. GH Actions secrets are read-only at runtime — there is
 // no API to write them back from inside a job — so a token stashed there
 // silently goes stale on the first refresh and the next run fails.
@@ -15,7 +15,7 @@
 // BEST-EFFORT, BY DESIGN. Every failure path logs and returns; none throws. The
 // workflow has already finished by the time this runs, so failing it would turn
 // a missed credential refresh into a red build — and the user's fallback is
-// simply to re-run `infraweaver auth codex`. The cost of that choice is that a
+// simply to re-run `arkwarden auth codex`. The cost of that choice is that a
 // bug here is SILENT, which is why the outcome is returned rather than only
 // logged: it gives the behaviour a surface a test can hold.
 //
@@ -54,7 +54,7 @@ type WritebackState = {
 };
 
 /**
- * Persist a refreshed Codex auth chain back to the Infraweaver secret store.
+ * Persist a refreshed Codex auth chain back to the Arkwarden secret store.
  *
  * Never throws: the caller is a `post:` hook running after the job has already
  * reported its result.

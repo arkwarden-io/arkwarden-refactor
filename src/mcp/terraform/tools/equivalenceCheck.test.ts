@@ -94,7 +94,7 @@ function makeRepo(beforeFiles: Record<string, string>): {
   dir: string;
   baseSha: string;
 } {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-refactor-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-refactor-"));
   tempDirs.push(dir);
   git(dir, "init -q");
   git(dir, "config user.email t@t.t");

@@ -58,7 +58,7 @@ export async function main(): Promise<MainResult> {
   // No-op unless an OTLP endpoint is set in the environment (never from repo
   // config — see utils/telemetry.ts).
   initTelemetry();
-  const runSpan = startSpan("infraweaver run");
+  const runSpan = startSpan("arkwarden run");
   let failed = false;
   try {
     const result = await runMain(runSpan);
@@ -125,7 +125,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // needs. the action's own entry point started this process WITHOUT the variables in its
   // environment (`entry.ts` re-execs, see `utils/oidcHandoff`), which is what keeps them out of
   // /proc/<pid>/environ; this drops the in-memory copy and unsets them where a run was not
-  // started that way (Windows, `infraweaver gha` invoked directly). inheritEnv() also denies
+  // started that way (Windows, `arkwarden gha` invoked directly). inheritEnv() also denies
   // the pair, so this is defence in depth.
   dropOidcCreds();
 
@@ -133,7 +133,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // re-acquire a fresh token on a 401 (post-mint replication window). see #891.
   const octokit = createOctokit(tokenRef.mcpToken, getMcpTokenRefresh());
 
-  // `@infraweaver apply` commits a review's proven suggestions and needs nothing
+  // `@arkwarden apply` commits a review's proven suggestions and needs nothing
   // else: no model, no checkout of the PR's code.
   if (reviewEntry.kind === "apply") {
     const outcome = await runApplyCommand(

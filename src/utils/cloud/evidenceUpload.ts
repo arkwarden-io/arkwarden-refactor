@@ -1,6 +1,6 @@
 /**
  * Upload the run's signed evidence bundle (see `utils/evidence/signedEvidence.ts`) to the
- * Infraweaver Cloud, with the RUN TOKEN of this job:
+ * Arkwarden Cloud, with the RUN TOKEN of this job:
  *
  *   1. `POST /api/v1/evidence` with `{ sums, bundle, manifest }`, gzipped, under the
  *      `Idempotency-Key` `<run_id>:evidence:<GITHUB_RUN_ID>:<GITHUB_RUN_ATTEMPT>`. The
@@ -14,7 +14,7 @@
  *
  * SIGNED URLs ARE THE CLOUD'S WORD, NOT OURS. A URL is followed only if its host is a
  * storage host (`EVIDENCE_STORAGE_HOSTS`, comma-separated exact hosts or `.suffix`es; by default
- * the Cloud's own host, `*.infraweaver.io` and `*.supabase.co`), it is https (plain http only
+ * the Cloud's own host, `*.arkwarden.io` and `*.supabase.co`), it is https (plain http only
  * to this machine, and only when the Cloud itself is local), it carries no user info, and the
  * content type is the one the file's extension calls for. Each file is re-hashed against
  * `SHA256SUMS` just before it is sent.

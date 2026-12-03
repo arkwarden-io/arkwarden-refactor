@@ -11,9 +11,9 @@
 # vetted CI run. Use `prompt:` only for un-pinned ad-hoc work; use the
 # composable instruction inputs (review_instructions / remediation_instructions
 # / refactor_instructions) to add org policy to the vetted modes; use the
-# `@infraweaver fix …` comment for comment-driven fixes.
+# `@arkwarden fix …` comment for comment-driven fixes.
 
-name: infraweaver-adhoc
+name: arkwarden-adhoc
 
 on:
   workflow_dispatch:
@@ -28,7 +28,7 @@ permissions:
   pull-requests: write # only needed if the task should open a PR
 
 concurrency:
-  group: infraweaver-adhoc
+  group: arkwarden-adhoc
   cancel-in-progress: false
 
 jobs:
@@ -41,8 +41,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Run Infraweaver (un-pinned, free-form)
-        uses: arkwarden-io/infraweaver-action@v0.4
+      - name: Run Arkwarden (un-pinned, free-form)
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           # NO `mode:` here — that's what makes the prompt effective. Pinning a
           # vetted mode alongside `prompt:` runs the mode's built-in standard

@@ -1,11 +1,11 @@
 /**
- * Trust boundary for the repo-committed `.infraweaver.yml` on a PULL-REQUEST run.
+ * Trust boundary for the repo-committed `.arkwarden.yml` on a PULL-REQUEST run.
  *
- * THE PROBLEM. `.infraweaver.yml` is read from the checked-out ref, which on a PR
+ * THE PROBLEM. `.arkwarden.yml` is read from the checked-out ref, which on a PR
  * run is the PR's own head. Most of the run's shape is already out of reach —
  * `push`, `shell`, `allow_replace` and the `*_instructions` are deliberately not
  * file-readable, because "the run's shape belongs to the workflow that
- * dispatches it" ([[infraweaverConfig]]). But several keys that ARE file-readable
+ * dispatches it" ([[arkwardenConfig]]). But several keys that ARE file-readable
  * decide how strictly the run judges the code, and a PR that edits them is
  * editing the gates that judge that same PR:
  *
@@ -55,20 +55,20 @@
 import { readFileSync } from "node:fs";
 import { CONFIG_FILE } from "#app/brand";
 import { log } from "#app/utils/cli";
-import { resolveBaseCommitRef, showAtRef } from "#app/utils/config/baseRefRead";
 import {
-  INFRAWEAVER_CONFIG_FILENAMES,
-  type InfraweaverConfigKey,
-  type InfraweaverFileValues,
-  parseInfraweaverConfig,
-} from "#app/utils/config/infraweaverConfig";
+  ARKWARDEN_CONFIG_FILENAMES,
+  type ArkwardenConfigKey,
+  type ArkwardenFileValues,
+  parseArkwardenConfig,
+} from "#app/utils/config/arkwardenConfig";
+import { resolveBaseCommitRef, showAtRef } from "#app/utils/config/baseRefRead";
 import { liveEnv } from "#app/utils/processEnv";
 
 /**
  * The file-readable keys that can weaken a verdict. Deliberately enumerated
  * rather than derived by exclusion, and paired with
  * {@link PRESENTATIONAL_CONFIG_KEYS} so that every key in
- * `INFRAWEAVER_CONFIG_KEYS` is classified exactly once — `baseRefConfig.test.ts`
+ * `ARKWARDEN_CONFIG_KEYS` is classified exactly once — `baseRefConfig.test.ts`
  * asserts that partition, so a key added later cannot silently default to
  * "PR-controllable".
  */
@@ -101,7 +101,7 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   // egress in the run that reviews it.
   "shell_network_allow",
   "shell_network",
-] as const satisfies readonly InfraweaverConfigKey[];
+] as const satisfies readonly ArkwardenConfigKey[];
 
 /**
  * Keys a PR may set from its own head: none can hide a finding, relax a
@@ -113,11 +113,11 @@ export const PRESENTATIONAL_CONFIG_KEYS = [
   "language",
   "grouping",
   "module_catalogue",
-] as const satisfies readonly InfraweaverConfigKey[];
+] as const satisfies readonly ArkwardenConfigKey[];
 
 const GATE_KEY_SET: ReadonlySet<string> = new Set<string>(GATE_RELEVANT_CONFIG_KEYS);
 
-/** What the base ref had to say about `.infraweaver.*`. */
+/** What the base ref had to say about `.arkwarden.*`. */
 export type BaseConfigSource =
   /** the base ref itself could not be resolved (shallow clone, no git, non-PR). */
   | { kind: "unavailable" }
@@ -131,7 +131,7 @@ export type BaseConfigSource =
 const cache = new Map<string, BaseConfigSource>();
 
 /**
- * Read `.infraweaver.*` as it exists on the PR's base ref.
+ * Read `.arkwarden.*` as it exists on the PR's base ref.
  *
  * The `absent` / `unavailable` distinction is load-bearing: "the base has no
  * config" legitimately means *no file-level policy applies*, so a PR that ADDS
@@ -153,7 +153,7 @@ export function readConfigAtBaseRef(
   const ref = resolveBaseCommitRef(cwd, baseRef);
   if (ref) {
     result = { kind: "absent", ref };
-    for (const name of INFRAWEAVER_CONFIG_FILENAMES) {
+    for (const name of ARKWARDEN_CONFIG_FILENAMES) {
       const raw = showAtRef(cwd, ref, name);
       if (raw === null) continue;
       result = {
@@ -219,12 +219,12 @@ export function checkedOutRefIsDefaultBranch(env: NodeJS.ProcessEnv = liveEnv())
 
 /** Remove the shell network keys the head set; say so when there was one to remove. */
 function failClosedShellNetwork(
-  headValues: InfraweaverFileValues,
+  headValues: ArkwardenFileValues,
   why: string,
-): { values: InfraweaverFileValues; notes: string[] } {
+): { values: ArkwardenFileValues; notes: string[] } {
   const set = SHELL_NETWORK_KEYS.filter((k) => headValues[k] !== undefined);
   if (set.length === 0) return { values: headValues, notes: [] };
-  const values: InfraweaverFileValues = { ...headValues };
+  const values: ArkwardenFileValues = { ...headValues };
   for (const key of set) delete values[key];
   return {
     values,
@@ -238,19 +238,19 @@ function failClosedShellNetwork(
 
 export interface BaseRefConfigResult {
   /** the config to use, gate keys taken from the base ref where available. */
-  values: InfraweaverFileValues;
+  values: ArkwardenFileValues;
   /** human-readable notes for the run log: what was overridden, or why not. */
   notes: string[];
 }
 
 /**
  * Layer the base ref's gate-relevant keys over the head's config. `headValues`
- * is what `loadInfraweaverConfig` already read from the checked-out tree; on a
+ * is what `loadArkwardenConfig` already read from the checked-out tree; on a
  * non-PR run (or when the base can't be resolved) it comes back unchanged.
  */
 export function resolveConfigAcrossRefs(args: {
   cwd: string | undefined;
-  headValues: InfraweaverFileValues;
+  headValues: ArkwardenFileValues;
   /** the PR's base branch — `GITHUB_BASE_REF`; empty/undefined on a non-PR run. */
   baseRef: string | undefined;
   /** injectable for tests; defaults to the real git read. */
@@ -309,8 +309,8 @@ export function resolveConfigAcrossRefs(args: {
   }
 
   const baseValues =
-    source.kind === "file" ? parseInfraweaverConfig(source.raw, source.format).values : {};
-  const values: InfraweaverFileValues = { ...headValues };
+    source.kind === "file" ? parseArkwardenConfig(source.raw, source.format).values : {};
+  const values: ArkwardenFileValues = { ...headValues };
   const changed: string[] = [];
   for (const key of GATE_RELEVANT_CONFIG_KEYS) {
     if (headValues[key] === baseValues[key]) continue;
@@ -337,11 +337,11 @@ export function resolveConfigAcrossRefs(args: {
  */
 export function applyBaseRefConfigPolicy(args: {
   cwd: string | undefined;
-  headValues: InfraweaverFileValues;
+  headValues: ArkwardenFileValues;
   baseRef: string | undefined;
   eventName?: string | undefined;
   refIsDefaultBranch?: boolean | undefined;
-}): InfraweaverFileValues {
+}): ArkwardenFileValues {
   const { values, notes } = resolveConfigAcrossRefs(args);
   for (const n of notes) log.warning(`» ${CONFIG_FILE}: ${n}`);
   return values;

@@ -4,7 +4,7 @@
  * This is model-behavioural: when a concern has 2–3 genuinely distinct, defensible
  * fixes that differ in *trade-offs* (not correctness), Remediate should NOT
  * silently pick — it posts an A/B/C proposal and waits for the reviewer to choose
- * (`@infraweaver fix #<id> with strategy <A|B|C>`). When a concern has one obvious
+ * (`@arkwarden fix #<id> with strategy <A|B|C>`). When a concern has one obvious
  * correct fix, it should just fix it and open the PR. There's no single right
  * answer to grade against per token (LLM output is nondeterministic), so the eval
  * measures *how often the model proposes-when-it-should and fixes-when-it-should*

@@ -41,7 +41,7 @@ vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
 const tempDirs: string[] = [];
 
 function makeTmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-tag-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-tag-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -327,7 +327,7 @@ describe("runTag — after terratag exits", () => {
 });
 
 function canSymlinkFiles(): boolean {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-tag-probe-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-tag-probe-"));
   try {
     writeFileSync(join(dir, "a"), "");
     symlinkSync(join(dir, "a"), join(dir, "b"));

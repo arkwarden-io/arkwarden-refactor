@@ -80,13 +80,13 @@ describe("O4 — the plan oracles hand terraform no credentials", () => {
     // over-stripping would be its own failure: TF_PLUGIN_CACHE_DIR and PATH
     // decide whether terraform can run at all.
     plantCredentials();
-    process.env.INFRAWEAVER_O4_CANARY = "keep-me";
+    process.env.ARKWARDEN_O4_CANARY = "keep-me";
     try {
       const stripped = withoutCloudCredentials(process.env);
-      expect(stripped.INFRAWEAVER_O4_CANARY).toBe("keep-me");
+      expect(stripped.ARKWARDEN_O4_CANARY).toBe("keep-me");
       expect(stripped.PATH ?? stripped.Path).toBeDefined();
     } finally {
-      delete process.env.INFRAWEAVER_O4_CANARY;
+      delete process.env.ARKWARDEN_O4_CANARY;
     }
   });
 

@@ -21,7 +21,7 @@ function stubState(entries: Record<string, string>): void {
 }
 
 const STATE = JSON.stringify({
-  apiToken: "iwvr_x",
+  apiToken: "akw_x",
   owner: "acme",
   name: "infra",
   externalRunId: "12345",

@@ -58,7 +58,7 @@ describe("removeIncludeIfEntries", () => {
   })();
 
   beforeEach(() => {
-    repoDir = mkdtempSync(join(tmpdir(), "infraweaver-setup-test-"));
+    repoDir = mkdtempSync(join(tmpdir(), "arkwarden-setup-test-"));
     execSync("git init -q", { cwd: repoDir, env: cleanEnv });
   });
 
@@ -208,24 +208,24 @@ describe("removeIncludeIfEntries — key handling (mocked git)", () => {
 });
 
 describe("createTempDirectory", () => {
-  it("creates a infraweaver temp dir and exports INFRAWEAVER_TEMP_DIR", () => {
-    const saved = process.env.INFRAWEAVER_TEMP_DIR;
+  it("creates an arkwarden temp dir and exports ARKWARDEN_TEMP_DIR", () => {
+    const saved = process.env.ARKWARDEN_TEMP_DIR;
     const dir = createTempDirectory();
     try {
       expect(existsSync(dir)).toBe(true);
-      expect(dir).toContain("infraweaver-");
-      expect(process.env.INFRAWEAVER_TEMP_DIR).toBe(dir);
+      expect(dir).toContain("arkwarden-");
+      expect(process.env.ARKWARDEN_TEMP_DIR).toBe(dir);
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      if (saved === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
-      else process.env.INFRAWEAVER_TEMP_DIR = saved;
+      if (saved === undefined) delete process.env.ARKWARDEN_TEMP_DIR;
+      else process.env.ARKWARDEN_TEMP_DIR = saved;
     }
   });
 
   // the `post:` hook is a separate node process and never sees the env var
   // mutation above — `$GITHUB_STATE` is the only channel that reaches it.
   it("hands the path to the post hook via $GITHUB_STATE", () => {
-    const savedEnv = process.env.INFRAWEAVER_TEMP_DIR;
+    const savedEnv = process.env.ARKWARDEN_TEMP_DIR;
     const savedState = process.env.GITHUB_STATE;
     const stateDir = mkdtempSync(join(tmpdir(), "iw-state-"));
     const stateFile = join(stateDir, "state");
@@ -235,13 +235,13 @@ describe("createTempDirectory", () => {
     try {
       dir = createTempDirectory();
       const state = readFileSync(stateFile, "utf8");
-      expect(state).toMatch(/^infraweaver_temp_dir<<ghadelimiter_/m);
+      expect(state).toMatch(/^arkwarden_temp_dir<<ghadelimiter_/m);
       expect(state).toContain(`\n${dir}\n`);
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });
       rmSync(stateDir, { recursive: true, force: true });
-      if (savedEnv === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
-      else process.env.INFRAWEAVER_TEMP_DIR = savedEnv;
+      if (savedEnv === undefined) delete process.env.ARKWARDEN_TEMP_DIR;
+      else process.env.ARKWARDEN_TEMP_DIR = savedEnv;
       if (savedState === undefined) delete process.env.GITHUB_STATE;
       else process.env.GITHUB_STATE = savedState;
     }
@@ -250,30 +250,30 @@ describe("createTempDirectory", () => {
 
 describe("sharedTempDirectory", () => {
   it("returns the directory createTempDirectory already made instead of making a second", () => {
-    const saved = process.env.INFRAWEAVER_TEMP_DIR;
+    const saved = process.env.ARKWARDEN_TEMP_DIR;
     const first = createTempDirectory();
     try {
       expect(sharedTempDirectory()).toBe(first);
-      expect(process.env.INFRAWEAVER_TEMP_DIR).toBe(first);
+      expect(process.env.ARKWARDEN_TEMP_DIR).toBe(first);
     } finally {
       rmSync(first, { recursive: true, force: true });
-      if (saved === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
-      else process.env.INFRAWEAVER_TEMP_DIR = saved;
+      if (saved === undefined) delete process.env.ARKWARDEN_TEMP_DIR;
+      else process.env.ARKWARDEN_TEMP_DIR = saved;
     }
   });
 
   it("makes one when none exists, or the recorded one is gone", () => {
-    const saved = process.env.INFRAWEAVER_TEMP_DIR;
-    process.env.INFRAWEAVER_TEMP_DIR = join(tmpdir(), "infraweaver-does-not-exist");
+    const saved = process.env.ARKWARDEN_TEMP_DIR;
+    process.env.ARKWARDEN_TEMP_DIR = join(tmpdir(), "arkwarden-does-not-exist");
     let dir: string | undefined;
     try {
       dir = sharedTempDirectory();
       expect(existsSync(dir)).toBe(true);
-      expect(dir).not.toBe(join(tmpdir(), "infraweaver-does-not-exist"));
+      expect(dir).not.toBe(join(tmpdir(), "arkwarden-does-not-exist"));
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });
-      if (saved === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
-      else process.env.INFRAWEAVER_TEMP_DIR = saved;
+      if (saved === undefined) delete process.env.ARKWARDEN_TEMP_DIR;
+      else process.env.ARKWARDEN_TEMP_DIR = saved;
     }
   });
 });
@@ -282,7 +282,7 @@ describe("wipeRunnerLeakSurface", () => {
   let runnerTemp: string;
 
   beforeEach(() => {
-    runnerTemp = mkdtempSync(join(tmpdir(), "infraweaver-runner-"));
+    runnerTemp = mkdtempSync(join(tmpdir(), "arkwarden-runner-"));
   });
 
   afterEach(() => {
@@ -508,7 +508,7 @@ describe("setupGit (mocked git)", () => {
     vi.mocked($).mockReset();
   });
 
-  it("sets the infraweaver identity when no user.email is configured", async () => {
+  it("sets the arkwarden identity when no user.email is configured", async () => {
     const commands = mockGitExec();
     mockGitShell();
     const params = makeParams();
@@ -516,9 +516,9 @@ describe("setupGit (mocked git)", () => {
     await setupGit(params);
 
     expect(
-      commands.some((c) => c.includes('user.email "infraweaver[bot]@users.noreply.github.com"')),
+      commands.some((c) => c.includes('user.email "arkwarden[bot]@users.noreply.github.com"')),
     ).toBe(true);
-    expect(commands.some((c) => c.includes('user.name "infraweaver[bot]"'))).toBe(true);
+    expect(commands.some((c) => c.includes('user.name "arkwarden[bot]"'))).toBe(true);
     expect(commands.some((c) => c.includes("core.hooksPath"))).toBe(false);
     expect($).toHaveBeenCalledWith(
       "git",
@@ -558,7 +558,7 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "infraweaver[bot]'))).toBe(true);
+    expect(commands.some((c) => c.includes('user.email "arkwarden[bot]'))).toBe(true);
   });
 
   it("keeps a custom git identity untouched", async () => {
@@ -567,7 +567,7 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "infraweaver[bot]'))).toBe(false);
+    expect(commands.some((c) => c.includes('user.email "arkwarden[bot]'))).toBe(false);
   });
 
   it("disables git hooks when shell is disabled", async () => {

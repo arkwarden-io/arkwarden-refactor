@@ -24,7 +24,7 @@
  * after a command did is in a directory that command no longer sees.
  *
  * The allow-list is the defaults below plus `shell_network_allow` from
- * `.infraweaver.yml`; on a pull request that key is read from the BASE ref (see
+ * `.arkwarden.yml`; on a pull request that key is read from the BASE ref (see
  * `baseRefConfig.ts`), so a PR cannot allow-list the host it wants to send to.
  *
  * FAIL CLOSED. When the runner cannot give the shell its own network namespace
@@ -102,7 +102,7 @@ export function netnsStartupScript(opts: {
     `${drop}${quote(opts.nodePath)} -e ${quote(RELAY_SOURCE)} ${SANDBOX_PROXY_PORT} ${quote(opts.socketPath)} >/dev/null 2>&1 &`,
     "ready=0;",
     `for _ in {1..50}; do if (exec 3<>/dev/tcp/127.0.0.1/${SANDBOX_PROXY_PORT}) 2>/dev/null; then ready=1; break; fi; sleep 0.1; done;`,
-    `[ "$ready" = 1 ] || { echo "infraweaver: the shell's network relay did not start" >&2; exit ${NETNS_STARTUP_FAILED}; };`,
+    `[ "$ready" = 1 ] || { echo "arkwarden: the shell's network relay did not start" >&2; exit ${NETNS_STARTUP_FAILED}; };`,
   ].join(" ");
 }
 

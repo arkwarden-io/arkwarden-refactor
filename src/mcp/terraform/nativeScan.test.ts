@@ -37,7 +37,7 @@ const { buildVerificationSummary } = await import("#app/mcp/terraform/verificati
 const { NATIVE_SOURCE, NATIVE_RULES } = await import("#app/mcp/terraform/nativeRules");
 
 function makeDir(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-native-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-native-"));
   for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
   return dir;
 }
@@ -97,7 +97,7 @@ beforeEach(() => {
 });
 
 describe("scanNative", () => {
-  it("produces both rule families as one `infraweaver` outcome", () => {
+  it("produces both rule families as one `arkwarden` outcome", () => {
     mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
     const outcome = scanNative(
       makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF, "web.tf": TRIGGER_TF }),
@@ -105,14 +105,14 @@ describe("scanNative", () => {
     expect(outcome.source).toBe(NATIVE_SOURCE);
     expect(outcome.ran).toBe(true);
     expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id).sort()).toEqual([
-      "infraweaver:imperative-action-trigger",
-      "infraweaver:secret-persisted-to-state",
+      "arkwarden:imperative-action-trigger",
+      "arkwarden:secret-persisted-to-state",
     ]);
     // the state-file rule reports its own gap here: a temp dir is not a git
     // repository, so whether state is committed could not be established
     expect(
       outcome.partial?.filter(
-        (g: { check: string }) => g.check !== "infraweaver:committed-state-file",
+        (g: { check: string }) => g.check !== "arkwarden:committed-state-file",
       ),
     ).toEqual([]);
   });
@@ -126,16 +126,16 @@ describe("scanNative", () => {
     );
     expect(outcome.ran).toBe(true);
     expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id)).toEqual([
-      "infraweaver:imperative-action-trigger",
+      "arkwarden:imperative-action-trigger",
     ]);
     // Named for the shared PRECONDITION, not for one rule: both schema-backed
     // rules go blind together, and naming only one would have understated the
     // gap the moment the second landed.
     expect(outcome.partial?.map((g: { check: string }) => g.check)).toContain(
-      "infraweaver:provider-schema",
+      "arkwarden:provider-schema",
     );
     expect(
-      outcome.partial?.find((g: { check: string }) => g.check === "infraweaver:provider-schema")
+      outcome.partial?.find((g: { check: string }) => g.check === "arkwarden:provider-schema")
         ?.reason,
     ).toMatch(/provider schema unavailable/);
   });
@@ -144,13 +144,13 @@ describe("scanNative", () => {
     mocks.loadProvidersSchema.mockReturnValue(S3_SCHEMA);
     const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "s3.tf": LEGACY_S3_TF }));
     expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id)).toEqual([
-      "infraweaver:deprecated-s3-bucket-argument",
-      "infraweaver:deprecated-s3-bucket-argument",
+      "arkwarden:deprecated-s3-bucket-argument",
+      "arkwarden:deprecated-s3-bucket-argument",
     ]);
     // as above: the only gap a temp dir produces is the state-file rule's
     expect(
       outcome.partial?.filter(
-        (g: { check: string }) => g.check !== "infraweaver:committed-state-file",
+        (g: { check: string }) => g.check !== "arkwarden:committed-state-file",
       ),
     ).toEqual([]);
   });
@@ -163,7 +163,7 @@ describe("scanNative", () => {
     const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "s3.tf": LEGACY_S3_TF }));
     expect(outcome.concerns).toEqual([]);
     expect(outcome.partial?.map((g: { check: string }) => g.check)).toContain(
-      "infraweaver:provider-schema",
+      "arkwarden:provider-schema",
     );
   });
 
@@ -196,7 +196,7 @@ describe("scanNative", () => {
       outcome.concerns.map(
         (c: { rule_id: string; location: { file: string } }) => `${c.rule_id} ${c.location.file}`,
       ),
-    ).toEqual(["infraweaver:hardcoded-secret-argument prod.auto.tfvars"]);
+    ).toEqual(["arkwarden:hardcoded-secret-argument prod.auto.tfvars"]);
   });
 
   it("reads `.tfvars.json` inputs too, as JSON pairs", () => {
@@ -212,7 +212,7 @@ describe("scanNative", () => {
         (c: { rule_id: string; location: { file: string; line: number | null } }) =>
           `${c.rule_id} ${c.location.file}:${c.location.line}`,
       ),
-    ).toEqual(["infraweaver:hardcoded-secret-argument prod.auto.tfvars.json:3"]);
+    ).toEqual(["arkwarden:hardcoded-secret-argument prod.auto.tfvars.json:3"]);
   });
 
   it("is deterministic — the same tree yields the same concern ids (the ✗→✓ contract)", () => {
@@ -301,15 +301,15 @@ describe("workspace truncation", () => {
     expect(
       outcome.partial
         ?.map((g) => g.check)
-        .filter((c) => c !== "infraweaver:committed-state-file")
+        .filter((c) => c !== "arkwarden:committed-state-file")
         .sort(),
-    ).toEqual(["infraweaver:provider-schema", "infraweaver:workspace-truncated"]);
+    ).toEqual(["arkwarden:provider-schema", "arkwarden:workspace-truncated"]);
   });
 
   it("reports the schema gap once, not once per blind rule", () => {
     mocks.loadProvidersSchema.mockReturnValue(null);
     const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "s3.tf": LEGACY_S3_TF }));
-    const schemaGaps = outcome.partial?.filter((g) => g.check === "infraweaver:provider-schema");
+    const schemaGaps = outcome.partial?.filter((g) => g.check === "arkwarden:provider-schema");
     expect(schemaGaps).toHaveLength(1);
   });
 });

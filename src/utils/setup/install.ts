@@ -140,7 +140,7 @@ function encodePackageName(packageName: string): string {
  * Verify a downloaded tarball against the digest the registry published for
  * that exact version, and throw if it doesn't match.
  *
- * This is what makes a consumer's `uses: infraweaver@<sha>` pin mean something:
+ * This is what makes a consumer's `uses: arkwarden-io/arkwarden-refactor@<sha>` pin mean something:
  * the action itself is pinned by SHA, but it then fetches an agent CLI at
  * runtime. Without this check a compromised registry/CDN — or anything able to
  * intercept the download — could serve arbitrary code into a run that reads the

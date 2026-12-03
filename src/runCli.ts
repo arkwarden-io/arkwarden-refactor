@@ -7,7 +7,7 @@ import { PRODUCT_SLUG } from "#app/brand";
 import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 import actionPackageJson from "#package.json" with { type: "json" };
 
-interface RunInfraweaverCliParams {
+interface RunArkwardenCliParams {
   cliArgs: string[];
   swallowErrors?: boolean;
 }
@@ -22,11 +22,11 @@ interface RuntimeContext {
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
 // Pin the EXACT version baked into this action ref, not a `^` range. A consumer
-// who SHA-pins `uses: arkwarden-io/infraweaver-action@<sha>` is pinning this file; resolving
+// who SHA-pins `uses: arkwarden-io/arkwarden-refactor@<sha>` is pinning this file; resolving
 // `^x.y.z` at runtime would silently run a newer npm publish than the pinned
 // ref, so a single malicious/compromised publish would reach every consumer
 // despite their pin. Exact-pinning makes the executed code match the vetted ref.
-const FALLBACK_PACKAGE_SPEC = `${PRODUCT_SLUG}@${actionPackageJson.version}`;
+const FALLBACK_PACKAGE_SPEC = `${actionPackageJson.name}@${actionPackageJson.version}`;
 
 // Deliberately NOT `errorMessage` from `@arkwarden-io/core/errors`: this file
 // is on `src/entry.ts`'s import graph, which GHA runs straight from the action
@@ -54,7 +54,7 @@ function canAccessExecutable(path: string): boolean {
   }
 }
 
-// reject PATH entries that an attacker can plausibly write to before infraweaver
+// reject PATH entries that an attacker can plausibly write to before arkwarden
 // runs. specifically: relative entries (., bin, etc., which resolve against
 // cwd), and anything inside the customer's checkout. an attacker who can land
 // a malicious `npx` in the repo and prepend `$GITHUB_WORKSPACE/bin` to
@@ -119,7 +119,7 @@ function createRuntimeContext(): RuntimeContext {
   env.COREPACK_NPM_REGISTRY = NPM_REGISTRY;
   // bypass customer-side release-age gates (npm's `min-release-age`, pnpm's
   // `minimumReleaseAge`) so our bootstrap can resolve the latest publish.
-  // infraweaver's npm version is server-stamped from a SHA-pinned action ref the
+  // arkwarden's npm version is server-stamped from a SHA-pinned action ref the
   // customer already vets at the action layer — not a customer-vetted dep, so
   // the gate is the wrong affordance here. env beats .npmrc in both tools.
   // npm uses `npm_config_*`; pnpm v11+ requires `pnpm_config_*` (the v10→v11
@@ -138,7 +138,7 @@ function createRuntimeContext(): RuntimeContext {
   };
 }
 
-// $GITHUB_WORKSPACE is the customer's repo. running `npx --yes infraweaver@…`
+// $GITHUB_WORKSPACE is the customer's repo. running `npx --yes --package=@arkwarden/refactor@… arkwarden`
 // there makes npm read THEIR `package.json` first, which on npm v11+ enforces
 // `devEngines.packageManager` and aborts the bootstrap with EBADDEVENGINES
 // before the agent ever boots. our bootstrap doesn't need anything from the
@@ -147,8 +147,8 @@ function createRuntimeContext(): RuntimeContext {
 //
 // `mkdtempSync` (vs raw `tmpdir()`): `$TMPDIR` is overridable from a prior
 // `$GITHUB_ENV` step, and a customer-authored or compromised prior step
-// could plant `node_modules/infraweaver/` in the resolved tmpdir to hijack
-// `npx --yes infraweaver@<version>` resolution. a fresh per-invocation
+// could plant `node_modules/arkwarden/` in the resolved tmpdir to hijack
+// `npx --yes --package=@arkwarden/refactor@<version> arkwarden` resolution. a fresh per-invocation
 // subdirectory is mode 0700 and not pre-writable by anything earlier in
 // the job.
 function runCommand(params: {
@@ -249,7 +249,7 @@ async function runPackageCli(
     await runCommand({
       context,
       command: npxPath,
-      args: ["--yes", packageSpec, ...cliArgs],
+      args: ["--yes", `--package=${packageSpec}`, PRODUCT_SLUG, ...cliArgs],
     });
     return;
   }
@@ -263,7 +263,7 @@ async function runPackageCli(
     await runCommand({
       context,
       command: corepackPath,
-      args: ["pnpm", "dlx", packageSpec, ...cliArgs],
+      args: ["pnpm", "dlx", `--package=${packageSpec}`, PRODUCT_SLUG, ...cliArgs],
     });
     return;
   }
@@ -311,15 +311,15 @@ async function runLocalCli(context: RuntimeContext, cliArgs: string[]): Promise<
   });
 }
 
-async function runInfraweaverCliInner(context: RuntimeContext, cliArgs: string[]): Promise<void> {
-  if (actionEnv.INFRAWEAVER_FORCE_LOCAL_CLI === "1") {
+async function runArkwardenCliInner(context: RuntimeContext, cliArgs: string[]): Promise<void> {
+  if (actionEnv.ARKWARDEN_FORCE_LOCAL_CLI === "1") {
     await runLocalCli(context, cliArgs);
     return;
   }
 
   if (
     context.actionRef === "main" &&
-    context.actionRepository === "arkwarden-io/infraweaver-action"
+    context.actionRepository === "arkwarden-io/arkwarden-refactor"
   ) {
     await runLocalCli(context, cliArgs);
     return;
@@ -344,12 +344,12 @@ function propagateChildExit(error: unknown): never {
   throw error;
 }
 
-export async function runInfraweaverCli(params: RunInfraweaverCliParams): Promise<void> {
+export async function runArkwardenCli(params: RunArkwardenCliParams): Promise<void> {
   const context = createRuntimeContext();
 
   if (params.swallowErrors) {
     try {
-      await runInfraweaverCliInner(context, params.cliArgs);
+      await runArkwardenCliInner(context, params.cliArgs);
     } catch (error) {
       console.warn(`» ${PRODUCT_SLUG} cleanup bootstrap failed: ${getErrorMessage(error)}`);
       // best-effort cleanup
@@ -358,7 +358,7 @@ export async function runInfraweaverCli(params: RunInfraweaverCliParams): Promis
   }
 
   try {
-    await runInfraweaverCliInner(context, params.cliArgs);
+    await runArkwardenCliInner(context, params.cliArgs);
   } catch (error) {
     propagateChildExit(error);
   }

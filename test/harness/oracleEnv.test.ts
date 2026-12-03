@@ -41,7 +41,7 @@ const FRESH = new Date(NOW);
 const bases: string[] = [];
 /** a stand-in temp dir, so the real one is never swept by a unit test. */
 function fakeTmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-oracle-env-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-oracle-env-test-"));
   bases.push(dir);
   return dir;
 }
@@ -92,12 +92,12 @@ describe("terraformEnv — what every oracle terraform runs under", () => {
     plant({
       AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
       ARM_CLIENT_SECRET: "azure-secret",
-      INFRAWEAVER_ORACLE_ENV_CANARY: "keep-me",
+      ARKWARDEN_ORACLE_ENV_CANARY: "keep-me",
     });
     const env = terraformEnv();
     expect(env.AWS_ACCESS_KEY_ID).toBeUndefined();
     expect(env.ARM_CLIENT_SECRET).toBeUndefined();
-    expect(env.INFRAWEAVER_ORACLE_ENV_CANARY).toBe("keep-me");
+    expect(env.ARKWARDEN_ORACLE_ENV_CANARY).toBe("keep-me");
     expect(env.PATH ?? env.Path).toBeDefined();
   });
 
@@ -118,7 +118,7 @@ describe("sweepStaleScratch — removes only what is ours and dead", () => {
 
   it("keeps a fresh directory — a live run's tree looks exactly like this", () => {
     const base = fakeTmp();
-    const live = dirAged(base, "infraweaver-plan-live00", FRESH);
+    const live = dirAged(base, "arkwarden-plan-live00", FRESH);
     expect(sweepStaleScratch(base, NOW)).toEqual([]);
     expect(existsSync(join(live, "marker.txt"))).toBe(true);
   });
@@ -126,7 +126,7 @@ describe("sweepStaleScratch — removes only what is ours and dead", () => {
   it("keeps a stale directory that is not ours", () => {
     const base = fakeTmp();
     const theirs = dirAged(base, "someone-elses-plan-xyz", STALE);
-    const nearMiss = dirAged(base, "infraweaver-planner", STALE);
+    const nearMiss = dirAged(base, "arkwarden-planner", STALE);
     expect(sweepStaleScratch(base, NOW)).toEqual([]);
     expect(existsSync(theirs)).toBe(true);
     expect(existsSync(nearMiss)).toBe(true);
@@ -134,7 +134,7 @@ describe("sweepStaleScratch — removes only what is ours and dead", () => {
 
   it("keeps a stale FILE wearing our prefix — only directories are scratch trees", () => {
     const base = fakeTmp();
-    const file = join(base, "infraweaver-plan-notes.log");
+    const file = join(base, "arkwarden-plan-notes.log");
     writeFileSync(file, "x");
     utimesSync(file, STALE, STALE);
     expect(sweepStaleScratch(base, NOW)).toEqual([]);
@@ -144,7 +144,7 @@ describe("sweepStaleScratch — removes only what is ours and dead", () => {
   it("never follows a symlink or junction wearing our prefix", () => {
     const base = fakeTmp();
     const target = dirAged(base, "not-ours-but-pointed-at", STALE);
-    const link = join(base, "infraweaver-tfautomv-link");
+    const link = join(base, "arkwarden-tfautomv-link");
     symlinkSync(target, link, "junction");
     utimesSync(link, STALE, STALE);
     expect(sweepStaleScratch(base, NOW)).toEqual([]);
@@ -157,7 +157,7 @@ describe("sweepStaleScratch — removes only what is ours and dead", () => {
 
   it("treats exactly STALE_MS old as live — the cutoff is strictly older", () => {
     const base = fakeTmp();
-    const edge = dirAged(base, "infraweaver-state-edge", new Date(NOW - STALE_MS));
+    const edge = dirAged(base, "arkwarden-state-edge", new Date(NOW - STALE_MS));
     expect(sweepStaleScratch(base, NOW)).toEqual([]);
     expect(existsSync(edge)).toBe(true);
   });
@@ -168,18 +168,18 @@ describe("oracleScratch — a fresh tree, and one sweep per process", () => {
     // Order matters within this test and nowhere else in the file touches the
     // once-flag, so the first call here IS the process's first call.
     const first = fakeTmp();
-    const stale = dirAged(first, "infraweaver-plan-dead01", STALE);
-    const scratch = oracleScratch("infraweaver-plan-", first);
+    const stale = dirAged(first, "arkwarden-plan-dead01", STALE);
+    const scratch = oracleScratch("arkwarden-plan-", first);
     expect(dirname(scratch)).toBe(first);
-    expect(basename(scratch).startsWith("infraweaver-plan-")).toBe(true);
+    expect(basename(scratch).startsWith("arkwarden-plan-")).toBe(true);
     expect(existsSync(scratch)).toBe(true);
     expect(existsSync(stale)).toBe(false);
 
     // a later call does not sweep again: the cost is paid once, and a tree
     // another worker made in the meantime is not re-judged by this one.
     const second = fakeTmp();
-    const survivor = dirAged(second, "infraweaver-plan-dead02", STALE);
-    const again = oracleScratch("infraweaver-tfautomv-", second);
+    const survivor = dirAged(second, "arkwarden-plan-dead02", STALE);
+    const again = oracleScratch("arkwarden-tfautomv-", second);
     expect(dirname(again)).toBe(second);
     expect(existsSync(survivor)).toBe(true);
   });

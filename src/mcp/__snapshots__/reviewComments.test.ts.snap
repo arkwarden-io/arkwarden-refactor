@@ -1,7 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`formatReviewData > formats body-only review > content 1`] = `
-"# Review Threads (0) for PR #64 - Review 3531000326 by infraweaver[bot]
+"# Review Threads (0) for PR #64 - Review 3531000326 by arkwarden[bot]
 
 ## Review Body
 

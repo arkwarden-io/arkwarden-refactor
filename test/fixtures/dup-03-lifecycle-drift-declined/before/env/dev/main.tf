@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "state" {
-  bucket = "infraweaver-fixture-dev-state"
+  bucket = "arkwarden-fixture-dev-state"
 }
 
 resource "aws_s3_bucket_versioning" "state" {

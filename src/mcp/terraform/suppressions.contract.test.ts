@@ -1,13 +1,13 @@
 /**
- * Contract (engine side): the engine must honour `.infraweaver.yml` exactly as the
+ * Contract (engine side): the engine must honour `.arkwarden.yml` exactly as the
  * Cloud UI authors it. This parses THIS repo's copy of the fixture
- * `contracts/cloud-suppressions.infraweaver.yml` — the exact output of infraweaver-ui's
+ * `contracts/cloud-suppressions.arkwarden.yml` — the exact output of arkwarden-cloud's
  * `policyToYaml` — and runs it through the real suppression pipeline, asserting the
  * suppression a user authored in Cloud actually silences the matching finding (and,
  * crucially, that an expired or out-of-scope one does NOT).
  *
  * The UI pins its own copy from the other side
- * (infraweaver-ui/tests/suppression-yaml.test.ts). Together they make the format seam
+ * (arkwarden-cloud/tests/suppression-yaml.test.ts). Together they make the format seam
  * loud: if the UI serializer or this parser drifts, one of the two tests fails
  * instead of a user's suppression silently failing their PR. See contracts/README.md
  * for why the fixture is committed in both repos.
@@ -22,11 +22,11 @@ import { describeWithSibling } from "../../../test/siblings.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // This repo's own copy — always present, so this guard is a real gate in isolated CI.
-const FIXTURE = resolve(HERE, "../../../contracts/cloud-suppressions.infraweaver.yml");
+const FIXTURE = resolve(HERE, "../../../contracts/cloud-suppressions.arkwarden.yml");
 // The Cloud UI's copy, only when it's checked out as a sibling (local dev).
 const SIBLING_FIXTURE = resolve(
   HERE,
-  "../../../../infraweaver-ui/contracts/cloud-suppressions.infraweaver.yml",
+  "../../../../arkwarden-cloud/contracts/cloud-suppressions.arkwarden.yml",
 );
 const CLOUD_AUTHORED_YAML = readFileSync(FIXTURE, "utf8");
 
@@ -59,7 +59,7 @@ function apply(concerns: Concern[]) {
   });
 }
 
-describe("Cloud-authored .infraweaver.yml → engine contract", () => {
+describe("Cloud-authored .arkwarden.yml → engine contract", () => {
   it("parses every entry the UI emitted, with no warnings", () => {
     const { suppressions, warnings } = parseSuppressionPolicy(CLOUD_AUTHORED_YAML, "yaml");
     // If the UI's serialization drifts (indent, key names, quoting), the parser would
@@ -120,8 +120,8 @@ describeWithSibling("cross-repo fixture copies", SIBLING_FIXTURE, () => {
   it("this repo's fixture is byte-identical to the Cloud UI's copy", () => {
     expect(
       norm(readFileSync(SIBLING_FIXTURE, "utf8")),
-      "contracts/cloud-suppressions.infraweaver.yml differs between infraweaver-action and " +
-        "infraweaver-ui — regenerate from policyToYaml and copy it to both repos.",
+      "contracts/cloud-suppressions.arkwarden.yml differs between arkwarden-refactor and " +
+        "arkwarden-cloud — regenerate from policyToYaml and copy it to both repos.",
     ).toBe(norm(CLOUD_AUTHORED_YAML));
   });
 });

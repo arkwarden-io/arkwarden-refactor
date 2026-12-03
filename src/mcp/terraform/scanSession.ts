@@ -160,7 +160,7 @@ export interface ScanSession {
   // auditNativeSkips; read at end-of-run by cloudReport so the org can see them
   // in the dashboard rather than only the agent seeing them in a tool result.
   //
-  // These are the suppressions Infraweaver cannot see: the owning scanner drops
+  // These are the suppressions Arkwarden cannot see: the owning scanner drops
   // the finding before it ever reaches our gate, posture or evidence bundle, so
   // an orphan skip is a hole in the audit trail that is invisible everywhere
   // else. undefined until a scan ran; [] means every skip had a live concern.
@@ -263,7 +263,7 @@ export interface ScanSession {
   // scope's "reason stated in the PR" enforced in code rather than by prompt.
   extractionSelectionReasons?: Record<string, string>;
   // proven-fix memory — the library of proven-fix patterns loaded at run
-  // start (local `.infraweaver.fix-library.json` ∪ the org's Cloud library), read by
+  // start (local `.arkwarden.fix-library.json` ∪ the org's Cloud library), read by
   // the terraform_fix_memory tool to offer the fixer a proven prior for the
   // finding-types in the current scan. undefined until loaded; [] = none known.
   fixMemoryLibrary?: ProvenFixPattern[];
@@ -277,7 +277,7 @@ export interface ScanSession {
   // terraform_verify_remediation (only on a clean proof — verified, a real
   // regression baseline, no regressions). read at end-of-run by cloudReport, which
   // reports them to the org library (the fleet store). Accumulated across verify
-  // calls; deduped on use. (The committed local `.infraweaver.fix-library.json` is
+  // calls; deduped on use. (The committed local `.arkwarden.fix-library.json` is
   // produced out-of-band — it's a READ source here, not written during a run.)
   provenFixCaptures?: ProvenFixPattern[];
   // the org's fleet-wide record of which provider-upgrade transforms

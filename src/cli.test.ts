@@ -21,7 +21,7 @@ let exitSpy: { mock: { calls: unknown[][] } };
  * dynamic import with "process.exit:1".
  */
 async function importCli(argv: string[]): Promise<{ rejection: unknown }> {
-  process.argv = ["node", "/usr/local/bin/infraweaver", ...argv];
+  process.argv = ["node", "/usr/local/bin/arkwarden", ...argv];
   vi.resetModules();
   try {
     await import("#app/cli");
@@ -64,7 +64,7 @@ describe("cli entry", () => {
   it("prints usage and exits 0 when no command is given", async () => {
     await importCli([]);
 
-    expect(loggedLines(logSpy)).toContain("usage: infraweaver <command>");
+    expect(loggedLines(logSpy)).toContain("usage: arkwarden <command>");
     expect(loggedLines(logSpy)).toContain("gha");
     expect(exitSpy.mock.calls[0]).toEqual([0]);
   });
@@ -72,15 +72,15 @@ describe("cli entry", () => {
   it("prints the banner and usage on --help without a command", async () => {
     await importCli(["--help"]);
 
-    expect(loggedLines(logSpy)).toContain("infraweaver");
-    expect(loggedLines(logSpy)).toContain("usage: infraweaver <command>");
+    expect(loggedLines(logSpy)).toContain("arkwarden");
+    expect(loggedLines(logSpy)).toContain("usage: arkwarden <command>");
     expect(exitSpy.mock.calls[0]).toEqual([0]);
   });
 
   it("prints usage and exits 0 on --help with an unknown command", async () => {
     await importCli(["--help", "wat"]);
 
-    expect(loggedLines(logSpy)).toContain("usage: infraweaver <command>");
+    expect(loggedLines(logSpy)).toContain("usage: arkwarden <command>");
     expect(exitSpy.mock.calls[0]).toEqual([0]);
     expect(runGhaCli).not.toHaveBeenCalled();
   });
@@ -91,7 +91,7 @@ describe("cli entry", () => {
     expect(rejection).toBeUndefined();
     expect(runGhaCli).toHaveBeenCalledWith({
       args: ["token", "--post"],
-      prog: "infraweaver",
+      prog: "arkwarden",
       showHelp: false,
     });
     expect(exitSpy).not.toHaveBeenCalled();
@@ -103,7 +103,7 @@ describe("cli entry", () => {
     expect(rejection).toBeUndefined();
     expect(runGhaCli).toHaveBeenCalledWith({
       args: [],
-      prog: "infraweaver",
+      prog: "arkwarden",
       showHelp: true,
     });
   });
@@ -114,7 +114,7 @@ describe("cli entry", () => {
     expect(rejection).toBeUndefined();
     expect(runAssessCli).toHaveBeenCalledWith({
       args: ["./infra", "--fail-on", "advisory"],
-      prog: "infraweaver",
+      prog: "arkwarden",
       showHelp: false,
     });
   });
@@ -129,7 +129,7 @@ describe("cli entry", () => {
     await importCli(["frobnicate"]);
 
     expect(loggedLines(errorSpy)).toContain("unknown command:");
-    expect(loggedLines(errorSpy)).toContain("usage: infraweaver <command>");
+    expect(loggedLines(errorSpy)).toContain("usage: arkwarden <command>");
     expect(exitSpy.mock.calls[0]).toEqual([1]);
   });
 

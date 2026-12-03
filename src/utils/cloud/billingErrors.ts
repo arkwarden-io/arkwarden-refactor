@@ -69,7 +69,7 @@ export class TransientError extends Error {
  * that pays for this repo's runs, which is the right scope for billing.
  */
 function billingConsoleUrl(owner: string, anchor: "billing" | "model-access"): string {
-  return `https://infraweaver.io/console/${encodeURIComponent(owner)}#${anchor}`;
+  return `https://arkwarden.io/console/${encodeURIComponent(owner)}#${anchor}`;
 }
 
 /**
@@ -77,7 +77,7 @@ function billingConsoleUrl(owner: string, anchor: "billing" | "model-access"): s
  * and the PR progress comment). Goals:
  *
  *   - quiet, not alarmist — bold first line instead of an `### ❌` H3, since
- *     the comment already has Infraweaver branding in the footer
+ *     the comment already has Arkwarden branding in the footer
  *   - actionable — every branch ends in a single CTA deep-linked to the
  *     correct section of the owner's console
  *   - honest — say what actually went wrong (card declined vs. balance

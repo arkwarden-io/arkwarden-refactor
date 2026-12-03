@@ -10,7 +10,7 @@ module "bucket" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "4.1.2"
 
-  bucket = "infraweaver-fixture-bucket"
+  bucket = "arkwarden-fixture-bucket"
 }
 
 # The explicit-equality spelling of the same thing.

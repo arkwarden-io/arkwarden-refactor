@@ -84,7 +84,7 @@ import { PRODUCT_NAME } from "#app/brand";
  */
 
 /**
- * Source written to `<ctx.tmpdir>/infraweaver-pretool-gate.mjs`. Plain ESM,
+ * Source written to `<ctx.tmpdir>/arkwarden-pretool-gate.mjs`. Plain ESM,
  * no TypeScript, no dependencies — node executes it directly via the
  * `#!/usr/bin/env node` shebang and the executable bit set by the harness.
  *
@@ -93,7 +93,7 @@ import { PRODUCT_NAME } from "#app/brand";
  * the gate fences exactly the mutating tools registered for this run — no
  * hand-maintained list to drift.
  */
-export const CLAUDE_PRETOOL_GATE_FILENAME = "infraweaver-pretool-gate.mjs" as const;
+export const CLAUDE_PRETOOL_GATE_FILENAME = "arkwarden-pretool-gate.mjs" as const;
 
 /**
  * Claude Code's native file-writing tools. The gate intercepts these to enforce
@@ -164,7 +164,7 @@ const gate = createGateHooks({
 });
 
 function stripMcpPrefix(toolName) {
-  if (toolName.startsWith("mcp__infraweaver__")) return toolName.slice("mcp__infraweaver__".length);
+  if (toolName.startsWith("mcp__arkwarden__")) return toolName.slice("mcp__arkwarden__".length);
   return toolName;
 }
 
@@ -212,7 +212,7 @@ process.stdin.on("end", () => {
   } catch {
     // malformed input — exit non-blocking so the run continues. user-only
     // stderr per the hook contract.
-    process.stderr.write("infraweaver-pretool-gate: malformed stdin JSON\\n");
+    process.stderr.write("arkwarden-pretool-gate: malformed stdin JSON\\n");
     process.exit(1);
   }
   const event = toolEventOf(payload);
@@ -237,11 +237,11 @@ process.stdin.on("end", () => {
 
 /**
  * Settings JSON shape registered via `claude --settings <path>`. The
- * matcher `^mcp__infraweaver__` is treated as a regex by claude-code's
+ * matcher `^mcp__arkwarden__` is treated as a regex by claude-code's
  * `matchesPattern` helper (anything outside `[a-zA-Z0-9_|]` triggers the
  * regex branch — verified in claude-code's own `src/utils/hooks.ts`), so this
  * anchors at the
- * start of the tool name and fires for every Infraweaver MCP tool. We narrow
+ * start of the tool name and fires for every Arkwarden MCP tool. We narrow
  * inside the script itself rather than declaring per-tool matchers because
  * the deny list is the source of truth.
  *
@@ -298,7 +298,7 @@ export function buildClaudePretoolGateSettings(
     hooks: {
       PreToolUse: [
         {
-          matcher: "^mcp__infraweaver__",
+          matcher: "^mcp__arkwarden__",
           hooks: invoke,
         },
         {

@@ -1,9 +1,9 @@
 # Example: migrate deprecated Terraform patterns to their modern equivalents.
 #
-# Infraweaver migrates one DEPRECATED pattern class per PR — aws_launch_configuration
+# Arkwarden migrates one DEPRECATED pattern class per PR — aws_launch_configuration
 # → aws_launch_template, aws_elb → aws_lb, the template_file data source → the
 # built-in templatefile() function, EOL provider pins. These swaps ALTER the
-# resource set, so Infraweaver NEVER claims equivalence: it authors a `moved {}`
+# resource set, so Arkwarden NEVER claims equivalence: it authors a `moved {}`
 # block wherever an address carries over and proves the change with a reviewed
 # `terraform plan` when cloud creds are present — otherwise it ships the PR
 # labelled `proposed — unproven` for you to review. It never auto-merges.
@@ -12,7 +12,7 @@
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
 # are SHA-pinned (version in the trailing comment).
 
-name: infraweaver-modernize-deprecated
+name: arkwarden-modernize-deprecated
 
 on:
   workflow_dispatch:
@@ -23,12 +23,12 @@ on:
         default: "1"
 
 permissions:
-  contents: write # push the infraweaver/modernize-* branch
+  contents: write # push the arkwarden/modernize-* branch
   pull-requests: write # open the migration PR
   # id-token: write # uncomment if you supply OIDC plan creds below for a reviewed-plan proof
 
 concurrency:
-  group: infraweaver-modernize-deprecated
+  group: arkwarden-modernize-deprecated
   cancel-in-progress: false
 
 jobs:
@@ -72,11 +72,11 @@ jobs:
       # - name: Configure AWS credentials (plan-only)
       #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
       #   with:
-      #     role-to-assume: arn:aws:iam::<acct>:role/infraweaver-plan-readonly
+      #     role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
       #     aws-region: eu-west-2
 
-      - name: Run Infraweaver
-        uses: arkwarden-io/infraweaver-action@v0.4
+      - name: Run Arkwarden
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: modernizedeprecated
           max_prs: ${{ inputs.max_prs || '1' }}

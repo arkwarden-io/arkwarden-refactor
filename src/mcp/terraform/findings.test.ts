@@ -43,8 +43,8 @@ describe("parseReviewerFindings", () => {
     });
   });
 
-  it("reproduces the SAME content id Infraweaver's own checkov scan produces (✗→✓ verifiable)", () => {
-    // a reviewer checkov finding and Infraweaver's own checkov output for the same
+  it("reproduces the SAME content id Arkwarden's own checkov scan produces (✗→✓ verifiable)", () => {
+    // a reviewer checkov finding and Arkwarden's own checkov output for the same
     // rule/file/line must hash to the same id, or verify can never confirm it.
     const [reviewer] = parseReviewerFindings(report([finding()]));
     const [own] = parseCheckovOutput(
@@ -180,7 +180,7 @@ describe("SARIF ingestion (read_findings)", () => {
       location: { file: "main.tf", line: 5 },
       remediation_hint: "https://avd.aquasec.com/misconfig/avd-aws-0088",
     });
-    // same id Infraweaver's own trivy scan of the same rule/file/line produces.
+    // same id Arkwarden's own trivy scan of the same rule/file/line produces.
     const [own] = parseTrivyOutput(
       JSON.stringify({
         Results: [
@@ -269,10 +269,10 @@ describe("buildSarifReport (SARIF emit)", () => {
     ...over,
   });
 
-  it("emits a valid SARIF 2.1.0 shape with a infraweaver driver", () => {
+  it("emits a valid SARIF 2.1.0 shape with an arkwarden driver", () => {
     const report = buildSarifReport([concern()]);
     expect(report.version).toBe("2.1.0");
-    expect(report.runs?.[0]?.tool?.driver?.name).toBe("infraweaver");
+    expect(report.runs?.[0]?.tool?.driver?.name).toBe("arkwarden");
     const result = report.runs?.[0]?.results?.[0];
     expect(result?.ruleId).toBe("trivy:AVD-AWS-0088");
     expect(result?.level).toBe("error"); // high → error

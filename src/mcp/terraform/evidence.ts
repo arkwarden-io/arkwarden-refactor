@@ -35,7 +35,7 @@ import packageJson from "#package.json" with { type: "json" };
  * per-control statements with their five-status verdict ([[verification]]), the
  * crosswalk index, and the scanner coverage — into one deterministic JSON file.
  *
- * SCHEMA / HONESTY: this is Infraweaver's OWN structured schema, NOT OSCAL. A
+ * SCHEMA / HONESTY: this is Arkwarden's OWN structured schema, NOT OSCAL. A
  * strict OSCAL (or compliance-trestle / C2P) emitter is a deliberate follow-up,
  * gated on a buyer who actually needs OSCAL — emitting OSCAL nobody consumes is
  * cost without value. The bundle is INDICATIVE alignment guidance, never an audit
@@ -119,7 +119,7 @@ import packageJson from "#package.json" with { type: "json" };
 // structurally different bundles carrying the same schema id is the failure a
 // version exists to prevent, and a consumer keying off `schema` to decide which
 // fields it may rely on would otherwise be wrong about half the bundles it sees.
-export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.11" as const;
+export const EVIDENCE_SCHEMA = "arkwarden-evidence/v0.11" as const;
 export const DEFAULT_EVIDENCE_PATH = `compliance/${EVIDENCE_FILE}`;
 
 interface EvidenceControlStatement {
@@ -331,7 +331,7 @@ export function proposedChangeOf(mode: string | undefined): string {
 /**
  * Build the refactor evidence statement (pure). Returns undefined when nothing
  * refactor-related happened (no equivalence proof, not a proposed-unproven b.4,
- * no external module) so the bundle omits the section entirely. Infraweaver asserts
+ * no external module) so the bundle omits the section entirely. Arkwarden asserts
  * only what the inputs prove — a failed or absent proof asserts nothing.
  */
 export function buildRefactorStatement(args: {
@@ -475,12 +475,12 @@ export function buildEgressStatement(
 /**
  * The product bundle: the shared envelope (schema id, timestamp, tool,
  * provenance, subject, suppressions, signature, disclaimer — see
- * `@arkwarden-io/attest/envelope`) extended with Infraweaver's statement
+ * `@arkwarden-io/attest/envelope`) extended with Arkwarden's statement
  * sections. The serialised FIELD ORDER is part of the signed bytes and comes
  * from the object literal in `buildEvidenceBundle` below, not from this type.
  */
 export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA> {
-  /** Infraweaver's own schema id — explicitly NOT OSCAL (see module note). */
+  /** Arkwarden's own schema id — explicitly NOT OSCAL (see module note). */
   schema: typeof EVIDENCE_SCHEMA;
   tool: { name: typeof TOOL_NAME; version: string };
   posture: AssessmentScorecard["posture"];
@@ -541,7 +541,7 @@ export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA>
   upgrade?: UpgradeEvidenceStatement | undefined;
   /** Ed25519 signing metadata (public key + fingerprint + the sibling `.sig`
    * carrying the detached signature over this file's exact bytes), or an
-   * explicit null when no INFRAWEAVER_SIGNING_KEY is configured — never fake. */
+   * explicit null when no ARKWARDEN_SIGNING_KEY is configured — never fake. */
   signature: SignatureMetadata | null;
   /** Always-present eIDAS assurance declaration: which electronic-seal
    * tier the `signature` above actually reaches, and — the load-bearing half —

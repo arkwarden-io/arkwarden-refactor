@@ -1,11 +1,11 @@
 # Under the hood — tools
 
 The MCP tools the agent calls during a run, and the command-line binaries they shell out to. For
-using these tools from your IDE, see the [MCP server guide](https://infraweaver.io/docs/mcp).
+using these tools from your IDE, see the [MCP server guide](https://arkwarden.io/docs/mcp).
 
-📖 **Full guide:** <https://infraweaver.io/docs/tools>
+📖 **Full guide:** <https://arkwarden.io/docs/tools>
 
-Maintained on the Infraweaver docs site (the single source of truth). In-repo pointers for the
+Maintained on the Arkwarden docs site (the single source of truth). In-repo pointers for the
 compliance/documentation tool family (until the site page catches up):
 
 - `terraform_assess` — the read-only posture scorecard + markdown report. Terraform-first but
@@ -15,7 +15,7 @@ compliance/documentation tool family (until the site page catches up):
   `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
   as an honest coverage gap. Remediate stays Terraform-only. See
   [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
-- `terraform_emit_evidence` — the backend-free evidence bundle (`infraweaver-evidence/v0.11`); each
+- `terraform_emit_evidence` — the backend-free evidence bundle (`arkwarden-evidence/v0.11`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
   dashboard finding deep-links to its entry. Always carries a `provenance` block — WHO produced the
   evidence: the resolved model driving the agent, the runtime, and the exact scanner versions the
@@ -34,12 +34,12 @@ compliance/documentation tool family (until the site page catches up):
   `detect_plan_drift` ran this
   session, the bundle also carries its
   `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
-  statement. Signed with a detached Ed25519 `.sig` when `INFRAWEAVER_SIGNING_KEY`
-  is set, verifiable offline with `infraweaver verify-evidence <bundle> <sig> <pubkey>`.
+  statement. Signed with a detached Ed25519 `.sig` when `ARKWARDEN_SIGNING_KEY`
+  is set, verifiable offline with `arkwarden verify-evidence <bundle> <sig> <pubkey>`.
 - `create_pull_request_review` — the review submission. Three mechanical guards sit in front of
   GitHub: a comment whose line misses the diff is **re-anchored** from the verbatim `existing_code`
   snippet when that text occurs exactly once (ambiguous or absent, and it drops as before); a
-  comment whose span substantially overlaps (IoU ≥ 0.6, same file and side) an open Infraweaver
+  comment whose span substantially overlaps (IoU ≥ 0.6, same file and side) an open Arkwarden
   thread is **withheld as a duplicate** and listed in the review body rather than silently dropped
   — a check that stands down whenever the review is not anchored at the PR's current head, since
   the threads' line numbers would then mean different lines; and the submission records how much
@@ -60,11 +60,11 @@ compliance/documentation tool family (until the site page catches up):
   involved. `scanner`: this session's open findings. `heuristic`: the repo's learnings. Also on the
   local MCP server.
 - `terraform_scan` / SARIF — every SARIF result carries a line-independent
-  `partialFingerprints["infraweaver/lineage/v1"]` (rule + file + enclosing resource), so two
-  resources in one file stay distinct alerts across edits. When `.infraweaver.baseline.json` has a
+  `partialFingerprints["arkwarden/lineage/v1"]` (rule + file + enclosing resource), so two
+  resources in one file stay distinct alerts across edits. When `.arkwarden.baseline.json` has a
   resolved ledger, a finding it records as fixed comes back under `reintroduced` (and a SARIF
   `reintroduced` property) — still an ordinary finding that gates as any new one. Create and
-  refresh the baseline with `infraweaver assess --write-baseline`; each write records the accepted
+  refresh the baseline with `arkwarden assess --write-baseline`; each write records the accepted
   keys that are now gone. Among groups of equal severity, `groups` are ordered reintroduced →
   new in a changed file → new → changed → already accepted, with the band on each group's
   `priority`.
@@ -85,7 +85,7 @@ compliance/documentation tool family (until the site page catches up):
   Read-only.
 - `terraform_emit_vex` — the same assessment as CycloneDX 1.7 VEX (ECMA-424 2nd ed., written
   inside the 1.6 structural subset so older consumers still parse it)
-  (`compliance/infraweaver-vex.cdx.json`); honest statuses only (`exploitable` / `in_triage`, never
+  (`compliance/arkwarden-vex.cdx.json`); honest statuses only (`exploitable` / `in_triage`, never
   `not_affected` for an unfired control); signed the same way.
 - `terraform_emit_cost` — credential-free **idle-floor** cost analysis (`cost.md`): what the config
   bills at ZERO traffic, priced from bundled snapshots of public **AWS and Azure** list prices. No
@@ -121,18 +121,18 @@ compliance/documentation tool family (until the site page catches up):
 - `terraform_module_docs` — evidence-backed module README on the Refactor flow (opt-in via the
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to
-  `modules/**/README.md` + `docs/infraweaver/**/*.md`.
+  `modules/**/README.md` + `docs/arkwarden/**/*.md`.
 - `ingest_external_findings` — zero-credential CSPM / external-findings ingestion. Reads a feed your
-  own cloud-security tool produced (`$INFRAWEAVER_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
+  own cloud-security tool produced (`$ARKWARDEN_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
   back to the offending Terraform resource (by address, then type+name, then a cloud id / ARN
   correlated against the resource block, then a cloud tag value that identifies exactly one
   resource), returning the same `{concerns, groups}` shape so Remediate can fix it. Two formats,
-  auto-detected: the native `infraweaver.external-findings/v1` and **Prowler OCSF** (`*.ocsf.json`) —
+  auto-detected: the native `arkwarden.external-findings/v1` and **Prowler OCSF** (`*.ocsf.json`) —
   for Prowler only `FAIL` findings become concerns, while PASS/MANUAL/mutelisted are tallied in the
   `feed` summary, and compliance references are kept for free frameworks only (ENS, NIS2, GDPR, C5,
   NIST 800-53, NIST CSF), never CIS/ISO/PCI. Mapped alerts are `reviewer`-source (not re-verifiable
   by our scanners); unmatched alerts come back under `unmapped`, each with a stable `code`. With
-  **Import's OCSF inventory** (`iac_inventory`, or `$INFRAWEAVER_IAC_INVENTORY_PATH`: the file
+  **Import's OCSF inventory** (`iac_inventory`, or `$ARKWARDEN_IAC_INVENTORY_PATH`: the file
   `infraharvest export --format ocsf` writes) the alert is first joined to the resource by its cloud
   id — the scanner's resource `uid` against the inventory's canonical `uid` (ARM ids compared
   case-insensitively), then on AWS its name against the import id with the same account, region and a
@@ -162,13 +162,13 @@ compliance/documentation tool family (until the site page catches up):
   A check with no static rule gets a plan-only proof and says so; a check no Terraform fixes (a user's
   MFA device, a key's age) comes back `cloud_only_check` and never becomes a PR.
   No inventory, or one that cannot be used (the `iac_inventory` block of the result says why), leaves
-  the heuristic above as it was. Infraweaver never touches the cloud —
-  the CSPM already did, and Infraweaver never runs Prowler. Admission is capped (default 5 per rule,
+  the heuristic above as it was. Arkwarden never touches the cloud —
+  the CSPM already did, and Arkwarden never runs Prowler. Admission is capped (default 5 per rule,
   50 in total, most severe kept; `max_per_rule` / `max_total`, 0 lifts a cap) so one misfiring check
   cannot flood the fix loop — the rest are counted by rule under `capped`, never dropped silently.
   `read_findings` applies the same caps to a third-party SARIF or findings.json.
 - `detect_plan_drift` — zero-credential drift detection. Reads a `terraform show -json` plan artifact
-  the CI already produced (`$INFRAWEAVER_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
+  the CI already produced (`$ARKWARDEN_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
   entry as drift at its `file:line`. Detection only (never applies); the sovereign companion to
   running `terraform_plan` against live state. Drift not found in code is surfaced under `unlocated`.
   A **provider-noise filter** excludes an update whose *entire* diff is provider-computed
@@ -195,7 +195,7 @@ compliance/documentation tool family (until the site page catches up):
   bundled, so the tool states that boundary (`asserts` / `does_not_assert`) and ships the fixtures
   that let you close it — `conftest test` / `policy_check` for the Rego, `tfpolicy validate` +
   `tfpolicy test` for the HCL. Authored rules carry a `policy:` rule id, never the native
-  `infraweaver:` source, because the finding is produced by your conftest running your committed
+  `arkwarden:` source, because the finding is produced by your conftest running your committed
   policy. See [authoring policy from a standard](policy-authoring.md).
 - `terraform_query_inventory` — read-only inventory of the repo's `*.tfquery.hcl` **query files**
   (Terraform 1.14 `list` blocks): per file, each block's resource type, local name, `provider`,
@@ -205,10 +205,10 @@ compliance/documentation tool family (until the site page catches up):
   `.tfquery.hcl` is not a `.tf` (so the fix loop drops it), and it matches no `allowed_paths` glob
   (so the push guardrail refuses to write one).
 
-## The native rule pack (`infraweaver:` findings)
+## The native rule pack (`arkwarden:` findings)
 
-Twenty-one findings Infraweaver produces itself, because no upstream scanner can. They appear as
-ordinary concerns with `source: infraweaver`, are re-derived on every scan (so the ✗→✓ loop and
+Twenty-one findings Arkwarden produces itself, because no upstream scanner can. They appear as
+ordinary concerns with `source: arkwarden`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
 Each rule declares a **band**, and the band — not the severity — decides what the five-status verdict
@@ -251,5 +251,5 @@ its message text, and waving away a real finding is a worse failure than leaving
 Two rules need the **installed provider schema** — `secret-persisted-to-state` and
 `deprecated-s3-bucket-argument` — and they go blind together, because it is the same one input. When
 it is unavailable (the directory is not `terraform init`-ed, or Terraform is not installed) neither
-runs and the scan reports `infraweaver:provider-schema` as an explicit **coverage gap** rather than
+runs and the scan reports `arkwarden:provider-schema` as an explicit **coverage gap** rather than
 an empty pass. The gap is named for the shared precondition rather than for one rule.

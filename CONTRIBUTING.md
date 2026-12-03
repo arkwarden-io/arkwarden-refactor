@@ -1,4 +1,4 @@
-# Contributing to Infraweaver
+# Contributing to Arkwarden
 
 By participating in this project you agree to abide by the
 [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -6,7 +6,7 @@ By participating in this project you agree to abide by the
 ## Contributor License Agreement (required)
 
 All contributions are accepted under the [Contributor License Agreement](CLA.md).
-Infraweaver is **AGPL-3.0-or-later today, with commercial dual-licensing planned** —
+Arkwarden is **AGPL-3.0-or-later today, with commercial dual-licensing planned** —
 that model only holds if the Project Owner can relicense every contribution, which
 is exactly the right the CLA grants. A plain DCO sign-off is _not_ sufficient: it
 attests you had the right to submit, but does not grant the relicensing rights the
@@ -23,7 +23,7 @@ can't merge) until you do. See [`CLA.md`](CLA.md) for the full agreement.
 
 ## Development setup
 
-Infraweaver standardises on **Node 24** and **pnpm 11** (enforced by `engines` and
+Arkwarden standardises on **Node 24** and **pnpm 11** (enforced by `engines` and
 the `packageManager` pin in [`package.json`](package.json)). Use Corepack so the
 right pnpm is selected automatically:
 
@@ -138,7 +138,7 @@ prefixes every commit `deps:`:
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
 - **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
   the trailing `# vX` comment. The dogfood workflow's own
-  `arkwarden-io/infraweaver-action@main` stays unpinned on purpose — it tracks the
+  `arkwarden-io/arkwarden-refactor@main` stays unpinned on purpose — it tracks the
   default branch so a release can't skip being exercised against this repo, and it's
   first-party, not third-party supply chain. Both `.pinact.yaml` and
   `.github/zizmor.yml` carve it out. Note this is the OPPOSITE of what we tell

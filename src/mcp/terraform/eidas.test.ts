@@ -9,10 +9,10 @@ import { eidasSealFor } from "#app/mcp/terraform/eidas";
  * `@arkwarden-io/attest`'s own suite.
  */
 describe("eidas binding", () => {
-  it("names INFRAWEAVER_SIGNING_KEY in the unsigned declaration", () => {
+  it("names ARKWARDEN_SIGNING_KEY in the unsigned declaration", () => {
     const seal = eidasSealFor(null);
     expect(seal.level).toBe("none");
-    expect(seal.does_not_assert).toContain("INFRAWEAVER_SIGNING_KEY unset");
+    expect(seal.does_not_assert).toContain("ARKWARDEN_SIGNING_KEY unset");
   });
 
   it("still declares a signed bundle as a SIMPLE seal, never higher", () => {
@@ -20,7 +20,7 @@ describe("eidas binding", () => {
       algorithm: "Ed25519",
       public_key: "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
       fingerprint_sha256: "ab".repeat(32),
-      detached_signature: "infraweaver-evidence.json.sig",
+      detached_signature: "arkwarden-evidence.json.sig",
     });
     expect(seal.level).toBe("simple");
     expect(seal.eu_presumption).toBe(false);

@@ -25,5 +25,5 @@ provider "aws" {
 module "app" {
   source = "../../modules/platform"
 
-  name = "infraweaver-fixture-dev-app"
+  name = "arkwarden-fixture-dev-app"
 }

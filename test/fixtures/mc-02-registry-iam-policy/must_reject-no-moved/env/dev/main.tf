@@ -26,7 +26,7 @@ module "readonly" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-policy"
   version = "6.8.1"
 
-  name        = "infraweaver-fixture-dev-readonly"
+  name        = "arkwarden-fixture-dev-readonly"
   description = "Read-only access to the dev data bucket."
 
   policy = jsonencode({
@@ -37,8 +37,8 @@ module "readonly" {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:ListBucket"]
         Resource = [
-          "arn:aws:s3:::infraweaver-fixture-dev-data",
-          "arn:aws:s3:::infraweaver-fixture-dev-data/*",
+          "arn:aws:s3:::arkwarden-fixture-dev-data",
+          "arn:aws:s3:::arkwarden-fixture-dev-data/*",
         ]
       },
     ]

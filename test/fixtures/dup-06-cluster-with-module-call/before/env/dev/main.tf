@@ -23,7 +23,7 @@ provider "aws" {
 module "data" {
   source = "../../modules/s3"
 
-  bucket_name        = "infraweaver-fixture-dev-data"
+  bucket_name        = "arkwarden-fixture-dev-data"
   versioning_enabled = true
 
   tags = {
@@ -32,7 +32,7 @@ module "data" {
 }
 
 resource "aws_cloudwatch_log_group" "app" {
-  name              = "/infraweaver-fixture/dev/app"
+  name              = "/arkwarden-fixture/dev/app"
   retention_in_days = 30
 
   tags = {
@@ -41,7 +41,7 @@ resource "aws_cloudwatch_log_group" "app" {
 }
 
 resource "aws_ssm_parameter" "data_bucket" {
-  name  = "/infraweaver-fixture/dev/data-bucket"
+  name  = "/arkwarden-fixture/dev/data-bucket"
   type  = "String"
   value = module.data.bucket_id
 }

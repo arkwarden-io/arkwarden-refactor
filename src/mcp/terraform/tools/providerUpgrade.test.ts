@@ -43,7 +43,7 @@ const CLOUDFLARE_V4 = versions("cloudflare", "cloudflare/cloudflare", "~> 4.0");
 const AWS_V5 = versions("aws", "hashicorp/aws", "~> 5.0");
 
 function workspace(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-upgrade-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-upgrade-"));
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(dir, name), content);
   }

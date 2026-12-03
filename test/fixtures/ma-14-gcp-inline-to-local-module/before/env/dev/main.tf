@@ -10,13 +10,13 @@ terraform {
 }
 
 provider "google" {
-  project      = "infraweaver-fixture"
+  project      = "arkwarden-fixture"
   region       = "europe-west2"
   access_token = "fixture"
 }
 
 resource "google_storage_bucket" "data" {
-  name                        = "infraweaver-fixture-dev-data"
+  name                        = "arkwarden-fixture-dev-data"
   location                    = "EU"
   uniform_bucket_level_access = true
 
@@ -42,5 +42,5 @@ resource "google_storage_bucket" "data" {
 resource "google_storage_bucket_iam_member" "data_reader" {
   bucket = google_storage_bucket.data.name
   role   = "roles/storage.objectViewer"
-  member = "serviceAccount:reporting@infraweaver-fixture.iam.gserviceaccount.com"
+  member = "serviceAccount:reporting@arkwarden-fixture.iam.gserviceaccount.com"
 }

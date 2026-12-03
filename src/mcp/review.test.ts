@@ -269,7 +269,7 @@ describe("formatDroppedCommentsNote", () => {
 describe("reviewSkipDecision", () => {
   // GitHub 422s `event: "COMMENT"` reviews with no body + no comments
   // ("{\"message\":\"Unprocessable Entity\",\"errors\":[\"\"]}"). verified
-  // empirically against repos/infraweaver/preview-546-run-issues-fixes/pulls/1
+  // empirically against repos/arkwarden/preview-546-run-issues-fixes/pulls/1
   // with and without commit_id set. the skip function must return a decision
   // for every shape that lands on that API call.
 
@@ -483,7 +483,7 @@ function octokitErr(status: number, message: string): Error & { status: number }
 const TRANSIENT_422 = () => octokitErr(422, "An internal error occurred, please try again.");
 
 /** an empty outstanding-threads GraphQL page — the approval gate sees 0
- *  Infraweaver threads and lets an approval through. Tests exercising the gate
+ *  Arkwarden threads and lets an approval through. Tests exercising the gate
  *  override `octokit.graphql`. */
 const noOutstandingThreadsPage = () => ({
   repository: {
@@ -755,7 +755,7 @@ describe("CreatePullRequestReviewTool", () => {
       node_id: `node-${id}`,
       html_url: `https://github.test/review/${id}`,
       state: "COMMENTED",
-      user: { login: "infraweaver[bot]" },
+      user: { login: "arkwarden[bot]" },
       submitted_at: "2026-06-10T00:00:00Z",
     },
   });
@@ -797,8 +797,8 @@ describe("CreatePullRequestReviewTool", () => {
     expect(result.reason).toMatch(/neither `body` nor `comments`/);
   });
 
-  it("blocks an approval while an unresolved Infraweaver review thread remains open", async () => {
-    // graphql reports one unresolved infraweaver-authored root thread → the gate
+  it("blocks an approval while an unresolved Arkwarden review thread remains open", async () => {
+    // graphql reports one unresolved arkwarden-authored root thread → the gate
     // must reject the approval before any createReview call.
     const createReview = vi.fn();
     const graphql = vi.fn(async () => ({
@@ -810,7 +810,7 @@ describe("CreatePullRequestReviewTool", () => {
               {
                 isResolved: false,
                 comments: {
-                  nodes: [{ author: { login: "infraweaver[bot]" } }],
+                  nodes: [{ author: { login: "arkwarden[bot]" } }],
                 },
               },
             ],
@@ -828,7 +828,7 @@ describe("CreatePullRequestReviewTool", () => {
         pull_number: 5,
         approved: true,
       }),
-    ).rejects.toThrow(/cannot approve: 1 unresolved Infraweaver review thread/);
+    ).rejects.toThrow(/cannot approve: 1 unresolved Arkwarden review thread/);
     expect(createReview).not.toHaveBeenCalled();
   });
 
@@ -876,7 +876,7 @@ describe("CreatePullRequestReviewTool", () => {
     expect(createReview).toHaveBeenCalledWith(expect.objectContaining({ event: "APPROVE" }));
   });
 
-  it("allows an approval once all Infraweaver threads are resolved (gate passes)", async () => {
+  it("allows an approval once all Arkwarden threads are resolved (gate passes)", async () => {
     // default makeCtx graphql returns no outstanding threads.
     const createReview = vi.fn().mockResolvedValue(reviewResponse(70));
     const ctx = makeCtx({
@@ -937,7 +937,7 @@ describe("CreatePullRequestReviewTool", () => {
     });
 
     // the Fix footer needs a backend to dispatch the run
-    vi.stubEnv("API_URL", "https://api.infraweaver.io");
+    vi.stubEnv("API_URL", "https://api.arkwarden.io");
     const result = await runTool(CreatePullRequestReviewTool(ctx), {
       pull_number: 5,
       commit_id: FULL_SHA,
@@ -1355,7 +1355,7 @@ describe("CreatePullRequestReviewTool", () => {
   });
 
   it("withholds an inline comment that duplicates an open review thread", async () => {
-    // one unresolved Infraweaver thread already anchored at src/foo.ts:11 RIGHT
+    // one unresolved Arkwarden thread already anchored at src/foo.ts:11 RIGHT
     const graphql = vi.fn(async () => ({
       repository: {
         pullRequest: {
@@ -1369,7 +1369,7 @@ describe("CreatePullRequestReviewTool", () => {
                 line: 11,
                 startLine: null,
                 diffSide: "RIGHT",
-                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+                comments: { nodes: [{ author: { login: "arkwarden[bot]" } }] },
               },
             ],
           },
@@ -1462,7 +1462,7 @@ describe("CreatePullRequestReviewTool", () => {
                 line: 11,
                 startLine: null,
                 diffSide: "RIGHT",
-                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+                comments: { nodes: [{ author: { login: "arkwarden[bot]" } }] },
               },
             ],
           },
@@ -1522,7 +1522,7 @@ describe("CreatePullRequestReviewTool", () => {
                 line: 11,
                 startLine: null,
                 diffSide: "RIGHT",
-                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+                comments: { nodes: [{ author: { login: "arkwarden[bot]" } }] },
               },
             ],
           },
@@ -1641,7 +1641,7 @@ describe("CreatePullRequestReviewTool", () => {
                 line: 11,
                 startLine: null,
                 diffSide: "RIGHT",
-                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+                comments: { nodes: [{ author: { login: "arkwarden[bot]" } }] },
               },
             ],
           },
@@ -1689,7 +1689,7 @@ describe("CreatePullRequestReviewTool", () => {
                 line: null,
                 startLine: null,
                 diffSide: "RIGHT",
-                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+                comments: { nodes: [{ author: { login: "arkwarden[bot]" } }] },
               },
             ],
           },
@@ -1841,7 +1841,7 @@ describe("CreatePullRequestReviewTool", () => {
     });
 
     // the Fix footer needs a backend to dispatch the run
-    vi.stubEnv("API_URL", "https://api.infraweaver.io");
+    vi.stubEnv("API_URL", "https://api.arkwarden.io");
     const result = await runTool(CreatePullRequestReviewTool(ctx), {
       pull_number: 5,
       body: "> ℹ️ Found two issues.",

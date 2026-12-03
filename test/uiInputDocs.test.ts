@@ -16,13 +16,13 @@ import {
 } from "../scripts/generate-ui-inputs.ts";
 import { describeWithSibling } from "./siblings.ts";
 
-// Drift guard for the infraweaver-ui website's action-inputs data module. The
+// Drift guard for the arkwarden-cloud website's action-inputs data module. The
 // website is a separate, independently-deployed repo, so this test only runs
-// when it's checked out as a sibling (../infraweaver-ui) — i.e. local dev, where
+// when it's checked out as a sibling (../arkwarden-cloud) — i.e. local dev, where
 // action.yml is actually edited, and in CI, which checks the sibling out and sets
 // CROSS_REPO_REQUIRED=1 (a missing sibling is then a failure, not a skip). Without
 // either it SKIPS, and the report says so.
-// Failing here means: run `pnpm docs:ui-inputs` and commit the infraweaver-ui file.
+// Failing here means: run `pnpm docs:ui-inputs` and commit the arkwarden-cloud file.
 //
 // This compares the DATA the module exports, not the file's bytes. The website
 // repo formats the generated file with its own Prettier setup, which reflows the
@@ -31,7 +31,7 @@ import { describeWithSibling } from "./siblings.ts";
 // correct. What matters is that the website lists exactly the inputs and outputs
 // action.yml declares, in order, with the same text.
 
-describeWithSibling("infraweaver-ui generated-manifest.ts", UI_MANIFEST_PATH, () => {
+describeWithSibling("arkwarden-cloud generated-manifest.ts", UI_MANIFEST_PATH, () => {
   it("declares exactly the inputs and outputs action.yml does", async () => {
     // Dynamic, URL-form import: the path is outside this project and contains
     // Next.js route segments ([locale], (marketing)), so it can't be a static
@@ -45,11 +45,11 @@ describeWithSibling("infraweaver-ui generated-manifest.ts", UI_MANIFEST_PATH, ()
 
     expect(
       committed.ACTION_INPUTS,
-      "infraweaver-ui action-inputs manifest is stale — run `pnpm docs:ui-inputs` and commit the infraweaver-ui file.",
+      "arkwarden-cloud action-inputs manifest is stale — run `pnpm docs:ui-inputs` and commit the arkwarden-cloud file.",
     ).toEqual(expected.inputs);
     expect(
       committed.ACTION_OUTPUTS,
-      "infraweaver-ui action-outputs manifest is stale — run `pnpm docs:ui-inputs` and commit the infraweaver-ui file.",
+      "arkwarden-cloud action-outputs manifest is stale — run `pnpm docs:ui-inputs` and commit the arkwarden-cloud file.",
     ).toEqual(expected.outputs);
   });
 });
@@ -58,7 +58,7 @@ describeWithSibling("infraweaver-ui generated-manifest.ts", UI_MANIFEST_PATH, ()
 // which generated workflows and docs use. It must name the commit of the latest released
 // version: `pnpm docs:ui-inputs` rewrites it after a release. With no tag to resolve (shallow
 // clone, no tags, release PR not tagged yet) there is nothing to compare against, so it skips.
-describeWithSibling("infraweaver-ui Action pin", UI_ACTION_PATH, () => {
+describeWithSibling("arkwarden-cloud Action pin", UI_ACTION_PATH, () => {
   it("pins the commit of the latest released version", (ctx) => {
     const release = resolveReleasedAction();
     if ("skip" in release) ctx.skip(`Action pin not compared: ${release.skip}`);
@@ -66,11 +66,11 @@ describeWithSibling("infraweaver-ui Action pin", UI_ACTION_PATH, () => {
       const pin = parseUiActionPin(readFileSync(UI_ACTION_PATH, "utf8"));
       expect(
         pin,
-        "infraweaver-ui src/config/action.ts has no ACTION_COMMIT / ACTION_VERSION",
+        "arkwarden-cloud src/config/action.ts has no ACTION_COMMIT / ACTION_VERSION",
       ).not.toBeNull();
       expect(
         pin,
-        "infraweaver-ui Action pin is stale — run `pnpm docs:ui-inputs` and commit the infraweaver-ui file.",
+        "arkwarden-cloud Action pin is stale — run `pnpm docs:ui-inputs` and commit the arkwarden-cloud file.",
       ).toEqual({ commit: release.commit, version: `v${release.version}` });
     }
   });
@@ -87,14 +87,14 @@ describe("Action pin rewrite", () => {
     return dir;
   };
 
-  // the shape of infraweaver-ui src/config/action.ts; ${...} is source text there, not a template here
+  // the shape of arkwarden-cloud src/config/action.ts; ${...} is source text there, not a template here
   const dollar = "$";
   const refLine = `export const ACTION_REF = \`${dollar}{ACTION_REPO}@${dollar}{ACTION_COMMIT} # ${dollar}{ACTION_VERSION}\`;`;
   const uiSource = [
     "/**",
     " * Pinned to a release commit. `v0.3.14` is the commit the `v0.3` tag points at.",
     " */",
-    'export const ACTION_REPO = "arkwarden-io/infraweaver-action";',
+    'export const ACTION_REPO = "arkwarden-io/arkwarden-refactor";',
     'export const ACTION_COMMIT = "fba8f92c1f0465892ec55a39da655b2e211b6941";',
     'export const ACTION_VERSION = "v0.3.14";',
     refLine,

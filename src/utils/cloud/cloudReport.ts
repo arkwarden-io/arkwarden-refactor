@@ -46,7 +46,7 @@ export { cloudOidcAudience };
 /**
  * Resolve the credential to authenticate the Cloud report with, in order of
  * preference:
- *   1. An explicit `iwvr_` org token (the `api_token` input).
+ *   1. An explicit `akw_` org token (the `api_token` input).
  *   2. A GitHub Actions OIDC token — the tokenless GitHub App path. Requires
  *      `permissions: id-token: write`; the App installation is the consent gate
  *      Cloud checks. Returns undefined when neither is available (pure OSS run).
@@ -64,12 +64,12 @@ async function resolveCloudCredential(apiToken: string | undefined): Promise<str
 }
 
 /**
- * Ingest seam — POST a finished run's findings/posture to Infraweaver Cloud
+ * Ingest seam — POST a finished run's findings/posture to Arkwarden Cloud
  * so the dashboard reflects this repo. This is the explicit ORG-TOKEN path: the
- * caller passes the `iwvr_` token (the `api_token` input); the tokenless GitHub
+ * caller passes the `akw_` token (the `api_token` input); the tokenless GitHub
  * App path reports differently and standalone OSS runs don't report at all.
  *
- * The wire shape matches infraweaver-ui `reportSchema`
+ * The wire shape matches arkwarden-cloud `reportSchema`
  * (src/domain/wire/schemas.ts). It is no longer kept in step by hand: both sides
  * build their vocabularies and caps from `@arkwarden-io/report-contract`, so a
  * value one side does not carry fails to type-check rather than 400ing a run.
@@ -167,7 +167,7 @@ function normalizeMode(mode: string | undefined): string | undefined {
  * EQUIVALENCE proof when one ran (b.1/b.2/b.3), else the b.4 `proposed — unproven`
  * marker — an equivalence proof always wins, so a change is never both. Asserts
  * only what the engine proved: a failed/absent proof is reported as such, never
- * upgraded. Pure over `toolState`. Mirrors infraweaver-ui reportSchema.run.refactor.
+ * upgraded. Pure over `toolState`. Mirrors arkwarden-cloud reportSchema.run.refactor.
  */
 function buildRefactorReport(toolState: ToolState):
   | {
@@ -390,7 +390,7 @@ function concernFindingOf(c: Concern, cloud: CloudFeed | undefined) {
     // The maintained-pack control ids this concern evidences (CE / ISO 27001 /
     // NCSC), the engine⇄Cloud join key the dashboard's per-control verdicts and
     // required-control gate key on (empty array = no mapping). See
-    // crosswalk.packControlsForConcern — hand-synced with infraweaver-ui pack.ts.
+    // crosswalk.packControlsForConcern — hand-synced with arkwarden-cloud pack.ts.
     compliance: packControlsForConcern(c),
     // 2b-viii: the composite risk score (CVSS anchor + exposure + fix-with-proof
     // boost) so the Cloud dashboard can surface the "top N that matter".
@@ -566,7 +566,7 @@ export function buildReviewReportBody(review: ReviewBlock) {
 }
 
 /**
- * Best-effort report of this run to Infraweaver Cloud. No-ops (silently) when:
+ * Best-effort report of this run to Arkwarden Cloud. No-ops (silently) when:
  *   - `API_URL` unset — standalone BYOK; don't POST into the marketing host.
  *   - no scan ran (`lastScanConcerns` undefined) — nothing to report.
  *   - no credential — neither an `api_token` nor a mintable GitHub Actions OIDC
@@ -607,7 +607,7 @@ export async function reportToCloud(input: {
     // which is why it lives outside the retry callback.
     //
     // Deliberately not `external_run_id`: that is GITHUB_RUN_ID, which two
-    // Infraweaver steps in one workflow legitimately share, so it cannot tell a
+    // Arkwarden steps in one workflow legitimately share, so it cannot tell a
     // resend apart from a second, genuinely different report.
     const reportKey = randomUUID();
 

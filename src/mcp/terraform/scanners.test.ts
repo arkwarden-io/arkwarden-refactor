@@ -413,21 +413,21 @@ describe("attachSourceSnippets", () => {
   }
 
   it("reads the flagged line from disk for a concern with no scanner snippet", () => {
-    const dir = mkdtempSync(join(tmpdir(), "iwvr-snip-"));
+    const dir = mkdtempSync(join(tmpdir(), "akw-snip-"));
     writeFileSync(join(dir, "main.tf"), 'resource "x" "y" {\n  ami = "ami-123"\n}\n');
     const [out] = attachSourceSnippets([concern()], dir);
     expect(out?.code_snippet).toBe('ami = "ami-123"');
   });
 
   it("leaves an existing scanner snippet untouched", () => {
-    const dir = mkdtempSync(join(tmpdir(), "iwvr-snip-"));
+    const dir = mkdtempSync(join(tmpdir(), "akw-snip-"));
     writeFileSync(join(dir, "main.tf"), "line1\nline2\n");
     const [out] = attachSourceSnippets([concern({ code_snippet: "kept" })], dir);
     expect(out?.code_snippet).toBe("kept");
   });
 
   it("no-ops when the concern has no line or the file is missing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "iwvr-snip-"));
+    const dir = mkdtempSync(join(tmpdir(), "akw-snip-"));
     const [noLine] = attachSourceSnippets(
       [concern({ location: { file: "main.tf", line: null } })],
       dir,

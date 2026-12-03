@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "state" {
-  bucket = "infraweaver-fixture-prod-state"
+  bucket = "arkwarden-fixture-prod-state"
 
   lifecycle {
     prevent_destroy = true

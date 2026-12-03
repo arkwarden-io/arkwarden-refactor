@@ -12,7 +12,7 @@ import { describeWithSibling } from "../../test/siblings.ts";
 /**
  * Framework registry contract — the ENGINE side.
  *
- * The registry metadata this module shares with the Cloud pack (infraweaver-ui
+ * The registry metadata this module shares with the Cloud pack (arkwarden-cloud
  * `src/domain/crosswalk/pack.ts`) is `@arkwarden-io/crosswalk` — declared
  * once, resolved by both. `FRAMEWORKS` here is that registry with this repo's own
  * `reviewed` dates attached, so the two sides can no longer hold different values
@@ -41,7 +41,7 @@ const CONTRACT_PATH = fileURLToPath(new URL("../../contracts/frameworks.json", i
 
 // The Cloud UI's copy, only when it's checked out as a sibling (local dev).
 const SIBLING_CONTRACT = fileURLToPath(
-  new URL("../../../infraweaver-ui/contracts/frameworks.json", import.meta.url),
+  new URL("../../../arkwarden-cloud/contracts/frameworks.json", import.meta.url),
 );
 
 /** The fields both sides carry. `reviewed` is absent by design — see above. */
@@ -157,7 +157,7 @@ describeWithSibling("cross-repo contract copies", SIBLING_CONTRACT, () => {
   it("this repo's contract is byte-identical to the Cloud UI's copy", () => {
     expect(
       norm(readFileSync(SIBLING_CONTRACT, "utf8")),
-      "contracts/frameworks.json differs between infraweaver-action and infraweaver-ui — " +
+      "contracts/frameworks.json differs between arkwarden-refactor and arkwarden-cloud — " +
         "update both copies in the same change.",
     ).toBe(norm(readFileSync(CONTRACT_PATH, "utf8")));
   });

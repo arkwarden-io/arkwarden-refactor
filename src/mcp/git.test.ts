@@ -942,7 +942,7 @@ describe("git tool symmetric-diff trap", () => {
 describe("git tool huge-output spill", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", tmpdir());
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", tmpdir());
   });
 
   afterEach(() => {
@@ -987,13 +987,13 @@ describe("git tool huge-output spill", () => {
     expect(previewLine.length).toBeLessThanOrEqual(5_001);
   });
 
-  it("errors when INFRAWEAVER_TEMP_DIR is unset", async () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "");
+  it("errors when ARKWARDEN_TEMP_DIR is unset", async () => {
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "");
     dispatch({ "git log": "z".repeat(50_001) });
     const t = GitTool(makeCtx());
     const result = await runTool(t, { command: "log" });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("INFRAWEAVER_TEMP_DIR not set");
+    expect(textOf(result)).toContain("ARKWARDEN_TEMP_DIR not set");
   });
 });
 

@@ -17,7 +17,7 @@ import {
 } from "#app/mcp/pr";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
-import { INFRAWEAVER_DIVIDER } from "#app/utils/github/buildInfraweaverFooter";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
 vi.mock("@arkwarden-io/sandbox/shell", () => ({
@@ -138,7 +138,7 @@ describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or de
   });
 
   it("targets the branch the run was dispatched on once HEAD has left it", () => {
-    shellMock.mockReturnValueOnce("infraweaver/refactor-1");
+    shellMock.mockReturnValueOnce("arkwarden/refactor-1");
     const run = ctx({ defaultBranch: "main", initialHead: { kind: "branch", name: "develop" } });
     expect(resolveBaseBranch(run)).toBe("develop");
   });
@@ -356,7 +356,7 @@ describe("UpdatePullRequestBodyTool", () => {
       body: string;
     };
     expect(sent.body).toContain("new description");
-    expect(sent.body).toContain(INFRAWEAVER_DIVIDER);
+    expect(sent.body).toContain(ARKWARDEN_DIVIDER);
     expect(toolState.wasUpdated).toBe(true);
   });
 
@@ -364,7 +364,7 @@ describe("UpdatePullRequestBodyTool", () => {
     const { ctx, octokit } = makeToolCtx();
     await runTool(UpdatePullRequestBodyTool(ctx), {
       pull_number: 12,
-      body: `body text\n\n${INFRAWEAVER_DIVIDER}\n<sup>stale</sup>`,
+      body: `body text\n\n${ARKWARDEN_DIVIDER}\n<sup>stale</sup>`,
     });
 
     const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as {
@@ -372,7 +372,7 @@ describe("UpdatePullRequestBodyTool", () => {
     };
     expect(sent.body.startsWith("body text")).toBe(true);
     expect(sent.body).not.toContain("stale");
-    expect(sent.body.indexOf(INFRAWEAVER_DIVIDER)).toBe(sent.body.lastIndexOf(INFRAWEAVER_DIVIDER));
+    expect(sent.body.indexOf(ARKWARDEN_DIVIDER)).toBe(sent.body.lastIndexOf(ARKWARDEN_DIVIDER));
   });
 
   it("repairs a double-escaped body (no real newlines) before sending", async () => {

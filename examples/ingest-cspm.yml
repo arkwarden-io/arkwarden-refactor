@@ -3,17 +3,17 @@
 #
 # Many security programs ORIGINATE alerts in a runtime cloud-security tool (Wiz,
 # Orca, Prisma, or any CSPM), not in a code scanner. This workflow feeds that
-# tool's output to Infraweaver, which maps each cloud alert back to the offending
+# tool's output to Arkwarden, which maps each cloud alert back to the offending
 # Terraform resource (by address, then type+name, then by correlating a cloud id /
 # ARN against the resource block) and opens the normal scoped, proven fix PR.
 #
-# Infraweaver NEVER touches your cloud here: your CSPM already holds the credentials
-# and produced the JSON; Infraweaver only reads the file. Point it at the feed with
-# INFRAWEAVER_EXTERNAL_FINDINGS_PATH.
+# Arkwarden NEVER touches your cloud here: your CSPM already holds the credentials
+# and produced the JSON; Arkwarden only reads the file. Point it at the feed with
+# ARKWARDEN_EXTERNAL_FINDINGS_PATH.
 #
-# Feed shape (infraweaver.external-findings/v1):
+# Feed shape (arkwarden.external-findings/v1):
 #   {
-#     "schema": "infraweaver.external-findings/v1",
+#     "schema": "arkwarden.external-findings/v1",
 #     "findings": [
 #       {
 #         "rule_id": "aws-s3-public",
@@ -29,12 +29,12 @@
 #     ]
 #   }
 #
-# PROWLER: no transcoding needed. Point INFRAWEAVER_EXTERNAL_FINDINGS_PATH at a
+# PROWLER: no transcoding needed. Point ARKWARDEN_EXTERNAL_FINDINGS_PATH at a
 # Prowler OCSF file (`prowler ... --output-formats json-ocsf`, suffix
 # `.ocsf.json`) and the format is auto-detected. Run Prowler in a separate job
 # with YOUR cloud credentials, upload the file as an artifact, then download it
-# in the Infraweaver job — the credential boundary is the job boundary, and
-# Infraweaver never invokes Prowler nor sees a cloud credential. Only `FAIL`
+# in the Arkwarden job — the credential boundary is the job boundary, and
+# Arkwarden never invokes Prowler nor sees a cloud credential. Only `FAIL`
 # findings become concerns; PASS/MANUAL and mutelisted findings are counted in
 # the `feed` summary but never reported as defects. Compliance references are
 # carried for FREE frameworks only (ENS, NIS2, GDPR, C5, NIST 800-53, NIST CSF);
@@ -42,7 +42,7 @@
 #
 # IMPORT INVENTORY (optional, recommended with Prowler): run `infraharvest export --format ocsf`
 # in a credentialed job (without --hash-ids or --drop-addresses) and point
-# INFRAWEAVER_IAC_INVENTORY_PATH at the file. Each alert is then joined to the Terraform
+# ARKWARDEN_IAC_INVENTORY_PATH at the file. Each alert is then joined to the Terraform
 # address and file that manage the live resource by its cloud id (ARN or Azure resource id),
 # through variables, locals and modules, instead of searching the HCL for the id. A resource
 # Import left out is reported `unmanaged_*` (import it first); an ambiguous or stale join is
@@ -53,7 +53,7 @@
 # must stop firing. A check no Terraform fixes (a user's MFA device) is reported, never a PR.
 #
 # A mapped alert becomes a `reviewer`-source concern at the resource's file:line,
-# so — like other reviewer findings — it is not re-verifiable by Infraweaver's own
+# so — like other reviewer findings — it is not re-verifiable by Arkwarden's own
 # scanners (rely on terraform_validate + the PR explanation) unless the same
 # misconfig also fires a local scanner rule. An alert with no matching resource in
 # the repo is reported under `unmapped`, never dropped or invented.
@@ -61,7 +61,7 @@
 # Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
 # trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: infraweaver-ingest-cspm
+name: arkwarden-ingest-cspm
 
 on:
   schedule:
@@ -72,11 +72,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: infraweaver-ingest-cspm
+  group: arkwarden-ingest-cspm
   cancel-in-progress: true
 
 jobs:
-  # Runs no checkout, no scanner and no model: it proves this repository to Infraweaver
+  # Runs no checkout, no scanner and no model: it proves this repository to Arkwarden
   # Cloud and hands only a one-time claim on (a job output cannot be masked, and the log
   # shows it, so the job that redeems the claim proves with its own OIDC token that it is
   # part of this run). The job that runs the model holds `id-token: write` only for that:
@@ -85,11 +85,11 @@ jobs:
   # audience (an AWS role that trusts this repository included). Delete this job, the
   # `needs` below and the `api_token` input to run without reporting to Cloud.
   identity:
-    name: Infraweaver identity
+    name: Arkwarden identity
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      id-token: write # proves the repository to Infraweaver Cloud (no token secret)
+      id-token: write # proves the repository to Arkwarden Cloud (no token secret)
     outputs:
       claim: ${{ steps.session.outputs.claim }}
     steps:
@@ -100,7 +100,7 @@ jobs:
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
-          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://infraweaver.io/api/v1/session")
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session")
           echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
 
   ingest:
@@ -124,7 +124,7 @@ jobs:
         with:
           terraform_wrapper: false
 
-      # Fetch your CSPM's findings and write them as infraweaver.external-findings/v1
+      # Fetch your CSPM's findings and write them as arkwarden.external-findings/v1
       # to cspm-findings.json. This step is yours to implement — pull from the Wiz /
       # Orca / Prisma API (the token is the CSPM's, NOT a cloud credential), or
       # download an artifact a prior job produced, then transform to the shape above.
@@ -133,17 +133,17 @@ jobs:
         env:
           WIZ_API_TOKEN: ${{ secrets.WIZ_API_TOKEN }} # your CSPM's token, not a cloud cred
         run: |
-          # e.g. curl your CSPM API, then `jq` into infraweaver.external-findings/v1.
+          # e.g. curl your CSPM API, then `jq` into arkwarden.external-findings/v1.
           # Placeholder — emits an empty feed so the example runs as a no-op until wired.
-          echo '{"schema":"infraweaver.external-findings/v1","findings":[]}' > cspm-findings.json
+          echo '{"schema":"arkwarden.external-findings/v1","findings":[]}' > cspm-findings.json
 
-      - name: Infraweaver — remediate CSPM findings
-        uses: arkwarden-io/infraweaver-action@v0.4
+      - name: Arkwarden — remediate CSPM findings
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: remediate # opens one scoped, proven fix PR per mapped concern
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token; no GitHub token is sent
         env:
           GH_TOKEN: ${{ github.token }} # the run acts as the job token, not as an App installation
-          # Zero-credential: Infraweaver maps these alerts to Terraform resources and
+          # Zero-credential: Arkwarden maps these alerts to Terraform resources and
           # fixes them; it never authenticates to the cloud.
-          INFRAWEAVER_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json
+          ARKWARDEN_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json

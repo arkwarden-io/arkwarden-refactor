@@ -28,7 +28,7 @@
  * unpinned, the safe reading of a string — but the resolution proof runs over
  * the six sources Terraform will fetch, and pins that row's outcome separately.
  *
- * OPT-IN via `INFRAWEAVER_PLAN_ORACLE=1`, like the plan oracles, and for the
+ * OPT-IN via `ARKWARDEN_PLAN_ORACLE=1`, like the plan oracles, and for the
  * same reason: it shells out to terraform and git. With the flag set and either
  * binary missing it throws rather than passing quietly.
  */
@@ -72,7 +72,7 @@ const RESOLVABLE = [
   "bucket_tagged",
 ];
 
-const ENABLED = process.env.INFRAWEAVER_PLAN_ORACLE === "1";
+const ENABLED = process.env.ARKWARDEN_PLAN_ORACLE === "1";
 
 function gitAvailable(): boolean {
   return spawnSync("git", ["--version"], { encoding: "utf-8" }).status === 0;
@@ -81,7 +81,7 @@ function gitAvailable(): boolean {
 const READY = ENABLED && terraformAvailable() && gitAvailable();
 if (ENABLED && !READY) {
   throw new Error(
-    "INFRAWEAVER_PLAN_ORACLE=1 but `terraform` and/or `git` are not on PATH. Refusing to skip " +
+    "ARKWARDEN_PLAN_ORACLE=1 but `terraform` and/or `git` are not on PATH. Refusing to skip " +
       "silently — a resolution check that quietly runs against nothing is worse than one that is off.",
   );
 }
@@ -140,7 +140,7 @@ describe.skipIf(!READY)("M-B resolution — `terraform init` against a local bar
     s.split(PLACEHOLDER_REPO).join(repoUrl).split(PLACEHOLDER_SHA).join(tagSha);
 
   beforeAll(() => {
-    work = mkdtempSync(join(tmpdir(), "infraweaver-git-"));
+    work = mkdtempSync(join(tmpdir(), "arkwarden-git-"));
 
     // 1. the remote. main holds the seed; `v1.4.0` (tag) and `release-2024`
     //    (tag) point at that commit. `develop` adds a file and the BRANCH
@@ -309,7 +309,7 @@ describe.skipIf(!READY)("M-B resolution — `terraform init` against a local bar
 });
 
 describe.skipIf(READY)("M-B resolution", () => {
-  it("is off — set INFRAWEAVER_PLAN_ORACLE=1 with terraform and git on PATH to run it", () => {
+  it("is off — set ARKWARDEN_PLAN_ORACLE=1 with terraform and git on PATH to run it", () => {
     expect(ENABLED).toBe(false);
   });
 });

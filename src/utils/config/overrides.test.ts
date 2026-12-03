@@ -88,7 +88,7 @@ describe("applyOverrides", () => {
       "PATH",
       "GITHUB_APP_ID",
       "GITHUB_PRIVATE_KEY",
-      "INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS",
+      "ARKWARDEN_MODEL_PROXY_ALLOWED_HOSTS",
     ]) {
       expect(DENIED_OVERRIDE_NAMES.has(name)).toBe(true);
     }
@@ -162,7 +162,7 @@ describe("applyOverrides", () => {
       "ANTHROPIC_API_KEY",
       "OPENAI_API_KEY",
       "CLAUDE_CODE_OAUTH_TOKEN",
-      "INFRAWEAVER_MODEL",
+      "ARKWARDEN_MODEL",
       "LOG_LEVEL",
       "API_URL",
       "MY_KEY",

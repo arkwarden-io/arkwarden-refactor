@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the network + env + logger so we can assert the auth hint the engine logs
-// when Infraweaver Cloud rejects a run-context call (the #1 setup mistake: a
+// when Arkwarden Cloud rejects a run-context call (the #1 setup mistake: a
 // Cloud-connected workflow that grants neither `id-token: write` nor `api_token`).
 const apiFetchMock = vi.fn();
 vi.mock("#app/utils/cloud/apiFetch", () => ({
@@ -9,7 +9,7 @@ vi.mock("#app/utils/cloud/apiFetch", () => ({
 }));
 vi.mock("#app/utils/cloud/apiUrl", () => ({
   isBackendConfigured: () => true,
-  cloudOidcAudience: () => "infraweaver-api",
+  cloudOidcAudience: () => "arkwarden-api",
 }));
 const warnMock = vi.fn();
 vi.mock("#app/utils/cli", () => ({
@@ -46,7 +46,7 @@ describe("fetchRunContext — a malformed response", () => {
       json: async () => ({ settings: null, apiToken: { not: "a string" } }),
     });
 
-    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
 
     expect(ctx.apiToken).toBe("");
   });
@@ -57,7 +57,7 @@ describe("fetchRunContext — a malformed response", () => {
   ])("falls back to defaults, naming the reason, when the body is %s", async (_, body, reason) => {
     apiFetchMock.mockResolvedValue({ ok: true, json: async () => body });
 
-    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
 
     expect(ctx.apiToken).toBe("");
     expect(ctx.policyRulesUnavailable).toBe(true);
@@ -76,7 +76,7 @@ describe("fetchRunContext — a malformed response", () => {
           learningsHeadings: [{ title: "no depth" }],
           prApproveEnabled: "yes",
         },
-        apiToken: "iwvr_minted",
+        apiToken: "akw_minted",
         oss: "true",
         plan: "enterprise",
         requiredControls: ["A2.1", 7, null],
@@ -84,7 +84,7 @@ describe("fetchRunContext — a malformed response", () => {
       }),
     });
 
-    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
 
     expect(ctx.settings.model).toBeNull();
     expect(ctx.settings.modes).toEqual([]);
@@ -96,7 +96,7 @@ describe("fetchRunContext — a malformed response", () => {
     expect(ctx.plan).toBe("none");
     expect(ctx.requiredControls).toEqual(["A2.1"]);
     expect(ctx.moduleCredentials).toBeUndefined();
-    expect(ctx.apiToken).toBe("iwvr_minted");
+    expect(ctx.apiToken).toBe("akw_minted");
   });
 });
 
@@ -130,25 +130,25 @@ describe("fetchRunContext — credentials", () => {
       return (call[0] as { path: string }).path;
     };
 
-    await fetchRunContext({ token: "iwvr_org", repoContext, fixMemory: false });
+    await fetchRunContext({ token: "akw_org", repoContext, fixMemory: false });
     expect(pathOf()).toBe("/api/repo/acme/infra/run-context?fix_memory=0");
 
-    await fetchRunContext({ token: "iwvr_org", repoContext, fixMemory: true });
+    await fetchRunContext({ token: "akw_org", repoContext, fixMemory: true });
     expect(pathOf()).toBe("/api/repo/acme/infra/run-context");
 
-    await fetchRunContext({ token: "iwvr_org", repoContext });
+    await fetchRunContext({ token: "akw_org", repoContext });
     expect(pathOf()).toBe("/api/repo/acme/infra/run-context");
   });
 
   it("sends the api_token as the bearer on the org-token path", async () => {
     apiFetchMock.mockResolvedValue({ ok: false, status: 500 });
 
-    await fetchRunContext({ token: "iwvr_org", repoContext });
+    await fetchRunContext({ token: "akw_org", repoContext });
 
     const headers =
       (apiFetchMock.mock.calls[0]?.[0] as { headers: Record<string, string> } | undefined)
         ?.headers ?? {};
-    expect(headers.Authorization).toBe("Bearer iwvr_org");
+    expect(headers.Authorization).toBe("Bearer akw_org");
   });
 });
 
@@ -164,7 +164,7 @@ describe("fetchRunContext — a token missing a scope", () => {
       }),
     );
 
-    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
 
     expect(ctx.policyRulesUnavailable).toBe(true);
     expect(ctx.apiToken).toBe("");
@@ -179,7 +179,7 @@ describe("fetchRunContext — a token missing a scope", () => {
       refusal({ code: "missing_scope", scope: "read\n::error::forged" }),
     );
 
-    await fetchRunContext({ token: "iwvr_org", repoContext });
+    await fetchRunContext({ token: "akw_org", repoContext });
 
     expect(warnings()).toContain("`(unnamed)` scope");
     expect(warnings()).not.toContain("forged");
@@ -187,9 +187,9 @@ describe("fetchRunContext — a token missing a scope", () => {
 
   it("reads another 403, or one with no body, as the unauthenticated run it was", async () => {
     apiFetchMock.mockResolvedValue({ ok: false, status: 403 });
-    const bare = await fetchRunContext({ token: "iwvr_org", repoContext });
+    const bare = await fetchRunContext({ token: "akw_org", repoContext });
     apiFetchMock.mockResolvedValue(refusal({ error: "forbidden" }));
-    const other = await fetchRunContext({ token: "iwvr_org", repoContext });
+    const other = await fetchRunContext({ token: "akw_org", repoContext });
 
     expect(bare.policyRulesUnavailable).toBeUndefined();
     expect(other.policyRulesUnavailable).toBeUndefined();
@@ -198,9 +198,9 @@ describe("fetchRunContext — a token missing a scope", () => {
 
   it("forgets the notice when the next fetch succeeds", async () => {
     apiFetchMock.mockResolvedValue(refusal({ code: "missing_scope", scope: "read" }));
-    await fetchRunContext({ token: "iwvr_org", repoContext });
+    await fetchRunContext({ token: "akw_org", repoContext });
     apiFetchMock.mockResolvedValue({ ok: true, json: async () => ({ settings: null }) });
-    await fetchRunContext({ token: "iwvr_org", repoContext });
+    await fetchRunContext({ token: "akw_org", repoContext });
 
     expect(cloudScopeNotice()).toBeUndefined();
   });
@@ -244,7 +244,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
       ok: true,
       json: async () => ({
         settings: null,
-        apiToken: "iwvr_minted",
+        apiToken: "akw_minted",
         oss: false,
         plan: "none",
         requiredControls: ["A2.1"],
@@ -257,7 +257,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
       oidcToken: "eyJ.jwt",
     });
 
-    expect(ctx.apiToken).toBe("iwvr_minted");
+    expect(ctx.apiToken).toBe("akw_minted");
     expect(ctx.requiredControls).toEqual(["A2.1"]);
     expect(warnMock).not.toHaveBeenCalled();
   });
@@ -269,7 +269,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
     const fetchWith = async (policyRules: unknown) => {
       apiFetchMock.mockResolvedValue({
         ok: true,
-        json: async () => ({ settings: null, apiToken: "iwvr_minted", policyRules }),
+        json: async () => ({ settings: null, apiToken: "akw_minted", policyRules }),
       });
       return fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
     };
@@ -299,7 +299,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
       ok: true,
       json: async () => ({
         settings: null,
-        apiToken: "iwvr_minted",
+        apiToken: "akw_minted",
         moduleCredentials: {
           moduleFetchToken: "pat_xyz",
           registryToken: "reg_abc",
@@ -322,7 +322,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
   it("omits managed credentials when the field is absent (back-compat)", async () => {
     apiFetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ settings: null, apiToken: "iwvr_minted" }),
+      json: async () => ({ settings: null, apiToken: "akw_minted" }),
     });
 
     const ctx = await fetchRunContext({
@@ -393,7 +393,7 @@ describe("run-context settings the network may not set", () => {
   it("ignores them in a real run-context response, with a warning that names them", async () => {
     apiFetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ settings: hostile, apiToken: "iwvr_minted" }),
+      json: async () => ({ settings: hostile, apiToken: "akw_minted" }),
     });
 
     const ctx = await fetchRunContext({ token: "t", repoContext, oidcToken: "eyJ.jwt" });
@@ -421,7 +421,7 @@ describe("run-context settings the network may not set", () => {
   it("stays quiet when the response sets none of them", async () => {
     apiFetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ settings: { model: "m", modes: [] }, apiToken: "iwvr_minted" }),
+      json: async () => ({ settings: { model: "m", modes: [] }, apiToken: "akw_minted" }),
     });
     await fetchRunContext({ token: "t", repoContext, oidcToken: "eyJ.jwt" });
     expect(warnings()).not.toContain("ignored");

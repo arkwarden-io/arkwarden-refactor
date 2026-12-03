@@ -30,7 +30,7 @@ export function seedScanSessionLibraries(params: {
 
   // The proven-fix library, so the terraform_fix_memory tool can offer proven
   // priors during Remediate: the org's Cloud fleet library (which has reuse
-  // stats) first, then any committed local `.infraweaver.fix-library.json`.
+  // stats) first, then any committed local `.arkwarden.fix-library.json`.
   // Deduped by finding-type at match time, Cloud winning a tie.
   //
   // OPT-IN, unlike the two below, because this one can change what the agent

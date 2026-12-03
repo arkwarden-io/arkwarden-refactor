@@ -41,7 +41,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       "preserved' without a passing proof). Deterministic (same inputs ⇒ identical bytes) and " +
       "incremental: when the existing README's footer git-head shows no change under the module dir, it " +
       "skips instead of rewriting. Writes ONLY `<module_dir>/README.md`; pushes are fenced to " +
-      "`modules/**/README.md` + `docs/infraweaver/**/*.md` by the docs allow-list carve-out.",
+      "`modules/**/README.md` + `docs/arkwarden/**/*.md` by the docs allow-list carve-out.",
     parameters: TerraformModuleDocsParams,
     // writes a file that lands in the PR diff — a mutating tool for subagent purposes.
     mutates: true,

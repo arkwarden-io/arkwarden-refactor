@@ -50,7 +50,7 @@ describe("mapConcernToControls", () => {
       "server_side_encryption_configuration",
     ]) {
       const { themes } = mapConcernToControls({
-        rule_id: "infraweaver:deprecated-s3-bucket-argument",
+        rule_id: "arkwarden:deprecated-s3-bucket-argument",
         evidence: `aws_s3_bucket.data: \`${argument}\` is marked deprecated by the INSTALLED AWS provider`,
       });
       expect(themes, argument).toEqual(["patch-currency"]);
@@ -107,7 +107,7 @@ describe("mapConcernToControls", () => {
 
   it("maps a style finding to nothing, even when its evidence quotes exposure", () => {
     const literal = {
-      rule_id: "infraweaver:repeated-literal",
+      rule_id: "arkwarden:repeated-literal",
       evidence: 'the literal `"0.0.0.0/0"` is written 21 times in the repository root',
     };
     expect(mapConcernToControls({ ...literal, category: "style" })).toEqual({

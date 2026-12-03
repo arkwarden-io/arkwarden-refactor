@@ -13,11 +13,11 @@ import { SEVERITIES } from "#app/mcp/terraform/severities";
 import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
 import { log } from "#app/utils/cli";
 import type { RepoSettings } from "#app/utils/cloud/runContext";
+import { loadArkwardenConfig } from "#app/utils/config/arkwardenConfig";
 import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
 } from "#app/utils/config/baseRefConfig";
-import { loadInfraweaverConfig } from "#app/utils/config/infraweaverConfig";
 import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
@@ -65,7 +65,7 @@ const PushPermissionInput = type.enumerated("disabled", "restricted", "enabled")
 // note: permissions are intentionally NOT included here to prevent injection attacks
 // permissions are derived from event.authorPermission instead
 export const JsonPayload = type({
-  "~infraweaver": "true",
+  "~arkwarden": "true",
   version: "string",
   "model?": "string | undefined",
   prompt: "string",
@@ -157,7 +157,7 @@ export const Inputs = type({
   "fp_filtering_instructions?": type.string.or("undefined"),
   "remediation_instructions?": type.string.or("undefined"),
   "refactor_instructions?": type.string.or("undefined"),
-  // Infraweaver Cloud org token (iwvr_...) — when present, the run reports its
+  // Arkwarden Cloud org token (akw_...) — when present, the run reports its
   // findings/posture to Cloud after success (utils/cloudReport.ts). Optional.
   "api_token?": type.string.or("undefined"),
 });
@@ -182,7 +182,7 @@ export function resolvePromptInput(): ResolvedPromptInput {
   // action.yml): the free-form task for an un-pinned OSS/self-hosted run — the
   // only way to task the action when no vetted mode is pinned and there is no
   // dispatch UI. `command` is internal plumbing (NOT declared): the
-  // `@infraweaver fix …` comment flow (comment-fix.yml) forwards the comment
+  // `@arkwarden fix …` comment flow (comment-fix.yml) forwards the comment
   // body through it. A pinned vetted mode (remediate/assess/…) supplies its own
   // task and IGNORES a free-form prompt — see resolveEffectivePrompt, the
   // security boundary — so those runs send neither; resolvePayload validates
@@ -205,8 +205,8 @@ export function resolvePromptInput(): ResolvedPromptInput {
     return command;
   }
 
-  if (!parsed || typeof parsed !== "object" || !("~infraweaver" in parsed)) {
-    // if it doesn't look like a infraweaver payload, return the plain text command
+  if (!parsed || typeof parsed !== "object" || !("~arkwarden" in parsed)) {
+    // if it doesn't look like an arkwarden payload, return the plain text command
     return command;
   }
 
@@ -427,7 +427,7 @@ function parseCostIncreaseBlock(raw: string | undefined): number | undefined {
 /** parse a comma- or newline-separated glob list (allowed_paths /
  * protected_paths); undefined when unset or empty after trimming. Newlines are
  * accepted so a YAML block scalar in the workflow — and a list in
- * `.infraweaver.yml` (joined with newlines) — parse the same as a comma list. */
+ * `.arkwarden.yml` (joined with newlines) — parse the same as a comma list. */
 function parseGlobList(raw: string | undefined): string[] | undefined {
   if (!raw) return undefined;
   const globs = raw
@@ -489,18 +489,18 @@ export function parseAllowReplace(raw: string | undefined): string[] | undefined
 }
 
 /**
- * true when `actor` is Infraweaver's own GitHub identity — the bot login
- * (`infraweaver[bot]` / `infraweaverdev[bot]`) or the bare account. used to skip
- * self-triggered events and to recognise Infraweaver-originated review threads
+ * true when `actor` is Arkwarden's own GitHub identity — the bot login
+ * (`arkwarden[bot]` / `arkwardendev[bot]`) or the bare account. used to skip
+ * self-triggered events and to recognise Arkwarden-originated review threads
  * (the never-approve-with-outstanding-findings gate). matches with or without
  * the `[bot]` suffix since GraphQL and REST report the login differently.
  */
-export const isInfraweaver = (actor: string | null | undefined): boolean => {
+export const isArkwarden = (actor: string | null | undefined): boolean => {
   actor = actor?.replace("[bot]", "");
   return !!actor && (actor === PRODUCT_SLUG || actor === `${PRODUCT_SLUG}dev`);
 };
 
-/** Union the locally-configured required controls (action input / `.infraweaver.yml`)
+/** Union the locally-configured required controls (action input / `.arkwarden.yml`)
  *  with the org's Cloud "required controls" policy (delivered over run-context).
  *  Either source can mandate a control; both are the org's own settings. Undefined
  *  when both are empty, to preserve the "no policy" shape the gate treats as a no-op. */
@@ -543,7 +543,7 @@ export function resolvePayload(
   // can be locked to the mode's vetted standard below.
   const mode = parseMode(inputs.mode);
 
-  // A `@infraweaver fix …` command parsed from the (raw) prompt — parse from rawPrompt
+  // A `@arkwarden fix …` command parsed from the (raw) prompt — parse from rawPrompt
   // so the comment-driven flow survives the vetted-prompt override below.
   const remediationCommand = parseRemediationCommand(rawPrompt);
 
@@ -600,7 +600,7 @@ export function resolvePayload(
   const triggerer =
     jsonPayload?.triggerer ??
     // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
-    (!isInfraweaver(runnerEnv.GITHUB_ACTOR) ? runnerEnv.GITHUB_ACTOR : undefined);
+    (!isArkwarden(runnerEnv.GITHUB_ACTOR) ? runnerEnv.GITHUB_ACTOR : undefined);
   // the workflow's own event, when it carries somebody's text: who wrote it decides the
   // run's reach (a plain issue comment has no `prComment`, but is steered by its author)
   const trigger = readTriggerText();
@@ -629,10 +629,10 @@ export function resolvePayload(
   }
 
   const cwd = resolveCwd(inputs.cwd);
-  // repo-committed `.infraweaver.yml` policy, layered UNDER the
+  // repo-committed `.arkwarden.yml` policy, layered UNDER the
   // action inputs: a workflow input always wins; the file fills the gaps. Read
   // from the checked-out repo root; a missing file is a silent no-op. See
-  // utils/infraweaverConfig.ts for the trust boundary + supported keys.
+  // utils/arkwardenConfig.ts for the trust boundary + supported keys.
   //
   // On a PULL-REQUEST run the checked-out ref is the PR's own head, so the
   // GATE-relevant keys are re-resolved from the base ref: a PR must not be able
@@ -642,23 +642,23 @@ export function resolvePayload(
   // head value + logs) when the base ref isn't fetched. See utils/baseRefConfig.ts.
   const fileConfig = applyBaseRefConfigPolicy({
     cwd,
-    headValues: loadInfraweaverConfig(cwd),
+    headValues: loadArkwardenConfig(cwd),
     baseRef: runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
     eventName: runnerEnv.GITHUB_EVENT_NAME?.trim() || undefined,
     refIsDefaultBranch: checkedOutRefIsDefaultBranch(liveEnv()),
   });
 
-  // Language for user-facing prose (input wins, then `.infraweaver.yml`). Appended
+  // Language for user-facing prose (input wins, then `.arkwarden.yml`). Appended
   // as an engine-owned directive to the run's task (all modes + free-form), since
   // it only governs the language of the explanations the run writes back. A no-op
   // for the default English, so existing runs are byte-for-byte unchanged.
   const language = parseLanguage(inputs.language ?? fileConfig.language);
   prompt = withLanguageDirective(prompt, language);
 
-  // build payload - precedence: inputs > .infraweaver.yml > repoSettings > fallbacks
+  // build payload - precedence: inputs > .arkwarden.yml > repoSettings > fallbacks
   // note: modes are NOT in payload - they come from repoSettings in main()
   return {
-    "~infraweaver": true as const,
+    "~arkwarden": true as const,
     version: jsonPayload?.version ?? packageJson.version,
     model,
     // deterministic mode pin for CI (action input only — not accepted from the
@@ -674,7 +674,7 @@ export function resolvePayload(
     // delta on. undefined on a dispatched or non-PR run.
     pullRequest: pullRequestEvent?.pr,
     // the PR comment a native `issue_comment` run was started by — read for the
-    // engine's own commands (`@infraweaver apply`), which run no agent. The event
+    // engine's own commands (`@arkwarden apply`), which run no agent. The event
     // stays as it was, so a comment-driven agent run behaves exactly as before.
     prComment: prCommentEvent,
     trigger,
@@ -700,18 +700,18 @@ export function resolvePayload(
     // Terraform remediation config — consumed by mcp/terraform/ + the
     // Remediate mode. Defaults are applied at the consumer, not here, so
     // "unset" stays distinguishable from an explicit value.
-    // Terraform policy fields accept a `.infraweaver.yml` fallback (input wins).
+    // Terraform policy fields accept a `.arkwarden.yml` fallback (input wins).
     scanScope: parseScanScope(inputs.scan_scope ?? fileConfig.scan_scope),
     // multi-language Assess scope for the READ-ONLY surfaces only. Raw string
     // ("auto" | "terraform" | comma list); resolved against the tree by
-    // resolveLanguageScope at scan time. Input wins, then `.infraweaver.yml`.
+    // resolveLanguageScope at scan time. Input wins, then `.arkwarden.yml`.
     // undefined → "auto" at the consumer. The fix loop ignores this (Terraform-first).
     iacLanguages: (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
     severityThreshold: parseSeverityThreshold(
       inputs.severity_threshold ?? fileConfig.severity_threshold,
     ),
     // repo-wide default remediation grouping (input wins, then the
-    // `.infraweaver.yml`/`.json` file). A per-scan `group_by` tool arg still wins
+    // `.arkwarden.yml`/`.json` file). A per-scan `group_by` tool arg still wins
     // over this. undefined → the consumer default ("file").
     grouping: parseGrouping(inputs.grouping ?? fileConfig.grouping),
     // specific concern ids a dashboard "Remediate" dispatch targets — narrows the
@@ -722,7 +722,7 @@ export function resolvePayload(
     maxPrs: parseMaxPrs(inputs.max_prs),
     // LLM10 per-run token + cost ceilings. Action-input only, like the PR-flood
     // guards below and `tools_network`: a safety limit a pull request
-    // could raise from `.infraweaver.yml` in the run that reviews it is not a
+    // could raise from `.arkwarden.yml` in the run that reviews it is not a
     // limit. Tokens bound volume; cost bounds money — tokens are a poor proxy
     // for spend across models with ~10× price spreads.
     maxRunTokens: runTokenLimit.kind === "ok" ? runTokenLimit.value : undefined,
@@ -765,13 +765,13 @@ export function resolvePayload(
     // one fails the gate regardless of severity (the "required controls" policy:
     // binds the crosswalk to the gate). Matched by framework / control /
     // `framework|control` / title / theme / Cloud pack id. The local config (input
-    // > `.infraweaver.yml`) is UNIONED with the org's Cloud policy (run-context).
+    // > `.arkwarden.yml`) is UNIONED with the org's Cloud policy (run-context).
     requiredControls: mergeRequiredControls(
       parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
       orgRequiredControls,
     ),
     // fail the step when `findings-gate` or `policy-gate` is inconclusive and no gate
-    // failed (input > `.infraweaver.yml`; read from the base ref on a pull request).
+    // failed (input > `.arkwarden.yml`; read from the base ref on a pull request).
     blockOnInconclusive: parseStrictBooleanInput(
       "block_on_inconclusive",
       inputs.block_on_inconclusive ?? fileConfig.block_on_inconclusive,
@@ -792,7 +792,7 @@ export function resolvePayload(
     terratest: parseBooleanInput(inputs.terratest),
     // opt in to evidence-backed module README generation on the refactor
     // flow (terraform_module_docs); also widens the push allow-list to the
-    // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/infraweaver only).
+    // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/arkwarden only).
     docs: parseBooleanInput(inputs.docs),
     // opt in to HashiCorp's terraform-mcp-server as a second MCP server
     // for the agent (live Terraform Registry knowledge: current module versions
@@ -807,21 +807,21 @@ export function resolvePayload(
     // language for user-facing prose the run authors (PR bodies, review text, run
     // summary, dashboard note). Folded into the engine-owned task by
     // withLanguageDirective above; also threaded to the fixed-scaffolding renderers
-    // (buildDashboardBody) so section headers match. Input wins, then `.infraweaver.yml`.
+    // (buildDashboardBody) so section headers match. Input wins, then `.arkwarden.yml`.
     // "en" default → no behaviour change. Never governs the Terraform itself.
     language,
     // opt in to reusable proven-fix memory: capture the transformation of
     // each finding-type that goes ✗→✓, and offer it as a proven prior when the
     // same finding-type recurs (still re-scanning ✗→✓ per target, never
     // blind-applying). The fleet library rides the Cloud report/run-context;
-    // a local `.infraweaver.fix-library.json` is also read when present.
+    // a local `.arkwarden.fix-library.json` is also read when present.
     fixMemory: parseBooleanInput(inputs.fix_memory),
     // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
     // booleans + the licence gate so every consumer agrees on which tools run.
     toolsEnabled: parseToolSelection(inputs.tools_enabled ?? fileConfig.tools_enabled),
     // per-scanner egress policy (supply-chain 0.2). Deliberately INPUT-ONLY,
-    // never `.infraweaver.yml`: a security posture must belong to the workflow
+    // never `.arkwarden.yml`: a security posture must belong to the workflow
     // that dispatches the run, not to a file the scanned ref can edit.
     // unset is the default allow-list, not "open"
     toolsNetwork: parseToolsNetwork(inputs.tools_network),
@@ -830,7 +830,7 @@ export function resolvePayload(
     webFetchHosts: resolveWebFetch(inputs.web_fetch_allow),
     // where the sandboxed shell may connect (SEC-06): the default allow-list plus
     // the repo's `shell_network_allow`, or `shell_network: open` to lift it. From
-    // `.infraweaver.yml` only, and from the BASE ref on a PR run (a gate key in
+    // `.arkwarden.yml` only, and from the BASE ref on a PR run (a gate key in
     // baseRefConfig.ts), so a PR cannot widen its own run's egress. Like `shell`
     // itself it is never read from the Cloud run-context.
     shellNetwork: resolveShellNetworkSetting(
@@ -862,7 +862,7 @@ export function resolvePayload(
     refactorSource,
     // opt in to refactoring `examples/` roots, which Refactor leaves alone by default
     refactorExamples: parseBooleanInput(inputs.refactor_examples),
-    // a `@infraweaver fix …` command parsed from the triggering comment
+    // a `@arkwarden fix …` command parsed from the triggering comment
     // body (the raw prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.
     remediationCommand,
@@ -889,7 +889,7 @@ export function resolvePayload(
     // standard and does not reopen the free-form-prompt path.
     remediationInstructions: inputs.remediation_instructions,
     refactorInstructions: inputs.refactor_instructions,
-    // Infraweaver Cloud org token — read by finalizeSuccessRun to report this run
+    // Arkwarden Cloud org token — read by finalizeSuccessRun to report this run
     // to Cloud (utils/cloudReport.ts). Already masked above.
     cloudApiToken: inputs.api_token,
   };

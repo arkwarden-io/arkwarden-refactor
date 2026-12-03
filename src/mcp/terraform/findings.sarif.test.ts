@@ -58,7 +58,7 @@ describe("buildSarifReport lineage fingerprints", () => {
       { lineageOf: keyOf },
     );
     const prints = report.runs?.[0]?.results?.map(
-      (r) => r.partialFingerprints?.["infraweaver/lineage/v1"],
+      (r) => r.partialFingerprints?.["arkwarden/lineage/v1"],
     );
     expect(prints).toHaveLength(2);
     expect(prints?.[0]).toBeTruthy();
@@ -78,7 +78,7 @@ describe("buildSarifReport lineage fingerprints", () => {
           concern({ id: "first", location: { file: "sg.tf", line: 2 + pad } }),
         ],
         { lineageOf: read },
-      ).runs?.[0]?.results?.map((r) => r.partialFingerprints?.["infraweaver/lineage/v1"]);
+      ).runs?.[0]?.results?.map((r) => r.partialFingerprints?.["arkwarden/lineage/v1"]);
     };
     const [second, first] = prints(0) ?? [];
     expect(first).toMatch(/^[0-9a-f]{16}$/);

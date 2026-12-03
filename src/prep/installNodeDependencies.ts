@@ -62,7 +62,7 @@ const CLEAN_NPM_ENV = {
  * Escape hatch for the one installer we cannot verify (see `installFallback`).
  * Opt-in by name so enabling it is a deliberate, auditable choice.
  */
-const ALLOW_REMOTE_INSTALL_SCRIPT = "INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT";
+const ALLOW_REMOTE_INSTALL_SCRIPT = "ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT";
 
 // fallback installers for managers corepack doesn't ship shims for.
 // pnpm and yarn are handled by `ensurePackageManager` (corepack); bun and

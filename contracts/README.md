@@ -1,8 +1,8 @@
 # Cross-project contract fixtures
 
-`cloud-suppressions.infraweaver.yml` is the one seam between the **Cloud UI**
-(`infraweaver-ui`) and the **Action** (`infraweaver-action`): the UI authors a
-suppression policy and writes it to `.infraweaver.yml`; the Action parses that file
+`cloud-suppressions.arkwarden.yml` is the one seam between the **Cloud UI**
+(`arkwarden-cloud`) and the **Action** (`arkwarden-refactor`): the UI authors a
+suppression policy and writes it to `.arkwarden.yml`; the Action parses that file
 and decides which findings to silence. The two sides share no code — only this
 file format — so it can drift silently (change the shape on one side and a user's
 Cloud suppression stops working in their PR, with no error).
@@ -11,8 +11,8 @@ This fixture pins the seam from both sides:
 
 | Side | Test | Asserts |
 |------|------|---------|
-| UI serializer | `infraweaver-ui/tests/suppression-yaml.test.ts` | `policyToYaml` still **produces** this exact YAML |
-| Action parser | `infraweaver-action/src/mcp/terraform/suppressions.contract.test.ts` | the Action still **honours** it (rule match, expiry, path scope) |
+| UI serializer | `arkwarden-cloud/tests/suppression-yaml.test.ts` | `policyToYaml` still **produces** this exact YAML |
+| Action parser | `arkwarden-refactor/src/mcp/terraform/suppressions.contract.test.ts` | the Action still **honours** it (rule match, expiry, path scope) |
 
 The file is exactly what `policyToYaml` emits for the canonical policy set in the
 UI test. **Regenerate it from `policyToYaml`; never hand-edit it** — a hand-edit
@@ -20,7 +20,7 @@ that "fixes" one test just moves the drift to the other.
 
 ## Why the file is committed twice
 
-Each repo carries its own copy at `contracts/cloud-suppressions.infraweaver.yml`,
+Each repo carries its own copy at `contracts/cloud-suppressions.arkwarden.yml`,
 and each side's test reads **its own repo's copy**. That is deliberate: a fixture
 living only outside both checkouts is unversioned and absent in CI, so the guard
 silently never runs where it matters most. Vendoring it means the contract test
@@ -30,7 +30,7 @@ The cost of two copies is that they can diverge. Both tests close that with a
 second assertion: when the sibling repo *is* checked out (local dev — the only
 place the format is actually edited), they byte-compare the two copies and fail
 if they differ. Locally it skips, visibly, when the sibling is absent. CI checks
-`infraweaver-ui` out beside this repo (`.github/workflows/test.yml`, with the
+`arkwarden-cloud` out beside this repo (`.github/workflows/test.yml`, with the
 read-only cross-repo App) and sets `CROSS_REPO_REQUIRED=1`, so there a missing
 sibling fails the comparison instead of skipping it. The same holds for
 `doc-links.json`, `frameworks.json`, `policy-rule-selftest.json` and the generated
@@ -55,9 +55,9 @@ package to decide it.
 
 | Side | Test | Asserts |
 |------|------|---------|
-| The package | `infraweaver-packages/packages/policy-spec/src/spec.test.ts` | the shared implementation answers every case in **both** repos' copies of this fixture |
-| Action emitter | `infraweaver-action/src/mcp/terraform/policyAuthor.contract.test.ts` | the package version this repo resolves still reaches every pinned verdict before it emits Rego |
-| Cloud gate | `infraweaver-ui/tests/policy-rule-contract.test.ts` | the same, plus `gateSpec` still refusing what it must |
+| The package | `arkwarden-packages/packages/policy-spec/src/spec.test.ts` | the shared implementation answers every case in **both** repos' copies of this fixture |
+| Action emitter | `arkwarden-refactor/src/mcp/terraform/policyAuthor.contract.test.ts` | the package version this repo resolves still reaches every pinned verdict before it emits Rego |
+| Cloud gate | `arkwarden-cloud/tests/policy-rule-contract.test.ts` | the same, plus `gateSpec` still refusing what it must |
 
 **The file stays committed in both repos.** The package's test reads both
 checkouts' copies and skips the ones that are absent, so deleting a copy narrows
@@ -78,7 +78,7 @@ disagree, an org can store a rule the Action will never emit, and the refusal
 that protects them silently stops existing. The `VACUOUS` case in the fixture is
 the one that matters most; it must stay.
 
-**Hand-authored, not generated.** Unlike `cloud-suppressions.infraweaver.yml`, this
+**Hand-authored, not generated.** Unlike `cloud-suppressions.arkwarden.yml`, this
 file is the SPECIFICATION rather than an emitted artifact — do not "regenerate"
 it. Add a case when you add an operator or change `when_absent` handling, and
 update both sides in the same change.
@@ -98,8 +98,8 @@ prevent.
 
 | Side | Test | Asserts |
 |------|------|---------|
-| Cloud schema | `infraweaver-ui/tests/report-wire-contract.test.ts` | `reportSchema` carries every declared field and applies each cap to the right one |
-| Action emitter | `infraweaver-action/src/utils/cloudReport.contract.test.ts` | `buildReportBody` emits only declared keys, truncates to the shared caps, and emits only control ids the contract lists |
+| Cloud schema | `arkwarden-cloud/tests/report-wire-contract.test.ts` | `reportSchema` carries every declared field and applies each cap to the right one |
+| Action emitter | `arkwarden-refactor/src/utils/cloudReport.contract.test.ts` | `buildReportBody` emits only declared keys, truncates to the shared caps, and emits only control ids the contract lists |
 
 The three tests that used to compare `CLOUD_RUN_MODES` / `REFACTOR_VERDICTS` /
 `CLOUD_POSTURES` against the fixture are gone rather than retargeted: those names
@@ -133,9 +133,9 @@ framework the registry does not carry throws at module load.
 
 | Side | Test | Asserts |
 |------|------|---------|
-| The package | `infraweaver-packages/packages/crosswalk/src/frameworks.test.ts` | `FRAMEWORKS` reproduces **both** repos' copies of this fixture |
-| Cloud pack | `infraweaver-ui/tests/crosswalk-pack.test.ts` | the pack that repo ships still matches the contract on all eight shared fields |
-| Action registry | `infraweaver-action/src/mcp/frameworks.contract.test.ts` | the registry this repo ships still matches, and every entry is either shared or listed `engine_only` |
+| The package | `arkwarden-packages/packages/crosswalk/src/frameworks.test.ts` | `FRAMEWORKS` reproduces **both** repos' copies of this fixture |
+| Cloud pack | `arkwarden-cloud/tests/crosswalk-pack.test.ts` | the pack that repo ships still matches the contract on all eight shared fields |
+| Action registry | `arkwarden-refactor/src/mcp/frameworks.contract.test.ts` | the registry this repo ships still matches, and every entry is either shared or listed `engine_only` |
 
 `revision` is the field that matters most: it is the auditor-facing provenance
 string naming the instrument revision the mapping was authored against, so two
@@ -167,8 +167,8 @@ setup is broken. On the Cloud side they are ordinary `id` attributes on headings
 
 | Side | Test | Asserts |
 |------|------|---------|
-| Cloud docs | `infraweaver-ui/tests/docs-deep-links.test.ts` | each anchor exists in the page source, and `next.config.js` keeps every legacy redirect |
-| Action links | `infraweaver-action/src/brand.contract.test.ts` | `DOC_LINKS` resolves to the pinned page + anchor, with no unpinned key |
+| Cloud docs | `arkwarden-cloud/tests/docs-deep-links.test.ts` | each anchor exists in the page source, and `next.config.js` keeps every legacy redirect |
+| Action links | `arkwarden-refactor/src/brand.contract.test.ts` | `DOC_LINKS` resolves to the pinned page + anchor, with no unpinned key |
 
 The reader of one of these links is by definition **already stuck**, so a 404
 fails them at the worst possible moment. Every one of them 404'd until

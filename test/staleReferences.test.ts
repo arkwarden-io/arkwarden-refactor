@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * Guards against dead cross-references in comments and docs.
  *
  * This repo was extracted from a monorepo where it lived under `action/` in a
- * repo slugged `infraweaver/app`, alongside a `wiki/` directory. The extraction
+ * repo slugged `arkwarden/app`, alongside a `wiki/` directory. The extraction
  * left ~70 comments pointing at paths, a repo and design docs that do not exist
  * here — the kind of rot nothing else catches, because a stale comment compiles,
  * lints and passes every other test. These checks are cheap and exact: each bans
@@ -79,11 +79,11 @@ describe("stale cross-references", () => {
     expect(format(hits)).toEqual([]);
   });
 
-  it("no comment references the pre-extraction `infraweaver/app` repo", () => {
+  it("no comment references the pre-extraction `arkwarden/app` repo", () => {
     // Its issue, PR and workflow-run numbers resolve nowhere reachable, so a
     // citation of one is worse than no citation. This repo is
-    // `arkwarden-io/infraweaver-action`.
-    const hits = scan((l) => /infraweaver\/app\b/.test(l));
+    // `arkwarden-io/arkwarden-refactor`.
+    const hits = scan((l) => /arkwarden\/app\b/.test(l));
     expect(format(hits)).toEqual([]);
   });
 

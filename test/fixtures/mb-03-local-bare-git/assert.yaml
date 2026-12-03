@@ -62,7 +62,7 @@ notes: >
   real commit SHA in place of the placeholder one, `develop`, a BRANCH also
   called `v1.4.0` on different code, and `release-2024` as a tag), rewrites the
   placeholder host to the temporary path, and runs a real `init`. Opt-in with
-  the plan oracles (`INFRAWEAVER_PLAN_ORACLE=1`), since it shells out.
+  the plan oracles (`ARKWARDEN_PLAN_ORACLE=1`), since it shells out.
 
   WHAT RESOLVING FOUND. Six of the seven sources fetch; each lands the code its
   row implies — including the bare `v1.4.0`, which Terraform resolves to the

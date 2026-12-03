@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { INFRAWEAVER_DATA_DIR, installCodexAuth } from "#app/utils/agent/codexHome";
+import { ARKWARDEN_DATA_DIR, installCodexAuth } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -142,7 +142,7 @@ describe("installCodexAuth", () => {
     });
   });
 
-  it("uses the sudo-bootstrapped infraweaver data dir in CI", () => {
+  it("uses the sudo-bootstrapped arkwarden data dir in CI", () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("CODEX_AUTH_JSON", codexAuthJson({ access_token: "a", refresh_token: "r-3" }));
     vi.mocked(execFileSync).mockImplementation(((cmd: string) =>
@@ -151,15 +151,15 @@ describe("installCodexAuth", () => {
     const result = installCodexAuth();
 
     expect(result).toEqual({
-      authPath: join(INFRAWEAVER_DATA_DIR, "opencode", "auth.json"),
-      xdgDataHome: INFRAWEAVER_DATA_DIR,
+      authPath: join(ARKWARDEN_DATA_DIR, "opencode", "auth.json"),
+      xdgDataHome: ARKWARDEN_DATA_DIR,
       originalRefresh: "r-3",
     });
-    expect(process.env.XDG_DATA_HOME).toBe(INFRAWEAVER_DATA_DIR);
+    expect(process.env.XDG_DATA_HOME).toBe(ARKWARDEN_DATA_DIR);
     const user = userInfo().username;
     expect(vi.mocked(execFileSync)).toHaveBeenCalledWith(
       "sudo",
-      ["-n", "chown", `${user}:runners`, INFRAWEAVER_DATA_DIR],
+      ["-n", "chown", `${user}:runners`, ARKWARDEN_DATA_DIR],
       { stdio: "pipe" },
     );
   });
@@ -177,7 +177,7 @@ describe("installCodexAuth", () => {
     const user = userInfo().username;
     expect(vi.mocked(execFileSync)).toHaveBeenCalledWith(
       "sudo",
-      ["-n", "chown", `${user}:${user}`, INFRAWEAVER_DATA_DIR],
+      ["-n", "chown", `${user}:${user}`, ARKWARDEN_DATA_DIR],
       { stdio: "pipe" },
     );
   });
@@ -189,7 +189,7 @@ describe("installCodexAuth", () => {
       throw new Error("sudo: a password is required");
     }) as typeof execFileSync);
 
-    expect(() => installCodexAuth()).toThrow(/failed to bootstrap .*infraweaver/);
+    expect(() => installCodexAuth()).toThrow(/failed to bootstrap .*arkwarden/);
     expect(vi.mocked(writeFileSync)).not.toHaveBeenCalled();
   });
 

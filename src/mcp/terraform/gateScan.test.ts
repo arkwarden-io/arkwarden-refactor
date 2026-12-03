@@ -20,7 +20,7 @@ import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-gate-scan-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-gate-scan-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
@@ -100,7 +100,7 @@ describe("runGateScan", () => {
 
   it("annotates suppressed concerns rather than dropping them", async () => {
     // the gate drops suppressed concerns itself; the SARIF still records them.
-    const tf = `# infraweaver:ignore:AVD-AWS-0001: accepted risk\n${TF}`;
+    const tf = `# arkwarden:ignore:AVD-AWS-0001: accepted risk\n${TF}`;
     const cwd = makeDir({ "main.tf": tf });
     const c = concern("AVD-AWS-0001", "main.tf", "high");
 
@@ -167,7 +167,7 @@ describe("captureGateScan", () => {
   it("resolves the baseline together with the scan, before the agent runs", async () => {
     const cwd = makeDir({
       "main.tf": TF,
-      ".infraweaver.baseline.json": JSON.stringify({ version: 1, keys: ["k1"] }),
+      ".arkwarden.baseline.json": JSON.stringify({ version: 1, keys: ["k1"] }),
     });
     vi.stubEnv("GITHUB_WORKSPACE", cwd);
     vi.stubEnv("GITHUB_BASE_REF", "");

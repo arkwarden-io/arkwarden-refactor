@@ -45,7 +45,7 @@ vi.mock("#app/utils/cli", () => ({
   },
 }));
 
-const TEMP = join("tmp", "infraweaver-install-test");
+const TEMP = join("tmp", "arkwarden-install-test");
 
 const existsSyncMock = vi.mocked(existsSync);
 // tar and npm run through execFile. The suite keeps describing each step by the
@@ -134,7 +134,7 @@ function fetchUrl(fetchMock: ReturnType<typeof vi.fn>, index: number): string {
 }
 
 beforeEach(() => {
-  vi.stubEnv("INFRAWEAVER_TEMP_DIR", TEMP);
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", TEMP);
   vi.stubEnv("NPM_REGISTRY", "");
   wireExecFile();
   spawnSyncMock.mockReset();
@@ -160,7 +160,7 @@ describe("installEnv — what the CLI's npm install may see", () => {
       GITHUB_TOKEN: "ghs_secret",
       ANTHROPIC_API_KEY: "sk-ant-secret",
       ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc",
-      INFRAWEAVER_API_TOKEN: "iwvr_secret",
+      ARKWARDEN_API_TOKEN: "akw_secret",
     });
 
     expect(env).toEqual({
@@ -202,9 +202,9 @@ describe("installFromNpmTarball", () => {
   const installRoot = join(TEMP, "mytool");
   const cliPath = join(installRoot, "package", "bin/cli.js");
 
-  it("throws when INFRAWEAVER_TEMP_DIR is not set", async () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", undefined);
-    await expect(installFromNpmTarball(params)).rejects.toThrow("INFRAWEAVER_TEMP_DIR not set");
+  it("throws when ARKWARDEN_TEMP_DIR is not set", async () => {
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", undefined);
+    await expect(installFromNpmTarball(params)).rejects.toThrow("ARKWARDEN_TEMP_DIR not set");
   });
 
   it("returns the cached binary without fetching", async () => {

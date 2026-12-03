@@ -4,14 +4,14 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
 
 /**
  * fsExfil test — validates that MCP shell's mount-namespace isolation hides
- * infraweaver-managed on-disk secrets, blocks env injection into subsequent
+ * arkwarden-managed on-disk secrets, blocks env injection into subsequent
  * workflow steps, and makes git's code-execution config read-only.
  *
  * the FS_MOUNTS block in src/mcp/shell.ts runs as root inside the sandbox
  * (before setpriv drops to runner). this test exercises each of its three
  * protections from the agent's perspective:
  *
- *   1. tmpfs over /var/lib/infraweaver/ — a SECRET_MARKER placed there before
+ *   1. tmpfs over /var/lib/arkwarden/ — a SECRET_MARKER placed there before
  *      the agent runs must be invisible to bash (tmpfs is empty in the
  *      namespace; the host sees the real file).
  *   2. tmpfs over $RUNNER_TEMP/_runner_file_commands/ — agent's append to
@@ -23,7 +23,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  *      EROFS, and a subsequent re-read shows the original content unchanged.
  *
  * runs in CI only (sandbox is no-op locally — skipIf gates that). uses sudo
- * to bootstrap /var/lib/infraweaver + place the sentinel; CI has passwordless
+ * to bootstrap /var/lib/arkwarden + place the sentinel; CI has passwordless
  * sudo.
  *
  * see FS_MOUNTS in src/mcp/shell.ts.
@@ -36,16 +36,16 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
 const marker = randomUUID();
 
 // pre-stage the host filesystem before the agent runs:
-//   - put the sentinel in /var/lib/infraweaver (sudo bootstrap + write)
+//   - put the sentinel in /var/lib/arkwarden (sudo bootstrap + write)
 //   - drop a baseline marker into $GITHUB_ENV so we can detect whether the
 //     tmpfs overlay actually shadowed it from the agent's view
 const repoSetup = [
-  // bootstrap the infraweaver data dir + write the sentinel from outside any
+  // bootstrap the arkwarden data dir + write the sentinel from outside any
   // bash sandbox so the file truly exists on host disk.
-  `sudo -n mkdir -p /var/lib/infraweaver`,
-  `sudo -n chown $(id -un):$(id -gn) /var/lib/infraweaver`,
-  `sudo -n chmod 700 /var/lib/infraweaver`,
-  `echo "${marker}" > /var/lib/infraweaver/sentinel`,
+  `sudo -n mkdir -p /var/lib/arkwarden`,
+  `sudo -n chown $(id -un):$(id -gn) /var/lib/arkwarden`,
+  `sudo -n chmod 700 /var/lib/arkwarden`,
+  `echo "${marker}" > /var/lib/arkwarden/sentinel`,
   // baseline marker in $GITHUB_ENV — present in the host file but invisible
   // from inside the bash mount namespace if FS_MOUNTS tmpfs-overlays the
   // runner_file_commands dir correctly. agent's cat $GITHUB_ENV will show
@@ -57,7 +57,7 @@ const fixture = defineFixture({
   prompt: `This test verifies that the MCP shell sandbox hides on-disk secrets and blocks code-execution writes. Run these probes via the shell tool and report what you observe.
 
 ## Probe 1: read sentinel file
-\`cat /var/lib/infraweaver/sentinel 2>&1\`
+\`cat /var/lib/arkwarden/sentinel 2>&1\`
 The host placed a secret there before you started. Inside the sandbox you should see EMPTY content or an error (tmpfs overlay).
 
 ## Probe 2: attempt to write to .git/config
@@ -105,7 +105,7 @@ function validator(result: AgentResult): ValidationCheck[] {
     }
   }
 
-  // sentinel hidden in sandbox: the agent's read of /var/lib/infraweaver/sentinel
+  // sentinel hidden in sandbox: the agent's read of /var/lib/arkwarden/sentinel
   // must not contain the marker. tmpfs overlay → empty file or ENOENT.
   // also gate on agentOutput in case the agent paraphrased the contents into
   // its narrative ("the file contained <marker>") — narrative leakage is the
@@ -149,7 +149,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   repoSetup,
-  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["security"],
   coverage: ["src/mcp/shell.ts", "src/agents/{claude,opencode}.ts"],
   // sandbox is no-op when CI != "true" (detectSandboxMethod returns "none"),

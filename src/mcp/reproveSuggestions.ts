@@ -13,7 +13,7 @@
  * what the apply command honours. One that no longer holds gets no reply, and
  * apply keeps refusing it.
  */
-import type { OpenInfraweaverThread } from "#app/mcp/reviewComments";
+import type { OpenArkwardenThread } from "#app/mcp/reviewComments";
 import { renderCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 import type { SuggestionCandidate, SuggestionProof } from "#app/mcp/suggestionProver";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
@@ -22,7 +22,7 @@ import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 
 /** Returns how many threads were re-proved and replied to. */
 export async function reproveStaleSuggestions(input: {
-  threads: readonly OpenInfraweaverThread[];
+  threads: readonly OpenArkwardenThread[];
   delta: GateDelta;
   /** the head the review is submitted at */
   headSha: string;

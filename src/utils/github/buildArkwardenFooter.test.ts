@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
+import { buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
 
-describe("buildInfraweaverFooter — fallbackFrom annotation", () => {
+describe("buildArkwardenFooter — fallbackFrom annotation", () => {
   it("renders the provider display name when fallbackFrom is set", () => {
-    const footer = buildInfraweaverFooter({
+    const footer = buildArkwardenFooter({
       model: "opencode/big-pickle",
       fallbackFrom: "anthropic/claude-opus",
     });
@@ -13,7 +13,7 @@ describe("buildInfraweaverFooter — fallbackFrom annotation", () => {
   });
 
   it("works for OpenAI's display name too", () => {
-    const footer = buildInfraweaverFooter({
+    const footer = buildArkwardenFooter({
       model: "opencode/big-pickle",
       fallbackFrom: "openai/gpt",
     });
@@ -21,7 +21,7 @@ describe("buildInfraweaverFooter — fallbackFrom annotation", () => {
   });
 
   it("falls back to the raw provider key when the slug provider is unknown to the catalog", () => {
-    const footer = buildInfraweaverFooter({
+    const footer = buildArkwardenFooter({
       model: "opencode/big-pickle",
       fallbackFrom: "some-unknown/model",
     });
@@ -29,7 +29,7 @@ describe("buildInfraweaverFooter — fallbackFrom annotation", () => {
   });
 
   it("omits the annotation when fallbackFrom is not set", () => {
-    const footer = buildInfraweaverFooter({
+    const footer = buildArkwardenFooter({
       model: "anthropic/claude-opus",
     });
     expect(footer).toContain("Using `Claude Opus`");
@@ -37,7 +37,7 @@ describe("buildInfraweaverFooter — fallbackFrom annotation", () => {
   });
 
   it("localizes the model prefix while keeping the model name verbatim", () => {
-    const footer = buildInfraweaverFooter({
+    const footer = buildArkwardenFooter({
       model: "anthropic/claude-opus",
       language: "de",
     });
@@ -47,7 +47,7 @@ describe("buildInfraweaverFooter — fallbackFrom annotation", () => {
 
   it("keeps the English prefix for the default language", () => {
     expect(
-      buildInfraweaverFooter({
+      buildArkwardenFooter({
         model: "anthropic/claude-opus",
         language: "en",
       }),

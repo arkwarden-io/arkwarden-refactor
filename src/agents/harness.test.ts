@@ -76,11 +76,11 @@ describe("tool and text logging", () => {
   });
 
   it("titles a subagent's text box with its label, the orchestrator's with the run label", () => {
-    logAssistantText("Infraweaver", "orchestrator", "hi");
-    logAssistantText("Infraweaver", "lens:iam", "hi");
+    logAssistantText("Arkwarden", "orchestrator", "hi");
+    logAssistantText("Arkwarden", "lens:iam", "hi");
     expect(vi.mocked(log.box).mock.calls.map((c) => c[1])).toEqual([
-      { title: "Infraweaver" },
-      { title: "Infraweaver [lens:iam]" },
+      { title: "Arkwarden" },
+      { title: "Arkwarden [lens:iam]" },
     ]);
   });
 });
@@ -109,9 +109,9 @@ describe("todo tracking", () => {
 
   it("cancels on an explicit report_progress call only", () => {
     const t = tracker();
-    cancelTodosOnProgressReport(t, "infraweaver_read_file");
+    cancelTodosOnProgressReport(t, "arkwarden_read_file");
     expect(t.cancel).not.toHaveBeenCalled();
-    cancelTodosOnProgressReport(t, "infraweaver_report_progress");
+    cancelTodosOnProgressReport(t, "arkwarden_report_progress");
     expect(t.cancel).toHaveBeenCalledOnce();
   });
 

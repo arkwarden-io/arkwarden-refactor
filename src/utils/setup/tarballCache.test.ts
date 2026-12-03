@@ -27,9 +27,9 @@ describe("tarballCacheKey", () => {
 describe("tarballCachePath", () => {
   it("does not depend on the run's own temp directory", () => {
     vi.stubEnv("RUNNER_TEMP", "/home/runner/work/_temp");
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "/tmp/infraweaver-aaaaaa");
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "/tmp/arkwarden-aaaaaa");
     const first = tarballCachePath("opencode-linux-x64", "1.18.18");
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "/tmp/infraweaver-bbbbbb");
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "/tmp/arkwarden-bbbbbb");
     expect(tarballCachePath("opencode-linux-x64", "1.18.18")).toBe(first);
     expect(first).toContain("_temp");
     vi.unstubAllEnvs();

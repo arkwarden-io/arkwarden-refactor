@@ -7,16 +7,16 @@ import { classifyByPath } from "#app/mcp/terraform/iacLanguages";
 import { loadSuppressionPolicy, type Suppression } from "#app/mcp/terraform/suppressions";
 import { isTerraformFile } from "#app/mcp/terraform/types";
 import {
-  INFRAWEAVER_CONFIG_FILENAMES,
-  INFRAWEAVER_CONFIG_KEYS,
-  type InfraweaverConfigKey,
-  type InfraweaverFileValues,
-  parseInfraweaverConfig,
-} from "#app/utils/config/infraweaverConfig";
+  ARKWARDEN_CONFIG_FILENAMES,
+  ARKWARDEN_CONFIG_KEYS,
+  type ArkwardenConfigKey,
+  type ArkwardenFileValues,
+  parseArkwardenConfig,
+} from "#app/utils/config/arkwardenConfig";
 import { normalizeExtends, resolvePresets } from "#app/utils/config/presets";
 
 /**
- * `infraweaver explain <path>` — why this file is treated the way it is.
+ * `arkwarden explain <path>` — why this file is treated the way it is.
  *
  * THE QUESTION THIS ANSWERS. Every support conversation about a scan that
  * reported too much or too little ends in the same place: which layer decided
@@ -48,7 +48,7 @@ type ValueOrigin =
   | { kind: "unset" };
 
 type ResolvedKey = {
-  key: InfraweaverConfigKey;
+  key: ArkwardenConfigKey;
   value: string | undefined;
   origin: ValueOrigin;
 };
@@ -78,13 +78,13 @@ export type ExplainReport = {
 function readConfig(cwd: string): {
   filename: string;
   /** the MERGED values the run would use (file over preset over nothing) */
-  values: InfraweaverFileValues;
+  values: ArkwardenFileValues;
   /** the keys the file itself sets — what makes provenance decidable */
   ownKeys: ReadonlySet<string>;
   extendsList: string[];
   warnings: string[];
 } | null {
-  for (const name of INFRAWEAVER_CONFIG_FILENAMES) {
+  for (const name of ARKWARDEN_CONFIG_FILENAMES) {
     let raw: string;
     try {
       raw = readFileSync(join(cwd, name), "utf-8");
@@ -92,8 +92,8 @@ function readConfig(cwd: string): {
       continue;
     }
     const format = name.endsWith(".json") ? "json" : "yaml";
-    const { values, warnings } = parseInfraweaverConfig(raw, format);
-    // `parseInfraweaverConfig` returns presets MERGED with the file's own keys,
+    const { values, warnings } = parseArkwardenConfig(raw, format);
+    // `parseArkwardenConfig` returns presets MERGED with the file's own keys,
     // which is right for running and useless for explaining: the whole question
     // is which layer set a value. Re-read the document's own top-level keys so
     // the two can be told apart. Same parser, so a file this one can read is
@@ -149,7 +149,7 @@ export function buildExplainReport(
   // the parser already folded the preset warnings into `config.warnings`
   const warnings = config?.warnings ?? [];
 
-  const keys: ResolvedKey[] = INFRAWEAVER_CONFIG_KEYS.map((key) => {
+  const keys: ResolvedKey[] = ARKWARDEN_CONFIG_KEYS.map((key) => {
     const merged = config?.values[key];
     if (merged === undefined) return { key, value: undefined, origin: { kind: "unset" } };
     // A key the document names is the document's — UNLESS its value did not
@@ -172,7 +172,7 @@ export function buildExplainReport(
     return { key, value: merged, origin: { kind: "preset", preset: winner ?? "(preset)" } };
   });
 
-  const effectiveValue = (key: InfraweaverConfigKey): string | undefined =>
+  const effectiveValue = (key: ArkwardenConfigKey): string | undefined =>
     keys.find((k) => k.key === key)?.value;
 
   const allowedGlobs = effectiveValue("allowed_paths");

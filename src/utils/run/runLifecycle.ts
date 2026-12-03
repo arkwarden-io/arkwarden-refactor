@@ -97,7 +97,7 @@ export async function finalizeSuccessRun(input: {
   toolState: ToolState;
   result: AgentResult;
   repo: { owner: string; name: string };
-  /** Infraweaver Cloud org token (the `api_token` input). When set, the run's
+  /** Arkwarden Cloud org token (the `api_token` input). When set, the run's
    *  findings/posture are reported to Cloud (best-effort). */
   cloudApiToken?: string | undefined;
 }): Promise<void> {
@@ -107,7 +107,7 @@ export async function finalizeSuccessRun(input: {
   // outer catch path (BillingError reclassify → hang → BYOK billing →
   // api-key → generic), so a harness-returned `{success: false}` lands an
   // actionable error block in the job summary alongside the matching body
-  // in the progress comment. hang and generic get the `### ❌ Infraweaver
+  // in the progress comment. hang and generic get the `### ❌ Arkwarden
   // failed` H3 banner; BillingError, BYOK billing, and api-key render
   // their own provider-specific framing (no banner). renders once; reused
   // for both surfaces below.
@@ -203,13 +203,13 @@ export async function finalizeSuccessRun(input: {
   }
 
   if (input.toolState.output) {
-    log.info(`::infraweaver-output::${Buffer.from(input.toolState.output).toString("base64")}`);
+    log.info(`::arkwarden-output::${Buffer.from(input.toolState.output).toString("base64")}`);
     core.setOutput("result", input.toolState.output);
   }
 
   await emitGateOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
 
-  // best-effort report to Infraweaver Cloud (no-ops without an org token /
+  // best-effort report to Arkwarden Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
   // extra catch is belt-and-suspenders so a finalize step can't flip the run.
   await reportToCloud({

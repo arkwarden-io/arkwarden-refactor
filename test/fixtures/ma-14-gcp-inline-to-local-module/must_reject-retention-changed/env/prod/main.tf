@@ -10,7 +10,7 @@ terraform {
 }
 
 provider "google" {
-  project      = "infraweaver-fixture"
+  project      = "arkwarden-fixture"
   region       = "europe-west2"
   access_token = "fixture"
 }
@@ -18,9 +18,9 @@ provider "google" {
 module "data" {
   source = "../../modules/bucket"
 
-  name           = "infraweaver-fixture-prod-data"
+  name           = "arkwarden-fixture-prod-data"
   retention_days = 365
-  reader         = "serviceAccount:reporting@infraweaver-fixture.iam.gserviceaccount.com"
+  reader         = "serviceAccount:reporting@arkwarden-fixture.iam.gserviceaccount.com"
 
   labels = {
     environment = "prod"

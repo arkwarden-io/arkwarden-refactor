@@ -65,7 +65,7 @@ describe("resolveRunModel", () => {
     const out = await resolveRunModel({
       slug: "openai/gpt-6",
       plan: "none",
-      credential: "iwvr_x",
+      credential: "akw_x",
       authorized,
       repo,
     });
@@ -99,7 +99,7 @@ describe("resolveRunModel", () => {
     const out = await resolveRunModel({
       slug: "google/gemini-3",
       plan: "none",
-      credential: "iwvr_x",
+      credential: "akw_x",
       authorized: new Set<string>(),
       repo,
     });
@@ -126,7 +126,7 @@ describe("resolveRunModel", () => {
       const out = await resolveRunModel({
         slug: undefined,
         plan: "payg",
-        credential: "iwvr_x",
+        credential: "akw_x",
         authorized: new Set<string>(),
         repo,
         mint: async (): Promise<ProxyMintResult> => ({

@@ -23,9 +23,9 @@ provider "aws" {
 module "app" {
   source = "../../modules/app"
 
-  bucket_name    = "infraweaver-fixture-prod-data"
-  log_group_name = "/infraweaver-fixture/prod/app"
-  parameter_name = "/infraweaver-fixture/prod/data-bucket"
+  bucket_name    = "arkwarden-fixture-prod-data"
+  log_group_name = "/arkwarden-fixture/prod/app"
+  parameter_name = "/arkwarden-fixture/prod/data-bucket"
 
   tags = {
     Environment = "prod"

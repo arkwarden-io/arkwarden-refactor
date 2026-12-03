@@ -1,6 +1,6 @@
 # Example: upgrade stale Terraform provider/module versions, with a proof.
 #
-# Infraweaver turns the version-currency ADVISORY into action: it bumps outdated or
+# Arkwarden turns the version-currency ADVISORY into action: it bumps outdated or
 # unpinned provider + module versions and opens ONE scoped PR per provider/module
 # that PROVES the bump is safe. A constraint-only bump (patch/minor, or pinning a
 # floating version) is behaviour-preserving and proven by the keys-free
@@ -10,10 +10,10 @@
 #
 # `mode: updatedependencies` ships a vetted, Action-owned standard — no `prompt:`.
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
-# are SHA-pinned (version in the trailing comment); pin `arkwarden-io/infraweaver-action` to a
+# are SHA-pinned (version in the trailing comment); pin `arkwarden-io/arkwarden-refactor` to a
 # release tag or SHA too.
 
-name: infraweaver-update-dependencies
+name: arkwarden-update-dependencies
 
 on:
   workflow_dispatch:
@@ -26,11 +26,11 @@ on:
     - cron: "0 5 1 * *" # monthly, 1st at 05:00 UTC
 
 permissions:
-  contents: write # push the infraweaver/update-deps-* branch
+  contents: write # push the arkwarden/update-deps-* branch
   pull-requests: write # open the upgrade PR
 
 concurrency:
-  group: infraweaver-update-dependencies
+  group: arkwarden-update-dependencies
   cancel-in-progress: false
 
 jobs:
@@ -67,12 +67,12 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Infraweaver
-        uses: arkwarden-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
+      - name: Run Arkwarden
+        uses: arkwarden-io/arkwarden-refactor@v0.4 # or a commit SHA for stricter supply-chain control
         with:
           mode: updatedependencies
           max_prs: ${{ inputs.max_prs || '1' }}
-          # restricted = push the infraweaver/update-deps-* feature branch only.
+          # restricted = push the arkwarden/update-deps-* feature branch only.
           push: restricted
           # A major bump can change behaviour. With read-only cloud creds present
           # (e.g. via OIDC, like remediate-advanced.yml) the PR carries a reviewed

@@ -49,5 +49,5 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   tags: ["adhoc", "security"],
-  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
 };

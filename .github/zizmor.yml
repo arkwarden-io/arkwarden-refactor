@@ -28,7 +28,7 @@ rules:
     ignore:
       - cla.yml
 
-  # infraweaver.yml is the dogfood workflow: it runs OUR OWN action from `main`
+  # arkwarden.yml is the dogfood workflow: it runs OUR OWN action from `main`
   # on purpose, so a release can't silently skip being exercised against this
   # repo. First-party, not third-party supply chain — the same carve-out
   # .pinact.yaml makes, kept in sync with it.

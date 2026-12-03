@@ -19,7 +19,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { count } from "#app/mcp/terraform/prose";
 import type { ToolState } from "#app/toolState";
 import { raceAgentRun } from "#app/utils/agent/agentRace";
-import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
+import { ARKWARDEN_DATA_DIR } from "#app/utils/agent/codexHome";
 import type { VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import {
@@ -213,12 +213,12 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     mcpServerUrl: params.mcpServerUrl,
     mcpServerToken: params.mcpServerToken,
     tmpdir: params.tmpdir,
-    // INFRAWEAVER_DATA_DIR (/var/lib/infraweaver) holds codex auth.json + any
-    // future infraweaver-managed on-disk secrets. bash via MCP tmpfs-overlays
+    // ARKWARDEN_DATA_DIR (/var/lib/arkwarden) holds codex auth.json + any
+    // future arkwarden-managed on-disk secrets. bash via MCP tmpfs-overlays
     // it; agent native FS tools deny it via the same secretDenyPaths plumbing
     // used for vertex creds. see FS_MOUNTS in src/mcp/shell.ts.
     secretDenyPaths: [
-      INFRAWEAVER_DATA_DIR,
+      ARKWARDEN_DATA_DIR,
       ...(params.vertexCredentials ? [params.vertexCredentials.secretDir] : []),
     ],
     subagentDeniedTools: params.subagentDeniedTools,

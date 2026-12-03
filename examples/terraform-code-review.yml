@@ -5,11 +5,11 @@
 # only on what the PR INTRODUCED: security misconfig, state-destroying edits,
 # version-pin drift, module hygiene. Each review opens with a verdict — whether
 # the PR blocks merge, and what to do next — and a suggestion the Action proved
-# by re-scan can be committed with `@infraweaver apply` (see
+# by re-scan can be committed with `@arkwarden apply` (see
 # terraform-code-review-apply.yml). The review itself never edits files, commits,
 # pushes, or opens a PR.
 #
-# To make it a merge gate, mark the job's check ("Infraweaver review") as
+# To make it a merge gate, mark the job's check ("Arkwarden review") as
 # required in branch protection. The workflow deliberately has no `paths:`
 # filter: a required check that never runs holds the PR forever. A PR that
 # changes no Terraform is skipped in seconds and passes.
@@ -17,7 +17,7 @@
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: infraweaver-terraform-code-review
+name: arkwarden-terraform-code-review
 
 on:
   pull_request:
@@ -32,12 +32,12 @@ permissions:
   pull-requests: write # submit the review + inline comments
 
 concurrency:
-  group: infraweaver-tf-review-${{ github.event.pull_request.number }}
+  group: arkwarden-tf-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true # a newer push supersedes the in-flight review
 
 jobs:
   review:
-    name: Infraweaver review # the check to mark as required
+    name: Arkwarden review # the check to mark as required
     runs-on: ubuntu-latest
     # Read-only review: opens no PR, so it never needs the 90-min ceiling the
     # PR-opening modes get. 30 min caps a wedged run well above a normal review.
@@ -87,9 +87,9 @@ jobs:
       #     mkdir -p bin && tar -xzf "betterleaks_${v}_linux_x64.tar.gz" -C bin betterleaks
       #     echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      - name: Infraweaver Terraform code review
+      - name: Arkwarden Terraform code review
         id: review
-        uses: arkwarden-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
+        uses: arkwarden-io/arkwarden-refactor@v0.4 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
           # tools_enabled: +betterleaks
@@ -108,8 +108,8 @@ jobs:
         if: steps.review.outputs.findings-gate != 'pass'
         run: |
           if [ "${{ steps.review.outputs.findings-gate }}" = "fail" ]; then
-            echo "::error title=Infraweaver gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review."
+            echo "::error title=Arkwarden gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review."
           else
-            echo "::error title=Infraweaver gate::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
+            echo "::error title=Arkwarden gate::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
           fi
           exit 1

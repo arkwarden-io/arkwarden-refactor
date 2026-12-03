@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "assets" {
-  bucket = "infraweaver-fixture-acme-assets"
+  bucket = "arkwarden-fixture-acme-assets"
 }
 
 resource "aws_s3_bucket_versioning" "assets" {

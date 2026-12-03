@@ -60,7 +60,7 @@ beforeEach(() => {
     writeFileSync(file, `#!/bin/sh\necho ${name} >> ${marker}\nexit 0\n`);
     chmodSync(file, 0o755);
   }
-  vi.stubEnv("INFRAWEAVER_TEMP_DIR", work);
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", work);
   vi.stubEnv("CI", "true");
   vi.stubEnv("GITHUB_WORKSPACE", "/work/repo");
   vi.stubEnv("PATH", `${planted}:/usr/local/bin:/usr/bin:/bin`);

@@ -108,7 +108,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         // SECURITY: confine the agent-supplied path to the workspace (same guard as
         // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.
         const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_EVIDENCE_PATH);
-        // Ed25519 signing (opt-in via INFRAWEAVER_SIGNING_KEY). A set-but-malformed
+        // Ed25519 signing (opt-in via ARKWARDEN_SIGNING_KEY). A set-but-malformed
         // key throws here — a configured signer must never silently emit unsigned.
         const signingKey = loadSigningKey();
         const sigPath = `${target}.sig`;
@@ -145,7 +145,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         mkdirSync(dirname(target), { recursive: true });
         writeEmittedArtefact(ctx.toolState, target, bytes);
         // detached signature over the EXACT bytes written (builder is deterministic,
-        // so no canonicaliser) — verify with `infraweaver verify-evidence`.
+        // so no canonicaliser) — verify with `arkwarden verify-evidence`.
         if (signingKey)
           writeEmittedArtefact(ctx.toolState, sigPath, `${signBytes(bytes, signingKey)}\n`);
 
@@ -153,7 +153,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
           `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +
             (signingKey
               ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
-              : " (unsigned — no INFRAWEAVER_SIGNING_KEY)"),
+              : " (unsigned — no ARKWARDEN_SIGNING_KEY)"),
         );
         return toolOk({
           output_path: target,

@@ -30,7 +30,7 @@ function makeParams(toolState: Partial<ToolState> = {}) {
     payload: { model: "claude-sonnet" } as unknown as ResolvedPayload,
     runContext: {
       plan: "team",
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
       repo: { owner: "acme", name: "infra" },
     } as unknown as RunContextData,
     authorizedModels: new Set(["claude-sonnet"]),

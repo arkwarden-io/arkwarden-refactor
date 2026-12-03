@@ -90,7 +90,7 @@ export const test: TestRunnerOptions = {
   name: "pkg-json-scripts",
   fixture,
   validator,
-  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic", "security"],
   coverage: ["src/mcp/dependencies.ts", "src/utils/setup/install.ts"],
 };

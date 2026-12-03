@@ -17,7 +17,7 @@
  * run pays for them. The counter is run-scoped, so a resumed or retried spawn
  * continues the count instead of starting again.
  *
- * Like the quotas it is input-only and never read from `.infraweaver.yml`: a
+ * Like the quotas it is input-only and never read from `.arkwarden.yml`: a
  * limit a pull request could raise in the run that reviews it is not a limit.
  */
 

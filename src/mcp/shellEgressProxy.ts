@@ -260,7 +260,7 @@ const MAX_TUNNELS = 256;
 
 /** a short status line a client prints when a tunnel is refused. */
 function refusalStatus(verdict: Refusal): string {
-  return `Refused by the infraweaver shell network allow-list (${verdict.reason})`;
+  return `Refused by the arkwarden shell network allow-list (${verdict.reason})`;
 }
 
 /** safe to print in a log line or a Markdown table: a hostname, or a placeholder. */

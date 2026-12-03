@@ -1,5 +1,5 @@
 /**
- * The NATIVE rule pack — the small set of findings Infraweaver produces itself,
+ * The NATIVE rule pack — the small set of findings Arkwarden produces itself,
  * rather than normalising out of trivy / checkov / tflint.
  *
  * WHY A NATIVE SOURCE AT ALL. Everything else here is deliberately a
@@ -44,7 +44,7 @@ export const NATIVE_SOURCE = TOOL_NAME;
 export type NativeBand = "verified" | "review-required" | "advisory";
 
 export interface NativeRule {
-  /** bare rule id — the `rule_id` is `infraweaver:<id>` and the content hash uses
+  /** bare rule id — the `rule_id` is `arkwarden:<id>` and the content hash uses
    *  this bare form (see `buildConcern`). */
   id: string;
   title: string;
@@ -402,7 +402,7 @@ const BY_ID: ReadonlyMap<string, NativeRule> = new Map(NATIVE_RULES.map((r) => [
 
 /**
  * The native rule a concern belongs to, or null when it isn't one of ours.
- * Accepts both the namespaced `infraweaver:<id>` and the bare `<id>` form so it
+ * Accepts both the namespaced `arkwarden:<id>` and the bare `<id>` form so it
  * works on a concern before and after `buildConcern` namespaces it.
  */
 export function nativeRuleOf(ruleId: string): NativeRule | null {

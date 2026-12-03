@@ -1,9 +1,6 @@
 import { errorMessage } from "@arkwarden-io/core/errors";
 import type { Octokit } from "@octokit/rest";
-import {
-  listOpenInfraweaverThreads,
-  RESOLVE_REVIEW_THREAD_MUTATION,
-} from "#app/mcp/reviewComments";
+import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import type { FixedThreads } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -37,7 +34,7 @@ export async function resolveFixedFindingThreads(input: {
   delta: GateDelta;
 }): Promise<FixedThreads> {
   const outcome: FixedThreads = { resolved: 0, unresolved: 0 };
-  const threads = await listOpenInfraweaverThreads({
+  const threads = await listOpenArkwardenThreads({
     octokit: input.octokit,
     owner: input.owner,
     name: input.name,

@@ -97,7 +97,7 @@ function makeBuildParams(over: Record<string, unknown> = {}) {
     payload: { shell: "disabled", event: {} } as unknown as ResolvedPayload,
     runContext: {
       repo: { owner: "acme", name: "infra" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
       oss: false,
       plan: "team",
       repoSettings: { modes: ["Extra"] },

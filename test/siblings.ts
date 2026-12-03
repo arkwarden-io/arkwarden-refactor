@@ -3,7 +3,7 @@ import { describe, it } from "vitest";
 
 /**
  * The cross-repo contract tests compare this repo's fixtures with the ones in a sibling
- * checkout (`../infraweaver-ui`). Locally a missing sibling skips the comparison, and says
+ * checkout (`../arkwarden-cloud`). Locally a missing sibling skips the comparison, and says
  * so in the report; CI checks the sibling out and sets CROSS_REPO_REQUIRED=1, and then a
  * missing sibling is a failure, so the comparison can never go quiet there.
  */

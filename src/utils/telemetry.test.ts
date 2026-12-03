@@ -124,14 +124,14 @@ describe("initTelemetry", () => {
 
 describe("encodeTraceRequest", () => {
   it("emits the OTLP envelope with the service resource", () => {
-    const body = encodeTraceRequest([span()], "infraweaver", "1.2.3") as {
+    const body = encodeTraceRequest([span()], "arkwarden", "1.2.3") as {
       resourceSpans: Array<{
         resource: { attributes: Array<{ key: string; value: { stringValue: string } }> };
         scopeSpans: Array<{ spans: Array<Record<string, unknown>> }>;
       }>;
     };
     expect(body.resourceSpans[0]?.resource.attributes).toEqual([
-      { key: "service.name", value: { stringValue: "infraweaver" } },
+      { key: "service.name", value: { stringValue: "arkwarden" } },
       { key: "service.version", value: { stringValue: "1.2.3" } },
     ]);
     const encoded = body.resourceSpans[0]?.scopeSpans[0]?.spans[0];
@@ -226,7 +226,7 @@ describe("startSpan and flushTelemetry", () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     initTelemetry({ OTEL_EXPORTER_OTLP_ENDPOINT: "https://c:4318" });
-    const span = startSpan("infraweaver run");
+    const span = startSpan("arkwarden run");
     span.attr({ "run.mode": "Review" });
     span.end({}, true);
     span.end({}, false);
@@ -322,7 +322,7 @@ describe("startSpan and flushTelemetry", () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     initTelemetry({ OTEL_EXPORTER_OTLP_ENDPOINT: "https://c:4318" });
-    const run = startSpan("infraweaver run");
+    const run = startSpan("arkwarden run");
     for (let i = 0; i < MAX_BUFFERED_SPANS + 5; i++) startSpan(`tool ${i}`).end();
     run.end();
     await flushTelemetry();
@@ -330,7 +330,7 @@ describe("startSpan and flushTelemetry", () => {
       (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string,
     ) as { resourceSpans: Array<{ scopeSpans: Array<{ spans: Array<{ name: string }> }> }> };
     const spans = body.resourceSpans[0]?.scopeSpans[0]?.spans ?? [];
-    expect(spans.map((s) => s.name)).toContain("infraweaver run");
+    expect(spans.map((s) => s.name)).toContain("arkwarden run");
   });
 
   it("caps the buffer instead of growing without bound", async () => {
@@ -352,7 +352,7 @@ describe("startSpan and flushTelemetry", () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     initTelemetry({ OTEL_EXPORTER_OTLP_ENDPOINT: "https://c:4318" });
-    const run = startSpan("infraweaver run");
+    const run = startSpan("arkwarden run");
     startSpan("tool a").end();
     startSpan("tool b").end();
     run.end();
@@ -368,14 +368,14 @@ describe("startSpan and flushTelemetry", () => {
     expect(spans.find((s) => s.name === "tool a")?.parentSpanId).toBe(run.spanId);
     expect(spans.find((s) => s.name === "tool b")?.parentSpanId).toBe(run.spanId);
     // the run itself is the root and must have no parent
-    expect(spans.find((s) => s.name === "infraweaver run")).not.toHaveProperty("parentSpanId");
+    expect(spans.find((s) => s.name === "arkwarden run")).not.toHaveProperty("parentSpanId");
   });
 
   it("nests a child span under the parent it was given", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     initTelemetry({ OTEL_EXPORTER_OTLP_ENDPOINT: "https://c:4318" });
-    const parent = startSpan("infraweaver run");
+    const parent = startSpan("arkwarden run");
     startSpan("tool a", {}, parent.spanId).end();
     parent.end();
     await flushTelemetry();
@@ -390,7 +390,7 @@ describe("startSpan and flushTelemetry", () => {
     };
     const spans = body.resourceSpans[0]?.scopeSpans[0]?.spans ?? [];
     const child = spans.find((s) => s.name === "tool a");
-    const root = spans.find((s) => s.name === "infraweaver run");
+    const root = spans.find((s) => s.name === "arkwarden run");
     expect(child?.parentSpanId).toBe(parent.spanId);
     // one trace per run
     expect(child?.traceId).toBe(root?.traceId);

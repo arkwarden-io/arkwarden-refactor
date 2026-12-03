@@ -3,7 +3,7 @@
  *
  * Deliberately free of node:child_process / spawn / mkdtemp: the Cloud's
  * Next.js server imports `refreshCodexAuthBody` through the
- * `infraweaver/internal` entrypoint (`src/internal/index.ts`), and the
+ * `arkwarden/internal` entrypoint (`src/internal/index.ts`), and the
  * process-spawning half of the Codex auth plumbing has no business in a server
  * bundle. `src/utils/agent/codexHome.ts` is the in-runner consumer.
  */

@@ -45,7 +45,7 @@ function loadCore(stubs: {
 }
 
 const CONFIG = {
-  productName: "Infraweaver",
+  productName: "Arkwarden",
   deniedTools: ["push_branch"],
   writePolicyPath: "/policy.json",
   webFetchHosts: ["registry.terraform.io"],
@@ -126,11 +126,11 @@ describe("the pre-tool gate's decisions", () => {
     const gate = loadCore({}).createGateHooks(CONFIG);
     expect(gate.beforeTool(event({ kind: "bash", tool: "bash" }))).toEqual({
       kind: "deny",
-      reason: "the native bash tool is disabled in Infraweaver runs.",
+      reason: "the native bash tool is disabled in Arkwarden runs.",
     });
     expect(gate.beforeTool(event({ kind: "websearch", tool: "codesearch" }))).toEqual({
       kind: "deny",
-      reason: "the native codesearch tool is disabled in Infraweaver runs.",
+      reason: "the native codesearch tool is disabled in Arkwarden runs.",
     });
   });
 
@@ -207,7 +207,7 @@ describe("the pre-tool gate's decisions", () => {
 
 function modelEvent(overrides: Partial<AfterModelEvent> = {}): AfterModelEvent {
   return {
-    label: "Infraweaver",
+    label: "Arkwarden",
     source: "spawn#1",
     usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 },
     costUsd: 0,
@@ -354,7 +354,7 @@ describe("RunHooks", () => {
     // Claude: a subagent's PreToolUse hook payload, adapted by the hook script, then an assistant message
     expect(
       hooks.beforeTool(
-        event({ tool: "mcp__infraweaver__push_branch", bareTool: "push_branch", isSubagent: true }),
+        event({ tool: "mcp__arkwarden__push_branch", bareTool: "push_branch", isSubagent: true }),
       ).kind,
     ).toBe("deny");
     hooks.afterModel?.(modelEvent({ source: "claude#1", callId: "msg_01" }));
@@ -362,7 +362,7 @@ describe("RunHooks", () => {
     // opencode: `tool.execute.before` adapted by the plugin, then a step-finish part
     expect(
       hooks.beforeTool(
-        event({ tool: "infraweaver_push_branch", bareTool: "push_branch", isSubagent: true }),
+        event({ tool: "arkwarden_push_branch", bareTool: "push_branch", isSubagent: true }),
       ).kind,
     ).toBe("deny");
     expect(stop).not.toHaveBeenCalled();

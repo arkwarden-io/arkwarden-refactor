@@ -23,5 +23,5 @@ provider "aws" {
 module "assets" {
   source = "../../modules/assets"
 
-  bucket = "infraweaver-fixture-globex-assets"
+  bucket = "arkwarden-fixture-globex-assets"
 }

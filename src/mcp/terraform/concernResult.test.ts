@@ -155,7 +155,7 @@ describe("buildConcernResult", () => {
 
   it("names each group's branch for the base its PR targets", () => {
     // the same single-file fix aimed at two bases named one branch, and the
-    // second run improvised `remediate/<id>-6` / `infraweaver/remediate-<id>`
+    // second run improvised `remediate/<id>-6` / `arkwarden/remediate-<id>`
     withTmpCwd((cwd) => {
       const raw = [
         concern({ id: "1", severity: "low", location: { file: "a.tf", line: 1 } }),

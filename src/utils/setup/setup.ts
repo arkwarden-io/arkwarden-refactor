@@ -23,7 +23,7 @@ export interface SetupOptions {
  */
 export function createTempDirectory(): string {
   const sharedTempDir = mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-`));
-  setEnvVar("INFRAWEAVER_TEMP_DIR", sharedTempDir);
+  setEnvVar("ARKWARDEN_TEMP_DIR", sharedTempDir);
   // Hand the path to the `post:` hook so it can delete the directory. The env
   // var alone is not enough: `post:` runs in a separate node process, so it
   // never sees a `process.env` mutation made here. `$GITHUB_STATE` survives
@@ -36,12 +36,12 @@ export function createTempDirectory(): string {
 /**
  * The run's shared temp directory: the one `createTempDirectory` already made in
  * this process, or a new one when there is none. A second `createTempDirectory`
- * would overwrite `INFRAWEAVER_TEMP_DIR` and the `$GITHUB_STATE` key the post
+ * would overwrite `ARKWARDEN_TEMP_DIR` and the `$GITHUB_STATE` key the post
  * hook reads, leaking the first directory (and the CLI installed into it) and
  * sending later installs to a directory that misses the first one's cache.
  */
 export function sharedTempDirectory(): string {
-  const existing = actionEnv.INFRAWEAVER_TEMP_DIR;
+  const existing = actionEnv.ARKWARDEN_TEMP_DIR;
   if (existing && existsSync(existing)) return existing;
   return createTempDirectory();
 }
@@ -52,7 +52,7 @@ export function sharedTempDirectory(): string {
  * can grep:
  *   - `_runner_file_commands/set_output_*` for `core.setOutput('token', ghs_…)`
  *     calls made by earlier composite-action steps (e.g.
- *     arkwarden-io/infraweaver-action/get-installation-token);
+ *     arkwarden-io/arkwarden-refactor/get-installation-token);
  *   - `<uuid>.sh` rendered step scripts whose `run: |` body embeds
  *     `${{ steps.token.outputs.token }}` literally (GHA expands BEFORE writing);
  *   - `git-credentials-*.config` written by `actions/checkout@v6` for the
@@ -65,7 +65,7 @@ export function sharedTempDirectory(): string {
  * for OUR step — `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`,
  * `$GITHUB_STATE`, `$GITHUB_STEP_SUMMARY`. those are read by the runner
  * AFTER we exit (or by our own `post:` hook), and wiping them would break
- * infraweaver's `result` output, `post:` state handoff, and job summary.
+ * arkwarden's `result` output, `post:` state handoff, and job summary.
  *
  * silent no-op when `$RUNNER_TEMP` is unset (local dev, `pnpm dev:run`).
  * per-file errors are tolerated — the runner may delete files between

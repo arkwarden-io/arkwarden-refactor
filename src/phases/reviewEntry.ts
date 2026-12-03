@@ -10,7 +10,7 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import { isApplyCommand } from "#app/utils/github/applyCommand";
-import { INFRAWEAVER_DIVIDER } from "#app/utils/github/buildInfraweaverFooter";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import type { MainResult } from "#app/utils/run/run";
@@ -32,7 +32,7 @@ const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
  *   commit the engine already reviewed (`reviewedIn`, a reopen): the gate is
  *   re-evaluated for the check, and the review is not written twice.
  * - `review` — scan the base and head, then run the review agent.
- * - `apply` — a comment asked for `@infraweaver apply`: commit the review's proven
+ * - `apply` — a comment asked for `@arkwarden apply`: commit the review's proven
  *   suggestions, with no model (see `applySuggestions.ts`).
  * - `none` — not a pinned review of a native PR run; the run proceeds as ever.
  */
@@ -168,7 +168,7 @@ export async function findReviewOfHead(input: {
     (r) =>
       r.commit_id === input.pr.headSha &&
       r.user?.type === "Bot" &&
-      (r.body ?? "").includes(INFRAWEAVER_DIVIDER),
+      (r.body ?? "").includes(ARKWARDEN_DIVIDER),
   );
   return own?.html_url;
 }

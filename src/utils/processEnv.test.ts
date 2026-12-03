@@ -60,7 +60,7 @@ describe("process.env is read through processEnv.ts", () => {
 });
 
 describe("processEnv accessors", () => {
-  const touched = ["GITHUB_RUN_ID", "INFRAWEAVER_MODEL", "ANTHROPIC_AUTH_TOKEN", "PE_TEST_DYNAMIC"];
+  const touched = ["GITHUB_RUN_ID", "ARKWARDEN_MODEL", "ANTHROPIC_AUTH_TOKEN", "PE_TEST_DYNAMIC"];
   const saved = new Map(touched.map((name) => [name, process.env[name]]));
 
   afterEach(() => {
@@ -80,8 +80,8 @@ describe("processEnv accessors", () => {
   });
 
   it("returns values raw: no trimming and no defaults", () => {
-    process.env.INFRAWEAVER_MODEL = "  spaced  ";
-    expect(actionEnv.INFRAWEAVER_MODEL).toBe("  spaced  ");
+    process.env.ARKWARDEN_MODEL = "  spaced  ";
+    expect(actionEnv.ARKWARDEN_MODEL).toBe("  spaced  ");
     process.env.GITHUB_RUN_ID = "";
     expect(runnerEnv.GITHUB_RUN_ID).toBe("");
     delete process.env.GITHUB_RUN_ID;

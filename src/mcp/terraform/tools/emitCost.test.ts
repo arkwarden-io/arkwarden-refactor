@@ -32,7 +32,7 @@ const UNPRICED_TF = 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
 type RawResult = Record<string, unknown>;
 
 function workspace(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-cost-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-cost-"));
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(dir, name), content);
   }

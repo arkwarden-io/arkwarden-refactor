@@ -23,7 +23,7 @@ scanners over both:
 | `tflint` | provider-aware lint rules — off by default (MPL-2.0); add `+tflint` to `tools_enabled` to run it |
 | `trivy` | cloud misconfiguration |
 | `checkov` | cloud misconfiguration, mapped to compliance controls. Open-source checkov reports no severity, so each check carries the Action's own rating: trivy's for the same misconfiguration where one exists, otherwise by what the check guards (public exposure and broad access high, a missing log medium, tags low). A severity checkov does report, with a Prisma Cloud key, is kept |
-| native rules (`source: infraweaver`) | checks no upstream scanner makes — see [native rules](native-rules.md) |
+| native rules (`source: arkwarden`) | checks no upstream scanner makes — see [native rules](native-rules.md) |
 | `betterleaks` (opt-in) | secrets the PR's commits add, in any file — see [Secrets](#secrets) |
 
 A scanner that is not installed on the runner is **skipped and reported as not run**, never treated as
@@ -46,7 +46,7 @@ roots, such as one shared by every environment, is not guessed at: the log names
 names its root.
 
 ```yaml
-# .infraweaver.yml — read from the base branch on a pull request
+# .arkwarden.yml — read from the base branch on a pull request
 var_files:
   - envs/prod=config/shared.tfvars
   - envs/staging=config/shared.tfvars
@@ -77,7 +77,7 @@ its directory or one of its local modules (or beneath them), is one of its varia
 file its configuration reads by name, such as a policy loaded with `file()`. A root the PR cannot
 reach has the same findings on both sides, so leaving it out changes no count the review reports and
 not the gate — only the time. A change to a scanner's settings (`.checkov.yaml`, `.trivyignore`,
-`.tflint.hcl`, `.infraweaver.yml`) scans every root. The base and the head are scanned at the same
+`.tflint.hcl`, `.arkwarden.yml`) scans every root. The base and the head are scanned at the same
 time.
 
 The two scans are matched by **rule, module directory and resource address, never by line
@@ -182,12 +182,12 @@ resource that has an introduced finding. It is off by default.
   the checkout, no larger than 8 MiB. A diagram of more than 45,000 characters, one with a code fence
   in it, or one that would not leave the review body room for its footer is not added.
 
-## 4. `@infraweaver apply` — deterministic, no model
+## 4. `@arkwarden apply` — deterministic, no model
 
 When the review has proven suggestions, a comment on the PR whose own line reads
 
 ```text
-@infraweaver apply
+@arkwarden apply
 ```
 
 commits all of them to the PR's branch as **one commit**. No model runs and the PR's code is never
@@ -206,7 +206,7 @@ It is refused, with a reply saying why:
   the command read.
 
 The fix commit starts a new review like any push. With the default `GITHUB_TOKEN`, GitHub may hold
-that run for approval in the Actions tab, or not start it at all. With the Infraweaver GitHub App the
+that run for approval in the Actions tab, or not start it at all. With the Arkwarden GitHub App the
 review re-runs as usual. Set up the command with
 [`terraform-code-review-apply.yml`](../examples/terraform-code-review-apply.yml).
 
@@ -236,7 +236,7 @@ the whole review.
 | Review | `pull-requests: write` to submit the review. `contents: write` too if the Action should resolve the threads of fixed findings: GitHub requires it for resolving threads with `GITHUB_TOKEN`. Without it those threads stay open, and the review's verdict says how many. |
 | Apply | `contents: write` for the fix commit, `pull-requests: write` to resolve the applied threads. |
 
-A review is posted as a comment: the findings gate (the check) carries the decision. To let it submit a binding verdict instead (APPROVE, or REQUEST_CHANGES), set `pr_approve: "true"` in the workflow. It is read only from the workflow file, never from `.infraweaver.yml` or the Cloud, and a run steered by someone below write access never approves. The verdict is also judged on the pull request itself when it is submitted: on a pull request from a fork, or by an author who is not an owner, member or collaborator, or in a run bound to no pull request (`workflow_dispatch`, a schedule, the CLI), it is posted as a comment; on any pull request other than the one the run is bound to, it is refused.
+A review is posted as a comment: the findings gate (the check) carries the decision. To let it submit a binding verdict instead (APPROVE, or REQUEST_CHANGES), set `pr_approve: "true"` in the workflow. It is read only from the workflow file, never from `.arkwarden.yml` or the Cloud, and a run steered by someone below write access never approves. The verdict is also judged on the pull request itself when it is submitted: on a pull request from a fork, or by an author who is not an owner, member or collaborator, or in a run bound to no pull request (`workflow_dispatch`, a schedule, the CLI), it is posted as a comment; on any pull request other than the one the run is bound to, it is refused.
 
 ## Outputs
 

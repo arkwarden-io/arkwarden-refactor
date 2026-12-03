@@ -1,5 +1,5 @@
 /**
- * The run's SIGNED EVIDENCE bundle — the one envelope the Infraweaver Cloud keeps for every
+ * The run's SIGNED EVIDENCE bundle — the one envelope the Arkwarden Cloud keeps for every
  * engine (see "Signed evidence upload" in the Cloud API docs):
  *
  *   - a FLAT directory of the compliance artefacts the emit tools wrote this run
@@ -46,7 +46,7 @@ import { EVIDENCE_FILE, OSCAL_FILE, VEX_FILE } from "#app/brand";
 import { gitBlobId } from "#app/mcp/terraform/emittedArtefacts";
 import { registerSecret } from "#app/utils/redact";
 
-export const MANIFEST_SCHEMA = "infraweaver/evidence-manifest/v1";
+export const MANIFEST_SCHEMA = "arkwarden/evidence-manifest/v1";
 /** The Cloud's kinds are `import` (the Import engine) and `review` (this one). */
 const MANIFEST_KIND = "review";
 export const MANIFEST_FILE = "manifest.json";

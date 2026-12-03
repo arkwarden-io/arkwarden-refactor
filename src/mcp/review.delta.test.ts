@@ -334,10 +334,10 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
       await standalone.run(params);
       expect(standalone.body()).not.toContain("/trigger/");
 
-      vi.stubEnv("API_URL", "https://api.infraweaver.io");
+      vi.stubEnv("API_URL", "https://api.arkwarden.io");
       const hosted = setup();
       await hosted.run(params);
-      expect(hosted.body()).toContain("https://api.infraweaver.io/trigger/octo/repo/5?action=fix");
+      expect(hosted.body()).toContain("https://api.arkwarden.io/trigger/octo/repo/5?action=fix");
     } finally {
       vi.stubEnv("API_URL", "");
     }
@@ -429,7 +429,7 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
                   nodes: [
                     {
                       databaseId: 1,
-                      body: "🚨 not encrypted\n<!-- infraweaver:finding key=k proven=1 -->",
+                      body: "🚨 not encrypted\n<!-- arkwarden:finding key=k proven=1 -->",
                       author: { login: "github-actions", __typename: "Bot" },
                     },
                   ],
@@ -454,7 +454,7 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
       ],
     });
     expect(body()).not.toContain("proven by re-scan");
-    expect(body()).not.toContain("@infraweaver apply");
+    expect(body()).not.toContain("@arkwarden apply");
     expect(ctx.toolState.reviewOutcome).toMatchObject({ suggestionsProven: 0 });
   });
 
@@ -561,7 +561,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
           dismissed: [{ finding_id: LOGS.id, reason: "module default" }],
         }),
       ).rejects.toThrow(
-        /cannot approve: 1 introduced finding\(s\) an earlier Infraweaver review listed in its body/,
+        /cannot approve: 1 introduced finding\(s\) an earlier Arkwarden review listed in its body/,
       );
       expect(posted()).toBeUndefined();
     });

@@ -464,7 +464,7 @@ describe("redactPlan", () => {
         "configuration",
         "deferred_changes",
         "format_version",
-        "infraweaver_redacted",
+        "arkwarden_redacted",
         "output_changes",
         "planned_values",
         "prior_state",
@@ -503,7 +503,7 @@ describe("redactPlan", () => {
   it("drops top-level keys it does not know and marks the document as redacted", () => {
     const out = redacted();
     expect("some_future_key" in out).toBe(false);
-    expect(out.infraweaver_redacted).toBe(true);
+    expect(out.arkwarden_redacted).toBe(true);
     expect(out.format_version).toBe("1.2");
     expect(out.terraform_version).toBe("1.15.0");
   });

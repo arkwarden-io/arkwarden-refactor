@@ -66,7 +66,7 @@ let dispatch: SpawnDispatch = () => MISSING;
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-tools-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-tools-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
@@ -281,14 +281,14 @@ describe("TerraformScanTool", () => {
       scope: "full",
       grouping: "file",
     });
-    // `infraweaver` is the native rule pack — it needs no binary, so it always runs
+    // `arkwarden` is the native rule pack — it needs no binary, so it always runs
     // and always reports last.
     expect(result.scanners_ran).toEqual([
       "terraform-fmt",
       "terraform-validate",
       "tflint",
       "trivy",
-      "infraweaver",
+      "arkwarden",
     ]);
     expect(result.scanners_skipped).toEqual([
       { source: "checkov", reason: "checkov not installed" },
@@ -510,7 +510,7 @@ describe("TerraformScanTool", () => {
 
       const result = await runTool(TerraformScanTool(ctx));
 
-      expect(result.scanners_ran).toEqual(["terraform-fmt", "infraweaver"]);
+      expect(result.scanners_ran).toEqual(["terraform-fmt", "arkwarden"]);
       expect(result.scanners_skipped).toEqual(
         expect.arrayContaining([
           {
@@ -779,7 +779,7 @@ describe("TerraformVerifyRemediationTool", () => {
       confidence: "low",
     });
     expect(result.regressions_note).toBeUndefined();
-    expect(result.scanners_ran).toEqual(["terraform-fmt", "terraform-validate", "infraweaver"]);
+    expect(result.scanners_ran).toEqual(["terraform-fmt", "terraform-validate", "arkwarden"]);
   });
 
   it("reports a regression when the fix introduced a concern absent from the baseline", async () => {
@@ -975,7 +975,7 @@ describe("TerraformEmitSarifTool", () => {
 
     const result = await runTool(TerraformEmitSarifTool(makeCtx(cwd)));
 
-    const target = join(cwd, "infraweaver.sarif");
+    const target = join(cwd, "arkwarden.sarif");
     expect(result).toMatchObject({
       ok: true,
       sarif_path: target,
@@ -1288,15 +1288,15 @@ describe("TerraformPlanTool", () => {
 });
 
 describe("ReadFindingsTool", () => {
-  const savedPath = process.env.INFRAWEAVER_FINDINGS_PATH;
+  const savedPath = process.env.ARKWARDEN_FINDINGS_PATH;
 
   beforeEach(() => {
-    delete process.env.INFRAWEAVER_FINDINGS_PATH;
+    delete process.env.ARKWARDEN_FINDINGS_PATH;
   });
 
   afterEach(() => {
-    if (savedPath === undefined) delete process.env.INFRAWEAVER_FINDINGS_PATH;
-    else process.env.INFRAWEAVER_FINDINGS_PATH = savedPath;
+    if (savedPath === undefined) delete process.env.ARKWARDEN_FINDINGS_PATH;
+    else process.env.ARKWARDEN_FINDINGS_PATH = savedPath;
   });
 
   const reviewerReport = JSON.stringify({
@@ -1421,9 +1421,9 @@ describe("ReadFindingsTool", () => {
     ).rejects.toThrow(/escapes the workspace/);
   });
 
-  it("falls back to $INFRAWEAVER_FINDINGS_PATH when no path arg is given (operator-set, unconfined)", async () => {
+  it("falls back to $ARKWARDEN_FINDINGS_PATH when no path arg is given (operator-set, unconfined)", async () => {
     const dir = makeDir({ "elsewhere.json": reviewerReport });
-    process.env.INFRAWEAVER_FINDINGS_PATH = join(dir, "elsewhere.json");
+    process.env.ARKWARDEN_FINDINGS_PATH = join(dir, "elsewhere.json");
     const result = await runTool(ReadFindingsTool(makeCtx(makeDir())));
     expect(result).toMatchObject({
       found: true,

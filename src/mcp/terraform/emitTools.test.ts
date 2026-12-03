@@ -15,7 +15,7 @@ import { TerraformModuleDocsTool } from "#app/mcp/terraform/tools/moduleDocs";
 /**
  * End-to-end acceptance for the signed-evidence story: run the EMIT tools
  * against a real (empty) workspace, then verify the detached signature over
- * the exact bytes on disk — the same check `infraweaver verify-evidence` does.
+ * the exact bytes on disk — the same check `arkwarden verify-evidence` does.
  * The workspace has no Terraform on purpose: every scanner skips instantly,
  * so the pipeline is exercised without any external binary or network.
  */
@@ -31,7 +31,7 @@ function freshKey(): { b64: string; publicPem: string } {
 }
 
 function workspace(): string {
-  return mkdtempSync(join(tmpdir(), "infraweaver-emit-"));
+  return mkdtempSync(join(tmpdir(), "arkwarden-emit-"));
 }
 
 type ExecutableTool = { execute: (args: object) => Promise<{ isError?: boolean }> };
@@ -41,23 +41,23 @@ afterEach(() => {
 });
 
 describe("terraform_emit_evidence (signing integration)", () => {
-  it("with INFRAWEAVER_SIGNING_KEY: writes bundle + .sig, and the signature verifies", async () => {
+  it("with ARKWARDEN_SIGNING_KEY: writes bundle + .sig, and the signature verifies", async () => {
     const key = freshKey();
-    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", key.b64);
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", key.b64);
     const cwd = workspace();
     const tool = TerraformEmitEvidenceTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
 
     const result = await tool.execute({});
     expect(result.isError).toBeUndefined();
 
-    const bundlePath = join(cwd, "compliance", "infraweaver-evidence.json");
+    const bundlePath = join(cwd, "compliance", "arkwarden-evidence.json");
     const sigPath = `${bundlePath}.sig`;
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
-    expect(bundle.schema).toBe("infraweaver-evidence/v0.11");
+    expect(bundle.schema).toBe("arkwarden-evidence/v0.11");
     expect(bundle.signature.algorithm).toBe("Ed25519");
     expect(bundle.signature.public_key).toBe(key.publicPem);
-    expect(bundle.signature.detached_signature).toBe("infraweaver-evidence.json.sig");
+    expect(bundle.signature.detached_signature).toBe("arkwarden-evidence.json.sig");
     // the detached signature covers the EXACT bytes written to disk.
     const sig = readFileSync(sigPath, "utf8");
     expect(verifyBytes(bytes, sig, key.publicPem)).toBe(true);
@@ -66,12 +66,12 @@ describe("terraform_emit_evidence (signing integration)", () => {
   });
 
   it("records the bundle and its signature as written, for the push guardrail", async () => {
-    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", freshKey().b64);
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", freshKey().b64);
     const cwd = workspace();
     const ctx = buildLocalContext({ cwd });
     await (TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool).execute({});
 
-    const bundlePath = join(cwd, "compliance", "infraweaver-evidence.json");
+    const bundlePath = join(cwd, "compliance", "arkwarden-evidence.json");
     const recorded = scanSessionOf(ctx.toolState).emittedArtefacts ?? {};
     for (const path of [bundlePath, `${bundlePath}.sig`]) {
       expect(recorded[resolve(path)]).toEqual([gitBlobId(readFileSync(path, "utf8"))]);
@@ -79,23 +79,23 @@ describe("terraform_emit_evidence (signing integration)", () => {
   });
 
   it("without a key: explicit signature null and no .sig beside the bundle", async () => {
-    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
     const cwd = workspace();
     const tool = TerraformEmitEvidenceTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
     await tool.execute({});
-    const bundlePath = join(cwd, "compliance", "infraweaver-evidence.json");
+    const bundlePath = join(cwd, "compliance", "arkwarden-evidence.json");
     const bundle = JSON.parse(readFileSync(bundlePath, "utf8"));
     expect(bundle.signature).toBeNull();
     expect(existsSync(`${bundlePath}.sig`)).toBe(false);
   });
 
   it("always records provenance — who produced the evidence, not just what was found (A.3)", async () => {
-    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
     const cwd = workspace();
     const tool = TerraformEmitEvidenceTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
     await tool.execute({});
     const bundle = JSON.parse(
-      readFileSync(join(cwd, "compliance", "infraweaver-evidence.json"), "utf8"),
+      readFileSync(join(cwd, "compliance", "arkwarden-evidence.json"), "utf8"),
     );
     // a local MCP session has no agent of its own — the honest value is null,
     // never a fabricated model id.
@@ -108,7 +108,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
 
   it("carries the drift statement into the signed bundle after detect_plan_drift ran", async () => {
     const key = freshKey();
-    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", key.b64);
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", key.b64);
     // NB: no .tf files on purpose (matching the rest of this suite) — every
     // scanner skips instantly. The drifted address therefore reports as
     // `unlocated`, which the statement carries just as honestly as a located one.
@@ -149,7 +149,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const emit = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
     await emit.execute({});
 
-    const bundlePath = join(cwd, "compliance", "infraweaver-evidence.json");
+    const bundlePath = join(cwd, "compliance", "arkwarden-evidence.json");
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
     // the drift block is INSIDE the signed bytes — the whole claim.
@@ -174,7 +174,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     it("refuses the claim when no plan ran this session", async () => {
       // a reviewed-plan claim with no plan to review is a lie, and the push gate
       // reads this marker — so it is refused loudly rather than recorded.
-      vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+      vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
       const ctx = buildLocalContext({ cwd: workspace() });
       const tool = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
       const result = await tool.execute({ reviewed_plan: true });
@@ -184,7 +184,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     });
 
     it("records the marker when a plan ran, and states the delta rather than denying the plan", async () => {
-      vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+      vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
       const cwd = workspace();
       const ctx = buildLocalContext({ cwd });
       scanSessionOf(ctx.toolState).lastPlanTotals = plannedTotals;
@@ -198,7 +198,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
       expect(scanSessionOf(ctx.toolState).refactorProposedUnproven).toBeUndefined();
 
       const bundle = JSON.parse(
-        readFileSync(join(cwd, "compliance", "infraweaver-evidence.json"), "utf8"),
+        readFileSync(join(cwd, "compliance", "arkwarden-evidence.json"), "utf8"),
       );
       // the wire verdict is unchanged (the enum lives in report-contract).
       expect(bundle.refactor.verdict).toBe("proposed-unproven");
@@ -208,14 +208,14 @@ describe("terraform_emit_evidence (signing integration)", () => {
     });
 
     it("still says 'no terraform plan was run' for the credential-free b.4 path", async () => {
-      vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+      vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
       const cwd = workspace();
       const ctx = buildLocalContext({ cwd });
       const tool = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
       await tool.execute({ proposed_unproven: true });
       expect(scanSessionOf(ctx.toolState).refactorProposedUnproven).toBe(true);
       const bundle = JSON.parse(
-        readFileSync(join(cwd, "compliance", "infraweaver-evidence.json"), "utf8"),
+        readFileSync(join(cwd, "compliance", "arkwarden-evidence.json"), "utf8"),
       );
       expect(bundle.refactor.does_not_assert).toMatch(/no terraform plan was run/);
     });
@@ -225,14 +225,14 @@ describe("terraform_emit_evidence (signing integration)", () => {
 describe("terraform_emit_vex (tool path)", () => {
   it("writes a signed CycloneDX 1.7 document when the key is present", async () => {
     const key = freshKey();
-    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", key.b64);
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", key.b64);
     const cwd = workspace();
     const tool = TerraformEmitVexTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
 
     const result = await tool.execute({});
     expect(result.isError).toBeUndefined();
 
-    const vexPath = join(cwd, "compliance", "infraweaver-vex.cdx.json");
+    const vexPath = join(cwd, "compliance", "arkwarden-vex.cdx.json");
     const bytes = readFileSync(vexPath);
     const doc = JSON.parse(bytes.toString("utf8"));
     expect(doc.bomFormat).toBe("CycloneDX");
@@ -241,19 +241,19 @@ describe("terraform_emit_vex (tool path)", () => {
     // the signed document is self-contained: the public key + fingerprint ride
     // inside the signed bytes, so an auditor holding only the file + .sig can verify.
     expect(doc.metadata.properties).toContainEqual({
-      name: "infraweaver:signature:public_key",
+      name: "arkwarden:signature:public_key",
       value: key.publicPem,
     });
     expect(verifyBytes(bytes, readFileSync(`${vexPath}.sig`, "utf8"), key.publicPem)).toBe(true);
   });
 
   it("a set-but-malformed key fails BEFORE any artefact is written — never an unsigned file left behind", async () => {
-    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", Buffer.from("not a pem at all").toString("base64"));
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", Buffer.from("not a pem at all").toString("base64"));
     const cwd = workspace();
     const tool = TerraformEmitVexTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
     const result = await tool.execute({});
     expect(result.isError).toBe(true);
-    expect(existsSync(join(cwd, "compliance", "infraweaver-vex.cdx.json"))).toBe(false);
+    expect(existsSync(join(cwd, "compliance", "arkwarden-vex.cdx.json"))).toBe(false);
   });
 });
 
@@ -290,7 +290,7 @@ output "bucket_arn" {
     expect(readme).toContain("| `bucket_name` | `string` | **yes** | Name of the log bucket |");
     expect(readme).toContain("Verdict: `proposed-unproven`");
     expect(readme).toContain("- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`");
-    expect(readme).toContain("generated-by: infraweaver");
+    expect(readme).toContain("generated-by: arkwarden");
   });
 
   it("skips as module_unchanged on a cross-run refresh, and regenerates on a real module change", async () => {

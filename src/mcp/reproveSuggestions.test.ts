@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reproveStaleSuggestions } from "#app/mcp/reproveSuggestions";
-import type { OpenInfraweaverThread } from "#app/mcp/reviewComments";
+import type { OpenArkwardenThread } from "#app/mcp/reviewComments";
 import { parseCommentMarker, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { SuggestionCandidate } from "#app/mcp/suggestionProver";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
@@ -34,7 +34,7 @@ const delta: GateDelta = {
 const root = (key: string, proven = true) =>
   `⚠️ public\n\n\`\`\`suggestion\n  block_public_acls = true\n\`\`\`\n\n${renderCommentMarker({ kind: "finding", key, proven })}`;
 
-const thread = (over: Partial<OpenInfraweaverThread> = {}): OpenInfraweaverThread => ({
+const thread = (over: Partial<OpenArkwardenThread> = {}): OpenArkwardenThread => ({
   isOutdated: false,
   span: { path: "main.tf", side: "RIGHT", startLine: 11, line: 11 },
   rootCommentId: 7,
@@ -44,9 +44,7 @@ const thread = (over: Partial<OpenInfraweaverThread> = {}): OpenInfraweaverThrea
   ...over,
 });
 
-const without = (
-  key: "span" | "rootCommit" | "rootCommentId" | "marker",
-): OpenInfraweaverThread => {
+const without = (key: "span" | "rootCommit" | "rootCommentId" | "marker"): OpenArkwardenThread => {
   const t = thread();
   delete t[key];
   return t;
@@ -56,7 +54,7 @@ const info = vi.spyOn(log, "info").mockImplementation(() => {});
 const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
 
 function run(
-  threads: OpenInfraweaverThread[],
+  threads: OpenArkwardenThread[],
   proven = true,
   over: { index?: number; reply?: (rootCommentId: number) => Promise<void> } = {},
 ) {
@@ -95,7 +93,7 @@ describe("reproveStaleSuggestions", () => {
     const [commentId, body] = reply.mock.calls[0] as unknown as [number, string];
     expect(commentId).toBe(7);
     expect(body).toBe(
-      "✅ Still proven by re-scan on `aaaaaaa` — comment `@infraweaver apply` to commit it.\n\n" +
+      "✅ Still proven by re-scan on `aaaaaaa` — comment `@arkwarden apply` to commit it.\n\n" +
         renderCommentMarker({ kind: "reproof", head: HEAD, startLine: 11, line: 11 }),
     );
     expect(parseCommentMarker(body)).toEqual({

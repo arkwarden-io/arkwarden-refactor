@@ -55,8 +55,8 @@ function build(cw: CrosswalkReport) {
   });
 }
 
-/** the OSCAL prop namespace a consumer keys the Infraweaver-specific props off. */
-const NS = "https://infraweaver.io/ns/oscal";
+/** the OSCAL prop namespace a consumer keys the Arkwarden-specific props off. */
+const NS = "https://arkwarden.io/ns/oscal";
 
 /**
  * The honesty caveat, verbatim. It is the whole point of the "indicative"
@@ -74,7 +74,7 @@ describe("buildOscalAssessmentResults", () => {
     const ar = build(oneEntry)["assessment-results"];
     expect(ar.metadata["oscal-version"]).toBe(OSCAL_VERSION);
     expect(ar.uuid).toMatch(UUID_RE);
-    expect(ar["import-ap"].href).toBe("urn:infraweaver:indicative-assessment-plan");
+    expect(ar["import-ap"].href).toBe("urn:arkwarden:indicative-assessment-plan");
     expect(ar.metadata.props).toContainEqual(
       expect.objectContaining({ name: "posture", value: "action-required" }),
     );
@@ -127,12 +127,12 @@ describe("buildOscalAssessmentResults", () => {
  */
 describe("deterministicUuid", () => {
   it("maps a seed to one fixed v5-shaped id", () => {
-    expect(deterministicUuid("infraweaver")).toBe("e813879d-6186-5497-bdb6-65b88bfc7a99");
+    expect(deterministicUuid("arkwarden")).toBe("6f2ae8c0-f4b9-50ef-bda7-d15509e25945");
     expect(deterministicUuid("")).toBe("e3b0c442-98fc-5c14-9afb-f4c8996fb924");
   });
 
   it("matches the shape the OSCAL/CycloneDX consumers expect", () => {
-    expect(deterministicUuid("infraweaver")).toMatch(UUID_RE);
+    expect(deterministicUuid("arkwarden")).toMatch(UUID_RE);
     expect(deterministicUuid("")).toMatch(UUID_RE);
   });
 });
@@ -215,7 +215,7 @@ describe("buildOscalAssessmentResults — document fields a GRC importer reads",
   it("explains the indicative basis wherever OSCAL demands a formal reference", () => {
     const ar = build(oneEntry)["assessment-results"];
     expect(ar["import-ap"]).toEqual({
-      href: "urn:infraweaver:indicative-assessment-plan",
+      href: "urn:arkwarden:indicative-assessment-plan",
       remarks: INDICATIVE_REMARK,
     });
     expect(ar.results[0]?.title).toBe("Indicative assessment result");

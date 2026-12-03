@@ -61,7 +61,7 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("INFRAWEAVER_TEMP_DIR", join("/tmp", "infraweaver-test"));
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", join("/tmp", "arkwarden-test"));
 });
 
 afterEach(() => {
@@ -170,15 +170,15 @@ describe("GetCheckSuiteLogsTool", () => {
     expect(mkdirSync).not.toHaveBeenCalled();
   });
 
-  it("errors when INFRAWEAVER_TEMP_DIR is not set", async () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "");
+  it("errors when ARKWARDEN_TEMP_DIR is not set", async () => {
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "");
     const { ctx } = makeCtx([{ id: 1, conclusion: "failure" }], []);
     const result = await runTool(GetCheckSuiteLogsTool(ctx), {
       check_suite_id: 77,
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("INFRAWEAVER_TEMP_DIR not set");
+    expect(result.content[0].text).toContain("ARKWARDEN_TEMP_DIR not set");
   });
 
   it("downloads, persists, and analyzes the logs of each failed job", async () => {
@@ -210,8 +210,8 @@ describe("GetCheckSuiteLogsTool", () => {
     expect(octokit.rest.actions.downloadJobLogsForWorkflowRun).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "octo", repo: "repo", job_id: 11 }),
     );
-    const logPath = join(join("/tmp", "infraweaver-test"), "ci-logs", "job-11.log");
-    expect(mkdirSync).toHaveBeenCalledWith(join(join("/tmp", "infraweaver-test"), "ci-logs"), {
+    const logPath = join(join("/tmp", "arkwarden-test"), "ci-logs", "job-11.log");
+    expect(mkdirSync).toHaveBeenCalledWith(join(join("/tmp", "arkwarden-test"), "ci-logs"), {
       recursive: true,
     });
     expect(writeFileSync).toHaveBeenCalledWith(logPath, "##[error] boom");
@@ -274,7 +274,7 @@ describe("GetCheckSuiteLogsTool", () => {
     await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
 
     expect(writeFileSync).toHaveBeenCalledWith(
-      join(join("/tmp", "infraweaver-test"), "ci-logs", "job-11.log"),
+      join(join("/tmp", "arkwarden-test"), "ci-logs", "job-11.log"),
       "##[error] binary",
     );
   });

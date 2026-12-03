@@ -23,7 +23,7 @@ provider "aws" {
 module "app" {
   source = "../../modules/logging"
 
-  name              = "infraweaver-fixture-dev-app"
+  name              = "arkwarden-fixture-dev-app"
   retention_in_days = 30
 
   tags = {

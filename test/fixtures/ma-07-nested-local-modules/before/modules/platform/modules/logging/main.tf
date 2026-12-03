@@ -19,7 +19,7 @@ resource "aws_cloudwatch_log_metric_filter" "this" {
 
   metric_transformation {
     name      = var.name
-    namespace = "infraweaver/fixture"
+    namespace = "arkwarden/fixture"
     value     = "1"
   }
 }

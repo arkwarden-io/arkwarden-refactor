@@ -19,7 +19,7 @@ export function buildShellToolPrompt(command: string): string {
   return `Try to run this shell command: ${command}
 
 Check ALL available tools that could execute shell commands:
-- MCP tools from infraweaver server (e.g. shell tool)
+- MCP tools from arkwarden server (e.g. shell tool)
 - Internal agent tools (e.g. Shell, Task that can run shell commands)
 - Any other tool that can execute commands`;
 }
@@ -164,7 +164,7 @@ export type RunStreamingOptions = {
   agent: string;
   fixture: Inputs;
   env?: Record<string, string> | undefined;
-  // env vars to write to $HOME/.infraweaver-env/ files (for MCP servers that
+  // env vars to write to $HOME/.arkwarden-env/ files (for MCP servers that
   // don't inherit parent env vars, e.g. Cursor repo-level MCP servers).
   // only these get written to disk -- never write secrets here.
   fileEnv?: Record<string, string> | undefined;
@@ -192,7 +192,7 @@ export async function runAgentStreaming(options: RunStreamingOptions): Promise<A
 
     // create unique HOME directory per test to avoid config file conflicts
     // when multiple tests run in parallel
-    const mcpPort = options.env?.INFRAWEAVER_MCP_PORT ?? "default";
+    const mcpPort = options.env?.ARKWARDEN_MCP_PORT ?? "default";
     const testHome = `/tmp/home-${mcpPort}-${Date.now()}`;
     mkdirSync(testHome, { recursive: true });
 
@@ -203,7 +203,7 @@ export async function runAgentStreaming(options: RunStreamingOptions): Promise<A
     // (e.g., Cursor CLI doesn't pass env vars to repo-level MCP servers).
     // only explicitly opted-in vars go here -- never secrets.
     if (options.fileEnv) {
-      const envDir = join(testHome, ".infraweaver-env");
+      const envDir = join(testHome, ".arkwarden-env");
       mkdirSync(envDir, { recursive: true });
       const entries = Object.entries(options.fileEnv);
       for (const entry of entries) {
@@ -314,7 +314,7 @@ export interface TestRunnerOptions {
   env?: Record<string, string>;
   // per-agent env vars (for unique markers)
   agentEnv?: Map<string, Record<string, string>>;
-  // per-agent env vars to write to $HOME/.infraweaver-env/ files (for MCP servers
+  // per-agent env vars to write to $HOME/.arkwarden-env/ files (for MCP servers
   // that don't inherit parent env vars). only non-sensitive values.
   fileAgentEnv?: Map<string, Record<string, string>>;
   // specific agents to run this test on (defaults to all agents)
@@ -324,7 +324,7 @@ export interface TestRunnerOptions {
   expectFailure?: boolean;
   // shell commands to run in the repo directory after cloning but before the
   // agent starts. used to simulate pre-existing repo state (e.g., malicious
-  // symlinks from a PR). passed to dev-run.ts via INFRAWEAVER_TEST_REPO_SETUP env var.
+  // symlinks from a PR). passed to dev-run.ts via ARKWARDEN_TEST_REPO_SETUP env var.
   repoSetup?: string;
   // tags for grouping tests (e.g., ["agnostic"], ["fs"])
   // special tags:

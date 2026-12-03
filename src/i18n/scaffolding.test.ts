@@ -19,9 +19,9 @@ describe("scaffoldingStrings", () => {
   it("keeps the product/command glossary verbatim in every language", () => {
     for (const lang of LANGS) {
       const t = scaffoldingStrings(lang);
-      // Infraweaver + @infraweaver fix are never translated (the A.3 glossary rule).
-      expect(t.maintainedBy).toContain("Infraweaver");
-      expect(t.openOnDemand).toContain("`@infraweaver fix …`");
+      // Arkwarden + @arkwarden fix are never translated (the A.3 glossary rule).
+      expect(t.maintainedBy).toContain("Arkwarden");
+      expect(t.openOnDemand).toContain("`@arkwarden fix …`");
       expect(t.openOnDemand).toContain("Remediate");
     }
   });

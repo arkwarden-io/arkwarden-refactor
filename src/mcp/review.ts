@@ -34,7 +34,7 @@ import {
   formatOverflowNote,
   limitInlineComments,
 } from "#app/mcp/reviewCommentLimit";
-import { listOpenInfraweaverThreads, type OpenInfraweaverThread } from "#app/mcp/reviewComments";
+import { listOpenArkwardenThreads, type OpenArkwardenThread } from "#app/mcp/reviewComments";
 import {
   type DuplicateComment,
   formatDuplicateCommentsNote,
@@ -71,7 +71,7 @@ import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
-import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
+import { buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
@@ -802,21 +802,21 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       // INVARIANT: never approve a PR while ANY outstanding, unaddressed
-      // Infraweaver finding remains open — even on an incremental commit that
+      // Arkwarden finding remains open — even on an incremental commit that
       // introduces no NEW issues. The approval verdict is otherwise just the
       // agent's `approved` boolean with zero verification, and the
       // incremental-review framing biases the agent toward the latest diff, so a
       // prior unresolved thread outside the delta could slip an approval through.
-      // Enforce it mechanically against the FULL set of open Infraweaver-originated
+      // Enforce it mechanically against the FULL set of open Arkwarden-originated
       // review threads. Applies regardless of prApproveEnabled — a downgrade to
       // COMMENT would still leave a misleading "no issues" body on a PR that has
       // unresolved findings.
       // one fetch serves both the approval gate below and the duplicate gate
       // further down, so a non-approving review pays for it once and an
       // approving one costs no more than it did before.
-      let openThreadsCache: OpenInfraweaverThread[] | undefined;
-      const openInfraweaverThreads = async (): Promise<OpenInfraweaverThread[]> => {
-        openThreadsCache ??= await listOpenInfraweaverThreads({
+      let openThreadsCache: OpenArkwardenThread[] | undefined;
+      const openArkwardenThreads = async (): Promise<OpenArkwardenThread[]> => {
+        openThreadsCache ??= await listOpenArkwardenThreads({
           octokit: ctx.octokit,
           owner: ctx.repo.owner,
           name: ctx.repo.name,
@@ -826,7 +826,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       };
 
       if (approved) {
-        const outstanding = (await openInfraweaverThreads()).length;
+        const outstanding = (await openArkwardenThreads()).length;
         if (outstanding > 0) {
           const listRef = formatMcpToolRef(ctx.agentId, "get_review_comments");
           const resolveRef = formatMcpToolRef(ctx.agentId, "resolve_review_thread");
@@ -1164,7 +1164,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           );
         } else {
           try {
-            spans = (await openInfraweaverThreads()).flatMap((t) => (t.span ? [t.span] : []));
+            spans = (await openArkwardenThreads()).flatMap((t) => (t.span ? [t.span] : []));
           } catch (err) {
             log.info(
               `could not read open review threads (${errorMessage(err)}) — posting without duplicate suppression`,
@@ -1270,7 +1270,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       if (delta && anchorsAreCurrent && params.commit_id) {
         try {
           reproved = await reproveStaleSuggestions({
-            threads: await openInfraweaverThreads(),
+            threads: await openArkwardenThreads(),
             delta,
             headSha: params.commit_id,
             prove: (candidates) =>
@@ -1969,7 +1969,7 @@ async function createAndSubmitWithFooter(
       }
     }
 
-    const footer = buildInfraweaverFooter({
+    const footer = buildArkwardenFooter({
       customParts,
       model: ctx.toolState.model,
       fallbackFrom: ctx.toolState.modelFallback?.from,

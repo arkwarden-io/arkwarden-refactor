@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@arkwarden-io/core/errors";
 import { FastMCP } from "fastmcp";
-import { type AgentId, infraweaverMcpName } from "#app/external";
+import { type AgentId, arkwardenMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";
 import { TerraformChangeSummaryTool } from "#app/mcp/changeSummary";
 import { CheckoutPrTool } from "#app/mcp/checkout";
@@ -55,7 +55,7 @@ import {
 } from "#app/mcp/reviewComments";
 import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
-import { addTools, type InfraweaverTool, toolsForMode } from "#app/mcp/shared";
+import { type ArkwardenTool, addTools, toolsForMode } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool, signalBackgroundGroup } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
@@ -130,7 +130,7 @@ export interface ToolContext {
   mcpServerToken: string;
   tmpdir: string;
   // repo-level OSS flag + account-level billing plan. together they decide
-  // whether infraweaver is paying for marginal infra — see `isInfraCovered` in
+  // whether arkwarden is paying for marginal infra — see `isInfraCovered` in
   // the server's `utils/billing.ts`. plan gating for endpoints like the
   // learnings PATCH is enforced server-side via 402, so we pass plan along
   // mostly for future use / observability.
@@ -148,11 +148,11 @@ const mcpHost = "127.0.0.1";
 const mcpEndpoint = "/mcp";
 
 function readEnvPort(): number | null {
-  const rawPort = actionEnv.INFRAWEAVER_MCP_PORT;
+  const rawPort = actionEnv.ARKWARDEN_MCP_PORT;
   if (!rawPort) return null;
   const parsed = Number.parseInt(rawPort, 10);
   if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 65535) {
-    throw new Error(`invalid INFRAWEAVER_MCP_PORT: ${rawPort}`);
+    throw new Error(`invalid ARKWARDEN_MCP_PORT: ${rawPort}`);
   }
   return parsed;
 }
@@ -176,8 +176,8 @@ function isAddressInUse(error: unknown): boolean {
 
 type JsonSchema = Record<string, unknown>;
 
-function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): InfraweaverTool[] {
-  const tools: InfraweaverTool[] = [
+function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): ArkwardenTool[] {
+  const tools: ArkwardenTool[] = [
     StartDependencyInstallationTool(ctx),
     AwaitDependencyInstallationTool(ctx),
     CreateCommentTool(ctx),
@@ -268,7 +268,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Infrawea
   return toolsForMode(tools, ctx.payload.mode);
 }
 
-function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): InfraweaverTool[] {
+function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): ArkwardenTool[] {
   return toolsForMode(
     [
       ...buildCommonTools(ctx, outputSchema),
@@ -367,12 +367,12 @@ function timingSafeEqualStr(a: string, b: string): boolean {
 
 async function tryStartMcpServer(
   ctx: ToolContext,
-  tools: InfraweaverTool[],
+  tools: ArkwardenTool[],
   port: number,
   token: string,
 ): Promise<McpStartResult | null> {
   const server = new FastMCP({
-    name: infraweaverMcpName,
+    name: arkwardenMcpName,
     version: packageJson.version as `${number}.${number}.${number}`,
     authenticate: buildAuthenticate(token),
   });
@@ -404,7 +404,7 @@ async function tryStartMcpServer(
 
 async function selectMcpPort(
   ctx: ToolContext,
-  tools: InfraweaverTool[],
+  tools: ArkwardenTool[],
   token: string,
 ): Promise<McpStartResult> {
   let lastError: unknown = null;

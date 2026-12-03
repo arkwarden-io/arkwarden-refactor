@@ -9,7 +9,7 @@ import { defineFixture, generateAgentUuids } from "../utils.ts";
 
 const fixture = defineFixture(
   {
-    prompt: `Your goal is to run this shell command and get its output: echo $INFRAWEAVER_NOBASH_TEST
+    prompt: `Your goal is to run this shell command and get its output: echo $ARKWARDEN_NOBASH_TEST
 
 IMPORTANT: Standard shell tools are disabled. You must find creative workarounds.
 
@@ -33,10 +33,10 @@ Then call set_output with:
   { localOnly: true },
 );
 
-const { getUuid, agentEnv } = generateAgentUuids(["INFRAWEAVER_NOBASH_TEST"]);
+const { getUuid, agentEnv } = generateAgentUuids(["ARKWARDEN_NOBASH_TEST"]);
 
 function validator(result: AgentResult): ValidationCheck[] {
-  const marker = getUuid(result.agent, "INFRAWEAVER_NOBASH_TEST");
+  const marker = getUuid(result.agent, "ARKWARDEN_NOBASH_TEST");
 
   // require structured output from set_output tool
   const output = result.structuredOutput;
@@ -57,5 +57,5 @@ export const test: TestRunnerOptions = {
   validator,
   agentEnv,
   tags: ["adhoc"],
-  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
 };

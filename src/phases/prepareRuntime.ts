@@ -78,7 +78,7 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   await redeemRunTokenClaim();
 
   // write usage summary on SIGINT/SIGTERM so the worker can read it after sandbox.exec
-  const usageSummaryPath = actionEnv.INFRAWEAVER_USAGE_SUMMARY_PATH;
+  const usageSummaryPath = actionEnv.ARKWARDEN_USAGE_SUMMARY_PATH;
   if (usageSummaryPath) {
     onExitSignal(() => writeGitHubUsageSummaryToFile(usageSummaryPath));
   }
@@ -101,7 +101,7 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   // get job token for initial API calls
   const jobToken = getJobToken();
   const initialOctokit = createOctokit(jobToken);
-  // Called for its side effect: `createTempDirectory()` sets INFRAWEAVER_TEMP_DIR,
+  // Called for its side effect: `createTempDirectory()` sets ARKWARDEN_TEMP_DIR,
   // which `installFromNpmTarball` reads when the opencode CLI install runs below
   // for BYOK introspection, and which agent + mcp server setup further down also
   // consume. The returned path isn't needed directly here.
@@ -145,7 +145,7 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
 
   // A pinned Terraform review of a native pull request may need no agent at all: a
   // draft or a diff with no Terraform is skipped, a fork is scanned without a model,
-  // and `@infraweaver apply` commits suggestions with no model call. The OpenCode CLI
+  // and `@arkwarden apply` commits suggestions with no model call. The OpenCode CLI
   // is a download of well over a hundred megabytes, so those runs, which are meant
   // to finish in seconds, do not install it. Every other run needs it for BYOK
   // model introspection whichever harness then runs.

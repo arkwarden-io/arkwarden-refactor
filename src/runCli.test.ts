@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { accessSync, existsSync, mkdtempSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runInfraweaverCli } from "#app/runCli";
+import { runArkwardenCli } from "#app/runCli";
 import actionPackageJson from "#package.json" with { type: "json" };
 
 vi.mock("node:child_process", async (importOriginal) => {
@@ -16,7 +16,7 @@ vi.mock("node:fs", async (importOriginal) => {
     ...actual,
     accessSync: vi.fn(),
     existsSync: vi.fn(() => true),
-    mkdtempSync: vi.fn(() => "/tmp/infraweaver-bootstrap-xyz"),
+    mkdtempSync: vi.fn(() => "/tmp/arkwarden-bootstrap-xyz"),
   };
 });
 
@@ -77,7 +77,7 @@ beforeEach(() => {
   vi.stubEnv("GITHUB_WORKSPACE", "");
   vi.stubEnv("GITHUB_ACTION_REF", "");
   vi.stubEnv("GITHUB_ACTION_REPOSITORY", "");
-  vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "");
+  vi.stubEnv("ARKWARDEN_FORCE_LOCAL_CLI", "");
 });
 
 afterEach(() => {
@@ -86,16 +86,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("runInfraweaverCli – npx bootstrap path", () => {
+describe("runArkwardenCli – npx bootstrap path", () => {
   it("runs the exact-pinned npm package via npx in a fresh tmpdir", async () => {
-    await runInfraweaverCli({ cliArgs: ["gha", "token"] });
+    await runArkwardenCli({ cliArgs: ["gha", "token"] });
 
     const { command, args, options } = execCall();
     expect(command).toContain("npx");
-    expect(args).toEqual(["--yes", `infraweaver@${actionPackageJson.version}`, "gha", "token"]);
-    expect(options.cwd).toBe("/tmp/infraweaver-bootstrap-xyz");
+    expect(args).toEqual([
+      "--yes",
+      `--package=${actionPackageJson.name}@${actionPackageJson.version}`,
+      "arkwarden",
+      "gha",
+      "token",
+    ]);
+    expect(options.cwd).toBe("/tmp/arkwarden-bootstrap-xyz");
     expect(options.stdio).toBe("inherit");
-    expect(mkdtempSync).toHaveBeenCalledWith(expect.stringContaining("infraweaver-bootstrap-"));
+    expect(mkdtempSync).toHaveBeenCalledWith(expect.stringContaining("arkwarden-bootstrap-"));
 
     const env = options.env as NodeJS.ProcessEnv;
     expect(env.npm_config_registry).toBe("https://registry.npmjs.org");
@@ -109,18 +115,24 @@ describe("runInfraweaverCli – npx bootstrap path", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     allowExecutables((path) => basename(path).startsWith("corepack"));
 
-    await runInfraweaverCli({ cliArgs: ["gha"] });
+    await runArkwardenCli({ cliArgs: ["gha"] });
 
     expect(warnSpy).toHaveBeenCalledWith("» npx not found, using corepack pnpm dlx");
     const { command, args } = execCall();
     expect(command).toContain("corepack");
-    expect(args).toEqual(["pnpm", "dlx", `infraweaver@${actionPackageJson.version}`, "gha"]);
+    expect(args).toEqual([
+      "pnpm",
+      "dlx",
+      `--package=${actionPackageJson.name}@${actionPackageJson.version}`,
+      "arkwarden",
+      "gha",
+    ]);
   });
 
   it("throws when neither npx nor corepack can be found", async () => {
     allowExecutables(() => false);
 
-    await expect(runInfraweaverCli({ cliArgs: ["gha"] })).rejects.toThrow(
+    await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow(
       /could not find npx or corepack on PATH/,
     );
     expect(spawn).not.toHaveBeenCalled();
@@ -133,17 +145,17 @@ describe("runInfraweaverCli – npx bootstrap path", () => {
     // every candidate is "accessible" — only the untrusted-path filter can reject
     allowExecutables((path) => path.startsWith(workspace) || !path.includes(nodeBinDir));
 
-    await expect(runInfraweaverCli({ cliArgs: ["gha"] })).rejects.toThrow(
+    await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow(
       /could not find npx or corepack on PATH/,
     );
   });
 });
 
-describe("runInfraweaverCli – local CLI path", () => {
-  it("runs the checked-out cli.ts when INFRAWEAVER_FORCE_LOCAL_CLI=1", async () => {
-    vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "1");
+describe("runArkwardenCli – local CLI path", () => {
+  it("runs the checked-out cli.ts when ARKWARDEN_FORCE_LOCAL_CLI=1", async () => {
+    vi.stubEnv("ARKWARDEN_FORCE_LOCAL_CLI", "1");
 
-    await runInfraweaverCli({ cliArgs: ["gha"] });
+    await runArkwardenCli({ cliArgs: ["gha"] });
 
     const { command, args, options } = execCall();
     expect(command).toBe(process.execPath);
@@ -151,20 +163,20 @@ describe("runInfraweaverCli – local CLI path", () => {
     expect(String(options.cwd)).toContain("src");
   });
 
-  it("runs locally when the action ref is main on arkwarden-io/infraweaver-action", async () => {
+  it("runs locally when the action ref is main on arkwarden-io/arkwarden-refactor", async () => {
     vi.stubEnv("GITHUB_ACTION_REF", "main");
-    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "arkwarden-io/infraweaver-action");
+    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "arkwarden-io/arkwarden-refactor");
 
-    await runInfraweaverCli({ cliArgs: ["gha"] });
+    await runArkwardenCli({ cliArgs: ["gha"] });
 
     expect(execCall().command).toBe(process.execPath);
   });
 
   it("installs action dependencies via corepack pnpm when node_modules is missing", async () => {
-    vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "1");
+    vi.stubEnv("ARKWARDEN_FORCE_LOCAL_CLI", "1");
     vi.mocked(existsSync).mockReturnValue(false);
 
-    await runInfraweaverCli({ cliArgs: ["gha"] });
+    await runArkwardenCli({ cliArgs: ["gha"] });
 
     expect(spawn).toHaveBeenCalledTimes(2);
     const install = execCall(0);
@@ -174,11 +186,11 @@ describe("runInfraweaverCli – local CLI path", () => {
   });
 
   it("throws a descriptive error when corepack is required but missing", async () => {
-    vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "1");
+    vi.stubEnv("ARKWARDEN_FORCE_LOCAL_CLI", "1");
     vi.mocked(existsSync).mockReturnValue(false);
     allowExecutables(() => false);
 
-    await expect(runInfraweaverCli({ cliArgs: ["gha"] })).rejects.toThrow(
+    await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow(
       /could not find corepack on PATH \(needed to install action dependencies via pnpm\)/,
     );
   });
@@ -190,7 +202,7 @@ function mockProcessExit() {
   }) as never);
 }
 
-describe("runInfraweaverCli – child exit propagation", () => {
+describe("runArkwardenCli – child exit propagation", () => {
   let exitSpy: ReturnType<typeof mockProcessExit>;
 
   beforeEach(() => {
@@ -200,21 +212,21 @@ describe("runInfraweaverCli – child exit propagation", () => {
   it("propagates a numeric child exit status silently", async () => {
     outcomes.push({ status: 3 });
 
-    await expect(runInfraweaverCli({ cliArgs: ["gha"] })).rejects.toThrow("process.exit:3");
+    await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow("process.exit:3");
     expect(exitSpy).toHaveBeenCalledWith(3);
   });
 
   it("exits 1 when the child was killed by a signal", async () => {
     outcomes.push({ status: null, signal: "SIGTERM" });
 
-    await expect(runInfraweaverCli({ cliArgs: ["gha"] })).rejects.toThrow("process.exit:1");
+    await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow("process.exit:1");
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it("rethrows genuine spawn failures", async () => {
     outcomes.push(new Error("spawn ENOENT"));
 
-    await expect(runInfraweaverCli({ cliArgs: ["gha"] })).rejects.toThrow("spawn ENOENT");
+    await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow("spawn ENOENT");
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -223,13 +235,13 @@ describe("runInfraweaverCli – child exit propagation", () => {
     outcomes.push(new Error("cleanup blew up"));
 
     await expect(
-      runInfraweaverCli({ cliArgs: ["gha"], swallowErrors: true }),
+      runArkwardenCli({ cliArgs: ["gha"], swallowErrors: true }),
     ).resolves.toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledWith("» infraweaver cleanup bootstrap failed: cleanup blew up");
+    expect(warnSpy).toHaveBeenCalledWith("» arkwarden cleanup bootstrap failed: cleanup blew up");
   });
 });
 
-describe("runInfraweaverCli – cancellation", () => {
+describe("runArkwardenCli – cancellation", () => {
   it("does not block, so SIGTERM and SIGINT reach the child while it runs", async () => {
     // the child stays alive until the test lets it exit
     vi.mocked(spawn).mockImplementation((() => {
@@ -240,7 +252,7 @@ describe("runInfraweaverCli – cancellation", () => {
     const termBefore = process.listenerCount("SIGTERM");
     const intBefore = process.listenerCount("SIGINT");
 
-    const run = runInfraweaverCli({ cliArgs: ["gha"] });
+    const run = runArkwardenCli({ cliArgs: ["gha"] });
     await Promise.resolve();
     const child = children[0];
     if (!child) throw new Error("the CLI was not started");
@@ -280,7 +292,7 @@ describe("runInfraweaverCli – cancellation", () => {
       return child;
     }) as never);
 
-    const run = runInfraweaverCli({ cliArgs: ["gha"] });
+    const run = runArkwardenCli({ cliArgs: ["gha"] });
     const assertion = expect(run).rejects.toThrow("process.exit:143");
     await Promise.resolve();
     process.emit("SIGTERM");

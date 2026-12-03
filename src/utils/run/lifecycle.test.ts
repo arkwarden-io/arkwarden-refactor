@@ -232,7 +232,7 @@ describe("executeLifecycleHook", () => {
   });
 
   it("caps a failed hook's output the way the shell tool does", async () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", mkdtempSync(join(tmpdir(), "infraweaver-hook-")));
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", mkdtempSync(join(tmpdir(), "arkwarden-hook-")));
     sandboxMock.mockResolvedValue(hook(`${"x".repeat(MAX_OUTPUT_CHARS)}TAIL`, 1));
     const result = await executeLifecycleHook({ event: "setup", script: "x", shell: "restricted" });
     const output = result.failure?.kind === "exit" ? result.failure.output : "";

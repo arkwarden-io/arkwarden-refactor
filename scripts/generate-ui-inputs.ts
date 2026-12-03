@@ -1,15 +1,15 @@
 /**
- * Generates the infraweaver-ui website's action-inputs data module from
+ * Generates the arkwarden-cloud website's action-inputs data module from
  * `action.yml`, so the public `/docs/action-inputs` page can't silently drift
  * from what the action actually accepts. `action.yml` is the single source of
  * truth; the website table is a render of it — the same guarantee
  * `generate-input-docs.ts` gives the in-repo `docs/action-inputs.md`.
  *
  * The website is a SEPARATE, independently-deployed repo (a sibling checkout,
- * `../infraweaver-ui`), so it can't read `action.yml` at its own build time. This
+ * `../arkwarden-cloud`), so it can't read `action.yml` at its own build time. This
  * Action script (the repo that OWNS `action.yml`) writes a committed TS data
  * module into that sibling instead:
- *   ../infraweaver-ui/src/app/[locale]/(marketing)/docs/action-inputs/generated-manifest.ts
+ *   ../arkwarden-cloud/src/app/[locale]/(marketing)/docs/action-inputs/generated-manifest.ts
  *
  * - regenerate: `pnpm docs:ui-inputs` (writes only when the sibling exists)
  * - drift guard: `test/uiInputDocs.test.ts` imports the committed sibling module
@@ -19,7 +19,7 @@
  *   change that wasn't regenerated into the website.
  *
  * The same run also keeps the website's Action pin (`ACTION_REF` in
- * `../infraweaver-ui/src/config/action.ts`, which generated workflows and docs use after
+ * `../arkwarden-cloud/src/config/action.ts`, which generated workflows and docs use after
  * `uses:`) on the commit of the latest RELEASED version of this repo: the version comes
  * from `package.json`, the commit from `git rev-parse v<version>^{commit}`. When that tag
  * does not resolve locally (shallow clone, no tags, or a release PR whose tag is not cut
@@ -52,7 +52,7 @@ interface ActionManifest {
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const actionYmlPath = join(scriptDir, "..", "action.yml");
 
-/** the committed data module inside the sibling infraweaver-ui checkout. The
+/** the committed data module inside the sibling arkwarden-cloud checkout. The
  * marketing docs moved under a `[locale]` segment in the next-intl restructure —
  * keep this path in step with the app tree or the manifest silently stops
  * regenerating (it did: `iac_languages`/`opentofu_mcp` were missing until this
@@ -61,7 +61,7 @@ export const UI_MANIFEST_PATH = join(
   scriptDir,
   "..",
   "..",
-  "infraweaver-ui",
+  "arkwarden-cloud",
   "src",
   "app",
   "[locale]",
@@ -71,12 +71,12 @@ export const UI_MANIFEST_PATH = join(
   "generated-manifest.ts",
 );
 
-/** the Action pin inside the sibling infraweaver-ui checkout. */
+/** the Action pin inside the sibling arkwarden-cloud checkout. */
 export const UI_ACTION_PATH = join(
   scriptDir,
   "..",
   "..",
-  "infraweaver-ui",
+  "arkwarden-cloud",
   "src",
   "config",
   "action.ts",
@@ -141,7 +141,7 @@ export function parseUiActionPin(source: string): { commit: string; version: str
 export function renderUiActionConfig(source: string, release: ReleasedAction): string {
   if (!COMMIT_LINE.test(source) || !VERSION_LINE.test(source)) {
     throw new Error(
-      "infraweaver-ui src/config/action.ts no longer declares ACTION_COMMIT and ACTION_VERSION as string constants; update scripts/generate-ui-inputs.ts",
+      "arkwarden-cloud src/config/action.ts no longer declares ACTION_COMMIT and ACTION_VERSION as string constants; update scripts/generate-ui-inputs.ts",
     );
   }
   return source
@@ -219,8 +219,8 @@ export function renderUiInputsModule(): string {
 
   return `${[
     "// GENERATED FILE — do not edit by hand.",
-    "// Source of truth: infraweaver-action/action.yml. Regenerate from the infraweaver-action",
-    "// repo with `pnpm docs:ui-inputs`; drift-guarded by infraweaver's",
+    "// Source of truth: arkwarden-refactor/action.yml. Regenerate from the arkwarden-refactor",
+    "// repo with `pnpm docs:ui-inputs`; drift-guarded by arkwarden's",
     "// test/uiInputDocs.test.ts (which fails locally when both repos are checked out",
     "// side by side and action.yml changed without a re-render).",
     "",
@@ -253,7 +253,7 @@ const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process
 if (isDirectRun) {
   if (!existsSync(dirname(UI_MANIFEST_PATH))) {
     process.stdout.write(
-      `skipped: sibling infraweaver-ui not found at ${dirname(UI_MANIFEST_PATH)}\n`,
+      `skipped: sibling arkwarden-cloud not found at ${dirname(UI_MANIFEST_PATH)}\n`,
     );
   } else {
     writeFileSync(UI_MANIFEST_PATH, renderUiInputsModule());

@@ -56,6 +56,6 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
-  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   coverage: ["src/utils/normalizeEnv.ts", "src/mcp/shell.ts", "src/agents/{claude,opencode}.ts"],
 };

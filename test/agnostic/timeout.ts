@@ -27,7 +27,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   expectFailure: true,
-  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic"],
   coverage: [
     "src/utils/timer.ts",

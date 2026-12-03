@@ -184,7 +184,7 @@ describe("persistedSecretsToConcerns", () => {
 
   it("is a code-verified fail — the evidence is the installed schema, not a guess", () => {
     const c = persistedSecretsToConcerns(site(false), "main.tf")[0] as Concern;
-    expect(c.rule_id).toBe("infraweaver:secret-persisted-to-state");
+    expect(c.rule_id).toBe("arkwarden:secret-persisted-to-state");
     expect(concernVerificationStatus(c).status).toBe("fail");
   });
 

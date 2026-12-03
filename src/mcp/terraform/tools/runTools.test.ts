@@ -19,7 +19,7 @@ import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 const tempDirs: string[] = [];
 
 function makeTmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-run-tools-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-run-tools-"));
   tempDirs.push(dir);
   return dir;
 }

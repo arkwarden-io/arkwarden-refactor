@@ -201,7 +201,7 @@ function serialise(resources: StateResource[]): string {
  * Throws unless the tree ends up planning clean against what it produced.
  */
 function synthesiseRoot(treeDir: string, root: string): string {
-  const scratch = mkdtempSync(join(tmpdir(), "infraweaver-state-"));
+  const scratch = mkdtempSync(join(tmpdir(), "arkwarden-state-"));
   try {
     cpSync(treeDir, scratch, { recursive: true });
     const cwd = root === "." ? scratch : join(scratch, root);

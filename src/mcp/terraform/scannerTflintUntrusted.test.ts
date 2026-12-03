@@ -41,8 +41,8 @@ vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/agent/codexHome")>();
   return {
     ...actual,
-    INFRAWEAVER_DATA_DIR: dataDir.path,
-    bootstrapInfraweaverDataDir: () => bootstrap.fn?.(),
+    ARKWARDEN_DATA_DIR: dataDir.path,
+    bootstrapArkwardenDataDir: () => bootstrap.fn?.(),
   };
 });
 

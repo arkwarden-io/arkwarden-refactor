@@ -24,7 +24,7 @@ import {
   GetReviewCommentsTool,
   isTransientGraphqlError,
   ListPullRequestReviewsTool,
-  listOpenInfraweaverThreads,
+  listOpenArkwardenThreads,
   type OutstandingThreadsResponse,
   type ParsedHunk,
   parseFilePatches,
@@ -50,7 +50,7 @@ function loadFixture(file: string): ReviewFixture {
 
 describe("formatReviewData", () => {
   it("formats thread blocks with TOC and correct line numbers", () => {
-    const fx = loadFixture("infraweaver-scratch-pr-49-review-3485940013.json");
+    const fx = loadFixture("arkwarden-scratch-pr-49-review-3485940013.json");
     const result = formatReviewData(fx);
     expect(result).toBeDefined();
     if (!result) return;
@@ -60,7 +60,7 @@ describe("formatReviewData", () => {
   });
 
   it("formats body-only review", () => {
-    const fx = loadFixture("infraweaver-scratch-pr-64-review-3531000326.json");
+    const fx = loadFixture("arkwarden-scratch-pr-64-review-3531000326.json");
     const result = formatReviewData(fx);
     expect(result).toBeDefined();
     if (!result) return;
@@ -81,10 +81,10 @@ describe("formatReviewData", () => {
     ).toBeUndefined();
   });
 
-  it("strips an existing infraweaver footer from the review body", () => {
+  it("strips an existing arkwarden footer from the review body", () => {
     const result = formatReviewData({
       review: {
-        body: "Real feedback.\n\n<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup>via Infraweaver</sup>",
+        body: "Real feedback.\n\n<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup>via Arkwarden</sup>",
         user: null,
       },
       threads: [],
@@ -95,7 +95,7 @@ describe("formatReviewData", () => {
     expect(result).toBeDefined();
     expect(result?.reviewer).toBe("unknown");
     expect(result?.formatted.content).toContain("Real feedback.");
-    expect(result?.formatted.content).not.toContain("via Infraweaver");
+    expect(result?.formatted.content).not.toContain("via Arkwarden");
   });
 });
 
@@ -309,18 +309,18 @@ function makeCtx(over: Record<string, unknown> = {}): ToolContext {
 }
 
 describe("GetReviewCommentsTool", () => {
-  const savedTempDir = process.env.INFRAWEAVER_TEMP_DIR;
+  const savedTempDir = process.env.ARKWARDEN_TEMP_DIR;
   const scratchDirs: string[] = [];
 
   function scratch(): string {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-review-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-review-"));
     scratchDirs.push(dir);
     return dir;
   }
 
   afterEach(() => {
-    if (savedTempDir === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
-    else process.env.INFRAWEAVER_TEMP_DIR = savedTempDir;
+    if (savedTempDir === undefined) delete process.env.ARKWARDEN_TEMP_DIR;
+    else process.env.ARKWARDEN_TEMP_DIR = savedTempDir;
     for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
@@ -341,8 +341,8 @@ describe("GetReviewCommentsTool", () => {
     },
   });
 
-  it("writes the formatted threads to INFRAWEAVER_TEMP_DIR and returns the TOC", async () => {
-    process.env.INFRAWEAVER_TEMP_DIR = scratch();
+  it("writes the formatted threads to ARKWARDEN_TEMP_DIR and returns the TOC", async () => {
+    process.env.ARKWARDEN_TEMP_DIR = scratch();
     const ctx = makeCtx({ octokit: octokitFor([thread()]) });
 
     const result = await runTool(GetReviewCommentsTool(ctx), {
@@ -358,7 +358,7 @@ describe("GetReviewCommentsTool", () => {
     });
     const commentsPath = String(result.commentsPath);
     expect(commentsPath).toBe(
-      join(process.env.INFRAWEAVER_TEMP_DIR ?? "", `review-${TARGET_REVIEW_ID}-threads.md`),
+      join(process.env.ARKWARDEN_TEMP_DIR ?? "", `review-${TARGET_REVIEW_ID}-threads.md`),
     );
     const written = readFileSync(commentsPath, "utf8");
     expect(written).toContain("## src/foo.ts:12");
@@ -367,7 +367,7 @@ describe("GetReviewCommentsTool", () => {
   });
 
   it("follows the thread cursor past the first page of 100", async () => {
-    process.env.INFRAWEAVER_TEMP_DIR = scratch();
+    process.env.ARKWARDEN_TEMP_DIR = scratch();
     const octokit = octokitFor([]);
     octokit.graphql
       .mockResolvedValueOnce({
@@ -404,7 +404,7 @@ describe("GetReviewCommentsTool", () => {
   });
 
   it("drops threads that belong to a different review", async () => {
-    process.env.INFRAWEAVER_TEMP_DIR = scratch();
+    process.env.ARKWARDEN_TEMP_DIR = scratch();
     const foreign = thread({
       comments: {
         nodes: [
@@ -430,7 +430,7 @@ describe("GetReviewCommentsTool", () => {
   });
 
   it("keeps only 👍-approved threads on a fix_review run with approved_only", async () => {
-    process.env.INFRAWEAVER_TEMP_DIR = scratch();
+    process.env.ARKWARDEN_TEMP_DIR = scratch();
     const approved = thread({
       id: "T_approved",
       path: "approved.ts",
@@ -478,7 +478,7 @@ describe("GetReviewCommentsTool", () => {
   });
 
   it("reports the 👍 filter when nothing matches", async () => {
-    process.env.INFRAWEAVER_TEMP_DIR = scratch();
+    process.env.ARKWARDEN_TEMP_DIR = scratch();
     const ctx = makeCtx({
       payload: {
         event: { trigger: "fix_review", approved_only: true },
@@ -652,7 +652,7 @@ describe("formatReactionCounts", () => {
   });
 });
 
-describe("listOpenInfraweaverThreads", () => {
+describe("listOpenArkwardenThreads", () => {
   type ThreadNode = {
     isResolved: boolean;
     comments: {
@@ -691,33 +691,33 @@ describe("listOpenInfraweaverThreads", () => {
     pullNumber: 1,
   });
 
-  // the approval gate reads the list's length: every open Infraweaver finding
+  // the approval gate reads the list's length: every open Arkwarden finding
   const openCount = async (octokit: Octokit) =>
-    (await listOpenInfraweaverThreads(args(octokit))).length;
+    (await listOpenArkwardenThreads(args(octokit))).length;
 
-  it("counts unresolved threads whose ROOT comment is infraweaver-authored", async () => {
+  it("counts unresolved threads whose ROOT comment is arkwarden-authored", async () => {
     const { octokit } = octokitWith([
-      page([outThread("infraweaver[bot]"), outThread("infraweaver[bot]")]),
+      page([outThread("arkwarden[bot]"), outThread("arkwarden[bot]")]),
     ]);
     expect(await openCount(octokit)).toBe(2);
   });
 
-  it("excludes resolved infraweaver threads", async () => {
+  it("excludes resolved arkwarden threads", async () => {
     const { octokit } = octokitWith([
-      page([outThread("infraweaver[bot]", true), outThread("infraweaver[bot]", false)]),
+      page([outThread("arkwarden[bot]", true), outThread("arkwarden[bot]", false)]),
     ]);
     expect(await openCount(octokit)).toBe(1);
   });
 
   it("excludes human-reviewer threads — they belong to those reviewers to resolve", async () => {
-    const { octokit } = octokitWith([page([outThread("alice"), outThread("infraweaver[bot]")])]);
+    const { octokit } = octokitWith([page([outThread("alice"), outThread("arkwarden[bot]")])]);
     expect(await openCount(octokit)).toBe(1);
   });
 
   it("walks every page so a finding beyond thread #100 still counts", async () => {
     const { octokit, graphql } = octokitWith([
-      page([outThread("infraweaver[bot]")], true, "cursor-1"),
-      page([outThread("infraweaver[bot]")], false, null),
+      page([outThread("arkwarden[bot]")], true, "cursor-1"),
+      page([outThread("arkwarden[bot]")], false, null),
     ]);
     expect(await openCount(octokit)).toBe(2);
     expect(graphql).toHaveBeenCalledTimes(2);

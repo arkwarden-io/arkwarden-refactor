@@ -1,5 +1,5 @@
 /**
- * `@infraweaver apply` — commit a review's proven suggestions to the PR branch.
+ * `@arkwarden apply` — commit a review's proven suggestions to the PR branch.
  *
  * Deterministic: no model runs, and the PR's code is never checked out or
  * executed. Each file is read at the PR head through the API, the suggestions
@@ -15,10 +15,7 @@
 import { errorMessage } from "@arkwarden-io/core/errors";
 import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
-import {
-  listOpenInfraweaverThreads,
-  RESOLVE_REVIEW_THREAD_MUTATION,
-} from "#app/mcp/reviewComments";
+import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
 import { count } from "#app/mcp/terraform/prose";
 import {
   type ApplyEdit,
@@ -106,7 +103,7 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
       pull_number: comment.number,
       per_page: 100,
     }),
-    listOpenInfraweaverThreads({ octokit, owner, name, pullNumber: comment.number }),
+    listOpenArkwardenThreads({ octokit, owner, name, pullNumber: comment.number }),
   ]);
   const threadOf = new Map(
     threads.flatMap((t) => (t.rootCommentId && t.id ? [[t.rootCommentId, t.id] as const] : [])),

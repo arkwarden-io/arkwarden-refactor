@@ -185,7 +185,7 @@ describe("postReviewCleanup — the follow-up dispatch", () => {
   it("dispatches a silent incremental re-review of the new commits", async () => {
     vi.stubEnv(
       "GITHUB_WORKFLOW_REF",
-      "acme/infra/.github/workflows/infraweaver.yaml@refs/heads/main",
+      "acme/infra/.github/workflows/arkwarden.yaml@refs/heads/main",
     );
     await postReviewCleanup(makeCtx());
 
@@ -194,7 +194,7 @@ describe("postReviewCleanup — the follow-up dispatch", () => {
         owner: "acme",
         repo: "infra",
         // The currently-running workflow file, not a guess.
-        workflow_id: "infraweaver.yaml",
+        workflow_id: "arkwarden.yaml",
         // workflow_dispatch only accepts a ref on the default branch.
         ref: "main",
       }),
@@ -233,7 +233,7 @@ describe("postReviewCleanup — the follow-up dispatch", () => {
     vi.stubEnv("GITHUB_WORKFLOW_REF", "");
     await postReviewCleanup(makeCtx());
     expect(createWorkflowDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({ workflow_id: "infraweaver.yml" }),
+      expect.objectContaining({ workflow_id: "arkwarden.yml" }),
     );
   });
 
@@ -241,7 +241,7 @@ describe("postReviewCleanup — the follow-up dispatch", () => {
     vi.stubEnv("GITHUB_WORKFLOW_REF", "nonsense-without-an-at-sign");
     await postReviewCleanup(makeCtx());
     expect(createWorkflowDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({ workflow_id: "infraweaver.yml" }),
+      expect.objectContaining({ workflow_id: "arkwarden.yml" }),
     );
   });
 });

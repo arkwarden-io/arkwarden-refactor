@@ -45,7 +45,7 @@ describe("sealCommands", () => {
 
   it("binds every ancestor onto itself recursively, shallowest first and once each, then seals the assets", () => {
     const script = sealCommands(
-      ["/home/runner/work/_temp/iw/infraweaver-pretool-gate.mjs", "/home/runner/work/repo/.git"],
+      ["/home/runner/work/_temp/iw/arkwarden-pretool-gate.mjs", "/home/runner/work/repo/.git"],
       MOUNT,
     );
     const rbinds = [...script.matchAll(/--rbind '([^']+)' '\1'/g)].map((m) => m[1]);
@@ -62,13 +62,13 @@ describe("sealCommands", () => {
     expect(rbinds).not.toContain("/");
     // every ancestor is bound before the first asset is made read-only
     const firstAsset = script.indexOf(
-      "--bind '/home/runner/work/_temp/iw/infraweaver-pretool-gate.mjs'",
+      "--bind '/home/runner/work/_temp/iw/arkwarden-pretool-gate.mjs'",
     );
     const lastAncestor = script.lastIndexOf("--rbind");
     expect(lastAncestor).toBeLessThan(firstAsset);
     // each asset is bound onto itself and remounted read-only
     for (const asset of [
-      "/home/runner/work/_temp/iw/infraweaver-pretool-gate.mjs",
+      "/home/runner/work/_temp/iw/arkwarden-pretool-gate.mjs",
       "/home/runner/work/repo/.git",
     ]) {
       expect(script).toContain(`'${MOUNT}' --bind '${asset}' '${asset}'`);
@@ -226,11 +226,11 @@ describe("harnessAssets", () => {
   };
 
   it("finds the hook scripts, the flag settings, the write policy and the gate plugin", () => {
-    const gate = touch("infraweaver-pretool-gate.mjs");
-    const stop = touch("infraweaver-stop-hook.sh");
-    const settings = touch("infraweaver-claude-settings.json");
-    const policy = touch("infraweaver-write-policy.json");
-    const plugin = touch(".config", "opencode", "plugin", "infraweaver-subagent-gate.ts");
+    const gate = touch("arkwarden-pretool-gate.mjs");
+    const stop = touch("arkwarden-stop-hook.sh");
+    const settings = touch("arkwarden-claude-settings.json");
+    const policy = touch("arkwarden-write-policy.json");
+    const plugin = touch(".config", "opencode", "plugin", "arkwarden-subagent-gate.ts");
     const mcp = touch(".claude", "mcp.json");
     expect(new Set(harnessAssets(tempDir))).toEqual(
       new Set([gate, stop, settings, policy, plugin, mcp]),
@@ -238,18 +238,18 @@ describe("harnessAssets", () => {
   });
 
   it("leaves the files the agent edits, and the run's own outputs, writable", () => {
-    touch("infraweaver-learnings.md");
-    touch("infraweaver-summary.md");
-    touch("infraweaver-evidence.json");
-    touch("infraweaver-vex.cdx.json");
-    touch("infraweaver-oscal.json");
+    touch("arkwarden-learnings.md");
+    touch("arkwarden-summary.md");
+    touch("arkwarden-evidence.json");
+    touch("arkwarden-vex.cdx.json");
+    touch("arkwarden-oscal.json");
     expect(harnessAssets(tempDir)).toEqual([]);
   });
 
   it("leaves files without the product prefix, and subdirectories, alone", () => {
     touch("notes.txt");
-    touch("pm-bin", "infraweaver-not-a-direct-child");
-    mkdirSync(join(tempDir, "infraweaver-a-directory"));
+    touch("pm-bin", "arkwarden-not-a-direct-child");
+    mkdirSync(join(tempDir, "arkwarden-a-directory"));
     expect(harnessAssets(tempDir)).toEqual([]);
   });
 
@@ -499,7 +499,7 @@ describe("actionRootDirs", () => {
   });
 
   const action = () => {
-    const dir = join(root, "_actions", "arkwarden-io", "infraweaver-action", "abc123");
+    const dir = join(root, "_actions", "arkwarden-io", "arkwarden-refactor", "abc123");
     mkdirSync(join(dir, "src"), { recursive: true });
     mkdirSync(join(dir, "node_modules"), { recursive: true });
     writeFileSync(join(dir, "package.json"), "{}");

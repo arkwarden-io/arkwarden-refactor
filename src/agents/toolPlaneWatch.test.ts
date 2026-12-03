@@ -7,18 +7,18 @@ import {
 } from "#app/agents/toolPlaneWatch";
 
 // Claude Code's wordings, as they appeared in a run that lost the server.
-const NOT_CONNECTED = 'MCP server "infraweaver" is not connected';
+const NOT_CONNECTED = 'MCP server "arkwarden" is not connected';
 const DISCONNECTED =
-  "<tool_use_error>Error: No such tool available: mcp__infraweaver__git. Its MCP server " +
-  "'infraweaver' has disconnected. Continue without this tool; it becomes available again when reconnected.";
-const CONNECT_TIMEOUT = "MCP tool call for 'infraweaver' timed out connecting";
+  "<tool_use_error>Error: No such tool available: mcp__arkwarden__git. Its MCP server " +
+  "'arkwarden' has disconnected. Continue without this tool; it becomes available again when reconnected.";
+const CONNECT_TIMEOUT = "MCP tool call for 'arkwarden' timed out connecting";
 
 function clock() {
   let t = 0;
   return { now: () => t, advance: (ms: number) => (t += ms) };
 }
 
-const lost = (text: string) => ({ toolName: "mcp__infraweaver__git", isError: true, text });
+const lost = (text: string) => ({ toolName: "mcp__arkwarden__git", isError: true, text });
 
 describe("createToolPlaneWatch", () => {
   it("stops once the server has stayed lost across calls and time", () => {
@@ -39,12 +39,12 @@ describe("createToolPlaneWatch", () => {
     for (let i = 0; i < LOST_CALLS * 3; i++) expect(watch.observe(lost(NOT_CONNECTED))).toBeNull();
   });
 
-  it("starts over when an infraweaver call succeeds", () => {
+  it("starts over when an arkwarden call succeeds", () => {
     const c = clock();
     const watch = createToolPlaneWatch(c.now);
     watch.observe(lost(NOT_CONNECTED));
     watch.observe(lost(NOT_CONNECTED));
-    watch.observe({ toolName: "mcp__infraweaver__git", isError: false, text: "On branch main" });
+    watch.observe({ toolName: "mcp__arkwarden__git", isError: false, text: "On branch main" });
     c.advance(LOST_WINDOW_MS);
     expect(watch.observe(lost(NOT_CONNECTED))).toBeNull();
   });

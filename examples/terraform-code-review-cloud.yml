@@ -1,9 +1,9 @@
-# Example: TerraformCodeReview, connected to Infraweaver Cloud without a token secret
+# Example: TerraformCodeReview, connected to Arkwarden Cloud without a token secret
 # and without giving the agent an OIDC identity. Compare terraform-code-review.yml,
 # which runs on its own and reports nowhere.
 #
 # Two jobs. `identity` trades GitHub's OIDC token for a short-lived Cloud run token (the
-# Infraweaver GitHub App must be installed on the repository's owner) and passes only a
+# Arkwarden GitHub App must be installed on the repository's owner) and passes only a
 # one-time claim on it on. `review` runs the model: it holds `id-token: write` only to
 # prove, with its own OIDC token, that it is part of this run when it redeems the claim
 # (the claim id is visible in the workflow log), and the action drops its OIDC request
@@ -18,11 +18,11 @@
 # only on what the PR INTRODUCED: security misconfig, state-destroying edits,
 # version-pin drift, module hygiene. Each review opens with a verdict — whether
 # the PR blocks merge, and what to do next — and a suggestion the Action proved
-# by re-scan can be committed with `@infraweaver apply` (see
+# by re-scan can be committed with `@arkwarden apply` (see
 # terraform-code-review-apply.yml). The review itself never edits files, commits,
 # pushes, or opens a PR.
 #
-# To make it a merge gate, mark the check "Infraweaver review" as required in
+# To make it a merge gate, mark the check "Arkwarden review" as required in
 # branch protection. That check is the last job, `gate`, and it fails unless BOTH
 # `identity` and `review` succeeded: a pull request from a fork gets no `id-token`,
 # so `identity` fails and `review` is skipped, and GitHub counts a skipped job as
@@ -34,7 +34,7 @@
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: infraweaver-terraform-code-review-cloud
+name: arkwarden-terraform-code-review-cloud
 
 on:
   pull_request:
@@ -44,11 +44,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: infraweaver-tf-review-${{ github.event.pull_request.number }}
+  group: arkwarden-tf-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true # a newer push supersedes the in-flight review
 
 jobs:
-  # Runs no checkout, no scanner and no model: it proves this repository to Infraweaver
+  # Runs no checkout, no scanner and no model: it proves this repository to Arkwarden
   # Cloud and hands only a one-time claim on (a job output cannot be masked, and the log
   # shows it, so the job that redeems the claim proves with its own OIDC token that it is
   # part of this run). The job that runs the model holds `id-token: write` only for that:
@@ -56,11 +56,11 @@ jobs:
   # anything that reaches the agent's environment cannot mint an OIDC token for any
   # audience (an AWS role that trusts this repository included).
   identity:
-    name: Infraweaver identity
+    name: Arkwarden identity
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      id-token: write # proves the repository to Infraweaver Cloud (no token secret)
+      id-token: write # proves the repository to Arkwarden Cloud (no token secret)
     outputs:
       claim: ${{ steps.session.outputs.claim }}
     steps:
@@ -71,12 +71,12 @@ jobs:
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
-          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://infraweaver.io/api/v1/session")
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session")
           echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
 
   review:
     needs: identity
-    name: Infraweaver review run # not the required check: `gate` below is
+    name: Arkwarden review run # not the required check: `gate` below is
     runs-on: ubuntu-latest
     # Least privilege, and exactly this: the job token is the agent's GitHub identity, so it
     # carries nothing the review does not use. (Redeeming the claim sends no GitHub token.) The review never commits. Grant `contents: write`
@@ -135,9 +135,9 @@ jobs:
       #     mkdir -p bin && tar -xzf "betterleaks_${v}_linux_x64.tar.gz" -C bin betterleaks
       #     echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      - name: Infraweaver Terraform code review
+      - name: Arkwarden Terraform code review
         id: review
-        uses: arkwarden-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
+        uses: arkwarden-io/arkwarden-refactor@v0.4 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed by naming this run; no GitHub token is sent
@@ -156,9 +156,9 @@ jobs:
         if: steps.review.outputs.findings-gate != 'pass'
         run: |
           if [ "${{ steps.review.outputs.findings-gate }}" = "fail" ]; then
-            echo "::error title=Infraweaver gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review."
+            echo "::error title=Arkwarden gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review."
           else
-            echo "::error title=Infraweaver gate::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
+            echo "::error title=Arkwarden gate::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
           fi
           exit 1
 
@@ -166,7 +166,7 @@ jobs:
   # unless both succeeded, so a review that did not run (no OIDC token on a fork pull
   # request, a cancelled or skipped job) never shows as a pass.
   gate:
-    name: Infraweaver review # the check to mark as required
+    name: Arkwarden review # the check to mark as required
     needs: [identity, review]
     if: always()
     runs-on: ubuntu-latest
@@ -179,6 +179,6 @@ jobs:
           REVIEW: ${{ needs.review.result }}
         run: |
           if [ "$IDENTITY" != "success" ] || [ "$REVIEW" != "success" ]; then
-            echo "::error title=Infraweaver review::The review did not run to completion (identity: $IDENTITY, review: $REVIEW). A pull request from a fork has no id-token, so it cannot be reviewed here: have a maintainer re-run it from a trusted branch."
+            echo "::error title=Arkwarden review::The review did not run to completion (identity: $IDENTITY, review: $REVIEW). A pull request from a fork has no id-token, so it cannot be reviewed here: have a maintainer re-run it from a trusted branch."
             exit 1
           fi

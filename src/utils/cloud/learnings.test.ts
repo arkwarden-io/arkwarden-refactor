@@ -13,7 +13,7 @@ describe("learnings tmpfile round-trip", () => {
   let dir: string;
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "infraweaver-learnings-test-"));
+    dir = await mkdtemp(join(tmpdir(), "arkwarden-learnings-test-"));
   });
 
   afterEach(async () => {

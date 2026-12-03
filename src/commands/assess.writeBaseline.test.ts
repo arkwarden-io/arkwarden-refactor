@@ -40,7 +40,7 @@ function concern(rule: string): Concern {
   };
 }
 
-describe("infraweaver assess --write-baseline", () => {
+describe("arkwarden assess --write-baseline", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "assess-baseline-"));
@@ -60,9 +60,9 @@ describe("infraweaver assess --write-baseline", () => {
 
   it("writes the baseline, keeps a resolved ledger across writes, and never applies the gate", async () => {
     scan.concerns = [concern("checkov:CKV_AWS_18"), concern("checkov:CKV_AWS_20")];
-    await runAssessCli({ args: [dir, "--write-baseline"], prog: "infraweaver" });
+    await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
     scan.concerns = [concern("checkov:CKV_AWS_18")];
-    await runAssessCli({ args: [dir, "--write-baseline"], prog: "infraweaver" });
+    await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
 
     const written = JSON.parse(readFileSync(join(dir, BASELINE_FILE), "utf-8"));
     expect(written.keys).toHaveLength(1);
@@ -81,12 +81,12 @@ describe("infraweaver assess --write-baseline", () => {
 
     beforeEach(async () => {
       scan.concerns = [concern("checkov:CKV_AWS_18")];
-      await runAssessCli({ args: [dir, "--write-baseline"], prog: "infraweaver" });
+      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
       vi.mocked(runAssessmentPipeline).mockClear();
     });
 
     it("scans at the lowest severity by default", async () => {
-      await runAssessCli({ args: [dir, "--write-baseline"], prog: "infraweaver" });
+      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
       expect(vi.mocked(runAssessmentPipeline).mock.calls[0]![1]).toBe("info");
     });
 
@@ -96,7 +96,7 @@ describe("infraweaver assess --write-baseline", () => {
         const before = previousBaseline();
         scan.concerns = [];
         await expect(
-          runAssessCli({ args: [dir, "--write-baseline", ...flags], prog: "infraweaver" }),
+          runAssessCli({ args: [dir, "--write-baseline", ...flags], prog: "arkwarden" }),
         ).rejects.toThrow("process.exit(2)");
         expect(runAssessmentPipeline).not.toHaveBeenCalled();
         expect(previousBaseline()).toBe(before);
@@ -106,7 +106,7 @@ describe("infraweaver assess --write-baseline", () => {
     it("accepts the flags when they do not narrow", async () => {
       await runAssessCli({
         args: [dir, "--write-baseline", "--severity-threshold", "info", "--iac-languages", "auto"],
-        prog: "infraweaver",
+        prog: "arkwarden",
       });
       expect(process.exit).not.toHaveBeenCalled();
     });
@@ -118,7 +118,7 @@ describe("infraweaver assess --write-baseline", () => {
         { source: "checkov", ran: false, skipped_reason: "checkov not installed", concerns: [] },
       ];
       await expect(
-        runAssessCli({ args: [dir, "--write-baseline"], prog: "infraweaver" }),
+        runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" }),
       ).rejects.toThrow("process.exit(2)");
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining("checkov (checkov not installed)"),
@@ -131,7 +131,7 @@ describe("infraweaver assess --write-baseline", () => {
       scan.outcomes = [
         { source: "tflint", ran: false, skipped_reason: "licence-gated", concerns: [] },
       ];
-      await runAssessCli({ args: [dir, "--write-baseline"], prog: "infraweaver" });
+      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
       expect(process.exit).not.toHaveBeenCalled();
     });
   });

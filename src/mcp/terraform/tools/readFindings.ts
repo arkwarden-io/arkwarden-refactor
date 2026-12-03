@@ -22,7 +22,7 @@ import { actionEnv } from "#app/utils/processEnv";
 
 const ReadFindingsParams = type({
   "path?": type.string.describe(
-    "path to the Assessor's findings.json. Defaults to $INFRAWEAVER_FINDINGS_PATH, then ./findings.json in the workspace.",
+    "path to the Assessor's findings.json. Defaults to $ARKWARDEN_FINDINGS_PATH, then ./findings.json in the workspace.",
   ),
   "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
@@ -52,9 +52,9 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       // so neither is an arbitrary file-read primitive. The default is confined
       // too because it resolves inside the PR's own checkout — committing
       // `findings.json` as a symlink aims it anywhere on the runner without
-      // needing to influence the agent. Only $INFRAWEAVER_FINDINGS_PATH stays
+      // needing to influence the agent. Only $ARKWARDEN_FINDINGS_PATH stays
       // unconfined: it comes from the operator's workflow, not the pull request.
-      const envFindingsPath = actionEnv.INFRAWEAVER_FINDINGS_PATH;
+      const envFindingsPath = actionEnv.ARKWARDEN_FINDINGS_PATH;
       const findingsPath =
         path || !envFindingsPath ? resolveWithinCwd(cwd, path ?? "findings.json") : envFindingsPath;
       let raw: string;
@@ -63,7 +63,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       } catch {
         return skipResult(
           "findings_not_found",
-          `no findings.json at ${findingsPath} (set the path arg or $INFRAWEAVER_FINDINGS_PATH)`,
+          `no findings.json at ${findingsPath} (set the path arg or $ARKWARDEN_FINDINGS_PATH)`,
           {
             key: "found",
             reasonKey: "reason",

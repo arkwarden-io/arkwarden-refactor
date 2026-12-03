@@ -15,7 +15,7 @@ const TerraformFixMemoryParams = type({});
  * The effective library for this run: the one loaded at run start
  * (`session.fixMemoryLibrary` — the org's Cloud library ∪ any committed local
  * file), or, on the local stdio MCP server where there is no run-start hook, a
- * lazy read of the committed `.infraweaver.fix-library.json`. Cached back onto the
+ * lazy read of the committed `.arkwarden.fix-library.json`. Cached back onto the
  * session so the file is read at most once.
  */
 function effectiveLibrary(ctx: LocalToolContext): ProvenFixPattern[] {

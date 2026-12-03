@@ -30,7 +30,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function repoWith(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-wsgit-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-wsgit-"));
   tempDirs.push(dir);
   git(dir, "init", "-q");
   for (const [rel, content] of Object.entries(files)) {

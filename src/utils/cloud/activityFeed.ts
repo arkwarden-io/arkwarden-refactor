@@ -33,7 +33,7 @@ import { githubContext } from "#app/utils/env";
  */
 
 /** Coarse lifecycle stage. Hand-synced with the Cloud's `run_activity_phase`
- *  enum and `runActivitySchema` (infraweaver-ui `src/domain/wire/schemas.ts`). */
+ *  enum and `runActivitySchema` (arkwarden-cloud `src/domain/wire/schemas.ts`). */
 export type ActivityPhase = "queued" | "planning" | "progress" | "completed" | "failed";
 
 /** The per-run cap. Generous for a real run (a chatty remediation emits a dozen

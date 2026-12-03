@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_cloudwatch_log_group" "app" {
-  name              = "infraweaver-fixture-dev-app"
+  name              = "arkwarden-fixture-dev-app"
   retention_in_days = 30
 
   tags = {
@@ -30,18 +30,18 @@ resource "aws_cloudwatch_log_group" "app" {
 }
 
 resource "aws_cloudwatch_log_stream" "app" {
-  name           = "infraweaver-fixture-dev-app"
+  name           = "arkwarden-fixture-dev-app"
   log_group_name = aws_cloudwatch_log_group.app.name
 }
 
 resource "aws_cloudwatch_log_metric_filter" "app" {
-  name           = "infraweaver-fixture-dev-app"
+  name           = "arkwarden-fixture-dev-app"
   pattern        = "ERROR"
   log_group_name = aws_cloudwatch_log_group.app.name
 
   metric_transformation {
-    name      = "infraweaver-fixture-dev-app"
-    namespace = "infraweaver/fixture"
+    name      = "arkwarden-fixture-dev-app"
+    namespace = "arkwarden/fixture"
     value     = "1"
   }
 }

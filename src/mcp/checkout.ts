@@ -256,7 +256,7 @@ async function ensureBeforeShaReachable(params: EnsureBeforeShaParams): Promise<
     return false;
   }
 
-  const tempBranch = `infraweaver/tmp/${params.sha.slice(0, 12)}`;
+  const tempBranch = `arkwarden/tmp/${params.sha.slice(0, 12)}`;
   try {
     log.debug(`» before_sha ${params.sha.slice(0, 7)} not reachable, creating temp branch...`);
     await using _ref = await createTempBranch({
@@ -744,10 +744,10 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     // supplemental change-impact leads: where the PR's changed HCL declarations
     // are referenced elsewhere in the checked-out head. best-effort — any
     // failure degrades to "no artifact" and must never fail the checkout.
-    // Opt out with INFRAWEAVER_DISABLE_CHANGE_IMPACT=1.
+    // Opt out with ARKWARDEN_DISABLE_CHANGE_IMPACT=1.
     let impactPath: string | undefined;
-    if (actionEnv.INFRAWEAVER_DISABLE_CHANGE_IMPACT === "1") {
-      log.debug("» change impact disabled by INFRAWEAVER_DISABLE_CHANGE_IMPACT");
+    if (actionEnv.ARKWARDEN_DISABLE_CHANGE_IMPACT === "1") {
+      log.debug("» change impact disabled by ARKWARDEN_DISABLE_CHANGE_IMPACT");
     } else {
       try {
         const impact = createChangeImpactArtifact({

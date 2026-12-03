@@ -57,18 +57,18 @@ type ReviewFixture = {
 };
 
 const DIFF_TARGETS: Array<Pick<DiffFixture, "owner" | "name" | "pullNumber">> = [
-  { owner: "infraweaver", name: "test-repo", pullNumber: 1 },
+  { owner: "arkwarden", name: "test-repo", pullNumber: 1 },
 ];
 
 const REVIEW_TARGETS: Array<Pick<ReviewFixture, "owner" | "name" | "pullNumber" | "reviewId">> = [
   {
-    owner: "infraweaver",
+    owner: "arkwarden",
     name: "scratch",
     pullNumber: 49,
     reviewId: 3485940013,
   },
   {
-    owner: "infraweaver",
+    owner: "arkwarden",
     name: "scratch",
     pullNumber: 64,
     reviewId: 3531000326,

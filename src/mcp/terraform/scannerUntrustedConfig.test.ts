@@ -32,7 +32,7 @@ const { calls, dataDir } = vi.hoisted(() => ({
 
 vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/agent/codexHome")>();
-  return { ...actual, INFRAWEAVER_DATA_DIR: dataDir.path };
+  return { ...actual, ARKWARDEN_DATA_DIR: dataDir.path };
 });
 
 vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {

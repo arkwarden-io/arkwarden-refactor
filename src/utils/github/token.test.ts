@@ -132,7 +132,7 @@ describe("resolveTokens without an OIDC identity in the job", () => {
   it("is refused for an org token in api_token, which is not a redeemed claim", async () => {
     claimState.redeemed = false;
     const token = await loadToken();
-    inputs({ token: "job-token", api_token: "iwvr_org_token" });
+    inputs({ token: "job-token", api_token: "akw_org_token" });
     acquireNewTokenMock.mockRejectedValueOnce(new Error("missing `permissions: id-token: write`"));
 
     await expect(token.resolveTokens({ push: "enabled" })).rejects.toThrow("id-token: write");
@@ -155,7 +155,7 @@ describe("resolveTokens without an OIDC identity in the job", () => {
 
   it("gives no write credential to a run with push disabled", async () => {
     const token = await loadToken();
-    inputs({ token: "job-token", api_token: "iwvr_run" });
+    inputs({ token: "job-token", api_token: "akw_run" });
 
     await expect(token.resolveTokens({ push: "disabled" })).rejects.toThrow(
       "push: disabled cannot run without id-token",
@@ -168,7 +168,7 @@ describe("resolveTokens without an OIDC identity in the job", () => {
   for (const push of ["enabled", "restricted"] as const) {
     it(`acts as the job token for git and MCP when the workflow opted in with push ${push}`, async () => {
       const token = await loadToken();
-      inputs({ token: "job-token", api_token: "iwvr_run" });
+      inputs({ token: "job-token", api_token: "akw_run" });
 
       const ref = await token.resolveTokens({ push });
       expect(ref.gitToken).toBe("job-token");
@@ -189,7 +189,7 @@ describe("resolveTokens without an OIDC identity in the job", () => {
 
   it("still mints installation tokens when the job has an OIDC identity", async () => {
     const token = await loadToken();
-    inputs({ token: "job-token", api_token: "iwvr_run" });
+    inputs({ token: "job-token", api_token: "akw_run" });
     readOidcCredsMock.mockReturnValue(OIDC_CREDS);
     acquireNewTokenMock.mockResolvedValueOnce("git-token").mockResolvedValueOnce("mcp-token");
 

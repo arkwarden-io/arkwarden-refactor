@@ -105,8 +105,8 @@ function loadFixture<T>(file: string): T {
 }
 
 describe("formatFilesWithLineNumbers", () => {
-  it("generates accurate TOC line numbers for infraweaver/test-repo#1", () => {
-    const fx = loadFixture<DiffFixture>("infraweaver-test-repo-pr-1.diff.json");
+  it("generates accurate TOC line numbers for arkwarden/test-repo#1", () => {
+    const fx = loadFixture<DiffFixture>("arkwarden-test-repo-pr-1.diff.json");
     const result: FormatFilesResult = formatFilesWithLineNumbers(fx.files);
 
     expect(result.content.startsWith(result.toc)).toBe(true);
@@ -488,7 +488,7 @@ describe("checkoutPrBranch", () => {
     });
     const octokit = makeOctokit();
     await checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha }));
-    const tempBranch = `infraweaver/tmp/${beforeSha.slice(0, 12)}`;
+    const tempBranch = `arkwarden/tmp/${beforeSha.slice(0, 12)}`;
     expect(octokit.rest.git.createRef).toHaveBeenCalledWith({
       owner: "o",
       repo: "r",
@@ -530,7 +530,7 @@ describe("checkoutPrBranch", () => {
     );
     expect(octokit.rest.git.createRef).not.toHaveBeenCalled();
     expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalledWith(
-      expect.arrayContaining([expect.stringContaining("infraweaver/tmp/")]),
+      expect.arrayContaining([expect.stringContaining("arkwarden/tmp/")]),
       expect.anything(),
       expect.anything(),
     );
@@ -717,7 +717,7 @@ describe("checkout_pr tool", () => {
     fsCtl.unlinkError = false;
     mocks.$gitFetchWithDeepen.mockResolvedValue({ stdout: "", stderr: "" });
     mocks.executeLifecycleHook.mockResolvedValue({});
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", tmpdir());
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", tmpdir());
   });
 
   afterEach(() => {
@@ -918,13 +918,13 @@ describe("checkout_pr tool", () => {
     expect(textOf(result)).toContain("hook flaked");
   });
 
-  it("fails when INFRAWEAVER_TEMP_DIR is not set", async () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "");
+  it("fails when ARKWARDEN_TEMP_DIR is not set", async () => {
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "");
     toolDispatch();
     const { ctx } = makeToolCtx();
     const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("INFRAWEAVER_TEMP_DIR not set");
+    expect(textOf(result)).toContain("ARKWARDEN_TEMP_DIR not set");
   });
 
   it("dedupes concurrent checkout_pr calls for the same PR", async () => {

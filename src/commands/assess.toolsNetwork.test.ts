@@ -32,7 +32,7 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 const { runAssessCli } = await import("#app/commands/assess");
 const { configureTerraformSandbox } = await import("#app/mcp/terraform/tfSandbox");
 
-describe("infraweaver assess --tools-network", () => {
+describe("arkwarden assess --tools-network", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "assess-network-"));
@@ -47,17 +47,17 @@ describe("infraweaver assess --tools-network", () => {
   });
 
   it("sandboxes the scan's Terraform by default", async () => {
-    await runAssessCli({ args: [dir], prog: "infraweaver" });
+    await runAssessCli({ args: [dir], prog: "arkwarden" });
     expect(seen.sandboxed).toEqual([true]);
   });
 
   it("turns the Terraform sandbox off for `terraform=open`, as the action's input does", async () => {
-    await runAssessCli({ args: [dir, "--tools-network", "terraform=open"], prog: "infraweaver" });
+    await runAssessCli({ args: [dir, "--tools-network", "terraform=open"], prog: "arkwarden" });
     expect(seen.sandboxed).toEqual([false]);
   });
 
   it("does not turn it off for a scanner's own policy", async () => {
-    await runAssessCli({ args: [dir, "--tools-network", "trivy=open"], prog: "infraweaver" });
+    await runAssessCli({ args: [dir, "--tools-network", "trivy=open"], prog: "arkwarden" });
     expect(seen.sandboxed).toEqual([true]);
   });
 });

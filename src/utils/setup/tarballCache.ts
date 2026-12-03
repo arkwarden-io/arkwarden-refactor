@@ -51,7 +51,7 @@ export function tarballCacheKey(packageName: string, version: string): string {
   // `/` and `@` are legal in a package name and awkward in a cache key; the
   // substitution is injective enough for a namespace this small.
   const safe = packageName.replace(/[@/]/g, "-").replace(/^-/, "");
-  return `infraweaver-npm-tarball-${safe}-${version}`;
+  return `arkwarden-npm-tarball-${safe}-${version}`;
 }
 
 /** Lazily loaded so a non-Actions context (local CLI, tests) never pays for it. */
@@ -124,7 +124,7 @@ export function tarballCachePath(packageName: string, version: string): string {
   const safe = packageName.replace(/[@/]/g, "-").replace(/^-/, "");
   return join(
     runnerEnv.RUNNER_TEMP || tmpdir(),
-    "infraweaver-npm-tarballs",
+    "arkwarden-npm-tarballs",
     `${safe}-${version}.tgz`,
   );
 }

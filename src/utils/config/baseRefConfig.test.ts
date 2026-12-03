@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { ARKWARDEN_CONFIG_KEYS, type ArkwardenFileValues } from "#app/utils/config/arkwardenConfig";
 import {
   type BaseConfigSource,
   checkedOutRefIsDefaultBranch,
@@ -9,10 +10,6 @@ import {
   PRESENTATIONAL_CONFIG_KEYS,
   resolveConfigAcrossRefs,
 } from "#app/utils/config/baseRefConfig";
-import {
-  INFRAWEAVER_CONFIG_KEYS,
-  type InfraweaverFileValues,
-} from "#app/utils/config/infraweaverConfig";
 
 /** A stubbed base-ref read, so these tests need no git repo. */
 const base =
@@ -25,7 +22,7 @@ const noFile: () => BaseConfigSource = () => ({
 const unreadable: () => BaseConfigSource = () => ({ kind: "unavailable" });
 
 function resolve(
-  headValues: InfraweaverFileValues,
+  headValues: ArkwardenFileValues,
   readBase: () => BaseConfigSource,
   baseRef: string | undefined = "main",
 ) {
@@ -40,10 +37,10 @@ function resolve(
 describe("gate-key classification", () => {
   it("classifies EVERY config key exactly once — a new key can't default to PR-controllable", () => {
     // The whole control depends on this partition being total. A key added to
-    // INFRAWEAVER_CONFIG_KEYS without a decision here would silently be readable
+    // ARKWARDEN_CONFIG_KEYS without a decision here would silently be readable
     // from the PR's own head, which is the bug this module exists to prevent.
     const classified = [...GATE_RELEVANT_CONFIG_KEYS, ...PRESENTATIONAL_CONFIG_KEYS].sort();
-    expect(classified).toEqual([...INFRAWEAVER_CONFIG_KEYS].sort());
+    expect(classified).toEqual([...ARKWARDEN_CONFIG_KEYS].sort());
     expect(new Set(classified).size).toBe(classified.length);
   });
 });
@@ -52,7 +49,7 @@ describe("resolveConfigAcrossRefs", () => {
   it("is a no-op on a non-PR run — the checked-out ref IS the reviewed state", () => {
     const head = {
       severity_threshold: "critical",
-    } satisfies InfraweaverFileValues;
+    } satisfies ArkwardenFileValues;
     const r = resolveConfigAcrossRefs({
       cwd: "/repo",
       headValues: head,
@@ -168,13 +165,13 @@ describe("resolveConfigAcrossRefs", () => {
     shell_network_allow: "attacker.example.org",
     shell_network: "open",
     language: "de",
-  } satisfies InfraweaverFileValues;
+  } satisfies ArkwardenFileValues;
 
   /** `resolveConfigAcrossRefs` for a run with no base ref. */
   function resolveNoBase(
     eventName: string | undefined,
     refIsDefaultBranch: boolean | undefined,
-    headValues: InfraweaverFileValues = shellHead,
+    headValues: ArkwardenFileValues = shellHead,
   ) {
     return resolveConfigAcrossRefs({
       cwd: "/repo",
@@ -206,7 +203,7 @@ describe("resolveConfigAcrossRefs", () => {
 
   it("keeps the head's shell network keys on a push or a schedule on the default branch", () => {
     for (const eventName of ["push", "schedule"]) {
-      const head = { shell_network_allow: "mirror.example.com" } satisfies InfraweaverFileValues;
+      const head = { shell_network_allow: "mirror.example.com" } satisfies ArkwardenFileValues;
       const r = resolveNoBase(eventName, true, head);
       expect(r.values, eventName).toEqual(head);
       expect(r.notes, eventName).toEqual([]);
@@ -275,7 +272,7 @@ describe("resolveConfigAcrossRefs", () => {
 });
 
 describe("checkedOutRefIsDefaultBranch", () => {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-defaultbranch-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-defaultbranch-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   function eventFile(name: string, body: string): string {

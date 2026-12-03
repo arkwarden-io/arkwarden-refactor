@@ -13,7 +13,7 @@ This mode is **read-only** — it detects whether live infrastructure has DRIFTE
 1. **task list**: create your task list for this run as your first action.
 
 2. **measure drift — prefer the sovereign path**:
-   - **If a plan artifact is available** (\`$INFRAWEAVER_PLAN_JSON_PATH\`, or \`./plan.json\` from \`terraform show -json plan.out\` in the customer's CI), call \`${t("detect_plan_drift")}\` FIRST. It reads that artifact and needs **no cloud credentials** — the CI already ran the plan where the creds live. Each drifted resource comes back as a concern at its \`file:line\`; \`drift: true\` when any resource drifted.
+   - **If a plan artifact is available** (\`$ARKWARDEN_PLAN_JSON_PATH\`, or \`./plan.json\` from \`terraform show -json plan.out\` in the customer's CI), call \`${t("detect_plan_drift")}\` FIRST. It reads that artifact and needs **no cloud credentials** — the CI already ran the plan where the creds live. Each drifted resource comes back as a concern at its \`file:line\`; \`drift: true\` when any resource drifted.
    - **Otherwise**, call \`${t("terraform_plan")}\` to plan against live state. It auto-skips (\`ran: false\`) when no cloud credentials / the terraform CLI are present.
    - **If neither can measure** (no artifact AND no creds/CLI), the gate is INCONCLUSIVE, not "no drift" — report INCONCLUSIVE plainly (step 4) so a green check never masks an unchecked stack.
 

@@ -1,8 +1,8 @@
-# infraweaver-action — Infraweaver Action
+# arkwarden-refactor — Arkwarden Refactor
 
 TypeScript ESM GitHub Action + CLI, bundled with esbuild, **pnpm**, Biome, Vitest,
 Stryker mutation testing, Docker for local dogfooding. AGPL-3.0. Sibling repo:
-`../infraweaver-ui` (Infraweaver Cloud). Node **24**, pnpm **11** (`engines`).
+`../arkwarden-cloud` (Arkwarden Cloud). Node **24**, pnpm **11** (`engines`).
 
 **Package manager is pnpm here, npm in the Cloud repo** — intentional, not drift.
 Install with `pnpm install --frozen-lockfile`.
@@ -29,7 +29,7 @@ trailing positional arg, checkov needs `==`. Pinning the install SCRIPT is not
 pinning the TOOL. A build-time assertion now fails the image if any tool resolves
 off-pin; keep it. `.github/workflows/docker-build.yml` builds the image when the Dockerfile changes, and `test/dockerfileToolPins.test.ts` keeps its versions equal to the CI workflows and the README template.
 
-**Shared code lives in `../infraweaver-packages` (`@arkwarden-io/*`).** Import it DIRECTLY, by
+**Shared code lives in `../arkwarden-packages` (`@arkwarden-io/*`).** Import it DIRECTLY, by
 per-module subpath — `@arkwarden-io/core/retry`, `@arkwarden-io/sandbox/shell`,
 `@arkwarden-io/ci/diffCoverage`. Never re-export a package module from a `src/utils/*` file just to
 give it a local name; that indirection was removed on purpose. Subpaths (not the `.` barrel) are the
@@ -58,7 +58,7 @@ runs inside its try/catch: `resolveRepoRoot()` can throw and `select_mode` must 
 
 Three consequences: (1) `#app/utils/log` calls `setLogger()` at import time, which is what makes
 package output reach the job log — don't remove it, and don't add `"sideEffects": false` (esbuild
-would drop it and `src/utils/redact.ts`'s `registerTokenPrefix` call, leaking `iwvr_` tokens in
+would drop it and `src/utils/redact.ts`'s `registerTokenPrefix` call, leaking `akw_` tokens in
 cleartext). (2) `src/entry.ts` / `src/entryPost.ts` run via `node entry.ts` with NO node_modules, so
 their transitive graph must stay free of `@arkwarden-io/*` — `pnpm check:entrypoints` enforces it.
 (3) The packages install from **GitHub Packages** (restricted scope) as ordinary `^0.1.x` ranges —
@@ -67,7 +67,7 @@ classic PAT with `read:packages`); in CI each workflow's own `GITHUB_TOKEN` auth
 (`packages: read` + setup-node `registry-url`/`scope`), because every package grants this repo read
 access under "Manage Actions access". The sibling checkout is NOT needed to install or build. To
 develop against unreleased package changes, temporarily flip a specifier back to
-`link:../infraweaver-packages/packages/<name>` — but never commit that.
+`link:../arkwarden-packages/packages/<name>` — but never commit that.
 
 **Hand-synced with the Cloud repo — change one, change both:**
 
@@ -99,7 +99,7 @@ develop against unreleased package changes, temporarily flip a specifier back to
   apply command's `if:` and the absence of a `paths:` filter (the check is meant to be
   required) in step. `docs/terraform-code-review.md` and that docs section describe the same
   behaviour (what the scanners decide vs what the model writes): a behaviour change updates both.
-- `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
+- `contracts/cloud-suppressions.arkwarden.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —
   **retired.** The rule-spec semantics are `@arkwarden-io/policy-spec`; this module
@@ -150,7 +150,7 @@ then `node scripts/check-readme-i18n.ts --stamp`.
 <!-- gitnexus:keep -->
 ## GitNexus
 
-Indexed as **infraweaver-action**. The MCP tools (`query`, `context`, `impact`, `trace`,
+Indexed as **arkwarden-refactor**. The MCP tools (`query`, `context`, `impact`, `trace`,
 `explain`, `rename`, `detect_changes`) and the `gitnexus-*` skills are available; use them when a
 question is about call graphs, blast radius or execution flow rather than text.
 

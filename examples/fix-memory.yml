@@ -1,23 +1,23 @@
 # Reusable proven-fix memory (§5.12) — "deterministic where safe, proven every time".
 #
-# When a Infraweaver remediation passes its ✗→✓ proof, the finding-TYPE it fixed
+# When an Arkwarden remediation passes its ✗→✓ proof, the finding-TYPE it fixed
 # (the scanner + rule, independent of the file) and the approach that cleared it
 # are captured as a reusable pattern. The next time the same finding-type appears
-# — in this repo, or anywhere in your org's fleet when Cloud-connected — Infraweaver
+# — in this repo, or anywhere in your org's fleet when Cloud-connected — Arkwarden
 # offers that proven approach as a STARTING POINT.
 #
-# The moat is untouched: a pattern is a PRIOR, never a patch. Infraweaver adapts it
+# The moat is untouched: a pattern is a PRIOR, never a patch. Arkwarden adapts it
 # to this repo's own resources and STILL re-scans ✗→✓ on every target before it
-# opens a PR — a pattern is never applied blind, and Infraweaver never auto-merges.
+# opens a PR — a pattern is never applied blind, and Arkwarden never auto-merges.
 #
 # Two scopes of reuse:
-#   - In-repo (no backend): a committed `.infraweaver.fix-library.json` lets a repo
-#     reuse its own proven fixes. Works without Infraweaver Cloud.
+#   - In-repo (no backend): a committed `.arkwarden.fix-library.json` lets a repo
+#     reuse its own proven fixes. Works without Arkwarden Cloud.
 #   - Fleet-wide (Cloud-connected): a fix proven on one repo is offered across the
 #     whole org — a Team-plan capability. Manage the library on the dashboard's
 #     "Fix library" page (retire or delete a pattern you no longer trust).
 
-name: infraweaver-fix-memory
+name: arkwarden-fix-memory
 
 on:
   schedule:
@@ -29,7 +29,7 @@ permissions:
   pull-requests: write # open / update the PR
 
 jobs:
-  infraweaver:
+  arkwarden:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -61,15 +61,15 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Infraweaver (with proven-fix memory)
-        uses: arkwarden-io/infraweaver-action@v0.4
+      - name: Run Arkwarden (with proven-fix memory)
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: remediate
           fix_memory: "true" # capture proven fixes; offer them as priors on later runs
-          # api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}  # OR the tokenless App path
+          # api_token: ${{ secrets.ARKWARDEN_API_TOKEN }}  # OR the tokenless App path
           #   (a separate identity job, as in dispatch-listener.yml, so this job needs
           #   no id-token) to share the library across the fleet. Omit both for
-          #   in-repo-only reuse via a committed .infraweaver.fix-library.json.
+          #   in-repo-only reuse via a committed .arkwarden.fix-library.json.
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

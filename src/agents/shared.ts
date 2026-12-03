@@ -146,14 +146,14 @@ export interface AgentResult {
  * Env var that carries the per-run MCP bearer token to BOTH agent harnesses,
  * which reference it from their MCP client config so the on-disk/in-config form
  * holds only a placeholder, never the raw token:
- *   - Claude Code expands `${INFRAWEAVER_MCP_TOKEN}` in .mcp.json headers.
- *   - opencode expands `{env:INFRAWEAVER_MCP_TOKEN}` in remote-MCP headers.
+ *   - Claude Code expands `${ARKWARDEN_MCP_TOKEN}` in .mcp.json headers.
+ *   - opencode expands `{env:ARKWARDEN_MCP_TOKEN}` in remote-MCP headers.
  * The `_TOKEN` suffix also makes filterEnv() strip it from the MCP shell
  * sandbox. Set only on the agent/server spawn env (never process.env), so a
  * co-located dependency-install subprocess never inherits it. See
  * ToolContext.mcpServerToken and gateServer.ts for the same pattern.
  */
-export const MCP_SERVER_TOKEN_ENV = "INFRAWEAVER_MCP_TOKEN";
+export const MCP_SERVER_TOKEN_ENV = "ARKWARDEN_MCP_TOKEN";
 
 /**
  * Context passed to agent.run() and threaded through the post-run loop.
@@ -239,8 +239,8 @@ export interface AgentRunContext {
    */
   graceReserve?: RunQuotas | undefined;
   /**
-   * Infraweaver API JWT scoped to this run. agents only need this when they
-   * have to write state back to Infraweaver mid-run (today: opencode.ts uses
+   * Arkwarden API JWT scoped to this run. agents only need this when they
+   * have to write state back to Arkwarden mid-run (today: opencode.ts uses
    * it to seed the post-hook's writeback envelope for Codex auth refresh).
    * empty string when the run wasn't context-resolved (e.g. local dry-runs).
    */

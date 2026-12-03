@@ -3,7 +3,7 @@ import type { AgentUsage } from "#app/agents/shared";
 import { aggregateUsage } from "#app/utils/github/patchWorkflowRunFields";
 
 const entry = (overrides: Partial<AgentUsage>): AgentUsage => ({
-  agent: "infraweaver",
+  agent: "arkwarden",
   inputTokens: 0,
   outputTokens: 0,
   ...overrides,
@@ -53,7 +53,7 @@ describe("aggregateUsage", () => {
           costUsd: 0.1,
         }),
         entry({
-          agent: "infraweaver",
+          agent: "arkwarden",
           inputTokens: 200,
           outputTokens: 80,
           cacheReadTokens: 2000,

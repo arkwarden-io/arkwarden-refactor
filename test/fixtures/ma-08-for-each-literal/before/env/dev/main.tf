@@ -22,7 +22,7 @@ provider "aws" {
 resource "aws_s3_bucket" "data" {
   for_each = toset(["logs", "artifacts"])
 
-  bucket = "infraweaver-fixture-dev-${each.key}"
+  bucket = "arkwarden-fixture-dev-${each.key}"
 
   tags = {
     Environment = "dev"

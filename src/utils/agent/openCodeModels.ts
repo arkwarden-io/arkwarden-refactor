@@ -111,7 +111,7 @@ export function getModelsFailure(): string | undefined {
 }
 
 /** Snapshot the set of models OpenCode can serve from the current env, BEFORE
- * Infraweaver-stored credentials are merged in. Call once early in `main.ts`. */
+ * Arkwarden-stored credentials are merged in. Call once early in `main.ts`. */
 export function captureBaselineModels(cliPath: string): void {
   baseline = readModels(cliPath);
   log.debug(`» opencode baseline: ${baseline.size} models`);
@@ -132,7 +132,7 @@ export function captureAuthorizedModels(cliPath: string): void {
   log.debug(`» opencode authorized: ${authorized.size} models`);
 }
 
-/** Authorized set captured after Infraweaver-stored auth is applied. Throws if
+/** Authorized set captured after Arkwarden-stored auth is applied. Throws if
  * called before `captureAuthorizedModels` — the call sites (fallback gate,
  * api-key validation, auto-select) all run strictly after capture. */
 export function getAuthorizedModels(): Set<string> {

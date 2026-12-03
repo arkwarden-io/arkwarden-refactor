@@ -12,7 +12,7 @@ import {
 import type { ToolContext } from "#app/mcp/server";
 import { initToolState, type ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
-import { INFRAWEAVER_DIVIDER } from "#app/utils/github/buildInfraweaverFooter";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
 vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
@@ -99,7 +99,7 @@ function makeCtx(overrides?: { toolState?: Partial<ToolState>; event?: Record<st
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("API_URL", "https://infraweaver.io");
+  vi.stubEnv("API_URL", "https://arkwarden.io");
 });
 
 afterEach(() => {
@@ -116,8 +116,8 @@ describe("addFooter", () => {
     const { ctx } = makeCtx();
     const result = addFooter(ctx, "before<br/>\n\nafter");
     expect(result).toContain("before<br/>\n\nafter");
-    expect(result).toContain(INFRAWEAVER_DIVIDER);
-    expect(result).toContain("via Infraweaver");
+    expect(result).toContain(ARKWARDEN_DIVIDER);
+    expect(result).toContain("via Arkwarden");
   });
 
   // Redaction on the PUBLIC artifact. `redact.test.ts` proves the matcher works;
@@ -139,11 +139,11 @@ describe("addFooter", () => {
 
   it("strips an existing footer before appending a fresh one", () => {
     const { ctx } = makeCtx();
-    const body = `hello world\n\n${INFRAWEAVER_DIVIDER}\n<sup>stale footer</sup>`;
+    const body = `hello world\n\n${ARKWARDEN_DIVIDER}\n<sup>stale footer</sup>`;
     const result = addFooter(ctx, body);
     expect(result.startsWith("hello world")).toBe(true);
     expect(result).not.toContain("stale footer");
-    expect(result.indexOf(INFRAWEAVER_DIVIDER)).toBe(result.lastIndexOf(INFRAWEAVER_DIVIDER));
+    expect(result.indexOf(ARKWARDEN_DIVIDER)).toBe(result.lastIndexOf(ARKWARDEN_DIVIDER));
   });
 
   it("repairs double-escaped newlines in the body", () => {
@@ -202,7 +202,7 @@ describe("CreateCommentTool", () => {
     const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as {
       body: string;
     };
-    expect(createBody.body).toContain(INFRAWEAVER_DIVIDER);
+    expect(createBody.body).toContain(ARKWARDEN_DIVIDER);
     expect(octokit.rest.issues.updateComment).not.toHaveBeenCalled();
     expect(toolState.wasUpdated).toBe(true);
   });
@@ -285,7 +285,7 @@ describe("EditCommentTool", () => {
       body: string;
     };
     expect(updateBody.body).toContain("new text");
-    expect(updateBody.body).toContain(INFRAWEAVER_DIVIDER);
+    expect(updateBody.body).toContain(ARKWARDEN_DIVIDER);
   });
 
   it("propagates API failures as tool errors", async () => {

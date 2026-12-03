@@ -136,7 +136,7 @@ export function crossCheck(
   stateDir: string,
   opts: { timeoutMs?: number } = {},
 ): CrossCheck[] {
-  const scratch = oracleScratch("infraweaver-tfautomv-");
+  const scratch = oracleScratch("arkwarden-tfautomv-");
   try {
     cpSync(treeDir, scratch, { recursive: true });
     const out: CrossCheck[] = [];

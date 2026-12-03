@@ -28,8 +28,8 @@ describe("comment markers", () => {
       kind: "judgement",
     });
     expect(parseCommentMarker("just a comment")).toBeNull();
-    expect(parseCommentMarker("<!-- infraweaver:finding -->")).toBeNull();
-    expect(parseCommentMarker("<!-- infraweaver:finding key=%E0%A4%A -->")).toBeNull();
+    expect(parseCommentMarker("<!-- arkwarden:finding -->")).toBeNull();
+    expect(parseCommentMarker("<!-- arkwarden:finding key=%E0%A4%A -->")).toBeNull();
     expect(parseCommentMarker(null)).toBeNull();
   });
 
@@ -42,18 +42,14 @@ describe("comment markers", () => {
       startLine: 3,
       line: 5,
     });
-    expect(parseCommentMarker("<!-- infraweaver:reproof head=xyz start=1 line=1 -->")).toBeNull();
-    expect(
-      parseCommentMarker(`<!-- infraweaver:reproof head=${head} start=5 line=3 -->`),
-    ).toBeNull();
-    expect(
-      parseCommentMarker(`<!-- infraweaver:reproof head=${head} start=0 line=3 -->`),
-    ).toBeNull();
+    expect(parseCommentMarker("<!-- arkwarden:reproof head=xyz start=1 line=1 -->")).toBeNull();
+    expect(parseCommentMarker(`<!-- arkwarden:reproof head=${head} start=5 line=3 -->`)).toBeNull();
+    expect(parseCommentMarker(`<!-- arkwarden:reproof head=${head} start=0 line=3 -->`)).toBeNull();
   });
 
   it("takes a re-proof head only when the WHOLE value is a hex sha", () => {
     const reproof = (h: string) =>
-      parseCommentMarker(`<!-- infraweaver:reproof head=${h} start=1 line=1 -->`);
+      parseCommentMarker(`<!-- arkwarden:reproof head=${h} start=1 line=1 -->`);
     expect(reproof("0123abc")).toEqual({ kind: "reproof", head: "0123abc", startLine: 1, line: 1 });
     expect(reproof("zz0123abcd")).toBeNull();
     expect(reproof("0123abcdzz")).toBeNull();
@@ -66,7 +62,7 @@ describe("findingKeysIn", () => {
     const body = [
       renderCommentMarker({ kind: "finding", key: KEY, proven: true }),
       renderCommentMarker({ kind: "judgement" }),
-      "<!-- infraweaver:finding key=%E0%A4%A -->",
+      "<!-- arkwarden:finding key=%E0%A4%A -->",
       renderCommentMarker({ kind: "finding", key: "k2", proven: false }),
     ].join("\n\n");
     expect(findingKeysIn(body)).toEqual([KEY, "k2"]);
@@ -78,7 +74,7 @@ describe("isOwnReviewComment", () => {
   const marked = `x\n${renderCommentMarker({ kind: "judgement" })}`;
 
   it("recognises the app by login, and a bot by the marker", () => {
-    expect(isOwnReviewComment({ login: "infraweaver[bot]", type: "Bot" }, "no marker")).toBe(true);
+    expect(isOwnReviewComment({ login: "arkwarden[bot]", type: "Bot" }, "no marker")).toBe(true);
     expect(isOwnReviewComment({ login: "github-actions[bot]", type: "Bot" }, marked)).toBe(true);
   });
 

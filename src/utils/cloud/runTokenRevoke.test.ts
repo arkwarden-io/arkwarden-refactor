@@ -15,7 +15,7 @@ function stubState(value: string): void {
 }
 
 const RUN_STATE = JSON.stringify({
-  apiToken: "iwvr_run",
+  apiToken: "akw_run",
   owner: "acme",
   name: "infra",
   externalRunId: "12345",
@@ -45,21 +45,21 @@ describe("revokeRunToken", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`http://localhost:3000${RUN_TOKEN_REVOKE_PATH}`);
     expect(init.method).toBe("POST");
-    expect((init.headers as Record<string, string>).authorization).toBe("Bearer iwvr_run");
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer akw_run");
     expect(init.body).toBeUndefined();
   });
 
   it("revokes only the job's own token: two jobs of one run each send their own bearer, never the run id", async () => {
     vi.stubEnv("API_URL", "http://localhost:3000");
     const fetchMock = stubFetch();
-    for (const apiToken of ["iwvr_job_a", "iwvr_job_b"]) {
+    for (const apiToken of ["akw_job_a", "akw_job_b"]) {
       stubState(JSON.stringify({ apiToken, owner: "acme", name: "infra", externalRunId: "12345" }));
       expect(await revokeRunToken()).toBe("revoked");
     }
 
     const calls = fetchMock.mock.calls as [string, RequestInit][];
     expect(calls.map(([, init]) => (init.headers as Record<string, string>).authorization)).toEqual(
-      ["Bearer iwvr_job_a", "Bearer iwvr_job_b"],
+      ["Bearer akw_job_a", "Bearer akw_job_b"],
     );
     // the Cloud keys the revoke on the bearer; nothing run-wide is sent for it to act on
     for (const [url, init] of calls) {
@@ -73,7 +73,7 @@ describe("revokeRunToken", () => {
     // other, so the engine need not (and cannot) tell them apart
     vi.stubEnv("API_URL", "http://localhost:3000");
     stubState(
-      JSON.stringify({ apiToken: "iwvr_org", owner: "acme", name: "infra", externalRunId: "1" }),
+      JSON.stringify({ apiToken: "akw_org", owner: "acme", name: "infra", externalRunId: "1" }),
     );
     const fetchMock = stubFetch(404);
 

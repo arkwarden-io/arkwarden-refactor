@@ -9,7 +9,7 @@ import {
 } from "#app/utils/agent/codexOAuth";
 
 /**
- * The Codex OAuth refresh — imported by the Cloud through `infraweaver/internal`
+ * The Codex OAuth refresh — imported by the Cloud through `arkwarden/internal`
  * and run under a row lock there, so its contract is shared by two products and
  * had no test in either. `fetch` is the seam. The 4xx/5xx split is the whole
  * point of `OAuthInvalidGrantError`: a revoked token must NOT be retried, a

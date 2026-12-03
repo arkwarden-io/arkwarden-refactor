@@ -84,8 +84,8 @@ describe("buildModuleReadme", () => {
 
   it("carries the metadata footer with the Infragram diagram placeholder (no built-in diagram)", () => {
     const md = buildModuleReadme(BASE);
-    expect(md).toContain("generated-by: infraweaver");
-    expect(md).toContain("infraweaver-version: 0.3.0");
+    expect(md).toContain("generated-by: arkwarden");
+    expect(md).toContain("arkwarden-version: 0.3.0");
     expect(md).toContain("git-head: abc1234def5678");
     expect(md).toContain("diagram: placeholder — link a Infragram-rendered architecture diagram");
     expect(md).not.toContain("```mermaid");

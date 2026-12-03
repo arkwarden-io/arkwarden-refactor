@@ -7,8 +7,8 @@
   "packages": {
     ".": {
       "release-type": "node",
-      "package-name": "infraweaver",
-      "component": "infraweaver",
+      "package-name": "@arkwarden/refactor",
+      "component": "arkwarden-refactor",
       "changelog-path": "CHANGELOG.md",
       "extra-files": ["README.md"],
       "include-v-in-tag": true,

@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 //     ./package.json via the package.json `imports` map, which ships in the
 //     action checkout; no `node_modules` needed)
 //
-// Any other specifier (`@actions/core`, `infraweaver`, `zod`, etc.) means the
+// Any other specifier (`@actions/core`, `arkwarden`, `zod`, etc.) means the
 // post-hook will need a `node_modules` tree the rsync drops.
 
 const ENTRY_FILE = resolve(import.meta.dirname, "entryPost.ts");

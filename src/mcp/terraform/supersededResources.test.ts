@@ -44,7 +44,7 @@ describe("scanSupersededResources (the native rule)", () => {
     ]);
     expect(concerns).toHaveLength(1);
     expect(concerns[0]).toMatchObject({
-      rule_id: "infraweaver:superseded-resource-type",
+      rule_id: "arkwarden:superseded-resource-type",
       severity: "low",
       category: "correctness",
       location: { file: "asg.tf", line: 1 },

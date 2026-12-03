@@ -5,9 +5,9 @@ import type { Severity } from "#app/mcp/terraform/types";
 /**
  * Prowler OCSF ingestion (CSPM phase 1).
  *
- * Prowler is an Apache-2.0 live-cloud CSPM scanner. Infraweaver CONSUMES its
+ * Prowler is an Apache-2.0 live-cloud CSPM scanner. Arkwarden CONSUMES its
  * findings and never runs it: the customer runs Prowler in their own CI with
- * their own cloud credentials and Infraweaver ingests the resulting JSON. The
+ * their own cloud credentials and Arkwarden ingests the resulting JSON. The
  * zero-credential invariant is unchanged — this module only parses a file.
  *
  * Prowler writes OCSF `DetectionFinding` objects (class_uid 2004) as a single
@@ -65,7 +65,7 @@ export type ProwlerFindingInput = typeof ProwlerFinding.infer;
 /**
  * True for a parsed value that looks like a Prowler OCSF feed: a non-empty array
  * whose first item is a DetectionFinding or carries Prowler's product name.
- * Checked BEFORE the native `infraweaver.external-findings/v1` validator, which is
+ * Checked BEFORE the native `arkwarden.external-findings/v1` validator, which is
  * safe because the native feed is an OBJECT and this requires a non-empty ARRAY —
  * the two shapes cannot collide, so existing feeds keep their exact behaviour.
  */

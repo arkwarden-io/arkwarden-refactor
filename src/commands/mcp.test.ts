@@ -1,5 +1,5 @@
 /**
- * `infraweaver mcp` — the stdio MCP server entry point.
+ * `arkwarden mcp` — the stdio MCP server entry point.
  *
  * It had no test. The invariant it exists to protect is narrow and total: from
  * the moment the server starts, **stdout is the JSON-RPC channel**, so a single
@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 const run = (args: string[], over: { showHelp?: boolean } = {}) =>
-  runMcpCli({ args, prog: "infraweaver", ...over });
+  runMcpCli({ args, prog: "arkwarden", ...over });
 
 /** Run and capture the exit code instead of letting the ExitError escape. */
 async function runExpectingExit(args: string[]): Promise<number> {
@@ -83,10 +83,10 @@ async function runExpectingExit(args: string[]): Promise<number> {
 }
 
 function workspace(): string {
-  return mkdtempSync(join(tmpdir(), "infraweaver-mcp-cli-"));
+  return mkdtempSync(join(tmpdir(), "arkwarden-mcp-cli-"));
 }
 
-describe("infraweaver mcp — stdout belongs to JSON-RPC", () => {
+describe("arkwarden mcp — stdout belongs to JSON-RPC", () => {
   it("redirects the log sink to stderr BEFORE the server starts", async () => {
     // If the server came up first, anything it logged during startup would land
     // on stdout and corrupt the very first JSON-RPC frame.
@@ -111,11 +111,11 @@ describe("infraweaver mcp — stdout belongs to JSON-RPC", () => {
   });
 });
 
-describe("infraweaver mcp — help", () => {
+describe("arkwarden mcp — help", () => {
   it("prints usage to stdout and starts no server when showHelp is set", async () => {
     await run([], { showHelp: true });
 
-    expect(stdout.join("\n")).toContain("usage: infraweaver mcp");
+    expect(stdout.join("\n")).toContain("usage: arkwarden mcp");
     expect(startServer).not.toHaveBeenCalled();
     expect(setLogSinkMock).not.toHaveBeenCalled();
   });
@@ -125,7 +125,7 @@ describe("infraweaver mcp — help", () => {
       stdout.length = 0;
       vi.clearAllMocks();
       await run([flag]);
-      expect(stdout.join("\n"), flag).toContain("usage: infraweaver mcp");
+      expect(stdout.join("\n"), flag).toContain("usage: arkwarden mcp");
       expect(startServer, flag).not.toHaveBeenCalled();
     }
   });
@@ -145,7 +145,7 @@ describe("infraweaver mcp — help", () => {
   });
 });
 
-describe("infraweaver mcp — an invalid invocation starts nothing", () => {
+describe("arkwarden mcp — an invalid invocation starts nothing", () => {
   it("exits 1 on an unknown flag", async () => {
     expect(await runExpectingExit(["--nope"])).toBe(1);
     expect(startServer).not.toHaveBeenCalled();
@@ -188,7 +188,7 @@ describe("infraweaver mcp — an invalid invocation starts nothing", () => {
   });
 });
 
-describe("infraweaver mcp — what reaches the server", () => {
+describe("arkwarden mcp — what reaches the server", () => {
   it("resolves a relative --cwd against the process cwd", async () => {
     await run(["--cwd", "."]);
     expect(startServer.mock.calls[0]?.[0].cwd).toBe(process.cwd());
@@ -239,7 +239,7 @@ describe("infraweaver mcp — what reaches the server", () => {
   });
 });
 
-describe("infraweaver mcp — shutdown", () => {
+describe("arkwarden mcp — shutdown", () => {
   it("stops the server, then exits 0, on SIGINT and SIGTERM", async () => {
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
       vi.clearAllMocks();

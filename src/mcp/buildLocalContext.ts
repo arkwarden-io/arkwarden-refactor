@@ -56,7 +56,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       repeatedLiteralThreshold: undefined,
       varFiles: undefined,
       costIncreaseBlockUsd: undefined,
-      // a local `infraweaver mcp` run has no PR/push surface, so the
+      // a local `arkwarden mcp` run has no PR/push surface, so the
       // allow_replace gate never engages — terraform_plan reports
       // blocked_destructive informationally with push_will_block: false.
       allowReplace: undefined,
@@ -72,14 +72,14 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       toolsNetwork: parseToolsNetwork(options.toolsNetwork),
       gitleaks: false,
       terratest: false,
-      // a local `infraweaver mcp` user invoking terraform_module_docs has asked
+      // a local `arkwarden mcp` user invoking terraform_module_docs has asked
       // for the README write (same rationale as the emit_sarif exception), and
       // there is no push surface here for the allow-list to gate.
       docs: true,
       terraformMcp: false,
       opentofuMcp: false,
       // read-only offer surface: terraform_fix_memory reads a committed
-      // `.infraweaver.fix-library.json` so a local CLI/IDE session gets the same
+      // `.arkwarden.fix-library.json` so a local CLI/IDE session gets the same
       // proven priors a Cloud-connected run does. Capture (the write side) only
       // happens on the full Action run, so enabling it here is offer-only.
       fixMemory: true,

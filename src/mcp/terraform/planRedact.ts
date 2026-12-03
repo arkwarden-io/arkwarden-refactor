@@ -464,7 +464,7 @@ export function redactPlan(plan: unknown): Obj {
         if (PASSTHROUGH_TOP_LEVEL.has(key)) out[key] = value;
     }
   }
-  out.infraweaver_redacted = true;
+  out.arkwarden_redacted = true;
   return out;
 }
 

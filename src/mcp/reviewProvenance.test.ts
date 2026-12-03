@@ -155,7 +155,7 @@ describe("rendering", () => {
 });
 
 describe("renderReviewVerdict", () => {
-  const base = { delta, concerns: 0, proven: 0, applyCommand: "@infraweaver apply" };
+  const base = { delta, concerns: 0, proven: 0, applyCommand: "@arkwarden apply" };
 
   it("says the PR blocks merge, and why, when the gate fails", () => {
     const text = renderReviewVerdict({
@@ -270,7 +270,7 @@ describe("renderReviewVerdict", () => {
       fixedThreads: { resolved: 1, unresolved: 2 },
     });
     expect(text).toContain("raises 2 concerns the scanners cannot see");
-    expect(text).toContain("1 fix is proven by re-scan: comment `@infraweaver apply` to commit it");
+    expect(text).toContain("1 fix is proven by re-scan: comment `@arkwarden apply` to commit it");
     expect(text).toContain("Resolved 1 earlier thread whose finding this push fixed");
     expect(text).toContain("2 earlier threads are fixed but still open");
   });

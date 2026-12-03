@@ -34,8 +34,8 @@ describe("formatBillingErrorSummary", () => {
       new BillingError("x", { code: "router_requires_card" }),
       "acme",
     );
-    expect(msg).toContain("**Add a card to start using Infraweaver Router.**");
-    expect(msg).toContain("https://infraweaver.io/console/acme#model-access");
+    expect(msg).toContain("**Add a card to start using Arkwarden Router.**");
+    expect(msg).toContain("https://arkwarden.io/console/acme#model-access");
   });
 
   it("renders the exhausted-balance CTA for router_balance_exhausted", () => {
@@ -44,8 +44,8 @@ describe("formatBillingErrorSummary", () => {
       "acme",
     );
     expect(msg).toContain("balance is exhausted");
-    expect(msg).toContain("https://infraweaver.io/console/acme#billing");
-    expect(msg).toContain("https://infraweaver.io/console/acme#model-access");
+    expect(msg).toContain("https://arkwarden.io/console/acme#billing");
+    expect(msg).toContain("https://arkwarden.io/console/acme#model-access");
   });
 
   it("renders the cut-short framing for router_keylimit_exhausted", () => {
@@ -97,13 +97,13 @@ describe("formatBillingErrorSummary", () => {
 
   it("renders the empty-balance default branch", () => {
     const msg = formatBillingErrorSummary(new BillingError("x"), "acme");
-    expect(msg).toContain("**Your Infraweaver balance is empty.**");
-    expect(msg).toContain("https://infraweaver.io/console/acme#billing");
+    expect(msg).toContain("**Your Arkwarden balance is empty.**");
+    expect(msg).toContain("https://arkwarden.io/console/acme#billing");
   });
 
   it("URL-encodes the owner in the console deep link", () => {
     const msg = formatBillingErrorSummary(new BillingError("x"), "weird org");
-    expect(msg).toContain("https://infraweaver.io/console/weird%20org#billing");
+    expect(msg).toContain("https://arkwarden.io/console/weird%20org#billing");
   });
 });
 
@@ -118,7 +118,7 @@ describe("TransientError / formatTransientErrorSummary", () => {
     const msg = formatTransientErrorSummary(new TransientError("usage sync incomplete"), "acme");
     expect(msg).toContain("temporarily unavailable");
     expect(msg).toContain("usage sync incomplete");
-    expect(msg).toContain("status.infraweaver.io");
-    expect(msg).toContain("https://infraweaver.io/console/acme#billing");
+    expect(msg).toContain("status.arkwarden.io");
+    expect(msg).toContain("https://arkwarden.io/console/acme#billing");
   });
 });

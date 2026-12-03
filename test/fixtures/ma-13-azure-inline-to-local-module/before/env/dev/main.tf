@@ -17,7 +17,7 @@ provider "azurerm" {
 }
 
 resource "azurerm_resource_group" "main" {
-  name     = "rg-infraweaver-fixture-dev"
+  name     = "rg-arkwarden-fixture-dev"
   location = "uksouth"
 }
 

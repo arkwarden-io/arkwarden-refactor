@@ -44,7 +44,7 @@ import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/pro
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /**
- * Assess pillar — the read-only product. Infraweaver's scanner
+ * Assess pillar — the read-only product. Arkwarden's scanner
  * engine has two modes off ONE codebase: Remediate = engine + fix loop + verify;
  * **Assess = engine, read-only**. This surfaces that read-only half as a
  * first-class deliverable: run the deterministic scanners, normalise into the
@@ -71,7 +71,7 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
  * records `clean`.
  *
  * The string values are kept as-is: the scorecard's `posture` field and the
- * `infraweaver assess --fail-on` gate are both branched on by users.
+ * `arkwarden assess --fail-on` gate are both branched on by users.
  */
 export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 
@@ -369,7 +369,7 @@ function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
 }
 
 /** The in-comment "fix it from here" call-to-action — names the exact
- *  `@infraweaver fix …` comment commands a reviewer can post to dispatch a scoped,
+ *  `@arkwarden fix …` comment commands a reviewer can post to dispatch a scoped,
  *  `✗→✓`-verified remediation PR (the comment-trigger surface; it never merges).
  *  Only rendered when there's something open to fix. */
 function renderRemediationCta(): string[] {
@@ -524,7 +524,7 @@ export function renderAssessmentMarkdown(
     lines.push(...renderWaiverBlock(s.waivers));
   }
 
-  // The "@infraweaver fix …" CTA is offered ONLY when there's a Terraform concern
+  // The "@arkwarden fix …" CTA is offered ONLY when there's a Terraform concern
   // to fix — the fix loop is Terraform-only, so inviting a fix in a repo whose
   // open findings are all CloudFormation/Kubernetes/etc. would advertise a no-op
   // (and contradict the "assessed, not auto-remediated" caveat above). A pure

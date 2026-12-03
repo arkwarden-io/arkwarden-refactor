@@ -113,7 +113,7 @@ export async function runMcpCli(params: McpCliParams): Promise<void> {
 
   // The stdio server takes no token, so an `org:` entry here cannot be
   // enumerated. Announce it instead of dropping it silently.
-  warnUnexpandableOrgSources(parsed["--module-catalogue"], "infraweaver mcp");
+  warnUnexpandableOrgSources(parsed["--module-catalogue"], "arkwarden mcp");
 
   const server = await startLocalMcpServer({
     cwd,

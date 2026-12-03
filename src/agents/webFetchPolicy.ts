@@ -42,7 +42,7 @@ export const DEFAULT_WEB_FETCH_HOSTS: readonly string[] = [
   "cloud.google.com",
   "avd.aquasec.com",
   "docs.prismacloud.io",
-  "infraweaver.io",
+  "arkwarden.io",
 ];
 
 /** A host entry: a bare hostname, `*.hostname`, or the single `*` that opens every host. */

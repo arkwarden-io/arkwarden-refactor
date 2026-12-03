@@ -8,7 +8,7 @@ vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
 
-// No committed `.infraweaver.fix-library.json` in the test cwd — stub the local
+// No committed `.arkwarden.fix-library.json` in the test cwd — stub the local
 // read so the assertions are about the CLOUD half and the opt-in gate, not about
 // what happens to be on disk.
 vi.mock("#app/mcp/terraform/fixMemory", async (importOriginal) => {

@@ -8,7 +8,7 @@ const PATTERN = new RegExp(`^\\s*@${PRODUCT_SLUG}\\s+apply\\s*$`, "im");
 /**
  * Whether a comment asks for the apply. The command must stand on a line of
  * its own, outside a quote or a code block, so mentioning it ("don't run
- * @infraweaver apply yet", a quoted reply, the docs pasted in a fence) never
+ * @arkwarden apply yet", a quoted reply, the docs pasted in a fence) never
  * triggers a commit.
  */
 export function isApplyCommand(body: string | null | undefined): boolean {

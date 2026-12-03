@@ -1,4 +1,4 @@
-// run any node script inside the infraweaver local docker container that
+// run any node script inside the arkwarden local docker container that
 // mocks the GHA `ubuntu-24.04` runner environment. NOT a real GitHub
 // Actions runner — for the real thing, see `.github/workflows/*.yml`
 // and `src/commands/gha.ts` (the action's GHA entry point).
@@ -98,7 +98,7 @@ function showHelp(): void {
        pnpm docker --clean
        pnpm docker --doctor
 
-Run a node script inside the infraweaver local docker container that mocks
+Run a node script inside the arkwarden local docker container that mocks
 the GHA ubuntu-24.04 runner toolset (gh, jq, python3, sudo, +
 build-essential / wget / xz / file). Only allow-listed host env vars pass
 through (src/utils/dockerEnv.ts).
@@ -119,7 +119,7 @@ Options:
                useful when an apt mirror or base image changed.
   --shell      drop into an interactive bash inside the container.
                requires a TTY.
-  --clean      prune orphaned infraweaver-docker:* images and node_modules
+  --clean      prune orphaned arkwarden-docker:* images and node_modules
                volumes whose hash doesn't match the current Dockerfile.
   --doctor     print version info for tools inside the container (node,
                pnpm, gh, jq, git, python3, ssh, …). useful for diagnosing
@@ -167,15 +167,15 @@ function imageRefFor(ctx: { dockerfile: string; entrypoint: string }): ImageRef 
     .digest("hex")
     .slice(0, 12);
   return {
-    tag: `infraweaver-docker:${hash}`,
+    tag: `arkwarden-docker:${hash}`,
     // version the volume by image hash so a stale node_modules cache from
     // an old image (e.g. different node major) can't poison a new image.
-    volumeName: `infraweaver-docker-node-modules-${hash}`,
+    volumeName: `arkwarden-docker-node-modules-${hash}`,
   };
 }
 
 /**
- * remove infraweaver-docker:* images and infraweaver-docker-node-modules-* volumes
+ * remove arkwarden-docker:* images and arkwarden-docker-node-modules-* volumes
  * whose hash doesn't match the current Dockerfile + entrypoint. each
  * Dockerfile/entrypoint edit creates a fresh hash and orphans the prior
  * pair; without periodic cleanup these accumulate (~600MB image + ~200MB
@@ -187,7 +187,7 @@ function cleanOrphans(currentRef: ImageRef): void {
   });
   const images = (imgList.stdout ?? "")
     .split("\n")
-    .filter((s) => s.startsWith("infraweaver-docker:") && s !== currentRef.tag);
+    .filter((s) => s.startsWith("arkwarden-docker:") && s !== currentRef.tag);
   if (images.length > 0) {
     process.stderr.write(`» removing ${images.length} orphan image(s): ${images.join(", ")}\n`);
     spawnSync("docker", ["image", "rm", "-f", ...images], { stdio: "inherit" });
@@ -197,7 +197,7 @@ function cleanOrphans(currentRef: ImageRef): void {
   });
   const volumes = (volList.stdout ?? "")
     .split("\n")
-    .filter((s) => s.startsWith("infraweaver-docker-node-modules-") && s !== currentRef.volumeName);
+    .filter((s) => s.startsWith("arkwarden-docker-node-modules-") && s !== currentRef.volumeName);
   if (volumes.length > 0) {
     process.stderr.write(`» removing ${volumes.length} orphan volume(s): ${volumes.join(", ")}\n`);
     spawnSync("docker", ["volume", "rm", ...volumes], { stdio: "inherit" });
@@ -325,7 +325,7 @@ function initVolumeOwnership(ctx: { ref: ImageRef; uid: number; gid: number }): 
 type EnvParts = { envFile: string; multiLineFlags: string[] };
 
 function buildEnvParts(env: NodeJS.ProcessEnv): EnvParts {
-  const dir = join(tmpdir(), "infraweaver-docker");
+  const dir = join(tmpdir(), "arkwarden-docker");
   mkdirSync(dir, { recursive: true });
   const envFile = join(dir, `env-${process.pid}-${Date.now()}.list`);
   const lines: string[] = [];

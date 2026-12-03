@@ -3,7 +3,7 @@ import { PRODUCT_NAME } from "#app/brand";
 // Default user-facing summary format embedded in BOTH Review and
 // IncrementalReview review bodies. The two modes share the preamble +
 // cross-cutting + nitpicks shape; the only difference is scope (full PR for
-// Review vs delta against the prior infraweaver review for IncrementalReview).
+// Review vs delta against the prior arkwarden review for IncrementalReview).
 // Distinct from the agent-internal snapshot (src/utils/github/prSummary.ts) which
 // has its own stable scaffold and is never shaped by user instructions — see
 // selectMode.ts for the firewall.
@@ -23,7 +23,7 @@ Inline-vs-body split: concerns that anchor to a specific line go inline (use the
 Open with a single bolded inline lead-in followed immediately by the bullet list (no \`### Key changes\` heading, no \`<b>TL;DR</b>\`):
 
 \`\`\`
-**Reviewed changes** — one sentence on what was reviewed in this run. For Review (initial), this is what the PR does and why. For IncrementalReview, this is what changed since the prior infraweaver review. Focus on intent, not mechanics.
+**Reviewed changes** — one sentence on what was reviewed in this run. For Review (initial), this is what the PR does and why. For IncrementalReview, this is what changed since the prior arkwarden review. Focus on intent, not mechanics.
 
 - **Short human-readable title** — 1 sentence per substantive change. Write a short prose phrase; when you name a file, type, or function, put that name in backticks (e.g. **Add \\\`TodoTracker\\\` for live checklists**). A reviewer should understand the full reviewed scope from this list alone — this IS the dispassionate "what was reviewed and what changed" overview, so cover the substantive changes, not just the loudest ones.
 
@@ -37,7 +37,7 @@ STALE — re-diff against {head_sha_short} (or trigger a fresh review) and
 factor commits past {head_sha_short} into your understanding of the current
 state before acting on findings.
 
-- Mode: {the mode you selected} (initial)   or   (delta against prior infraweaver review)
+- Mode: {the mode you selected} (initial)   or   (delta against prior arkwarden review)
 - Files reviewed: {file_count}
 - Commits reviewed: {commit_count}
 - Base: {base_ref} ({base_sha_short})
@@ -45,11 +45,11 @@ state before acting on findings.
 - Reviewed commits:
   - {sha_short} — {commit_subject}
   - ...
-- Prior infraweaver review: none   or   {prior_sha_short} ({prior_review_html_url})
+- Prior arkwarden review: none   or   {prior_sha_short} ({prior_review_html_url})
 -->
 \`\`\`
 
-Pull every metadata field from the \`checkout_pr\` tool's response — file count, commit count, base/head ref + SHA, the commit list. Add no timestamp: you have no clock, and GitHub records when the review was submitted. For \`IncrementalReview\` runs, populate \`Prior infraweaver review\` with the prior review's commit_id (short SHA) and \`html_url\` from \`list_pull_request_reviews\`.
+Pull every metadata field from the \`checkout_pr\` tool's response — file count, commit count, base/head ref + SHA, the commit list. Add no timestamp: you have no clock, and GitHub records when the review was submitted. For \`IncrementalReview\` runs, populate \`Prior arkwarden review\` with the prior review's commit_id (short SHA) and \`html_url\` from \`list_pull_request_reviews\`.
 
 ## 2. Cross-cutting issue sections (zero or more)
 
@@ -164,12 +164,12 @@ Inline comments use the same severity framing as body \`### \` sections, scaled 
 - **Pull file/commit counts from \`checkout_pr\` metadata** — never count manually.
 - **Legacy headings REMOVED.** Do not use \`### Key changes\`, \`### Issues found\`, \`<b>TL;DR</b>\`, or \`<sub><b>Summary</b>\`. The new structure subsumes them.`;
 
-// Canonical body format for a Infraweaver REMEDIATION pull request.
+// Canonical body format for an Arkwarden REMEDIATION pull request.
 // Distinct from PR_SUMMARY_FORMAT (which shapes a *review* body): this is the
-// body of a PR Infraweaver OPENS. Every field maps to a deterministic tool result
+// body of a PR Arkwarden OPENS. Every field maps to a deterministic tool result
 // (terraform_scan / _validate / _plan / _verify_remediation / infracost_diff),
 // so the body is evidence-built, never self-reported. Append this to the
-// Remediate + RefreshRemediation prompts so every Infraweaver fix PR looks
+// Remediate + RefreshRemediation prompts so every Arkwarden fix PR looks
 // identical and a reviewer can scan it top-to-bottom in seconds.
 export const REMEDIATION_PR_FORMAT = `### Remediation PR format
 
@@ -280,7 +280,7 @@ When \`terraform_compliance_crosswalk\` was called, add a short auditor-facing n
 - **No raw \`+N/-M\` diff stats, no horizontal rules (\`---\`), no changelog section.** The footer is appended automatically — don't add your own.
 - **One scoped group per PR.** The body describes this group's fix only.`;
 
-// Canonical body for a Infraweaver REFACTOR pull request. Distinct from
+// Canonical body for an Arkwarden REFACTOR pull request. Distinct from
 // REMEDIATION_PR_FORMAT: a refactor's deliverable is the EQUIVALENCE proof (or,
 // for a behaviour-altering b.4 adoption, an explicit `proposed — unproven`
 // marker), not a ✗→✓ re-scan. Every line maps to a tool result

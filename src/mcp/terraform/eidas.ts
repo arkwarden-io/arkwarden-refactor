@@ -6,7 +6,7 @@
  * pairs, the never-overclaim derivation) lives in `@arkwarden-io/attest`.
  * What is bound here is the signing-key env-var NAME the unsigned-case text
  * quotes: that text goes into the SIGNED BYTES, so it must name the exact
- * setting an operator of THIS product has to fix — `INFRAWEAVER_SIGNING_KEY`.
+ * setting an operator of THIS product has to fix — `ARKWARDEN_SIGNING_KEY`.
  */
 import { type EidasSeal, eidasSealFor as sharedEidasSealFor } from "@arkwarden-io/attest/eidas";
 import { SIGNING_KEY_ENV, type SignatureMetadata } from "#app/mcp/terraform/signing";

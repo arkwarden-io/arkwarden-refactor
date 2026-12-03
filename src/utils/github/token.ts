@@ -11,7 +11,7 @@ import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/githu
 import { isGitHubActions } from "#app/utils/globals";
 import { runnerEnv } from "#app/utils/processEnv";
 
-// re-export for `infraweaver gha token` subcommand
+// re-export for `arkwarden gha token` subcommand
 export {
   acquireNewToken as acquireInstallationToken,
   revokeGitHubInstallationToken as revokeInstallationToken,

@@ -10,13 +10,13 @@ terraform {
 }
 
 provider "google" {
-  project      = "infraweaver-fixture"
+  project      = "arkwarden-fixture"
   region       = "europe-west2"
   access_token = "fixture"
 }
 
 resource "google_storage_bucket" "logs" {
-  name                        = "infraweaver-fixture-staging-logs"
+  name                        = "arkwarden-fixture-staging-logs"
   location                    = "EU"
   uniform_bucket_level_access = true
 
@@ -32,5 +32,5 @@ resource "google_storage_bucket" "logs" {
 resource "google_storage_bucket_iam_member" "logs_writer" {
   bucket = google_storage_bucket.logs.name
   role   = "roles/storage.objectCreator"
-  member = "serviceAccount:logger@infraweaver-fixture-staging.iam.gserviceaccount.com"
+  member = "serviceAccount:logger@arkwarden-fixture-staging.iam.gserviceaccount.com"
 }

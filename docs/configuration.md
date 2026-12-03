@@ -1,12 +1,12 @@
-# Configuring Infraweaver
+# Configuring Arkwarden
 
 How to shape a run: modes, scoping, cloud credentials & the plan-only OIDC role, BYOK, SARIF
-reporting, the `.infraweaver.yml`/`.infraweaver.json` repo config, scheduling & PR-flood control, and
+reporting, the `.arkwarden.yml`/`.arkwarden.json` repo config, scheduling & PR-flood control, and
 modules.
 
-📖 **Full guide:** <https://infraweaver.io/docs/configuration>
+📖 **Full guide:** <https://arkwarden.io/docs/configuration>
 
-The configuration guide is maintained on the Infraweaver docs site (the single source of truth) so it
+The configuration guide is maintained on the Arkwarden docs site (the single source of truth) so it
 isn't kept in two places. This repo still ships the machine-generated references —
 [action inputs & outputs](action-inputs.md) and [supported models](models.md) — and the runnable
 [`examples/`](../examples/) workflows.
@@ -14,11 +14,11 @@ isn't kept in two places. This repo still ships the machine-generated references
 One input worth calling out here because it widens a security boundary: the `docs` input
 (default off) lets a Refactor / RemediateAndRefactor run write an evidence-backed module README
 via `terraform_module_docs`. Enabling it extends the push allow-list by exactly
-`modules/**/README.md` and `docs/infraweaver/**/*.md` — the repo root README and arbitrary `docs/**`
+`modules/**/README.md` and `docs/arkwarden/**/*.md` — the repo root README and arbitrary `docs/**`
 stay blocked, and with `docs` unset every `.md` write is rejected at push (see the generated
 [security model](security-model.md)).
 
-## `.infraweaver.yml` on a pull request: gate keys come from the base ref
+## `.arkwarden.yml` on a pull request: gate keys come from the base ref
 
 The repo config sits **under** the action inputs (a workflow input always wins) and it deliberately
 cannot set the run's shape — `push`, `shell`, `allow_replace` and the `*_instructions` are not
@@ -40,7 +40,7 @@ merged base.
 Direction is not inspected — a PR that *tightens* a gate also takes effect on merge, so that "which
 value applies" never depends on a per-key notion of stricter-or-looser.
 
-> **Shallow clones.** Reading the base ref needs it to be fetched, and Infraweaver fetches it
+> **Shallow clones.** Reading the base ref needs it to be fetched, and Arkwarden fetches it
 > itself (one commit, `origin/<base>`), so `fetch-depth: 2` is enough and no workflow needs
 > `fetch-depth: 0` for this. If the base cannot be fetched and is not already there, the run stops
 > with an error rather than falling back to the head values: a PR must not choose the policy that
@@ -68,7 +68,7 @@ module sources, public-registry modules and non-`hashicorp` providers need it (w
 the providers and `codeload.github.com` for a repository archive), and never `api.github.com`; `plan` reaches no
 GitHub host at all, not even one listed here, because `init` has already fetched what it uses. A module
 that only appears once another is downloaded is refused and logged; list its host here. Add your own in
-`.infraweaver.yml`:
+`.arkwarden.yml`:
 
 ```yaml
 shell_network_allow:
@@ -118,27 +118,27 @@ one sets `shell_network: open`.
 ## Zero-credential ingestion paths
 
 Two zero-credential ingestion paths are pointed at a file via env var (both read-only, no cloud
-access — Infraweaver only consumes output another tool produced):
+access — Arkwarden only consumes output another tool produced):
 
-- `INFRAWEAVER_EXTERNAL_FINDINGS_PATH` — a CSPM / external findings feed (Wiz / Orca / Prisma, or any
+- `ARKWARDEN_EXTERNAL_FINDINGS_PATH` — a CSPM / external findings feed (Wiz / Orca / Prisma, or any
   tool). Remediate calls `ingest_external_findings` to map each cloud alert back to the offending
-  Terraform resource and fix it. See the [ingestion guide](https://infraweaver.io/docs/configuration#external-findings)
+  Terraform resource and fix it. See the [ingestion guide](https://arkwarden.io/docs/configuration#external-findings)
   and [`examples/ingest-cspm.yml`](../examples/ingest-cspm.yml).
   **Its text is untrusted:** a finding's `title` / `message` / `remediation` come from a third-party
   tool, so Markdown and HTML in them are neutralised at ingestion (they render as literal text in PR
   bodies, review comments and SARIF rather than as structure), and the tool result states the
-  instruction/data boundary explicitly. See [tools](tools.md#the-native-rule-pack-infraweaver-findings).
-- `INFRAWEAVER_IAC_INVENTORY_PATH` — Import's OCSF inventory (`infraharvest export --format ocsf`,
+  instruction/data boundary explicitly. See [tools](tools.md#the-native-rule-pack-arkwarden-findings).
+- `ARKWARDEN_IAC_INVENTORY_PATH` — Import's OCSF inventory (`infraharvest export --format ocsf`,
   schema `infraharvest/ocsf-inventory/v1`, exported without `--hash-ids` or `--drop-addresses`), read
   by `ingest_external_findings` (also its `iac_inventory` argument, which must be inside the
   workspace). It joins each alert to the exact Terraform address and file by the cloud resource id
   instead of looking for the id literally in the HCL; without it the heuristic runs alone. The file is
   validated and size-capped (32 MiB), compared as data and never executed; one that cannot be used is
   named in the result and the heuristic carries on.
-- `INFRAWEAVER_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
+- `ARKWARDEN_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
   Hand it a **redacted** plan: produce it in the job that holds the cloud role, run
-  `infraweaver redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
+  `arkwarden redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
   that runs the agent (the raw plan never leaves the credentialed job). See
   [`examples/drift-detect.yml`](../examples/drift-detect.yml) and the
   [security model](security-model.md).
@@ -146,9 +146,9 @@ access — Infraweaver only consumes output another tool produced):
 ## Cloud OIDC audience
 
 Reporting to a Cloud instance authenticates the run with a GitHub OIDC token whose audience
-defaults to `infraweaver-api`. A self-hosted Cloud that validates a different audience can
+defaults to `arkwarden-api`. A self-hosted Cloud that validates a different audience can
 override it with the `GITHUB_OIDC_AUDIENCE` env var on the action step — the token is minted
-with, and the server must expect, the same value. Hosted Infraweaver Cloud needs no override.
+with, and the server must expect, the same value. Hosted Arkwarden Cloud needs no override.
 
 ## Pinned modes advertise fewer tools
 
@@ -175,7 +175,7 @@ if you set it but carries no default. The CLI has no limit on the total spawned 
 These are defence in depth — the managed-model spend cap already bounds what a run can cost.
 The action sets no equivalent for the OpenCode harness.
 
-## Explaining a path: `infraweaver explain`
+## Explaining a path: `arkwarden explain`
 
 Configuration is layered — built-in default, a preset the repo `extends`, the repo's own file, the
 workflow input — and a finding can be waived by a policy entry nobody has re-read since it was
@@ -183,14 +183,14 @@ written. When a scan reports too much or too little, the question is always *whi
 that*.
 
 ```console
-$ infraweaver explain env/prod/main.tf
+$ arkwarden explain env/prod/main.tf
 path: env/prod/main.tf
-config: .infraweaver.yml (extends infraweaver:strict)
+config: .arkwarden.yml (extends arkwarden:strict)
 
 resolved settings:
-  allowed_paths              env/**/*.tf                  .infraweaver.yml
-  severity_threshold         high                         .infraweaver.yml
-  grouping                   rule                         extends: infraweaver:strict
+  allowed_paths              env/**/*.tf                  .arkwarden.yml
+  severity_threshold         high                         .arkwarden.yml
+  grouping                   rule                         extends: arkwarden:strict
   module_catalogue           —                            unset (Action default)
 
 this path:
@@ -221,7 +221,7 @@ per MCP tool call. Spans carry names, counts and outcomes — never prompts, dif
 finding text — and export is best-effort, so a collector that is down costs a log line and never a
 run.
 
-Configured by environment only, never from `.infraweaver.yml`: an endpoint readable from the repo
+Configured by environment only, never from `.arkwarden.yml`: an endpoint readable from the repo
 under review would let a pull request redirect its own run's telemetry.
 
 Full guide, including the collector shape and why only `http/json` is accepted:
@@ -282,7 +282,7 @@ loop the run itself drives and is a cost control rather than an exact meter. A t
 and reports as **incomplete**, the same way a quota stop does. Unlike a quota stop it gets **no
 grace turn**: the reserve is carved out of a budget, whereas a turn past the cap would be the
 overdraft the cap exists to prevent. Like the other limits it is a workflow input only, never read
-from `.infraweaver.yml`.
+from `.arkwarden.yml`.
 
 ## Multi-language Assess
 
@@ -293,8 +293,8 @@ Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless and Ansible, and OpenT
 scans every detected scannable language; `terraform` restores Terraform-only; or a comma list).
 A detected-but-unscannable language (e.g. Pulumi) is reported as an honest coverage gap, never
 silently dropped. **Remediate (the proven `✗→✓` fix loop) is always Terraform-first regardless of
-this setting** — Infraweaver never fakes a fix proof for a format the machinery can't verify. See the
-[multi-language guide](https://infraweaver.io/docs/configuration#multi-language-assess) and
+this setting** — Arkwarden never fakes a fix proof for a format the machinery can't verify. See the
+[multi-language guide](https://arkwarden.io/docs/configuration#multi-language-assess) and
 [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
 
 ## Scoping a waiver to one resource
@@ -323,6 +323,6 @@ A finding carries a file and a line, never a resource address, so the address is
 enclosing `resource`/`data` block at match time. **A line that resolves to no block does not
 match** — a waiver never waives a finding the author did not name.
 
-> Rule ids are matched namespaced (`infraweaver:deprecated-state-locking`) or bare
+> Rule ids are matched namespaced (`arkwarden:deprecated-state-locking`) or bare
 > (`deprecated-state-locking`). An entry that matches nothing in a run is reported as a warning:
 > a typo'd or renamed rule id waives nothing, and silence there reads as coverage.

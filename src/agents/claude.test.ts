@@ -124,7 +124,7 @@ function buildSettings(params?: { secretDenyPaths?: string[]; stopHookPath?: str
   return buildManagedSettings({
     ctx: makeCtx(params?.secretDenyPaths),
     stopHookPath: params?.stopHookPath ?? null,
-    pretoolGateScriptPath: "/tmp/run/infraweaver-pretool-gate.mjs",
+    pretoolGateScriptPath: "/tmp/run/arkwarden-pretool-gate.mjs",
   });
 }
 
@@ -148,17 +148,17 @@ describe("writeMcpConfig", () => {
     ).mcpServers;
   }
 
-  it("writes only the infraweaver HTTP server by default", () => {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-mcpconf-"));
+  it("writes only the arkwarden HTTP server by default", () => {
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-mcpconf-"));
     try {
       const servers = writeConfigIn(dir);
       expect(servers).toEqual({
-        infraweaver: {
+        arkwarden: {
           type: "http",
           url: "http://127.0.0.1:7777/mcp",
           // env-expansion placeholder — Claude Code resolves ${VAR} from its env.
           // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
-          headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
+          headers: { Authorization: "Bearer ${ARKWARDEN_MCP_TOKEN}" },
           // longer than the server's own 600s cap on a call, so a long checkout is not cut off
           timeout: 660_000,
         },
@@ -169,7 +169,7 @@ describe("writeMcpConfig", () => {
   });
 
   it("adds the terraform stdio server when terraform-mcp resolves available", () => {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-mcpconf-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-mcpconf-"));
     terraformMcpState.resolution = {
       kind: "available",
       command: "docker",
@@ -182,11 +182,11 @@ describe("writeMcpConfig", () => {
         command: "docker",
         args: ["run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
       });
-      expect(servers.infraweaver).toEqual({
+      expect(servers.arkwarden).toEqual({
         type: "http",
         url: "http://127.0.0.1:7777/mcp",
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
-        headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
+        headers: { Authorization: "Bearer ${ARKWARDEN_MCP_TOKEN}" },
         timeout: 660_000,
       });
     } finally {
@@ -196,7 +196,7 @@ describe("writeMcpConfig", () => {
   });
 
   it("adds the opentofu HTTP server (hosted, no docker) when opentofu_mcp is opted in", () => {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-mcpconf-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-mcpconf-"));
     const ctx = {
       tmpdir: dir,
       mcpServerUrl: "http://127.0.0.1:7777/mcp",
@@ -333,9 +333,9 @@ describe("buildManagedSettings", () => {
     vi.stubEnv("RUNNER_TEMP", "/home/runner/work/_temp");
     const deny = denyRules(
       buildManagedSettings({
-        ctx: { tmpdir: "/home/runner/work/_temp/infraweaver-x" } as unknown as AgentRunContext,
+        ctx: { tmpdir: "/home/runner/work/_temp/arkwarden-x" } as unknown as AgentRunContext,
         stopHookPath: null,
-        pretoolGateScriptPath: "/tmp/run/infraweaver-pretool-gate.mjs",
+        pretoolGateScriptPath: "/tmp/run/arkwarden-pretool-gate.mjs",
       }),
     );
     expect(deny).not.toContain("Read(//home/runner/work/_temp/**)");
@@ -343,7 +343,7 @@ describe("buildManagedSettings", () => {
   });
 
   it("maps every secretDenyPath onto all four FS tools and the bash sandbox", () => {
-    const path = "/var/lib/infraweaver/opencode";
+    const path = "/var/lib/arkwarden/opencode";
     const settings = buildSettings({ secretDenyPaths: [path] });
     const deny = denyRules(settings);
     for (const tool of ["Read", "Grep", "Edit", "Glob"]) {
@@ -360,7 +360,7 @@ describe("buildManagedSettings", () => {
     expect(settings.allowManagedHooksOnly).toBe(true);
   });
 
-  it("registers the PreToolUse gate against infraweaver MCP tools and native writes", () => {
+  it("registers the PreToolUse gate against arkwarden MCP tools and native writes", () => {
     const settings = buildSettings();
     const hooks = settings.hooks as {
       PreToolUse: Array<{
@@ -376,15 +376,15 @@ describe("buildManagedSettings", () => {
     // push time.
     expect(hooks.PreToolUse).toHaveLength(3);
     const matchers = hooks.PreToolUse.map((h) => h.matcher);
-    expect(matchers).toContain("^mcp__infraweaver__");
+    expect(matchers).toContain("^mcp__arkwarden__");
     expect(matchers).toContain("^WebFetch$");
     expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
     for (const entry of hooks.PreToolUse) {
-      expect(entry.hooks[0]?.command).toContain("infraweaver-pretool-gate.mjs");
+      expect(entry.hooks[0]?.command).toContain("arkwarden-pretool-gate.mjs");
       // run with the interpreter that runs this action, by absolute path: a bare `node`
       // is looked up on a PATH a workflow may have pointed into the checkout
       expect(entry.hooks[0]?.command).toBe(
-        `${JSON.stringify(process.execPath)} "/tmp/run/infraweaver-pretool-gate.mjs"`,
+        `${JSON.stringify(process.execPath)} "/tmp/run/arkwarden-pretool-gate.mjs"`,
       );
     }
     expect(hooks.Stop).toBeUndefined();
@@ -392,14 +392,14 @@ describe("buildManagedSettings", () => {
 
   it("layers the Stop hook in when a stop hook path is provided", () => {
     const settings = buildSettings({
-      stopHookPath: "/tmp/run/infraweaver-stop-hook.sh",
+      stopHookPath: "/tmp/run/arkwarden-stop-hook.sh",
     });
     const hooks = settings.hooks as {
       Stop: Array<{ hooks: Array<{ type: string; command: string }> }>;
     };
     expect(hooks.Stop).toEqual([
       {
-        hooks: [{ type: "command", command: "/tmp/run/infraweaver-stop-hook.sh" }],
+        hooks: [{ type: "command", command: "/tmp/run/arkwarden-stop-hook.sh" }],
       },
     ]);
   });
@@ -453,8 +453,8 @@ describe("buildStopHookScript", () => {
   it("reads the gate URL/token from env and emits a block decision", () => {
     const script = buildStopHookScript();
     expect(script.startsWith("#!/usr/bin/env bash")).toBe(true);
-    expect(script).toContain("INFRAWEAVER_GATE_URL");
-    expect(script).toContain("INFRAWEAVER_GATE_TOKEN");
+    expect(script).toContain("ARKWARDEN_GATE_URL");
+    expect(script).toContain("ARKWARDEN_GATE_TOKEN");
     expect(script).toContain('{decision: "block", reason: $reason}');
     // absent gate URL must disable the hook (non-CI local dev path).
     expect(script).toContain('if [ -z "$url" ]; then exit 0; fi');
@@ -716,7 +716,7 @@ describe("runClaude", () => {
               {
                 type: "tool_use",
                 id: "tu_1",
-                name: "mcp__infraweaver__shell",
+                name: "mcp__arkwarden__shell",
                 input: { command: "ls" },
               },
               {
@@ -770,12 +770,12 @@ describe("runClaude", () => {
     expect(result.output).toBe("orchestrator answer");
     expect(onToolUse).toHaveBeenCalledTimes(2);
     expect(onToolUse).toHaveBeenCalledWith({
-      toolName: "mcp__infraweaver__shell",
+      toolName: "mcp__arkwarden__shell",
       input: { command: "ls" },
     });
   });
 
-  it("stops the CLI once its infraweaver tool server stays lost", async () => {
+  it("stops the CLI once its arkwarden tool server stays lost", async () => {
     let now = 0;
     const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     const call = (id: string) =>
@@ -784,7 +784,7 @@ describe("runClaude", () => {
         session_id: "ses_1",
         parent_tool_use_id: null,
         message: {
-          content: [{ type: "tool_use", id, name: "mcp__infraweaver__git", input: {} }],
+          content: [{ type: "tool_use", id, name: "mcp__arkwarden__git", input: {} }],
         },
       });
     const lostResult = (id: string) =>
@@ -797,7 +797,7 @@ describe("runClaude", () => {
             {
               type: "tool_result",
               tool_use_id: id,
-              content: 'MCP server "infraweaver" is not connected',
+              content: 'MCP server "arkwarden" is not connected',
               is_error: true,
             },
           ],
@@ -817,7 +817,7 @@ describe("runClaude", () => {
     const result = await runClaude(runParams());
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/lost the infraweaver tool server: 3 calls in a row over 40s/);
+    expect(result.error).toMatch(/lost the arkwarden tool server: 3 calls in a row over 40s/);
     expect(result.stopReason).toBeUndefined();
     clock.mockRestore();
   });
@@ -973,7 +973,7 @@ describe("runClaude", () => {
               {
                 type: "tool_use",
                 id: "tu_1",
-                name: "mcp__infraweaver__report_progress",
+                name: "mcp__arkwarden__report_progress",
                 input: {},
               },
             ],
@@ -1251,7 +1251,7 @@ describe("claude.run", () => {
   let gateDispose: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
   function makeRunCtx(overrides?: Partial<AgentRunContext>): AgentRunContext {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-claude-run-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-claude-run-"));
     tempDirs.push(dir);
     const ctx = {
       payload: {},
@@ -1330,27 +1330,27 @@ describe("claude.run", () => {
     const mcpConfig = JSON.parse(readFileSync(mcpConfigPath, "utf-8")) as {
       mcpServers: Record<string, { type: string; url: string; headers?: Record<string, string> }>;
     };
-    expect(mcpConfig.mcpServers.infraweaver).toEqual({
+    expect(mcpConfig.mcpServers.arkwarden).toEqual({
       type: "http",
       url: "http://127.0.0.1:7777/mcp",
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
-      headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
+      headers: { Authorization: "Bearer ${ARKWARDEN_MCP_TOKEN}" },
       timeout: 660_000,
     });
 
     // flag settings + pretool gate script + stop hook all land in tmpdir
     const settingsPath = args[args.indexOf("--settings") + 1] ?? "";
-    expect(settingsPath).toBe(join(ctx.tmpdir, "infraweaver-claude-settings.json"));
+    expect(settingsPath).toBe(join(ctx.tmpdir, "arkwarden-claude-settings.json"));
     expect(existsSync(settingsPath)).toBe(true);
-    expect(existsSync(join(ctx.tmpdir, "infraweaver-stop-hook.sh"))).toBe(true);
+    expect(existsSync(join(ctx.tmpdir, "arkwarden-stop-hook.sh"))).toBe(true);
 
     // gate server env wiring + HOME redirect
     const env = opts.env ?? {};
-    expect(env.INFRAWEAVER_GATE_URL).toBe("http://127.0.0.1:9999/gates");
-    expect(env.INFRAWEAVER_GATE_TOKEN).toBe("gate-token");
+    expect(env.ARKWARDEN_GATE_URL).toBe("http://127.0.0.1:9999/gates");
+    expect(env.ARKWARDEN_GATE_TOKEN).toBe("gate-token");
     // the MCP bearer token is delivered via env so Claude Code can expand
-    // ${INFRAWEAVER_MCP_TOKEN} in the mcp.json Authorization header.
-    expect(env.INFRAWEAVER_MCP_TOKEN).toBe("test-mcp-token");
+    // ${ARKWARDEN_MCP_TOKEN} in the mcp.json Authorization header.
+    expect(env.ARKWARDEN_MCP_TOKEN).toBe("test-mcp-token");
     expect(env.HOME).toBe(ctx.tmpdir);
     expect(env.PWD).toBe(process.cwd());
     expect(env.CLAUDE_CODE_USE_BEDROCK).toBeUndefined();
@@ -1727,7 +1727,7 @@ describe("claude.run", () => {
       const teeOptions = teeCall?.[2] as { input: string };
       const written = teeOptions.input;
       const state = readFileSync(stateFile, "utf8");
-      expect(state).toContain("infraweaver_managed_settings<<");
+      expect(state).toContain("arkwarden_managed_settings<<");
       expect(state).toContain(managedSettingsDigest(written));
       expect(state).toContain("/etc/claude-code/managed-settings.json");
     } finally {

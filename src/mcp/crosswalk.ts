@@ -994,7 +994,7 @@ export function mapConcernToControls(concern: {
 
 /**
  * Authored mapping from a defect THEME → the maintained Cloud crosswalk PACK
- * control ids it evidences (infraweaver-ui `src/domain/crosswalk/pack.ts`). This
+ * control ids it evidences (arkwarden-cloud `src/domain/crosswalk/pack.ts`). This
  * is the engine⇄Cloud JOIN KEY: a reported finding carries these ids in its
  * `compliance[]`, so the Cloud `/compliance` verdicts and the required-control
  * violation detection bind to REAL findings (without it they keyed on engine

@@ -8,7 +8,7 @@ import { scanVersionRequirements } from "#app/mcp/terraform/versionRequirements"
 
 const ids = (files: SourceFile[]) =>
   scanInterfaceHygiene(files)
-    .map((c) => c.rule_id.replace("infraweaver:", ""))
+    .map((c) => c.rule_id.replace("arkwarden:", ""))
     .sort();
 
 /** a root: configures a provider, so the documentation rules stay silent on it. */

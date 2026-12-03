@@ -138,7 +138,7 @@ describe("findRepeatedLiterals", () => {
 describe("the concern", () => {
   it("anchors on the first occurrence and names the count", () => {
     const [concern] = scanRepeatedLiterals([{ path: "main.tf", hcl: three("acme-prod-data") }]);
-    expect(concern?.rule_id).toBe("infraweaver:repeated-literal");
+    expect(concern?.rule_id).toBe("arkwarden:repeated-literal");
     expect(concern?.location).toEqual({ file: "main.tf", line: 2 });
     expect(concern?.evidence).toContain('`"acme-prod-data"` is written 3 times');
     expect(concern?.evidence).toContain("main.tf:2, main.tf:5, main.tf:8");

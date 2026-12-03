@@ -215,7 +215,7 @@ describe("buildReportBody", () => {
     // evidence (an external-feed title, a giant validate detail) or a
     // >500-char inline waiver reason used to reject the ENTIRE snapshot —
     // the dashboard silently lost the whole scan. Caps mirror
-    // infraweaver-ui reportFindingSchema (hand-synced).
+    // arkwarden-cloud reportFindingSchema (hand-synced).
     const oversize = concern({
       id: "big1",
       rule_id: `feed:${"r".repeat(400)}`,
@@ -540,7 +540,7 @@ describe("reportToCloud", () => {
       apiToken: undefined,
     });
 
-    expect(core.getIDToken).toHaveBeenCalledWith("infraweaver-api");
+    expect(core.getIDToken).toHaveBeenCalledWith("arkwarden-api");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
@@ -555,12 +555,12 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({ lastScanConcerns: [concern()] }),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_secret",
+      apiToken: "akw_secret",
     });
 
     expect(core.getIDToken).not.toHaveBeenCalled();
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.headers).toMatchObject({ Authorization: "Bearer iwvr_secret" });
+    expect(init.headers).toMatchObject({ Authorization: "Bearer akw_secret" });
   });
 
   it("no-ops when the backend is not configured (no API_URL)", async () => {
@@ -569,7 +569,7 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({ lastScanConcerns: [concern()] }),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -580,7 +580,7 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({}),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -593,7 +593,7 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate" }),
       repo: { owner: "acme", name: "infra" },
-      apiToken: "iwvr_secret",
+      apiToken: "akw_secret",
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -601,7 +601,7 @@ describe("reportToCloud", () => {
     expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
     expect(init.method).toBe("POST");
     expect(init.headers).toMatchObject({
-      Authorization: "Bearer iwvr_secret",
+      Authorization: "Bearer akw_secret",
       "content-type": "application/json",
     });
     const parsed = JSON.parse(init.body as string);
@@ -616,7 +616,7 @@ describe("reportToCloud", () => {
       reportToCloud({
         toolState: toolState({ lastScanConcerns: [concern()] }),
         repo: { owner: "o", name: "r" },
-        apiToken: "iwvr_x",
+        apiToken: "akw_x",
       }),
     ).resolves.toBeUndefined();
   });
@@ -627,7 +627,7 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({ lastScanConcerns: [] }),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -656,7 +656,7 @@ describe("reportToCloud durability", () => {
     await reportToCloud({
       toolState: state(),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -674,7 +674,7 @@ describe("reportToCloud durability", () => {
     await reportToCloud({
       toolState: state(),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
 
     const keys = fetchMock.mock.calls.map(
@@ -695,7 +695,7 @@ describe("reportToCloud durability", () => {
     await reportToCloud({
       toolState: state(),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -711,7 +711,7 @@ describe("reportToCloud durability", () => {
     await reportToCloud({
       toolState: state(),
       repo: { owner: "o", name: "r" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -730,7 +730,7 @@ describe("reportToCloud durability", () => {
       reportToCloud({
         toolState: state(),
         repo: { owner: "o", name: "r" },
-        apiToken: "iwvr_x",
+        apiToken: "akw_x",
       }),
     ).resolves.toBeUndefined();
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
@@ -832,7 +832,7 @@ describe("review runs — PR-scoped report", () => {
     await reportToCloud({
       toolState: reviewState(),
       repo: { owner: "acme", name: "infra" },
-      apiToken: "iwvr_x",
+      apiToken: "akw_x",
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];

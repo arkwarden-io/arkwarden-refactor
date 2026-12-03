@@ -56,7 +56,7 @@ const movesOf = (g: FoldGroup): FoldMove[] =>
 
 const tempDirs: string[] = [];
 function tmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-fold-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-fold-"));
   tempDirs.push(dir);
   return dir;
 }

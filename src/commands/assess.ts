@@ -1,5 +1,5 @@
 /**
- * `infraweaver assess [dir]` — the read-only scorecard as a CI gate, without
+ * `arkwarden assess [dir]` — the read-only scorecard as a CI gate, without
  * the Action.
  *
  * The Assess pipeline already existed in two places: the `Assess` agent mode and
@@ -270,7 +270,7 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   // `assess` is offline by construction, so it has no client to enumerate an
   // org with. Say so, rather than dropping the entry and leaving the operator
   // with an empty catalogue and no reason for it.
-  warnUnexpandableOrgSources(parsed["--module-catalogue"], "infraweaver assess");
+  warnUnexpandableOrgSources(parsed["--module-catalogue"], "arkwarden assess");
 
   const ctx = buildLocalContext({
     cwd,

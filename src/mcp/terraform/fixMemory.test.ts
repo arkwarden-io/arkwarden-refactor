@@ -180,7 +180,7 @@ describe("serialize / parse round-trip", () => {
     // the upgrade rather than silently starting from zero.
     const legacyOnly = mkdtempSync(join(tmpdir(), "iw-fixmem-"));
     const legacy = serializeFixMemory([captureProvenFix(concern())], "2026-08-12T00:00:00Z");
-    writeFileSync(join(legacyOnly, ".infraweaver.fix-memory.json"), JSON.stringify(legacy));
+    writeFileSync(join(legacyOnly, ".arkwarden.fix-memory.json"), JSON.stringify(legacy));
     expect(loadFixMemory(legacyOnly)).toHaveLength(1);
 
     const both = mkdtempSync(join(tmpdir(), "iw-fixmem-"));
@@ -188,8 +188,8 @@ describe("serialize / parse round-trip", () => {
       [captureProvenFix(concern()), captureProvenFix(concern({ rule_id: "trivy:AVD-AWS-0132" }))],
       "2026-08-12T00:00:00Z",
     );
-    writeFileSync(join(both, ".infraweaver.fix-library.json"), JSON.stringify(current));
-    writeFileSync(join(both, ".infraweaver.fix-memory.json"), JSON.stringify(legacy));
+    writeFileSync(join(both, ".arkwarden.fix-library.json"), JSON.stringify(current));
+    writeFileSync(join(both, ".arkwarden.fix-memory.json"), JSON.stringify(legacy));
     expect(loadFixMemory(both)).toHaveLength(2);
   });
 

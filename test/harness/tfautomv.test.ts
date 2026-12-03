@@ -23,7 +23,7 @@
  * common denominator is the block, and the gap between the two is not a
  * disagreement — it is G15's territory, checked in its own place.
  *
- * OPT-IN via `INFRAWEAVER_PLAN_ORACLE=1`, and refuses to skip silently: with the
+ * OPT-IN via `ARKWARDEN_PLAN_ORACLE=1`, and refuses to skip silently: with the
  * flag set and either binary missing, this throws rather than passing quietly.
  */
 
@@ -35,12 +35,12 @@ import { runStatic } from "./runner.ts";
 import { blockLevel, crossCheck, stripMovedBlocks, tfautomvAvailable } from "./tfautomv.ts";
 
 const FIXTURES = join(import.meta.dirname, "..", "fixtures");
-const ENABLED = process.env.INFRAWEAVER_PLAN_ORACLE === "1";
+const ENABLED = process.env.ARKWARDEN_PLAN_ORACLE === "1";
 const READY = ENABLED && terraformAvailable() && tfautomvAvailable();
 
 if (ENABLED && !READY) {
   throw new Error(
-    "INFRAWEAVER_PLAN_ORACLE=1 but `terraform` and/or `tfautomv` are not on PATH. Refusing to " +
+    "ARKWARDEN_PLAN_ORACLE=1 but `terraform` and/or `tfautomv` are not on PATH. Refusing to " +
       "skip silently — a cross-check that quietly runs against nothing is worse than one that is off.",
   );
 }
@@ -137,7 +137,7 @@ describe.skipIf(!READY)("I2 — tfautomv derives the same relocations we do", ()
 });
 
 describe.skipIf(READY)("I2 — tfautomv cross-check", () => {
-  it("is off — set INFRAWEAVER_PLAN_ORACLE=1 with terraform and tfautomv on PATH", () => {
+  it("is off — set ARKWARDEN_PLAN_ORACLE=1 with terraform and tfautomv on PATH", () => {
     expect(ENABLED).toBe(false);
   });
 });

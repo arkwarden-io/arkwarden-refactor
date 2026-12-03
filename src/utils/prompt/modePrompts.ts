@@ -243,7 +243,7 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
  * prompt: a FREE-FORM workflow prompt is IGNORED (and warned) so it can't steer a
  * managed/CI run — this is the security boundary. Two things are deliberately NOT
  * overridden: the internal JSON dispatch payload (trusted), and a recognised
- * `@infraweaver fix …` command (`isRemediationCommand`) — the comment-driven flow
+ * `@arkwarden fix …` command (`isRemediationCommand`) — the comment-driven flow
  * needs the structured command to reach the agent. Otherwise the workflow prompt is
  * used, and is required when no vetted mode supplies one.
  */
@@ -276,7 +276,7 @@ export function resolveEffectivePrompt(
 /**
  * Short aliases the control plane may send for a mode, mapped to the canonical
  * built-in name. The Cloud dispatch contract uses the terse `refresh` for the
- * RefreshRemediation sweep (see infraweaver-ui `remediation-dispatch.ts`'s
+ * RefreshRemediation sweep (see arkwarden-cloud `remediation-dispatch.ts`'s
  * `DispatchMode`); accepting it here lets a listener workflow forward
  * `client_payload.mode` verbatim instead of every consumer having to know the
  * engine's exact casing. Keyed lowercase.

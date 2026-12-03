@@ -11,7 +11,7 @@ import { mapWithConcurrency } from "#app/utils/concurrency";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 /**
- * Stale-fix self-healing. A Infraweaver remediation PR is "base + a minimal,
+ * Stale-fix self-healing. An Arkwarden remediation PR is "base + a minimal,
  * proven fix". When the base branch advances after the PR is opened, the PR goes
  * stale: its diff is computed against an old base, the concern may already be
  * resolved upstream (a human fixed it, or the base changed the file), or the
@@ -29,12 +29,12 @@ import type { OctokitWithPlugins } from "#app/utils/github/github";
  * and keeps the PR diff to exactly the fix).
  */
 
-// the branch-name conventions Infraweaver opens PRs under: `remediate/<group-id>`
-// (incl. `remediate/batch-<hash>`) for a fix and `infraweaver/generate-<slug>` for
-// a generation. The naming is the primary "this is Infraweaver's PR" signal.
-const REMEDIATION_BRANCH = /^(?:remediate\/|infraweaver\/generate-)/;
+// the branch-name conventions Arkwarden opens PRs under: `remediate/<group-id>`
+// (incl. `remediate/batch-<hash>`) for a fix and `arkwarden/generate-<slug>` for
+// a generation. The naming is the primary "this is Arkwarden's PR" signal.
+const REMEDIATION_BRANCH = /^(?:remediate\/|arkwarden\/generate-)/;
 
-/** true when `branch` is a Infraweaver remediation/generation branch. */
+/** true when `branch` is an Arkwarden remediation/generation branch. */
 export function isRemediationBranch(branch: string): boolean {
   return REMEDIATION_BRANCH.test(branch);
 }
@@ -152,7 +152,7 @@ export function listOpenRemediationPrs(ctx: {
 }
 
 /** core matcher: a NON-EMPTY identity string (a GitHub login or a git author
- * name) that belongs to a bot — Infraweaver's own, or any `[bot]` account. */
+ * name) that belongs to a bot — Arkwarden's own, or any `[bot]` account. */
 function matchesBotIdentity(identity: string): boolean {
   const normalized = identity.replace(/\[bot\]$/i, "").toLowerCase();
   return (
@@ -161,12 +161,12 @@ function matchesBotIdentity(identity: string): boolean {
 }
 
 /** a git author email belonging to a bot noreply account, e.g.
- * `infraweaver[bot]@users.noreply.github.com`. */
+ * `arkwarden[bot]@users.noreply.github.com`. */
 function isBotEmail(email: string): boolean {
   return /\[bot\]@/i.test(email);
 }
 
-/** true when a commit-author LOGIN is Infraweaver's bot (so a commit by it is NOT
+/** true when a commit-author LOGIN is Arkwarden's bot (so a commit by it is NOT
  * a human edit). A null/absent login is treated as non-human here for backward
  * compatibility of this login-only helper — but prefer {@link isBotCommit}, which
  * resolves an absent login via the commit's git identity rather than assuming
@@ -180,7 +180,7 @@ export function isBotActor(login: string | null | undefined): boolean {
 /** the authorship slice of a compareCommits entry that {@link isBotCommit} reads. */
 export interface CommitAuthorship {
   /** the GitHub user GitHub resolved from the commit's author email, or null when
-   * the email isn't linked to any account — true for Infraweaver's own `[bot]`
+   * the email isn't linked to any account — true for Arkwarden's own `[bot]`
    * noreply email AND for a human committing under an unverified email. */
   author?: { login?: string | null } | null;
   /** the raw git author identity from the commit object, present even when the
@@ -191,16 +191,16 @@ export interface CommitAuthorship {
 }
 
 /**
- * Decide whether a remediation-branch commit is Infraweaver's own (a bot commit,
+ * Decide whether a remediation-branch commit is Arkwarden's own (a bot commit,
  * safe to force-overwrite on refresh) or a human/third-party edit (must be
  * preserved — escalate instead of refresh).
  *
  * A resolved GitHub `author.login` is authoritative: a positive bot match is a
  * bot, a real login is a human. When the login is ABSENT — which happens both for
- * Infraweaver's own commits (its `infraweaver[bot]` noreply email doesn't map to a
+ * Arkwarden's own commits (its `arkwarden[bot]` noreply email doesn't map to a
  * GitHub account) and for a human committing under an unverified email — fall
  * back to the commit's git identity: only a recognised bot name/email
- * (`infraweaver[bot]`, any `[bot]`) counts as a bot; ANY other identity is treated
+ * (`arkwarden[bot]`, any `[bot]`) counts as a bot; ANY other identity is treated
  * as a human edit. This is the conservative direction on purpose — a missed bot
  * commit costs one skipped auto-refresh, whereas a missed human commit is a
  * force-push that destroys their work.
@@ -253,17 +253,17 @@ export const DEFAULT_SELF_HEAL_MAX_ATTEMPTS = 3;
 /** the per-attempt label the sweep stamps on a PR each time it self-heals a red
  * CI, so the retry budget survives across stateless runs. Accumulating (add-only):
  * the attempt count is how many are present. */
-const SELF_HEAL_ATTEMPT_LABEL = /^infraweaver-self-heal-attempt-\d+$/;
+const SELF_HEAL_ATTEMPT_LABEL = /^arkwarden-self-heal-attempt-\d+$/;
 
 /** count of self-heal attempts already recorded on a PR, from its accumulated
- * `infraweaver-self-heal-attempt-N` labels. */
+ * `arkwarden-self-heal-attempt-N` labels. */
 export function selfHealAttempts(labels: string[]): number {
   return labels.filter((l) => SELF_HEAL_ATTEMPT_LABEL.test(l)).length;
 }
 
 /** the label to stamp when recording the next self-heal attempt (1-based). */
 export function nextSelfHealLabel(attempts: number): string {
-  return `infraweaver-self-heal-attempt-${attempts + 1}`;
+  return `arkwarden-self-heal-attempt-${attempts + 1}`;
 }
 
 /**
@@ -275,7 +275,7 @@ export function nextSelfHealLabel(attempts: number): string {
  *    `current` → `skip` (the fix is still derived against the live base).
  *  - a branch whose own CI is red (and base unchanged) is `checks_failing` →
  *    `refresh`: re-derive the fix on the current base and re-prove it (the
- *    self-heal case — a failed plan/test/policy on Infraweaver's own PR). Two guards
+ *    self-heal case — a failed plan/test/policy on Arkwarden's own PR). Two guards
  *    stop this looping forever: (1) if it is ALREADY labelled needs-human and the
  *    base hasn't moved, re-deriving would only reproduce the same failing fix, so
  *    `skip`; (2) once `selfHealAttempts` reaches `maxSelfHealAttempts` (default 3)
@@ -488,7 +488,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
     name: "list_remediation_prs",
     description:
       `List the repo's OPEN ${PRODUCT_NAME} remediation/generation PRs (branches \`remediate/<id>\` or ` +
-      "`infraweaver/generate-<slug>`) with their staleness, so a refresh sweep knows which to act on. For each " +
+      "`arkwarden/generate-<slug>`) with their staleness, so a refresh sweep knows which to act on. For each " +
       "PR it compares the head branch against its base and returns `base_behind_by` (how many commits the " +
       "base advanced since the PR was opened), `head_ahead_by`, `has_non_bot_commits` (a human pushed to the " +
       "branch), the `group_id`, labels, and a `recommended_action`: `skip` (still current), `refresh` (base " +
@@ -499,7 +499,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
       "`terraform plan`, a failing module test, a policy gate) is recommended for `refresh` even when its base " +
       "hasn't moved — self-heal — unless it's already labelled needs-human (then it's left for a human to avoid " +
       "a loop). Self-heal is bounded: each PR carries `self_heal_attempts` (counted from its " +
-      "`infraweaver-self-heal-attempt-N` labels) and after the cap (3) a still-red PR is recommended for `escalate`, " +
+      "`arkwarden-self-heal-attempt-N` labels) and after the cap (3) a still-red PR is recommended for `escalate`, " +
       "not `refresh`, so it can't loop forever. Read-only. Use it as the first step of RefreshRemediation.",
     parameters: ListRemediationPrsParams,
     execute: execute(async ({ limit }) => {
@@ -538,7 +538,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
           ];
           // resolve each commit via login when present, else its git identity —
           // a human commit whose email isn't linked to a GitHub account (null
-          // login) must NOT be mistaken for Infraweaver's bot and force-overwritten.
+          // login) must NOT be mistaken for Arkwarden's bot and force-overwritten.
           const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
           const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
           const checks = await readChecksState(ctx, owner, repo, pr.head.sha);

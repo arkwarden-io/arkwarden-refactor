@@ -16,7 +16,7 @@ import {
 } from "#app/mcp/terraform/iacLanguages";
 
 function workspace(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-iac-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-iac-"));
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
     mkdirSync(join(abs, ".."), { recursive: true });

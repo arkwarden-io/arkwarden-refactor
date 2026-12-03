@@ -23,7 +23,7 @@ provider "aws" {
 variable "bucket_name" {
   description = "Name of this environment's log bucket."
   type        = string
-  default     = "infraweaver-fixture-dev-logs"
+  default     = "arkwarden-fixture-dev-logs"
 }
 
 resource "aws_s3_bucket" "logs" {

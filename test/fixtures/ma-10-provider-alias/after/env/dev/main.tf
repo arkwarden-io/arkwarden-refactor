@@ -39,7 +39,7 @@ module "replica" {
     aws = aws.replica
   }
 
-  bucket_name        = "infraweaver-fixture-dev-replica"
+  bucket_name        = "arkwarden-fixture-dev-replica"
   versioning_enabled = true
 
   tags = {

@@ -83,7 +83,7 @@ let tempDir: string;
 beforeEach(() => {
   vi.resetAllMocks();
   tempDir = mkdtempSync(join(tmpdir(), "iw-shellnet-"));
-  vi.stubEnv("INFRAWEAVER_TEMP_DIR", tempDir);
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", tempDir);
   vi.stubEnv("CI", "true");
   vi.stubEnv("GITHUB_WORKSPACE", "/work/repo");
 });

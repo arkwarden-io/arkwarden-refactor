@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_iam_policy" "readonly" {
-  name        = "infraweaver-fixture-dev-readonly"
+  name        = "arkwarden-fixture-dev-readonly"
   description = "Read-only access to the dev data bucket."
 
   policy = jsonencode({
@@ -32,8 +32,8 @@ resource "aws_iam_policy" "readonly" {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:ListBucket"]
         Resource = [
-          "arn:aws:s3:::infraweaver-fixture-dev-data",
-          "arn:aws:s3:::infraweaver-fixture-dev-data/*",
+          "arn:aws:s3:::arkwarden-fixture-dev-data",
+          "arn:aws:s3:::arkwarden-fixture-dev-data/*",
         ]
       },
     ]

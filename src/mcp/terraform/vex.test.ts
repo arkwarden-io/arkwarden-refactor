@@ -35,7 +35,7 @@ const SIGNATURE = {
   algorithm: "Ed25519" as const,
   public_key: "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----\n",
   fingerprint_sha256: "ab".repeat(32),
-  detached_signature: "infraweaver-vex.cdx.json.sig",
+  detached_signature: "arkwarden-vex.cdx.json.sig",
 };
 
 function doc(concerns: Concern[]) {
@@ -72,7 +72,7 @@ describe("buildVexDocument", () => {
     ]);
     expect(v.affects).toEqual([{ ref: "file:networking/main.tf" }]);
     expect(v.properties).toContainEqual({
-      name: "infraweaver:line",
+      name: "arkwarden:line",
       value: "42",
     });
   });
@@ -115,26 +115,26 @@ describe("buildVexDocument", () => {
       signature: SIGNATURE,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "infraweaver:signature:algorithm",
+      name: "arkwarden:signature:algorithm",
       value: "Ed25519",
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "infraweaver:signature:public_key",
+      name: "arkwarden:signature:public_key",
       value: SIGNATURE.public_key,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "infraweaver:signature:fingerprint_sha256",
+      name: "arkwarden:signature:fingerprint_sha256",
       value: SIGNATURE.fingerprint_sha256,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "infraweaver:signature:detached_signature",
+      name: "arkwarden:signature:detached_signature",
       value: SIGNATURE.detached_signature,
     });
   });
 
   it("carries no signature properties when unsigned", () => {
     const names = doc([concern()]).metadata.properties.map((p) => p.name);
-    expect(names.filter((x) => x.startsWith("infraweaver:signature"))).toEqual([]);
+    expect(names.filter((x) => x.startsWith("arkwarden:signature"))).toEqual([]);
   });
 
   it("declares CycloneDX 1.7 (ECMA-424 2nd ed.)", () => {
@@ -234,10 +234,10 @@ describe("buildVexDocument — document metadata", () => {
     expect(d.version).toBe(1);
     expect(d.metadata.timestamp).toBe(WHEN);
     expect(d.metadata.tools).toEqual({
-      components: [{ type: "application", name: "infraweaver", version: "0.3.0" }],
+      components: [{ type: "application", name: "arkwarden", version: "0.3.0" }],
     });
     expect(d.metadata.properties[0]).toEqual({
-      name: "infraweaver:honesty",
+      name: "arkwarden:honesty",
       value: HONESTY_NOTE,
     });
   });
@@ -250,7 +250,7 @@ describe("buildVexDocument — document metadata", () => {
   it("identifies the scanned workspace as the subject component", () => {
     expect(doc([concern()]).metadata.component).toEqual({
       type: "application",
-      "bom-ref": "infraweaver:workspace",
+      "bom-ref": "arkwarden:workspace",
       name: "acme/infra@main",
     });
   });
@@ -288,7 +288,7 @@ describe("buildVexDocument — file components", () => {
     const d = doc([concern({ location: { file, line: 3 } })]);
     expect(d.components[0]?.name).toBe(file);
     expect(d.vulnerabilities[0]?.properties).toContainEqual({
-      name: "infraweaver:file",
+      name: "arkwarden:file",
       value: file,
     });
   });
@@ -321,10 +321,10 @@ describe("buildVexDocument — per-vulnerability payload", () => {
       .vulnerabilities[0]!;
     expect(v.ratings).toEqual([{ severity: "critical", method: "other" }]);
     expect(v.properties).toEqual([
-      { name: "infraweaver:concern_id", value: "abc123" },
-      { name: "infraweaver:file", value: "main.tf" },
-      { name: "infraweaver:line", value: "7" },
-      { name: "infraweaver:verification_status", value: "fail" },
+      { name: "arkwarden:concern_id", value: "abc123" },
+      { name: "arkwarden:file", value: "main.tf" },
+      { name: "arkwarden:line", value: "7" },
+      { name: "arkwarden:verification_status", value: "fail" },
     ]);
   });
 
@@ -345,7 +345,7 @@ describe("buildVexDocument — per-vulnerability payload", () => {
         "the workload uses — a human decision)",
     );
     expect(v.properties).toContainEqual({
-      name: "infraweaver:verification_status",
+      name: "arkwarden:verification_status",
       value: "not-code-verifiable",
     });
   });

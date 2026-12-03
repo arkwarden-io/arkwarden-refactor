@@ -1,15 +1,15 @@
 # Example: trigger a fix from a PR/issue comment.
 #
-# Comment `@infraweaver fix …` on an issue or PR and Infraweaver scopes the run to
+# Comment `@arkwarden fix …` on an issue or PR and Arkwarden scopes the run to
 # what you asked:
-#   @infraweaver fix #<concern-id>        — fix exactly one concern
-#   @infraweaver fix all high-severity    — fix every concern at/above a severity
-#   @infraweaver fix main.tf              — fix one file's group
-#   @infraweaver fix all                  — fix everything (still bounded by max_prs)
+#   @arkwarden fix #<concern-id>        — fix exactly one concern
+#   @arkwarden fix all high-severity    — fix every concern at/above a severity
+#   @arkwarden fix main.tf              — fix one file's group
+#   @arkwarden fix all                  — fix everything (still bounded by max_prs)
 #
-# The comment body is forwarded as `command`; Infraweaver parses the `@infraweaver fix …` scope.
+# The comment body is forwarded as `command`; Arkwarden parses the `@arkwarden fix …` scope.
 
-name: infraweaver-comment-fix
+name: arkwarden-comment-fix
 
 on:
   issue_comment:
@@ -19,16 +19,16 @@ permissions:
   contents: write
   pull-requests: write
 
-# Serialise repeat `@infraweaver fix` comments on the same issue/PR.
+# Serialise repeat `@arkwarden fix` comments on the same issue/PR.
 concurrency:
-  group: infraweaver-comment-fix-${{ github.event.issue.number }}
+  group: arkwarden-comment-fix-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
   comment-fix:
-    # Only run on an actual @infraweaver fix command from a collaborator.
+    # Only run on an actual @arkwarden fix command from a collaborator.
     if: >-
-      contains(github.event.comment.body, '@infraweaver fix') &&
+      contains(github.event.comment.body, '@arkwarden fix') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -60,11 +60,11 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Infraweaver
-        uses: arkwarden-io/infraweaver-action@v0.4
+      - name: Run Arkwarden
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: remediate
-          # Forward the comment — Infraweaver reads the `@infraweaver fix …` scope from it.
+          # Forward the comment — Arkwarden reads the `@arkwarden fix …` scope from it.
           command: ${{ github.event.comment.body }}
           # restricted: feature-branch push only — enough to open a PR. The comment
           # body is untrusted text, so keep the blast radius narrow (no direct

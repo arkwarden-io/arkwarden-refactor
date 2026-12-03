@@ -1,15 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  type InfraweaverTool,
-  PROGRESS_HEARTBEAT_MS,
-  withProgressHeartbeat,
-} from "#app/mcp/shared";
+import { type ArkwardenTool, PROGRESS_HEARTBEAT_MS, withProgressHeartbeat } from "#app/mcp/shared";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function slowTool(finish: Promise<string>): InfraweaverTool {
-  return { name: "terraform_scan", description: "", execute: () => finish } as InfraweaverTool;
+function slowTool(finish: Promise<string>): ArkwardenTool {
+  return { name: "terraform_scan", description: "", execute: () => finish } as ArkwardenTool;
 }
 
 describe("withProgressHeartbeat", () => {
@@ -35,7 +31,7 @@ describe("withProgressHeartbeat", () => {
       execute: async () => {
         throw new Error("init failed");
       },
-    } as InfraweaverTool);
+    } as ArkwardenTool);
     const reportProgress = vi.fn(async (_progress: { progress: number }) => {});
 
     await expect(tool.execute?.({}, { reportProgress } as never)).rejects.toThrow("init failed");

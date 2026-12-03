@@ -48,8 +48,8 @@ describe("CommitInfoTool", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "infraweaver-commitinfo-"));
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", tempDir);
+    tempDir = mkdtempSync(join(tmpdir(), "arkwarden-commitinfo-"));
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", tempDir);
   });
 
   afterEach(() => {
@@ -120,15 +120,15 @@ describe("CommitInfoTool", () => {
     expect(diff).toContain("(binary file or no changes)");
   });
 
-  it("errors when INFRAWEAVER_TEMP_DIR is not set", async () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "");
+  it("errors when ARKWARDEN_TEMP_DIR is not set", async () => {
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "");
     const { ctx } = makeCtx(fullCommit);
     const result = await runTool(CommitInfoTool(ctx), {
       sha: "abc1234def5678",
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("INFRAWEAVER_TEMP_DIR not set");
+    expect(result.content[0].text).toContain("ARKWARDEN_TEMP_DIR not set");
   });
 
   it("surfaces API failures as tool errors", async () => {

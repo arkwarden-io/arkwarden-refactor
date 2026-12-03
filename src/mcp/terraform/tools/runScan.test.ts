@@ -25,7 +25,7 @@ import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-run-scan-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-run-scan-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);

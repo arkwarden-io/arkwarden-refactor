@@ -45,7 +45,7 @@ describe("scoreDelta", () => {
 
   it("scores a finding outside any resource by its file", () => {
     const pin = { ...labels, introduced_resources: [], introduced_files: ["versions.tf"] };
-    const found = { resource: null, rule: "infraweaver:unpinned-provider-version" };
+    const found = { resource: null, rule: "arkwarden:unpinned-provider-version" };
     expect(scoreDelta(pin, [{ ...found, file: "versions.tf" }])).toMatchObject({
       precision: 1,
       recall: 1,

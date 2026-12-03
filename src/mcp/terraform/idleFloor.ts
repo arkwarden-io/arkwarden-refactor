@@ -500,7 +500,7 @@ export function renderCostMarkdown(report: IdleFloorReport, toolVersion: string)
     "",
     "---",
     "",
-    `generated-by: infraweaver ${toolVersion}${provenance ? ` · prices: ${provenance}` : ""}`,
+    `generated-by: arkwarden ${toolVersion}${provenance ? ` · prices: ${provenance}` : ""}`,
     "",
   );
   return lines.join("\n");

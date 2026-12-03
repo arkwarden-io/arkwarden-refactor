@@ -27,7 +27,7 @@ locals {
 resource "aws_s3_bucket" "data" {
   for_each = local.buckets
 
-  bucket = "infraweaver-fixture-dev-${each.key}"
+  bucket = "arkwarden-fixture-dev-${each.key}"
 
   tags = {
     Environment = "dev"

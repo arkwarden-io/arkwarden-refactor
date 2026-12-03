@@ -4,7 +4,7 @@ import arg from "arg";
 import { redactPlanJson } from "#app/mcp/terraform/planRedact";
 
 /**
- * `infraweaver redact-plan <plan.json> --out <redacted.json>` — the one step
+ * `arkwarden redact-plan <plan.json> --out <redacted.json>` — the one step
  * between a credentialed `terraform plan` and an agent job that has no
  * credentials. Run it in the job that holds them; hand only its output on.
  *

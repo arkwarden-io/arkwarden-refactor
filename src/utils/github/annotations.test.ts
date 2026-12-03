@@ -34,7 +34,7 @@ describe("buildFindingAnnotations", () => {
     expect(out[0]).toMatchObject({
       level: "error",
       message: "S3 bucket is not encrypted — Add encryption",
-      title: "Infraweaver: trivy:AVD-AWS-0088",
+      title: "Arkwarden: trivy:AVD-AWS-0088",
       file: "main.tf",
       startLine: 12,
     });

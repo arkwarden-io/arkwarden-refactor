@@ -16,7 +16,7 @@ const tempDirs: string[] = [];
 /** A git work tree (nothing committed) holding `files` — the gate asks git
  *  whether a plan JSON is committed, and refuses one it cannot vouch for. */
 function makeDir(files: Record<string, string> = {}, opts: { git?: boolean } = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-policy-gate-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-policy-gate-"));
   tempDirs.push(dir);
   if (opts.git !== false) execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
   for (const [rel, content] of Object.entries(files)) {

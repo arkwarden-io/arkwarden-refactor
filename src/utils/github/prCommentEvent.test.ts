@@ -6,7 +6,7 @@ const event = (over: Record<string, unknown> = {}, issue: Record<string, unknown
   issue: { number: 39, title: "t", pull_request: { url: "u" }, ...issue },
   comment: {
     id: 555,
-    body: "@infraweaver apply",
+    body: "@arkwarden apply",
     user: { login: "dev" },
     author_association: "MEMBER",
   },
@@ -18,7 +18,7 @@ describe("parsePrCommentEvent", () => {
     expect(parsePrCommentEvent("issue_comment", event())).toEqual({
       number: 39,
       commentId: 555,
-      body: "@infraweaver apply",
+      body: "@arkwarden apply",
       author: "dev",
       association: "MEMBER",
     });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { runInfraweaverCli } from "#app/runCli";
+import { runArkwardenCli } from "#app/runCli";
 import { discardOidcHandoff, reexecWithoutOidc } from "#app/utils/oidcHandoff";
 
 // First, before anything else exists in this process: when the job's OIDC request variables
@@ -19,6 +19,6 @@ try {
 // a handoff the engine never picked up (the bootstrap failed before the CLI started)
 process.once("exit", discardOidcHandoff);
 
-await runInfraweaverCli({
+await runArkwardenCli({
   cliArgs: ["gha"],
 });

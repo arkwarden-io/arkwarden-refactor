@@ -18,7 +18,7 @@
  *
  * HOW THEY CROSS. The new process needs them for the token exchange, the run-token claim and
  * keyless signing, so the old one writes them to a 0600 file in a fresh 0700 directory and
- * names the file in `INFRAWEAVER_OIDC_HANDOFF`. That variable is only a path, and it is also the
+ * names the file in `ARKWARDEN_OIDC_HANDOFF`. That variable is only a path, and it is also the
  * marker that tells the new process it is the re-exec. The process that runs the engine calls
  * {@link adoptHandedOffOidc} first thing: it reads the file, deletes it and the directory,
  * unsets the variable and keeps the credentials in memory only. They are never in an
@@ -44,7 +44,7 @@ const TOKEN_VAR = "ACTIONS_ID_TOKEN_REQUEST_TOKEN";
 const OIDC_VARS = [URL_VAR, TOKEN_VAR] as const;
 
 /** Names the handoff file; present only in the process a re-exec started. */
-export const HANDOFF_VAR = "INFRAWEAVER_OIDC_HANDOFF";
+export const HANDOFF_VAR = "ARKWARDEN_OIDC_HANDOFF";
 const HANDOFF_DIR_PREFIX = "iw-oidc-";
 const HANDOFF_FILE = "creds.json";
 
@@ -103,7 +103,7 @@ function defaultDeps(): ReexecDeps {
     env: {
       url: runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL,
       token: runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
-      handoff: actionEnv.INFRAWEAVER_OIDC_HANDOFF,
+      handoff: actionEnv.ARKWARDEN_OIDC_HANDOFF,
     },
     tempRoot: () => (runnerTemp && isAbsolute(runnerTemp) ? runnerTemp : tmpdir()),
   };
@@ -173,7 +173,7 @@ export function reexecWithoutOidc(deps: ReexecDeps = defaultDeps()): ReexecOutco
 
 /** Remove a handoff the engine never picked up (a bootstrap that failed before the CLI ran). */
 export function discardOidcHandoff(): void {
-  const file = actionEnv.INFRAWEAVER_OIDC_HANDOFF;
+  const file = actionEnv.ARKWARDEN_OIDC_HANDOFF;
   if (file && isHandoffPath(file)) rmSync(dirname(file), { recursive: true, force: true });
 }
 

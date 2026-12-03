@@ -196,7 +196,7 @@ describe("acquireNewToken — OIDC path", () => {
     await expect(acquireNewToken()).resolves.toBe("installation-token");
 
     expect(oidcFetch).toHaveBeenCalledWith(
-      "https://token.example/?api-version=2&audience=infraweaver-api",
+      "https://token.example/?api-version=2&audience=arkwarden-api",
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: "Bearer req-token" }),
       }),
@@ -354,7 +354,7 @@ describe("acquireNewToken — no OIDC", () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
 
     await expect(acquireNewToken()).rejects.toThrow(
-      "missing `permissions: id-token: write` on the Infraweaver workflow job",
+      "missing `permissions: id-token: write` on the Arkwarden workflow job",
     );
   });
 

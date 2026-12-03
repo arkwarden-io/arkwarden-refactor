@@ -1,35 +1,33 @@
 import { describe, expect, it } from "vitest";
 import {
+  arkwardenMcpName,
   extractMcpToolRefs,
   findDanglingPromptToolRefs,
   formatMcpToolRef,
-  infraweaverMcpName,
 } from "#app/external";
 
 describe("formatMcpToolRef", () => {
   it("formats claude tool refs with the mcp__ prefix", () => {
-    expect(formatMcpToolRef("claude", "select_mode")).toBe("mcp__infraweaver__select_mode");
+    expect(formatMcpToolRef("claude", "select_mode")).toBe("mcp__arkwarden__select_mode");
   });
 
   it("formats opencode tool refs with the server-name prefix", () => {
-    expect(formatMcpToolRef("opencode", "select_mode")).toBe("infraweaver_select_mode");
+    expect(formatMcpToolRef("opencode", "select_mode")).toBe("arkwarden_select_mode");
   });
 
   it("uses the shared mcp server name constant", () => {
-    expect(formatMcpToolRef("claude", "push_branch")).toBe(
-      `mcp__${infraweaverMcpName}__push_branch`,
-    );
+    expect(formatMcpToolRef("claude", "push_branch")).toBe(`mcp__${arkwardenMcpName}__push_branch`);
   });
 });
 describe("extractMcpToolRefs", () => {
   it("finds opencode-style refs", () => {
     expect(
-      extractMcpToolRefs("opencode", "call infraweaver_select_mode then infraweaver_scan"),
+      extractMcpToolRefs("opencode", "call arkwarden_select_mode then arkwarden_scan"),
     ).toEqual(["select_mode", "scan"]);
   });
 
   it("finds claude-style refs", () => {
-    expect(extractMcpToolRefs("claude", "call mcp__infraweaver__select_mode")).toEqual([
+    expect(extractMcpToolRefs("claude", "call mcp__arkwarden__select_mode")).toEqual([
       "select_mode",
     ]);
   });
@@ -39,11 +37,11 @@ describe("extractMcpToolRefs", () => {
   // never a registered name — so a prompt carrying the other dialect reported
   // drift that did not exist and failed every run on the repo.
   it("does not match the opencode prefix inside a claude-style ref", () => {
-    expect(extractMcpToolRefs("opencode", "see mcp__infraweaver__select_mode")).toEqual([]);
+    expect(extractMcpToolRefs("opencode", "see mcp__arkwarden__select_mode")).toEqual([]);
   });
 
   it("does not match a prefix glued to a preceding word character", () => {
-    expect(extractMcpToolRefs("opencode", "xinfraweaver_scan")).toEqual([]);
+    expect(extractMcpToolRefs("opencode", "xarkwarden_scan")).toEqual([]);
   });
 });
 
@@ -52,7 +50,7 @@ describe("findDanglingPromptToolRefs", () => {
     expect(
       findDanglingPromptToolRefs({
         agentId: "opencode",
-        prompt: "use infraweaver_scan, infraweaver_ghost and infraweaver_scan again",
+        prompt: "use arkwarden_scan, arkwarden_ghost and arkwarden_scan again",
         toolNames: ["scan", "select_mode"],
       }),
     ).toEqual(["ghost"]);
@@ -62,7 +60,7 @@ describe("findDanglingPromptToolRefs", () => {
     expect(
       findDanglingPromptToolRefs({
         agentId: "claude",
-        prompt: "mcp__infraweaver__scan and mcp__infraweaver__select_mode",
+        prompt: "mcp__arkwarden__scan and mcp__arkwarden__select_mode",
         toolNames: ["scan", "select_mode"],
       }),
     ).toEqual([]);
@@ -74,7 +72,7 @@ describe("findDanglingPromptToolRefs", () => {
     expect(() =>
       findDanglingPromptToolRefs({
         agentId: "opencode",
-        prompt: "my README says infraweaver_totally_made_up",
+        prompt: "my README says arkwarden_totally_made_up",
         toolNames: [],
       }),
     ).not.toThrow();

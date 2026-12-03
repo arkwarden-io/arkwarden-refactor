@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "logs" {
-  bucket = "infraweaver-fixture-prod-logs"
+  bucket = "arkwarden-fixture-prod-logs"
 
   tags = {
     Environment = "prod"

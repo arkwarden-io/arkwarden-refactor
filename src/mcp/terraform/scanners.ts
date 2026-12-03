@@ -86,7 +86,7 @@ import {
   skipped,
 } from "#app/mcp/terraform/types";
 import { TreeSnapshot } from "#app/mcp/treeSnapshot";
-import { bootstrapInfraweaverDataDir, INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
+import { ARKWARDEN_DATA_DIR, bootstrapArkwardenDataDir } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import { liveEnv, runnerEnv } from "#app/utils/processEnv";
@@ -341,13 +341,13 @@ const DEFAULT_INIT_CONCURRENCY = 3;
 const MAX_INIT_CONCURRENCY = 8;
 
 /**
- * How many `terraform init`s may run at once: `INFRAWEAVER_INIT_CONCURRENCY`
+ * How many `terraform init`s may run at once: `ARKWARDEN_INIT_CONCURRENCY`
  * (1 restores the old one-at-a-time order), else 3. Anything that is not a
  * positive integer falls back to the default; the ceiling keeps a typo from
  * fanning out a download per root.
  */
 export function initConcurrency(env: NodeJS.ProcessEnv = liveEnv()): number {
-  const raw = env.INFRAWEAVER_INIT_CONCURRENCY?.trim();
+  const raw = env.ARKWARDEN_INIT_CONCURRENCY?.trim();
   if (!raw || !/^\d+$/.test(raw)) return DEFAULT_INIT_CONCURRENCY;
   const n = Number(raw);
   return n >= 1 ? Math.min(n, MAX_INIT_CONCURRENCY) : DEFAULT_INIT_CONCURRENCY;
@@ -1044,7 +1044,7 @@ export interface UntrustedTflintSetup extends Disposable {
 
 const dataDirWritable = (): boolean => {
   try {
-    accessSync(INFRAWEAVER_DATA_DIR, fsConstants.W_OK);
+    accessSync(ARKWARDEN_DATA_DIR, fsConstants.W_OK);
     return true;
   } catch {
     return false;
@@ -1059,16 +1059,16 @@ const dataDirWritable = (): boolean => {
  *  is then not run on an untrusted tree. */
 function untrustedTflintBase(): string | undefined {
   if (runnerEnv.CI !== "true") return undefined;
-  if (dataDirWritable()) return INFRAWEAVER_DATA_DIR;
+  if (dataDirWritable()) return ARKWARDEN_DATA_DIR;
   try {
-    bootstrapInfraweaverDataDir();
+    bootstrapArkwardenDataDir();
   } catch (error) {
     log.info(
-      `» could not make ${INFRAWEAVER_DATA_DIR} for the untrusted-tree scanners: ${errorMessage(error)}`,
+      `» could not make ${ARKWARDEN_DATA_DIR} for the untrusted-tree scanners: ${errorMessage(error)}`,
     );
     return undefined;
   }
-  return dataDirWritable() ? INFRAWEAVER_DATA_DIR : undefined;
+  return dataDirWritable() ? ARKWARDEN_DATA_DIR : undefined;
 }
 
 const isPlainEntry = (path: string, kind: "dir" | "file"): boolean => {
@@ -1722,7 +1722,7 @@ export function checkovArgs(
   // location"). `--quiet` already suppresses the progress banner.
   //
   // `--download-external-modules true` (off by default in checkov, and in
-  // Infraweaver) makes checkov resolve and scan INSIDE registry/git modules. The
+  // Arkwarden) makes checkov resolve and scan INSIDE registry/git modules. The
   // refactor `b.4` path (adopting a third-party module) MUST turn this on: a
   // naive re-scan with it off stops looking inside the adopted module, so a pile
   // of findings would vanish without being fixed — a false ✗→✓ ("finding-

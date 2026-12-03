@@ -1,4 +1,4 @@
-# Example: GitHub-native integration — surface Infraweaver's findings in the
+# Example: GitHub-native integration — surface Arkwarden's findings in the
 # Security tab (Code Scanning), as inline PR annotations, and as a PR gate that
 # fails ONLY on NEW high/critical findings (never the pre-existing backlog).
 #
@@ -7,18 +7,18 @@
 #     tab + inline annotations on the PR's "Files changed" view.
 #   • The action itself also emits inline ::error/::warning annotations per finding.
 #   • A gate step that fails the check on `findings-gate == fail` — i.e. a NEW
-#     high/critical finding relative to a committed `.infraweaver.baseline.json`.
+#     high/critical finding relative to a committed `.arkwarden.baseline.json`.
 #     A messy first scan (no baseline yet) won't bury you: commit the baseline once
 #     (the findings-count/SARIF make the backlog visible) and the gate then tracks
 #     only what's newly introduced.
 #
-# Infraweaver NEVER merges or deploys — this gate is for HUMAN review, and the
+# Arkwarden NEVER merges or deploys — this gate is for HUMAN review, and the
 # ✗→✓ re-scan proof is the evidence, not a trigger.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: infraweaver-code-scanning
+name: arkwarden-code-scanning
 
 on:
   pull_request:
@@ -32,7 +32,7 @@ permissions:
   checks: write # check run + annotations
 
 concurrency:
-  group: infraweaver-code-scanning-${{ github.event.pull_request.number }}
+  group: arkwarden-code-scanning-${{ github.event.pull_request.number }}
   cancel-in-progress: true # a newer push supersedes the in-flight scan
 
 jobs:
@@ -69,8 +69,8 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Assess (read-only scan)
-        id: infraweaver
-        uses: arkwarden-io/infraweaver-action@v0.4
+        id: arkwarden
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: assess
           scan_scope: diff # only the Terraform changed in this PR
@@ -79,25 +79,25 @@ jobs:
       # Upload the normalised SARIF so findings land in the Security tab + as inline
       # annotations. `if: always()` so a failing gate later still publishes them.
       - name: Upload SARIF to Code Scanning
-        if: always() && steps.infraweaver.outputs.findings-sarif-path != ''
+        if: always() && steps.arkwarden.outputs.findings-sarif-path != ''
         continue-on-error: true # don't fail the gate if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
         with:
-          sarif_file: ${{ steps.infraweaver.outputs.findings-sarif-path }}
-          category: infraweaver
+          sarif_file: ${{ steps.arkwarden.outputs.findings-sarif-path }}
+          category: arkwarden
 
       # Gate the PR on NEW high/critical findings only (the baseline keeps the
       # pre-existing backlog from failing every PR). Only `pass` passes:
       # `inconclusive` (a scanner did not run, as on a fork pull request) fails
       # the check too, so a required check never goes green unchecked.
       - name: Gate on new high/critical findings
-        if: steps.infraweaver.outputs.findings-gate != 'pass'
+        if: steps.arkwarden.outputs.findings-gate != 'pass'
         env:
-          GATE: ${{ steps.infraweaver.outputs.findings-gate }}
-          NEW_COUNT: ${{ steps.infraweaver.outputs.findings-new-count }}
+          GATE: ${{ steps.arkwarden.outputs.findings-gate }}
+          NEW_COUNT: ${{ steps.arkwarden.outputs.findings-new-count }}
         run: |
           if [ "$GATE" = "fail" ]; then
-            echo "::error::Infraweaver gate failed — $NEW_COUNT new finding(s), high/critical present. See the Security tab + inline annotations."
+            echo "::error::Arkwarden gate failed — $NEW_COUNT new finding(s), high/critical present. See the Security tab + inline annotations."
           else
             echo "::error::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
           fi

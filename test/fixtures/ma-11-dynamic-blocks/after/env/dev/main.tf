@@ -23,7 +23,7 @@ provider "aws" {
 module "web" {
   source = "../../modules/sg"
 
-  name        = "infraweaver-fixture-dev-web"
+  name        = "arkwarden-fixture-dev-web"
   description = "Web tier"
   vpc_id      = "vpc-0fixture00000dev"
 

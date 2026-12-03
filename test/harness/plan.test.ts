@@ -17,7 +17,7 @@
  * OPT-IN, and deliberately so. Each root needs a `terraform init` (a provider
  * download on a cold cache) followed by a plan, so running this on every
  * `pnpm test` would add minutes to a suite people run constantly and would fail
- * offline. It runs when `INFRAWEAVER_PLAN_ORACLE=1` is set — which CI does — and
+ * offline. It runs when `ARKWARDEN_PLAN_ORACLE=1` is set — which CI does — and
  * skips loudly otherwise.
  *
  * Skipping is not the same as passing, and the fixture suite says so separately:
@@ -32,12 +32,12 @@ import { configSignatures, moveSafety, planTree, terraformAvailable } from "./pl
 import { runStatic } from "./runner.ts";
 
 const FIXTURES = join(import.meta.dirname, "..", "fixtures");
-const ENABLED = process.env.INFRAWEAVER_PLAN_ORACLE === "1";
+const ENABLED = process.env.ARKWARDEN_PLAN_ORACLE === "1";
 const HAVE_TF = ENABLED && terraformAvailable();
 
 if (ENABLED && !HAVE_TF) {
   throw new Error(
-    "INFRAWEAVER_PLAN_ORACLE=1 but no `terraform` on PATH. Refusing to skip silently — " +
+    "ARKWARDEN_PLAN_ORACLE=1 but no `terraform` on PATH. Refusing to skip silently — " +
       "an oracle that quietly does nothing is worse than one that is off.",
   );
 }
@@ -167,7 +167,7 @@ describe.skipIf(!HAVE_TF)("O1 — state-move safety (real terraform, prior state
 });
 
 describe.skipIf(HAVE_TF)("plan oracle", () => {
-  it("is off — set INFRAWEAVER_PLAN_ORACLE=1 with terraform on PATH to run it", () => {
+  it("is off — set ARKWARDEN_PLAN_ORACLE=1 with terraform on PATH to run it", () => {
     expect(ENABLED).toBe(false);
   });
 });

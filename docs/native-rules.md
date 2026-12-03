@@ -1,10 +1,10 @@
 # The native rule pack
 
-Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
+Almost everything Arkwarden reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
 Twenty-one findings are the exception, because no upstream scanner can produce them. They carry
-`source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
+`source: arkwarden` and a `rule_id` of `arkwarden:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
 
@@ -352,7 +352,7 @@ nothing in the diff explains why.
 **Asserts:** the installed AWS provider marks this `aws_s3_bucket` argument deprecated — or no longer
 declares it at all — because the **provider v4 split** moved it to a standalone resource.
 
-**Does not assert:** that the configuration is broken today, or that Infraweaver will fix it. A
+**Does not assert:** that the configuration is broken today, or that Arkwarden will fix it. A
 deprecated argument still plans and applies.
 
 Provider v4 took thirteen arguments off `aws_s3_bucket` and gave each one its own resource. It is the
@@ -666,7 +666,7 @@ that matters most.
 
 ### The threshold, and why it is not two
 
-Default **3**, settable with the `repeated_literal_threshold` input or in `.infraweaver.yml`. Two
+Default **3**, settable with the `repeated_literal_threshold` input or in `.arkwarden.yml`. Two
 matching strings are as often a coincidence as a constant, and a rule that fires on coincidences is
 one people switch off — which costs more than the findings it would have made. A value below 2 is
 refused and falls back to the default; a threshold of 1 makes every string in the repo a finding.
@@ -706,8 +706,8 @@ of them would be worse than citing nothing.
 The standard inline directive works, in either the namespaced or bare form:
 
 ```hcl
-# infraweaver:ignore:infraweaver:dynamic-destroy-protection: protection is set per-environment in tfvars
-# infraweaver:ignore:dynamic-destroy-protection: protection is set per-environment in tfvars
+# arkwarden:ignore:arkwarden:dynamic-destroy-protection: protection is set per-environment in tfvars
+# arkwarden:ignore:dynamic-destroy-protection: protection is set per-environment in tfvars
 ```
 
 A reason is mandatory, as everywhere else.
@@ -718,7 +718,7 @@ The governance rules need only the source text, so they always run. **Two** rule
 schema — `secret-persisted-to-state` and `deprecated-s3-bucket-argument` — and they go blind
 together, because it is the same one input. When it is unavailable (the directory is not
 `terraform init`-ed, or Terraform is not installed) neither runs, and the scan reports
-`infraweaver:provider-schema` as an explicit **inconclusive** entry in the verification summary
+`arkwarden:provider-schema` as an explicit **inconclusive** entry in the verification summary
 rather than folding it into a silent "found nothing". The gap is named for the shared precondition
 rather than for one rule: naming only `write-only` understated the blindness the moment the second
 rule landed.

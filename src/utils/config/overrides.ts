@@ -15,9 +15,9 @@ import { errorMessage } from "@arkwarden-io/core/errors";
 
 /**
  * Names refused even when present in the input. Overriding these would let a
- * caller escape infraweaver's scope (GITHUB_TOKEN), break runner internals
+ * caller escape arkwarden's scope (GITHUB_TOKEN), break runner internals
  * (ACTIONS_RUNTIME_*), forge OIDC tokens (ACTIONS_ID_TOKEN_REQUEST_*), or
- * substitute our server-side auth (INFRAWEAVER_API_SECRET). The same goes for
+ * substitute our server-side auth (ARKWARDEN_API_SECRET). The same goes for
  * the names that redirect credentials or code: the host allow-lists that stop
  * a bearer going to an arbitrary host (API_ALLOWED_HOSTS, the model-proxy one),
  * the OIDC audience, the npm registry the agent CLI comes from, the GitHub App
@@ -34,16 +34,16 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
   "ACTIONS_ID_TOKEN_REQUEST_URL",
   "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
   "ACTIONS_CACHE_URL",
-  "INFRAWEAVER_API_SECRET",
+  "ARKWARDEN_API_SECRET",
   "VERCEL_AUTOMATION_BYPASS_SECRET",
   "API_ALLOWED_HOSTS",
-  "INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS",
+  "ARKWARDEN_MODEL_PROXY_ALLOWED_HOSTS",
   "GITHUB_OIDC_AUDIENCE",
   "NPM_REGISTRY",
   "GITHUB_REPOSITORY",
   "GITHUB_APP_ID",
   "GITHUB_PRIVATE_KEY",
-  "INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS",
+  "ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS",
   "PATH",
   "NODE_OPTIONS",
   "NODE_PATH",

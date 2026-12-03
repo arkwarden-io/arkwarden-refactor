@@ -325,7 +325,7 @@ export function parseVarFileMappings(raw: string | undefined): {
 
 /** Settings files that can change any finding in the tree. */
 const SCANNER_SETTINGS =
-  /^(?:\.checkov\.ya?ml|\.trivyignore(?:\.yaml)?|trivy\.ya?ml|\.tflint\.hcl|\.infraweaver(?:\.baseline)?\.(?:ya?ml|json)|\.terraformrc|terraform\.rc)$/;
+  /^(?:\.checkov\.ya?ml|\.trivyignore(?:\.yaml)?|trivy\.ya?ml|\.tflint\.hcl|\.arkwarden(?:\.baseline)?\.(?:ya?ml|json)|\.terraformrc|terraform\.rc)$/;
 
 /**
  * The directories a pull request's scan must cover, from the layouts of both
@@ -335,7 +335,7 @@ const SCANNER_SETTINGS =
  * `file()`, wherever it lives); every directory of a reached root's closure is kept.
  * A changed configuration file no root reaches keeps its own directory, as a
  * whole-tree scan would have scanned it. Null — scan everything — when a
- * scanner or Infraweaver settings file changed.
+ * scanner or Arkwarden settings file changed.
  */
 export function scopeFor(
   layouts: readonly TreeLayout[],

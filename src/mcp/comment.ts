@@ -14,10 +14,7 @@ import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { getApiUrl } from "#app/utils/cloud/apiUrl";
 import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
-import {
-  buildInfraweaverFooter,
-  stripExistingFooter,
-} from "#app/utils/github/buildInfraweaverFooter";
+import { buildArkwardenFooter, stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
 
@@ -26,7 +23,7 @@ function isNotFoundError(error: unknown): boolean {
 }
 
 function buildCommentFooter(ctx: GitHubToolContext, customParts?: string[]): string {
-  return buildInfraweaverFooter({
+  return buildArkwardenFooter({
     triggeredBy: true,
     customParts,
     model: ctx.toolState.model,

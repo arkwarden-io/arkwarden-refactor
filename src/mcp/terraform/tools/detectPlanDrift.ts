@@ -33,7 +33,7 @@ import { actionEnv } from "#app/utils/processEnv";
 
 const DetectPlanDriftParams = type({
   "path?": type.string.describe(
-    "path to a `terraform show -json` plan artifact. Defaults to $INFRAWEAVER_PLAN_JSON_PATH, then ./plan.json.",
+    "path to a `terraform show -json` plan artifact. Defaults to $ARKWARDEN_PLAN_JSON_PATH, then ./plan.json.",
   ),
   "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
@@ -83,7 +83,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
       // default; only the operator-set env var stays unconfined. The default
       // resolves inside the PR's own checkout, so a committed `plan.json`
       // symlink would read anywhere on the runner with no agent involvement.
-      const envPlanPath = actionEnv.INFRAWEAVER_PLAN_JSON_PATH;
+      const envPlanPath = actionEnv.ARKWARDEN_PLAN_JSON_PATH;
       const planPath =
         path || !envPlanPath ? resolveWithinCwd(cwd, path ?? "plan.json") : envPlanPath;
       let raw: string;
@@ -93,7 +93,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         return skipResult(
           "plan_artifact_not_found",
           `no plan artifact at ${planPath} (write one with \`terraform show -json plan.out > plan.json\`, ` +
-            `or set the path arg / $INFRAWEAVER_PLAN_JSON_PATH)`,
+            `or set the path arg / $ARKWARDEN_PLAN_JSON_PATH)`,
           {
             key: "found",
             reasonKey: "reason",

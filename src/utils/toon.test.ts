@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { toonEncode, toWellFormedDeep } from "#app/utils/toon";
 
 // The bug this module exists for: `@toon-format/toon` 4.1.0 throws on unpaired
-// surrogates, and everything infraweaver encodes is attacker-influenced (PR
+// surrogates, and everything arkwarden encodes is attacker-influenced (PR
 // titles, scanner output, file content). See src/utils/toon.ts.
 describe("toonEncode — unpaired surrogates", () => {
   it("upstream `encode` really does throw, which is why this wrapper exists", () => {

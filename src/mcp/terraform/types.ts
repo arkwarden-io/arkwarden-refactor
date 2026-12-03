@@ -48,10 +48,10 @@ export function skipResult(
 export interface Concern {
   /** stable content id: sha1(source|rule_id|file|line). idempotency key for branch/PR naming. */
   id: string;
-  /** producing tool. `infraweaver` is the NATIVE rule pack ([[nativeRules]]) — the
+  /** producing tool. `arkwarden` is the NATIVE rule pack ([[nativeRules]]) — the
    * findings no upstream scanner can produce, re-derived on every scan so they stay
    * ✗→✓ verifiable. `reviewer` marks a concern loaded from a terraform-reviewer
-   * findings.json whose original tool isn't one Infraweaver re-runs (tfsec / infracost
+   * findings.json whose original tool isn't one Arkwarden re-runs (tfsec / infracost
    * / llm) — its provenance lives in `rule_id`. */
   source:
     | "terraform-fmt"
@@ -59,7 +59,7 @@ export interface Concern {
     | "tflint"
     | "trivy"
     | "checkov"
-    | "infraweaver"
+    | "arkwarden"
     | "betterleaks"
     | "reviewer";
   /** original namespaced rule, e.g. "trivy:AVD-AWS-0088" */
@@ -338,7 +338,7 @@ export function rebaseConcern(c: Concern, relDir: string): Concern {
 }
 
 /**
- * True when a path is a Terraform-dialect source file Infraweaver may remediate.
+ * True when a path is a Terraform-dialect source file Arkwarden may remediate.
  *
  * `.tofu` counts (2026-08-24, #13h(a)). It was excluded before, which meant the
  * OpenTofu half of a `cross-dialect-syntax` conflict — a rule that fires only

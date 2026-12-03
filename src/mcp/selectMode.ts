@@ -59,7 +59,7 @@ function buildOrchestratorGuidance(
 export type PlanCommentResponsePayload = { error: string } | { commentId: number; body: string };
 
 // IMPORTANT: this route authenticates via GitHub installation token (getEnrichedRepo),
-// NOT the Infraweaver API JWT (ctx.apiToken). use ctx.githubInstallationToken here.
+// NOT the Arkwarden API JWT (ctx.apiToken). use ctx.githubInstallationToken here.
 // the two patterns are distinguished by which token the route needs, not by
 // the route's shape — read the `ctx` field it consumes.
 async function fetchExistingPlanComment(

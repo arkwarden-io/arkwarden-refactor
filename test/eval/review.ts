@@ -32,7 +32,7 @@
  *   - a model provider key in the environment / .env, or none to ride the
  *     free-model fallback.
  *
- * Exit codes: 0 = run completed and a infraweaver review was found,
+ * Exit codes: 0 = run completed and an arkwarden review was found,
  * 1 = agent run failed or no review landed, 2 = configuration error.
  */
 
@@ -101,8 +101,8 @@ interface GhReview {
   submitted_at?: string;
 }
 
-const isInfraweaverLogin = (login: string | undefined): boolean =>
-  !!login && /^infraweaver(dev)?(\[bot\])?$/.test(login);
+const isArkwardenLogin = (login: string | undefined): boolean =>
+  !!login && /^arkwarden(dev)?(\[bot\])?$/.test(login);
 
 /** Run dev-run.ts with a pinned Review fixture, streaming its output. */
 function runReviewAgent(): Promise<{ success: boolean; runtimeMs: number }> {
@@ -150,11 +150,11 @@ const reviewsAfter = await gh<GhReview[]>(
   `/repos/${values.repo}/pulls/${prNumber}/reviews?per_page=100`,
 );
 const review = reviewsAfter
-  .filter((r) => !knownReviewIds.has(r.id) && isInfraweaverLogin(r.user?.login))
+  .filter((r) => !knownReviewIds.has(r.id) && isArkwardenLogin(r.user?.login))
   .at(-1);
 if (!review) {
   log.error(
-    "run completed but no new infraweaver review landed on the PR — Review mode must submit exactly one",
+    "run completed but no new arkwarden review landed on the PR — Review mode must submit exactly one",
   );
   process.exit(1);
 }

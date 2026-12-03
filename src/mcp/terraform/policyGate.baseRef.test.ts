@@ -26,7 +26,7 @@ function prRepo(
   head: Record<string, string | null>,
   opts: { commitHead?: boolean } = {},
 ): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-policy-base-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-policy-base-"));
   tempDirs.push(dir);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
   const write = (files: Record<string, string | null>) => {
@@ -203,8 +203,8 @@ describe("loadBaselineForRun — the findings baseline comes from the base ref",
 
   it("gates against the BASE baseline when the PR adds its own findings to it", () => {
     const cwd = prRepo(
-      { ".infraweaver.baseline.json": baseline("k1") },
-      { ".infraweaver.baseline.json": baseline("k1", "k2") },
+      { ".arkwarden.baseline.json": baseline("k1") },
+      { ".arkwarden.baseline.json": baseline("k1", "k2") },
     );
     const result = loadBaselineForRun(cwd, "main");
     expect([...(result.keys ?? [])]).toEqual(["k1"]);
@@ -212,19 +212,19 @@ describe("loadBaselineForRun — the findings baseline comes from the base ref",
   });
 
   it("applies no baseline when the PR is the one adding it", () => {
-    const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
+    const cwd = prRepo({}, { ".arkwarden.baseline.json": baseline("k1") });
     const result = loadBaselineForRun(cwd, "main");
     expect(result.keys).toBeNull();
     expect(result.note).toBeDefined();
   });
 
   it("is silent when the PR leaves the baseline alone", () => {
-    const cwd = prRepo({ ".infraweaver.baseline.json": baseline("k1") }, {});
+    const cwd = prRepo({ ".arkwarden.baseline.json": baseline("k1") }, {});
     expect(loadBaselineForRun(cwd, "main")).toEqual({ keys: new Set(["k1"]) });
   });
 
   it("fails closed rather than using this ref's copy when the base cannot be read", () => {
-    const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
+    const cwd = prRepo({}, { ".arkwarden.baseline.json": baseline("k1") });
     expect(() => loadBaselineForRun(cwd, "no-such-branch")).toThrow(BaseRefUnavailableError);
   });
 
@@ -232,7 +232,7 @@ describe("loadBaselineForRun — the findings baseline comes from the base ref",
     // An explicit `undefined` falls through to the GITHUB_BASE_REF default, which
     // CI's own pull_request run sets — clear it so this is really a non-PR run.
     vi.stubEnv("GITHUB_BASE_REF", "");
-    const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
+    const cwd = prRepo({}, { ".arkwarden.baseline.json": baseline("k1") });
     expect(loadBaselineForRun(cwd, undefined)).toEqual({ keys: new Set(["k1"]) });
   });
 });

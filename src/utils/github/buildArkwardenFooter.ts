@@ -8,10 +8,10 @@ import { PRODUCT_NAME } from "#app/brand";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
 
-export const INFRAWEAVER_DIVIDER = "<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->";
+export const ARKWARDEN_DIVIDER = "<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 
-export interface BuildInfraweaverFooterParams {
-  /** add "via Infraweaver" link */
+export interface BuildArkwardenFooterParams {
+  /** add "via Arkwarden" link */
   triggeredBy?: boolean;
   /** arbitrary custom parts (e.g., action links) */
   customParts?: string[] | undefined;
@@ -58,10 +58,10 @@ function formatModelLabel(params: { model: string; fallbackFrom?: string | undef
 }
 
 /**
- * build a infraweaver footer with configurable parts
+ * build an arkwarden footer with configurable parts
  * order: action links (customParts) > model > attribution
  */
-export function buildInfraweaverFooter(params: BuildInfraweaverFooterParams): string {
+export function buildArkwardenFooter(params: BuildArkwardenFooterParams): string {
   const parts: string[] = [];
 
   if (params.customParts) {
@@ -79,14 +79,14 @@ export function buildInfraweaverFooter(params: BuildInfraweaverFooterParams): st
     );
   }
 
-  return `\n\n${INFRAWEAVER_DIVIDER}\n<sup>${parts.join(" ｜ ")}</sup>`;
+  return `\n\n${ARKWARDEN_DIVIDER}\n<sup>${parts.join(" ｜ ")}</sup>`;
 }
 
 /**
- * strip any existing infraweaver footer from a comment body
+ * strip any existing arkwarden footer from a comment body
  */
 export function stripExistingFooter(body: string): string {
-  const dividerIndex = body.indexOf(INFRAWEAVER_DIVIDER);
+  const dividerIndex = body.indexOf(ARKWARDEN_DIVIDER);
   if (dividerIndex === -1) {
     return body;
   }

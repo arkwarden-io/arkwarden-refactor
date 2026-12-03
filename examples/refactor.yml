@@ -1,8 +1,8 @@
 # Example: on-demand (+ optional scheduled) Terraform modularisation — the Refactor verb.
 #
-# Infraweaver lifts a cluster of raw resources into a module call WITHOUT changing
+# Arkwarden lifts a cluster of raw resources into a module call WITHOUT changing
 # behaviour, authoring a `moved {}` block for every relocated address, and opens
-# ONE `infraweaver/refactor-*` PR — but only when the keys-free equivalence check
+# ONE `arkwarden/refactor-*` PR — but only when the keys-free equivalence check
 # passes (same resource set + identical argument names + every move covered +
 # `validate` + `fmt`, no cloud credentials). An uncovered move is a silent
 # destroy/recreate, so it HARD-FAILS the push. A change it can't prove
@@ -15,11 +15,11 @@
 # Copy this into .github/workflows/ and set the BYOK model secret (here
 # ANTHROPIC_API_KEY). Third-party actions are pinned to a commit SHA (version in the
 # trailing comment) — the supply-chain-safe default; bump the SHA when you bump the
-# version. `arkwarden-io/infraweaver-action@v0.4` is the MINOR float — patches only, never
+# version. `arkwarden-io/arkwarden-refactor@v0.4` is the MINOR float — patches only, never
 # a breaking change (pre-1.0 those bump the minor, so `@v0` would cross them). Pin to a
 # release SHA too if your policy requires it.
 
-name: infraweaver-refactor
+name: arkwarden-refactor
 
 on:
   workflow_dispatch:
@@ -36,11 +36,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: infraweaver-refactor
+  group: arkwarden-refactor
   cancel-in-progress: false
 
 jobs:
-  # Runs no checkout, no scanner and no model: it proves this repository to Infraweaver
+  # Runs no checkout, no scanner and no model: it proves this repository to Arkwarden
   # Cloud and hands only a one-time claim on (a job output cannot be masked, and the log
   # shows it, so the job that redeems the claim proves with its own OIDC token that it is
   # part of this run). The job that runs the model holds `id-token: write` only for that:
@@ -49,11 +49,11 @@ jobs:
   # audience (an AWS role that trusts this repository included). Delete this job, the
   # `needs` below and the `api_token` input to run without reporting to Cloud.
   identity:
-    name: Infraweaver identity
+    name: Arkwarden identity
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      id-token: write # proves the repository to Infraweaver Cloud (no token secret)
+      id-token: write # proves the repository to Arkwarden Cloud (no token secret)
     outputs:
       claim: ${{ steps.session.outputs.claim }}
     steps:
@@ -64,7 +64,7 @@ jobs:
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
-          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 6300" -H "x-run-token-claim: 1" "https://infraweaver.io/api/v1/session")
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 6300" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session")
           echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
 
   refactor:
@@ -75,7 +75,7 @@ jobs:
     # claim: the model cannot mint an OIDC token. (Redeeming the claim sends no GitHub token.)
     permissions:
       id-token: write # proves this job is part of the run when it redeems the claim; the action then drops its OIDC request variables, so the model cannot mint a token
-      contents: write # push the infraweaver/refactor-* branch
+      contents: write # push the arkwarden/refactor-* branch
       pull-requests: write # open the modularisation PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,20 +107,20 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Infraweaver
-        uses: arkwarden-io/infraweaver-action@v0.4
+      - name: Run Arkwarden
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           # mode: Refactor ships a vetted built-in prompt — no `prompt:` is needed.
           mode: Refactor
           max_prs: ${{ inputs.max_prs || '1' }}
-          # restricted = push the infraweaver/refactor-* feature branch only (enough to
+          # restricted = push the arkwarden/refactor-* feature branch only (enough to
           # open a PR); the default branch, tags, and branch deletes stay blocked.
           push: restricted
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token; no GitHub token is sent
           # Strongly recommended for module-heavy refactors: pair HashiCorp's
           # terraform-mcp-server so adopting a third-party module uses its real
           # provider arguments. ubuntu-latest has docker; degrades green if absent.
-          # MPL-2.0, opt-in (we don't bundle it). Infraweaver's built-in
+          # MPL-2.0, opt-in (we don't bundle it). Arkwarden's built-in
           # terraform_module_lookup / terraform_module_search already read a published
           # module's inputs/outputs from the registry without it.
           # terraform_mcp: "true"

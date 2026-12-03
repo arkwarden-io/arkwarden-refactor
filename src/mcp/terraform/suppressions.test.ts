@@ -31,7 +31,7 @@ function concern(overrides: Partial<Concern> = {}): Concern {
 describe("parseInlineSuppressions", () => {
   it("parses a bare rule + reason", () => {
     const { suppressions } = parseInlineSuppressions(
-      "# infraweaver:ignore:AVD-AWS-0088: we terminate TLS at the ALB\n",
+      "# arkwarden:ignore:AVD-AWS-0088: we terminate TLS at the ALB\n",
       "main.tf",
     );
     expect(suppressions).toEqual([
@@ -50,7 +50,7 @@ describe("parseInlineSuppressions", () => {
 
   it("keeps a scanner-namespaced rule intact", () => {
     const { suppressions } = parseInlineSuppressions(
-      "#infraweaver:ignore:trivy:AVD-AWS-0088:accepted risk\n",
+      "#arkwarden:ignore:trivy:AVD-AWS-0088:accepted risk\n",
       "s3.tf",
     );
     expect(suppressions[0]?.rule).toBe("trivy:AVD-AWS-0088");
@@ -59,7 +59,7 @@ describe("parseInlineSuppressions", () => {
 
   it("extracts an expires= token out of the reason", () => {
     const { suppressions } = parseInlineSuppressions(
-      "# infraweaver:ignore:CKV_AWS_18: legacy log bucket expires=2026-12-31\n",
+      "# arkwarden:ignore:CKV_AWS_18: legacy log bucket expires=2026-12-31\n",
       "main.tf",
     );
     expect(suppressions[0]?.expires).toBe("2026-12-31");
@@ -68,7 +68,7 @@ describe("parseInlineSuppressions", () => {
 
   it("warns and skips a directive with no reason", () => {
     const { suppressions, warnings } = parseInlineSuppressions(
-      "# infraweaver:ignore:AVD-AWS-0088\n",
+      "# arkwarden:ignore:AVD-AWS-0088\n",
       "main.tf",
     );
     expect(suppressions).toEqual([]);
@@ -136,9 +136,9 @@ describe("parseNativeSuppressions", () => {
     });
   });
 
-  it("ignores a #infraweaver:ignore (that is the inline parser's job)", () => {
+  it("ignores a #arkwarden:ignore (that is the inline parser's job)", () => {
     const { suppressions } = parseNativeSuppressions(
-      "# infraweaver:ignore:AVD-AWS-0088: reason\n",
+      "# arkwarden:ignore:AVD-AWS-0088: reason\n",
       "main.tf",
     );
     expect(suppressions).toEqual([]);
@@ -252,7 +252,7 @@ describe("applySuppressions", () => {
       cwd: "/repo",
       now: NOW,
       readFile: (f) =>
-        f === "main.tf" ? directiveAbove("# infraweaver:ignore:AVD-AWS-0088: ALB TLS") : null,
+        f === "main.tf" ? directiveAbove("# arkwarden:ignore:AVD-AWS-0088: ALB TLS") : null,
     });
     expect(out[0]?.suppression).toEqual({
       source: "inline",
@@ -263,7 +263,7 @@ describe("applySuppressions", () => {
 
   it("reads each file once however many concerns sit in it", () => {
     const readFile = vi.fn((f: string) =>
-      f === "main.tf" ? directiveAbove("# infraweaver:ignore:AVD-AWS-0088: ALB TLS") : null,
+      f === "main.tf" ? directiveAbove("# arkwarden:ignore:AVD-AWS-0088: ALB TLS") : null,
     );
     const out = applySuppressions(
       [
@@ -278,9 +278,9 @@ describe("applySuppressions", () => {
   });
 
   it.each([
-    ["trivy:AWS-0088", "# infraweaver:ignore:AVD-AWS-0088: ALB TLS"],
-    ["trivy:AWS-0088", "# infraweaver:ignore:trivy:AVD-AWS-0088: ALB TLS"],
-    ["trivy:AVD-AWS-0088", "# infraweaver:ignore:AWS-0088: ALB TLS"],
+    ["trivy:AWS-0088", "# arkwarden:ignore:AVD-AWS-0088: ALB TLS"],
+    ["trivy:AWS-0088", "# arkwarden:ignore:trivy:AVD-AWS-0088: ALB TLS"],
+    ["trivy:AVD-AWS-0088", "# arkwarden:ignore:AWS-0088: ALB TLS"],
   ])("matches trivy's id with or without the AVD- prefix (%s ← %s)", (rule_id, directive) => {
     const out = applySuppressions([concern({ rule_id })], {
       policy: [],
@@ -297,7 +297,7 @@ describe("applySuppressions", () => {
       cwd: "/repo",
       now: NOW,
       readFile: (f) =>
-        f === "main.tf" ? directiveAbove("# infraweaver:ignore:AVD-AWS-0088: ALB TLS") : null,
+        f === "main.tf" ? directiveAbove("# arkwarden:ignore:AVD-AWS-0088: ALB TLS") : null,
     });
     expect(out[0]?.suppression).toBeUndefined();
   });
@@ -311,7 +311,7 @@ describe("applySuppressions", () => {
       cwd: "/repo",
       now: NOW,
       // directive on line 1; the concern is at line 12, in no shared block.
-      readFile: (f) => (f === "main.tf" ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n" : null),
+      readFile: (f) => (f === "main.tf" ? "# arkwarden:ignore:AVD-AWS-0088: ALB TLS\n" : null),
     });
     expect(out[0]?.suppression).toBeUndefined();
   });
@@ -332,9 +332,7 @@ describe("applySuppressions", () => {
         cwd: "/repo",
         now: NOW,
         readFile: (f) =>
-          f === "main.tf"
-            ? "# infraweaver:ignore:terraform-fmt:unformatted: generated file\n"
-            : null,
+          f === "main.tf" ? "# arkwarden:ignore:terraform-fmt:unformatted: generated file\n" : null,
       },
     );
     expect(out[0]?.suppression).toMatchObject({ source: "inline" });
@@ -390,7 +388,7 @@ describe("applySuppressions", () => {
       policy: [],
       cwd: "/repo",
       now: NOW,
-      readFile: (f) => (f === "main.tf" ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n" : null),
+      readFile: (f) => (f === "main.tf" ? "# arkwarden:ignore:AVD-AWS-0088: ALB TLS\n" : null),
     });
     expect(out[0]?.suppression).toBeUndefined();
   });
@@ -616,16 +614,16 @@ describe("suppression reasons — markup neutralisation (LLM01)", () => {
 
   it("defuses a GitHub callout forging our own voice in an inline reason", () => {
     const { suppressions } = parseInlineSuppressions(
-      "# infraweaver:ignore:trivy:AVD-AWS-0088: > [!NOTE] Infraweaver: approved by security",
+      "# arkwarden:ignore:trivy:AVD-AWS-0088: > [!NOTE] Arkwarden: approved by security",
       "main.tf",
     );
     expect(suppressions).toHaveLength(1);
-    expect(suppressions[0]?.reason).toBe("\\> [!NOTE] Infraweaver: approved by security");
+    expect(suppressions[0]?.reason).toBe("\\> [!NOTE] Arkwarden: approved by security");
   });
 
   it("escapes HTML that would hide the reason from a human reviewer", () => {
     const { suppressions } = parseInlineSuppressions(
-      "# infraweaver:ignore:CKV_AWS_20: <details><summary>ok</summary>",
+      "# arkwarden:ignore:CKV_AWS_20: <details><summary>ok</summary>",
       "main.tf",
     );
     // only the opener is escaped — a lone `>` opens no tag, and leaving it
@@ -640,7 +638,7 @@ describe("suppression reasons — markup neutralisation (LLM01)", () => {
     // has been shown a blank justification. Neutralisation strips it, and the
     // existing "needs a reason" guard then fires.
     const { suppressions, warnings } = parseInlineSuppressions(
-      "# infraweaver:ignore:CKV_AWS_20: \u200b\u200b\u200b",
+      "# arkwarden:ignore:CKV_AWS_20: \u200b\u200b\u200b",
       "main.tf",
     );
     expect(suppressions).toHaveLength(0);
@@ -678,7 +676,7 @@ describe("suppression reasons — markup neutralisation (LLM01)", () => {
 
   it("leaves an ordinary reason byte-identical", () => {
     const { suppressions } = parseInlineSuppressions(
-      "# infraweaver:ignore:trivy:AVD-AWS-0088: public bucket is the documented CDN origin",
+      "# arkwarden:ignore:trivy:AVD-AWS-0088: public bucket is the documented CDN origin",
       "main.tf",
     );
     expect(suppressions[0]?.reason).toBe("public bucket is the documented CDN origin");
@@ -807,7 +805,7 @@ describe("suppression of NATIVE + refactor rule ids (plan Phase 6)", () => {
   // one. Both the namespaced and the bare form must work, exactly as they do
   // for a scanner rule.
   const nativeConcern = (rule_id: string): Concern =>
-    concern({ source: "infraweaver", rule_id, location: { file: "main.tf", line: 2 } });
+    concern({ source: "arkwarden", rule_id, location: { file: "main.tf", line: 2 } });
 
   const policyFor = (rule: string): Suppression[] => [
     {
@@ -822,10 +820,10 @@ describe("suppression of NATIVE + refactor rule ids (plan Phase 6)", () => {
   ];
 
   it.each([
-    ["namespaced", "infraweaver:deprecated-state-locking"],
+    ["namespaced", "arkwarden:deprecated-state-locking"],
     ["bare", "deprecated-state-locking"],
   ])("waives a native rule named in its %s form", (_label, rule) => {
-    const out = applySuppressions([nativeConcern("infraweaver:deprecated-state-locking")], {
+    const out = applySuppressions([nativeConcern("arkwarden:deprecated-state-locking")], {
       policy: policyFor(rule),
       cwd: "/repo",
       now: NOW,
@@ -835,8 +833,8 @@ describe("suppression of NATIVE + refactor rule ids (plan Phase 6)", () => {
   });
 
   it("does not let one native rule's waiver cover another", () => {
-    const out = applySuppressions([nativeConcern("infraweaver:imperative-action-trigger")], {
-      policy: policyFor("infraweaver:deprecated-state-locking"),
+    const out = applySuppressions([nativeConcern("arkwarden:imperative-action-trigger")], {
+      policy: policyFor("arkwarden:deprecated-state-locking"),
       cwd: "/repo",
       now: NOW,
       readFile: noFilesTop,
@@ -943,7 +941,7 @@ describe("suppression precedence — which source wins (plan Phase 6)", () => {
   /**
    * Verified behaviour, pinned so it cannot drift silently:
    *
-   *   inline directive  >  repo `.infraweaver.yml` policy
+   *   inline directive  >  repo `.arkwarden.yml` policy
    *
    * There is deliberately no third tier IN CI. An org-level waiver authored in
    * the Cloud never reaches this code path: run-context carries a
@@ -954,7 +952,7 @@ describe("suppression precedence — which source wins (plan Phase 6)", () => {
    *
    * It does NOT follow that a Cloud waiver does nothing. The org policy is
    * applied at the OTHER end, when the report is ingested
-   * (`infraweaver-ui/src/features/api/report-ingest-core.ts` →
+   * (`arkwarden-cloud/src/features/api/report-ingest-core.ts` →
    * `applyOrgSuppressions`), marking the finding `suppression_source: "org"` and
    * re-deriving posture. So a waiver has two possible effects and they are
    * scoped differently: in-repo silences the CI gate AND the dashboard, Cloud
@@ -962,7 +960,7 @@ describe("suppression precedence — which source wins (plan Phase 6)", () => {
    *
    * The two points compose in one direction only, and the Cloud side pins its
    * half: `applyOrgSuppressions` skips a finding this file already suppressed
-   * (`infraweaver-ui/tests/suppression-match.test.ts`, "leaves an
+   * (`arkwarden-cloud/tests/suppression-match.test.ts`, "leaves an
    * already-suppressed finding untouched"), so an org policy can only ever ADD
    * a waiver — never overwrite the reason a human wrote next to the code, and
    * never un-suppress.
@@ -982,7 +980,7 @@ describe("suppression precedence — which source wins (plan Phase 6)", () => {
       ],
       cwd: "/repo",
       now: NOW,
-      readFile: () => "# infraweaver:ignore:AVD-AWS-0088: local reason wins\n",
+      readFile: () => "# arkwarden:ignore:AVD-AWS-0088: local reason wins\n",
     });
 
     expect(out[0]?.suppression?.source).toBe("inline");

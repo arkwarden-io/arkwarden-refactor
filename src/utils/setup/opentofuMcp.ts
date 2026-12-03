@@ -3,7 +3,7 @@
  * [[terraformMcp]].
  *
  * When the `opentofu_mcp` input is on, the agent harness registers the OpenTofu
- * project's registry MCP server next to infraweaver's. It gives the fixing agent
+ * project's registry MCP server next to arkwarden's. It gives the fixing agent
  * live OpenTofu Registry knowledge — provider/resource docs, module details,
  * current versions — which powers module-source-aware fixes and generation on an
  * OpenTofu repo, the same way `terraform_mcp` does for the Terraform Registry.

@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function makeTree(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-fetched-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-fetched-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);

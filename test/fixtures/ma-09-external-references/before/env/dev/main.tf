@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "data" {
-  bucket = "infraweaver-fixture-dev-data"
+  bucket = "arkwarden-fixture-dev-data"
 
   tags = {
     Environment = "dev"
@@ -46,7 +46,7 @@ resource "aws_s3_bucket_public_access_block" "data" {
 }
 
 resource "aws_iam_policy" "reader" {
-  name = "infraweaver-fixture-dev-data-reader"
+  name = "arkwarden-fixture-dev-data-reader"
 
   policy = jsonencode({
     Version = "2012-10-17"

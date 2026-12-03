@@ -12,12 +12,12 @@
  */
 
 /** Display name — PR bodies, review comments, run summaries, agent labels. */
-export const PRODUCT_NAME = "Infraweaver";
+export const PRODUCT_NAME = "Arkwarden";
 
 /** Lowercase wordmark — package/dir names, CLI usage strings, slugs. */
-export const PRODUCT_SLUG = "infraweaver";
+export const PRODUCT_SLUG = "arkwarden";
 
-/** PR comment trigger, e.g. `@infraweaver fix`. */
+/** PR comment trigger, e.g. `@arkwarden fix`. */
 export const COMMENT_COMMAND = `@${PRODUCT_SLUG}`;
 
 /** SARIF `driver.name`, CycloneDX VEX tool component, evidence `tool.name` —
@@ -25,17 +25,17 @@ export const COMMENT_COMMAND = `@${PRODUCT_SLUG}`;
 export const TOOL_NAME = PRODUCT_SLUG;
 
 /** Cloud API token prefix — must match the Cloud UI's `TOKEN_PREFIX`. */
-export const TOKEN_PREFIX = "iwvr_";
+export const TOKEN_PREFIX = "akw_";
 
 /** Prefix for all brand-scoped environment variables. */
-export const ENV_PREFIX = "INFRAWEAVER_";
+export const ENV_PREFIX = "ARKWARDEN_";
 
 /** Primary domain — the Cloud API's default host and bearer-credential allowlist root. */
-export const PRIMARY_DOMAIN = "infraweaver.io";
+export const PRIMARY_DOMAIN = "arkwarden.io";
 /** Default Cloud API base URL. */
 export const DEFAULT_API_URL = `https://${PRIMARY_DOMAIN}`;
 /** Docs base URL, used in in-product setup links. Path form, not a `docs.`
- *  subdomain: the docs live on the main site (infraweaver-ui serves `/docs`),
+ *  subdomain: the docs live on the main site (arkwarden-cloud serves `/docs`),
  *  and no `docs.` DNS record exists — subdomain links would 404 outright. */
 export const DOCS_URL = `https://${PRIMARY_DOMAIN}/docs`;
 /**

@@ -71,12 +71,12 @@ beforeEach(() => {
   mkdirSync(join(repo, "sub"), { recursive: true });
   mkdirSync(temp, { recursive: true });
   writeFileSync(join(repo, ".git", "config"), "[core]\n");
-  policy = join(temp, "infraweaver-write-policy.json");
+  policy = join(temp, "arkwarden-write-policy.json");
   writeFileSync(policy, '{"allow":[]}\n');
   vi.stubEnv("CI", "true");
   vi.stubEnv("HOME", base);
   vi.stubEnv("GITHUB_WORKSPACE", repo);
-  vi.stubEnv("INFRAWEAVER_TEMP_DIR", temp);
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", temp);
   vi.stubEnv("RUNNER_TEMP", temp);
 });
 
@@ -127,7 +127,7 @@ describe.skipIf(!available)("the seal in a real mount namespace", () => {
 
   it("refuses a relative write to the harness's write policy from the run's temp dir", async () => {
     const out = await runInSandbox(
-      `echo planted >> infraweaver-write-policy.json; echo "policy=$?"`,
+      `echo planted >> arkwarden-write-policy.json; echo "policy=$?"`,
       temp,
     );
     expect(out).toMatch(/policy=[1-9]/);

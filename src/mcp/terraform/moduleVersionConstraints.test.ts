@@ -83,7 +83,7 @@ describe("unpinned registry module constraints", () => {
       file("main.tf", moduleCall("vpc", "terraform-aws-modules/vpc/aws", ">= 3.0")),
     ]);
     expect(concerns).toHaveLength(1);
-    expect(concerns[0]?.rule_id).toBe("infraweaver:unpinned-module-version");
+    expect(concerns[0]?.rule_id).toBe("arkwarden:unpinned-module-version");
     expect(concerns[0]?.remediation_hint).toMatch(/~> 5\.0/);
   });
 });

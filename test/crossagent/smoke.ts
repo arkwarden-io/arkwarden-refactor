@@ -31,7 +31,7 @@ export const test: TestRunnerOptions = {
   name: "smoke",
   fixture,
   validator,
-  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   // canary: any agent harness change runs the smoke. shared MCP set_output
   // surface is also captured.
   coverage: ["src/agents/{claude,opencode}.ts", "src/mcp/output.ts"],

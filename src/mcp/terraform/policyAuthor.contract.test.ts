@@ -47,7 +47,7 @@ const CONTRACT_PATH = fileURLToPath(
 
 // The Cloud UI's copy, when it is checked out as a sibling (local dev, and CI).
 const SIBLING_CONTRACT = fileURLToPath(
-  new URL("../../../../infraweaver-ui/contracts/policy-rule-selftest.json", import.meta.url),
+  new URL("../../../../arkwarden-cloud/contracts/policy-rule-selftest.json", import.meta.url),
 );
 
 const contract = JSON.parse(readFileSync(CONTRACT_PATH, "utf-8")) as {
@@ -95,7 +95,7 @@ describeWithSibling("policy-rule contract copies", SIBLING_CONTRACT, () => {
     const norm = (s: string) => s.replaceAll("\r\n", "\n").trimEnd();
     expect(
       norm(readFileSync(SIBLING_CONTRACT, "utf8")),
-      "contracts/policy-rule-selftest.json differs between infraweaver-action and infraweaver-ui — " +
+      "contracts/policy-rule-selftest.json differs between arkwarden-refactor and arkwarden-cloud — " +
         "update both copies in the same change.",
     ).toBe(norm(readFileSync(CONTRACT_PATH, "utf8")));
   });

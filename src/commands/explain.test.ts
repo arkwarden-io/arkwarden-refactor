@@ -22,10 +22,10 @@ const originOf = (report: ReturnType<typeof buildExplainReport>, key: string) =>
 
 describe("buildExplainReport — where each value came from", () => {
   it("attributes a key the file sets to the file", () => {
-    const dir = repo({ ".infraweaver.yml": "severity_threshold: high\n" });
+    const dir = repo({ ".arkwarden.yml": "severity_threshold: high\n" });
     expect(originOf(buildExplainReport(dir, "main.tf"), "severity_threshold")).toEqual({
       kind: "file",
-      filename: ".infraweaver.yml",
+      filename: ".arkwarden.yml",
     });
   });
 
@@ -33,34 +33,34 @@ describe("buildExplainReport — where each value came from", () => {
   // the file's keys, so reading the merged values alone credits the file for
   // everything its preset set
   it("attributes a key only the preset sets to the preset", () => {
-    const dir = repo({ ".infraweaver.yml": "extends: [infraweaver:strict]\n" });
+    const dir = repo({ ".arkwarden.yml": "extends: [arkwarden:strict]\n" });
     const report = buildExplainReport(dir, "main.tf");
     expect(originOf(report, "grouping")).toEqual({
       kind: "preset",
-      preset: "infraweaver:strict",
+      preset: "arkwarden:strict",
     });
     expect(report.keys.find((k) => k.key === "grouping")?.value).toBe("rule");
   });
 
   it("credits the file when it overrides a value its preset also set", () => {
     const dir = repo({
-      ".infraweaver.yml": "extends: [infraweaver:strict]\nseverity_threshold: high\n",
+      ".arkwarden.yml": "extends: [arkwarden:strict]\nseverity_threshold: high\n",
     });
     const report = buildExplainReport(dir, "main.tf");
     expect(originOf(report, "severity_threshold")).toEqual({
       kind: "file",
-      filename: ".infraweaver.yml",
+      filename: ".arkwarden.yml",
     });
     expect(report.keys.find((k) => k.key === "severity_threshold")?.value).toBe("high");
   });
 
   it("names the LAST preset to set a key, matching resolution order", () => {
     const dir = repo({
-      ".infraweaver.yml": "extends: [infraweaver:strict, infraweaver:recommended]\n",
+      ".arkwarden.yml": "extends: [arkwarden:strict, arkwarden:recommended]\n",
     });
     expect(originOf(buildExplainReport(dir, "main.tf"), "severity_threshold")).toEqual({
       kind: "preset",
-      preset: "infraweaver:recommended",
+      preset: "arkwarden:recommended",
     });
   });
 
@@ -68,8 +68,8 @@ describe("buildExplainReport — where each value came from", () => {
   // crediting the file for it would misattribute the very value the warning is about
   it("credits the preset when the file's own value failed validation", () => {
     const dir = repo({
-      ".infraweaver.yml": [
-        "extends: [infraweaver:strict]",
+      ".arkwarden.yml": [
+        "extends: [arkwarden:strict]",
         "severity_threshold:",
         "  nested: mapping",
       ].join("\n"),
@@ -77,14 +77,14 @@ describe("buildExplainReport — where each value came from", () => {
     const report = buildExplainReport(dir, "main.tf");
     expect(originOf(report, "severity_threshold")).toEqual({
       kind: "preset",
-      preset: "infraweaver:strict",
+      preset: "arkwarden:strict",
     });
     // and the reader is told why
     expect(report.warnings.join(" ")).toMatch(/severity_threshold/);
   });
 
   it("reports an unset key as unset rather than inventing the engine default", () => {
-    const dir = repo({ ".infraweaver.yml": "severity_threshold: high\n" });
+    const dir = repo({ ".arkwarden.yml": "severity_threshold: high\n" });
     const report = buildExplainReport(dir, "main.tf");
     expect(originOf(report, "module_catalogue")).toEqual({ kind: "unset" });
     expect(report.keys.find((k) => k.key === "module_catalogue")?.value).toBeUndefined();
@@ -96,16 +96,16 @@ describe("buildExplainReport — where each value came from", () => {
     expect(report.keys.every((k) => k.origin.kind === "unset")).toBe(true);
   });
 
-  it("reads .infraweaver.json too", () => {
-    const dir = repo({ ".infraweaver.json": JSON.stringify({ severity_threshold: "low" }) });
+  it("reads .arkwarden.json too", () => {
+    const dir = repo({ ".arkwarden.json": JSON.stringify({ severity_threshold: "low" }) });
     expect(originOf(buildExplainReport(dir, "main.tf"), "severity_threshold")).toEqual({
       kind: "file",
-      filename: ".infraweaver.json",
+      filename: ".arkwarden.json",
     });
   });
 
   it("surfaces an unknown preset as a warning instead of failing", () => {
-    const dir = repo({ ".infraweaver.yml": "extends: [infraweaver:nope]\n" });
+    const dir = repo({ ".arkwarden.yml": "extends: [arkwarden:nope]\n" });
     const report = buildExplainReport(dir, "main.tf");
     expect(report.warnings.join(" ")).toMatch(/unknown preset/);
     // once — the config parser already carries the preset warnings
@@ -116,7 +116,7 @@ describe("buildExplainReport — where each value came from", () => {
 describe("buildExplainReport — the path verdict", () => {
   it("answers whether the path is writable and whether it is protected", () => {
     const dir = repo({
-      ".infraweaver.yml": "allowed_paths: env/**/*.tf\nprotected_paths: env/prod/**\n",
+      ".arkwarden.yml": "allowed_paths: env/**/*.tf\nprotected_paths: env/prod/**\n",
     });
     const inside = buildExplainReport(dir, "env/prod/main.tf").path;
     expect(inside).toMatchObject({ allowed: true, protected: true, terraform: true });
@@ -137,7 +137,7 @@ describe("buildExplainReport — the path verdict", () => {
   // carry the bare repo-relative form, so the verdict must not depend on it
   it("gives a ./-prefixed path the same verdict as the bare one", () => {
     const dir = repo({
-      ".infraweaver.yml": [
+      ".arkwarden.yml": [
         "allowed_paths: env/**/*.tf",
         "protected_paths: env/prod/**",
         "suppressions:",
@@ -172,7 +172,7 @@ describe("buildExplainReport — suppressions", () => {
   ].join("\n");
 
   it("lists only the entries whose globs match this path", () => {
-    const dir = repo({ ".infraweaver.yml": policy });
+    const dir = repo({ ".arkwarden.yml": policy });
     const matched = buildExplainReport(dir, "env/prod/main.tf").suppressions;
     expect(matched.map((s) => s.entry.rule).sort()).toEqual([
       "checkov:CKV_AWS_1",
@@ -185,7 +185,7 @@ describe("buildExplainReport — suppressions", () => {
 
   // the question a person actually arrives with: why has my waiver stopped working
   it("marks an expired waiver as expired", () => {
-    const dir = repo({ ".infraweaver.yml": policy });
+    const dir = repo({ ".arkwarden.yml": policy });
     const matched = buildExplainReport(dir, "env/prod/main.tf", new Date("2026-01-01"));
     const expired = matched.suppressions.find((s) => s.entry.rule === "trivy:AVD-AWS-0088");
     expect(expired?.expired).toBe(true);
@@ -195,7 +195,7 @@ describe("buildExplainReport — suppressions", () => {
   });
 
   it("does not call a waiver expired before its expiry date", () => {
-    const dir = repo({ ".infraweaver.yml": policy });
+    const dir = repo({ ".arkwarden.yml": policy });
     const matched = buildExplainReport(dir, "env/prod/main.tf", new Date("2019-06-01"));
     expect(matched.suppressions.find((s) => s.entry.rule === "trivy:AVD-AWS-0088")?.expired).toBe(
       false,
@@ -205,7 +205,7 @@ describe("buildExplainReport — suppressions", () => {
   // the run waives THROUGH the expiry date; calling it expired on that day would
   // send the reader hunting for a fault the run does not have
   it("still treats a waiver as live on its expiry date", () => {
-    const dir = repo({ ".infraweaver.yml": policy });
+    const dir = repo({ ".arkwarden.yml": policy });
     const expiredOf = (now: string) =>
       buildExplainReport(dir, "env/prod/main.tf", new Date(now)).suppressions.find(
         (s) => s.entry.rule === "trivy:AVD-AWS-0088",
@@ -218,8 +218,8 @@ describe("buildExplainReport — suppressions", () => {
 describe("renderExplainReport", () => {
   it("shows the origin beside every value and flags an expired waiver", () => {
     const dir = repo({
-      ".infraweaver.yml": [
-        "extends: [infraweaver:strict]",
+      ".arkwarden.yml": [
+        "extends: [arkwarden:strict]",
         "allowed_paths: env/**/*.tf",
         "suppressions:",
         "  - rule: trivy:AVD-AWS-0088",
@@ -231,8 +231,8 @@ describe("renderExplainReport", () => {
     const text = renderExplainReport(
       buildExplainReport(dir, "env/prod/main.tf", new Date("2026-01-01")),
     );
-    expect(text).toContain("extends: infraweaver:strict");
-    expect(text).toContain(".infraweaver.yml");
+    expect(text).toContain("extends: arkwarden:strict");
+    expect(text).toContain(".arkwarden.yml");
     expect(text).toContain("EXPIRED");
     // the base-ref caveat is load-bearing: this command explains the checkout
     expect(text).toMatch(/BASE ref/);
@@ -242,7 +242,7 @@ describe("renderExplainReport", () => {
   // (empty) path scope read as a waiver over the whole repo
   it("shows the resources a resource-scoped entry is limited to", () => {
     const dir = repo({
-      ".infraweaver.yml": [
+      ".arkwarden.yml": [
         "suppressions:",
         "  - rule: checkov:CKV_AWS_18",
         "    reason: access logs bucket",
@@ -257,7 +257,7 @@ describe("renderExplainReport", () => {
   // it can repaint the terminal lines around it
   it("strips control characters from repo-controlled strings", () => {
     const dir = repo({
-      ".infraweaver.json": JSON.stringify({
+      ".arkwarden.json": JSON.stringify({
         protected_paths: "a\u001b[2K\u001b[1Ab",
         suppressions: [
           {

@@ -1,6 +1,6 @@
 # Security Policy
 
-Infraweaver runs AI coding agents with write access to repositories and CI
+Arkwarden runs AI coding agents with write access to repositories and CI
 secrets, and is positioned for security- and compliance-sensitive (incl.
 UK/EU public-sector) use. We take vulnerability reports seriously.
 
@@ -8,8 +8,8 @@ UK/EU public-sector) use. We take vulnerability reports seriously.
 
 **Do not open a public issue for security vulnerabilities.**
 
-Report privately via GitHub's [private vulnerability reporting](https://github.com/arkwarden-io/infraweaver-action/security/advisories/new)
-(Security → Report a vulnerability), or email **<security@infraweaver.io>**.
+Report privately via GitHub's [private vulnerability reporting](https://github.com/arkwarden-io/arkwarden-refactor/security/advisories/new)
+(Security → Report a vulnerability), or email **<security@arkwarden.io>**.
 
 Please include:
 
@@ -49,7 +49,7 @@ means: only test against your own repositories and installations, do not access,
 modify or retain data that is not yours, do not degrade the service for others,
 give us reasonable time to fix before public disclosure, and stop as soon as you
 have enough to write the report. If you are unsure whether something is in
-bounds, ask first at <security@infraweaver.io> — asking is always in bounds.
+bounds, ask first at <security@arkwarden.io> — asking is always in bounds.
 
 This is not a bug-bounty programme; we pay no monetary rewards. We do credit
 researchers in the advisory unless you would rather we didn't.
@@ -60,7 +60,7 @@ In scope: the action runtime, the MCP tool surface, the dependency-bootstrap
 path, the guardrails (push/shell/secret/path enforcement), and the credential
 handling in CI. Out of scope: vulnerabilities in third-party scanners
 (`terraform`, `tflint`, `trivy`, `checkov`, …) or LLM providers — report those
-upstream, though we welcome a heads-up if Infraweaver's use amplifies them.
+upstream, though we welcome a heads-up if Arkwarden's use amplifies them.
 
 For the threat model itself — the trust boundaries, the threats each guardrail
 answers, and an explicit list of what the product does **not** claim — see
@@ -71,7 +71,7 @@ that is worth reporting too.
 
 Releases are cut from `main` by the release workflow. Each one is a `vX.Y.Z`
 tag with a GitHub Release (the signed SBOM attached), the same version published
-to npm as `infraweaver`, and two float tags moved onto it: `vX` and `vX.Y`.
+to npm as `arkwarden`, and two float tags moved onto it: `vX` and `vX.Y`.
 Workflows normally pin the minor float, `@v0.3` — before 1.0 a breaking change
 bumps the minor, so `@v0` would carry a workflow across one. The
 [README](README.md#versioning-and-pinning) sets out the pinning trade-offs.
@@ -99,7 +99,7 @@ name is a version identifier** for audit or regulatory purposes — cite the
 
 ### What the SBOM covers
 
-Each release carries `infraweaver.cdx.json`, a CycloneDX SBOM with a detached
+Each release carries `arkwarden.cdx.json`, a CycloneDX SBOM with a detached
 Ed25519 signature; `pnpm sbom` regenerates the same document for any commit.
 It is built from `pnpm-lock.yaml` and lists **every npm package locked there**
 — name, version, purl and the registry's integrity hash. The published action
@@ -122,7 +122,7 @@ It does **not** inventory anything the lockfile does not pin:
 
 ## Regulatory reporting
 
-Infraweaver is developed as a product placed on the market, so an
+Arkwarden is developed as a product placed on the market, so an
 **actively-exploited** vulnerability may carry statutory reporting duties on a
 **24-hour** clock in addition to the coordinated-disclosure process above. That
 clock starts when we hold credible evidence that a vulnerability in a released
@@ -133,7 +133,7 @@ depends on any of that — report first, we handle the rest.
 
 ## Related products
 
-`infraweaver-mcp` (published to npm) is covered by this policy and the same
-contact. Infraweaver Cloud has its own policy in the `infraweaver-ui` repository,
+`arkwarden-mcp` (published to npm) is covered by this policy and the same
+contact. Arkwarden Cloud has its own policy in the `arkwarden-cloud` repository,
 sharing the same security address, the same 3-working-day acknowledgement, and
 the same safe-harbour terms.

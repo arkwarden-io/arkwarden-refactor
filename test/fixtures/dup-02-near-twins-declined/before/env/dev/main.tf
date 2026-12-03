@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "logs" {
-  bucket = "infraweaver-fixture-dev-logs"
+  bucket = "arkwarden-fixture-dev-logs"
 }
 
 resource "aws_s3_bucket_versioning" "logs" {

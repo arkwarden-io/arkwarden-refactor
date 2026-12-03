@@ -44,7 +44,7 @@ const payload = (
 const COMMENT: PrCommentRunContext = {
   number: 42,
   commentId: 7,
-  body: "@infraweaver apply",
+  body: "@arkwarden apply",
   author: "dev",
   association: "MEMBER",
 };
@@ -219,7 +219,7 @@ describe("findReviewOfHead", () => {
   const review = (over: Record<string, unknown>) => ({
     commit_id: PR.headSha,
     user: { login: "github-actions[bot]", type: "Bot" },
-    body: "**✅ Passes the gate**\n\n<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->",
+    body: "**✅ Passes the gate**\n\n<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->",
     html_url: "https://github.test/r/1",
     ...over,
   });

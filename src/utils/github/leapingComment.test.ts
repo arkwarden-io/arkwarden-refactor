@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INFRAWEAVER_DIVIDER } from "#app/utils/github/buildInfraweaverFooter";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import {
   isLeapingIntoActionCommentBody,
   LEAPING_INTO_ACTION_PREFIX,
@@ -18,8 +18,8 @@ describe("isLeapingIntoActionCommentBody", () => {
     expect(isLeapingIntoActionCommentBody("🦎 Leaping into action...")).toBe(true);
   });
 
-  it("ignores the infraweaver footer when matching", () => {
-    const body = `Leaping into action...\n\n${INFRAWEAVER_DIVIDER}\n<sup>via Infraweaver</sup>`;
+  it("ignores the arkwarden footer when matching", () => {
+    const body = `Leaping into action...\n\n${ARKWARDEN_DIVIDER}\n<sup>via Arkwarden</sup>`;
     expect(isLeapingIntoActionCommentBody(body)).toBe(true);
   });
 

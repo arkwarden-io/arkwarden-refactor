@@ -462,7 +462,7 @@ describe("scanHardcodedSecrets (the native rule)", () => {
     ]);
     expect(concerns).toHaveLength(1);
     expect(concerns[0]).toMatchObject({
-      rule_id: "infraweaver:hardcoded-secret-argument",
+      rule_id: "arkwarden:hardcoded-secret-argument",
       severity: "high",
       category: "security",
       location: { file: "db.tf", line: 2 },

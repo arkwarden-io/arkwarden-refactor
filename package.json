@@ -1,5 +1,5 @@
 {
-  "name": "infraweaver",
+  "name": "@arkwarden/refactor",
   "version": "0.4.0",
   "description": "GitHub Action that remediates Terraform to best practices and opens one scoped pull request per concern.",
   "keywords": [
@@ -10,18 +10,19 @@
     "remediation",
     "terraform"
   ],
-  "homepage": "https://github.com/arkwarden-io/infraweaver-action#readme",
+  "homepage": "https://github.com/arkwarden-io/arkwarden-refactor#readme",
   "bugs": {
-    "url": "https://github.com/arkwarden-io/infraweaver-action/issues"
+    "url": "https://github.com/arkwarden-io/arkwarden-refactor/issues"
   },
   "license": "AGPL-3.0-or-later",
   "author": "Gabriel Ignat",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/arkwarden-io/infraweaver-action.git"
+    "url": "git+https://github.com/arkwarden-io/arkwarden-refactor.git"
   },
   "bin": {
-    "infraweaver": "dist/cli.mjs"
+    "akw": "dist/cli.mjs",
+    "arkwarden": "dist/cli.mjs"
   },
   "files": [
     "dist/",
@@ -39,13 +40,13 @@
   },
   "exports": {
     ".": {
-      "@infraweaver/source": "./src/index.ts",
+      "@arkwarden/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./internal": {
-      "@infraweaver/source": "./src/internal/index.ts",
+      "@arkwarden/source": "./src/internal/index.ts",
       "types": "./dist/internal/index.d.ts",
       "import": "./dist/internal.js",
       "default": "./dist/internal.js"

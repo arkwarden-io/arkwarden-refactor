@@ -21,7 +21,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "assets" {
-  bucket = "infraweaver-fixture-globex-assets"
+  bucket = "arkwarden-fixture-globex-assets"
 }
 
 resource "aws_s3_bucket_versioning" "assets" {

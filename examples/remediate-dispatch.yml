@@ -2,13 +2,13 @@
 #
 # A "real-world" shape:
 #   • workflow_dispatch inputs    → tune severity / PR count at run time.
-#   • mode: remediate             → uses Infraweaver's vetted built-in standard
+#   • mode: remediate             → uses Arkwarden's vetted built-in standard
 #                                   (security → correctness → style → tagging →
 #                                   cost). The prompt is Action-owned for a pinned
 #                                   mode — you don't (and can't) author it here.
 #   • full scanner toolchain      → terraform / tflint / trivy / checkov (+ conftest).
 #   • SARIF emit + upload         → findings land in the repo's Security tab.
-#   • non-Anthropic BYOK          → shows the Gemini provider + the INFRAWEAVER_MODEL
+#   • non-Anthropic BYOK          → shows the Gemini provider + the ARKWARDEN_MODEL
 #                                   passthrough for a raw (non-alias) model id.
 #
 # ── ONE-TIME PREREQUISITES ───────────────────────────────────────────────────
@@ -18,7 +18,7 @@
 #     "Allow GitHub Actions to create and approve pull requests" so the run can
 #     open the remediation PR with the built-in GITHUB_TOKEN.
 
-name: infraweaver-remediate-dispatch
+name: arkwarden-remediate-dispatch
 
 on:
   workflow_dispatch:
@@ -38,11 +38,11 @@ on:
 permissions:
   contents: write # push the remediate/<group-id> branch
   pull-requests: write # open the remediation PR
-  security-events: write # upload infraweaver.sarif into Security → Code scanning
+  security-events: write # upload arkwarden.sarif into Security → Code scanning
 
 # Don't let two dispatches/schedules open duplicate PRs.
 concurrency:
-  group: infraweaver-remediate-dispatch
+  group: arkwarden-remediate-dispatch
   cancel-in-progress: false
 
 jobs:
@@ -85,7 +85,7 @@ jobs:
 
       # Optional: conftest (OPA) powers the `policy_check` gate. If your repo ships
       # Rego under ./policy AND a terraform plan JSON is present (needs cloud creds
-      # — see the README's plan-gate OIDC note), Infraweaver runs the policy and
+      # — see the README's plan-gate OIDC note), Arkwarden runs the policy and
       # treats a denial as a stop-sign. Without a plan, policy_check degrades green.
       - name: Install conftest
         run: |
@@ -102,8 +102,8 @@ jobs:
           rm -f "$file" checksums.txt
 
       # ── run the remediator ───────────────────────────────────────────────────
-      - name: Infraweaver remediate
-        uses: arkwarden-io/infraweaver-action@v0.4 # the published action (pin a SHA for stricter control)
+      - name: Arkwarden remediate
+        uses: arkwarden-io/arkwarden-refactor@v0.4 # the published action (pin a SHA for stricter control)
         with:
           mode: remediate
           scan_scope: full
@@ -120,24 +120,24 @@ jobs:
           # block above gives it push + PR rights. No GitHub App, no OIDC needed.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # BYOK model. This sample uses Gemini's cheapest "lite" tier via the
-          # INFRAWEAVER_MODEL passthrough (the `model:` input is curated-alias-only;
+          # ARKWARDEN_MODEL passthrough (the `model:` input is curated-alias-only;
           # raw ids go here). The `*-latest` alias avoids a dated id your key may
           # not route. If your key can't serve the id, the run FAILS LOUDLY with
           # the list of ids it CAN serve — pick the cheapest, never a silent
           # downgrade. NOTE: "lite" is cheapest but weakest at the rich PR-body
           # format; for fuller write-ups use e.g. google/gemini-flash-latest or a
-          # Claude/OpenAI mid-tier. To use Anthropic instead: drop INFRAWEAVER_MODEL
+          # Claude/OpenAI mid-tier. To use Anthropic instead: drop ARKWARDEN_MODEL
           # and set ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}.
-          INFRAWEAVER_MODEL: google/gemini-flash-lite-latest
+          ARKWARDEN_MODEL: google/gemini-flash-lite-latest
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
 
       # ── publish the scan to the Security tab ─────────────────────────────────
-      # Infraweaver's terraform_emit_sarif writes ./infraweaver.sarif when the run
+      # Arkwarden's terraform_emit_sarif writes ./arkwarden.sarif when the run
       # produces a scan. `if: always()` so it uploads even when no PR was opened.
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('infraweaver.sarif') != ''
+        if: always() && hashFiles('arkwarden.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: infraweaver.sarif
+          sarif_file: arkwarden.sarif

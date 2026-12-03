@@ -6,7 +6,7 @@
  *
  * Signing performs live Fulcio + Rekor calls and writes the signing identity
  * (repository, workflow, commit) into the PUBLIC Rekor log, so it never runs
- * unless `INFRAWEAVER_KEYLESS_SIGNING=true` is set, and `publishEvidence.ts` signs only
+ * unless `ARKWARDEN_KEYLESS_SIGNING=true` is set, and `publishEvidence.ts` signs only
  * when an ambient OIDC identity was captured (CI with `id-token: write`).
  */
 

@@ -9,9 +9,9 @@ import { KEYLESS_SIGNING_ENV, keylessSigningEnabled } from "#app/mcp/terraform/k
 
 describe("keyless binding", () => {
   it("binds to the branded opt-in env var", () => {
-    expect(KEYLESS_SIGNING_ENV).toBe("INFRAWEAVER_KEYLESS_SIGNING");
-    expect(keylessSigningEnabled({ INFRAWEAVER_KEYLESS_SIGNING: "true" })).toBe(true);
-    expect(keylessSigningEnabled({ INFRAWEAVER_KEYLESS_SIGNING: "false" })).toBe(false);
+    expect(KEYLESS_SIGNING_ENV).toBe("ARKWARDEN_KEYLESS_SIGNING");
+    expect(keylessSigningEnabled({ ARKWARDEN_KEYLESS_SIGNING: "true" })).toBe(true);
+    expect(keylessSigningEnabled({ ARKWARDEN_KEYLESS_SIGNING: "false" })).toBe(false);
   });
 
   it("is an ordinary flag, not a credential — it must NOT be scrubbed from child env", () => {

@@ -1,6 +1,6 @@
 /**
  * The GitHub Actions `post:` hook's only job: persist a rotated Codex refresh
- * chain back to the Infraweaver secret store.
+ * chain back to the Arkwarden secret store.
  *
  * It had no behavioural coverage at all — `entryPost.stdlibOnly.test.ts` asserts
  * the import graph and nothing else. That is the worst combination available: the
@@ -36,7 +36,7 @@ const AUTH_PATH = "/home/runner/.local/share/opencode/auth.json";
 
 const state = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
-    apiToken: "iwvr_test_token",
+    apiToken: "akw_test_token",
     authPath: AUTH_PATH,
     originalRefresh: ORIGINAL_REFRESH,
     ...over,
@@ -88,7 +88,7 @@ describe("runCodexWriteback — the write path", () => {
     await runCodexWriteback();
 
     const sent = cloud.cloudFetch.mock.calls[0]?.[0];
-    expect(sent.headers.authorization).toBe("Bearer iwvr_test_token");
+    expect(sent.headers.authorization).toBe("Bearer akw_test_token");
     expect(sent.headers["content-type"]).toBe("application/json");
   });
 
@@ -260,7 +260,7 @@ describe("runCodexWriteback — failures stay best-effort", () => {
     const logged = [...gha.warning.mock.calls, ...gha.info.mock.calls]
       .map((c) => String(c[0]))
       .join("\n");
-    expect(logged).not.toContain("iwvr_test_token");
+    expect(logged).not.toContain("akw_test_token");
     expect(logged).not.toContain("refresh-token-v2");
   });
 });

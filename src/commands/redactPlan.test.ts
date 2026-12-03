@@ -44,7 +44,7 @@ describe("runRedactPlanCli", () => {
     const input = join(dir, "plan.json");
     const output = join(dir, "redacted.json");
     writeFileSync(input, JSON.stringify(PLAN));
-    await runRedactPlanCli({ args: [input, "--out", output], prog: "infraweaver" });
+    await runRedactPlanCli({ args: [input, "--out", output], prog: "arkwarden" });
     const written = readFileSync(output, "utf8");
     expect(written).not.toContain(SECRET);
     expect(JSON.parse(written).resource_changes[0].change.before.password).toBe(REDACTED);
@@ -56,7 +56,7 @@ describe("runRedactPlanCli", () => {
     const input = join(dir, "plan.json");
     const output = join(dir, "redacted.json");
     writeFileSync(input, `{"password": "${SECRET}"`);
-    await runRedactPlanCli({ args: [input, "--out", output], prog: "infraweaver" });
+    await runRedactPlanCli({ args: [input, "--out", output], prog: "arkwarden" });
     expect(existsSync(output)).toBe(false);
     expect(process.exitCode).toBe(1);
     expect(errSpy.mock.calls.join("\n")).not.toContain(SECRET);
@@ -66,27 +66,27 @@ describe("runRedactPlanCli", () => {
     const output = join(dir, "redacted.json");
     await runRedactPlanCli({
       args: [join(dir, "nope.json"), "--out", output],
-      prog: "infraweaver",
+      prog: "arkwarden",
     });
     expect(existsSync(output)).toBe(false);
     expect(process.exitCode).toBe(1);
   });
 
   it("requires exactly one plan file", async () => {
-    await runRedactPlanCli({ args: [], prog: "infraweaver" });
+    await runRedactPlanCli({ args: [], prog: "arkwarden" });
     expect(process.exitCode).toBe(2);
     process.exitCode = undefined;
-    await runRedactPlanCli({ args: ["a.json", "b.json"], prog: "infraweaver" });
+    await runRedactPlanCli({ args: ["a.json", "b.json"], prog: "arkwarden" });
     expect(process.exitCode).toBe(2);
   });
 
   it("rejects an unknown flag", async () => {
-    await runRedactPlanCli({ args: ["--keep-secrets", "plan.json"], prog: "infraweaver" });
+    await runRedactPlanCli({ args: ["--keep-secrets", "plan.json"], prog: "arkwarden" });
     expect(process.exitCode).toBe(2);
   });
 
   it("prints usage for --help", async () => {
-    await runRedactPlanCli({ args: ["--help"], prog: "infraweaver" });
-    expect(logSpy.mock.calls.join("\n")).toContain("usage: infraweaver redact-plan");
+    await runRedactPlanCli({ args: ["--help"], prog: "arkwarden" });
+    expect(logSpy.mock.calls.join("\n")).toContain("usage: arkwarden redact-plan");
   });
 });

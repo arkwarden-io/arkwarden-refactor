@@ -61,9 +61,9 @@ function hasVertexAuth(): boolean {
 /**
  * resolve a single slug to its CLI-ready model string. routing aliases
  * (e.g. `bedrock/byok`) defer to their backing env var instead of the
- * sentinel stored in `resolve`. shared between INFRAWEAVER_MODEL override
+ * sentinel stored in `resolve`. shared between ARKWARDEN_MODEL override
  * and repo-config slug resolution so both paths get the same routing
- * semantics — without this helper, `INFRAWEAVER_MODEL=bedrock/byok` would
+ * semantics — without this helper, `ARKWARDEN_MODEL=bedrock/byok` would
  * leak the literal sentinel string `"bedrock"` downstream.
  */
 function resolveSlug(slug: string): string | undefined {
@@ -108,17 +108,17 @@ function resolveSlug(slug: string): string | undefined {
  * resolve the effective model for this run.
  *
  * priority:
- *   1. INFRAWEAVER_MODEL env var — resolved through the alias registry first,
+ *   1. ARKWARDEN_MODEL env var — resolved through the alias registry first,
  *      so values like "anthropic/claude-opus" become "anthropic/claude-opus-4-7".
  *      raw specifiers (e.g. "anthropic/claude-opus-4-6") pass through unchanged.
  *      always wins — bypasses Bedrock routing entirely. to test a different
- *      Bedrock model, change `BEDROCK_MODEL_ID`, not `INFRAWEAVER_MODEL`.
+ *      Bedrock model, change `BEDROCK_MODEL_ID`, not `ARKWARDEN_MODEL`.
  *   2. slug from repo config / payload → alias registry. routing slugs
  *      (e.g. `bedrock/byok`) defer to a separate env var (`BEDROCK_MODEL_ID`).
  *   3. undefined — agent will auto-select.
  */
 export function resolveModel(ctx: { slug?: string | undefined }): string | undefined {
-  const envModel = actionEnv.INFRAWEAVER_MODEL?.trim();
+  const envModel = actionEnv.ARKWARDEN_MODEL?.trim();
   if (envModel) {
     return resolveSlug(envModel) ?? envModel;
   }
@@ -136,12 +136,12 @@ export function resolveModel(ctx: { slug?: string | undefined }): string | undef
 
 export function resolveAgent(ctx: { model?: string | undefined }): Agent {
   // 1. explicit env var override (escape hatch)
-  const envAgent = actionEnv.INFRAWEAVER_AGENT?.trim();
+  const envAgent = actionEnv.ARKWARDEN_AGENT?.trim();
   if (envAgent) {
     if (envAgent in agents) {
       return agents[envAgent as keyof typeof agents];
     }
-    log.warning(`» unknown INFRAWEAVER_AGENT="${envAgent}" — falling through to auto-select`);
+    log.warning(`» unknown ARKWARDEN_AGENT="${envAgent}" — falling through to auto-select`);
   }
 
   // 2. Bedrock routing: when BEDROCK_MODEL_ID is the resolved model, route

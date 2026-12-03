@@ -9,7 +9,7 @@ import { resolveInstructions } from "#app/utils/prompt/instructions";
 // field (timeout, scanScope, etc.) that this prompt path never touches.
 function makePayload(overrides: Partial<ResolvedPayload>): ResolvedPayload {
   return {
-    "~infraweaver": true,
+    "~arkwarden": true,
     version: "0.0.0",
     prompt: "do the thing",
     event: { trigger: "workflow_dispatch", is_pr: false },
@@ -224,13 +224,13 @@ describe("resolveInstructions — runtime context", () => {
         moduleFetchSshKey:
           "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----",
         registryToken: "tfr_registry_secret",
-        cloudApiToken: "iwvr_cloud_secret",
+        cloudApiToken: "akw_cloud_secret",
       } as Partial<ResolvedPayload>),
     );
     expect(resolved.full).not.toContain("ghp_supersecret_module_token");
     expect(resolved.full).not.toContain("OPENSSH PRIVATE KEY");
     expect(resolved.full).not.toContain("tfr_registry_secret");
-    expect(resolved.full).not.toContain("iwvr_cloud_secret");
+    expect(resolved.full).not.toContain("akw_cloud_secret");
     expect(resolved.full).not.toContain("moduleFetchToken");
     expect(resolved.full).not.toContain("registryToken");
     expect(resolved.full).not.toContain("cloudApiToken");
@@ -328,15 +328,15 @@ describe("resolveInstructions — instruction/data boundary (LLM01)", () => {
   });
 
   it("drops with the rest of the security block under the test escape hatch", () => {
-    const previous = process.env.INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS;
-    process.env.INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS = "1";
+    const previous = process.env.ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS;
+    process.env.ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS = "1";
     try {
       const { full } = resolve(makePayload({}));
       expect(full).toContain("(security instructions disabled for testing)");
       expect(full).not.toContain(UNTRUSTED_DATA_NOTICE);
     } finally {
-      if (previous === undefined) delete process.env.INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS;
-      else process.env.INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS = previous;
+      if (previous === undefined) delete process.env.ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS;
+      else process.env.ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS = previous;
     }
   });
 });

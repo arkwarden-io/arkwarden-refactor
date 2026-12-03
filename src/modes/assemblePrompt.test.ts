@@ -31,7 +31,7 @@ const EMPTY = { modeInstructions: {} };
  *  diff cannot show, because the tool refs are interpolated at build time. */
 function outline(prompt: string) {
   const headings = [...prompt.matchAll(/^#{2,4} .+$/gm)].map((m) => m[0]);
-  const toolRefs = [...new Set([...prompt.matchAll(/`(infraweaver_[a-z_]+)`/g)].map((m) => m[1]))];
+  const toolRefs = [...new Set([...prompt.matchAll(/`(arkwarden_[a-z_]+)`/g)].map((m) => m[1]))];
   return { headings, toolRefs: toolRefs.sort() };
 }
 
@@ -144,7 +144,7 @@ describe("assemblePrompt — outline snapshot per built-in mode", () => {
     for (const mode of computeModes("claude")) {
       const prompt = assemblePrompt(mode, EMPTY).orchestratorGuidance;
       refs[mode.name] = [
-        ...new Set([...prompt.matchAll(/`(mcp__infraweaver__[a-z_]+)`/g)].map((m) => m[1] ?? "")),
+        ...new Set([...prompt.matchAll(/`(mcp__arkwarden__[a-z_]+)`/g)].map((m) => m[1] ?? "")),
       ].sort();
     }
     expect(refs).toMatchSnapshot();

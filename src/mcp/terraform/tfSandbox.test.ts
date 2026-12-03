@@ -110,7 +110,7 @@ beforeEach(() => {
   const fake = join(binDir, "terraform");
   writeFileSync(fake, "#!/bin/sh\n");
   chmodSync(fake, 0o755);
-  vi.stubEnv("INFRAWEAVER_TEMP_DIR", tempDir);
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", tempDir);
   vi.stubEnv("CI", "true");
   vi.stubEnv("GITHUB_WORKSPACE", "/work/repo");
   vi.stubEnv("PATH", `${binDir}:/usr/bin:/bin`);

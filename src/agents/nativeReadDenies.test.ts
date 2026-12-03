@@ -31,12 +31,12 @@ describe("runnerDenyPaths", () => {
   });
 
   it("denies $RUNNER_TEMP whole when the agent's own temp dir is elsewhere", () => {
-    const { dirs } = runnerDenyPaths(RUNNER_ENV, "/tmp/infraweaver-abc");
+    const { dirs } = runnerDenyPaths(RUNNER_ENV, "/tmp/arkwarden-abc");
     expect(dirs).toContain("/home/runner/work/_temp");
   });
 
   it("denies only the runner-owned subtrees when the agent's temp dir lives under $RUNNER_TEMP", () => {
-    const { dirs } = runnerDenyPaths(RUNNER_ENV, "/home/runner/work/_temp/infraweaver-abc");
+    const { dirs } = runnerDenyPaths(RUNNER_ENV, "/home/runner/work/_temp/arkwarden-abc");
     expect(dirs).not.toContain("/home/runner/work/_temp");
     expect(dirs).toContain("/home/runner/work/_temp/_runner_file_commands");
     expect(dirs).toContain("/home/runner/work/_temp/_github_workflow");
@@ -55,7 +55,7 @@ describe("runnerDenyPaths", () => {
 });
 
 describe("nativeReadDenyClaude", () => {
-  const rules = nativeReadDenyClaude(RUNNER_ENV, "/tmp/infraweaver-abc");
+  const rules = nativeReadDenyClaude(RUNNER_ENV, "/tmp/arkwarden-abc");
 
   it("denies the state file to every native tool, read and write", () => {
     for (const tool of ["Read", "Grep", "Glob", "Edit", "Write"]) {
@@ -80,7 +80,7 @@ describe("nativeReadDenyClaude", () => {
 
 describe("nativeFileDenyOpencode", () => {
   it("denies state globs and the runner files, as opencode wildcards", () => {
-    const rules = nativeFileDenyOpencode(RUNNER_ENV, "/tmp/infraweaver-abc");
+    const rules = nativeFileDenyOpencode(RUNNER_ENV, "/tmp/arkwarden-abc");
     expect(rules["*.tfstate"]).toBe("deny");
     expect(rules["*.tfstate.backup"]).toBe("deny");
     expect(rules[RUNNER_ENV.GITHUB_STATE]).toBe("deny");

@@ -1,5 +1,5 @@
 /**
- * Which review suggestions `@infraweaver apply` may commit, and how an edit is
+ * Which review suggestions `@arkwarden apply` may commit, and how an edit is
  * applied to a file. Pure: the GitHub calls live in `applySuggestions.ts`.
  *
  * A suggestion qualifies only when every one of these holds:

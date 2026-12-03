@@ -1,24 +1,24 @@
-# Example: localized user-facing output — Infraweaver writes its PR bodies, review
+# Example: localized user-facing output — Arkwarden writes its PR bodies, review
 # comments, run summaries and dashboard headers in your team's language.
 #
-# The `language:` input sets the language of the PROSE Infraweaver authors for a
+# The `language:` input sets the language of the PROSE Arkwarden authors for a
 # human reader. It is glossary-aware and does NOT touch the infrastructure: every
 # Terraform identifier, resource address, code block, file path, rule id, severity
 # and compliance-control name stays verbatim in English, and the product names
-# Infraweaver / Remediate are never translated — so a German PR body never corrupts
+# Arkwarden / Remediate are never translated — so a German PR body never corrupts
 # the Terraform it describes. Supported: en (default) | de | es | pl | ro.
 #
 # The moat is untouched: the ✗→✓ proof, the scanners, and every guardrail run
 # exactly as before — only the explanations change language. `en` is a no-op.
 #
-# You can also set it once in .infraweaver.yml (repo-level default):
+# You can also set it once in .arkwarden.yml (repo-level default):
 #   language: de
 # An explicit workflow input always wins over the file.
 #
 # Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
 # trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: infraweaver-remediate-localized
+name: arkwarden-remediate-localized
 
 on:
   workflow_dispatch: {}
@@ -30,7 +30,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: infraweaver-remediate-localized-${{ github.ref }}
+  group: arkwarden-remediate-localized-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -47,7 +47,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Remediate (German prose)
-        uses: arkwarden-io/infraweaver-action@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: remediate
           # Everything a human reads comes back in German; the Terraform, the

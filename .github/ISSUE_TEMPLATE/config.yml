@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/arkwarden-io/infraweaver-action/security/advisories/new
-    about: Do NOT open a public issue for security problems. Report privately via GitHub's private vulnerability reporting (or email security@infraweaver.io). See SECURITY.md.
+    url: https://github.com/arkwarden-io/arkwarden-refactor/security/advisories/new
+    about: Do NOT open a public issue for security problems. Report privately via GitHub's private vulnerability reporting (or email security@arkwarden.io). See SECURITY.md.
   - name: Question / discussion
-    url: https://github.com/arkwarden-io/infraweaver-action/issues
+    url: https://github.com/arkwarden-io/arkwarden-refactor/issues
     about: For general questions and usage help, please search existing issues first.

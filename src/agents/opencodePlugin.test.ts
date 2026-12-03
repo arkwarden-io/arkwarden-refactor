@@ -21,7 +21,7 @@ import {
 describe("skipOpencodePluginInstall", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "infraweaver-opencode-config-"));
+    dir = mkdtempSync(join(tmpdir(), "arkwarden-opencode-config-"));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -49,7 +49,7 @@ describe("skipOpencodeProjectPluginInstall", () => {
   const listing = (rel: string): string[] => readdirSync(join(repo, rel)).sort();
 
   beforeEach(() => {
-    repo = mkdtempSync(join(tmpdir(), "infraweaver-opencode-repo-"));
+    repo = mkdtempSync(join(tmpdir(), "arkwarden-opencode-repo-"));
     git("init", "-q");
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
@@ -162,7 +162,7 @@ describe("skipOpencodeProjectPluginInstall", () => {
   });
 
   it("never writes through a dangling symlink where a seeded file would go", () => {
-    const outside = mkdtempSync(join(tmpdir(), "infraweaver-opencode-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "arkwarden-opencode-outside-"));
     try {
       write(".opencode/agents/a.md", "x");
       symlinkSync(join(outside, "planted.json"), join(repo, ".opencode", "package.json"));
@@ -175,7 +175,7 @@ describe("skipOpencodeProjectPluginInstall", () => {
   });
 
   it("leaves a directory alone when its .gitignore is a symlink", () => {
-    const outside = mkdtempSync(join(tmpdir(), "infraweaver-opencode-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "arkwarden-opencode-outside-"));
     try {
       write(".opencode/agents/a.md", "x");
       symlinkSync(join(outside, "ignore"), join(repo, ".opencode", ".gitignore"));

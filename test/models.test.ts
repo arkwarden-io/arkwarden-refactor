@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 // these tests validate our alias data structure without hitting external APIs.
 // network-dependent checks (models.dev / OpenRouter catalog drift, latest-model
 // snapshot) live in models-catalog.main.test.ts and run on main pushes plus
-// `infraweaver/models-bump` PRs (the bot's bump branch, gated in test.yml).
+// `arkwarden/models-bump` PRs (the bot's bump branch, gated in test.yml).
 
 // models that have no OpenRouter equivalent and require BYOK.
 // add a model here ONLY when it genuinely doesn't exist on both models.dev and OpenRouter.

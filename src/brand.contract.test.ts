@@ -30,7 +30,7 @@ const CONTRACT_PATH = fileURLToPath(new URL("../contracts/doc-links.json", impor
 
 // The Cloud UI's copy, only when it's checked out as a sibling (local dev).
 const SIBLING_CONTRACT = fileURLToPath(
-  new URL("../../infraweaver-ui/contracts/doc-links.json", import.meta.url),
+  new URL("../../arkwarden-cloud/contracts/doc-links.json", import.meta.url),
 );
 
 type DocLinksContract = {
@@ -101,7 +101,7 @@ describeWithSibling("cross-repo contract copies", SIBLING_CONTRACT, () => {
   it("this repo's contract is byte-identical to the Cloud UI's copy", () => {
     expect(
       norm(readFileSync(SIBLING_CONTRACT, "utf8")),
-      "contracts/doc-links.json differs between infraweaver-action and infraweaver-ui — " +
+      "contracts/doc-links.json differs between arkwarden-refactor and arkwarden-cloud — " +
         "update both copies in the same change.",
     ).toBe(norm(readFileSync(CONTRACT_PATH, "utf8")));
   });

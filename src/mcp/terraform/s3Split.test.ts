@@ -163,7 +163,7 @@ describe("s3SplitToConcerns", () => {
     );
     expect(concern?.code_snippet).toBe('acl = "private"');
     expect(concern?.location).toEqual({ file: "env/dev/main.tf", line: 3 });
-    expect(concern?.rule_id).toBe("infraweaver:deprecated-s3-bucket-argument");
+    expect(concern?.rule_id).toBe("arkwarden:deprecated-s3-bucket-argument");
   });
 });
 

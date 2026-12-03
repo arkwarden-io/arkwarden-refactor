@@ -2,7 +2,7 @@
 
 # Refactor fixture corpus
 
-Ground-truth Terraform trees for the module standardisation in Infraweaver Action. Each fixture is a **complete, self-contained Terraform repo** that the harness runs real `terraform` and real scanners against.
+Ground-truth Terraform trees for the module standardisation in Arkwarden Refactor. Each fixture is a **complete, self-contained Terraform repo** that the harness runs real `terraform` and real scanners against.
 
 > **Not to be confused with `../../fixtures/`** (repo root). That directory holds *scanner eval targets* — deliberately-vulnerable Terraform used by `pnpm eval:scan` to measure detection drift against a committed baseline. This directory holds *refactor oracles*: before/after trees that prove a conversion preserves behaviour.
 
@@ -165,13 +165,13 @@ Never from `hashicorp/terraform@main` — BUSL-1.1 since v1.6.0. OpenTofu's fixt
 5. `npx vitest run test/harness/fixtures.test.ts` — and confirm it passes for the reason you intended, not by coincidence. Then, for O1/O2 and the tfautomv cross-check against real terraform:
 
    ```sh
-   INFRAWEAVER_PLAN_ORACLE=1 npx vitest run --no-file-parallelism \
+   ARKWARDEN_PLAN_ORACLE=1 npx vitest run --no-file-parallelism \
      test/harness/plan.test.ts test/harness/tfautomv.test.ts
    ```
 
    `--no-file-parallelism` is required, not cosmetic: Terraform's plugin cache is not concurrency-safe, and two `terraform init` processes sharing `TF_PLUGIN_CACHE_DIR` race on the provider binary. The loser reads a half-written file and the plan fails on a random fixture.
 
-   The harness sets `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=1` itself: no fixture commits a lock file, and without it Terraform ≥ 1.4 ignores the cache and re-downloads the provider on every `init` (about 18 s against 3–5 s from the cache, dozens of times a run). Each tree is planned in a throwaway copy under the OS temp dir and deleted afterwards; a run that is killed leaves its copy behind, with a 700–850 MB provider inside on Windows, so the first scratch a run makes sweeps any `infraweaver-plan-*` / `-tfautomv-*` / `-state-*` directory there untouched for an hour. On a small system drive, point `TMP`/`TEMP` at a roomier disk first.
+   The harness sets `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=1` itself: no fixture commits a lock file, and without it Terraform ≥ 1.4 ignores the cache and re-downloads the provider on every `init` (about 18 s against 3–5 s from the cache, dozens of times a run). Each tree is planned in a throwaway copy under the OS temp dir and deleted afterwards; a run that is killed leaves its copy behind, with a 700–850 MB provider inside on Windows, so the first scratch a run makes sweeps any `arkwarden-plan-*` / `-tfautomv-*` / `-state-*` directory there untouched for an hour. On a small system drive, point `TMP`/`TEMP` at a roomier disk first.
 
 A fixture that passes before the feature it tests is built is not a fixture. Pin a known defect with `expected_fail: [static | O1 | O2]` in `assert.yaml` — the harness honours it and fails **loudly** if the pinned assertion starts passing, so a fix can never land unnoticed. No fixture is pinned today.
 

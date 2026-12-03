@@ -52,7 +52,7 @@ describe("missingScanners", () => {
   });
 });
 
-describe("infraweaver assess — a scanner that never ran is not a clean gate", () => {
+describe("arkwarden assess — a scanner that never ran is not a clean gate", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "assess-missing-"));
@@ -72,7 +72,7 @@ describe("infraweaver assess — a scanner that never ran is not a clean gate", 
 
   it("exits 2 on a clean posture when an enabled scanner did not run", async () => {
     scan.outcomes = [notRun("trivy", "trivy not installed")];
-    await expect(runAssessCli({ args: [dir], prog: "infraweaver" })).rejects.toThrow(
+    await expect(runAssessCli({ args: [dir], prog: "arkwarden" })).rejects.toThrow(
       "process.exit(2)",
     );
     expect(console.error).toHaveBeenCalledWith(
@@ -82,7 +82,7 @@ describe("infraweaver assess — a scanner that never ran is not a clean gate", 
 
   it("names the gap on stderr even with --quiet", async () => {
     scan.outcomes = [notRun("checkov", "checkov not installed")];
-    await expect(runAssessCli({ args: [dir, "--quiet"], prog: "infraweaver" })).rejects.toThrow(
+    await expect(runAssessCli({ args: [dir, "--quiet"], prog: "arkwarden" })).rejects.toThrow(
       "process.exit(2)",
     );
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("checkov"));
@@ -91,14 +91,14 @@ describe("infraweaver assess — a scanner that never ran is not a clean gate", 
   it("still exits 1 when the findings that were found fail the gate", async () => {
     scan.posture = "action-required";
     scan.outcomes = [notRun("trivy", "trivy not installed")];
-    await expect(runAssessCli({ args: [dir], prog: "infraweaver" })).rejects.toThrow(
+    await expect(runAssessCli({ args: [dir], prog: "arkwarden" })).rejects.toThrow(
       "process.exit(1)",
     );
   });
 
   it("--allow-missing-scanners exits 0 but still warns", async () => {
     scan.outcomes = [notRun("trivy", "trivy not installed")];
-    await runAssessCli({ args: [dir, "--allow-missing-scanners"], prog: "infraweaver" });
+    await runAssessCli({ args: [dir, "--allow-missing-scanners"], prog: "arkwarden" });
     expect(process.exit).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("warning"));
   });
@@ -109,7 +109,7 @@ describe("infraweaver assess — a scanner that never ran is not a clean gate", 
       { source: "trivy", ran: true, concerns: [] },
       notRun("tflint", "disabled by tools_enabled"),
     ];
-    await runAssessCli({ args: [dir], prog: "infraweaver" });
+    await runAssessCli({ args: [dir], prog: "arkwarden" });
     expect(process.exit).not.toHaveBeenCalled();
   });
 });

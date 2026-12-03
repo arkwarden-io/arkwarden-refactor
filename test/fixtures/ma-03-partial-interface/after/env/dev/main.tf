@@ -22,7 +22,7 @@ provider "aws" {
 module "data" {
   source = "../../modules/s3"
 
-  bucket_name         = "infraweaver-fixture-dev-data"
+  bucket_name         = "arkwarden-fixture-dev-data"
   force_destroy       = true
   object_lock_enabled = true
 

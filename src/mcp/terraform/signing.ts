@@ -9,11 +9,11 @@
  *   - **Honest when unsigned.** Key unset ⇒ the artefact records an explicit
  *     `"signature": null`. A key that is SET but malformed throws.
  *
- * `INFRAWEAVER_SIGNING_KEY` matches the `_KEY` suffix in the shared
+ * `ARKWARDEN_SIGNING_KEY` matches the `_KEY` suffix in the shared
  * SENSITIVE_PATTERNS, so it is redacted from logs and stripped from every
  * subprocess env by the default-deny filter.
  *
- * Verify side: `infraweaver verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
+ * Verify side: `arkwarden verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
  * commands/verifyEvidence.ts) re-checks a bundle offline with only the public key.
  */
 import {

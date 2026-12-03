@@ -1,5 +1,5 @@
 /**
- * stdlib-only Infraweaver API fetch core (no node_modules) — shared by
+ * stdlib-only Arkwarden API fetch core (no node_modules) — shared by
  * `apiFetch` (the main runtime wrapper) and `entryPost.ts` (the GHA `post:`
  * hook, which runs directly from the action checkout without node_modules;
  * see entryPost.stdlibOnly.test.ts). Owns everything the two callers
@@ -27,7 +27,7 @@ function isLocalUrl(url: URL): boolean {
 /**
  * Operator-pinned extra hosts (comma-separated, exact hostnames) for a
  * self-hosted / alternate Cloud deployment — e.g. a Railway or custom-domain
- * backend that isn't under `*.infraweaver.io`. This preserves the security
+ * backend that isn't under `*.arkwarden.io`. This preserves the security
  * property: the operator must *explicitly name the exact host* in
  * `API_ALLOWED_HOSTS` before any bearer credential is sent there; it only widens
  * the allowlist for hosts the operator already controls and configured.
@@ -39,7 +39,7 @@ function configuredAllowedHosts(): string[] {
     .filter(Boolean);
 }
 
-// The Infraweaver JWT (apiToken) and codex write-back secret travel as
+// The Arkwarden JWT (apiToken) and codex write-back secret travel as
 // `Authorization: Bearer` to this host. Pin it to a known allowlist so a
 // misconfigured/hostile `API_URL` can't redirect those bearer credentials to
 // an attacker-controlled host (https alone is not enough — it must be the right
@@ -53,7 +53,7 @@ function isAllowedApiHost(url: URL): boolean {
 }
 
 /**
- * resolve the Infraweaver API base URL.
+ * resolve the Arkwarden API base URL.
  *
  * in the action: API_URL is not explicitly set, so this falls back to
  * DEFAULT_API_URL. in local dev: API_URL=http://localhost:3000 (from .env).
@@ -94,7 +94,7 @@ export type CloudFetchOptions = {
 };
 
 /**
- * fetch against the Infraweaver API with Vercel deployment protection bypass.
+ * fetch against the Arkwarden API with Vercel deployment protection bypass.
  *
  * adds the bypass secret as BOTH a query parameter and a header for maximum
  * reliability. the server-side forwarding code uses query params, and the

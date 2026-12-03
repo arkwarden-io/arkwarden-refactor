@@ -38,7 +38,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       "affected `file` component + properties, and an HONEST `analysis.state` from the five-status verdict " +
       "(`exploitable` for a code-verified violation, `in_triage` for a human-decision control) — " +
       "`not_affected` is NEVER emitted for an unfired control. UUIDs are name-based (deterministic for " +
-      "the same commit + generation time); when INFRAWEAVER_SIGNING_KEY is set the document is signed " +
+      "the same commit + generation time); when ARKWARDEN_SIGNING_KEY is set the document is signed " +
       "(detached Ed25519 `.sig` beside the file, public key + fingerprint embedded in the metadata " +
       "properties so it verifies offline). It NEVER modifies Terraform or opens a PR. Pairs with " +
       `\`terraform_emit_evidence\` (${PRODUCT_NAME}'s own schema) and \`terraform_emit_oscal\` (GRC import).`,

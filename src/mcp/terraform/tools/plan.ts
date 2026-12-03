@@ -180,7 +180,7 @@ function hasCloudCredentials(): boolean {
 }
 
 // env vars terraform/providers legitimately consume, re-admitted past the
-// secret-stripping `run()` env for the plan invocation. Infraweaver is BYOK
+// secret-stripping `run()` env for the plan invocation. Arkwarden is BYOK
 // across providers (Anthropic / OpenAI / Google Gemini / …), so NONE of those
 // LLM keys may leak into the terraform subprocess. PREFIXES are only ones that
 // can't collide with a provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,

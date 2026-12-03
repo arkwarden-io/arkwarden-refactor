@@ -18,7 +18,7 @@ type Outcome = { allow: true } | { allow: false; message: string };
 
 const DENIED = ["push_branch"];
 
-const dir = mkdtempSync(join(tmpdir(), "infraweaver-gate-adapters-"));
+const dir = mkdtempSync(join(tmpdir(), "arkwarden-gate-adapters-"));
 const policyPath = join(dir, "none.json");
 
 const claudeScript = join(dir, "gate.mjs");
@@ -70,12 +70,12 @@ const SEAT = { input: { tool: "read", sessionID: "orchestrator" } };
 describe("the gate answers the same through both runtimes' adapters", () => {
   it("denies a subagent's state-changing MCP tool with the same message", async () => {
     const claude = runClaude({
-      tool_name: "mcp__infraweaver__push_branch",
+      tool_name: "mcp__arkwarden__push_branch",
       agent_id: "subagent-1",
     });
     const opencode = await runOpencode([
       SEAT,
-      { input: { tool: "infraweaver_push_branch", sessionID: "subagent-1" } },
+      { input: { tool: "arkwarden_push_branch", sessionID: "subagent-1" } },
     ]);
     expect(claude.allow).toBe(false);
     expect(opencode).toEqual(claude);
@@ -83,23 +83,23 @@ describe("the gate answers the same through both runtimes' adapters", () => {
   });
 
   it("allows the orchestrator the same tool", async () => {
-    expect(runClaude({ tool_name: "mcp__infraweaver__push_branch" })).toEqual({ allow: true });
+    expect(runClaude({ tool_name: "mcp__arkwarden__push_branch" })).toEqual({ allow: true });
     expect(
       await runOpencode([
         SEAT,
-        { input: { tool: "infraweaver_push_branch", sessionID: "orchestrator" } },
+        { input: { tool: "arkwarden_push_branch", sessionID: "orchestrator" } },
       ]),
     ).toEqual({ allow: true });
   });
 
   it("allows a subagent a tool outside the deny set", async () => {
     expect(
-      runClaude({ tool_name: "mcp__infraweaver__terraform_plan", agent_id: "subagent-1" }),
+      runClaude({ tool_name: "mcp__arkwarden__terraform_plan", agent_id: "subagent-1" }),
     ).toEqual({ allow: true });
     expect(
       await runOpencode([
         SEAT,
-        { input: { tool: "infraweaver_terraform_plan", sessionID: "subagent-1" } },
+        { input: { tool: "arkwarden_terraform_plan", sessionID: "subagent-1" } },
       ]),
     ).toEqual({ allow: true });
   });

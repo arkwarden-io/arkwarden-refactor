@@ -22,7 +22,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function repoWith(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "infraweaver-gitfiles-"));
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-gitfiles-"));
   tempDirs.push(dir);
   git(dir, "init", "-q");
   for (const [rel, content] of Object.entries(files)) {

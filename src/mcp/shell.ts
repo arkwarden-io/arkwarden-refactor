@@ -239,7 +239,7 @@ function procCleanup(bins: { mount: string; umount: string }): string {
 // without sudo. bind-mounting /dev/null on top inside the sandbox's mount
 // namespace makes the socket unreachable from sandboxed shells without
 // touching the host runner (so it doesn't break user workflow steps that
-// run before/after infraweaver and legitimately need docker). same trick for
+// run before/after arkwarden and legitimately need docker). same trick for
 // podman/containerd/cri-o sockets — all silent-fail if the path is missing.
 const CONTAINER_SOCKETS = [
   "/var/run/docker.sock",
@@ -318,20 +318,20 @@ function hostDaemonSocketCleanup(mount: string): string {
 }
 
 // extend the mount-namespace isolation that PROC_CLEANUP and SOCKET_CLEANUP
-// already establish. these mounts hide infraweaver-managed on-disk secrets,
+// already establish. these mounts hide arkwarden-managed on-disk secrets,
 // block env-injection into subsequent workflow steps, and make git's
 // code-execution config read-only inside the bash subprocess.
 //
-//   1. tmpfs over /var/lib/infraweaver/ — codex auth.json and any future
-//      infraweaver-managed on-disk secret live here (see src/utils/agent/codexHome.ts
-//      INFRAWEAVER_DATA_DIR). opencode's internal auth module runs in the agent
+//   1. tmpfs over /var/lib/arkwarden/ — codex auth.json and any future
+//      arkwarden-managed on-disk secret live here (see src/utils/agent/codexHome.ts
+//      ARKWARDEN_DATA_DIR). opencode's internal auth module runs in the agent
 //      process outside this namespace and reads the real file via bypass of
 //      external_directory; bash sees an empty tmpfs. mkdir -p the path
 //      first so the tmpfs always engages — without that, runs without
 //      CODEX_AUTH_JSON wouldn't have bootstrapped the dir, the mountpoint
 //      wouldn't exist, and `mount -t tmpfs` would silent-fail. precreate
 //      keeps the overlay active for any future on-disk secret that lands
-//      under /var/lib/infraweaver regardless of which install path created it.
+//      under /var/lib/arkwarden regardless of which install path created it.
 //   2. tmpfs over $RUNNER_TEMP/_runner_file_commands/ — anything bash writes
 //      to $GITHUB_ENV / $GITHUB_PATH / $GITHUB_OUTPUT / $GITHUB_STATE lands in
 //      a per-namespace tmpfs that the GHA runner never sees. our own action
@@ -385,7 +385,7 @@ function hostDaemonSocketCleanup(mount: string): string {
 //      a command in the sandbox that could rewrite or plant them would run its
 //      code with the run's secrets.
 //
-//      paths are interpolated HERE rather than read as `$INFRAWEAVER_TEMP_DIR`
+//      paths are interpolated HERE rather than read as `$ARKWARDEN_TEMP_DIR`
 //      inside the sandbox: that name is not on the filterEnv safe list, so in
 //      restricted mode it would expand to empty and the mount would silently
 //      no-op in the one tier it exists to protect. `$RUNNER_TEMP` above is safe
@@ -417,8 +417,8 @@ function buildFsMounts(repoDir: string, bins: { mount: string }): string {
     ...actionRootDirs(runnerEnv.GITHUB_ACTION_PATH, process.argv[1], workspaces),
   ];
   return [
-    `mkdir -p /var/lib/infraweaver 2>/dev/null;`,
-    `${mount} -t tmpfs tmpfs /var/lib/infraweaver 2>/dev/null;`,
+    `mkdir -p /var/lib/arkwarden 2>/dev/null;`,
+    `${mount} -t tmpfs tmpfs /var/lib/arkwarden 2>/dev/null;`,
     `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && ${mount} -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
     sealCommands(sealed, bins.mount),
     // after the seals, so the read-only mounts below the home survive in its copy

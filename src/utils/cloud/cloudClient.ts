@@ -2,7 +2,7 @@ import { type ApiFetchOptions, apiFetch } from "#app/utils/cloud/apiFetch";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
 
 /**
- * Thin typed seam over `apiFetch` for the Infraweaver Cloud routes.
+ * Thin typed seam over `apiFetch` for the Arkwarden Cloud routes.
  *
  * Consumers previously hand-built each request: the `Authorization: Bearer`
  * header (with `Authorization`/`authorization` casing drift), JSON serialization

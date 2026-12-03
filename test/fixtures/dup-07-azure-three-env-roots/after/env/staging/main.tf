@@ -19,7 +19,7 @@ provider "azurerm" {
 module "logs" {
   source = "../../modules/logs"
 
-  resource_group_name  = "rg-infraweaver-fixture-staging"
+  resource_group_name  = "rg-arkwarden-fixture-staging"
   storage_account_name = "iwfixturestaginglogs"
 
   tags = {

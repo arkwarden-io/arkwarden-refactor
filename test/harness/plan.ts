@@ -122,11 +122,7 @@ export function terraformEnv(): NodeJS.ProcessEnv {
 
 /** the `tmpdir()` prefixes of every scratch tree the oracles make — including
  *  `scripts/synthesise-state.ts`'s, which cannot import this module. */
-export const SCRATCH_PREFIXES = [
-  "infraweaver-plan-",
-  "infraweaver-tfautomv-",
-  "infraweaver-state-",
-];
+export const SCRATCH_PREFIXES = ["arkwarden-plan-", "arkwarden-tfautomv-", "arkwarden-state-"];
 /**
  * No live tree is this old. A scratch lives for one `planTree`/`crossCheck`
  * call, and each terraform step in it is capped at 300 s (`spawnSync`'s timeout;
@@ -201,7 +197,7 @@ export function planTree(
   dir: string,
   opts: { timeoutMs?: number; stateDir?: string } = {},
 ): RootPlanResult[] {
-  const scratch = oracleScratch("infraweaver-plan-");
+  const scratch = oracleScratch("arkwarden-plan-");
   try {
     cpSync(dir, scratch, { recursive: true });
     const results: RootPlanResult[] = [];

@@ -65,7 +65,7 @@ export interface BeforeToolEvent {
   kind: "bash" | "webfetch" | "websearch" | "write" | "tool";
   /** The runtime's own tool name, as the agent used it (`Write`, `write`, `websearch`). */
   tool: string;
-  /** The tool name without the runtime's prefix for Infraweaver's MCP tools. */
+  /** The tool name without the runtime's prefix for Arkwarden's MCP tools. */
   bareTool: string;
   /** The call comes from a subagent rather than the orchestrator. */
   isSubagent: boolean;

@@ -8,7 +8,7 @@ import type { OctokitWithPlugins } from "#app/utils/github/github";
  *
  *   - the GitHub Action run: the full `ToolContext` (structurally assignable —
  *     it carries these fields plus the GitHub/auth surface), and
- *   - `infraweaver mcp` (the local stdio MCP server): exactly this shape, built
+ *   - `arkwarden mcp` (the local stdio MCP server): exactly this shape, built
  *     from CLI flags — no octokit, no tokens, no event payload.
  *
  * Keep this interface to fields a LOCAL run can genuinely provide. A tool that
@@ -61,7 +61,7 @@ export interface LocalToolContext {
     // reusable proven-fix memory: capture proven transformations + offer
     // them as priors (via the read-only terraform_fix_memory tool). Honoured on
     // the local stdio MCP server too, so a CLI/IDE session benefits from a
-    // committed `.infraweaver.fix-library.json`.
+    // committed `.arkwarden.fix-library.json`.
     | "fixMemory"
     // the PR base a remediation branch is named for (see remediationBranchSuffix)
     | "baseBranch"
@@ -72,7 +72,7 @@ export interface LocalToolContext {
   tmpdir: string;
   /** resolved upstream model specifier driving this run's agent (e.g.
    * "anthropic/claude-opus-4-8"). The Action's full `ToolContext` carries it
-   * (structurally assignable); a local `infraweaver mcp` session has no agent of
+   * (structurally assignable); a local `arkwarden mcp` session has no agent of
    * its own, so it is absent there. Read by `terraform_emit_evidence` for the
    * bundle's PROVENANCE block — recording WHO produced the evidence, not
    * just what was found. */

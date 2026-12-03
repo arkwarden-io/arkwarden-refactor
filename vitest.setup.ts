@@ -13,11 +13,11 @@ import { config } from "dotenv";
 // docker.ts) are standalone `node` scripts that load dotenv themselves, so they
 // are unaffected by this gate.
 //
-// Set INFRAWEAVER_TEST_LOAD_ENV=1 to restore the old behaviour for a local
+// Set ARKWARDEN_TEST_LOAD_ENV=1 to restore the old behaviour for a local
 // investigation. Mirrors vitest.global-setup.ts: global setup runs in a separate
 // process whose env mutations don't reach test workers, so this per-worker setup
 // must seed the same vars.
-if (process.env.INFRAWEAVER_TEST_LOAD_ENV === "1") {
+if (process.env.ARKWARDEN_TEST_LOAD_ENV === "1") {
   // repo-root .env first (standalone), then a parent-dir .env (nested monorepo).
   // dotenv does not override already-set vars, so the repo-root wins.
   config({ path: resolve(import.meta.dirname, ".env") });

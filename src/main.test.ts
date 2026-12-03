@@ -15,7 +15,7 @@ import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import type { ToolState } from "#app/toolState";
-import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
+import { ARKWARDEN_DATA_DIR } from "#app/utils/agent/codexHome";
 import { captureModelAuthority, resolveRunModel } from "#app/utils/agent/modelResolver";
 import {
   cleanupVertexCredentials,
@@ -125,7 +125,7 @@ vi.mock("#app/utils/cli", () => ({
 }));
 vi.mock("#app/utils/agent/codexHome", () => ({
   installCodexAuth: vi.fn(),
-  INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver",
+  ARKWARDEN_DATA_DIR: "/var/lib/arkwarden",
 }));
 vi.mock("@arkwarden-io/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
@@ -231,8 +231,8 @@ vi.mock("@arkwarden-io/core/secrets", async (importOriginal) => ({
   setEnvAllowlist: vi.fn(),
 }));
 vi.mock("#app/utils/setup/setup", () => ({
-  createTempDirectory: vi.fn(() => "/tmp/infraweaver-test"),
-  sharedTempDirectory: vi.fn(() => "/tmp/infraweaver-test"),
+  createTempDirectory: vi.fn(() => "/tmp/arkwarden-test"),
+  sharedTempDirectory: vi.fn(() => "/tmp/arkwarden-test"),
   setupGit: vi.fn(async () => {}),
   wipeRunnerLeakSurface: vi.fn(),
 }));
@@ -270,7 +270,7 @@ vi.mock("#app/utils/github/workflow", () => ({
 
 function makePayload(overrides: Record<string, unknown> = {}): ResolvedPayload {
   return {
-    "~infraweaver": true,
+    "~arkwarden": true,
     version: "0.0.0",
     model: undefined,
     mode: undefined,
@@ -458,7 +458,7 @@ describe("main – happy path", () => {
   });
 
   it("registers a usage-summary exit handler and writes the summary in finally", async () => {
-    vi.stubEnv("INFRAWEAVER_USAGE_SUMMARY_PATH", "/tmp/usage.json");
+    vi.stubEnv("ARKWARDEN_USAGE_SUMMARY_PATH", "/tmp/usage.json");
 
     const result = await main();
 
@@ -470,7 +470,7 @@ describe("main – happy path", () => {
   });
 
   it("logs instead of failing when the finally usage-summary write rejects", async () => {
-    vi.stubEnv("INFRAWEAVER_USAGE_SUMMARY_PATH", "/tmp/usage.json");
+    vi.stubEnv("ARKWARDEN_USAGE_SUMMARY_PATH", "/tmp/usage.json");
     vi.mocked(writeGitHubUsageSummaryToFile).mockRejectedValueOnce(new Error("ENOSPC"));
 
     const result = await main();
@@ -635,7 +635,7 @@ describe("main – BYOK model gate", () => {
       model: "google/gemini-3",
     });
     expect(lastRunParams(agent).secretDenyPaths).toEqual([
-      INFRAWEAVER_DATA_DIR,
+      ARKWARDEN_DATA_DIR,
       "/tmp/vertex-secret",
     ]);
     expect(cleanupVertexCredentials).toHaveBeenCalledWith(creds);
@@ -665,7 +665,7 @@ describe("main – setup hook and package manager", () => {
 
     expect(ensurePackageManager).toHaveBeenCalledWith({
       spec,
-      binDir: "/tmp/infraweaver-test/pm-bin",
+      binDir: "/tmp/arkwarden-test/pm-bin",
     });
   });
 });
@@ -680,7 +680,7 @@ describe("main – learnings and summary seeding", () => {
     await main();
 
     expect(seedLearningsFile).toHaveBeenCalledWith({
-      tmpdir: "/tmp/infraweaver-test",
+      tmpdir: "/tmp/arkwarden-test",
       current: "  existing learnings  ",
     });
     expect(getToolState().learningsFilePath).toBe("/tmp/learnings.md");
@@ -722,7 +722,7 @@ describe("main – learnings and summary seeding", () => {
 
     expect(fetchPreviousSnapshot).toHaveBeenCalledWith(getToolContext(), 7);
     expect(seedSummaryFile).toHaveBeenCalledWith({
-      tmpdir: "/tmp/infraweaver-test",
+      tmpdir: "/tmp/arkwarden-test",
       previousSnapshot: "previous snapshot",
     });
     expect(getToolState().summaryFilePath).toBe("/tmp/summary.md");

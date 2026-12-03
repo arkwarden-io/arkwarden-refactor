@@ -116,9 +116,9 @@ async function ingest(ctx: LocalToolContext, params: Record<string, unknown> = {
   }
 }
 
-/** A minimal native `infraweaver.external-findings/v1` feed. */
+/** A minimal native `arkwarden.external-findings/v1` feed. */
 function nativeFeed(findings: unknown[]) {
-  return JSON.stringify({ schema: "infraweaver.external-findings/v1", findings });
+  return JSON.stringify({ schema: "arkwarden.external-findings/v1", findings });
 }
 
 const S3_FINDING = {
@@ -245,7 +245,7 @@ describe("ingest_external_findings — absent or unusable feed", () => {
     // the operator's own env path shows as its file name, which can hold any byte
     const name = "evil\n::error::injected\u001b[31m.json";
     const cwd = makeWorkspace({ [name]: nativeFeed([S3_FINDING]) });
-    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, name);
+    process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH = join(cwd, name);
     const lines: string[] = [];
     const info = vi
       .spyOn(log, "info")
@@ -258,7 +258,7 @@ describe("ingest_external_findings — absent or unusable feed", () => {
       expect(out.found, String(out.__text).slice(0, 500)).toBe(true);
       expect(String(out.source_file)).not.toMatch(CONTROL_CHARS);
     } finally {
-      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      delete process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH;
       info.mockRestore();
       warn.mockRestore();
     }
@@ -390,19 +390,19 @@ describe("ingest_external_findings — a usable feed", () => {
     const bad = await ingest(makeCtx(cwd), { path: "bad.json" });
     expect(bad.reason).toBe("could not parse JSON at bad.json");
     // the operator's env path: the bare file name
-    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "env-missing.json");
+    process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH = join(cwd, "env-missing.json");
     try {
       const env = await ingest(makeCtx(cwd));
       expect(String(env.reason)).toContain("no external-findings file at env-missing.json (");
       expect(String(env.reason)).not.toContain(cwd);
     } finally {
-      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      delete process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH;
     }
-    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "feeds.json");
+    process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH = join(cwd, "feeds.json");
     try {
       expect((await ingest(makeCtx(cwd))).source_file).toBe("feeds.json");
     } finally {
-      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      delete process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH;
     }
   });
 
@@ -481,12 +481,12 @@ describe("ingest_external_findings — passing checks", () => {
     const saved = process.env.GITHUB_EVENT_NAME;
     if (opts.event === undefined) delete process.env.GITHUB_EVENT_NAME;
     else process.env.GITHUB_EVENT_NAME = opts.event;
-    if (opts.envFeed) process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "feeds.json");
+    if (opts.envFeed) process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH = join(cwd, "feeds.json");
     try {
       const out = await ingest(ctx, opts.path ? { path: opts.path } : {});
       expect(out.found).toBe(true);
     } finally {
-      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      delete process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH;
       if (saved === undefined) delete process.env.GITHUB_EVENT_NAME;
       else process.env.GITHUB_EVENT_NAME = saved;
     }
@@ -533,11 +533,11 @@ describe("ingest_external_findings — a second feed in the same run", () => {
     const ctx = makeCtx(cwd);
     const savedEvent = process.env.GITHUB_EVENT_NAME;
     process.env.GITHUB_EVENT_NAME = "push";
-    process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH = join(cwd, "operator.json");
+    process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH = join(cwd, "operator.json");
     try {
       expect((await ingest(ctx)).found).toBe(true);
     } finally {
-      delete process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      delete process.env.ARKWARDEN_EXTERNAL_FINDINGS_PATH;
       if (savedEvent === undefined) delete process.env.GITHUB_EVENT_NAME;
       else process.env.GITHUB_EVENT_NAME = savedEvent;
     }
@@ -674,17 +674,17 @@ describe("ingest_external_findings — IaC inventory", () => {
     expect(out).not.toHaveProperty("iac_inventory");
   });
 
-  it("takes the inventory from $INFRAWEAVER_IAC_INVENTORY_PATH, which the operator sets", async () => {
+  it("takes the inventory from $ARKWARDEN_IAC_INVENTORY_PATH, which the operator sets", async () => {
     const cwd = inventoryWorkspace(INVENTORY);
-    const saved = process.env.INFRAWEAVER_IAC_INVENTORY_PATH;
-    process.env.INFRAWEAVER_IAC_INVENTORY_PATH = join(cwd, "iac-inventory.json");
+    const saved = process.env.ARKWARDEN_IAC_INVENTORY_PATH;
+    process.env.ARKWARDEN_IAC_INVENTORY_PATH = join(cwd, "iac-inventory.json");
     try {
       const out = await ingest(makeCtx(cwd));
       expect((out.summary as Record<string, number>).total).toBe(1);
       expect(out.iac_inventory).toMatchObject({ used: true });
     } finally {
-      if (saved === undefined) delete process.env.INFRAWEAVER_IAC_INVENTORY_PATH;
-      else process.env.INFRAWEAVER_IAC_INVENTORY_PATH = saved;
+      if (saved === undefined) delete process.env.ARKWARDEN_IAC_INVENTORY_PATH;
+      else process.env.ARKWARDEN_IAC_INVENTORY_PATH = saved;
     }
   });
 
@@ -793,14 +793,14 @@ describe("ingest_external_findings — IaC inventory", () => {
     expect((missing.iac_inventory as { reason: string }).reason).toBe(
       "no inventory file at sub/nope.json",
     );
-    process.env.INFRAWEAVER_IAC_INVENTORY_PATH = join(cwd, "env-missing.json");
+    process.env.ARKWARDEN_IAC_INVENTORY_PATH = join(cwd, "env-missing.json");
     try {
       const env = await ingest(makeCtx(cwd));
       expect((env.iac_inventory as { reason: string }).reason).toBe(
         "no inventory file at env-missing.json",
       );
     } finally {
-      delete process.env.INFRAWEAVER_IAC_INVENTORY_PATH;
+      delete process.env.ARKWARDEN_IAC_INVENTORY_PATH;
     }
   });
 

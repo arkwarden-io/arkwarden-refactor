@@ -26,7 +26,7 @@ let dir: string;
 const origApiUrl = process.env.API_URL;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "infraweaver-learnings-persist-"));
+  dir = await mkdtemp(join(tmpdir(), "arkwarden-learnings-persist-"));
   process.env.API_URL = "https://cloud.example";
   patched.mockReset();
   patched.mockResolvedValue(new Response("", { status: 200 }));
@@ -41,7 +41,7 @@ async function ctxWith(
   file: { body: string | null; seed?: string },
   extra: Record<string, unknown> = {},
 ): Promise<ToolContext> {
-  const path = join(dir, "infraweaver-learnings.md");
+  const path = join(dir, "arkwarden-learnings.md");
   if (file.body !== null) await writeFile(path, file.body, "utf8");
   return {
     apiToken: "tok",

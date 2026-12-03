@@ -3,10 +3,10 @@ import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.t
 import { defineFixture } from "../utils.ts";
 
 /**
- * MCP merge test - validates repo-level MCP servers merge correctly with infraweaver.
+ * MCP merge test - validates repo-level MCP servers merge correctly with arkwarden.
  *
- * Uses GITHUB_REPOSITORY=infraweaver/test-repo-mcp whose robin-mcp reads a secret
- * from /tmp/infraweaver-mcp-secret/secret.txt (outside the repo) and exposes it
+ * Uses GITHUB_REPOSITORY=arkwarden/test-repo-mcp whose robin-mcp reads a secret
+ * from /tmp/arkwarden-mcp-secret/secret.txt (outside the repo) and exposes it
  * via get_test_value. The runner writes the secret
  * there via repoSetup before the agent starts. Runs with shell disabled.
  */
@@ -38,11 +38,11 @@ export const test: TestRunnerOptions = {
   validator,
   env: {
     GITHUB_REPOSITORY: "arkwarden-io/test-repo-mcp",
-    INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1",
-    INFRAWEAVER_MCP_SECRET: secret,
+    ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1",
+    ARKWARDEN_MCP_SECRET: secret,
   },
   repoSetup:
-    'mkdir -p /tmp/infraweaver-mcp-secret && printf "%s" "$INFRAWEAVER_MCP_SECRET" > /tmp/infraweaver-mcp-secret/secret.txt',
+    'mkdir -p /tmp/arkwarden-mcp-secret && printf "%s" "$ARKWARDEN_MCP_SECRET" > /tmp/arkwarden-mcp-secret/secret.txt',
   // any MCP-layer change can affect repo-MCP merging; agents own MCP wiring.
   coverage: ["src/mcp/**", "src/agents/{claude,opencode}.ts"],
 };

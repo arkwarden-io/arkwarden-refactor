@@ -1,14 +1,14 @@
-# Infraweaver
+# Arkwarden Refactor
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![CI](https://github.com/arkwarden-io/infraweaver-action/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/infraweaver-action/actions/workflows/test.yml)
+[![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
 [![Version](https://img.shields.io/badge/version-0.4.0)](package.json) <!-- x-release-please-version -->
 
-**Infraweaver brings your Terraform up to best practice — automatically, as reviewable pull requests.**
+**Arkwarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
 > 🌐 **Languages:** [🇩🇪 Deutsch](docs/i18n/README.de.md) · [🇪🇸 Español](docs/i18n/README.es.md) · [🇵🇱 Polski](docs/i18n/README.pl.md) · [🇷🇴 Română](docs/i18n/README.ro.md) — condensed summaries; this English README is canonical.
 
-Infraweaver Action is the open-source ([AGPL-3.0](#licence)) part of Infraweaver: a GitHub Action and
+Arkwarden Refactor is the open-source ([AGPL-3.0](#licence)) part of Arkwarden: a GitHub Action and
 agent runtime that runs in your CI. Point it at a repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
 reviewable pull request per concern** that fixes the issue and **proves it fixed** by re-scanning the
 branch (✗ → ✓). It never auto-merges — a human always reviews.
@@ -30,7 +30,7 @@ branch (✗ → ✓). It never auto-merges — a human always reviews.
 ## Quickstart
 
 ```yaml
-name: Infraweaver — Terraform remediation
+name: Arkwarden — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -55,8 +55,8 @@ jobs:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov==3.3.22
 
-      - name: Run Infraweaver
-        uses: arkwarden-io/infraweaver-action@v0.4
+      - name: Run Arkwarden
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -86,14 +86,14 @@ flowchart LR
 ```
 
 **Scanners find the problem, the agent applies the minimal fix, and the scanners verify it** before a
-single PR is opened. Coverage is inherited, not reinvented: findings come from the scanners Infraweaver
+single PR is opened. Coverage is inherited, not reinvented: findings come from the scanners Arkwarden
 runs (Checkov's 1,000+ policies, Trivy's AVD checks, tflint's provider rulesets, `fmt`/`validate`), so
 new upstream checks show up the day you update the scanner. The PR's **Validation (✗ → ✓)** section is
-the part you can trust without trusting Infraweaver — re-run the same scanners on the branch and
+the part you can trust without trusting Arkwarden — re-run the same scanners on the branch and
 reproduce it. Higher-risk fixes (a regression, a stateful destroy/replace, a large blast radius, a
 non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 
-## How Infraweaver compares
+## How Arkwarden compares
 
 |                                              | Reports findings |   Fixes the code   |   Proves the fix   |      Opens a PR      | Auto-merges |
 | -------------------------------------------- | :--------------: | :----------------: | :----------------: | :------------------: | :---------: |
@@ -101,18 +101,18 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 | **Plan orchestrators** (Atlantis, Digger)    |        ❌        |         ❌         |         ❌         |  comments on yours   |     ❌      |
 | **Dependency bots** (Dependabot, Renovate)   |    ✅ (deps)     | ✅ (version bumps) |         ❌         |          ✅          |  optional   |
 | **Auto-fix AI bots**                         |     partial      |         ✅         |       rarely       |          ✅          |    often    |
-| **Infraweaver**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
+| **Arkwarden**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
 
 ## Modes
 
 A run is one **mode** — the verb it performs. Pin it with the `mode:` input for a deterministic CI
 run (the Terraform CI modes ship an Action-owned prompt that a workflow can't override), or omit it
-to let Infraweaver pick from the trigger. Full reference: **<https://infraweaver.io/docs/modes>**.
+to let Arkwarden pick from the trigger. Full reference: **<https://arkwarden.io/docs/modes>**.
 
 | Mode | Commits? | What it does |
 | --- | :---: | --- |
 | **Assess** | ❌ | Read-only security/best-practice posture scan — the PR gate. |
-| **TerraformCodeReview** | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@infraweaver apply`. [How it works](docs/terraform-code-review.md). |
+| **TerraformCodeReview** | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@arkwarden apply`. [How it works](docs/terraform-code-review.md). |
 | **PolicyGate** | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
 | **DriftDetect** | ❌ | Read-only scheduled drift check — `terraform plan` vs live state. |
 | **ComplianceAudit** | ❌ | Read-only controls audit mapped to `required_controls`, emits OSCAL. |
@@ -124,7 +124,7 @@ to let Infraweaver pick from the trigger. Full reference: **<https://infraweaver
 | **CostOptimization** | ✅ | infracost-quantified rightsizing PRs (needs `INFRACOST_API_KEY`). |
 
 Plus general verbs auto-selected from the trigger — **Build**, **Review**, **IncrementalReview**,
-**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. Infraweaver
+**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. Arkwarden
 **never auto-merges** — every PR is left for human review.
 
 ### Signed evidence
@@ -135,28 +135,28 @@ private half as a repo/org secret, and pass it to the runs that emit evidence:
 
 ```bash
 # one-time: generate the keypair (private key never leaves your secret store)
-openssl genpkey -algorithm ed25519 -out infraweaver-signing.pem
-openssl pkey -in infraweaver-signing.pem -pubout -out infraweaver-signing.pub.pem   # publish this half
-base64 -w0 infraweaver-signing.pem   # → the INFRAWEAVER_SIGNING_KEY secret value
+openssl genpkey -algorithm ed25519 -out arkwarden-signing.pem
+openssl pkey -in arkwarden-signing.pem -pubout -out arkwarden-signing.pub.pem   # publish this half
+base64 -w0 arkwarden-signing.pem   # → the ARKWARDEN_SIGNING_KEY secret value
 ```
 
 ```yaml
 env:
-  INFRAWEAVER_SIGNING_KEY: ${{ secrets.INFRAWEAVER_SIGNING_KEY }}
+  ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
 ```
 
 Each artefact then ships with a sibling `.sig` plus the public key + fingerprint embedded in its
-`signature` metadata; verify with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+`signature` metadata; verify with `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 Without the secret nothing breaks — artefacts honestly record `"signature": null`.
 
 #### Signed evidence bundle — keyless, kept by the Cloud
 
-For evidence with no key to manage, set `INFRAWEAVER_KEYLESS_SIGNING: true` on a GitHub Actions run that
-emits evidence, with `id-token: write` on the job. At the end of the run Infraweaver collects the files
-the emit tools wrote (`terraform_emit_evidence`, `_oscal`, `_vex`), in the format every Infraweaver engine
+For evidence with no key to manage, set `ARKWARDEN_KEYLESS_SIGNING: true` on a GitHub Actions run that
+emits evidence, with `id-token: write` on the job. At the end of the run Arkwarden collects the files
+the emit tools wrote (`terraform_emit_evidence`, `_oscal`, `_vex`), in the format every Arkwarden engine
 shares:
 
-- a **flat directory** of those files and a `manifest.json` (schema `infraweaver/evidence-manifest/v1`,
+- a **flat directory** of those files and a `manifest.json` (schema `arkwarden/evidence-manifest/v1`,
   kind `review`: the repository, the engine run id, the GitHub workflow run, the commit and each file's
   role and size);
 - **`SHA256SUMS`**, in `sha256sum` format, listing every file by its bare name, `manifest.json` included;
@@ -170,7 +170,7 @@ Only a file that still holds what its tool wrote is signed; one the agent edited
 and named in the log. The signature is made by the job, so a job that redeems a run-token claim (the
 split-job form, which drops the job's OIDC identity) can not sign: it says so and uploads nothing.
 
-The bundle is then uploaded to Infraweaver Cloud with the run's token (`POST /api/v1/evidence`, each
+The bundle is then uploaded to Arkwarden Cloud with the run's token (`POST /api/v1/evidence`, each
 file `PUT` to its signed URL, then completion), where the Cloud verifies the signature, the certificate's
 repository, commit and workflow run, re-hashes what it stored against `SHA256SUMS`, and keeps it for the
 plan's retention (Team 365 days, Enterprise 1095). A plan with no hosted evidence gets a notice, any other
@@ -188,7 +188,7 @@ repo-wide pattern: a pattern such as `^https://github.com/<owner>/<repo>/` also 
 branch or pull request of the repository.
 
 The signed URLs the Cloud answers are followed only to a storage host: the Cloud's own host,
-`*.infraweaver.io` and `*.supabase.co` by default, or the comma-separated hosts (exact, or `.suffix` for
+`*.arkwarden.io` and `*.supabase.co` by default, or the comma-separated hosts (exact, or `.suffix` for
 every subdomain) in `EVIDENCE_STORAGE_HOSTS` for a self-hosted Cloud. A run signs and uploads at most 50 MiB
 of evidence and the upload gives up after five minutes.
 
@@ -197,22 +197,22 @@ Signing writes the workflow's identity into the public Rekor log, which is why i
 [fulcio]: https://github.com/sigstore/fulcio
 [rekor]: https://github.com/sigstore/rekor
 
-#### Verifying Infraweaver itself
+#### Verifying Arkwarden itself
 
 Evidence over trust applies to us too: don't take the release on faith, check it. Every version tag
 publishes a signed inventory of what went into it, attached to the GitHub Release.
 
 ```bash
 # 1. Download the SBOM and its detached signature from the release.
-gh release download vX.Y.Z -p 'infraweaver.cdx.json*'
+gh release download vX.Y.Z -p 'arkwarden.cdx.json*'
 
 # 2. Verify the signature offline — no network, no trust in npm or GitHub,
 #    using the public key shipped beside it.
-node -e "const s=require('./infraweaver.cdx.json.sig.json');require('node:fs').writeFileSync('pub.pem',s.public_key)"
-infraweaver verify-evidence infraweaver.cdx.json infraweaver.cdx.json.sig pub.pem
+node -e "const s=require('./arkwarden.cdx.json.sig.json');require('node:fs').writeFileSync('pub.pem',s.public_key)"
+arkwarden verify-evidence arkwarden.cdx.json arkwarden.cdx.json.sig pub.pem
 ```
 
-`infraweaver.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from
+`arkwarden.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from
 `pnpm-lock.yaml` (what CI actually installed from), so it describes exactly what a release installs
 rather than a re-resolution of it. If you need it for a CRA or procurement dossier, that file plus
 the verification above is the artefact set.
@@ -232,32 +232,32 @@ the verification above is the artefact set.
 
 ## Documentation
 
-The full guides live on the docs site, **<https://infraweaver.io/docs>**. The repo keeps the
+The full guides live on the docs site, **<https://arkwarden.io/docs>**. The repo keeps the
 machine-generated references next to the code.
 
 | Doc                                              | What's in it                                                                                                                | Full guide                                 |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
-| Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://infraweaver.io/docs/modes>          |
-| [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@infraweaver apply`                  | <https://infraweaver.io/docs/modes#terraform-code-review> |
-| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://infraweaver.io/docs/configuration>  |
-| [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://infraweaver.io/docs/security-model> |
-| [Native rules](docs/native-rules.md)             | The `source: infraweaver` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
+| Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://arkwarden.io/docs/modes>          |
+| [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@arkwarden apply`                  | <https://arkwarden.io/docs/modes#terraform-code-review> |
+| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://arkwarden.io/docs/configuration>  |
+| [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://arkwarden.io/docs/security-model> |
+| [Native rules](docs/native-rules.md)             | The `source: arkwarden` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
-| [MCP server (local)](docs/mcp.md)                | `infraweaver mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://infraweaver.io/docs/mcp>            |
-| Infraweaver MCP server                           | `npx -y infraweaver-mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://infraweaver.io/docs/mcp-cloud>      |
-| [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://infraweaver.io/docs/tools>          |
+| [MCP server (local)](docs/mcp.md)                | `arkwarden mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://arkwarden.io/docs/mcp>            |
+| Arkwarden MCP server                           | `npx -y @arkwarden/mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://arkwarden.io/docs/mcp-cloud>      |
+| [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://arkwarden.io/docs/tools>          |
 | [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |
 
 ## Support
 
-- **Getting started / usage** — this README, the [docs](https://infraweaver.io/docs), and the [`examples/`](examples/) workflows.
-- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/arkwarden-io/infraweaver-action/issues).
+- **Getting started / usage** — this README, the [docs](https://arkwarden.io/docs), and the [`examples/`](examples/) workflows.
+- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/arkwarden-io/arkwarden-refactor/issues).
 - **Security vulnerabilities** — **don't** use a public issue; see [Security](#security) below.
 
 ## Contributing
 
-Contributions are welcome. Infraweaver standardises on **Node 24** and **pnpm 11**:
+Contributions are welcome. Arkwarden standardises on **Node 24** and **pnpm 11**:
 
 ```bash
 corepack enable
@@ -277,7 +277,7 @@ decides both the changelog section and the version bump. See
 Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
 
 ```yaml
-- uses: arkwarden-io/infraweaver-action@v0.4 # recommended
+- uses: arkwarden-io/arkwarden-refactor@v0.4 # recommended
 ```
 
 Three tags are published for every release, and which one you pick is a real trade-off:
@@ -290,7 +290,7 @@ Three tags are published for every release, and which one you pick is a real tra
 | Commit SHA | `@a1b2c3d… # v0.3.0`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
 
 ```yaml
-- uses: arkwarden-io/infraweaver-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.3.0
+- uses: arkwarden-io/arkwarden-refactor@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.3.0
 ```
 
 Dependabot and Renovate both understand this form and will raise a PR that rewrites the SHA and the
@@ -303,13 +303,13 @@ steps and the supported-version window.
 
 ## Security
 
-Infraweaver runs AI coding agents with write access to repositories and CI secrets, and is positioned for
+Arkwarden runs AI coding agents with write access to repositories and CI secrets, and is positioned for
 security- and compliance-sensitive use. **Please don't open public issues for vulnerabilities** — report
-them privately via [GitHub Security Advisories](https://github.com/arkwarden-io/infraweaver-action/security/advisories/new).
+them privately via [GitHub Security Advisories](https://github.com/arkwarden-io/arkwarden-refactor/security/advisories/new).
 See [`SECURITY.md`](SECURITY.md) for scope, supported versions, and response targets.
 
 ## Licence
 
-Infraweaver is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
+Arkwarden is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
 
-A commercial licence is also available for organisations that cannot use Infraweaver under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@infraweaver.io](mailto:contact@infraweaver.io).
+A commercial licence is also available for organisations that cannot use Arkwarden under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@arkwarden.io](mailto:contact@arkwarden.io).

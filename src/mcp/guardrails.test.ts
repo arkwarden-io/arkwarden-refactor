@@ -192,7 +192,7 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
   it("ignores non-remediation open PRs (feature/dependabot/generation branches)", async () => {
     const { ctx } = makeCtx({
       prConcurrentLimit: 3,
-      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y", "infraweaver/generate-z"],
+      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y", "arkwarden/generate-z"],
     });
     // only the 2 `remediate/*` count → under the cap of 3.
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
@@ -310,28 +310,28 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     } as unknown as ToolContext;
     return { ctx, paginate };
   };
-  const NEW = { branch: "infraweaver/refactor-dev-s3", base: "main", changed: ["env/dev/main.tf"] };
+  const NEW = { branch: "arkwarden/refactor-dev-s3", base: "main", changed: ["env/dev/main.tf"] };
 
   it("refuses a second PR over a file an open one of this engine already changes", async () => {
     const { ctx } = makeCtx({
       open: [
         {
           number: 96,
-          ref: "infraweaver/refactor-dev-data",
+          ref: "arkwarden/refactor-dev-data",
           files: ["env/dev/main.tf", "env/dev/moved.tf"],
         },
       ],
     });
     await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(
-      /#96 \(`infraweaver\/refactor-dev-data`\) is already open against `main` and changes env\/dev\/main\.tf/,
+      /#96 \(`arkwarden\/refactor-dev-data`\) is already open against `main` and changes env\/dev\/main\.tf/,
     );
   });
 
   it("allows a change to other files, a PR against another base, and an update of its own PR", async () => {
     const { ctx } = makeCtx({
       open: [
-        { number: 1, ref: "infraweaver/refactor-prod", files: ["env/prod/main.tf"] },
-        { number: 2, ref: "infraweaver/refactor-x", base: "release", files: ["env/dev/main.tf"] },
+        { number: 1, ref: "arkwarden/refactor-prod", files: ["env/prod/main.tf"] },
+        { number: 2, ref: "arkwarden/refactor-x", base: "release", files: ["env/dev/main.tf"] },
         { number: 3, ref: NEW.branch, files: ["env/dev/main.tf"] },
       ],
     });
@@ -356,10 +356,10 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
   it("engages for CostOptimization, which names a fresh branch per opportunity too", async () => {
     const { ctx } = makeCtx({
       mode: COST_OPTIMIZATION_MODE,
-      open: [{ number: 5, ref: "infraweaver/cost-dev-rds", files: ["env/dev/main.tf"] }],
+      open: [{ number: 5, ref: "arkwarden/cost-dev-rds", files: ["env/dev/main.tf"] }],
     });
     await expect(
-      assertNotAlreadyProposed(ctx, { ...NEW, branch: "infraweaver/cost-dev-nat" }),
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "arkwarden/cost-dev-nat" }),
     ).rejects.toThrow(/#5/);
   });
 
@@ -1271,9 +1271,9 @@ describe("docs carve-out at push time (fail-closed)", () => {
     );
   });
 
-  it("allows a module README (and docs/infraweaver) when the docs input is enabled", () => {
+  it("allows a module README (and docs/arkwarden) when the docs input is enabled", () => {
     gitStub({
-      diffNames: "main.tf\nmodules/logging/README.md\ndocs/infraweaver/refactor.md\n",
+      diffNames: "main.tf\nmodules/logging/README.md\ndocs/arkwarden/refactor.md\n",
     });
     expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).not.toThrow();
   });
@@ -1292,7 +1292,7 @@ describe("docs carve-out at push time (fail-closed)", () => {
 
 describe("emitted compliance artefacts at push time", () => {
   let top: string;
-  const BUNDLE = "compliance/infraweaver-evidence.json";
+  const BUNDLE = "compliance/arkwarden-evidence.json";
   beforeEach(() => {
     top = mkdtempSync(join(tmpdir(), "iw-emitted-"));
     mkdirSync(join(top, "compliance"));
@@ -1326,7 +1326,7 @@ describe("emitted compliance artefacts at push time", () => {
     const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
     writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), '{"posture":"fail"}\n');
     pushed(`main.tf\n${BUNDLE}\n`, { [BUNDLE]: gitBlobId('{"posture":"pass"}\n') });
-    expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*infraweaver-evidence\.json/s);
+    expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*arkwarden-evidence\.json/s);
   });
 
   it("refuses a file beside it that no emit tool wrote", () => {
@@ -1475,7 +1475,7 @@ describe("assertNoSecretsInDiff (at push time)", () => {
 
   it("merges gitleaks hits on top of the built-in baseline", () => {
     gitStub({ diff: cleanDiff });
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-gitleaks-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-gitleaks-"));
     try {
       spawnSyncMock.mockImplementation((cmd: unknown, args: unknown) => {
         if (cmd !== "gitleaks") throw new Error(`unexpected spawn: ${String(cmd)}`);
@@ -1501,7 +1501,7 @@ describe("assertNoSecretsInDiff (at push time)", () => {
       stdout: "",
       stderr: "",
     }));
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-gitleaks-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-gitleaks-"));
     try {
       const ctx = gitCtx({ payload: { gitleaks: true }, tmpdir: dir });
       expect(() => assertNoSecretsInDiff(ctx)).not.toThrow();
@@ -1553,7 +1553,7 @@ describe("dialect guardrail (never introduce a binary the repo shows no sign of 
     }) as unknown as ToolContext;
 
   beforeEach(() => {
-    repo = mkdtempSync(join(tmpdir(), "infraweaver-dialect-"));
+    repo = mkdtempSync(join(tmpdir(), "arkwarden-dialect-"));
   });
   afterEach(() => {
     rmSync(repo, { recursive: true, force: true });
@@ -1609,7 +1609,7 @@ describe("dialect guardrail (never introduce a binary the repo shows no sign of 
     withTrees({ "main.tf": PLAIN }, { "main.tf": `${PLAIN}\n# comment` });
     expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
 
-    withTrees({}, {}, {}, "docs/infraweaver/notes.md\n");
+    withTrees({}, {}, {}, "docs/arkwarden/notes.md\n");
     expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
   });
 

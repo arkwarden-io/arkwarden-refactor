@@ -86,8 +86,8 @@ let tempDir: string;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  tempDir = mkdtempSync(join(tmpdir(), "infraweaver-shell-test-"));
-  vi.stubEnv("INFRAWEAVER_TEMP_DIR", tempDir);
+  tempDir = mkdtempSync(join(tmpdir(), "arkwarden-shell-test-"));
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", tempDir);
   // default: no CI, no GHA workspace — sandbox detection returns "none" and
   // the repo-root probe is exercised explicitly where needed.
   vi.stubEnv("CI", "false");
@@ -493,7 +493,7 @@ describe("shell tool foreground execution (no sandbox)", () => {
 describe("resolveShellWorkingDirectory", () => {
   let workspace: string;
   beforeEach(() => {
-    workspace = realpathSync(mkdtempSync(join(tmpdir(), "infraweaver-wd-")));
+    workspace = realpathSync(mkdtempSync(join(tmpdir(), "arkwarden-wd-")));
     mkdirSync(join(workspace, "packages", "api"), { recursive: true });
     vi.stubEnv("GITHUB_WORKSPACE", workspace);
   });
@@ -630,8 +630,8 @@ describe("shell tool sandbox command construction", () => {
     expect(script.startsWith("export PATH='/usr/sbin:/usr/bin:/sbin:/bin';")).toBe(true);
     expect(script).toContain("'/usr/bin/umount' -R /proc");
     expect(script).toContain("'/usr/bin/mount' --bind /dev/null /var/run/docker.sock");
-    expect(script).toContain("mkdir -p /var/lib/infraweaver");
-    expect(script).toContain("'/usr/bin/mount' -t tmpfs tmpfs /var/lib/infraweaver");
+    expect(script).toContain("mkdir -p /var/lib/arkwarden");
+    expect(script).toContain("'/usr/bin/mount' -t tmpfs tmpfs /var/lib/arkwarden");
     expect(script).toContain('"$RUNNER_TEMP/_runner_file_commands"');
     // repo root comes from GITHUB_WORKSPACE, shell-escaped for the embedded quote
     expect(script).toContain("'/work/it'\\''s repo/.git'");
@@ -644,7 +644,7 @@ describe("shell tool sandbox command construction", () => {
 
   it("mounts the corepack shim dir read-only by its literal path, not a sandbox-side env var", async () => {
     vi.stubEnv("CI", "true");
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "/tmp/iw-run");
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "/tmp/iw-run");
     cp.spawnSync.mockReturnValue({ status: 0 });
     const shell = await loadShell();
     const { ctx } = makeCtx();
@@ -658,15 +658,15 @@ describe("shell tool sandbox command construction", () => {
     const script = args[5] ?? "";
     const binDir = join("/tmp/iw-run", "pm-bin");
     expect(script).toContain(`'/usr/bin/mount' -o remount,bind,ro '${binDir}'`);
-    // restricted mode drops INFRAWEAVER_TEMP_DIR, so reading it inside would no-op
-    expect(script).not.toContain("$INFRAWEAVER_TEMP_DIR");
+    // restricted mode drops ARKWARDEN_TEMP_DIR, so reading it inside would no-op
+    expect(script).not.toContain("$ARKWARDEN_TEMP_DIR");
   });
 
   it("seals the harness's hook scripts read-only, with every ancestor bound so none can be renamed away", async () => {
     vi.stubEnv("CI", "true");
-    const gate = join(tempDir, "infraweaver-pretool-gate.mjs");
-    const stop = join(tempDir, "infraweaver-stop-hook.sh");
-    const learnings = join(tempDir, "infraweaver-learnings.md");
+    const gate = join(tempDir, "arkwarden-pretool-gate.mjs");
+    const stop = join(tempDir, "arkwarden-stop-hook.sh");
+    const learnings = join(tempDir, "arkwarden-learnings.md");
     for (const file of [gate, stop, learnings]) writeFileSync(file, "x");
     cp.spawnSync.mockReturnValue({ status: 0 });
     const shell = await loadShell();
@@ -706,7 +706,7 @@ describe("shell tool sandbox command construction", () => {
 
   it("seals each agent config tree whole, empty ones included, so nothing can be created in them", async () => {
     vi.stubEnv("CI", "true");
-    const learnings = join(tempDir, "infraweaver-learnings.md");
+    const learnings = join(tempDir, "arkwarden-learnings.md");
     writeFileSync(learnings, "x");
     const script = await sandboxScript();
 
@@ -745,7 +745,7 @@ describe("shell tool sandbox command construction", () => {
 
   it("fails the launch, loudly, when a seal did not take", async () => {
     vi.stubEnv("CI", "true");
-    const gate = join(tempDir, "infraweaver-pretool-gate.mjs");
+    const gate = join(tempDir, "arkwarden-pretool-gate.mjs");
     writeFileSync(gate, "x");
     const script = await sandboxScript();
 
@@ -783,7 +783,7 @@ describe("shell tool sandbox command construction", () => {
 
   it("re-enters the directory the agent chose, as its real path", async () => {
     vi.stubEnv("CI", "true");
-    const workspace = mkdtempSync(join(tmpdir(), "infraweaver-workspace-"));
+    const workspace = mkdtempSync(join(tmpdir(), "arkwarden-workspace-"));
     mkdirSync(join(workspace, "sub"));
     vi.stubEnv("GITHUB_WORKSPACE", workspace);
     cp.spawnSync.mockReturnValue({ status: 0 });
@@ -805,7 +805,7 @@ describe("shell tool sandbox command construction", () => {
 
   it("gives the shell a home of its own, and the runner's real one read-only", async () => {
     vi.stubEnv("CI", "true");
-    const home = mkdtempSync(join(tmpdir(), "infraweaver-runner-home-"));
+    const home = mkdtempSync(join(tmpdir(), "arkwarden-runner-home-"));
     const workspace = join(home, "work", "repo");
     mkdirSync(workspace, { recursive: true });
     vi.stubEnv("HOME", home);
@@ -852,10 +852,10 @@ describe("shell tool sandbox command construction", () => {
   it("seals the action's own root with its node_modules, and binds its ancestors", async () => {
     vi.stubEnv("CI", "true");
     const actionRoot = join(
-      mkdtempSync(join(tmpdir(), "infraweaver-action-root-")),
+      mkdtempSync(join(tmpdir(), "arkwarden-refactor-root-")),
       "_actions",
       "arkwarden-io",
-      "infraweaver-action",
+      "arkwarden-refactor",
       "abc123",
     );
     mkdirSync(join(actionRoot, "node_modules"), { recursive: true });
@@ -907,7 +907,7 @@ describe("shell tool sandbox command construction", () => {
 
   it("refuses to start the shell when an agent config tree cannot be sealed", async () => {
     vi.stubEnv("CI", "true");
-    const elsewhere = mkdtempSync(join(tmpdir(), "infraweaver-elsewhere-"));
+    const elsewhere = mkdtempSync(join(tmpdir(), "arkwarden-elsewhere-"));
     symlinkSync(elsewhere, join(tempDir, ".claude"));
     cp.spawnSync.mockReturnValue({ status: 0 });
     const shell = await loadShell();
@@ -1143,8 +1143,8 @@ describe("background processes", () => {
     expect(readFileSync(entry?.pidPath ?? "", "utf-8")).toBe("4242\n");
   });
 
-  it("errors when INFRAWEAVER_TEMP_DIR is unset for a background process", async () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "");
+  it("errors when ARKWARDEN_TEMP_DIR is unset for a background process", async () => {
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", "");
     const shell = await loadShell();
     const { ctx } = makeCtx();
     const result = await runTool(shell.ShellTool(ctx), {
@@ -1153,7 +1153,7 @@ describe("background processes", () => {
       background: true,
     });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("INFRAWEAVER_TEMP_DIR not set");
+    expect(textOf(result)).toContain("ARKWARDEN_TEMP_DIR not set");
     expect(cp.spawn).not.toHaveBeenCalled();
   });
 

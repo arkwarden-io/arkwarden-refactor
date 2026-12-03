@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { parseInfraweaverConfig } from "#app/utils/config/infraweaverConfig";
-import { INFRAWEAVER_PRESETS, normalizeExtends, resolvePresets } from "#app/utils/config/presets";
+import { parseArkwardenConfig } from "#app/utils/config/arkwardenConfig";
+import { ARKWARDEN_PRESETS, normalizeExtends, resolvePresets } from "#app/utils/config/presets";
 
 describe("resolvePresets", () => {
   it("resolves a known preset to its bundle", () => {
-    const { values, warnings } = resolvePresets(["infraweaver:recommended"]);
+    const { values, warnings } = resolvePresets(["arkwarden:recommended"]);
     expect(warnings).toEqual([]);
-    expect(values).toEqual(INFRAWEAVER_PRESETS["infraweaver:recommended"]);
+    expect(values).toEqual(ARKWARDEN_PRESETS["arkwarden:recommended"]);
   });
 
   it("later preset wins over earlier on overlapping keys", () => {
-    const { values } = resolvePresets(["infraweaver:recommended", "infraweaver:strict"]);
+    const { values } = resolvePresets(["arkwarden:recommended", "arkwarden:strict"]);
     // strict sets severity_threshold low (recommended set medium)
     expect(values.severity_threshold).toBe("low");
     expect(values.grouping).toBe("rule");
   });
 
   it("warns and skips an unknown preset", () => {
-    const { values, warnings } = resolvePresets(["infraweaver:nope"]);
+    const { values, warnings } = resolvePresets(["arkwarden:nope"]);
     expect(values).toEqual({});
     expect(warnings[0]).toContain("unknown preset");
   });
@@ -31,14 +31,12 @@ describe("normalizeExtends", () => {
   });
 });
 
-describe("parseInfraweaverConfig with extends", () => {
+describe("parseArkwardenConfig with extends", () => {
   it("applies a preset, with the file's own keys overriding it", () => {
-    const raw = [
-      "extends: [infraweaver:strict]",
-      "severity_threshold: high",
-      "grouping: file",
-    ].join("\n");
-    const { values, warnings } = parseInfraweaverConfig(raw, "yaml");
+    const raw = ["extends: [arkwarden:strict]", "severity_threshold: high", "grouping: file"].join(
+      "\n",
+    );
+    const { values, warnings } = parseArkwardenConfig(raw, "yaml");
     expect(warnings).toEqual([]);
     // strict would set severity_threshold low + grouping rule + tools all, but the
     // file's explicit keys win where present; the rest comes from the preset.
@@ -49,8 +47,8 @@ describe("parseInfraweaverConfig with extends", () => {
   });
 
   it("works via the JSON form too", () => {
-    const raw = JSON.stringify({ extends: ["infraweaver:ukCyberEssentials"] });
-    const { values } = parseInfraweaverConfig(raw, "json");
+    const raw = JSON.stringify({ extends: ["arkwarden:ukCyberEssentials"] });
+    const { values } = parseArkwardenConfig(raw, "json");
     expect(values.tools_enabled).toBe("checkov,trivy");
     expect(values.severity_threshold).toBe("low");
   });

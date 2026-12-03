@@ -80,7 +80,7 @@ export interface CycloneDxVexDocument {
   vulnerabilities: VexVulnerability[];
 }
 
-const SUBJECT_REF = "infraweaver:workspace";
+const SUBJECT_REF = "arkwarden:workspace";
 
 const HONESTY_NOTE =
   "Indicative, scanner-derived VEX from a deterministic rule-pack — statuses are code-verified " +
@@ -145,10 +145,10 @@ export function buildVexDocument(args: {
       },
       affects: [{ ref: fileRef }],
       properties: [
-        { name: "infraweaver:concern_id", value: c.id },
-        { name: "infraweaver:file", value: file },
-        { name: "infraweaver:line", value: String(c.location.line ?? "") },
-        { name: "infraweaver:verification_status", value: status },
+        { name: "arkwarden:concern_id", value: c.id },
+        { name: "arkwarden:file", value: file },
+        { name: "arkwarden:line", value: String(c.location.line ?? "") },
+        { name: "arkwarden:verification_status", value: status },
       ],
     });
   }
@@ -175,23 +175,23 @@ export function buildVexDocument(args: {
         name: subjectName(subject),
       },
       properties: [
-        { name: "infraweaver:honesty", value: HONESTY_NOTE },
+        { name: "arkwarden:honesty", value: HONESTY_NOTE },
         ...(args.signature
           ? [
               {
-                name: "infraweaver:signature:algorithm",
+                name: "arkwarden:signature:algorithm",
                 value: args.signature.algorithm,
               },
               {
-                name: "infraweaver:signature:public_key",
+                name: "arkwarden:signature:public_key",
                 value: args.signature.public_key,
               },
               {
-                name: "infraweaver:signature:fingerprint_sha256",
+                name: "arkwarden:signature:fingerprint_sha256",
                 value: args.signature.fingerprint_sha256,
               },
               {
-                name: "infraweaver:signature:detached_signature",
+                name: "arkwarden:signature:detached_signature",
                 value: args.signature.detached_signature,
               },
             ]

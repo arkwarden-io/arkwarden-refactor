@@ -1,7 +1,7 @@
 /**
- * `infraweaver mcp` — the LOCAL stdio MCP server.
+ * `arkwarden mcp` — the LOCAL stdio MCP server.
  *
- * Exposes infraweaver's read-only Terraform intelligence (scan, validate, verify,
+ * Exposes arkwarden's read-only Terraform intelligence (scan, validate, verify,
  * plan, currency, modules, provider schema, roots) to MCP clients — Claude Code,
  * Cursor, Windsurf — over stdio, scoped to a working directory.
  *
@@ -18,7 +18,7 @@
 
 import { FastMCP, type Tool } from "fastmcp";
 import { PRODUCT_SLUG } from "#app/brand";
-import { infraweaverMcpName } from "#app/external";
+import { arkwardenMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";
 import { buildLocalContext, type LocalMcpOptions } from "#app/mcp/buildLocalContext";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -128,7 +128,7 @@ export async function startLocalMcpServer(
   // `tools_network: terraform=open` applies to this server's Terraform as it does in the action
   configureTerraformSandbox(ctx.payload.toolsNetwork);
   const server = new FastMCP({
-    name: infraweaverMcpName,
+    name: arkwardenMcpName,
     version: cliVersion(),
     instructions:
       "Read-only Terraform best-practice intelligence for the workspace at " +

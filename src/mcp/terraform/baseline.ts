@@ -1,7 +1,7 @@
 /**
  * Baseline + gate (2c).
  *
- * A committed `.infraweaver.baseline.json` records the line-independent keys of the
+ * A committed `.arkwarden.baseline.json` records the line-independent keys of the
  * concerns that already existed when the baseline was taken. With a baseline in
  * place the check fails only on findings that are NEW relative to it (and at or
  * above the gate severity) — so a first scan on a messy repo doesn't fail the
@@ -11,7 +11,7 @@
  * check. Lower-severity findings are still reported (and counted) — just not
  * gated — matching the Checkov/tfsec "baseline + severity gate" convention.
  *
- * `infraweaver assess --write-baseline` writes the file. Each write also keeps a
+ * `arkwarden assess --write-baseline` writes the file. Each write also keeps a
  * resolved ledger: keys an earlier baseline accepted and a later scan no longer
  * found, so a finding the team fixed is named as reintroduced if it returns.
  *
@@ -194,7 +194,7 @@ export function parseBaseline(raw: string): Set<string> | null {
   return new Set(keys.filter((k): k is string => typeof k === "string"));
 }
 
-/** Load `.infraweaver.baseline.json` under `cwd`; null when absent/unreadable/malformed. */
+/** Load `.arkwarden.baseline.json` under `cwd`; null when absent/unreadable/malformed. */
 export function loadBaseline(cwd: string | undefined): Set<string> | null {
   const root = cwd ?? process.cwd();
   let raw: string;

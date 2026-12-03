@@ -61,7 +61,7 @@ describe("reportErrorToComment", () => {
 
   it("updates an existing progress comment with title, error, and rerun link", async () => {
     vi.stubEnv("GITHUB_RUN_ID", "12345");
-    vi.stubEnv("API_URL", "https://api.infraweaver.io");
+    vi.stubEnv("API_URL", "https://api.arkwarden.io");
     const toolState = makeToolState({
       progressComment: { id: 5, type: "issue" },
       model: "anthropic/claude-opus-4-7",

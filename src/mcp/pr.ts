@@ -22,10 +22,7 @@ import { log } from "#app/utils/cli";
 import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { gitExec } from "#app/utils/gitExec";
-import {
-  buildInfraweaverFooter,
-  stripExistingFooter,
-} from "#app/utils/github/buildInfraweaverFooter";
+import { buildArkwardenFooter, stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
 
@@ -105,7 +102,7 @@ function withSelectionReasons(ctx: GitHubWriteToolContext, body: string): string
 }
 
 function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): string {
-  const footer = buildInfraweaverFooter({
+  const footer = buildArkwardenFooter({
     triggeredBy: true,
     model: ctx.toolState.model,
     fallbackFrom: ctx.toolState.modelFallback?.from,

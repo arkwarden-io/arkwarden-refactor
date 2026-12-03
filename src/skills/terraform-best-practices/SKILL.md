@@ -359,7 +359,7 @@ unpinned. Turn its rows into upgrade PRs under this contract:
 
 ## Tests for modules
 
-Infraweaver does **not** create or edit `examples/` fixtures — leave any the repo
+Arkwarden does **not** create or edit `examples/` fixtures — leave any the repo
 already ships untouched. Module test coverage is **opt-in** via the `terratest`
 input:
 
@@ -372,7 +372,7 @@ input:
   a Terratest suite, update its options/assertions to match the new interface
   instead.
 
-In all cases: Infraweaver **never runs** the tests — it holds no cloud credentials,
+In all cases: Arkwarden **never runs** the tests — it holds no cloud credentials,
 and Terratest needs Go + a real `apply`. It keeps the test source consistent with
 the module and flags in the PR that the suite should be run in the user's
 pipeline. **Never weaken an assertion or delete a test to go green.**

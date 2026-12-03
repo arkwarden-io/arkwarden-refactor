@@ -887,7 +887,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "existing module (same type set, every address mappable) — the convergence case. Each candidate carries " +
       "`expected_moves` — the EXHAUSTIVE `moved {}` mapping for adopting it (every cluster resource → its " +
       "new module address). Files already inside a local module dir are never re-extracted. Refactor " +
-      "contract: ONE PR per cluster on a `infraweaver/refactor-*` branch; replace the raw resources with the " +
+      "contract: ONE PR per cluster on a `arkwarden/refactor-*` branch; replace the raw resources with the " +
       "candidate module call; emit every `moved {}` block (use `terraform_generate_moved`, or the " +
       "candidate's `expected_moves`) so state is preserved. A cluster carrying `repetitions` needs a " +
       "decision BEFORE the moves are written: if `count`/`for_each` moves onto the module call, the " +

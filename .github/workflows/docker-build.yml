@@ -30,4 +30,4 @@ jobs:
           persist-credentials: false
       # `docker build` fails the job when the version assertion in the Dockerfile
       # does not hold. The image is not pushed anywhere.
-      - run: docker build --tag infraweaver-dockerfile-check .
+      - run: docker build --tag arkwarden-dockerfile-check .

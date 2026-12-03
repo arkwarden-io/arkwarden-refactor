@@ -1,12 +1,12 @@
-# INFRAWEAVER ACTION — DO NOT EDIT EXCEPT WHERE INDICATED
-name: Infraweaver
+# ARKWARDEN ACTION — DO NOT EDIT EXCEPT WHERE INDICATED
+name: Arkwarden
 run-name: ${{ inputs.name || github.workflow }}
 on:
   workflow_dispatch:
     inputs:
       mode:
         type: choice
-        description: Infraweaver mode (the Action-owned vetted standard for that verb)
+        description: Arkwarden mode (the Action-owned vetted standard for that verb)
         default: remediate
         # GitHub caps a choice input at 10 options. This lists the atomic verbs;
         # the composite `remediateandrefactor` is still pinnable by setting the
@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  infraweaver:
+  arkwarden:
     runs-on: ubuntu-latest
     # Hard backstop so a wedged runner can't burn GitHub's 6h default; above the
     # Action's own 1h self-timeout, so it never cuts a legitimate run.
@@ -69,7 +69,7 @@ jobs:
         # supply-chain control, a full commit SHA. NEVER use @main: it is a
         # mutable ref, so a compromise of the branch would run arbitrary code
         # here with the secret(s) below.
-        uses: arkwarden-io/infraweaver-action@main
+        uses: arkwarden-io/arkwarden-refactor@main
         with:
           mode: ${{ inputs.mode }}
         env:

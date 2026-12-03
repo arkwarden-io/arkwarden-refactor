@@ -310,15 +310,15 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
     }
   }
 
-  env.INFRAWEAVER_AGENT = ctx.agent;
+  env.ARKWARDEN_AGENT = ctx.agent;
 
-  // override DB model to avoid mismatch when INFRAWEAVER_AGENT forces a specific agent
+  // override DB model to avoid mismatch when ARKWARDEN_AGENT forces a specific agent
   // (DB model may belong to a different provider than the forced agent supports).
-  // precedence: testConfig.env > process.env.INFRAWEAVER_MODEL > per-agent default.
+  // precedence: testConfig.env > process.env.ARKWARDEN_MODEL > per-agent default.
   // the process.env pass-through lets CI (models-live matrix) pin an alias per job.
-  if (!Object.hasOwn(env, "INFRAWEAVER_MODEL")) {
-    if (process.env.INFRAWEAVER_MODEL) {
-      env.INFRAWEAVER_MODEL = process.env.INFRAWEAVER_MODEL;
+  if (!Object.hasOwn(env, "ARKWARDEN_MODEL")) {
+    if (process.env.ARKWARDEN_MODEL) {
+      env.ARKWARDEN_MODEL = process.env.ARKWARDEN_MODEL;
     } else {
       const defaultModels: Record<string, string> = {
         claude: "anthropic/claude-sonnet-4-6",
@@ -326,18 +326,18 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
       };
       const model = defaultModels[ctx.agent];
       if (model) {
-        env.INFRAWEAVER_MODEL = model;
+        env.ARKWARDEN_MODEL = model;
       }
     }
   }
 
-  if (!Object.hasOwn(env, "INFRAWEAVER_MCP_PORT")) {
-    env.INFRAWEAVER_MCP_PORT = String(allocateMcpPort());
+  if (!Object.hasOwn(env, "ARKWARDEN_MCP_PORT")) {
+    env.ARKWARDEN_MCP_PORT = String(allocateMcpPort());
   }
 
   // pass repo setup commands to dev-run.ts for pre-agent execution
   if (testConfig.repoSetup) {
-    env.INFRAWEAVER_TEST_REPO_SETUP = testConfig.repoSetup;
+    env.ARKWARDEN_TEST_REPO_SETUP = testConfig.repoSetup;
   }
 
   // build file-based env vars for MCP servers that don't inherit parent env
@@ -360,7 +360,7 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
 
     // allocate a fresh port on retries (previous server is gone)
     if (attempt > 0) {
-      env.INFRAWEAVER_MCP_PORT = String(allocateMcpPort());
+      env.ARKWARDEN_MCP_PORT = String(allocateMcpPort());
     }
 
     const result = await runAgentStreaming({

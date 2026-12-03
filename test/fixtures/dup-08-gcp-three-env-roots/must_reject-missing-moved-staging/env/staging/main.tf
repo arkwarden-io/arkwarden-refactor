@@ -10,7 +10,7 @@ terraform {
 }
 
 provider "google" {
-  project      = "infraweaver-fixture"
+  project      = "arkwarden-fixture"
   region       = "europe-west2"
   access_token = "fixture"
 }
@@ -18,8 +18,8 @@ provider "google" {
 module "logs" {
   source = "../../modules/logs"
 
-  name   = "infraweaver-fixture-staging-logs"
-  writer = "serviceAccount:logger@infraweaver-fixture-staging.iam.gserviceaccount.com"
+  name   = "arkwarden-fixture-staging-logs"
+  writer = "serviceAccount:logger@arkwarden-fixture-staging.iam.gserviceaccount.com"
 
   labels = {
     environment = "staging"

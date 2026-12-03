@@ -8,14 +8,14 @@ import { startSpan, telemetryEnabled } from "#app/utils/telemetry";
 import { toonEncode } from "#app/utils/toon";
 
 /**
- * A FastMCP tool augmented with infraweaver's `mutates` flag: `true` marks a
+ * A FastMCP tool augmented with arkwarden's `mutates` flag: `true` marks a
  * state-changing tool (working tree, remote, GitHub state, run state, fs/process)
  * that subagents must not call. The subagent deny list is derived from this flag
  * at runtime (see `subagentDeniedToolNames`) rather than a hand-maintained list,
  * so a new mutating tool is gated the moment it's tagged — no separate list to
  * drift out of sync.
  */
-export type InfraweaverTool = Tool<any, any> & { mutates?: boolean };
+export type ArkwardenTool = Tool<any, any> & { mutates?: boolean };
 
 /**
  * The modes that need a given tool, for the tools worth withholding from the
@@ -219,7 +219,7 @@ export const execute = <T, R extends Record<string, any> | string>(
  * never the arguments, which are agent-authored text quoting a repo we do not
  * trust. A no-op when telemetry is not armed.
  */
-function instrument(tool: InfraweaverTool): InfraweaverTool {
+function instrument(tool: ArkwardenTool): ArkwardenTool {
   if (!telemetryEnabled() || typeof tool.execute !== "function") return tool;
   const inner = tool.execute.bind(tool);
   return {
@@ -244,7 +244,7 @@ function instrument(tool: InfraweaverTool): InfraweaverTool {
         throw err;
       }
     },
-  } as InfraweaverTool;
+  } as ArkwardenTool;
 }
 
 /**
@@ -262,7 +262,7 @@ export const PROGRESS_HEARTBEAT_MS = 30_000;
  * that blocks on a synchronous subprocess still looks idle — which is why the
  * Terraform and scanner paths spawn asynchronously.
  */
-export function withProgressHeartbeat(tool: InfraweaverTool): InfraweaverTool {
+export function withProgressHeartbeat(tool: ArkwardenTool): ArkwardenTool {
   if (typeof tool.execute !== "function") return tool;
   const inner = tool.execute.bind(tool);
   return {
@@ -281,10 +281,10 @@ export function withProgressHeartbeat(tool: InfraweaverTool): InfraweaverTool {
         clearInterval(timer);
       }
     },
-  } as InfraweaverTool;
+  } as ArkwardenTool;
 }
 
-export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: InfraweaverTool[]) => {
+export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: ArkwardenTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
     server.addTool(

@@ -260,7 +260,7 @@ describe("installNodeDependencies.run", () => {
     // the point of the control: no shell is spawned at all
     expect(shCalls).toHaveLength(0);
     expect(result.issues?.[0]).toMatch(/refusing to install deno by piping a remote script/);
-    expect(result.issues?.[0]).toMatch(/INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT/);
+    expect(result.issues?.[0]).toMatch(/ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT/);
   });
 
   it("installs deno via curl and prepends its bin dir to PATH when explicitly opted in", async () => {
@@ -268,7 +268,7 @@ describe("installNodeDependencies.run", () => {
     const originalHome = process.env.HOME;
     vi.stubEnv("HOME", "/home/runner");
     vi.stubEnv("PATH", "/usr/bin");
-    vi.stubEnv("INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT", "true");
+    vi.stubEnv("ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT", "true");
     try {
       detectMock.mockResolvedValue({ name: "deno", agent: "deno" });
       resolveCommandMock.mockReturnValue({

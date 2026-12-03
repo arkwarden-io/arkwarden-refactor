@@ -24,7 +24,7 @@ function freshKeyB64(): string {
 
 describe("signing key binding", () => {
   it("binds to the branded env var name", () => {
-    expect(SIGNING_KEY_ENV).toBe("INFRAWEAVER_SIGNING_KEY");
+    expect(SIGNING_KEY_ENV).toBe("ARKWARDEN_SIGNING_KEY");
   });
 
   it("defaults to reading the key out of that env var", () => {

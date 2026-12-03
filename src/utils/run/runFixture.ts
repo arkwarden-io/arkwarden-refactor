@@ -25,7 +25,7 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
   setEnvVar("GIT_CONFIG_GLOBAL", devNull);
   setEnvVar("GIT_CONFIG_SYSTEM", devNull);
 
-  const tempParent = await mkdtemp(join(tmpdir(), "infraweaver-dev-run-"));
+  const tempParent = await mkdtemp(join(tmpdir(), "arkwarden-dev-run-"));
   const tempDir = join(tempParent, "repo");
   const originalCwd = process.cwd();
 
@@ -34,9 +34,9 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
     process.chdir(tempDir);
 
     // optional pre-agent setup (e.g. seed symlinks for adversarial fixtures).
-    if (actionEnv.INFRAWEAVER_TEST_REPO_SETUP) {
+    if (actionEnv.ARKWARDEN_TEST_REPO_SETUP) {
       log.info("» running repo setup commands...");
-      execSync(actionEnv.INFRAWEAVER_TEST_REPO_SETUP, {
+      execSync(actionEnv.ARKWARDEN_TEST_REPO_SETUP, {
         cwd: tempDir,
         stdio: "pipe",
       });

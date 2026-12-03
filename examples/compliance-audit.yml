@@ -10,7 +10,7 @@
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: infraweaver-compliance-audit
+name: arkwarden-compliance-audit
 
 on:
   schedule:
@@ -19,13 +19,13 @@ on:
 
 # Least privilege: read the code; no write scopes — the audit opens nothing.
 # (To enable the signed evidence bundle below, also grant `id-token: write` here
-# — it lets Infraweaver sign the evidence with the workflow's OIDC identity.)
+# — it lets Arkwarden sign the evidence with the workflow's OIDC identity.)
 permissions:
   contents: read
-  # id-token: write   # uncomment for INFRAWEAVER_KEYLESS_SIGNING (Sigstore) below
+  # id-token: write   # uncomment for ARKWARDEN_KEYLESS_SIGNING (Sigstore) below
 
 concurrency:
-  group: infraweaver-compliance-audit
+  group: arkwarden-compliance-audit
   cancel-in-progress: true
 
 jobs:
@@ -63,9 +63,9 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Infraweaver compliance audit
+      - name: Arkwarden compliance audit
         id: audit
-        uses: arkwarden-io/infraweaver-action@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.4
         with:
           mode: complianceaudit # vetted, read-only — emits OSCAL, opens no PR
           # The controls your org must evidence; the audit leads with these.
@@ -75,24 +75,24 @@ jobs:
           # Sign the emitted evidence bundle / CycloneDX VEX with a detached
           # Ed25519 .sig (base64-encoded PKCS#8 private-key PEM; see the README
           # "Signed evidence" note). Unset ⇒ artefacts record "signature": null.
-          # INFRAWEAVER_SIGNING_KEY: ${{ secrets.INFRAWEAVER_SIGNING_KEY }}
+          # ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
           #
           # Signed evidence bundle: signs the emitted files' SHA256SUMS with
           # THIS workflow's OIDC identity (Fulcio cert + Rekor transparency log,
           # no key to manage) and uploads the bundle to the Cloud, which keeps it
           # for the plan's retention. Needs `id-token: write` above and the
           # run's Cloud token (see the README "Signed evidence" note).
-          # INFRAWEAVER_KEYLESS_SIGNING: "true"
+          # ARKWARDEN_KEYLESS_SIGNING: "true"
 
       # The audit writes the OSCAL assessment-results document to
-      # `compliance/infraweaver-oscal.json`. To retain it for your GRC pipeline /
+      # `compliance/arkwarden-oscal.json`. To retain it for your GRC pipeline /
       # evidence store, add an upload-artifact step pinned to a commit SHA, e.g.:
       #
       #   - uses: actions/upload-artifact@<sha>  # pin to a v4 release SHA
-      #     if: always() && hashFiles('compliance/infraweaver-oscal.json') != ''
+      #     if: always() && hashFiles('compliance/arkwarden-oscal.json') != ''
       #     with:
-      #       name: infraweaver-oscal
-      #       path: compliance/infraweaver-oscal.json
+      #       name: arkwarden-oscal
+      #       path: compliance/arkwarden-oscal.json
       #
       # (left commented so this example introduces no third-party action you
       # haven't vetted — SHA-pin it yourself before enabling.)

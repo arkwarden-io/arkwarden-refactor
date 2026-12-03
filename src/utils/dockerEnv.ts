@@ -108,8 +108,8 @@ export const DOCKER_ENV_ALLOW_PREFIXES: readonly string[] = [
   // endpoints/debug switches (`ACTIONS_ID_TOKEN_REQUEST_*`, `ACTIONS_STEP_DEBUG`)
   "RUNNER_",
   "ACTIONS_",
-  // the action's own knobs (`INFRAWEAVER_MCP_TOKEN`, `INFRAWEAVER_INIT_CONCURRENCY`, ...)
-  "INFRAWEAVER_",
+  // the action's own knobs (`ARKWARDEN_MCP_TOKEN`, `ARKWARDEN_INIT_CONCURRENCY`, ...)
+  "ARKWARDEN_",
   // the agents' own configuration: Claude Code, the Anthropic API/proxy, OpenAI and
   // OpenAI-compatible endpoints, Vertex, and OTLP export
   "ANTHROPIC_",

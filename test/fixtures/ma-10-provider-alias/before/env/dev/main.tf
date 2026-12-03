@@ -35,7 +35,7 @@ provider "aws" {
 resource "aws_s3_bucket" "replica" {
   provider = aws.replica
 
-  bucket = "infraweaver-fixture-dev-replica"
+  bucket = "arkwarden-fixture-dev-replica"
 
   tags = {
     Environment = "dev"

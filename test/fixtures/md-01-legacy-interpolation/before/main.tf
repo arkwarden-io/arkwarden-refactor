@@ -23,7 +23,7 @@ provider "aws" {
 variable "name" {
   type        = string
   description = "Base name for the bucket."
-  default     = "infraweaver-fixture"
+  default     = "arkwarden-fixture"
 }
 
 variable "environment" {

@@ -6,7 +6,7 @@
  * environment, and one with `id-token: write` lets anything that reaches the
  * engine mint an OIDC token for any audience. So an example that needs a cloud
  * role splits it out: a credentialed job plans and hands the agent job a
- * REDACTED plan (`infraweaver redact-plan`); the raw plan never leaves the
+ * REDACTED plan (`arkwarden redact-plan`); the raw plan never leaves the
  * credentialed job. The one example that cannot split (the plan gate plans each
  * fix inside the run) says so in its header.
  */
@@ -48,7 +48,7 @@ const SAME_JOB_BY_DESIGN = new Set(["examples/remediate-advanced.yml"]);
 
 const CLOUD_LOGIN =
   /^(aws-actions\/configure-aws-credentials|azure\/login|google-github-actions\/auth)@/;
-const AGENT = /^arkwarden-io\/infraweaver-action@/;
+const AGENT = /^arkwarden-io\/arkwarden-refactor@/;
 
 function load(file: string): { text: string; wf: Workflow } {
   const text = readFileSync(join(repoRoot, file), "utf8");
@@ -140,7 +140,7 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
       const verify = steps.findIndex((s) => /sha512sum|openssl dgst -sha512/.test(s.run ?? ""));
       expect(verify, "no digest check").toBeGreaterThan(-1);
       expect(verify, "the digest is checked only after the role is assumed").toBeLessThan(login);
-      expect(steps[verify]?.env?.INFRAWEAVER_CLI_INTEGRITY).toMatch(/^sha512-/);
+      expect(steps[verify]?.env?.ARKWARDEN_CLI_INTEGRITY).toMatch(/^sha512-/);
       for (const step of steps.slice(login)) {
         expect(step.run ?? "", "npm runs in the credentialed job after the login").not.toMatch(
           /\bnpm\b|\bnpx\b/,
@@ -152,7 +152,7 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
       const steps = (jobs[agentName as string] as Job).steps ?? [];
       expect(steps.some((s) => /^actions\/download-artifact@/.test(s.uses ?? ""))).toBe(true);
       const agent = steps.find((s) => AGENT.test(s.uses ?? "")) as Step;
-      expect(String(agent.env?.INFRAWEAVER_PLAN_JSON_PATH)).toContain("redacted-plan");
+      expect(String(agent.env?.ARKWARDEN_PLAN_JSON_PATH)).toContain("redacted-plan");
     });
   });
 
@@ -203,8 +203,8 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
 
     it("is the only job named like the required check", () => {
       const names = Object.values(jobs).map((j) => (j as Job & { name?: string }).name);
-      expect(names.filter((n) => n === "Infraweaver review")).toHaveLength(1);
-      expect((gate as Job & { name?: string }).name).toBe("Infraweaver review");
+      expect(names.filter((n) => n === "Arkwarden review")).toHaveLength(1);
+      expect((gate as Job & { name?: string }).name).toBe("Arkwarden review");
     });
   });
 });

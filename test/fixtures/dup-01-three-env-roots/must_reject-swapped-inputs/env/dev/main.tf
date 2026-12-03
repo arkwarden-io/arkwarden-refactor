@@ -23,7 +23,7 @@ provider "aws" {
 module "logs" {
   source = "../../modules/logs"
 
-  bucket = "infraweaver-fixture-prod-logs"
+  bucket = "arkwarden-fixture-prod-logs"
 
   tags = {
     Environment = "prod"

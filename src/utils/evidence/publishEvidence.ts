@@ -3,7 +3,7 @@
  * Cloud's signed evidence bundle and uploads it (see `signedEvidence.ts` for the format and
  * `cloud/evidenceUpload.ts` for the upload).
  *
- * Signing is OPT-IN (`INFRAWEAVER_KEYLESS_SIGNING=true`): it writes the workflow's identity
+ * Signing is OPT-IN (`ARKWARDEN_KEYLESS_SIGNING=true`): it writes the workflow's identity
  * into the public Rekor log and needs `id-token: write`. Like the Cloud report, the step is
  * best-effort in every part — it never fails the run.
  */
@@ -70,7 +70,7 @@ export async function publishSignedEvidence(input: {
     for (const note of skipped) log.warning(`signed evidence: left out ${note}`);
     if (files.length === 0) return undefined;
 
-    dir = mkdtempSync(join(runnerEnv.RUNNER_TEMP || tmpdir(), "infraweaver-evidence-"));
+    dir = mkdtempSync(join(runnerEnv.RUNNER_TEMP || tmpdir(), "arkwarden-evidence-"));
     const bundle = writeEvidenceDir(dir, {
       files,
       repository: runnerEnv.GITHUB_REPOSITORY ?? "",

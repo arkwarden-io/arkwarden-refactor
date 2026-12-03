@@ -46,7 +46,7 @@ concurrency:
 
 env:
   # HAND-SYNCED with the Dockerfile's `ARG TRIVY_VERSION`, test.yml's eval-scan
-  # job, and infraweaver-ui's security-scan.yml. Dependabot's github-actions
+  # job, and arkwarden-cloud's security-scan.yml. Dependabot's github-actions
   # ecosystem updates `uses:` refs but NOT `with:`/`env:` values, so nothing
   # bumps this automatically — bump it in the same PR as the Dockerfile ARG.
   # Pinning the TOOL and not just the action SHA is the half of the March 2026

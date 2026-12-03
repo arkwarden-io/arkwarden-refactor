@@ -16,7 +16,7 @@ export interface ScopeContext {
 /**
  * Bind the GitHub REST write tools to the issue/PR the run is scoped to.
  *
- * Infraweaver's threat model treats the agent as semi-trusted: attacker-controlled
+ * Arkwarden's threat model treats the agent as semi-trusted: attacker-controlled
  * PR/issue content can prompt-inject it. The git tools already refuse to act on a
  * PR the run was not triggered against (the cross-PR clobber guard in
  * `mcp/git.ts`). These helpers extend the same scoping to the REST write tools

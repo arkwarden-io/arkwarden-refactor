@@ -114,8 +114,8 @@ export function buildModuleReadme(input: ModuleDocsInput): string {
   }
 
   lines.push("<!--");
-  lines.push("generated-by: infraweaver");
-  lines.push(`infraweaver-version: ${input.version ?? packageJson.version}`);
+  lines.push("generated-by: arkwarden");
+  lines.push(`arkwarden-version: ${input.version ?? packageJson.version}`);
   lines.push(`git-head: ${input.gitHead ?? "unknown"}`);
   lines.push(
     "diagram: placeholder — link a Infragram-rendered architecture diagram of this module here",
@@ -126,9 +126,9 @@ export function buildModuleReadme(input: ModuleDocsInput): string {
 }
 
 /** the `git-head` recorded in an existing generated README's footer, or null
- * (no README / not infraweaver-generated / no head recorded). */
+ * (no README / not arkwarden-generated / no head recorded). */
 export function readFooterGitHead(readme: string | null): string | null {
-  if (!readme?.includes("generated-by: infraweaver")) return null;
+  if (!readme?.includes("generated-by: arkwarden")) return null;
   const m = readme.match(/^git-head: ([0-9a-f]{7,64})$/m);
   return m?.[1] ?? null;
 }

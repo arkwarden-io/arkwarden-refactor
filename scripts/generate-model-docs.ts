@@ -57,7 +57,7 @@ export function renderModelDocs(): string {
   lines.push("<!-- Regenerate with `pnpm docs:models` after changing the model catalog. -->");
   lines.push("");
   lines.push(
-    "Infraweaver resolves models through the curated alias registry in",
+    "Arkwarden resolves models through the curated alias registry in",
     "`@arkwarden-io/models/catalog`. Users select a model by **alias slug**",
     "(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —",
     "so version bumps happen in the catalog, not in every workflow file.",
@@ -67,7 +67,7 @@ export function renderModelDocs(): string {
   lines.push("");
   lines.push("The effective model for a run is resolved with this priority:");
   lines.push("");
-  lines.push("1. **`INFRAWEAVER_MODEL` env var** — highest priority, an escape hatch that");
+  lines.push("1. **`ARKWARDEN_MODEL` env var** — highest priority, an escape hatch that");
   lines.push("   overrides everything (including Bedrock/Vertex routing). Accepts an alias");
   lines.push("   slug or a raw specifier.");
   lines.push("2. **Dispatch payload `model`** — set per-run by `workflow_dispatch` JSON.");
@@ -92,7 +92,7 @@ export function renderModelDocs(): string {
   lines.push("- `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY` or");
   lines.push("  `CLAUDE_CODE_OAUTH_TOKEN`) run on the **Claude Code** harness.");
   lines.push("- Everything else runs on the **OpenCode** harness.");
-  lines.push("- `INFRAWEAVER_AGENT=claude|opencode` overrides the routing.");
+  lines.push("- `ARKWARDEN_AGENT=claude|opencode` overrides the routing.");
   lines.push("");
 
   for (const [key, config] of Object.entries(providers)) {

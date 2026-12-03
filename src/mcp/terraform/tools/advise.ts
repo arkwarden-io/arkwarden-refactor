@@ -250,7 +250,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
     ...(baseline === null
       ? {
           baseline_note:
-            "no baseline in this repo — nothing is recorded as accepted or resolved. `infraweaver assess --write-baseline` creates one.",
+            "no baseline in this repo — nothing is recorded as accepted or resolved. `arkwarden assess --write-baseline` creates one.",
         }
       : {}),
     ...(openConcerns === undefined

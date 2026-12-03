@@ -51,7 +51,7 @@ import {
 } from "#app/mcp/guardrails";
 import { resolveRepoRoot } from "#app/mcp/shell";
 
-const WRITE_POLICY_FILENAME = "infraweaver-write-policy.json" as const;
+const WRITE_POLICY_FILENAME = "arkwarden-write-policy.json" as const;
 
 /**
  * Derive the policy for the current run, or `null` when no restriction applies

@@ -32,13 +32,13 @@ export type {
   WriteablePayload,
 } from "#app/external";
 export {
+  arkwardenMcpName,
   DEFAULT_PROXY_MODEL,
   getAutoSelectHintModel,
   getModelEnvVars,
   getModelManagedCredentials,
   getModelProvider,
   getProviderDisplayName,
-  infraweaverMcpName,
   modelAliases,
   parseModel,
   providers,
@@ -61,12 +61,12 @@ export {
   MAX_LEARNINGS_LENGTH,
   truncateAtLineBoundary,
 } from "#app/utils/cloud/learningsTruncate";
-export type { BuildInfraweaverFooterParams } from "#app/utils/github/buildInfraweaverFooter";
+export type { BuildArkwardenFooterParams } from "#app/utils/github/buildArkwardenFooter";
 export {
-  buildInfraweaverFooter,
-  INFRAWEAVER_DIVIDER,
+  ARKWARDEN_DIVIDER,
+  buildArkwardenFooter,
   stripExistingFooter,
-} from "#app/utils/github/buildInfraweaverFooter";
+} from "#app/utils/github/buildArkwardenFooter";
 export type { ResourceUsage, UsageSummary } from "#app/utils/github/github";
 export {
   isLeapingIntoActionCommentBody,

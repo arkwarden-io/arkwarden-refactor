@@ -12,14 +12,14 @@ export { githubContext, hasEnvVar, readEnv } from "@arkwarden-io/core/env";
 /** The action's shared temp dir env var, created by `createTempDirectory()` in setup.ts. */
 export const TEMP_DIR_ENV = `${ENV_PREFIX}TEMP_DIR`;
 
-/** The action's shared temp dir, or undefined outside an Infraweaver action run. */
+/** The action's shared temp dir, or undefined outside an Arkwarden action run. */
 export function readTempDir(): string | undefined {
   return readEnvDir(TEMP_DIR_ENV);
 }
 
 /**
  * The action's shared temp dir, throwing when it isn't set. Pass `context` (a
- * tool name) to keep the "must run in infraweaver action context" hint the
+ * tool name) to keep the "must run in arkwarden action context" hint the
  * checkout/commit tools surface.
  */
 export function getTempDir(context?: string): string {

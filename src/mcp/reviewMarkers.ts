@@ -2,7 +2,7 @@
  * The hidden marker every inline comment of a customer-PR review carries.
  *
  * A later run reads it back: the re-review resolves the thread of a finding the
- * PR no longer introduces, and `@infraweaver apply` commits only suggestions a
+ * PR no longer introduces, and `@arkwarden apply` commits only suggestions a
  * re-scan proved. The marker is what makes the engine's own comments
  * recognisable at all when it posts with the workflow token, as
  * `github-actions[bot]` — a login every workflow in the repo shares.
@@ -12,7 +12,7 @@
  * review comments already holds write access to the repository.
  */
 import { PRODUCT_SLUG } from "#app/brand";
-import { isInfraweaver } from "#app/utils/config/payload";
+import { isArkwarden } from "#app/utils/config/payload";
 
 export type CommentMarker =
   | { kind: "finding"; key: string; proven: boolean }
@@ -99,7 +99,7 @@ export function suggestionText(body: string): string | undefined {
 const WORKFLOW_TOKEN_BOT = "github-actions";
 
 /**
- * A review comment the engine wrote: by the Infraweaver app, or by the
+ * A review comment the engine wrote: by the Arkwarden app, or by the
  * workflow-token bot when it carries the marker. Another installed bot that
  * repeats user text with the marker in it is not ours, so a "proven" suggestion
  * it plants cannot be applied.
@@ -111,7 +111,7 @@ export function isOwnReviewComment(
     | undefined,
   body: string | null | undefined,
 ): boolean {
-  if (isInfraweaver(author?.login)) return true;
+  if (isArkwarden(author?.login)) return true;
   return (
     author?.type === "Bot" &&
     author.login?.replace("[bot]", "") === WORKFLOW_TOKEN_BOT &&

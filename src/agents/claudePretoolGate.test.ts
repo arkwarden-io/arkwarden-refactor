@@ -53,7 +53,7 @@ describe("subagent gate source generation", () => {
   // plugin is what keeps it from ever running — in every session, and even
   // when no session id arrives.
   it("throws on every native bash call from the opencode plugin", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-oc-gate-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-oc-gate-"));
     const pluginPath = join(dir, "gate.ts");
     writeFileSync(pluginPath, buildOpencodeSubagentGateSource(DENIED, join(dir, "none.json")));
     const plugin = (await import(pathToFileURL(pluginPath).href)) as {
@@ -73,7 +73,7 @@ describe("subagent gate source generation", () => {
   });
 
   it("refuses a native file write from a subagent session, whatever the policy", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-oc-gate-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-oc-gate-"));
     const pluginPath = join(dir, "gate.ts");
     // no policy file: the orchestrator's writes pass untouched, a subagent's do not
     writeFileSync(pluginPath, buildOpencodeSubagentGateSource(DENIED, join(dir, "none.json")));
@@ -148,7 +148,7 @@ describe("write-path gate", () => {
   };
 
   function harness(policy: Record<string, unknown> | null) {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "infraweaver-gate-")));
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "arkwarden-gate-")));
     const policyPath = join(dir, "policy.json");
     if (policy !== null) {
       // the repo root the gate resolves every glob against defaults to this
@@ -276,7 +276,7 @@ describe("write-path gate", () => {
   it("registers both the MCP and write-tool matchers", () => {
     const settings = buildClaudePretoolGateSettings("/tmp/gate.mjs", []);
     const matchers = settings.hooks.PreToolUse.map((h) => h.matcher);
-    expect(matchers).toContain("^mcp__infraweaver__");
+    expect(matchers).toContain("^mcp__arkwarden__");
     expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
   });
 
@@ -284,7 +284,7 @@ describe("write-path gate", () => {
     // the one escape with NO push-time backstop: the file lands outside the
     // work tree, so `git diff --name-only` never reports it and the push gates
     // cannot see it. Purely lexical resolve() would accept `link/pwn.tf`.
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), "infraweaver-outside-")));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "arkwarden-outside-")));
     let linked = false;
     const { status, stderr } = runGate(guarded, write("link/pwn.tf"), (dir) => {
       try {

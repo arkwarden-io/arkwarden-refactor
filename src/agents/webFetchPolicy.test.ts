@@ -109,7 +109,7 @@ describe("the Claude hook", () => {
     webFetchHosts: readonly string[] = DEFAULT_WEB_FETCH_HOSTS,
     toolName = "WebFetch",
   ) {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-webfetch-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-webfetch-"));
     const refusalLogPath = join(dir, "refusals.log");
     const scriptPath = join(dir, "gate.mjs");
     writeFileSync(
@@ -161,7 +161,7 @@ describe("the Claude hook", () => {
 
 describe("the opencode plugin", () => {
   async function load(webFetchHosts?: readonly string[]) {
-    const dir = mkdtempSync(join(tmpdir(), "infraweaver-oc-webfetch-"));
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-oc-webfetch-"));
     const pluginPath = join(dir, "gate.ts");
     writeFileSync(
       pluginPath,

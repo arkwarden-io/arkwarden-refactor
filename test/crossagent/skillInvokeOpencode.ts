@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
 
-const skillName = "infraweaver-skill-check";
+const skillName = "arkwarden-skill-check";
 const token = randomUUID();
 
 const fixture = defineFixture(
@@ -25,7 +25,7 @@ function validator(result: AgentResult): ValidationCheck[] {
   const tokenMatches = result.structuredOutput === token;
 
   const agentOutput = getAgentOutput(result);
-  const skillInvoked = /skill\(\{[^)]*"name":"infraweaver-skill-check"/.test(agentOutput);
+  const skillInvoked = /skill\(\{[^)]*"name":"arkwarden-skill-check"/.test(agentOutput);
 
   return [
     { name: "set_output", passed: setOutputCalled },
@@ -41,8 +41,8 @@ export const test: TestRunnerOptions = {
   agents: ["opencode"],
   repoSetup,
   env: {
-    INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1",
-    INFRAWEAVER_MODEL: "anthropic/claude-sonnet-4-6",
+    ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1",
+    ARKWARDEN_MODEL: "anthropic/claude-sonnet-4-6",
   },
   coverage: ["src/agents/opencode.ts", "src/agents/opencodePlugin.ts"],
 };

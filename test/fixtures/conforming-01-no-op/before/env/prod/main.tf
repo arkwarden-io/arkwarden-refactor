@@ -29,7 +29,7 @@ variable "environment" {
 module "data" {
   source = "../../modules/s3"
 
-  bucket_name        = "infraweaver-fixture-prod-data"
+  bucket_name        = "arkwarden-fixture-prod-data"
   versioning_enabled = true
 
   tags = {

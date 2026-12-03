@@ -9,22 +9,22 @@ import type { components } from "@octokit/openapi-webhooks-types";
 type PullRequest = components["schemas"]["pull-request"];
 
 // mcp name constant
-export const infraweaverMcpName = "infraweaver";
+export const arkwardenMcpName = "arkwarden";
 
 /** @see {@link file://./agents/shared.ts} Agent interface that uses this type */
 export type AgentId = "claude" | "opencode";
 
 /**
  * format a tool name the way each agent's MCP client presents it to the model.
- * claude code: mcp__infraweaver__select_mode
- * opencode:    infraweaver_select_mode
+ * claude code: mcp__arkwarden__select_mode
+ * opencode:    arkwarden_select_mode
  */
 export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
   switch (agentId) {
     case "claude":
-      return `mcp__${infraweaverMcpName}__${toolName}`;
+      return `mcp__${arkwardenMcpName}__${toolName}`;
     case "opencode":
-      return `${infraweaverMcpName}_${toolName}`;
+      return `${arkwardenMcpName}_${toolName}`;
     default:
       return agentId satisfies never;
   }
@@ -35,14 +35,14 @@ export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
  * convention.
  *
  * The prefix must START a token. Without that boundary opencode's
- * `infraweaver_` prefix also matches INSIDE a claude-style
- * `mcp__infraweaver__shell` reference and captures `_shell`, which is never a
+ * `arkwarden_` prefix also matches INSIDE a claude-style
+ * `mcp__arkwarden__shell` reference and captures `_shell`, which is never a
  * registered name — so a prompt carrying a reference in the other agent's
  * dialect would report drift that does not exist (upstream #1236).
  */
 export function extractMcpToolRefs(agentId: AgentId, text: string): string[] {
   const prefix = formatMcpToolRef(agentId, "");
-  // `prefix` is composed from `infraweaverMcpName` plus underscores, so it
+  // `prefix` is composed from `arkwardenMcpName` plus underscores, so it
   // carries no regex metacharacters and needs no escaping. Asserting that is
   // better than escaping it: an MCP name that ever gains a metacharacter
   // fails loudly here instead of quietly matching the wrong thing.
@@ -302,12 +302,12 @@ export type PayloadEvent =
 
 // writeable payload type for building payloads
 export interface WriteablePayload {
-  "~infraweaver": true;
+  "~arkwarden": true;
   /** semantic version of the payload to ensure compatibility */
   version: string;
   /** provider/model slug (e.g. "anthropic/claude-opus") */
   model?: string | undefined;
-  /** the user's actual request (body if @infraweaver tagged) */
+  /** the user's actual request (body if @arkwarden tagged) */
   prompt: string;
   /** github username of the human who triggered this workflow run */
   triggerer?: string | undefined;
@@ -315,7 +315,7 @@ export interface WriteablePayload {
   eventInstructions?: string | undefined;
   /**
    * system-injected note about prior superseded runs (e.g. when the
-   * triggering @infraweaver comment is edited). rendered alongside the user's
+   * triggering @arkwarden comment is edited). rendered alongside the user's
    * prompt rather than via eventInstructions so it survives user-prompt
    * precedence.
    */
