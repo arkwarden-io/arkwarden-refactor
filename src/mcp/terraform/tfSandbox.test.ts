@@ -375,7 +375,7 @@ describe("the egress proxy's socket", () => {
     const socket = proxies[0]?.socketPath ?? "";
     // the mountpoint is outside the covered directory, so the cover does not hide it
     expect(bound.startsWith(`${dir}/`)).toBe(false);
-    const bind = `'/usr/bin/mount' --bind '${socket}' '${bound}' || exit 125;`;
+    const bind = `'/usr/bin/mount' -c --bind '${socket}' /dev/fd/9 || exit 125;`;
     const cover = `'/usr/bin/mount' -t tmpfs tmpfs '${dir}' || exit 125;`;
     expect(script).toContain(bind);
     expect(script).toContain(cover);
@@ -383,11 +383,20 @@ describe("the egress proxy's socket", () => {
     // before the command gets its own PATH back, so nothing it runs can undo either
     expect(script.indexOf(bind)).toBeLessThan(script.indexOf(cover));
     expect(script.indexOf(cover)).toBeLessThan(script.indexOf("SANDBOX_PATH:-"));
-    // the mountpoint is where the sandboxed user can write: bind only onto the regular file,
-    // never through a symlink a previous command left in its place
-    const guard = `[ -f '${bound}' ] && [ ! -L '${bound}' ] || exit 125;`;
+    // the mountpoint is where the sandboxed user can write: checked as a plain file first, then
+    // opened once (read-write, so a FIFO swapped in does not block root), checked through that
+    // handle (never a link, and the very file the handle is on), and the bind is made onto the
+    // handle, so a swap of the path after the check cannot move it
+    const open = `exec 9<'${bound}' || exit 125;`;
+    const pre = `[ -f '${bound}' ] && [ ! -L '${bound}' ] || exit 125;`;
+    const guard = `[ ! -L '${bound}' ] && [ '${bound}' -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] || exit 125;`;
+    expect(script).toContain(pre);
+    expect(script).toContain(open);
     expect(script).toContain(guard);
+    expect(script.indexOf(pre)).toBeLessThan(script.indexOf(open));
+    expect(script.indexOf(open)).toBeLessThan(script.indexOf(guard));
     expect(script.indexOf(guard)).toBeLessThan(script.indexOf(bind));
+    expect(script).not.toContain(`' '${bound}' || exit 125;`);
     // the relay connects to the bound path, never to the socket in the covered directory
     expect(script).toContain(` 3128 '${bound}' `);
     expect(script).not.toContain(` 3128 '${socket}' `);
@@ -412,7 +421,8 @@ describe("the egress proxy's socket", () => {
     const covered = network.egressSocketDir();
     for (const [index, proxy] of proxies.entries()) {
       const script = spawned(index).args.at(-1) ?? "";
-      expect(script).toContain(`--bind '${proxy.socketPath}' '${bound}' || exit 125;`);
+      expect(script).toContain(`exec 9<'${bound}' || exit 125;`);
+      expect(script).toContain(`-c --bind '${proxy.socketPath}' /dev/fd/9 || exit 125;`);
       expect(script).toContain(`-t tmpfs tmpfs '${covered}' || exit 125;`);
       // never the other proxy's socket: it is not bound anywhere
       for (const other of proxies) {
@@ -432,7 +442,7 @@ describe("the egress proxy's socket", () => {
     const script = call.args.at(-1) ?? "";
     const dir = network.egressSocketDir();
     const bound = network.egressBoundSocketPath();
-    const bind = `--bind '${proxies[0]?.socketPath}' '${bound}' || exit 125;`;
+    const bind = `-c --bind '${proxies[0]?.socketPath}' /dev/fd/9 || exit 125;`;
     expect(script).toContain(bind);
     expect(script).toContain(`-t tmpfs tmpfs '${dir}' || exit 125;`);
     // as root, before the privilege drop, and the relay (started as the user) uses the bound path
@@ -462,6 +472,10 @@ describe("the egress proxy's socket", () => {
     const dir = network.egressSocketDir();
     const bound = network.egressBoundSocketPath();
     expect(statSync(bound).isFile()).toBe(true);
+    // owner-only, and asking again names the same file rather than making another
+    expect(statSync(bound).mode & 0o777).toBe(0o600);
+    expect(network.egressBoundSocketPath()).toBe(bound);
+    expect(network.egressSocketDir()).toBe(dir);
     expect(dirname(bound)).toBe(dirname(dir));
     await network.resetShellNetwork();
     expect(existsSync(bound)).toBe(false);

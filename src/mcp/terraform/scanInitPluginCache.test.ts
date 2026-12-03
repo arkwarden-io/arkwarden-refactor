@@ -93,6 +93,7 @@ describe("the plugin cache of init", () => {
     await validate();
     const dirOfRun = state.initEnvs[0]?.TF_PLUGIN_CACHE_DIR ?? "";
     expect(dirOfRun).toContain("iw-tf-plugins-");
-    rmSync(dirOfRun, { recursive: true, force: true });
+    expect(dirOfRun.startsWith(`${root}/`)).toBe(true);
+    expect(pluginDirs()).toHaveLength(1);
   });
 });

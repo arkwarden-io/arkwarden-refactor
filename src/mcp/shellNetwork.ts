@@ -142,6 +142,23 @@ function socketDir(): string {
 }
 
 /**
+ * Make the empty file the launcher binds a socket onto. Made exclusively (`wx`: it never opens
+ * a file, or follows a link, that is already there), and a path someone else got to first is
+ * removed and made again, so the file a command later finds is the one the run made.
+ */
+function makeMountpoint(path: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      closeSync(openSync(path, "wx", 0o600));
+      return;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) throw err;
+      rmSync(path, { force: true });
+    }
+  }
+}
+
+/**
  * The directory the proxies' sockets live in, made on first ask and kept for the run. Every
  * sandboxed command gets it covered with an empty filesystem (see
  * {@link egressBoundSocketPath} for how the one proxy it may use stays reachable): a unix
@@ -157,7 +174,7 @@ export function egressSocketDir(): string {
   // an empty file for the launcher to bind a socket onto, next to the directory (not in
   // it: the directory is covered). Made here so it exists before any command starts.
   const bound = `${dir}-bound`;
-  closeSync(openSync(bound, "w", 0o600));
+  makeMountpoint(bound);
   boundSocket = bound;
   process.once("exit", () => {
     try {

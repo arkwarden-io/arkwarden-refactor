@@ -256,22 +256,38 @@ const CONTAINER_SOCKETS = [
  * user the commands run as, so a command with a narrow allow-list could otherwise connect
  * to the socket of a proxy with a wider one. Inside the command's mount namespace this
  * binds `socketPath` (the one proxy it was given, if any) onto the mountpoint the relay
- * connects to, then covers the whole directory with an empty tmpfs. The bind comes first,
- * while the socket is still visible, and survives the cover. A proxy started later is in a
+ * connects to (through a handle opened on it, so the path cannot be swapped between the
+ * check and the bind), then covers the whole directory with an empty tmpfs. The bind comes
+ * first, while the socket is still visible, and survives the cover. A proxy started later is in a
  * directory the command no longer sees. The launch fails (status 125, as a seal that did not
  * take does) when either mount could not be made.
  */
 export function proxySocketCover(mountBin: string, socketPath?: string): string {
   const dir = shSingleQuote(egressSocketDir());
   const mount = shSingleQuote(mountBin);
-  // The mountpoint sits where the sandboxed user can write, and mount follows a symlink at
-  // its target, so a command that swapped it for a link could aim the next command's bind
-  // elsewhere. Bind only onto the regular file the run made.
+  // The mountpoint sits where the sandboxed command's own user can write, and no directory
+  // is out of that user's reach: the command runs as the engine's uid under both launch
+  // methods, so the file cannot be made safe by where it is, only by when it is used. The
+  // command itself does not exist yet (bash runs this setup, then execs it), so the only
+  // processes that can touch the path are others of the same user outside this namespace.
+  // The path is therefore looked up exactly once: checked first (a regular file, not a link),
+  // opened read-only (`<` never creates or truncates, so a link swapped in before the open
+  // cannot make root create or change a file; a FIFO swapped in can only stall this one
+  // command until its step times out, which its own user could do anyway), checked
+  // again through the handle (not a link, the very file the handle is on, regular), and the
+  // bind is made onto the handle (`-c`: mount must not resolve it back to a path). Nothing
+  // looks the path up again, so no later swap can move the bind. The run made the file
+  // exclusively (see `makeMountpoint`), so one that was not made by it is never trusted.
   const bound = shSingleQuote(egressBoundSocketPath());
   const bind =
     socketPath === undefined
       ? ""
-      : `[ -f ${bound} ] && [ ! -L ${bound} ] || exit 125; ${mount} --bind ${shSingleQuote(socketPath)} ${bound} || exit 125; `;
+      : [
+          `[ -f ${bound} ] && [ ! -L ${bound} ] || exit 125;`,
+          `exec 9<${bound} || exit 125;`,
+          `[ ! -L ${bound} ] && [ ${bound} -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] || exit 125;`,
+          `${mount} -c --bind ${shSingleQuote(socketPath)} /dev/fd/9 || exit 125; exec 9<&-; `,
+        ].join(" ");
   return `${bind}${mount} -t tmpfs tmpfs ${dir} || exit 125;`;
 }
 
