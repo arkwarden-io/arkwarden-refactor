@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import arg from "arg";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";

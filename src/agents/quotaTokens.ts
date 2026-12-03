@@ -1,7 +1,7 @@
 /**
  * What one run's token usage is charged to its token quota as.
  *
- * The quota (`@infraweaver-io/models/tokenQuota`) owns the weighting: a cache
+ * The quota (`@arkwarden-io/models/tokenQuota`) owns the weighting: a cache
  * read counts as a tenth, its price, so a long-context run that re-reads its
  * prompt every turn is not stopped for it while a runaway loop still is. This
  * module only maps a harness's usage onto the components the quota weighs, so

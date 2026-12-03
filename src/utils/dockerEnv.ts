@@ -30,7 +30,7 @@ const CONTAINER_OWNED = new Set(["HOME", "PATH", "PWD"]);
 
 /**
  * Outer-CI workflow-run identifiers. When the suite runs inside this repo's own CI they
- * name THAT run, not the test repo the harness acts on (e.g. infraweaver-io/test-repo).
+ * name THAT run, not the test repo the harness acts on (e.g. arkwarden-io/test-repo).
  * Code that uses them as keys on the test repo (`resolveRun()`'s
  * `actions.listJobsForWorkflowRun`) would 404, so the action must see them as unset.
  * `GITHUB_REPOSITORY` and `GITHUB_TOKEN` are genuinely needed and are not listed.

@@ -120,7 +120,7 @@ jobs:
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       - name: Infraweaver (Cloud-dispatched)
-        uses: infraweaver-io/infraweaver-action@v0.4 # pin a SHA in your own setup
+        uses: arkwarden-io/infraweaver-action@v0.4 # pin a SHA in your own setup
         with:
           mode: ${{ github.event.client_payload.mode || 'remediate' }}
           # The task is Action-owned (the vetted Remediate standard). The dashboard

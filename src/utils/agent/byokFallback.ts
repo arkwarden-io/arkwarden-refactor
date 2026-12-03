@@ -1,4 +1,4 @@
-import { getModelEnvVars, getProviderDisplayName } from "@infraweaver-io/models/catalog";
+import { getModelEnvVars, getProviderDisplayName } from "@arkwarden-io/models/catalog";
 import { PRODUCT_NAME } from "#app/brand";
 import type { AgentId } from "#app/external";
 import { isOpenAiCompatibleRoute } from "#app/utils/agent/openaiCompatible";

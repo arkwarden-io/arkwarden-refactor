@@ -3,7 +3,7 @@ import {
   createToolchainIntegrity,
   compromisedRelease as sharedCompromisedRelease,
   compromisedToolMessage as sharedCompromisedToolMessage,
-} from "@infraweaver-io/attest/toolchainIntegrity";
+} from "@arkwarden-io/attest/toolchainIntegrity";
 import { PRODUCT_NAME } from "#app/brand";
 import { run } from "#app/mcp/terraform/subprocess";
 
@@ -71,8 +71,8 @@ const integrity = createToolchainIntegrity({
   productName: PRODUCT_NAME,
 });
 
-export type { CompromisedRelease } from "@infraweaver-io/attest/toolchainIntegrity";
-export { parseToolVersion } from "@infraweaver-io/attest/toolchainIntegrity";
+export type { CompromisedRelease } from "@arkwarden-io/attest/toolchainIntegrity";
+export { parseToolVersion } from "@arkwarden-io/attest/toolchainIntegrity";
 
 /**
  * The advisory matching a tool+version, or null when the pair is not known to be

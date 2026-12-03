@@ -213,7 +213,7 @@ const CLOUD_CRED_NAMES = new Set([
 // subprocess. `AWS_BEARER_TOKEN_BEDROCK` (Amazon Bedrock) matches `AWS_`;
 // `AZURE_OPENAI_*` matches `AZURE_`. NB `AWS_REGION` (also a Bedrock env var) is
 // a legitimate cloud/terraform setting and is intentionally NOT denied. Keep in
-// sync with the provider `envVars` in @infraweaver-io/models/catalog.
+// sync with the provider `envVars` in @arkwarden-io/models/catalog.
 const LLM_CRED_DENY = new Set([
   "AWS_BEARER_TOKEN_BEDROCK",
   "AZURE_OPENAI_API_KEY",

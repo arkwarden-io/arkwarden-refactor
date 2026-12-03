@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CROSSWALK_THEMES } from "@infraweaver-io/crosswalk/themes";
+import { CROSSWALK_THEMES } from "@arkwarden-io/crosswalk/themes";
 import { describe, expect, it } from "vitest";
 import {
   assertCrosswalkIntegrity,
@@ -476,7 +476,7 @@ describe("crosswalk hub: NIST 800-53 spine + CSF 2.0 pivot", () => {
   });
 
   it("every canonical theme has a hub row of well-formed 800-53 ids", () => {
-    // The theme list is `@infraweaver-io/crosswalk`, shared with the Cloud, and this
+    // The theme list is `@arkwarden-io/crosswalk`, shared with the Cloud, and this
     // is the seam that keeps it honest from THIS side. An authored rule's theme is
     // validated against that vocabulary; the control citation it earns comes from
     // `THEME_TO_NIST` here. A theme in the vocabulary with no hub row would validate

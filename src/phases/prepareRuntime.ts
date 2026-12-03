@@ -1,6 +1,6 @@
-import { resolveGit } from "@infraweaver-io/ci/gitAuth";
-import { Timer } from "@infraweaver-io/core/timer";
-import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { resolveGit } from "@arkwarden-io/ci/gitAuth";
+import { Timer } from "@arkwarden-io/core/timer";
+import { onExitSignal } from "@arkwarden-io/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { configureShellNetwork } from "#app/mcp/shellNetwork";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";

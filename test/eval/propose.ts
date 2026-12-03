@@ -44,7 +44,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const { values } = parseArgs({
   options: {
-    repo: { type: "string", default: "infraweaver-io/test-repo" },
+    repo: { type: "string", default: "arkwarden-io/test-repo" },
     model: { type: "string" },
     timeout: { type: "string", default: "20m" },
     scenario: { type: "string" },

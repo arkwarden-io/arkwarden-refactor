@@ -2,8 +2,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
-import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
+import { onExitSignal } from "@arkwarden-io/sandbox/exitHandler";
+import { killTrackedChildren } from "@arkwarden-io/sandbox/subprocess";
 import { config } from "dotenv";
 import {
   type AgentResult,

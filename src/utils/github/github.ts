@@ -1,8 +1,8 @@
 import { rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { retry } from "@infraweaver-io/core/retry";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { retry } from "@arkwarden-io/core/retry";
 import { createAppAuth } from "@octokit/auth-app";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
@@ -362,7 +362,7 @@ export async function ensureGitHubToken(): Promise<void> {
   // when OIDC is available, always mint a fresh token scoped to
   // GITHUB_REPOSITORY. the inherited GITHUB_TOKEN may be scoped to a
   // different repo (e.g., this repo's own runner token when tests target
-  // infraweaver-io/test-repo).
+  // arkwarden-io/test-repo).
   if (isOIDCAvailable()) {
     const token = await acquireNewToken();
     setEnvVar("GITHUB_TOKEN", token);

@@ -1,4 +1,4 @@
-import { readEnv } from "@infraweaver-io/core/env";
+import { readEnv } from "@arkwarden-io/core/env";
 
 /**
  * Does `model` match the env sentinel in `envVar`?

@@ -13,7 +13,7 @@ import {
   evaluateSpec,
   type PolicyRuleSpec,
   validateSpec,
-} from "@infraweaver-io/policy-spec/spec";
+} from "@arkwarden-io/policy-spec/spec";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {

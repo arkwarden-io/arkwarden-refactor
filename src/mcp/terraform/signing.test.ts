@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { isSensitiveEnvName } from "@infraweaver-io/core/secrets";
+import { isSensitiveEnvName } from "@arkwarden-io/core/secrets";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadSigningKey, SIGNING_KEY_ENV } from "#app/mcp/terraform/signing";
 
@@ -7,7 +7,7 @@ import { loadSigningKey, SIGNING_KEY_ENV } from "#app/mcp/terraform/signing";
  * Pins the env-var name this product reads, that `loadSigningKey()` still
  * defaults to reading it, and — load-bearing — that the name is one the secret
  * filter actually redacts. The signing mechanism itself (load / sign / verify /
- * fingerprint / metadata) is covered by `@infraweaver-io/attest`'s own suite.
+ * fingerprint / metadata) is covered by `@arkwarden-io/attest`'s own suite.
  */
 
 afterEach(() => {

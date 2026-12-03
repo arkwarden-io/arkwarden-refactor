@@ -6,8 +6,8 @@ const { spawnMock, runSandboxedMock, resolveEnvMock } = vi.hoisted(() => ({
   resolveEnvMock: vi.fn(),
 }));
 
-vi.mock("@infraweaver-io/sandbox/subprocess", () => ({ spawn: spawnMock }));
-vi.mock("@infraweaver-io/core/secrets", () => ({ resolveEnv: resolveEnvMock }));
+vi.mock("@arkwarden-io/sandbox/subprocess", () => ({ spawn: spawnMock }));
+vi.mock("@arkwarden-io/core/secrets", () => ({ resolveEnv: resolveEnvMock }));
 vi.mock("#app/mcp/shell", () => ({ runSandboxed: runSandboxedMock }));
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },

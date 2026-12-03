@@ -62,7 +62,7 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
  * · at least one critical/high. A raw count bucket, NOT a posture.
  *
  * It is named as a band rather than a posture because it has no assessability
- * predicate. `derivePosture` — the shared `@infraweaver-io/report-contract`
+ * predicate. `derivePosture` — the shared `@arkwarden-io/report-contract`
  * function the Cloud runs over the SAME concerns — counts a concern as open only
  * when it FAILS and is unsuppressed, so a `not-code-verifiable` finding is
  * excluded there and counted at full severity here. The two answers therefore

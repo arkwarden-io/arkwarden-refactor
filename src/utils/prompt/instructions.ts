@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import {
   type AgentId,
   formatMcpToolRef,

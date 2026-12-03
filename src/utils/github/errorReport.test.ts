@@ -1,4 +1,4 @@
-import { updateProgressComment } from "@infraweaver-io/ci/progressComment";
+import { updateProgressComment } from "@arkwarden-io/ci/progressComment";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { ToolState } from "#app/toolState";
@@ -16,7 +16,7 @@ vi.mock("#app/utils/github/token", () => ({
   getMcpTokenRefresh: vi.fn(() => undefined),
 }));
 
-vi.mock("@infraweaver-io/ci/progressComment", () => ({
+vi.mock("@arkwarden-io/ci/progressComment", () => ({
   updateProgressComment: vi.fn(async () => ({})),
 }));
 

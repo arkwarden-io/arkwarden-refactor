@@ -1,4 +1,4 @@
-import { resolveCliModel } from "@infraweaver-io/models/catalog";
+import { resolveCliModel } from "@arkwarden-io/models/catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildUnavailableModelError,

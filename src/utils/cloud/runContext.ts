@@ -1,4 +1,4 @@
-import { errorMessageOr } from "@infraweaver-io/core/errors";
+import { errorMessageOr } from "@arkwarden-io/core/errors";
 import { PRODUCT_NAME, TOKEN_PREFIX } from "#app/brand";
 import type { PushPermission, ShellPermission } from "#app/external";
 import { log } from "#app/utils/cli";

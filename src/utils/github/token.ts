@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as core from "@actions/core";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { onExitSignal } from "@arkwarden-io/sandbox/exitHandler";
 import { Octokit } from "@octokit/rest";
 import type { PushPermission } from "#app/external";
 import { log } from "#app/utils/cli";

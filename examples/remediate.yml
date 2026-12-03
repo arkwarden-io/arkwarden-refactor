@@ -8,7 +8,7 @@
 # ANTHROPIC_API_KEY). Third-party actions below are pinned to a commit SHA (with
 # the human-readable version in the trailing comment) — the supply-chain-safe
 # default for a security product; bump the SHA when you bump the version. The
-# first-party `infraweaver-io/infraweaver-action@v0.4` is shown at the MINOR float, so you
+# first-party `arkwarden-io/infraweaver-action@v0.4` is shown at the MINOR float, so you
 # get patches (0.3.0 → 0.3.1) without being carried across a breaking change — pre-1.0 a
 # breaking change bumps the minor, which is why `@v0` is the wrong float here. Pin it to a
 # release SHA too if your policy requires it.
@@ -73,7 +73,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.4
+        uses: arkwarden-io/infraweaver-action@v0.4
         with:
           # mode: remediate ships a vetted built-in prompt, so no `prompt:` is needed
           # (anything passed here would be ignored for this mode).

@@ -162,7 +162,7 @@ anything from the private sibling repos in a commit message here.
 that silently break:
 
 - **Shared packages.** Behaviour for many former `src/utils/*` modules lives in
-  `../infraweaver-packages` (`@infraweaver-io/*`), not here. A diff that only
+  `../infraweaver-packages` (`@arkwarden-io/*`), not here. A diff that only
   touches an `#app/*` binding is a binding change; say so, and say whether the
   package side changed in the sibling repo.
 - **Hand-synced with `../infraweaver-ui`.** State whether the sibling side was

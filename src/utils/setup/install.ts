@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";

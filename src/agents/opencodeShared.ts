@@ -3,7 +3,7 @@
 // Kept as a separate module so this config surface stays unit-testable in
 // isolation (see `./opencodeShared.test.ts`).
 
-import { modelAliases } from "@infraweaver-io/models/catalog";
+import { modelAliases } from "@arkwarden-io/models/catalog";
 import {
   REVIEWER_AGENT_DESCRIPTION,
   REVIEWER_AGENT_NAME,

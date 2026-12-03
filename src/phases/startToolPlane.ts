@@ -1,8 +1,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { onExitSignal } from "@arkwarden-io/sandbox/exitHandler";
 import type { Agent } from "#app/agents/shared";
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";

@@ -1,6 +1,6 @@
 /**
  * LLM review-quality eval (migration plan Phase 2b). Runs a full Review-mode
- * agent run against a PR in a sandbox repo (default `infraweaver-io/test-repo`),
+ * agent run against a PR in a sandbox repo (default `arkwarden-io/test-repo`),
  * then pulls the submitted review back from GitHub and records quality
  * metrics, so the effect of a prompt/precedent change is measurable across
  * runs instead of eyeballed:
@@ -50,7 +50,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { values } = parseArgs({
   options: {
     pr: { type: "string" },
-    repo: { type: "string", default: "infraweaver-io/test-repo" },
+    repo: { type: "string", default: "arkwarden-io/test-repo" },
     model: { type: "string" },
     timeout: { type: "string", default: "20m" },
     mode: { type: "string", default: "Review" },

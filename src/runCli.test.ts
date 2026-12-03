@@ -151,9 +151,9 @@ describe("runInfraweaverCli – local CLI path", () => {
     expect(String(options.cwd)).toContain("src");
   });
 
-  it("runs locally when the action ref is main on infraweaver-io/infraweaver-action", async () => {
+  it("runs locally when the action ref is main on arkwarden-io/infraweaver-action", async () => {
     vi.stubEnv("GITHUB_ACTION_REF", "main");
-    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "infraweaver-io/infraweaver-action");
+    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "arkwarden-io/infraweaver-action");
 
     await runInfraweaverCli({ cliArgs: ["gha"] });
 

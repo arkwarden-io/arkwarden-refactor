@@ -51,15 +51,15 @@ import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as core from "@actions/core";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { BEDROCK_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
-import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
-import { type RunTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { BEDROCK_MODEL_ID_ENV } from "@arkwarden-io/models/catalog";
+import { CostQuotaExceededError, type RunCostQuota } from "@arkwarden-io/models/costQuota";
+import { type RunTokenQuota, TokenQuotaExceededError } from "@arkwarden-io/models/tokenQuota";
 import {
   GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_OPENCODE,
-} from "@infraweaver-io/sandbox/nativeFsDenies";
-import { trackChild, untrackChild } from "@infraweaver-io/sandbox/subprocess";
+} from "@arkwarden-io/sandbox/nativeFsDenies";
+import { trackChild, untrackChild } from "@arkwarden-io/sandbox/subprocess";
 import {
   type AssistantMessage,
   createOpencodeClient,
@@ -1564,7 +1564,7 @@ export const opencode = agent({
     // like .git/HEAD, and ASKPASS keeps live tokens out of .git/config). `*` is
     // recursive in opencode's Wildcard dialect. grep/glob match the search
     // pattern not a filepath, so they can't be path-denied. canonical
-    // surfaces: @infraweaver-io/sandbox/nativeFsDenies.
+    // surfaces: @arkwarden-io/sandbox/nativeFsDenies.
     const permissionOverride = JSON.stringify({
       external_directory: { "*": "deny", "/tmp/*": "allow" },
       // + the runner's own files and Terraform state (nativeReadDenies.ts)

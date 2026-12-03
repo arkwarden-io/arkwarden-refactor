@@ -23,31 +23,31 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { ThinkingTimer } from "@infraweaver-io/core/timer";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { ThinkingTimer } from "@arkwarden-io/core/timer";
 import {
   BEDROCK_MODEL_ID_ENV,
   isBedrockAnthropicId,
   isVertexAnthropicId,
   modelAliases,
   VERTEX_MODEL_ID_ENV,
-} from "@infraweaver-io/models/catalog";
-import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
-import { type RunTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
+} from "@arkwarden-io/models/catalog";
+import { CostQuotaExceededError, type RunCostQuota } from "@arkwarden-io/models/costQuota";
+import { type RunTokenQuota, TokenQuotaExceededError } from "@arkwarden-io/models/tokenQuota";
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
   harnessTmpdirWriteDenyClaude,
   runnerHomeReadDenyClaude,
   runnerHomeWriteDenyClaude,
-} from "@infraweaver-io/sandbox/nativeFsDenies";
+} from "@arkwarden-io/sandbox/nativeFsDenies";
 import {
   DEFAULT_MAX_RETAINED_BYTES,
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   SpawnTimeoutError,
   spawn,
   TailBuffer,
-} from "@infraweaver-io/sandbox/subprocess";
+} from "@arkwarden-io/sandbox/subprocess";
 import { CallCapExceededError, type RunCallCap } from "#app/agents/callCap";
 import {
   buildClaudePretoolGateSettings,
@@ -1370,7 +1370,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
 //
 // permissions.deny blocks native tools (Read, Grep, Edit, Glob) from accessing /proc and /sys,
 // the git surfaces (blanket Edit(.git/**) write deny + narrow .git/config read deny — see
-// @infraweaver-io/sandbox/nativeFsDenies), and any path passed in via ctx.secretDenyPaths (codex auth dir, vertex
+// @arkwarden-io/sandbox/nativeFsDenies), and any path passed in via ctx.secretDenyPaths (codex auth dir, vertex
 // creds dir, etc.).
 // sandbox.filesystem.denyRead blocks the Bash tool sandbox from reading those paths.
 // allowManagedPermissionRulesOnly prevents malicious PRs from adding allow rules that override
@@ -1485,7 +1485,7 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         // writes .git via native tools; real commits go through MCP git tools
         // outside this gate) + narrow Read/Grep/Glob(.git/config) read deny.
         // mirrors opencode's edit-blanket / read-narrow split. canonical:
-        // @infraweaver-io/sandbox/nativeFsDenies.
+        // @arkwarden-io/sandbox/nativeFsDenies.
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(runnerEnv.HOME),

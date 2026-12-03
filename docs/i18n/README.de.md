@@ -46,7 +46,7 @@ jobs:
       - run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.4
+        uses: arkwarden-io/infraweaver-action@v0.4
         with:
           mode: remediate
           severity_threshold: medium # nur auf medium+ Concerns reagieren

@@ -1,17 +1,17 @@
 /**
- * Vendors the `@infraweaver-io/*` type declarations into `dist/vendor/` and
+ * Vendors the `@arkwarden-io/*` type declarations into `dist/vendor/` and
  * rewrites the emitted `.d.ts` files to reference them relatively.
  *
  * WHY. The runtime bundle is self-contained (esbuild inlines the packages), but
  * `tsc -p tsconfig.exports.json` emits declarations that reference
- * `@infraweaver-io/core/time` etc. Those packages live on a RESTRICTED GitHub
+ * `@arkwarden-io/core/time` etc. Those packages live on a RESTRICTED GitHub
  * Packages scope, so an external consumer of this package's TYPES cannot
  * resolve them — `skipLibCheck` hides it until someone actually uses the type.
  * Copying the declarations in and rewriting the specifiers makes the published
  * types as self-contained as the runtime already is.
  *
  * Runs after declaration emit in `pnpm build`. Fails the build if any bare
- * `@infraweaver-io/` specifier survives in `dist/**\/*.d.ts`, so a new package
+ * `@arkwarden-io/` specifier survives in `dist/**\/*.d.ts`, so a new package
  * reference can't ship unresolvable.
  */
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,8 +19,8 @@ import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const distDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const vendorDir = join(distDir, "vendor", "@infraweaver-io");
-const nodeModulesScope = resolve(distDir, "..", "node_modules", "@infraweaver-io");
+const vendorDir = join(distDir, "vendor", "@arkwarden-io");
+const nodeModulesScope = resolve(distDir, "..", "node_modules", "@arkwarden-io");
 
 /**
  * The character class MUST include the hyphen. It did not until `policy-spec`
@@ -30,9 +30,9 @@ const nodeModulesScope = resolve(distDir, "..", "node_modules", "@infraweaver-io
  * direction — the two packages are never discovered, so their types are never
  * vendored, and the guard below cannot see the bare specifiers it exists to
  * catch. The build passed while `dist/**\/*.d.ts` shipped
- * `@infraweaver-io/policy-spec` references no external consumer can resolve.
+ * `@arkwarden-io/policy-spec` references no external consumer can resolve.
  */
-const SPECIFIER = /"@infraweaver-io\/([a-z-]+)(\/[\w./-]+)?"/g;
+const SPECIFIER = /"@arkwarden-io\/([a-z-]+)(\/[\w./-]+)?"/g;
 
 /**
  * `#app/*` subpath imports survive declaration emit, and NodeNext resolves them
@@ -58,7 +58,7 @@ function vendorPackage(pkg: string, vendored: Set<string>): void {
   const src = join(nodeModulesScope, pkg, "dist");
   if (!existsSync(src)) {
     throw new Error(
-      `cannot vendor types for @infraweaver-io/${pkg}: ${src} does not exist — build the packages workspace first`,
+      `cannot vendor types for @arkwarden-io/${pkg}: ${src} does not exist — build the packages workspace first`,
     );
   }
   cpSync(src, join(vendorDir, pkg), {
@@ -99,7 +99,7 @@ for (const file of walkDts(distDir)) {
   if (rewriteFile(file, vendored)) rewrites++;
 }
 
-// Pass 2: vendored declarations may reference OTHER @infraweaver-io packages
+// Pass 2: vendored declarations may reference OTHER @arkwarden-io packages
 // (e.g. sandbox types referencing core). Iterate until the set is closed.
 let previousCount = -1;
 while (previousCount !== vendored.size) {
@@ -121,7 +121,7 @@ for (const file of walkDts(distDir)) {
   if (SPECIFIER.test(content) || APP_SPECIFIER.test(content)) survivors.push(file);
 }
 if (survivors.length > 0) {
-  console.error("bare @infraweaver-io specifiers survive in:");
+  console.error("bare @arkwarden-io specifiers survive in:");
   for (const s of survivors) console.error(`  ${relative(distDir, s)}`);
   process.exit(1);
 }

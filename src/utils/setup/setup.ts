@@ -2,8 +2,8 @@ import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { $, $async } from "@infraweaver-io/sandbox/shell";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { $, $async } from "@arkwarden-io/sandbox/shell";
 import { BOT_EMAIL, BOT_LOGIN, PRODUCT_SLUG } from "#app/brand";
 import type { ShellPermission } from "#app/external";
 import type { ToolState } from "#app/toolState";
@@ -52,7 +52,7 @@ export function sharedTempDirectory(): string {
  * can grep:
  *   - `_runner_file_commands/set_output_*` for `core.setOutput('token', ghs_…)`
  *     calls made by earlier composite-action steps (e.g.
- *     infraweaver-io/infraweaver-action/get-installation-token);
+ *     arkwarden-io/infraweaver-action/get-installation-token);
  *   - `<uuid>.sh` rendered step scripts whose `run: |` body embeds
  *     `${{ steps.token.outputs.token }}` literally (GHA expands BEFORE writing);
  *   - `git-credentials-*.config` written by `actions/checkout@v6` for the

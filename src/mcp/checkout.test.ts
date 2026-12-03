@@ -31,12 +31,12 @@ const fsCtl = vi.hoisted(() => ({
 
 // `$async` is the asynchronous twin the incremental diff runs git through: it answers
 // from the same table as `$`, a throw becoming a rejection.
-vi.mock("@infraweaver-io/sandbox/shell", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@infraweaver-io/sandbox/shell")>()),
+vi.mock("@arkwarden-io/sandbox/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden-io/sandbox/shell")>()),
   $: mocks.$,
   $async: async (cmd: string, args: string[], opts?: unknown) => mocks.$(cmd, args, opts),
 }));
-vi.mock("@infraweaver-io/ci/gitAuth", () => ({
+vi.mock("@arkwarden-io/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
 }));

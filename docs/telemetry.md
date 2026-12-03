@@ -15,7 +15,7 @@ credential in job-level `env:` is handed to every other step in the job — `act
 included — for no benefit.
 
 ```yaml
-- uses: infraweaver-io/infraweaver-action@v0.4
+- uses: arkwarden-io/infraweaver-action@v0.4
   env:
     OTEL_EXPORTER_OTLP_ENDPOINT: https://otel.example.internal:4318
   with:

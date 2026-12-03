@@ -31,6 +31,30 @@ importers:
       '@anthropic-ai/claude-code':
         specifier: 2.1.330
         version: 2.1.330
+      '@arkwarden-io/attest':
+        specifier: ^0.2.2
+        version: 0.2.2(supports-color@7.2.0)
+      '@arkwarden-io/ci':
+        specifier: ^0.2.2
+        version: 0.2.2
+      '@arkwarden-io/core':
+        specifier: ^0.2.2
+        version: 0.2.2
+      '@arkwarden-io/crosswalk':
+        specifier: ^2.0.2
+        version: 2.0.2
+      '@arkwarden-io/models':
+        specifier: ^0.2.2
+        version: 0.2.2
+      '@arkwarden-io/policy-spec':
+        specifier: ^2.0.2
+        version: 2.0.2
+      '@arkwarden-io/report-contract':
+        specifier: ^0.2.2
+        version: 0.2.2
+      '@arkwarden-io/sandbox':
+        specifier: ^0.2.2
+        version: 0.2.2
       '@biomejs/biome':
         specifier: 2.6.8
         version: 2.6.8
@@ -40,30 +64,6 @@ importers:
       '@fast-check/vitest':
         specifier: ^0.5.0
         version: 0.5.0(vitest@5.1.1)
-      '@infraweaver-io/attest':
-        specifier: ^0.2.1
-        version: 0.2.1(supports-color@7.2.0)
-      '@infraweaver-io/ci':
-        specifier: ^0.2.1
-        version: 0.2.1
-      '@infraweaver-io/core':
-        specifier: ^0.2.1
-        version: 0.2.1
-      '@infraweaver-io/crosswalk':
-        specifier: ^2.0.1
-        version: 2.0.1
-      '@infraweaver-io/models':
-        specifier: ^0.2.1
-        version: 0.2.1
-      '@infraweaver-io/policy-spec':
-        specifier: ^2.0.1
-        version: 2.0.1
-      '@infraweaver-io/report-contract':
-        specifier: ^0.2.1
-        version: 0.2.1
-      '@infraweaver-io/sandbox':
-        specifier: ^0.2.1
-        version: 0.2.1
       '@modelcontextprotocol/client':
         specifier: ^2.3.1
         version: 2.3.1
@@ -269,6 +269,38 @@ packages:
 
   '@ark/util@0.56.9':
     resolution: {integrity: sha512-/yA1me+AMmI75VaQ5owz1A1owopAJ0ZZFXy9SI1Q69kErJfxuglQBYjGeOTFyygJjZ9Rf4UjCtD5XTuEiNiGHw==}
+
+  '@arkwarden-io/attest@0.2.2':
+    resolution: {integrity: sha512-4RfrJBvss2Hu2+bB5HTWXBKULsyLGfP9GKYQkwKPIPTNHHZ24bf9zXIiyGeA5el7K36rzdRMDaC1tTpR5wdjkA==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/attest/0.2.2/16946f53d298691f3654739e7d2fe4ca618aa946}
+    engines: {node: '>=24'}
+
+  '@arkwarden-io/ci@0.2.2':
+    resolution: {integrity: sha512-KzYA0GOkNYWS83yRvUQ0bfopJpV8ZWhyabicUih5EylfbPvDBhXaWnWwpWzsuMzy4UoTDmAhZWqv4KK08S4jpA==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/ci/0.2.2/7e64700e0d8fd4fe02e620a86a5b313b523c7bc4}
+    engines: {node: '>=24'}
+
+  '@arkwarden-io/core@0.2.2':
+    resolution: {integrity: sha512-R1XjqF1i9Wc9GOBpmBbOANxFKdlJXWhTy0MWV+G1nF4k44rneTytSvh0DeYWfKbtXAepbfHmb+UZ2I2rI+/cAA==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/core/0.2.2/27cba7542faa8a24a4fa290068a62f73708f8ff3}
+    engines: {node: '>=24'}
+
+  '@arkwarden-io/crosswalk@2.0.2':
+    resolution: {integrity: sha512-pGV5W2xPaUkRykd6FprtS6URo0X49y64DR43mA9MOFUaDdVgDkUSNW9sTJdl9G8eNZQAy9lfZElN2QPZRXB0uQ==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/crosswalk/2.0.2/0c4ae485f8c08e3bf20000f1a1c79d39b691ba08}
+    engines: {node: '>=24'}
+
+  '@arkwarden-io/models@0.2.2':
+    resolution: {integrity: sha512-TX8rhgxpCwWSVjl2rIDEVMOlmWyHHtp498WXj8/KZdUc5//A3gIK8BR95YSrWT79nkWD7ETBx3Kqqu8NDir0dw==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/models/0.2.2/637caf805ab43ff4089723e944a57916ef20841c}
+    engines: {node: '>=24'}
+
+  '@arkwarden-io/policy-spec@2.0.2':
+    resolution: {integrity: sha512-wr2ZacZfPMjJ1h9yV+r3G9hCQSxqBw4fbLXwJzr+azBpbPhkWFRPvPJ0RCenW15yTbA1sCaHTq/axZjjRnPhPg==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/policy-spec/2.0.2/2d2eca639c895362f6c115e3f05acfb6e3135c62}
+    engines: {node: '>=24'}
+
+  '@arkwarden-io/report-contract@0.2.2':
+    resolution: {integrity: sha512-JO4qH4uv+PQRho2L1xduX8FTc5ZpNwdl4lOwyToQA9DbxKmFgBvbITNJFlGGrKcyC37su0Cpg1tKfWDtBjT6DQ==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/report-contract/0.2.2/99afaf02a1164abc443176e31d72ab87e92ddcc2}
+    engines: {node: '>=24'}
+
+  '@arkwarden-io/sandbox@0.2.2':
+    resolution: {integrity: sha512-VkkIUIaM8Yx54LGggZEfL2b7FucSSo1g7f4DUZ4C2ORI4JlGdxZfpKNMpB9ynahpOl1x2lHcNrdpFpSapEvdNw==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/sandbox/0.2.2/706e8e221d0cd7a28b0b729b5f148f3ebbf28fee}
+    engines: {node: '>=24'}
 
   '@azure/abort-controller@2.2.0':
     resolution: {integrity: sha512-fNAjWnA/nZ2jz31kxR/AqRaUT8ewHBw/WuBIosK0moMy1C9e5ValbDfFdIxJzVOOYaYkV/b2F1S4H/aHiqfVQg==}
@@ -798,38 +830,6 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
-
-  '@infraweaver-io/attest@0.2.1':
-    resolution: {integrity: sha512-CsGiMExo/BqF4HjKnNxhWssUeCDdjsgxtbEZQy+rEApZ1x3vvmUCZ1HIQIzbeif3JGFgDcp0Ol5P2/cs4ljRng==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.2.1/6ed2e56feb1cd571c4d6a6353bc8940371629fd2}
-    engines: {node: '>=24'}
-
-  '@infraweaver-io/ci@0.2.1':
-    resolution: {integrity: sha512-33rnp3j0fUQgexuoe0cGKNID6WkU1pnXOUla3vECJUYYoGLlUqEuEpPPezZDNg4qPfxVMbqRHRP4gYaX1KIrEw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.2.1/e49950a08167b34703e541703807e410b759ad8e}
-    engines: {node: '>=24'}
-
-  '@infraweaver-io/core@0.2.1':
-    resolution: {integrity: sha512-+G4Gmx5422LhLkKOhnIx30rjwleCUhYZIRTUzLBubkN+xJyvasSnIZwoB8WEHEgRN+x0tffNiTSiLv3uRZos2A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.2.1/51c742a64f1d367986beca14d21af6a2dfba6dd5}
-    engines: {node: '>=24'}
-
-  '@infraweaver-io/crosswalk@2.0.1':
-    resolution: {integrity: sha512-UofYbPTu+rcUUJBBAiHo9AEGb/O5fcnCippRCY7FbcdSxh3iEAqO9OE/kiq0l5WtZMw7BvKK0otIyl/SQ9ECPA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/2.0.1/a216fd42d01de93862ca257275ef7e1a7b887a91}
-    engines: {node: '>=24'}
-
-  '@infraweaver-io/models@0.2.1':
-    resolution: {integrity: sha512-9UDJCt+GkaRq06xYZs1PthY0mGPIs9JFfS5OLIDIR/OHL8dx8nn7cnymI1f/8/duKRv/J6ToytAT0AI7zmEOqg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.2.1/5b748487fd29f32110f255c3aa332921fa0b8832}
-    engines: {node: '>=24'}
-
-  '@infraweaver-io/policy-spec@2.0.1':
-    resolution: {integrity: sha512-RQofRsZcWKEWz+7Nv7eNg+SWCmDUXhSp6R2z9qnS6ScIO2GFn9GXOu0wiH3+Qrf5s1gANKmmAlVQTFrolZHclw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/2.0.1/983a65e36ebb7da3b078fac6cc777aa0b0e6db2c}
-    engines: {node: '>=24'}
-
-  '@infraweaver-io/report-contract@0.2.1':
-    resolution: {integrity: sha512-c01V4KcGVJCzwxg4w8WjjRYGwoXHIBLhHSAD1cWAer9+8rzWQqIGTfG7/9QuR3ysrU9np0r9//buG6dTYIn4pQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.2.1/539638f365c8d03a02077b22e5996da81426e48e}
-    engines: {node: '>=24'}
-
-  '@infraweaver-io/sandbox@0.2.1':
-    resolution: {integrity: sha512-AsxNRN2dq5u3lSL2T1yU1UjRn7NT1JbjIavzGO8Y/q7wFGInitbcf4K73UMP8u9+sb9l4h9nJLeua9kDEZDAiA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.2.1/ba1c4dac1cfc00a67ad48894822117b247bd3bb2}
-    engines: {node: '>=24'}
 
   '@inquirer/ansi@2.0.8':
     resolution: {integrity: sha512-WpQM+Ti6Z40EFwwt+uL2p4UabT+W179zHp6HhLVOzfbwnVn05IPO/eXIZXGNqcT1jbQ15SujNLzQ39k4QPPxBQ==}
@@ -3305,6 +3305,39 @@ snapshots:
 
   '@ark/util@0.56.9': {}
 
+  '@arkwarden-io/attest@0.2.2(supports-color@7.2.0)':
+    dependencies:
+      '@arkwarden-io/core': 0.2.2
+      '@sigstore/bundle': 5.0.1
+      '@sigstore/sign': 5.1.0(supports-color@7.2.0)
+    transitivePeerDependencies:
+      - kerberos
+      - supports-color
+
+  '@arkwarden-io/ci@0.2.2':
+    dependencies:
+      '@arkwarden-io/core': 0.2.2
+      '@arkwarden-io/sandbox': 0.2.2
+
+  '@arkwarden-io/core@0.2.2':
+    dependencies:
+      semver: 7.8.6
+
+  '@arkwarden-io/crosswalk@2.0.2': {}
+
+  '@arkwarden-io/models@0.2.2': {}
+
+  '@arkwarden-io/policy-spec@2.0.2':
+    dependencies:
+      '@arkwarden-io/crosswalk': 2.0.2
+      '@arkwarden-io/report-contract': 0.2.2
+
+  '@arkwarden-io/report-contract@0.2.2': {}
+
+  '@arkwarden-io/sandbox@0.2.2':
+    dependencies:
+      '@arkwarden-io/core': 0.2.2
+
   '@azure/abort-controller@2.2.0':
     dependencies:
       tslib: 2.8.1
@@ -3844,39 +3877,6 @@ snapshots:
   '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
       hono: 4.13.23
-
-  '@infraweaver-io/attest@0.2.1(supports-color@7.2.0)':
-    dependencies:
-      '@infraweaver-io/core': 0.2.1
-      '@sigstore/bundle': 5.0.1
-      '@sigstore/sign': 5.1.0(supports-color@7.2.0)
-    transitivePeerDependencies:
-      - kerberos
-      - supports-color
-
-  '@infraweaver-io/ci@0.2.1':
-    dependencies:
-      '@infraweaver-io/core': 0.2.1
-      '@infraweaver-io/sandbox': 0.2.1
-
-  '@infraweaver-io/core@0.2.1':
-    dependencies:
-      semver: 7.8.6
-
-  '@infraweaver-io/crosswalk@2.0.1': {}
-
-  '@infraweaver-io/models@0.2.1': {}
-
-  '@infraweaver-io/policy-spec@2.0.1':
-    dependencies:
-      '@infraweaver-io/crosswalk': 2.0.1
-      '@infraweaver-io/report-contract': 0.2.1
-
-  '@infraweaver-io/report-contract@0.2.1': {}
-
-  '@infraweaver-io/sandbox@0.2.1':
-    dependencies:
-      '@infraweaver-io/core': 0.2.1
 
   '@inquirer/ansi@2.0.8': {}
 

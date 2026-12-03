@@ -59,7 +59,7 @@ make a feature work**.
 
 ### Pull requests from a fork
 
-Installing the dependencies needs the restricted `@infraweaver-io/*` packages on
+Installing the dependencies needs the restricted `@arkwarden-io/*` packages on
 GitHub Packages, and a fork's workflow run has no token that can read them. So a
 fork PR runs the part of the `Test` workflow that needs none of them: lint, the
 line-ending, entrypoint and README checks, and the token-free tests
@@ -69,7 +69,7 @@ maintainer re-runs from a trusted branch, so a green fork run is not yet a full
 pass. Fork runs never see secrets; the workflow stays on `pull_request`, never
 `pull_request_target`.
 
-If you add a test whose import graph never reaches an `@infraweaver-io/*` package,
+If you add a test whose import graph never reaches an `@arkwarden-io/*` package,
 add it to `vitest.fork.config.ts`; `test/forkSafeSuite.test.ts` fails if a listed
 suite starts depending on one.
 
@@ -138,7 +138,7 @@ prefixes every commit `deps:`:
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
 - **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
   the trailing `# vX` comment. The dogfood workflow's own
-  `infraweaver-io/infraweaver-action@main` stays unpinned on purpose — it tracks the
+  `arkwarden-io/infraweaver-action@main` stays unpinned on purpose — it tracks the
   default branch so a release can't skip being exercised against this repo, and it's
   first-party, not third-party supply chain. Both `.pinact.yaml` and
   `.github/zizmor.yml` carve it out. Note this is the OPPOSITE of what we tell

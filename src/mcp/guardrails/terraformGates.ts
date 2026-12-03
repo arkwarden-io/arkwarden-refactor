@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { globToRegex } from "@infraweaver-io/sandbox/glob";
+import { globToRegex } from "@arkwarden-io/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
   changedFilesSinceRunStart,

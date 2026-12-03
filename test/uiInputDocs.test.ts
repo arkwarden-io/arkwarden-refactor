@@ -94,7 +94,7 @@ describe("Action pin rewrite", () => {
     "/**",
     " * Pinned to a release commit. `v0.3.14` is the commit the `v0.3` tag points at.",
     " */",
-    'export const ACTION_REPO = "infraweaver-io/infraweaver-action";',
+    'export const ACTION_REPO = "arkwarden-io/infraweaver-action";',
     'export const ACTION_COMMIT = "fba8f92c1f0465892ec55a39da655b2e211b6941";',
     'export const ACTION_VERSION = "v0.3.14";',
     refLine,

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { trackChild, untrackChild } from "@infraweaver-io/sandbox/subprocess";
+import { trackChild, untrackChild } from "@arkwarden-io/sandbox/subprocess";
 import pc from "picocolors";
 import { agents as agentMap } from "#app/agents/index";
 import type { Inputs } from "#app/main";
@@ -213,7 +213,7 @@ export async function runAgentStreaming(options: RunStreamingOptions): Promise<A
 
     const subEnv: Record<string, string | undefined> = {
       ...process.env,
-      GITHUB_REPOSITORY: "infraweaver-io/test-repo", // default
+      GITHUB_REPOSITORY: "arkwarden-io/test-repo", // default
       ...options.env,
       HOME: testHome,
       GITHUB_OUTPUT: githubOutputFile,

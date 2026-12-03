@@ -1,4 +1,4 @@
-import { CROSSWALK_THEMES } from "@infraweaver-io/crosswalk/themes";
+import { CROSSWALK_THEMES } from "@arkwarden-io/crosswalk/themes";
 import {
   AUTHORED_RULE_PREFIX,
   authoredRuleId,
@@ -6,7 +6,7 @@ import {
   type PolicyRuleSpec,
   selfTestSpec,
   validateSpec,
-} from "@infraweaver-io/policy-spec/spec";
+} from "@arkwarden-io/policy-spec/spec";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { hubControlsForThemes, packControlsForThemes } from "#app/mcp/crosswalk";

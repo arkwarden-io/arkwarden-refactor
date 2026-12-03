@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS } from "@infraweaver-io/sandbox/activity";
+import { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS } from "@arkwarden-io/sandbox/activity";
 import { actionEnv, readRawEnv, runnerEnv } from "#app/utils/processEnv";
 
 /**

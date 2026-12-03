@@ -48,7 +48,7 @@ const SAME_JOB_BY_DESIGN = new Set(["examples/remediate-advanced.yml"]);
 
 const CLOUD_LOGIN =
   /^(aws-actions\/configure-aws-credentials|azure\/login|google-github-actions\/auth)@/;
-const AGENT = /^infraweaver-io\/infraweaver-action@/;
+const AGENT = /^arkwarden-io\/infraweaver-action@/;
 
 function load(file: string): { text: string; wf: Workflow } {
   const text = readFileSync(join(repoRoot, file), "utf8");

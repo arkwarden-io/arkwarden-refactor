@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { VERTEX_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
+import { VERTEX_MODEL_ID_ENV } from "@arkwarden-io/models/catalog";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   applyClaudeVertexEnv,

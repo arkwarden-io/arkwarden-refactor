@@ -1,4 +1,4 @@
-import { modelAliases } from "@infraweaver-io/models/catalog";
+import { modelAliases } from "@arkwarden-io/models/catalog";
 
 /**
  * Derive a cheaper subagent model override from the orchestrator's resolved

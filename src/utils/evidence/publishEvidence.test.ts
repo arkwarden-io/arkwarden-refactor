@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { setOidcTokenFetcher } from "@infraweaver-io/attest/keylessOidc";
+import { setOidcTokenFetcher } from "@arkwarden-io/attest/keylessOidc";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const logged: string[] = [];

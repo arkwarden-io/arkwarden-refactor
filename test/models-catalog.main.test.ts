@@ -2,7 +2,7 @@ import {
   DEFAULT_PROXY_MODEL,
   modelAliases,
   resolveDisplayAlias,
-} from "@infraweaver-io/models/catalog";
+} from "@arkwarden-io/models/catalog";
 import { describe, expect, it } from "vitest";
 
 // ── catalog drift tests ─────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import arg from "arg";
 import { redactPlanJson } from "#app/mcp/terraform/planRedact";
 

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPathAllowed, validateGlob } from "@infraweaver-io/sandbox/glob";
+import { isPathAllowed, validateGlob } from "@arkwarden-io/sandbox/glob";
 import { parse as parseYaml } from "yaml";
 import { CONFIG_FILE, CONFIG_FILE_JSON } from "#app/brand";
 import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";

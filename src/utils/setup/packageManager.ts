@@ -2,16 +2,16 @@ import { dirname } from "node:path";
 import {
   ensurePackageManager as ensureSharedPackageManager,
   type ProcessRunner,
-} from "@infraweaver-io/core/packageManager";
-import { spawn } from "@infraweaver-io/sandbox/subprocess";
+} from "@arkwarden-io/core/packageManager";
+import { spawn } from "@arkwarden-io/sandbox/subprocess";
 
 export {
   packageManagerBinDir,
   resolvePackageManagerSpec,
-} from "@infraweaver-io/core/packageManager";
+} from "@arkwarden-io/core/packageManager";
 
 export interface EnsurePackageManagerParams {
-  spec: import("@infraweaver-io/core/packageManager").PackageManagerSpec;
+  spec: import("@arkwarden-io/core/packageManager").PackageManagerSpec;
   /** directory to install the corepack shim into (see `packageManagerBinDir`).
    * prepended to PATH so the pinned binary resolves by name. */
   binDir: string;

@@ -114,7 +114,7 @@ jobs:
           aws-region: eu-west-2
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.4
+        uses: arkwarden-io/infraweaver-action@v0.4
         with:
           mode: remediate
           severity_threshold: medium

@@ -5,7 +5,7 @@ import {
   type PolicyRuleSpec,
   selfTestSpec,
   validateSpec,
-} from "@infraweaver-io/policy-spec/spec";
+} from "@arkwarden-io/policy-spec/spec";
 import { describe, expect, it } from "vitest";
 import { describeWithSibling } from "../../../test/siblings.ts";
 
@@ -14,7 +14,7 @@ import { describeWithSibling } from "../../../test/siblings.ts";
  *
  * `contracts/policy-rule-selftest.json` pins the rule-spec semantics. Both sides
  * used to carry their own implementation of them and this fixture was what held
- * the two together; `@infraweaver-io/policy-spec` now declares them once, so what
+ * the two together; `@arkwarden-io/policy-spec` now declares them once, so what
  * this file tests changed with it. It is an ACCEPTANCE test on the installed
  * package: the version this engine resolves still answers every pinned case the
  * way the contract says.

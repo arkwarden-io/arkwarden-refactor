@@ -7,7 +7,7 @@ name: Test
 # run is also what makes docs/RELEASING.md true: merging the release PR runs
 # this gate set on the released SHA.
 #
-# A pull request from a fork cannot install the restricted @infraweaver-io
+# A pull request from a fork cannot install the restricted @arkwarden-io
 # packages (its token has no read access to GitHub Packages), so it runs the
 # part of the gate that needs none of them: lint, the line-ending, entrypoint
 # and README checks, and the token-free tests (vitest.fork.config.ts). The
@@ -21,7 +21,7 @@ on:
     branches: [main]
 
 # Least-privilege default token: this job only reads the checkout and the
-# @infraweaver-io packages on GitHub Packages. Set here at top level so the
+# @arkwarden-io packages on GitHub Packages. Set here at top level so the
 # read-only scope applies even if the repo default is "read and write".
 permissions:
   contents: read
@@ -54,15 +54,15 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
-          # Auth for the restricted @infraweaver-io scope (see .npmrc): writes
+          # Auth for the restricted @arkwarden-io scope (see .npmrc): writes
           # the registry credential line that reads NODE_AUTH_TOKEN below.
           registry-url: "https://npm.pkg.github.com"
-          scope: "@infraweaver-io"
+          scope: "@arkwarden-io"
 
       - name: Fork pull request notice
         if: env.FORK_PR == 'true'
         run: |
-          echo "::notice title=Limited run for a fork pull request::Lint, line endings, entrypoints, README i18n and the token-free tests run here. Typecheck, docs, knip, the coverage suite and the build need the private @infraweaver-io packages and are skipped. The full suite runs when a maintainer re-runs from a trusted branch."
+          echo "::notice title=Limited run for a fork pull request::Lint, line endings, entrypoints, README i18n and the token-free tests run here. Typecheck, docs, knip, the coverage suite and the build need the private @arkwarden-io packages and are skipped. The full suite runs when a maintainer re-runs from a trusted branch."
           echo "Fork pull request: this is the token-free subset. The full suite runs when a maintainer re-runs from a trusted branch." >> "$GITHUB_STEP_SUMMARY"
 
       - if: env.FORK_PR != 'true'
@@ -80,7 +80,7 @@ jobs:
             import { readFileSync, writeFileSync } from "node:fs";
             const pkg = JSON.parse(readFileSync("package.json", "utf8"));
             for (const name of Object.keys(pkg.devDependencies ?? {})) {
-              if (name.startsWith("@infraweaver-io/")) delete pkg.devDependencies[name];
+              if (name.startsWith("@arkwarden-io/")) delete pkg.devDependencies[name];
             }
             writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
           '
@@ -159,14 +159,14 @@ jobs:
         with:
           client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
           private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
-          owner: infraweaver-io
+          owner: arkwarden-io
           repositories: infraweaver-ui
           permission-contents: read
       - name: Check out infraweaver-ui
         if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: infraweaver-io/infraweaver-ui
+          repository: arkwarden-io/infraweaver-ui
           token: ${{ steps.siblings.outputs.token }}
           path: .siblings/infraweaver-ui
           persist-credentials: false

@@ -7,7 +7,7 @@ import {
   resolveCliModel,
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
-} from "@infraweaver-io/models/catalog";
+} from "@arkwarden-io/models/catalog";
 import type { Agent } from "#app/agents/index";
 import { agents } from "#app/agents/index";
 import { DOC_LINKS } from "#app/brand";

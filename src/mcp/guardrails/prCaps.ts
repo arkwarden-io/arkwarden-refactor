@@ -1,4 +1,4 @@
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import { PRODUCT_NAME } from "#app/brand";
 import {
   COST_OPTIMIZATION_MODE,

@@ -14,7 +14,7 @@
  *
  * WHAT THIS MODULE IS. The EMITTERS — Rego, tfpolicy HCL, the plan fixture, and
  * the file names for each. The spec itself (validate / evaluate / self-test) is
- * `@infraweaver-io/policy-spec`, shared with the Cloud, because both sides have
+ * `@arkwarden-io/policy-spec`, shared with the Cloud, because both sides have
  * to reach the same verdict on the same rule: the Cloud when a human saves it,
  * the engine here when the agent tries to emit it. Generation is the engine's
  * job and stays here; the package emits no Rego.
@@ -49,11 +49,7 @@
  * answer. So `when_absent` is a REQUIRED field with no default — the author
  * states it, the self-test exercises it, and the reviewing human sees it.
  */
-import {
-  authoredRuleId,
-  buildFixtures,
-  type PolicyRuleSpec,
-} from "@infraweaver-io/policy-spec/spec";
+import { authoredRuleId, buildFixtures, type PolicyRuleSpec } from "@arkwarden-io/policy-spec/spec";
 import { PRODUCT_NAME } from "#app/brand";
 import type { Severity } from "#app/mcp/terraform/types";
 

@@ -67,7 +67,7 @@ vi.mock("#app/utils/github/prSummary", () => ({
   persistSummary: vi.fn(async () => {}),
 }));
 vi.mock("#app/utils/run/runStartupLog", () => ({ logRunStartup: vi.fn() }));
-vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
+vi.mock("@arkwarden-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";

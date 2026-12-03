@@ -1,4 +1,4 @@
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import type { AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";

@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import arg from "arg";
 import pc from "picocolors";
 import { PRODUCT_SLUG } from "#app/brand";

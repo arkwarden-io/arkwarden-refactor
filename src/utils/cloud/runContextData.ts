@@ -1,5 +1,5 @@
 import * as core from "@actions/core";
-import { isTransientServerError, retry } from "@infraweaver-io/core/retry";
+import { isTransientServerError, retry } from "@arkwarden-io/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
 import { log } from "#app/utils/cli";

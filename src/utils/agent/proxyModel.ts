@@ -1,5 +1,5 @@
 import * as core from "@actions/core";
-import { resolveModelSlug } from "@infraweaver-io/models/catalog";
+import { resolveModelSlug } from "@arkwarden-io/models/catalog";
 import type { Agent } from "#app/agents/index";
 import type { ModelGateResult } from "#app/utils/agent/agent";
 import { apiFetch } from "#app/utils/cloud/apiFetch";

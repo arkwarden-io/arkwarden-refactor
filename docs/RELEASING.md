@@ -44,7 +44,7 @@ skips with a message in the same cases.
 |---|---|---|---|
 | `RELEASE_PLEASE_TOKEN` | The shared release-automation PAT (below) | release-please tagging, float-tag moves | Normal releases still work (falls back to `GITHUB_TOKEN`); only RETRIES and recovery dispatches 403 |
 | `INFRAWEAVER_SIGNING_KEY` | Ed25519 private key for SBOM signing | `Sign the SBOM` step | Release aborts (fail-closed by design — never ship an unsigned inventory) |
-| `TEST_REPO_TOKEN` | Fine-grained PAT, Contents R/W on `infraweaver-io/test-repo` only | security-tests.yml fixture auth | Security-test jobs fail their preflight with a clear error |
+| `TEST_REPO_TOKEN` | Fine-grained PAT, Contents R/W on `arkwarden-io/test-repo` only | security-tests.yml fixture auth | Security-test jobs fail their preflight with a clear error |
 
 There is deliberately **no npm token**: publishing authenticates via OIDC, and
 `NODE_AUTH_TOKEN` must stay entirely unset in the publish job (an empty string
@@ -61,7 +61,7 @@ release recovery across BOTH repos, stored in three secret slots:
 
 Mint at github.com → Settings → Developer settings → Fine-grained tokens:
 
-- **Resource owner**: `infraweaver-io`
+- **Resource owner**: `arkwarden-io`
 - **Repository access**: `infraweaver-action` + `infraweaver-packages`
 - **Permissions**: Contents R/W, Pull requests R/W, Workflows R/W, Actions R/W
 
@@ -82,7 +82,7 @@ A release that tagged but did not fully publish (verify red, npm hiccup, float
 tags stuck) is re-driven from the Actions tab or:
 
 ```sh
-gh workflow run release.yml --repo infraweaver-io/infraweaver-action -f tag=vX.Y.Z
+gh workflow run release.yml --repo arkwarden-io/infraweaver-action -f tag=vX.Y.Z
 ```
 
 It runs verify + publish at that tag using the workflow from `main` (a plain
@@ -91,7 +91,7 @@ distinction has mattered). The publish is idempotent: a version npm already has
 is skipped, the SBOM re-attaches with `--clobber`, and the float tags move via
 the PAT (they usually target a non-HEAD commit in recovery — see above).
 
-## Consuming `@infraweaver-io/*` (GitHub Packages, restricted)
+## Consuming `@arkwarden-io/*` (GitHub Packages, restricted)
 
 - **CI**: each workflow's own `GITHUB_TOKEN` with `packages: read` + setup-node
   `registry-url`/`scope`; every package grants this repo Read under its
@@ -103,7 +103,7 @@ the PAT (they usually target a non-HEAD commit in recovery — see above).
   (GitHub Packages' npm endpoint does not accept fine-grained PATs):
 
   ```ini
-  @infraweaver-io:registry=https://npm.pkg.github.com
+  @arkwarden-io:registry=https://npm.pkg.github.com
   //npm.pkg.github.com/:_authToken=<classic PAT>
   ```
 

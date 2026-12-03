@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn as spawnChild, spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
-import { resolveEnv } from "@infraweaver-io/core/secrets";
-import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
+import { resolveEnv } from "@arkwarden-io/core/secrets";
+import { DEFAULT_MAX_BUFFER } from "@arkwarden-io/sandbox/shell";
 import {
   runTerraformSandboxed,
   sandboxUnavailableRun,
@@ -285,7 +285,7 @@ export const processSlot = createSlotLimiter(Math.max(2, availableParallelism())
  * env, same output cap, same timeout, and the same `missing` contract, because
  * every caller's degrade-to-"skipped" path keys on it.
  *
- * Deliberately not `@infraweaver-io/sandbox`'s `spawn`, which is the right tool
+ * Deliberately not `@arkwarden-io/sandbox`'s `spawn`, which is the right tool
  * for agent subprocesses and the wrong one here: it collapses ENOENT into
  * `exitCode: 1` (losing the missing/failed distinction a scanner's "skipped"
  * depends on), logs every absent binary to stderr though a missing scanner is a

@@ -1,4 +1,4 @@
-import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
 import { COST_FILE } from "#app/brand";
 import { isUnchangedEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";

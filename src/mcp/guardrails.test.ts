@@ -1,16 +1,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// the guardrails read git through `$` (@infraweaver-io/sandbox/shell) and run
+// the guardrails read git through `$` (@arkwarden-io/sandbox/shell) and run
 // gitleaks via `spawnSync` — both are mocked so no real subprocess executes.
 const shellMock = vi.hoisted(() => vi.fn());
 const spawnSyncMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@infraweaver-io/sandbox/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/shell")>();
+vi.mock("@arkwarden-io/sandbox/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden-io/sandbox/shell")>();
   return { ...actual, $: shellMock };
 });
 

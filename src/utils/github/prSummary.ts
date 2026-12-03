@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import { SUMMARY_FILE } from "#app/brand";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";

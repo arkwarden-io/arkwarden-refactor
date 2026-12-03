@@ -4,7 +4,7 @@ Copy-paste GitHub Actions workflows for running Infraweaver — the Terraform
 security **assessor + remediator** — in your CI. Drop one into `.github/workflows/`
 in your repo and adjust the inputs.
 
-Each example uses `infraweaver-io/infraweaver-action@v0.4` — the **minor** float, so you get patch fixes without being carried across a breaking change (pre-1.0, a breaking change bumps the minor). For stricter supply-chain control, pin the action — and the third-party setup actions — to a commit SHA instead of a tag. See [Versioning and pinning](../../README.md#versioning-and-pinning).
+Each example uses `arkwarden-io/infraweaver-action@v0.4` — the **minor** float, so you get patch fixes without being carried across a breaking change (pre-1.0, a breaking change bumps the minor). For stricter supply-chain control, pin the action — and the third-party setup actions — to a commit SHA instead of a tag. See [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 This is the **curated starter set** — a handful of end-to-end workflows for the
 common production shapes. The parent [`examples/`](../README.md) directory is the

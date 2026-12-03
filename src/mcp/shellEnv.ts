@@ -1,4 +1,4 @@
-import { resolveEnv } from "@infraweaver-io/core/secrets";
+import { resolveEnv } from "@arkwarden-io/core/secrets";
 
 /**
  * The environment of the sandboxed shell and of the lifecycle hooks that run in it.

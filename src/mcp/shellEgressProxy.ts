@@ -28,7 +28,7 @@ import { promises as dns } from "node:dns";
 import { chmodSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, connect, isIP, type Socket } from "node:net";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 
 /** the only port a tunnel may reach: the proxy carries HTTPS, nothing else. */
 const ALLOWED_PORT = 443;

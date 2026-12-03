@@ -103,7 +103,7 @@ jobs:
 
       # ── run the remediator ───────────────────────────────────────────────────
       - name: Infraweaver remediate
-        uses: infraweaver-io/infraweaver-action@v0.4 # the published action (pin a SHA for stricter control)
+        uses: arkwarden-io/infraweaver-action@v0.4 # the published action (pin a SHA for stricter control)
         with:
           mode: remediate
           scan_scope: full

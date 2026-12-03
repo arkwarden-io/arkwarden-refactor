@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
+import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";

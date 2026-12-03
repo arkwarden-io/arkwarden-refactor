@@ -854,7 +854,7 @@ describe("shell tool sandbox command construction", () => {
     const actionRoot = join(
       mkdtempSync(join(tmpdir(), "infraweaver-action-root-")),
       "_actions",
-      "infraweaver-io",
+      "arkwarden-io",
       "infraweaver-action",
       "abc123",
     );

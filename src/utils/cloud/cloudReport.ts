@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { parseRetryAfter, retry } from "@infraweaver-io/core/retry";
-import type { ReviewBlock } from "@infraweaver-io/report-contract/contract";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { parseRetryAfter, retry } from "@arkwarden-io/core/retry";
+import type { ReviewBlock } from "@arkwarden-io/report-contract/contract";
 import type {
   Posture as CloudPosture,
   EquivalenceVerdict as RefactorVerdict,
-} from "@infraweaver-io/report-contract/enums";
-import { RUN_MODES as WIRE_RUN_MODES } from "@infraweaver-io/report-contract/enums";
-import { capWire, WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
-import { derivePosture as scorePosture } from "@infraweaver-io/report-contract/posture";
+} from "@arkwarden-io/report-contract/enums";
+import { RUN_MODES as WIRE_RUN_MODES } from "@arkwarden-io/report-contract/enums";
+import { capWire, WIRE_LIMITS } from "@arkwarden-io/report-contract/limits";
+import { derivePosture as scorePosture } from "@arkwarden-io/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
 import { ENGINE_CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
@@ -71,11 +71,11 @@ async function resolveCloudCredential(apiToken: string | undefined): Promise<str
  *
  * The wire shape matches infraweaver-ui `reportSchema`
  * (src/domain/wire/schemas.ts). It is no longer kept in step by hand: both sides
- * build their vocabularies and caps from `@infraweaver-io/report-contract`, so a
+ * build their vocabularies and caps from `@arkwarden-io/report-contract`, so a
  * value one side does not carry fails to type-check rather than 400ing a run.
  */
 
-// The wire vocabularies come from `@infraweaver-io/report-contract/enums` — the
+// The wire vocabularies come from `@arkwarden-io/report-contract/enums` — the
 // same declaration the Cloud validates against, so the two cannot hold different
 // sets. (This module used to re-export them under CLOUD_* aliases; nothing ever
 // imported the aliases, so they are gone — import the package directly.)
@@ -101,7 +101,7 @@ const RUN_MODE_ALIASES: Readonly<Record<string, string>> = {
 /**
  * Posture from the open concern set — any critical/high ⇒ action-required.
  *
- * The DERIVATION is `@infraweaver-io/report-contract`'s `derivePosture`, the same
+ * The DERIVATION is `@arkwarden-io/report-contract`'s `derivePosture`, the same
  * function object the Cloud runs. This module used to carry its own copy under a
  * comment promising it would stay identical to the Cloud's, which is precisely
  * the arrangement the shared module exists to end: a promise in a comment is not

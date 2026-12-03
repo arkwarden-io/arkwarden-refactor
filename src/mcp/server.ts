@@ -3,7 +3,7 @@ import "#app/mcp/arkConfig";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import { FastMCP } from "fastmcp";
 import { type AgentId, infraweaverMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";

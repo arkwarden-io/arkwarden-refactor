@@ -20,8 +20,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 // Spread the real module: other package modules import from this same
 // specifier, so a factory that returns ONLY resolveEnv would blank the rest of
 // the secrets surface for the whole graph.
-vi.mock("@infraweaver-io/core/secrets", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@infraweaver-io/core/secrets")>()),
+vi.mock("@arkwarden-io/core/secrets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden-io/core/secrets")>()),
   resolveEnv: vi.fn(() => ({})),
 }));
 

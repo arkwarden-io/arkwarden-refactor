@@ -10,7 +10,7 @@
 #
 # `mode: updatedependencies` ships a vetted, Action-owned standard — no `prompt:`.
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
-# are SHA-pinned (version in the trailing comment); pin `infraweaver-io/infraweaver-action` to a
+# are SHA-pinned (version in the trailing comment); pin `arkwarden-io/infraweaver-action` to a
 # release tag or SHA too.
 
 name: infraweaver-update-dependencies
@@ -68,7 +68,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
+        uses: arkwarden-io/infraweaver-action@v0.4 # or a commit SHA for stricter supply-chain control
         with:
           mode: updatedependencies
           max_prs: ${{ inputs.max_prs || '1' }}

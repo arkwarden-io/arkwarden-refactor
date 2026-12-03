@@ -22,13 +22,13 @@ interface RuntimeContext {
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
 // Pin the EXACT version baked into this action ref, not a `^` range. A consumer
-// who SHA-pins `uses: infraweaver-io/infraweaver-action@<sha>` is pinning this file; resolving
+// who SHA-pins `uses: arkwarden-io/infraweaver-action@<sha>` is pinning this file; resolving
 // `^x.y.z` at runtime would silently run a newer npm publish than the pinned
 // ref, so a single malicious/compromised publish would reach every consumer
 // despite their pin. Exact-pinning makes the executed code match the vetted ref.
 const FALLBACK_PACKAGE_SPEC = `${PRODUCT_SLUG}@${actionPackageJson.version}`;
 
-// Deliberately NOT `errorMessage` from `@infraweaver-io/core/errors`: this file
+// Deliberately NOT `errorMessage` from `@arkwarden-io/core/errors`: this file
 // is on `src/entry.ts`'s import graph, which GHA runs straight from the action
 // checkout before any node_modules exists, so every import here must be stdlib
 // or path-relative. `pnpm check:entrypoints` enforces that.
@@ -319,7 +319,7 @@ async function runInfraweaverCliInner(context: RuntimeContext, cliArgs: string[]
 
   if (
     context.actionRef === "main" &&
-    context.actionRepository === "infraweaver-io/infraweaver-action"
+    context.actionRepository === "arkwarden-io/infraweaver-action"
   ) {
     await runLocalCli(context, cliArgs);
     return;

@@ -1,4 +1,4 @@
-import { $ } from "@infraweaver-io/sandbox/shell";
+import { $ } from "@arkwarden-io/sandbox/shell";
 import { describe, expect, it } from "vitest";
 
 /**

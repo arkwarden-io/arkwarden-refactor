@@ -27,7 +27,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import * as core from "@actions/core";
-import { fetchSigstoreOidcToken } from "@infraweaver-io/attest/keylessOidc";
+import { fetchSigstoreOidcToken } from "@arkwarden-io/attest/keylessOidc";
 import {
   assertBundleLatest,
   bundleFromJSON,

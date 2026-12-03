@@ -7,18 +7,18 @@ export type {
   CreateProgressCommentTarget,
   ProgressComment,
   ProgressCommentType,
-} from "@infraweaver-io/ci/progressComment";
+} from "@arkwarden-io/ci/progressComment";
 export {
   createProgressComment,
   deleteProgressCommentApi,
   getProgressComment,
   updateProgressComment,
-} from "@infraweaver-io/ci/progressComment";
+} from "@arkwarden-io/ci/progressComment";
 export {
   isValidTimeString,
   parseTimeString,
   TIMEOUT_DISABLED,
-} from "@infraweaver-io/core/time";
+} from "@arkwarden-io/core/time";
 export type {
   AuthorPermission,
   ModelAlias,

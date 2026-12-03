@@ -499,7 +499,7 @@ describe("actionRootDirs", () => {
   });
 
   const action = () => {
-    const dir = join(root, "_actions", "infraweaver-io", "infraweaver-action", "abc123");
+    const dir = join(root, "_actions", "arkwarden-io", "infraweaver-action", "abc123");
     mkdirSync(join(dir, "src"), { recursive: true });
     mkdirSync(join(dir, "node_modules"), { recursive: true });
     writeFileSync(join(dir, "package.json"), "{}");

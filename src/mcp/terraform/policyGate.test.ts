@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PolicyRuleSpec } from "@infraweaver-io/policy-spec/spec";
+import type { PolicyRuleSpec } from "@arkwarden-io/policy-spec/spec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import type { runConftest } from "#app/mcp/policy";

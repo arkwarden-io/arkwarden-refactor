@@ -40,12 +40,12 @@ vi.mock("#app/prep/yarnVersion", () => ({
 const runSandboxedMock = vi.hoisted(() => vi.fn());
 vi.mock("#app/mcp/shell", () => ({ runSandboxed: runSandboxedMock }));
 
-vi.mock("@infraweaver-io/sandbox/subprocess", () => ({
+vi.mock("@arkwarden-io/sandbox/subprocess", () => ({
   spawn: vi.fn(),
 }));
 
 import { existsSync } from "node:fs";
-import { spawn } from "@infraweaver-io/sandbox/subprocess";
+import { spawn } from "@arkwarden-io/sandbox/subprocess";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
 import { isYarnBerry } from "#app/prep/yarnVersion";

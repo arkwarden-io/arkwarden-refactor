@@ -1,4 +1,4 @@
-import { modelAliases } from "@infraweaver-io/models/catalog";
+import { modelAliases } from "@arkwarden-io/models/catalog";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { autoSelectModel, geminiHighThinkingOverrides } from "#app/agents/opencodeShared";
 

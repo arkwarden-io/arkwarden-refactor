@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveEnv } from "@infraweaver-io/core/secrets";
-import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
+import { resolveEnv } from "@arkwarden-io/core/secrets";
+import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";

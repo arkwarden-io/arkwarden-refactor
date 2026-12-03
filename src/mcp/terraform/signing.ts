@@ -19,12 +19,12 @@
 import {
   loadSigningKey as loadSharedSigningKey,
   type SigningKey,
-} from "@infraweaver-io/attest/signing";
+} from "@arkwarden-io/attest/signing";
 import { ENV_PREFIX } from "#app/brand";
 import { readRawEnv } from "#app/utils/processEnv";
 
-export type { SignatureMetadata, SigningKey } from "@infraweaver-io/attest/signing";
-export { signatureMetadata, signBytes, verifyBytes } from "@infraweaver-io/attest/signing";
+export type { SignatureMetadata, SigningKey } from "@arkwarden-io/attest/signing";
+export { signatureMetadata, signBytes, verifyBytes } from "@arkwarden-io/attest/signing";
 
 /** Env var carrying the base64-encoded PKCS#8 Ed25519 private key PEM. */
 export const SIGNING_KEY_ENV = `${ENV_PREFIX}SIGNING_KEY`;

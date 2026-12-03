@@ -37,12 +37,12 @@ import {
   createCostQuota,
   RUN_COST_QUOTA_INPUT,
   type RunCostQuota,
-} from "@infraweaver-io/models/costQuota";
+} from "@arkwarden-io/models/costQuota";
 import {
   createTokenQuota,
   RUN_TOKEN_QUOTA_INPUT,
   type RunTokenQuota,
-} from "@infraweaver-io/models/tokenQuota";
+} from "@arkwarden-io/models/tokenQuota";
 
 /**
  * Fraction of the ceiling held back for the grace turn. 5% of the $200 cost

@@ -4,7 +4,7 @@
 <!-- Regenerate with `pnpm docs:models` after changing the model catalog. -->
 
 Infraweaver resolves models through the curated alias registry in
-`@infraweaver-io/models/catalog`. Users select a model by **alias slug**
+`@arkwarden-io/models/catalog`. Users select a model by **alias slug**
 (e.g. `anthropic/claude-fable`), which resolves to a concrete model id —
 so version bumps happen in the catalog, not in every workflow file.
 

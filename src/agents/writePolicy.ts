@@ -41,7 +41,7 @@ import {
   publishWritePolicy,
   writePolicyPath as sharedWritePolicyPath,
   type WritePolicy,
-} from "@infraweaver-io/sandbox/writePolicy";
+} from "@arkwarden-io/sandbox/writePolicy";
 import {
   type GuardrailContext,
   isGuardedModeName,

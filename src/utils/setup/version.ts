@@ -1,4 +1,4 @@
-import { getDevDependencyVersion as readDevDependencyVersion } from "@infraweaver-io/core/version";
+import { getDevDependencyVersion as readDevDependencyVersion } from "@arkwarden-io/core/version";
 import packageJson from "#package.json" with { type: "json" };
 
 /** The pinned version of a bundled devDependency, read from this package's own manifest. */

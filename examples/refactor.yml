@@ -15,7 +15,7 @@
 # Copy this into .github/workflows/ and set the BYOK model secret (here
 # ANTHROPIC_API_KEY). Third-party actions are pinned to a commit SHA (version in the
 # trailing comment) — the supply-chain-safe default; bump the SHA when you bump the
-# version. `infraweaver-io/infraweaver-action@v0.4` is the MINOR float — patches only, never
+# version. `arkwarden-io/infraweaver-action@v0.4` is the MINOR float — patches only, never
 # a breaking change (pre-1.0 those bump the minor, so `@v0` would cross them). Pin to a
 # release SHA too if your policy requires it.
 
@@ -108,7 +108,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.4
+        uses: arkwarden-io/infraweaver-action@v0.4
         with:
           # mode: Refactor ships a vetted built-in prompt — no `prompt:` is needed.
           mode: Refactor

@@ -4,7 +4,7 @@ import {
   type EvidenceProvenance,
   type EvidenceSubject,
   type EvidenceSuppressionSummary,
-} from "@infraweaver-io/attest/envelope";
+} from "@arkwarden-io/attest/envelope";
 import { EVIDENCE_FILE, TOOL_NAME } from "#app/brand";
 import type { AssessmentLanguages, AssessmentScorecard } from "#app/mcp/assess";
 import { CROSSWALK_DIGEST, type CrosswalkReport } from "#app/mcp/crosswalk";
@@ -232,7 +232,7 @@ export interface EvidenceCostStatement {
   does_not_assert: string;
 }
 
-// buildSuppressionSummary moved to `@infraweaver-io/attest/envelope` — the
+// buildSuppressionSummary moved to `@arkwarden-io/attest/envelope` — the
 // always-present-including-count-0 discipline is envelope mechanism, not
 // product content. `AssessWaiver` is structurally assignable to its
 // `SuppressionWaiver` input, so call sites pass waivers unchanged.
@@ -468,14 +468,14 @@ export function buildEgressStatement(
 }
 
 // EvidenceSuppressionRecord, EvidenceSuppressionSummary, EvidenceProvenance and
-// EvidenceSubject moved to `@infraweaver-io/attest/envelope` (imported above).
+// EvidenceSubject moved to `@arkwarden-io/attest/envelope` (imported above).
 // The WHY-IN-THE-SIGNED-BYTES rationale for suppressions — a repo with thirty
 // active waivers must not sign identically to a clean one — travelled with them.
 
 /**
  * The product bundle: the shared envelope (schema id, timestamp, tool,
  * provenance, subject, suppressions, signature, disclaimer — see
- * `@infraweaver-io/attest/envelope`) extended with Infraweaver's statement
+ * `@arkwarden-io/attest/envelope`) extended with Infraweaver's statement
  * sections. The serialised FIELD ORDER is part of the signed bytes and comes
  * from the object literal in `buildEvidenceBundle` below, not from this type.
  */

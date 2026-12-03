@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { SARIF_FILE } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";

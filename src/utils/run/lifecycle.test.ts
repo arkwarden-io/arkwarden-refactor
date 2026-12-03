@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawn } from "@infraweaver-io/sandbox/subprocess";
+import { spawn } from "@arkwarden-io/sandbox/subprocess";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
 import { MAX_OUTPUT_CHARS, runSandboxed } from "#app/mcp/shell";
@@ -17,8 +17,8 @@ import {
 // subprocess-free and OS-independent.
 // hoisted so a module re-import (the pin-timing test) sees the same fakes.
 const fakes = vi.hoisted(() => ({ spawn: vi.fn(), runSandboxed: vi.fn(), spawnSync: vi.fn() }));
-vi.mock("@infraweaver-io/sandbox/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/subprocess")>();
+vi.mock("@arkwarden-io/sandbox/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden-io/sandbox/subprocess")>();
   return { ...actual, spawn: fakes.spawn };
 });
 vi.mock("#app/mcp/shell", async (importOriginal) => {

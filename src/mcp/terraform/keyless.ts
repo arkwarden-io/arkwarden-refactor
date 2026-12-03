@@ -10,7 +10,7 @@
  * when an ambient OIDC identity was captured (CI with `id-token: write`).
  */
 
-import { keylessSigningEnabled as sharedKeylessSigningEnabled } from "@infraweaver-io/attest/keyless";
+import { keylessSigningEnabled as sharedKeylessSigningEnabled } from "@arkwarden-io/attest/keyless";
 import { ENV_PREFIX } from "#app/brand";
 import { liveEnv } from "#app/utils/processEnv";
 

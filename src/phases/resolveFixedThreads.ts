@@ -1,4 +1,4 @@
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 import type { Octokit } from "@octokit/rest";
 import {
   listOpenInfraweaverThreads,

@@ -1,4 +1,4 @@
-import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ALLOWED_PATHS } from "#app/mcp/guardrails";
 import * as tfquery from "#app/mcp/terraform/tfquery";

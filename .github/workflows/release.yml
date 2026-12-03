@@ -141,7 +141,7 @@ jobs:
       contents: write # attach SBOM assets to the Release + move the float tags
       id-token: write # npm OIDC trusted publishing AND the provenance attestation
       attestations: write
-      packages: read # install @infraweaver-io/* from GitHub Packages
+      packages: read # install @arkwarden-io/* from GitHub Packages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,7 +177,7 @@ jobs:
             }
             console.log(`npm ${have} supports OIDC trusted publishing`);
           ' "$(npm --version)"
-      # Read auth for the @infraweaver-io scope WITHOUT touching NODE_AUTH_TOKEN
+      # Read auth for the @arkwarden-io scope WITHOUT touching NODE_AUTH_TOKEN
       # (which must stay entirely unset in this job — see the SECURITY note on
       # the publish step). setup-node's registry-url above points at npmjs for
       # OIDC, so append the GitHub Packages credential line to the npmrc it
@@ -185,7 +185,7 @@ jobs:
       # The leading newline is load-bearing: setup-node's file has no trailing
       # newline, and a bare `echo >>` once glued this line onto its `registry=`
       # line — poisoning every npmjs fetch URL in the install that follows.
-      - name: Authenticate @infraweaver-io reads
+      - name: Authenticate @arkwarden-io reads
         run: printf '\n%s\n' '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$NPM_CONFIG_USERCONFIG"
       - run: pnpm install --frozen-lockfile
         env:
@@ -279,7 +279,7 @@ jobs:
           gh release upload "$TAG_NAME" \
             infraweaver.cdx.json infraweaver.cdx.json.sig infraweaver.cdx.json.sig.json \
             --clobber
-      # Consumers pin `infraweaver-io/infraweaver-action@v0` (or @v0.3), so those
+      # Consumers pin `arkwarden-io/infraweaver-action@v0` (or @v0.3), so those
       # float tags must follow the exact version tag. Last step on purpose: only
       # move them once npm and the Release are both good.
       #

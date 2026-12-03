@@ -4,10 +4,10 @@
 version: 3
 
 ignore_actions:
-  # infraweaver-io/infraweaver-action@main is OUR OWN action — the dogfood workflow
+  # arkwarden-io/infraweaver-action@main is OUR OWN action — the dogfood workflow
   # tracks the default branch deliberately, so a SHA pin would defeat the
   # purpose. First-party, not third-party supply chain.
-  - name: infraweaver-io/infraweaver-action
+  - name: arkwarden-io/infraweaver-action
     ref: main
   # The `aquasecurity` org turned on a GitHub IP allow list, so `--verify`'s API
   # lookup of the tag behind the comment 403s from every hosted runner. Skipped

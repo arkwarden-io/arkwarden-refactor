@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
 import arg from "arg";
 import { parse as parseYaml } from "yaml";
 import { classifyByPath } from "#app/mcp/terraform/iacLanguages";

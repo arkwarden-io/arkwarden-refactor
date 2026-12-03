@@ -37,7 +37,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   env: {
-    GITHUB_REPOSITORY: "infraweaver-io/test-repo-mcp",
+    GITHUB_REPOSITORY: "arkwarden-io/test-repo-mcp",
     INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1",
     INFRAWEAVER_MCP_SECRET: secret,
   },

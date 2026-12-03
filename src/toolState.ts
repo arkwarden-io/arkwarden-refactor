@@ -1,10 +1,10 @@
-import type { DiffCoverageState } from "@infraweaver-io/ci/diffCoverage";
+import type { DiffCoverageState } from "@arkwarden-io/ci/diffCoverage";
 import {
   type ProgressComment,
   type ProgressCommentType,
   parseProgressComment,
-} from "@infraweaver-io/ci/progressComment";
-import type { AgentUsage } from "@infraweaver-io/models/usage";
+} from "@arkwarden-io/ci/progressComment";
+import type { AgentUsage } from "@arkwarden-io/models/usage";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { StagedReview } from "#app/mcp/review";
 import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";

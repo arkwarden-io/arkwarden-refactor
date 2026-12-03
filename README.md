@@ -1,7 +1,7 @@
 # Infraweaver
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![CI](https://github.com/infraweaver-io/infraweaver-action/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/infraweaver-io/infraweaver-action/actions/workflows/test.yml)
+[![CI](https://github.com/arkwarden-io/infraweaver-action/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/infraweaver-action/actions/workflows/test.yml)
 [![Version](https://img.shields.io/badge/version-0.4.0)](package.json) <!-- x-release-please-version -->
 
 **Infraweaver brings your Terraform up to best practice — automatically, as reviewable pull requests.**
@@ -56,7 +56,7 @@ jobs:
       - run: pipx install checkov==3.3.22
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.4
+        uses: arkwarden-io/infraweaver-action@v0.4
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -252,7 +252,7 @@ machine-generated references next to the code.
 ## Support
 
 - **Getting started / usage** — this README, the [docs](https://infraweaver.io/docs), and the [`examples/`](examples/) workflows.
-- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/infraweaver-io/infraweaver-action/issues).
+- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/arkwarden-io/infraweaver-action/issues).
 - **Security vulnerabilities** — **don't** use a public issue; see [Security](#security) below.
 
 ## Contributing
@@ -277,7 +277,7 @@ decides both the changelog section and the version bump. See
 Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
 
 ```yaml
-- uses: infraweaver-io/infraweaver-action@v0.4 # recommended
+- uses: arkwarden-io/infraweaver-action@v0.4 # recommended
 ```
 
 Three tags are published for every release, and which one you pick is a real trade-off:
@@ -290,7 +290,7 @@ Three tags are published for every release, and which one you pick is a real tra
 | Commit SHA | `@a1b2c3d… # v0.3.0`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
 
 ```yaml
-- uses: infraweaver-io/infraweaver-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.3.0
+- uses: arkwarden-io/infraweaver-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.3.0
 ```
 
 Dependabot and Renovate both understand this form and will raise a PR that rewrites the SHA and the
@@ -305,7 +305,7 @@ steps and the supported-version window.
 
 Infraweaver runs AI coding agents with write access to repositories and CI secrets, and is positioned for
 security- and compliance-sensitive use. **Please don't open public issues for vulnerabilities** — report
-them privately via [GitHub Security Advisories](https://github.com/infraweaver-io/infraweaver-action/security/advisories/new).
+them privately via [GitHub Security Advisories](https://github.com/arkwarden-io/infraweaver-action/security/advisories/new).
 See [`SECURITY.md`](SECURITY.md) for scope, supported versions, and response targets.
 
 ## Licence

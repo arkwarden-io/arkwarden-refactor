@@ -1,8 +1,8 @@
 import { isAbsolute, resolve } from "node:path";
 import * as core from "@actions/core";
-import { inspectRunCostQuota } from "@infraweaver-io/models/costQuota";
-import { inspectRunTokenQuota } from "@infraweaver-io/models/tokenQuota";
-import { validateGlob } from "@infraweaver-io/sandbox/glob";
+import { inspectRunCostQuota } from "@arkwarden-io/models/costQuota";
+import { inspectRunTokenQuota } from "@arkwarden-io/models/tokenQuota";
+import { validateGlob } from "@arkwarden-io/sandbox/glob";
 import { type } from "arktype";
 import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy";
 import { PRODUCT_SLUG } from "#app/brand";

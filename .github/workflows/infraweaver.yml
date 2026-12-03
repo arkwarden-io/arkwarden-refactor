@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
       # The `@main` ref installs the action's own dependencies from the lockfile
-      # (pnpm install), and eight of them are @infraweaver-io/* packages on GitHub
+      # (pnpm install), and eight of them are @arkwarden-io/* packages on GitHub
       # Packages, which need this scope to download.
       packages: read
       # id-token: write   # uncomment ONLY if you use the cloud plan gate
@@ -58,18 +58,18 @@ jobs:
           # token in .git/config.
           persist-credentials: false
       # Writes the registry credential line (read from NODE_AUTH_TOKEN below) that
-      # the action's own `pnpm install` uses for the restricted @infraweaver-io scope.
+      # the action's own `pnpm install` uses for the restricted @arkwarden-io scope.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
           registry-url: "https://npm.pkg.github.com"
-          scope: "@infraweaver-io"
+          scope: "@arkwarden-io"
       - name: Run agent
         # Pin to a release tag (auto-updates within the major) or, for stricter
         # supply-chain control, a full commit SHA. NEVER use @main: it is a
         # mutable ref, so a compromise of the branch would run arbitrary code
         # here with the secret(s) below.
-        uses: infraweaver-io/infraweaver-action@main
+        uses: arkwarden-io/infraweaver-action@main
         with:
           mode: ${{ inputs.mode }}
         env:

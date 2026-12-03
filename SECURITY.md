@@ -8,7 +8,7 @@ UK/EU public-sector) use. We take vulnerability reports seriously.
 
 **Do not open a public issue for security vulnerabilities.**
 
-Report privately via GitHub's [private vulnerability reporting](https://github.com/infraweaver-io/infraweaver-action/security/advisories/new)
+Report privately via GitHub's [private vulnerability reporting](https://github.com/arkwarden-io/infraweaver-action/security/advisories/new)
 (Security → Report a vulnerability), or email **<security@infraweaver.io>**.
 
 Please include:

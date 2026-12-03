@@ -1,4 +1,4 @@
-import { resolveTimeoutMs, TIMEOUT_DISABLED } from "@infraweaver-io/core/time";
+import { resolveTimeoutMs, TIMEOUT_DISABLED } from "@arkwarden-io/core/time";
 import { log } from "#app/utils/cli";
 
 /** The 1h default when no `--timeout` flag was given, or the one given is unusable. */

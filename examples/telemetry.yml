@@ -57,7 +57,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Assess (traced)
-        uses: infraweaver-io/infraweaver-action@v0.4 # pin a SHA for stricter supply-chain control
+        uses: arkwarden-io/infraweaver-action@v0.4 # pin a SHA for stricter supply-chain control
         # Telemetry env lives on THIS step, not the job: the collector bearer
         # token has no business in the environment of `checkout` or any other
         # step, and only this process reads these variables.

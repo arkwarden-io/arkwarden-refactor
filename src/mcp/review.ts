@@ -3,10 +3,10 @@ import {
   countLinesInRanges,
   getDiffCoverageBreakdown,
   renderDiffCoverageBreakdown,
-} from "@infraweaver-io/ci/diffCoverage";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import { retry } from "@infraweaver-io/core/retry";
-import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
+} from "@arkwarden-io/ci/diffCoverage";
+import { errorMessage } from "@arkwarden-io/core/errors";
+import { retry } from "@arkwarden-io/core/retry";
+import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";

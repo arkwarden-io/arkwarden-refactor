@@ -10,15 +10,15 @@
     "remediation",
     "terraform"
   ],
-  "homepage": "https://github.com/infraweaver-io/infraweaver-action#readme",
+  "homepage": "https://github.com/arkwarden-io/infraweaver-action#readme",
   "bugs": {
-    "url": "https://github.com/infraweaver-io/infraweaver-action/issues"
+    "url": "https://github.com/arkwarden-io/infraweaver-action/issues"
   },
   "license": "AGPL-3.0-or-later",
   "author": "Gabriel Ignat",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/infraweaver-io/infraweaver-action.git"
+    "url": "git+https://github.com/arkwarden-io/infraweaver-action.git"
   },
   "bin": {
     "infraweaver": "dist/cli.mjs"
@@ -100,14 +100,14 @@
     "@biomejs/biome": "2.6.8",
     "@cdktf/hcl2json": "^0.21.0",
     "@fast-check/vitest": "^0.5.0",
-    "@infraweaver-io/attest": "^0.2.1",
-    "@infraweaver-io/ci": "^0.2.1",
-    "@infraweaver-io/core": "^0.2.1",
-    "@infraweaver-io/crosswalk": "^2.0.1",
-    "@infraweaver-io/models": "^0.2.1",
-    "@infraweaver-io/policy-spec": "^2.0.1",
-    "@infraweaver-io/report-contract": "^0.2.1",
-    "@infraweaver-io/sandbox": "^0.2.1",
+    "@arkwarden-io/attest": "^0.2.2",
+    "@arkwarden-io/ci": "^0.2.2",
+    "@arkwarden-io/core": "^0.2.2",
+    "@arkwarden-io/crosswalk": "^2.0.2",
+    "@arkwarden-io/models": "^0.2.2",
+    "@arkwarden-io/policy-spec": "^2.0.2",
+    "@arkwarden-io/report-contract": "^0.2.2",
+    "@arkwarden-io/sandbox": "^0.2.2",
     "@modelcontextprotocol/client": "^2.3.1",
     "@octokit/auth-app": "^8.3.1",
     "@octokit/openapi-webhooks-types": "^12.2.0",

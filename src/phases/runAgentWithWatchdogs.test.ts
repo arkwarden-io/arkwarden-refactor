@@ -17,10 +17,10 @@ vi.mock("#app/mcp/comment", () => ({ reportProgress: vi.fn(async () => {}) }));
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@infraweaver-io/ci/diffCoverage", () => ({
+vi.mock("@arkwarden-io/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
 }));
-vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
+vi.mock("@arkwarden-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 vi.mock("#app/utils/agent/codexHome", () => ({ INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver" }));
 vi.mock("#app/utils/prompt/todoTracking", () => ({
   createTodoTracker: vi.fn(() => ({

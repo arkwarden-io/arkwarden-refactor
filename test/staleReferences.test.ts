@@ -82,7 +82,7 @@ describe("stale cross-references", () => {
   it("no comment references the pre-extraction `infraweaver/app` repo", () => {
     // Its issue, PR and workflow-run numbers resolve nowhere reachable, so a
     // citation of one is worse than no citation. This repo is
-    // `infraweaver-io/infraweaver-action`.
+    // `arkwarden-io/infraweaver-action`.
     const hits = scan((l) => /infraweaver\/app\b/.test(l));
     expect(format(hits)).toEqual([]);
   });

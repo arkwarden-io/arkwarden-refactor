@@ -11,7 +11,7 @@
  */
 
 import * as core from "@actions/core";
-import { errorMessage } from "@infraweaver-io/core/errors";
+import { errorMessage } from "@arkwarden-io/core/errors";
 
 /**
  * Names refused even when present in the input. Overriding these would let a
