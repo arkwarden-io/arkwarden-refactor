@@ -89,7 +89,7 @@ jobs:
 
       - name: Arkwarden Terraform code review
         id: review
-        uses: arkwarden-io/arkwarden-refactor@v0.4 # or a commit SHA for stricter supply-chain control
+        uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
           # tools_enabled: +betterleaks

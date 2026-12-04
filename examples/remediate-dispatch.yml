@@ -103,7 +103,7 @@ jobs:
 
       # ── run the remediator ───────────────────────────────────────────────────
       - name: Arkwarden remediate
-        uses: arkwarden-io/arkwarden-refactor@v0.4 # the published action (pin a SHA for stricter control)
+        uses: arkwarden-io/arkwarden-refactor@v0.1 # the published action (pin a SHA for stricter control)
         with:
           mode: remediate
           scan_scope: full

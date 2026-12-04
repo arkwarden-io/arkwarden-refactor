@@ -85,7 +85,7 @@ jobs:
       #     aws-region: eu-west-2
 
       - name: Run Arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: costoptimization
           max_prs: ${{ inputs.max_prs || '1' }}

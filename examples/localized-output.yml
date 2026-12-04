@@ -47,7 +47,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Remediate (German prose)
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
           # Everything a human reads comes back in German; the Terraform, the

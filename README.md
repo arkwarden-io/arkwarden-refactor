@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
-[![Version](https://img.shields.io/badge/version-0.4.0)](package.json) <!-- x-release-please-version -->
+[![Version](https://img.shields.io/badge/version-0.1.0)](package.json) <!-- x-release-please-version -->
 
 **Arkwarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
@@ -56,7 +56,7 @@ jobs:
       - run: pipx install checkov==3.3.22
 
       - name: Run Arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -277,7 +277,7 @@ decides both the changelog section and the version bump. See
 Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
 
 ```yaml
-- uses: arkwarden-io/arkwarden-refactor@v0.4 # recommended
+- uses: arkwarden-io/arkwarden-refactor@v0.1 # recommended
 ```
 
 Three tags are published for every release, and which one you pick is a real trade-off:
