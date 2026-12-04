@@ -806,6 +806,14 @@ describe("resolvePayload — JSON payload precedence", () => {
 });
 
 describe("resolvePayload — shell permission resolution", () => {
+  // CI runs this suite on a pull_request whose event file names the PR author and their
+  // association (a concealed org member reads as CONTRIBUTOR); these cases are about the
+  // inputs and the dispatched payload, so no workflow event is in play unless a test sets one.
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_EVENT_NAME", undefined);
+    vi.stubEnv("GITHUB_EVENT_PATH", undefined);
+  });
+
   const collaboratorEvent = JsonPayload.assert({
     "~arkwarden": true,
     version: "1.0.0",
