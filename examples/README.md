@@ -1,7 +1,7 @@
 # Arkwarden examples
 
 Copy-pasteable GitHub Actions workflows. Drop one into `.github/workflows/` and set
-your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published action at `arkwarden-io/arkwarden-refactor@v0.4` — the **minor** float, which picks up patches (0.4.0 → 0.4.1) but never crosses a breaking change. See
+your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published action at `arkwarden-io/arkwarden-refactor@v0.1` — the **minor** float, which picks up patches (0.1.0 → 0.1.1) but never crosses a breaking change. See
 [Versioning and pinning](../README.md#versioning-and-pinning) for why `@v0` is the wrong float before 1.0, and pin a commit SHA if your policy requires it.
 (Self-hosting a fork of the AGPL action? Swap in `<your-org>/arkwarden`.)
 

@@ -430,7 +430,7 @@ describe("the same address in two roots of one environment", () => {
             { severity: "high", rule_id: "trivy:AVD-1", type: "aws_vpc", id: "vpc-2" },
           ]);
           expect(graph.nodes.map((n: { id: string }) => n.id)).toEqual(["vpc-2", "sub-2"]);
-          // the pinned renderer reads roots since Arkwarden Diagram CLI 0.2.0, so they are passed on
+          // the pinned renderer reads roots (Arkwarden Diagram CLI 0.1.0), so they are passed on
           expect(
             graph.nodes.every((n: Record<string, unknown>) => typeof n.root === "string"),
           ).toBe(true);

@@ -88,7 +88,7 @@ jobs:
 
       - name: Arkwarden policy gate
         id: policy
-        uses: arkwarden-io/arkwarden-refactor@v0.4 # or a commit SHA for stricter supply-chain control
+        uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           mode: policygate # vetted, read-only — explains the verdict the Action computed
           model: opencode/big-pickle

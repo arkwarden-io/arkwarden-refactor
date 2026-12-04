@@ -61,7 +61,7 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run Arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
           # Forward the comment — Arkwarden reads the `@arkwarden fix …` scope from it.

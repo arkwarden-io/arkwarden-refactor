@@ -65,7 +65,7 @@ jobs:
 
       - name: Arkwarden compliance audit
         id: audit
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: complianceaudit # vetted, read-only — emits OSCAL, opens no PR
           # The controls your org must evidence; the audit leads with these.

@@ -70,7 +70,7 @@ jobs:
 
       - name: Assess (read-only scan)
         id: arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: assess
           scan_scope: diff # only the Terraform changed in this PR

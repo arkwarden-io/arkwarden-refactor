@@ -65,7 +65,7 @@ jobs:
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       - name: Arkwarden refresh sweep
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: RefreshRemediation
           max_prs: ${{ inputs.max_prs || '5' }}

@@ -82,7 +82,7 @@ jobs:
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       - name: Arkwarden daily security remediation
-        uses: arkwarden-io/arkwarden-refactor@v0.4 # or a commit SHA for stricter supply-chain control
+        uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           # `mode: remediate` ships the Action-owned vetted standard — no prompt.
           mode: remediate

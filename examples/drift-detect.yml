@@ -146,7 +146,7 @@ jobs:
 
       - name: Arkwarden drift detect
         id: drift
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
         env:

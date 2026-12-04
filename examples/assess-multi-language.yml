@@ -75,7 +75,7 @@ jobs:
 
       - name: Assess (Terraform-first, IaC-wide)
         id: arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.4
+        uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: assess
           # 'auto' (the default) detects and assesses every scannable IaC language

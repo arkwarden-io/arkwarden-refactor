@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-as": "0.1.0",
   "pull-request-title-pattern": "chore${scope}: release${component} ${version}",
   "group-pull-request-title-pattern": "chore${scope}: release${component} ${version}",
   "pull-request-header": "Automated release PR — merging this cuts the tag, publishes to npm and moves the float tags.",
@@ -31,6 +32,5 @@
         { "type": "style", "section": "Styling", "hidden": true }
       ]
     }
-  },
-  "bootstrap-sha": "fbabade3b42a0096e86829ea2e44096c5a512b4d"
+  }
 }
