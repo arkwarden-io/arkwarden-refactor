@@ -32,29 +32,29 @@ importers:
         specifier: 2.1.330
         version: 2.1.330
       '@arkwarden/attest':
-        specifier: ^0.1.0
-        version: 0.1.0(supports-color@7.2.0)
+        specifier: ^0.2.0
+        version: 0.2.0(supports-color@7.2.0)
       '@arkwarden/ci':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       '@arkwarden/core':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       '@arkwarden/crosswalk':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       '@arkwarden/models':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       '@arkwarden/policy-spec':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       '@arkwarden/report-contract':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       '@arkwarden/sandbox':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       '@biomejs/biome':
         specifier: 2.6.8
         version: 2.6.8
@@ -270,36 +270,36 @@ packages:
   '@ark/util@0.56.9':
     resolution: {integrity: sha512-/yA1me+AMmI75VaQ5owz1A1owopAJ0ZZFXy9SI1Q69kErJfxuglQBYjGeOTFyygJjZ9Rf4UjCtD5XTuEiNiGHw==}
 
-  '@arkwarden/attest@0.1.0':
-    resolution: {integrity: sha512-L31IP8eOou3xrfSixB4WjiAP7QSx2dW17zrBQJZQl/1DcwITD/hS59VJtrR6DtTYKPmfnqgL5rEe6EPnmldsow==}
+  '@arkwarden/attest@0.2.0':
+    resolution: {integrity: sha512-AxLpZRK00ET3lqiE7tIxloKbNXBhbb3l7GCXprSzjE3zZZC5vdbLNbjBcQ7GcP1t9GhLVnnvOgOBFgx018b5cg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/ci@0.1.0':
-    resolution: {integrity: sha512-T4ey5gGBwtL0+rvk3Ja2XQj1EwvbBuQDoyNrNTSOGWaCkXrH3N/6t8H750GqVTbssOVHB8WH18/on0pXOv30oA==}
+  '@arkwarden/ci@0.2.0':
+    resolution: {integrity: sha512-pv+q7cdyA5PxoOtpj61tDy6qn9meW0+glRrDG5tD0kVtjCb+JTihvj/WGVTKANmior3LvmQrtU8ioYbkI5ufeg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/core@0.1.0':
-    resolution: {integrity: sha512-qbRZgH9X861o+JsXbg/KqSNV2qKKyiUFxDafzF83Kin702TAB8fr3/SMCmGLyT8a/aWbjPZg8CGqpFCrKWKB9g==}
+  '@arkwarden/core@0.2.0':
+    resolution: {integrity: sha512-/TM12mLtDTL6KV5cQrdXdajHiaAaPUNv9gkCkemOPdHm7zCluPfytjVzfd9UA77SlYZ0xtY0pkRDTFbeBntFTw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/crosswalk@0.1.0':
-    resolution: {integrity: sha512-OWADYc1/O1ixquUz1UmuS7u/HO8ewUDo3p1M3AvKARWrf0ltjJ0LZOEc0pAFnEWaqtrR6AEHt9cq6UOOypFhzw==}
+  '@arkwarden/crosswalk@0.2.0':
+    resolution: {integrity: sha512-HdJWXpQcRss2Ju6uKRgSlwt0DUypIsnkdaXlgQZT2R4wVOB9yZkpRPbnX1ZqvV1stunWo8pp03xPRpFd/dU4dw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/models@0.1.0':
-    resolution: {integrity: sha512-XhsR/BV7eq3GdwkERn4NYqXdq0jedwhIe7lpBx0aQbfo3mXznFSJLBVL6iTCP49hSMmC5wf/WPvBe0h10Ea1eg==}
+  '@arkwarden/models@0.2.0':
+    resolution: {integrity: sha512-FLaSU0Yn6e/YhAdvIehKHjvCeNSQiczSfh60lhWHtHAxE2/DqSvAhHYnrSWhXScbdOH80AAXQXAg95JVwxhPjw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/policy-spec@0.1.0':
-    resolution: {integrity: sha512-voqvORYecFUGTvBgnlXMg50B+oG/8JSImaX0OCxija9pHm8+5re8ExkviA4ypLTaodEf24Y/L2lxSPG0RT19LA==}
+  '@arkwarden/policy-spec@0.2.0':
+    resolution: {integrity: sha512-Y05DfKORv2Vo9uThpTArw7c0mUdsV5sUZRaxi077QZJG0LzqvxX47w3zUfxdNCHyEDdJGidZ1vv1YxPKMAlzKw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/report-contract@0.1.0':
-    resolution: {integrity: sha512-lzg76WkwEpUKzI1n5YDhPMKtKZGJfNDMaHsO3dw6QNaD3WcyAuXA3eJpGuGspaiS0HFEeM3/TEbW24pbzPFoQg==}
+  '@arkwarden/report-contract@0.2.0':
+    resolution: {integrity: sha512-9vUbj6Tpt+iarUGW6p3YHM6XWNpNWC8lLtj8XuiJnDwZ6FWIYuXFRvbXaQhVI84QGbKmMB7vz0Lg27EmzDvkvg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.1.0':
-    resolution: {integrity: sha512-iVuqwzJq2jgmj1sp2QtsClAh+NSxHcfcQ54oBFcDKI8oja2o0XCQvN1ciWk2eD3qfpn3lLdJZPLIoYXhw3+gCA==}
+  '@arkwarden/sandbox@0.2.0':
+    resolution: {integrity: sha512-9gbdjI2AYgatL1d7EqIg/FkxFzclVxY/yWZrgHLuDV2isJc30j5Oyi/by7NPUq9xFI+y4hguAvTzkYZzQ4WM1w==}
     engines: {node: '>=24'}
 
   '@azure/abort-controller@2.2.0':
@@ -3305,38 +3305,38 @@ snapshots:
 
   '@ark/util@0.56.9': {}
 
-  '@arkwarden/attest@0.1.0(supports-color@7.2.0)':
+  '@arkwarden/attest@0.2.0(supports-color@7.2.0)':
     dependencies:
-      '@arkwarden/core': 0.1.0
+      '@arkwarden/core': 0.2.0
       '@sigstore/bundle': 5.0.1
       '@sigstore/sign': 5.1.0(supports-color@7.2.0)
     transitivePeerDependencies:
       - kerberos
       - supports-color
 
-  '@arkwarden/ci@0.1.0':
+  '@arkwarden/ci@0.2.0':
     dependencies:
-      '@arkwarden/core': 0.1.0
-      '@arkwarden/sandbox': 0.1.0
+      '@arkwarden/core': 0.2.0
+      '@arkwarden/sandbox': 0.2.0
 
-  '@arkwarden/core@0.1.0':
+  '@arkwarden/core@0.2.0':
     dependencies:
       semver: 7.8.6
 
-  '@arkwarden/crosswalk@0.1.0': {}
+  '@arkwarden/crosswalk@0.2.0': {}
 
-  '@arkwarden/models@0.1.0': {}
+  '@arkwarden/models@0.2.0': {}
 
-  '@arkwarden/policy-spec@0.1.0':
+  '@arkwarden/policy-spec@0.2.0':
     dependencies:
-      '@arkwarden/crosswalk': 0.1.0
-      '@arkwarden/report-contract': 0.1.0
+      '@arkwarden/crosswalk': 0.2.0
+      '@arkwarden/report-contract': 0.2.0
 
-  '@arkwarden/report-contract@0.1.0': {}
+  '@arkwarden/report-contract@0.2.0': {}
 
-  '@arkwarden/sandbox@0.1.0':
+  '@arkwarden/sandbox@0.2.0':
     dependencies:
-      '@arkwarden/core': 0.1.0
+      '@arkwarden/core': 0.2.0
 
   '@azure/abort-controller@2.2.0':
     dependencies:
