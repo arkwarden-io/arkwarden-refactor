@@ -109,7 +109,7 @@ export function formatBillingErrorSummary(error: BillingError, owner: string): s
     return [
       `**Add a card to start using ${PRODUCT_NAME} Router.**`,
       "",
-      "Router proxies OpenRouter at raw cost — no platform markup. Add a card and we'll auto-reload your wallet so runs keep flowing.",
+      "Add a card and we'll auto-reload your wallet so runs keep flowing.",
       "",
       `[Add a card →](${billingConsoleUrl(owner, "model-access")})`,
     ].join("\n");

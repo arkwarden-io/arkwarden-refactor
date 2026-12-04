@@ -42,6 +42,9 @@ export type ProxyMintResult =
       /** When the token stops verifying (epoch ms), from the mint's `expires_at`. Absent when the
        *  Cloud did not send a readable one. */
       expiresAtMs?: number;
+      /** The factor the Cloud says a run's reported cost is metered at (the mint's `cost_scale`).
+       *  Opaque data: the engine applies it and never derives it. Absent when the Cloud sent none. */
+      costScale?: number;
     }
   | {
       ok: false;
@@ -83,11 +86,22 @@ function parseExpiry(raw: unknown): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
+/** The mint's `cost_scale` as a usable factor, or undefined when absent or not a finite positive number. */
+function parseCostScale(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
+}
+
 /** Classify a `/api/proxy-token` response. Pure given the status + parsed body
  *  (aside from the optional `ARKWARDEN_MODEL_PROXY_ALLOWED_HOSTS` host pin). */
 export function classifyProxyMint(
   status: number,
-  body: { token?: unknown; endpoint?: unknown; code?: unknown; expires_at?: unknown } | null,
+  body: {
+    token?: unknown;
+    endpoint?: unknown;
+    code?: unknown;
+    expires_at?: unknown;
+    cost_scale?: unknown;
+  } | null,
 ): ProxyMintResult {
   if (
     status === 200 &&
@@ -98,11 +112,13 @@ export function classifyProxyMint(
     isSafeProxyEndpoint(body.endpoint)
   ) {
     const expiresAtMs = parseExpiry(body.expires_at);
+    const costScale = parseCostScale(body.cost_scale);
     return {
       ok: true,
       token: body.token,
       endpoint: body.endpoint,
       ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
+      ...(costScale === undefined ? {} : { costScale }),
     };
   }
   // 402 = router_requires_card (no payment method); 403 = the requested managed
@@ -158,19 +174,9 @@ async function mintProxyToken(opts: {
       body: JSON.stringify(opts.model ? { model: opts.model } : {}),
     });
     // `code` is carried too: it is what separates the two 501s (see classifyProxyMint).
-    let body: {
-      token?: unknown;
-      endpoint?: unknown;
-      code?: unknown;
-      expires_at?: unknown;
-    } | null = null;
+    let body: Parameters<typeof classifyProxyMint>[1] = null;
     try {
-      body = (await res.json()) as {
-        token?: unknown;
-        endpoint?: unknown;
-        code?: unknown;
-        expires_at?: unknown;
-      };
+      body = (await res.json()) as Parameters<typeof classifyProxyMint>[1];
     } catch {
       body = null;
     }
@@ -210,6 +216,7 @@ type ManagedProxySession = {
   credential: string;
   model: string;
   expiresAtMs: number | undefined;
+  costScale: number | undefined;
   inflight: Promise<boolean> | undefined;
 };
 
@@ -224,26 +231,13 @@ export function hasManagedProxySession(): boolean {
 }
 
 /**
- * What the managed route bills per dollar of Anthropic list price, as the Cloud's rate card
- * prices it: Bedrock's regional (geo) endpoints carry a 10% premium over the global rates
- * Claude Code prices its `total_cost_usd` at, and the customer is billed that cost plus 15%.
- * 1.10 x 1.15 = 1.265.
- *
- * The rate card lives in the Cloud and no endpoint serves it to the engine, so this is a
- * copy; change it together with `managedCost.markup` and the geo rows in the Cloud's
- * model-rates.json. It is a ceiling for the cap, not an invoice: a cache read on Opus 5.5 and
- * Sonnet 5.5 is billed at 0.05x input where Claude Code counts 0.1x, so a cache-heavy run
- * trips the cap a little early, which is the safe side for a spend limit.
+ * The factor that turns the cost the harness reports into the cost the run is metered at, as the
+ * Cloud returned it with the token. On the managed route it is that value; on a BYO key, or when the
+ * Cloud sent none, it is 1: the reported cost as it stands. The cost quota counts the scaled figure,
+ * so the limit a user sets is in the units they are billed in; the Cloud enforces the real limit.
  */
-export const MANAGED_ROUTE_COST_MULTIPLIER = 1.1 * 1.15;
-
-/**
- * The factor that turns the cost the harness reports into what this run is billed: the managed
- * multiplier when the proxy route is engaged, 1 on a BYO key, where the provider's own price
- * is the bill.
- */
-export function managedCostMultiplier(): number {
-  return managedSession ? MANAGED_ROUTE_COST_MULTIPLIER : 1;
+export function usageCostScale(): number {
+  return managedSession?.costScale ?? 1;
 }
 
 /** Forget the managed route (tests, and a new run in the same process). */
@@ -282,6 +276,7 @@ export async function refreshManagedProxyToken(
       // Only the token: the endpoint is the one the run started on.
       applyModelEnv({ [PROXY_AUTH_TOKEN_ENV]: result.token });
       session.expiresAtMs = result.expiresAtMs;
+      session.costScale = result.costScale ?? session.costScale;
       return true;
     } catch {
       return false;
@@ -344,6 +339,7 @@ export async function applyManagedProxy(input: {
       credential: input.credential,
       model,
       expiresAtMs: result.expiresAtMs,
+      costScale: result.costScale,
       inflight: undefined,
     };
     return {

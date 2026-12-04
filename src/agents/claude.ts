@@ -104,8 +104,8 @@ import { arkwardenMcpName } from "#app/external";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import {
   hasManagedProxySession,
-  managedCostMultiplier,
   refreshManagedProxyToken,
+  usageCostScale,
 } from "#app/utils/agent/proxyModel";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
@@ -736,9 +736,9 @@ function afterModel(state: ClaudeRunState, call: { callId?: string; settles?: bo
     source: state.quotaSource,
     callId: call.callId,
     usage: state.accumulatedTokens,
-    // What the cap guards is what the customer is billed. On the managed route that is more than
-    // the list-price figure Claude Code reports, so the quota counts the billed equivalent.
-    costUsd: state.accumulatedCostUsd * managedCostMultiplier(),
+    // What the cap guards is what the run is billed, which on the managed route is not the figure
+    // Claude Code reports: the Cloud returns the factor with the token, and the quota counts that.
+    costUsd: state.accumulatedCostUsd * usageCostScale(),
     settles: call.settles,
   });
 }

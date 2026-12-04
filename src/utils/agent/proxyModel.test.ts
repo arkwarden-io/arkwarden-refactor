@@ -6,13 +6,13 @@ import {
   applyModelEnv,
   classifyProxyMint,
   hasManagedProxySession,
-  MANAGED_ROUTE_COST_MULTIPLIER,
-  managedCostMultiplier,
   managedProxyEnv,
   managedProxyModel,
+  type ProxyMint,
   type ProxyMintResult,
   refreshManagedProxyToken,
   resetManagedProxySession,
+  usageCostScale,
 } from "#app/utils/agent/proxyModel";
 
 const fakeAgent = { name: "claude" } as unknown as Agent;
@@ -346,24 +346,58 @@ describe("refreshManagedProxyToken", () => {
   });
 });
 
-describe("managedCostMultiplier", () => {
+describe("usageCostScale", () => {
   afterEach(() => resetManagedProxySession());
 
-  it("is 1 on a BYO key, where the provider's own price is the bill", () => {
-    expect(managedCostMultiplier()).toBe(1);
-  });
-
-  it("is the geo premium times the markup once the managed route is engaged", async () => {
-    await applyManagedProxy({
+  const engage = (costScale?: number) =>
+    applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
       credential: "akw_x",
       resolveAgent,
-      mint: async () => ({ ok: true, token: "tmpx_t", endpoint: "https://proxy" }),
+      mint: async () => ({
+        ok: true,
+        token: "tmpx_t",
+        endpoint: "https://proxy",
+        ...(costScale === undefined ? {} : { costScale }),
+      }),
     });
-    expect(managedCostMultiplier()).toBe(MANAGED_ROUTE_COST_MULTIPLIER);
-    expect(MANAGED_ROUTE_COST_MULTIPLIER).toBeCloseTo(1.265, 10);
-    // a $50 list-price run is billed about $63, so a $50 cap must trip before it reaches that
-    expect(50 * managedCostMultiplier()).toBeGreaterThan(63);
+
+  it("is 1 on a BYO key, where the provider's own price is the bill", () => {
+    expect(usageCostScale()).toBe(1);
+  });
+
+  it("is whatever the Cloud returned with the token once the managed route is engaged", async () => {
+    await engage(2.5);
+    expect(usageCostScale()).toBe(2.5);
+  });
+
+  it("is 1 when the Cloud sent none", async () => {
+    await engage();
+    expect(usageCostScale()).toBe(1);
+  });
+
+  it("follows the factor a fresh token carries", async () => {
+    await engage(2);
+    const mint: ProxyMint = async () => ({
+      ok: true,
+      token: "tmpx_new",
+      endpoint: "https://proxy",
+      costScale: 3,
+    });
+    expect(await refreshManagedProxyToken({ force: true, mint })).toBe(true);
+    expect(usageCostScale()).toBe(3);
+  });
+
+  it("is read from the mint's cost_scale, and ignored unless a finite positive number", () => {
+    const body = (cost_scale: unknown) => ({
+      token: "tmpx_t",
+      endpoint: "https://proxy.example",
+      cost_scale,
+    });
+    expect(classifyProxyMint(200, body(2))).toMatchObject({ ok: true, costScale: 2 });
+    for (const bad of [0, -1, Number.NaN, "2", null, undefined]) {
+      expect(classifyProxyMint(200, body(bad))).not.toHaveProperty("costScale");
+    }
   });
 });
