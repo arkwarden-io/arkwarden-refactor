@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { $git, $gitFetchWithDeepen } from "@arkwarden-io/ci/gitAuth";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { $, $async } from "@arkwarden-io/sandbox/shell";
+import { $git, $gitFetchWithDeepen } from "@arkwarden/ci/gitAuth";
+import { errorMessage } from "@arkwarden/core/errors";
+import { $, $async } from "@arkwarden/sandbox/shell";
 import { regex } from "arkregex";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";

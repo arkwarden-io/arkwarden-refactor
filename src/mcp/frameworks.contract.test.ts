@@ -13,7 +13,7 @@ import { describeWithSibling } from "../../test/siblings.ts";
  * Framework registry contract — the ENGINE side.
  *
  * The registry metadata this module shares with the Cloud pack (arkwarden-cloud
- * `src/domain/crosswalk/pack.ts`) is `@arkwarden-io/crosswalk` — declared
+ * `src/domain/crosswalk/pack.ts`) is `@arkwarden/crosswalk` — declared
  * once, resolved by both. `FRAMEWORKS` here is that registry with this repo's own
  * `reviewed` dates attached, so the two sides can no longer hold different values
  * for a framework at all.

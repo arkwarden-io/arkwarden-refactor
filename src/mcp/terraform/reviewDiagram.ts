@@ -33,7 +33,7 @@
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import { changedTerraformBlocks } from "#app/mcp/changeSummary";
 import { fetchDiagramRenderer, type RendererFetchDeps } from "#app/mcp/terraform/diagramRenderer";
 import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";

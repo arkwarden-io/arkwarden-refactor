@@ -1,4 +1,4 @@
-import { isSensitiveEnvName } from "@arkwarden-io/core/secrets";
+import { isSensitiveEnvName } from "@arkwarden/core/secrets";
 import { describe, expect, it } from "vitest";
 import { KEYLESS_SIGNING_ENV, keylessSigningEnabled } from "#app/mcp/terraform/keyless";
 

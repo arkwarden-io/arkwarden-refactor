@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { resolveEnv } from "@arkwarden-io/core/secrets";
+import { resolveEnv } from "@arkwarden/core/secrets";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkFilesBySuffix } from "#app/mcp/modules";

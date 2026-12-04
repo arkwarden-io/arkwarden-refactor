@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { VERTEX_MODEL_ID_ENV } from "@arkwarden-io/models/catalog";
+import { VERTEX_MODEL_ID_ENV } from "@arkwarden/models/catalog";
 import { PRODUCT_SLUG } from "#app/brand";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { hasEnvVar } from "#app/utils/env";

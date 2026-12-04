@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { modelAliases, resolveCliModel } from "@arkwarden-io/models/catalog";
+import { modelAliases, resolveCliModel } from "@arkwarden/models/catalog";
 import { config } from "dotenv";
 import { installFromNpmTarball } from "#app/utils/setup/install";
 import { getDevDependencyVersion } from "#app/utils/setup/version";

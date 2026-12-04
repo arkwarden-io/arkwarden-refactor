@@ -91,21 +91,7 @@ distinction has mattered). The publish is idempotent: a version npm already has
 is skipped, the SBOM re-attaches with `--clobber`, and the float tags move via
 the PAT (they usually target a non-HEAD commit in recovery — see above).
 
-## Consuming `@arkwarden-io/*` (GitHub Packages, restricted)
+## Consuming `@arkwarden/*` (public npm)
 
-- **CI**: each workflow's own `GITHUB_TOKEN` with `packages: read` + setup-node
-  `registry-url`/`scope`; every package grants this repo Read under its
-  "Manage Actions access". The release workflow is the exception — it appends a
-  `GH_PACKAGES_TOKEN` credential line instead, because `NODE_AUTH_TOKEN` must
-  stay unset (see the workflow comments, including why the leading newline in
-  that append is load-bearing).
-- **Local dev**: a **classic** PAT with only `read:packages` in `~/.npmrc`
-  (GitHub Packages' npm endpoint does not accept fine-grained PATs):
-
-  ```ini
-  @arkwarden-io:registry=https://npm.pkg.github.com
-  //npm.pkg.github.com/:_authToken=<classic PAT>
-  ```
-
-The repo `.npmrc` carries only the scope→registry mapping — no credentials are
-ever committed.
+The packages are public on registry.npmjs.org, so `pnpm install` needs no token, no scope
+mapping and no `packages: read` permission, locally or in CI.

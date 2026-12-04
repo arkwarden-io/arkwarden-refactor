@@ -4,7 +4,7 @@
  * after resolving the agent + model + payload.
  */
 
-import { TIMEOUT_DISABLED } from "@arkwarden-io/core/time";
+import { TIMEOUT_DISABLED } from "@arkwarden/core/time";
 import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import { actionEnv } from "#app/utils/processEnv";

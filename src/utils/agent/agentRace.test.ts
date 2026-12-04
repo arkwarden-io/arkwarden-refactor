@@ -1,4 +1,4 @@
-import { TIMEOUT_DISABLED } from "@arkwarden-io/core/time";
+import { TIMEOUT_DISABLED } from "@arkwarden/core/time";
 import { describe, expect, it, vi } from "vitest";
 import { raceAgentRun } from "#app/utils/agent/agentRace";
 

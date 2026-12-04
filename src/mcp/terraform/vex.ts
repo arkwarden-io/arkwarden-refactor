@@ -1,4 +1,4 @@
-import type { EvidenceSubject } from "@arkwarden-io/attest/envelope";
+import type { EvidenceSubject } from "@arkwarden/attest/envelope";
 import { TOOL_NAME, VEX_FILE } from "#app/brand";
 import { deterministicUuid } from "#app/mcp/terraform/oscal";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";

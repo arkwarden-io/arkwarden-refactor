@@ -41,7 +41,7 @@ vi.mock("#app/prep/installNodeDependencies", () => ({
 vi.mock("#app/prep/installPythonDependencies", () => ({
   installPythonDependencies: delegate(1),
 }));
-vi.mock("@arkwarden-io/sandbox/subprocess", () => ({ spawn: spawnMock }));
+vi.mock("@arkwarden/sandbox/subprocess", () => ({ spawn: spawnMock }));
 vi.mock("#app/utils/cli", () => ({ log: logMock }));
 
 const { runPrepPhase } = await import("#app/prep/index");

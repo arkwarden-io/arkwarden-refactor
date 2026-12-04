@@ -7,18 +7,18 @@ export type {
   CreateProgressCommentTarget,
   ProgressComment,
   ProgressCommentType,
-} from "@arkwarden-io/ci/progressComment";
+} from "@arkwarden/ci/progressComment";
 export {
   createProgressComment,
   deleteProgressCommentApi,
   getProgressComment,
   updateProgressComment,
-} from "@arkwarden-io/ci/progressComment";
+} from "@arkwarden/ci/progressComment";
 export {
   isValidTimeString,
   parseTimeString,
   TIMEOUT_DISABLED,
-} from "@arkwarden-io/core/time";
+} from "@arkwarden/core/time";
 export type {
   AuthorPermission,
   ModelAlias,

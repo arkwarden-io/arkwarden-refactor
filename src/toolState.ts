@@ -1,10 +1,10 @@
-import type { DiffCoverageState } from "@arkwarden-io/ci/diffCoverage";
+import type { DiffCoverageState } from "@arkwarden/ci/diffCoverage";
 import {
   type ProgressComment,
   type ProgressCommentType,
   parseProgressComment,
-} from "@arkwarden-io/ci/progressComment";
-import type { AgentUsage } from "@arkwarden-io/models/usage";
+} from "@arkwarden/ci/progressComment";
+import type { AgentUsage } from "@arkwarden/models/usage";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { StagedReview } from "#app/mcp/review";
 import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";

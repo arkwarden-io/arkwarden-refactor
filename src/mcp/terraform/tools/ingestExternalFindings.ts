@@ -1,6 +1,6 @@
 import { basename, isAbsolute, join, relative } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
+import { errorMessage } from "@arkwarden/core/errors";
+import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";

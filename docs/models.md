@@ -4,7 +4,7 @@
 <!-- Regenerate with `pnpm docs:models` after changing the model catalog. -->
 
 Arkwarden resolves models through the curated alias registry in
-`@arkwarden-io/models/catalog`. Users select a model by **alias slug**
+`@arkwarden/models/catalog`. Users select a model by **alias slug**
 (e.g. `anthropic/claude-fable`), which resolves to a concrete model id —
 so version bumps happen in the catalog, not in every workflow file.
 
@@ -72,7 +72,7 @@ Env vars: `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`.
 
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
-| `google/gemini-pro` | Gemini Pro | `google/gemini-4-argon` | `openrouter/google/gemini-4-argon` | **preferred** (auto-select pick) |
+| `google/gemini-pro` | Gemini Pro | `google/gemini-4-carbon` | `openrouter/google/gemini-4-carbon` | **preferred** (auto-select pick) |
 | `google/gemini-flash` | Gemini Flash | `google/gemini-3.8-flash` | `openrouter/google/gemini-3.8-flash` | — |
 
 ## xAI (`xai/`)
@@ -120,7 +120,7 @@ Env vars: `OPENCODE_API_KEY`.
 | `opencode/gpt` | GPT | `opencode/gpt-5.5` | `openrouter/openai/gpt-5.5` | deprecated — resolves via `opencode/gpt-sol` |
 | `opencode/gpt-mini` | GPT Mini | `opencode/gpt-5.4-mini` | `openrouter/openai/gpt-5.4-mini` | deprecated — resolves via `opencode/gpt-luna` |
 | `opencode/gpt-5.4` | GPT 5.4 | `opencode/gpt-5.4` | `openrouter/openai/gpt-5.4` | deprecated — resolves via `opencode/gpt-sol` |
-| `opencode/gemini-pro` | Gemini Pro | `opencode/gemini-4-argon` | `openrouter/google/gemini-4-argon` | — |
+| `opencode/gemini-pro` | Gemini Pro | `opencode/gemini-4-carbon` | `openrouter/google/gemini-4-carbon` | — |
 | `opencode/gemini-flash` | Gemini Flash | `opencode/gemini-3.8-flash` | `openrouter/google/gemini-3.8-flash` | — |
 | `opencode/grok` | Grok | `opencode/grok-4.7` | `openrouter/x-ai/grok-4.7` | — |
 | `opencode/kimi-k3` | Kimi K3 | `opencode/kimi-k3.1-pro` | `openrouter/moonshotai/kimi-k3.1-pro` | review subagents run on `opencode/kimi-k2` |
@@ -173,7 +173,7 @@ Env vars: `OPENROUTER_API_KEY`.
 | `openrouter/gpt-mini` | GPT Mini | `openrouter/openai/gpt-5.4-mini` | `openrouter/openai/gpt-5.4-mini` | deprecated — resolves via `openrouter/gpt-luna` |
 | `openrouter/gpt-5.4` | GPT 5.4 | `openrouter/openai/gpt-5.4` | `openrouter/openai/gpt-5.4` | deprecated — resolves via `openrouter/gpt-sol` |
 | `openrouter/o4-mini` | O4 Mini | `openrouter/openai/o4-mini` | `openrouter/openai/o4-mini` | deprecated — resolves via `openrouter/gpt-luna` |
-| `openrouter/gemini-pro` | Gemini Pro | `openrouter/google/gemini-4-argon` | `openrouter/google/gemini-4-argon` | — |
+| `openrouter/gemini-pro` | Gemini Pro | `openrouter/google/gemini-4-carbon` | `openrouter/google/gemini-4-carbon` | — |
 | `openrouter/gemini-flash` | Gemini Flash | `openrouter/google/gemini-3.8-flash` | `openrouter/google/gemini-3.8-flash` | — |
 | `openrouter/grok` | Grok | `openrouter/x-ai/grok-4.7` | `openrouter/x-ai/grok-4.7` | — |
 | `openrouter/deepseek-pro` | DeepSeek Pro | `openrouter/deepseek/deepseek-v4-pro-0813` | `openrouter/deepseek/deepseek-v4-pro-0813` | — |
@@ -196,7 +196,7 @@ Env vars: `AI_GATEWAY_API_KEY`.
 | `vercel/gpt-sol` | GPT Sol | `vercel/openai/gpt-6-sol` | — | — |
 | `vercel/gpt-terra` | GPT Terra | `vercel/openai/gpt-5.6-terra` | — | — |
 | `vercel/gpt-luna` | GPT Luna | `vercel/openai/gpt-6-luna` | — | — |
-| `vercel/gemini-pro` | Gemini Pro | `vercel/google/gemini-4-argon` | — | — |
+| `vercel/gemini-pro` | Gemini Pro | `vercel/google/gemini-4-carbon` | — | — |
 | `vercel/gemini-flash` | Gemini Flash | `vercel/google/gemini-3.8-flash` | — | — |
 | `vercel/deepseek-pro` | DeepSeek Pro | `vercel/deepseek/deepseek-v4-pro-0813` | — | — |
 | `vercel/deepseek-flash` | DeepSeek Flash | `vercel/deepseek/deepseek-v4.1-flash` | — | — |

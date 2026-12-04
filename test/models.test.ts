@@ -3,7 +3,7 @@ import {
   modelAliases,
   resolveCliModel,
   resolveDisplayAlias,
-} from "@arkwarden-io/models/catalog";
+} from "@arkwarden/models/catalog";
 import { describe, expect, it } from "vitest";
 
 // ── pure alias-registry invariants ──────────────────────────────────────────────

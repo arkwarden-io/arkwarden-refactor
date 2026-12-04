@@ -14,7 +14,7 @@
 // `GIT_CONFIG_COUNT` entries. The repository's own `.git/config` is still read; it is
 // sealed read-only in the shell.
 
-import { $, $async } from "@arkwarden-io/sandbox/shell";
+import { $, $async } from "@arkwarden/sandbox/shell";
 
 /**
  * Environment that makes git read neither the user's nor the system's configuration, nor

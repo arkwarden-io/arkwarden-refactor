@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { createTokenQuota, TokenQuotaExceededError } from "@arkwarden-io/models/tokenQuota";
+import { createTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
 import {
   type AssistantMessage,
   createOpencodeClient,
@@ -115,8 +115,8 @@ vi.mock("#app/utils/setup/terraformMcp", async (importOriginal) => {
   return { ...actual, resolveTerraformMcp: () => terraformMcpState.resolution };
 });
 // child tracking installs process-wide signal handlers.
-vi.mock("@arkwarden-io/sandbox/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@arkwarden-io/sandbox/subprocess")>();
+vi.mock("@arkwarden/sandbox/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/subprocess")>();
   return { ...actual, trackChild: vi.fn(), untrackChild: vi.fn() };
 });
 // the SSE reconnect loop and the prompt transport retry sleep between

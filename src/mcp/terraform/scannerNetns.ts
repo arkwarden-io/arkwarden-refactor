@@ -41,7 +41,7 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { join } from "node:path";
-import { resolveEnv } from "@arkwarden-io/core/secrets";
+import { resolveEnv } from "@arkwarden/core/secrets";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import { runnerEnv } from "#app/utils/processEnv";

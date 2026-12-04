@@ -1,6 +1,6 @@
-import { resolveGit } from "@arkwarden-io/ci/gitAuth";
-import { Timer } from "@arkwarden-io/core/timer";
-import { onExitSignal } from "@arkwarden-io/sandbox/exitHandler";
+import { resolveGit } from "@arkwarden/ci/gitAuth";
+import { Timer } from "@arkwarden/core/timer";
+import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { configureShellNetwork } from "#app/mcp/shellNetwork";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";

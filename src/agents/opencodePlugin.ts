@@ -40,7 +40,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { WRITE_GATE_HELPERS_SOURCE } from "@arkwarden-io/sandbox/writeGateSource";
+import { WRITE_GATE_HELPERS_SOURCE } from "@arkwarden/sandbox/writeGateSource";
 import { GATE_CORE_SOURCE } from "#app/agents/gateCore";
 import { DEFAULT_WEB_FETCH_HOSTS, WEB_FETCH_GATE_HELPERS_SOURCE } from "#app/agents/webFetchPolicy";
 import { PRODUCT_NAME } from "#app/brand";

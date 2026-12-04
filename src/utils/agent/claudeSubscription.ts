@@ -1,4 +1,4 @@
-import { resolveModelSlug } from "@arkwarden-io/models/catalog";
+import { resolveModelSlug } from "@arkwarden/models/catalog";
 
 /**
  * identity block Anthropic's OAuth gate validates on `/v1/messages` calls

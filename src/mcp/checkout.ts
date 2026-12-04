@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { countLines, createDiffCoverageState } from "@arkwarden-io/ci/diffCoverage";
-import { $git, $gitFetchWithDeepen } from "@arkwarden-io/ci/gitAuth";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { retry } from "@arkwarden-io/core/retry";
+import { countLines, createDiffCoverageState } from "@arkwarden/ci/diffCoverage";
+import { $git, $gitFetchWithDeepen } from "@arkwarden/ci/gitAuth";
+import { errorMessage } from "@arkwarden/core/errors";
+import { retry } from "@arkwarden/core/retry";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";

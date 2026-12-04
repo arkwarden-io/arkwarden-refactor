@@ -23,8 +23,8 @@
  * runtime has a pre-call signal worth acting on, and nothing yet needs a tool
  * result or an error as a hook rather than as a return value.
  */
-import type { RunCostQuota } from "@arkwarden-io/models/costQuota";
-import type { RunTokenQuota } from "@arkwarden-io/models/tokenQuota";
+import type { RunCostQuota } from "@arkwarden/models/costQuota";
+import type { RunTokenQuota } from "@arkwarden/models/tokenQuota";
 import { CallCapExceededError, type RunCallCap } from "#app/agents/callCap";
 import { observeCostQuota, observeTokenQuota } from "#app/agents/harness";
 import type { TokenUsage } from "#app/agents/quotaTokens";

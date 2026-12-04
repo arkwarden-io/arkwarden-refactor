@@ -5,12 +5,12 @@ const { sharedEnsureMock, spawnMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(),
 }));
 
-vi.mock("@arkwarden-io/core/packageManager", () => ({
+vi.mock("@arkwarden/core/packageManager", () => ({
   ensurePackageManager: sharedEnsureMock,
   packageManagerBinDir: vi.fn(),
   resolvePackageManagerSpec: vi.fn(),
 }));
-vi.mock("@arkwarden-io/sandbox/subprocess", () => ({ spawn: spawnMock }));
+vi.mock("@arkwarden/sandbox/subprocess", () => ({ spawn: spawnMock }));
 
 import { ensurePackageManager, provisioningCwd } from "#app/utils/setup/packageManager";
 

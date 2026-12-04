@@ -4,7 +4,7 @@ type OnError = (r: { status: number; stdout: string; stderr: string; error?: str
 const shellMock = vi.hoisted(() => vi.fn());
 const readFilesMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@arkwarden-io/sandbox/shell", () => ({ $: shellMock }));
+vi.mock("@arkwarden/sandbox/shell", () => ({ $: shellMock }));
 vi.mock("#app/mcp/terraform/subprocess", () => ({ readGitFilesAtRef: readFilesMock }));
 
 import { gitShowManyOrNull, gitShowOrNull } from "#app/mcp/gitShow";

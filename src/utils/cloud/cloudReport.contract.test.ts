@@ -1,5 +1,5 @@
-import { reportWireContract } from "@arkwarden-io/report-contract/contract";
-import { REVIEW_GATE_VERDICTS } from "@arkwarden-io/report-contract/enums";
+import { reportWireContract } from "@arkwarden/report-contract/contract";
+import { REVIEW_GATE_VERDICTS } from "@arkwarden/report-contract/enums";
 import { describe, expect, it, vi } from "vitest";
 import { emittableControlIds } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
@@ -19,7 +19,7 @@ import {
  *
  * The enum sets, field names and caps that this module and the Cloud's
  * `reportSchema` (arkwarden-cloud `src/domain/wire/schemas.ts`) must agree on are
- * `@arkwarden-io/report-contract`. Both repos build from it, so the seam is no
+ * `@arkwarden/report-contract`. Both repos build from it, so the seam is no
  * longer two declarations held together by a fixture — and
  * `contracts/report-wire.json` is gone from both, because a committed copy beside
  * the package that generates it is exactly the second source of truth the fixture
@@ -141,7 +141,7 @@ describe("report wire contract — engine side", () => {
     // to read as "passing" on the strength of nothing at all.
     expect(
       emittableControlIds(),
-      "the engine's emittable compliance[] control ids differ from @arkwarden-io/report-contract — " +
+      "the engine's emittable compliance[] control ids differ from @arkwarden/report-contract — " +
         "add the Cloud pack rows FIRST, then the package, then bump this engine.",
     ).toEqual(contract.control_ids);
   });

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
+import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";

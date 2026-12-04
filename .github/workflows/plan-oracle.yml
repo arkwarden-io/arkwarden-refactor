@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -80,11 +79,7 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
-          registry-url: "https://npm.pkg.github.com"
-          scope: "@arkwarden-io"
       - run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Pinned by VERSION *and* by checksum. A setup action pinned only by SHA
       # still resolves whatever terraform its inputs ask for; verifying the

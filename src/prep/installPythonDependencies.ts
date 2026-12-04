@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawn } from "@arkwarden-io/sandbox/subprocess";
+import { spawn } from "@arkwarden/sandbox/subprocess";
 import { runInstall } from "#app/prep/runInstall";
 import {
   PROBE_TIMEOUT_MS,

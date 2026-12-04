@@ -1,13 +1,13 @@
 /**
  * Typed accessors for process env.
  *
- * Provider API-key names live in `@arkwarden-io/models/catalog`; the Cloud
+ * Provider API-key names live in `@arkwarden/models/catalog`; the Cloud
  * host/allowlist in `cloudFetchCore.ts`.
  */
-import { readEnvDir, requireEnvDir } from "@arkwarden-io/core/env";
+import { readEnvDir, requireEnvDir } from "@arkwarden/core/env";
 import { ENV_PREFIX, PRODUCT_SLUG } from "#app/brand";
 
-export { githubContext, hasEnvVar, readEnv } from "@arkwarden-io/core/env";
+export { githubContext, hasEnvVar, readEnv } from "@arkwarden/core/env";
 
 /** The action's shared temp dir env var, created by `createTempDirectory()` in setup.ts. */
 export const TEMP_DIR_ENV = `${ENV_PREFIX}TEMP_DIR`;

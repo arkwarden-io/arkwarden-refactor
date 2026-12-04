@@ -3,7 +3,7 @@ import {
   modelAliases,
   providers,
   resolveDisplayAlias,
-} from "@arkwarden-io/models/catalog";
+} from "@arkwarden/models/catalog";
 import { PRODUCT_NAME } from "#app/brand";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { UserFacingLanguage } from "#app/utils/config/payload";

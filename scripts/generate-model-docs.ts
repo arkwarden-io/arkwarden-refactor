@@ -1,6 +1,6 @@
 /**
  * Generates `docs/models.md` from the alias registry in
- * `@arkwarden-io/models/catalog`, so the supported-model list in docs can
+ * `@arkwarden/models/catalog`, so the supported-model list in docs can
  * never drift from the code: the catalog is the single source of truth and the
  * doc is a render of it.
  *
@@ -14,7 +14,7 @@
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type ModelAlias, modelAliases, providers } from "@arkwarden-io/models/catalog";
+import { type ModelAlias, modelAliases, providers } from "@arkwarden/models/catalog";
 import { tableCell } from "#app/utils/markdownTable";
 
 function aliasNotes(alias: ModelAlias): string {
@@ -58,7 +58,7 @@ export function renderModelDocs(): string {
   lines.push("");
   lines.push(
     "Arkwarden resolves models through the curated alias registry in",
-    "`@arkwarden-io/models/catalog`. Users select a model by **alias slug**",
+    "`@arkwarden/models/catalog`. Users select a model by **alias slug**",
     "(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —",
     "so version bumps happen in the catalog, not in every workflow file.",
   );

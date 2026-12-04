@@ -1,5 +1,5 @@
-import { createCostQuota } from "@arkwarden-io/models/costQuota";
-import { createTokenQuota, TokenQuotaExceededError } from "@arkwarden-io/models/tokenQuota";
+import { createCostQuota } from "@arkwarden/models/costQuota";
+import { createTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
 import { describe, expect, it, vi } from "vitest";
 import { CallCapExceededError, createCallCap } from "#app/agents/callCap";
 import { GATE_CORE_SOURCE } from "#app/agents/gateCore";

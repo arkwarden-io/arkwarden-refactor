@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { isTransientServerError, retry } from "@arkwarden-io/core/retry";
+import { errorMessage } from "@arkwarden/core/errors";
+import { isTransientServerError, retry } from "@arkwarden/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
@@ -278,7 +278,7 @@ export type ReviewThreadsQueryResponse = {
 };
 
 // how many rendered lines one entry of a `\n`-joined array occupies — so `""`
-// is 1 (a blank line), unlike `countLines` in `@arkwarden-io/ci/diffCoverage`,
+// is 1 (a blank line), unlike `countLines` in `@arkwarden/ci/diffCoverage`,
 // which counts a whole document and answers 0 for empty content.
 export function countRenderedLines(str: string): number {
   let count = 1;

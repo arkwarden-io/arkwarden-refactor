@@ -1,7 +1,7 @@
 import { accessSync, constants, mkdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { DEFAULT_MAX_BUFFER } from "@arkwarden-io/sandbox/shell";
+import { errorMessage } from "@arkwarden/core/errors";
+import { DEFAULT_MAX_BUFFER } from "@arkwarden/sandbox/shell";
 import { shSingleQuote } from "#app/mcp/sandboxSeal";
 import { runSandboxed, runSandboxedOfflineSync, sandboxMode } from "#app/mcp/shell";
 import { shellEnv } from "#app/mcp/shellEnv";

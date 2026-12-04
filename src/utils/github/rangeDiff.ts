@@ -1,5 +1,5 @@
-import { computeIncrementalDiff as computeSharedIncrementalDiff } from "@arkwarden-io/ci/rangeDiff";
-import { $async } from "@arkwarden-io/sandbox/shell";
+import { computeIncrementalDiff as computeSharedIncrementalDiff } from "@arkwarden/ci/rangeDiff";
+import { $async } from "@arkwarden/sandbox/shell";
 import { gitExecAsync } from "#app/utils/gitExec";
 
 type ComputeIncrementalDiffParams = {

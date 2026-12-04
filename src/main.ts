@@ -1,10 +1,10 @@
 // changes to tool permissions should be reflected in docs/tools.md
 
 import { existsSync } from "node:fs";
-import { setGitAuthServer } from "@arkwarden-io/ci/gitAuth";
-import { startGitAuthServer } from "@arkwarden-io/ci/gitAuthServer";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { killTrackedChildren } from "@arkwarden-io/sandbox/subprocess";
+import { setGitAuthServer } from "@arkwarden/ci/gitAuth";
+import { startGitAuthServer } from "@arkwarden/ci/gitAuthServer";
+import { errorMessage } from "@arkwarden/core/errors";
+import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
@@ -357,7 +357,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     }
     return handled;
   } catch (error) {
-    // NOT `errorMessage()` from @arkwarden-io/core/errors: this string is
+    // NOT `errorMessage()` from @arkwarden/core/errors: this string is
     // both classified by `renderRunError` (startsWith/substring matches) and
     // published verbatim into the job summary and the PR comment, so widening
     // it is a copy change, not a mechanical swap.

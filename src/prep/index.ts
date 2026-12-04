@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import { spawn } from "@arkwarden-io/sandbox/subprocess";
+import { spawn } from "@arkwarden/sandbox/subprocess";
 import { installNodeDependencies } from "#app/prep/installNodeDependencies";
 import { skippedInstall } from "#app/prep/installPlan";
 import { installPythonDependencies } from "#app/prep/installPythonDependencies";

@@ -36,7 +36,7 @@ vi.mock("#app/utils/globals", () => ({
   },
 }));
 
-vi.mock("@arkwarden-io/sandbox/exitHandler", () => ({
+vi.mock("@arkwarden/sandbox/exitHandler", () => ({
   onExitSignal: (handler: unknown) => onExitSignalMock(handler),
 }));
 

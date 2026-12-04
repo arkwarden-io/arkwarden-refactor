@@ -31,30 +31,30 @@ importers:
       '@anthropic-ai/claude-code':
         specifier: 2.1.330
         version: 2.1.330
-      '@arkwarden-io/attest':
-        specifier: ^0.2.2
-        version: 0.2.2(supports-color@7.2.0)
-      '@arkwarden-io/ci':
-        specifier: ^0.2.2
-        version: 0.2.2
-      '@arkwarden-io/core':
-        specifier: ^0.2.2
-        version: 0.2.2
-      '@arkwarden-io/crosswalk':
-        specifier: ^2.0.2
-        version: 2.0.2
-      '@arkwarden-io/models':
-        specifier: ^0.2.2
-        version: 0.2.2
-      '@arkwarden-io/policy-spec':
-        specifier: ^2.0.2
-        version: 2.0.2
-      '@arkwarden-io/report-contract':
-        specifier: ^0.2.2
-        version: 0.2.2
-      '@arkwarden-io/sandbox':
-        specifier: ^0.2.2
-        version: 0.2.2
+      '@arkwarden/attest':
+        specifier: ^0.1.0
+        version: 0.1.0(supports-color@7.2.0)
+      '@arkwarden/ci':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@arkwarden/core':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@arkwarden/crosswalk':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@arkwarden/models':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@arkwarden/policy-spec':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@arkwarden/report-contract':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@arkwarden/sandbox':
+        specifier: ^0.1.0
+        version: 0.1.0
       '@biomejs/biome':
         specifier: 2.6.8
         version: 2.6.8
@@ -270,36 +270,36 @@ packages:
   '@ark/util@0.56.9':
     resolution: {integrity: sha512-/yA1me+AMmI75VaQ5owz1A1owopAJ0ZZFXy9SI1Q69kErJfxuglQBYjGeOTFyygJjZ9Rf4UjCtD5XTuEiNiGHw==}
 
-  '@arkwarden-io/attest@0.2.2':
-    resolution: {integrity: sha512-4RfrJBvss2Hu2+bB5HTWXBKULsyLGfP9GKYQkwKPIPTNHHZ24bf9zXIiyGeA5el7K36rzdRMDaC1tTpR5wdjkA==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/attest/0.2.2/16946f53d298691f3654739e7d2fe4ca618aa946}
+  '@arkwarden/attest@0.1.0':
+    resolution: {integrity: sha512-L31IP8eOou3xrfSixB4WjiAP7QSx2dW17zrBQJZQl/1DcwITD/hS59VJtrR6DtTYKPmfnqgL5rEe6EPnmldsow==}
     engines: {node: '>=24'}
 
-  '@arkwarden-io/ci@0.2.2':
-    resolution: {integrity: sha512-KzYA0GOkNYWS83yRvUQ0bfopJpV8ZWhyabicUih5EylfbPvDBhXaWnWwpWzsuMzy4UoTDmAhZWqv4KK08S4jpA==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/ci/0.2.2/7e64700e0d8fd4fe02e620a86a5b313b523c7bc4}
+  '@arkwarden/ci@0.1.0':
+    resolution: {integrity: sha512-T4ey5gGBwtL0+rvk3Ja2XQj1EwvbBuQDoyNrNTSOGWaCkXrH3N/6t8H750GqVTbssOVHB8WH18/on0pXOv30oA==}
     engines: {node: '>=24'}
 
-  '@arkwarden-io/core@0.2.2':
-    resolution: {integrity: sha512-R1XjqF1i9Wc9GOBpmBbOANxFKdlJXWhTy0MWV+G1nF4k44rneTytSvh0DeYWfKbtXAepbfHmb+UZ2I2rI+/cAA==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/core/0.2.2/27cba7542faa8a24a4fa290068a62f73708f8ff3}
+  '@arkwarden/core@0.1.0':
+    resolution: {integrity: sha512-qbRZgH9X861o+JsXbg/KqSNV2qKKyiUFxDafzF83Kin702TAB8fr3/SMCmGLyT8a/aWbjPZg8CGqpFCrKWKB9g==}
     engines: {node: '>=24'}
 
-  '@arkwarden-io/crosswalk@2.0.2':
-    resolution: {integrity: sha512-pGV5W2xPaUkRykd6FprtS6URo0X49y64DR43mA9MOFUaDdVgDkUSNW9sTJdl9G8eNZQAy9lfZElN2QPZRXB0uQ==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/crosswalk/2.0.2/0c4ae485f8c08e3bf20000f1a1c79d39b691ba08}
+  '@arkwarden/crosswalk@0.1.0':
+    resolution: {integrity: sha512-OWADYc1/O1ixquUz1UmuS7u/HO8ewUDo3p1M3AvKARWrf0ltjJ0LZOEc0pAFnEWaqtrR6AEHt9cq6UOOypFhzw==}
     engines: {node: '>=24'}
 
-  '@arkwarden-io/models@0.2.2':
-    resolution: {integrity: sha512-TX8rhgxpCwWSVjl2rIDEVMOlmWyHHtp498WXj8/KZdUc5//A3gIK8BR95YSrWT79nkWD7ETBx3Kqqu8NDir0dw==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/models/0.2.2/637caf805ab43ff4089723e944a57916ef20841c}
+  '@arkwarden/models@0.1.0':
+    resolution: {integrity: sha512-XhsR/BV7eq3GdwkERn4NYqXdq0jedwhIe7lpBx0aQbfo3mXznFSJLBVL6iTCP49hSMmC5wf/WPvBe0h10Ea1eg==}
     engines: {node: '>=24'}
 
-  '@arkwarden-io/policy-spec@2.0.2':
-    resolution: {integrity: sha512-wr2ZacZfPMjJ1h9yV+r3G9hCQSxqBw4fbLXwJzr+azBpbPhkWFRPvPJ0RCenW15yTbA1sCaHTq/axZjjRnPhPg==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/policy-spec/2.0.2/2d2eca639c895362f6c115e3f05acfb6e3135c62}
+  '@arkwarden/policy-spec@0.1.0':
+    resolution: {integrity: sha512-voqvORYecFUGTvBgnlXMg50B+oG/8JSImaX0OCxija9pHm8+5re8ExkviA4ypLTaodEf24Y/L2lxSPG0RT19LA==}
     engines: {node: '>=24'}
 
-  '@arkwarden-io/report-contract@0.2.2':
-    resolution: {integrity: sha512-JO4qH4uv+PQRho2L1xduX8FTc5ZpNwdl4lOwyToQA9DbxKmFgBvbITNJFlGGrKcyC37su0Cpg1tKfWDtBjT6DQ==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/report-contract/0.2.2/99afaf02a1164abc443176e31d72ab87e92ddcc2}
+  '@arkwarden/report-contract@0.1.0':
+    resolution: {integrity: sha512-lzg76WkwEpUKzI1n5YDhPMKtKZGJfNDMaHsO3dw6QNaD3WcyAuXA3eJpGuGspaiS0HFEeM3/TEbW24pbzPFoQg==}
     engines: {node: '>=24'}
 
-  '@arkwarden-io/sandbox@0.2.2':
-    resolution: {integrity: sha512-VkkIUIaM8Yx54LGggZEfL2b7FucSSo1g7f4DUZ4C2ORI4JlGdxZfpKNMpB9ynahpOl1x2lHcNrdpFpSapEvdNw==, tarball: https://npm.pkg.github.com/download/@arkwarden-io/sandbox/0.2.2/706e8e221d0cd7a28b0b729b5f148f3ebbf28fee}
+  '@arkwarden/sandbox@0.1.0':
+    resolution: {integrity: sha512-iVuqwzJq2jgmj1sp2QtsClAh+NSxHcfcQ54oBFcDKI8oja2o0XCQvN1ciWk2eD3qfpn3lLdJZPLIoYXhw3+gCA==}
     engines: {node: '>=24'}
 
   '@azure/abort-controller@2.2.0':
@@ -3305,38 +3305,38 @@ snapshots:
 
   '@ark/util@0.56.9': {}
 
-  '@arkwarden-io/attest@0.2.2(supports-color@7.2.0)':
+  '@arkwarden/attest@0.1.0(supports-color@7.2.0)':
     dependencies:
-      '@arkwarden-io/core': 0.2.2
+      '@arkwarden/core': 0.1.0
       '@sigstore/bundle': 5.0.1
       '@sigstore/sign': 5.1.0(supports-color@7.2.0)
     transitivePeerDependencies:
       - kerberos
       - supports-color
 
-  '@arkwarden-io/ci@0.2.2':
+  '@arkwarden/ci@0.1.0':
     dependencies:
-      '@arkwarden-io/core': 0.2.2
-      '@arkwarden-io/sandbox': 0.2.2
+      '@arkwarden/core': 0.1.0
+      '@arkwarden/sandbox': 0.1.0
 
-  '@arkwarden-io/core@0.2.2':
+  '@arkwarden/core@0.1.0':
     dependencies:
       semver: 7.8.6
 
-  '@arkwarden-io/crosswalk@2.0.2': {}
+  '@arkwarden/crosswalk@0.1.0': {}
 
-  '@arkwarden-io/models@0.2.2': {}
+  '@arkwarden/models@0.1.0': {}
 
-  '@arkwarden-io/policy-spec@2.0.2':
+  '@arkwarden/policy-spec@0.1.0':
     dependencies:
-      '@arkwarden-io/crosswalk': 2.0.2
-      '@arkwarden-io/report-contract': 0.2.2
+      '@arkwarden/crosswalk': 0.1.0
+      '@arkwarden/report-contract': 0.1.0
 
-  '@arkwarden-io/report-contract@0.2.2': {}
+  '@arkwarden/report-contract@0.1.0': {}
 
-  '@arkwarden-io/sandbox@0.2.2':
+  '@arkwarden/sandbox@0.1.0':
     dependencies:
-      '@arkwarden-io/core': 0.2.2
+      '@arkwarden/core': 0.1.0
 
   '@azure/abort-controller@2.2.0':
     dependencies:

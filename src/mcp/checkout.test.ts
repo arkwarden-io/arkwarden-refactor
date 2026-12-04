@@ -31,12 +31,12 @@ const fsCtl = vi.hoisted(() => ({
 
 // `$async` is the asynchronous twin the incremental diff runs git through: it answers
 // from the same table as `$`, a throw becoming a rejection.
-vi.mock("@arkwarden-io/sandbox/shell", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden-io/sandbox/shell")>()),
+vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/sandbox/shell")>()),
   $: mocks.$,
   $async: async (cmd: string, args: string[], opts?: unknown) => mocks.$(cmd, args, opts),
 }));
-vi.mock("@arkwarden-io/ci/gitAuth", () => ({
+vi.mock("@arkwarden/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
 }));
@@ -105,8 +105,8 @@ function loadFixture<T>(file: string): T {
 }
 
 describe("formatFilesWithLineNumbers", () => {
-  it("generates accurate TOC line numbers for arkwarden/test-repo#1", () => {
-    const fx = loadFixture<DiffFixture>("arkwarden-test-repo-pr-1.diff.json");
+  it("generates accurate TOC line numbers for arkwarden-io/test-repo#1", () => {
+    const fx = loadFixture<DiffFixture>("arkwarden-io-test-repo-pr-1.diff.json");
     const result: FormatFilesResult = formatFilesWithLineNumbers(fx.files);
 
     expect(result.content.startsWith(result.toc)).toBe(true);

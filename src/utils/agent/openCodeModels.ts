@@ -30,7 +30,7 @@
 
 import { spawnSync } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
-import { getModelEnvVars } from "@arkwarden-io/models/catalog";
+import { getModelEnvVars } from "@arkwarden/models/catalog";
 import { log } from "#app/utils/cli";
 import { liveEnv } from "#app/utils/processEnv";
 

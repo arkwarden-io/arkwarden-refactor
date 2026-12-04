@@ -1,4 +1,4 @@
-import { setEnvAllowlist } from "@arkwarden-io/core/secrets";
+import { setEnvAllowlist } from "@arkwarden/core/secrets";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isPublishCredentialName, shellEnv } from "#app/mcp/shellEnv";
 

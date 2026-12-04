@@ -2,8 +2,8 @@ import {
   createProgressComment,
   deleteProgressCommentApi,
   updateProgressComment,
-} from "@arkwarden-io/ci/progressComment";
-import { errorMessage } from "@arkwarden-io/core/errors";
+} from "@arkwarden/ci/progressComment";
+import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";

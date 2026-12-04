@@ -16,15 +16,12 @@
  * Verify side: `arkwarden verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
  * commands/verifyEvidence.ts) re-checks a bundle offline with only the public key.
  */
-import {
-  loadSigningKey as loadSharedSigningKey,
-  type SigningKey,
-} from "@arkwarden-io/attest/signing";
+import { loadSigningKey as loadSharedSigningKey, type SigningKey } from "@arkwarden/attest/signing";
 import { ENV_PREFIX } from "#app/brand";
 import { readRawEnv } from "#app/utils/processEnv";
 
-export type { SignatureMetadata, SigningKey } from "@arkwarden-io/attest/signing";
-export { signatureMetadata, signBytes, verifyBytes } from "@arkwarden-io/attest/signing";
+export type { SignatureMetadata, SigningKey } from "@arkwarden/attest/signing";
+export { signatureMetadata, signBytes, verifyBytes } from "@arkwarden/attest/signing";
 
 /** Env var carrying the base64-encoded PKCS#8 Ed25519 private key PEM. */
 export const SIGNING_KEY_ENV = `${ENV_PREFIX}SIGNING_KEY`;

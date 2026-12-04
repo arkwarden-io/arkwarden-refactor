@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { resolveEnv } from "@arkwarden-io/core/secrets";
+import { resolveEnv } from "@arkwarden/core/secrets";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   detectNetns,
