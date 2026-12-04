@@ -33,8 +33,6 @@ export type {
 } from "#app/external";
 export {
   arkwardenMcpName,
-  DEFAULT_PROXY_MODEL,
-  getAutoSelectHintModel,
   getModelEnvVars,
   getModelManagedCredentials,
   getModelProvider,
@@ -45,7 +43,6 @@ export {
   resolveCliModel,
   resolveDisplayAlias,
   resolveModelSlug,
-  resolveOpenRouterModel,
 } from "#app/external";
 export type { Mode } from "#app/modes";
 export { modes } from "#app/modes";

@@ -40,7 +40,6 @@ function aliasRows(providerKey: string): string[] {
         `\`${a.slug}\``,
         tableCell(a.displayName),
         a.routing ? "_(from env)_" : `\`${a.resolve}\``,
-        a.openRouterResolve ? `\`${a.openRouterResolve}\`` : "—",
         tableCell(aliasNotes(a)) || "—",
         "",
       ]
@@ -108,8 +107,8 @@ export function renderModelDocs(): string {
     if (envBits.length === 0) envBits.push("No credentials required.");
     lines.push(envBits.join(" "));
     lines.push("");
-    lines.push("| Slug | Display name | Resolves to | OpenRouter route | Notes |");
-    lines.push("| ---- | ------------ | ----------- | ---------------- | ----- |");
+    lines.push("| Slug | Display name | Resolves to | Notes |");
+    lines.push("| ---- | ------------ | ----------- | ----- |");
     lines.push(...aliasRows(key));
     lines.push("");
   }
