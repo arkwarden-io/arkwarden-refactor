@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
+import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";

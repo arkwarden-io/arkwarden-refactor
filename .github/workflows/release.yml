@@ -141,7 +141,6 @@ jobs:
       contents: write # attach SBOM assets to the Release + move the float tags
       id-token: write # npm OIDC trusted publishing AND the provenance attestation
       attestations: write
-      packages: read # install @arkwarden-io/* from GitHub Packages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,19 +176,7 @@ jobs:
             }
             console.log(`npm ${have} supports OIDC trusted publishing`);
           ' "$(npm --version)"
-      # Read auth for the @arkwarden-io scope WITHOUT touching NODE_AUTH_TOKEN
-      # (which must stay entirely unset in this job — see the SECURITY note on
-      # the publish step). setup-node's registry-url above points at npmjs for
-      # OIDC, so append the GitHub Packages credential line to the npmrc it
-      # generated; the placeholder is expanded from the install step's env.
-      # The leading newline is load-bearing: setup-node's file has no trailing
-      # newline, and a bare `echo >>` once glued this line onto its `registry=`
-      # line — poisoning every npmjs fetch URL in the install that follows.
-      - name: Authenticate @arkwarden-io reads
-        run: printf '\n%s\n' '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$NPM_CONFIG_USERCONFIG"
       - run: pnpm install --frozen-lockfile
-        env:
-          GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm build
       # CycloneDX SBOM of the locked dependency tree (pnpm-lock.yaml is what CI
       # installed from — `npm sbom` can't read a pnpm layout, so this is our own

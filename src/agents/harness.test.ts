@@ -1,5 +1,5 @@
-import { CostQuotaExceededError, createCostQuota } from "@arkwarden-io/models/costQuota";
-import { createTokenQuota, TokenQuotaExceededError } from "@arkwarden-io/models/tokenQuota";
+import { CostQuotaExceededError, createCostQuota } from "@arkwarden/models/costQuota";
+import { createTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {

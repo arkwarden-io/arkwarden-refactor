@@ -1,8 +1,8 @@
 import { isAbsolute, resolve } from "node:path";
 import * as core from "@actions/core";
-import { inspectRunCostQuota } from "@arkwarden-io/models/costQuota";
-import { inspectRunTokenQuota } from "@arkwarden-io/models/tokenQuota";
-import { validateGlob } from "@arkwarden-io/sandbox/glob";
+import { inspectRunCostQuota } from "@arkwarden/models/costQuota";
+import { inspectRunTokenQuota } from "@arkwarden/models/tokenQuota";
+import { validateGlob } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy";
 import { PRODUCT_SLUG } from "#app/brand";
@@ -693,7 +693,7 @@ export function resolvePayload(
     // run steered by somebody below write access, like push.
     prApproveEnabled: !belowWriteReason && parseBooleanInput(inputs.pr_approve),
     // whether a review of a pull request carries a diagram of the resources it changes, when
-    // the checkout has an infraharvest graph. The workflow file decides: it adds a section to
+    // the checkout has an Arkwarden Import graph. The workflow file decides: it adds a section to
     // every review, and runs the renderer the workflow installed.
     diagram: parseBooleanInput(inputs.diagram),
 

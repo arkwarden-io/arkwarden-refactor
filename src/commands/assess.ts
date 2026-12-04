@@ -29,7 +29,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { BASELINE_FILE, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import {

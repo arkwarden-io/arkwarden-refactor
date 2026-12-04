@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import { PRODUCT_SLUG } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { liveEnv } from "#app/utils/processEnv";
@@ -38,7 +38,7 @@ import packageJson from "#package.json" with { type: "json" };
  * almost every module graph reaches `mcp/shared.ts` — so anything imported here
  * is imported nearly everywhere. `#app/utils/log` calls `setLogger()` at import
  * time, installing the engine logger into the shared packages; pulling that into
- * suites that mock `#app/utils/cli` broke `@arkwarden-io/core/retry` inside
+ * suites that mock `#app/utils/cli` broke `@arkwarden/core/retry` inside
  * `utils/cloud/cloudReport`, which stopped retrying a 5xx and swallowed the
  * error. Same logger — `utils/cli` re-exports it — but a suite that mocks
  * `#app/utils/cli` then never loads `#app/utils/log` through this module.

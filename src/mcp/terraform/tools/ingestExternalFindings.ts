@@ -1,6 +1,6 @@
 import { basename, isAbsolute, join, relative } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
+import { errorMessage } from "@arkwarden/core/errors";
+import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
@@ -48,7 +48,7 @@ const IngestExternalFindingsParams = type({
     "path to a CSPM / external-findings JSON file. Defaults to $ARKWARDEN_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
   ),
   "iac_inventory?": type.string.describe(
-    "path to Import's OCSF inventory (`infraharvest export --format ocsf`, schema infraharvest/ocsf-inventory/v1). When given, each alert is joined to the exact Terraform address and file by its cloud resource id before the HCL heuristic runs. Defaults to $ARKWARDEN_IAC_INVENTORY_PATH; with neither, only the heuristic runs.",
+    "path to Import's OCSF inventory (`arkwarden-import export --format ocsf`, schema arkwarden-import/ocsf-inventory/v1). When given, each alert is joined to the exact Terraform address and file by its cloud resource id before the HCL heuristic runs. Defaults to $ARKWARDEN_IAC_INVENTORY_PATH; with neither, only the heuristic runs.",
   ),
   "severity_threshold?": SEVERITY_SCHEMA.describe(
     "minimum severity to report (default: the run's configured threshold, else low).",

@@ -46,7 +46,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      packages: read # install @arkwarden-io/* from GitHub Packages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,12 +56,8 @@ jobs:
           node-version: "24"
           # No dependency cache here: this job holds write tokens, and a cache any
           # pull-request run can populate must not feed the code it runs.
-          registry-url: "https://npm.pkg.github.com"
-          scope: "@arkwarden-io"
 
       - run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Each generator fails the job on an unresolved selector rather than
       # dropping a meter — a snapshot that silently loses a price would quietly

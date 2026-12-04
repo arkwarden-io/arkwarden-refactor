@@ -1,5 +1,5 @@
-import { updateProgressComment } from "@arkwarden-io/ci/progressComment";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { updateProgressComment } from "@arkwarden/ci/progressComment";
+import { errorMessage } from "@arkwarden/core/errors";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";

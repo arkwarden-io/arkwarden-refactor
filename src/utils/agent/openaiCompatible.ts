@@ -1,4 +1,4 @@
-import { OPENAI_COMPATIBLE_MODEL_ID_ENV } from "@arkwarden-io/models/catalog";
+import { OPENAI_COMPATIBLE_MODEL_ID_ENV } from "@arkwarden/models/catalog";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { readEnv } from "#app/utils/env";
 

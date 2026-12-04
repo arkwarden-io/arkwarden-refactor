@@ -4,8 +4,8 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as core from "@actions/core";
-import { setLogger } from "@arkwarden-io/core/logger";
-import { type AgentUsage, formatCostUsd } from "@arkwarden-io/models/usage";
+import { setLogger } from "@arkwarden/core/logger";
+import { type AgentUsage, formatCostUsd } from "@arkwarden/models/usage";
 import pc from "picocolors";
 import { table } from "table";
 import { isGitHubActions, isInsideDocker } from "#app/utils/globals";
@@ -380,7 +380,7 @@ export const log = {
 /**
  * Install this logger as the one the shared packages log through.
  *
- * `@arkwarden-io/core` exposes an injectable seam rather than importing a
+ * `@arkwarden/core` exposes an injectable seam rather than importing a
  * logger, because a second consumer may not run in GitHub Actions at all — so
  * `retry`, `Timer`, `spawn`, `$` and the package-manager provisioning all call a
  * façade that forwards here. Without this line they fall back to core's silent

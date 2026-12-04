@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { ImportOutcome, Severity as WireSeverity } from "@arkwarden-io/report-contract/enums";
-import { capWire, WIRE_LIMITS } from "@arkwarden-io/report-contract/limits";
+import type { ImportOutcome, Severity as WireSeverity } from "@arkwarden/report-contract/enums";
+import { capWire, WIRE_LIMITS } from "@arkwarden/report-contract/limits";
 import { type CloudRef, ruleToken } from "#app/mcp/terraform/cspm";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 
@@ -25,7 +25,7 @@ export const MAX_PASS_FINDINGS = 500;
 
 /**
  * The caps of a finding's two ids. They are `UID_CAP` and `RESOURCE_UID_CAP`
- * from the release of `@arkwarden-io/report-contract` that declares them (the Cloud accepts both
+ * from the release of `@arkwarden/report-contract` that declares them (the Cloud accepts both
  * already); the installed version carries no such key, so the numbers are stated here until the
  * dependency is bumped, and the swap is these two lines.
  */

@@ -41,7 +41,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/agent/codexOAuth";
 import { log } from "#app/utils/cli";
 import { readRawEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";

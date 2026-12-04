@@ -2,7 +2,7 @@
  * The unified framework registry, as the engine sees it.
  *
  * The metadata — id, name, authority, jurisdiction, revision, licence, tier,
- * hubAnchored — is `@arkwarden-io/crosswalk`, resolved by this repo and by the
+ * hubAnchored — is `@arkwarden/crosswalk`, resolved by this repo and by the
  * Cloud. It used to be declared twice and hand-synced, pinned from both sides by
  * `contracts/frameworks.json`. That fixture DETECTED drift; one declaration
  * prevents it. `revision` is why it mattered: it is the auditor-facing provenance
@@ -28,7 +28,7 @@ import {
   canEmbedControlText,
   type FrameworkRegistryEntry,
   FRAMEWORKS as REGISTRY,
-} from "@arkwarden-io/crosswalk/frameworks";
+} from "@arkwarden/crosswalk/frameworks";
 
 export { canEmbedControlText };
 
@@ -80,7 +80,7 @@ export const FRAMEWORKS: readonly FrameworkDef[] = REGISTRY.map((entry) => {
   const reviewed = ENTRY_REVIEWED[entry.id];
   if (!reviewed)
     throw new Error(
-      `framework '${entry.id}' is in @arkwarden-io/crosswalk but has no registry-entry review date — ` +
+      `framework '${entry.id}' is in @arkwarden/crosswalk but has no registry-entry review date — ` +
         "check its name, revision and licence classification against the upstream publication, then add the date here",
     );
   return { ...entry, reviewed };

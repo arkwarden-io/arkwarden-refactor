@@ -3,7 +3,7 @@ import { EVIDENCE_FILE, PRODUCT_NAME } from "#app/brand";
 import { runVerifyEvidenceCli } from "#app/commands/verifyEvidence";
 
 // The verifier itself (keygen, sign, tamper, exit codes) is
-// `@arkwarden-io/attest`'s and is tested there. What this repo owns is the
+// `@arkwarden/attest`'s and is tested there. What this repo owns is the
 // binding: the subcommand name, the product name and the example artefact path
 // that the shared CLI prints. Only that is asserted here.
 

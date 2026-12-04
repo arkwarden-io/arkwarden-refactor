@@ -1,10 +1,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { recordDiffReadFromToolUse } from "@arkwarden-io/ci/diffCoverage";
-import { resolveGit } from "@arkwarden-io/ci/gitAuth";
-import { setEnvAllowlist } from "@arkwarden-io/core/secrets";
-import { onExitSignal } from "@arkwarden-io/sandbox/exitHandler";
-import { killTrackedChildren } from "@arkwarden-io/sandbox/subprocess";
+import { recordDiffReadFromToolUse } from "@arkwarden/ci/diffCoverage";
+import { resolveGit } from "@arkwarden/ci/gitAuth";
+import { setEnvAllowlist } from "@arkwarden/core/secrets";
+import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
+import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agents } from "#app/agents/index";
 import type { Agent, AgentResult, AgentRunContext } from "#app/agents/shared";
@@ -127,17 +127,17 @@ vi.mock("#app/utils/agent/codexHome", () => ({
   installCodexAuth: vi.fn(),
   ARKWARDEN_DATA_DIR: "/var/lib/arkwarden",
 }));
-vi.mock("@arkwarden-io/ci/diffCoverage", () => ({
+vi.mock("@arkwarden/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
 }));
-vi.mock("@arkwarden-io/sandbox/exitHandler", () => ({
+vi.mock("@arkwarden/sandbox/exitHandler", () => ({
   onExitSignal: vi.fn(() => () => {}),
 }));
-vi.mock("@arkwarden-io/ci/gitAuth", () => ({
+vi.mock("@arkwarden/ci/gitAuth", () => ({
   resolveGit: vi.fn(),
   setGitAuthServer: vi.fn(),
 }));
-vi.mock("@arkwarden-io/ci/gitAuthServer", () => ({
+vi.mock("@arkwarden/ci/gitAuthServer", () => ({
   startGitAuthServer: vi.fn(async () => ({
     port: 1,
     register: vi.fn(() => "code"),
@@ -226,8 +226,8 @@ vi.mock("#app/mcp/terraform/gateScan", () => ({ captureGateScan: vi.fn(async () 
 // Spread the real module: other package modules (e.g. sandbox's `$`/`spawn`)
 // import from this same specifier, so a factory that returns ONLY the stubbed
 // symbol would blank `resolveEnv` for the rest of the graph.
-vi.mock("@arkwarden-io/core/secrets", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden-io/core/secrets")>()),
+vi.mock("@arkwarden/core/secrets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/core/secrets")>()),
   setEnvAllowlist: vi.fn(),
 }));
 vi.mock("#app/utils/setup/setup", () => ({
@@ -236,7 +236,7 @@ vi.mock("#app/utils/setup/setup", () => ({
   setupGit: vi.fn(async () => {}),
   wipeRunnerLeakSurface: vi.fn(),
 }));
-vi.mock("@arkwarden-io/sandbox/subprocess", () => ({ killTrackedChildren: vi.fn() }));
+vi.mock("@arkwarden/sandbox/subprocess", () => ({ killTrackedChildren: vi.fn() }));
 vi.mock("#app/utils/prompt/todoTracking", () => ({
   createTodoTracker: vi.fn(() => ({
     update: vi.fn(),

@@ -1,4 +1,4 @@
-import { spawn } from "@arkwarden-io/sandbox/subprocess";
+import { spawn } from "@arkwarden/sandbox/subprocess";
 import { runSandboxed } from "#app/mcp/shell";
 import { shellEnv } from "#app/mcp/shellEnv";
 import { assertTreeStillTrusted } from "#app/prep/treeGuard";

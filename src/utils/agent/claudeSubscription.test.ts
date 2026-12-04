@@ -1,4 +1,4 @@
-import { resolveModelSlug } from "@arkwarden-io/models/catalog";
+import { resolveModelSlug } from "@arkwarden/models/catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 

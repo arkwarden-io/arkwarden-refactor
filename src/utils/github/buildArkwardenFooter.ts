@@ -3,7 +3,7 @@ import {
   modelAliases,
   providers,
   resolveDisplayAlias,
-} from "@arkwarden-io/models/catalog";
+} from "@arkwarden/models/catalog";
 import { PRODUCT_NAME } from "#app/brand";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
@@ -50,7 +50,7 @@ function formatModelLabel(params: { model: string; fallbackFrom?: string | undef
     // resolved target like "openrouter/anthropic/claude-opus-4.7") instead of
     // a stored alias slug, find the alias whose resolve target matches so we
     // still render a friendly display name.
-    modelAliases.find((a) => a.resolve === params.model || a.openRouterResolve === params.model);
+    modelAliases.find((a) => a.resolve === params.model);
   const displayName = alias?.displayName ?? params.model;
   const base = alias?.isFree ? `\`${displayName}\` (free)` : `\`${displayName}\``;
   if (!params.fallbackFrom) return base;

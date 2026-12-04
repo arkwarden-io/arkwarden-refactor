@@ -19,7 +19,7 @@
  * by adding globs.
  */
 
-import { globToRegex } from "@arkwarden-io/sandbox/glob";
+import { globToRegex } from "@arkwarden/sandbox/glob";
 
 /** patterns that, when matched by any changed file, force the full matrix. */
 export const ALWAYS_RUN_ALL: string[] = [
@@ -76,7 +76,7 @@ function expandBraces(pattern: string): string[] {
  * does any path in `paths` match any glob in `patterns`?
  *
  * glob → RegExp compilation is the ONE shared definition in
- * `@arkwarden-io/sandbox/glob` (also embedded into the write gates), not a
+ * `@arkwarden/sandbox/glob` (also embedded into the write gates), not a
  * local copy: a second matcher with subtly different `**` semantics would
  * silently change which matrix entries run. note `**\/x` matches a root-level
  * `x` too (the `**\/` prefix means "zero or more leading dirs").

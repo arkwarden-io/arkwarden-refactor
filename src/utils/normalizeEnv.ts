@@ -2,7 +2,7 @@ import * as core from "@actions/core";
 import {
   normalizeEnv as normalizeEnvShared,
   sanitizeSecret as sanitizeSecretShared,
-} from "@arkwarden-io/core/normalizeEnv";
+} from "@arkwarden/core/normalizeEnv";
 
 /** GitHub Actions log masking — the sink `core.setSecret` owns. */
 const maskSecret = (value: string): void => {

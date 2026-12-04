@@ -1,4 +1,4 @@
-import { createTokenQuota, resolveRunTokenQuota } from "@arkwarden-io/models/tokenQuota";
+import { createTokenQuota, resolveRunTokenQuota } from "@arkwarden/models/tokenQuota";
 import { describe, expect, it } from "vitest";
 import { reserveTokenLimit } from "#app/agents/quotaReserve";
 import { quotaComponents } from "#app/agents/quotaTokens";

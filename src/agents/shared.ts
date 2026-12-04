@@ -1,8 +1,8 @@
 import { join } from "node:path";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import type { RunCostQuota } from "@arkwarden-io/models/costQuota";
-import type { RunTokenQuota } from "@arkwarden-io/models/tokenQuota";
-import { type AgentUsage, formatCostUsd } from "@arkwarden-io/models/usage";
+import { errorMessage } from "@arkwarden/core/errors";
+import type { RunCostQuota } from "@arkwarden/models/costQuota";
+import type { RunTokenQuota } from "@arkwarden/models/tokenQuota";
+import { type AgentUsage, formatCostUsd } from "@arkwarden/models/usage";
 import type { RunCallCap } from "#app/agents/callCap";
 import type { RunQuotas } from "#app/agents/quotaReserve";
 import type { AgentId } from "#app/external";
@@ -18,7 +18,7 @@ import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 // the leaf `usage` module — which `#app/toolState` and `#app/utils/log` import
 // directly, breaking the shared ⇄ toolState and shared → cli → log → shared
 // import cycles. formatCostUsd is used below but no longer re-exported: every
-// consumer imports it from @arkwarden-io/models/usage directly.
+// consumer imports it from @arkwarden/models/usage directly.
 export type { AgentUsage };
 
 // maximum number of stderr lines to keep in the rolling buffer during agent execution

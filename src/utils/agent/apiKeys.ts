@@ -3,7 +3,7 @@ import {
   OPENAI_COMPATIBLE_MODEL_ID_ENV,
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
-} from "@arkwarden-io/models/catalog";
+} from "@arkwarden/models/catalog";
 import { DOC_LINKS, PRODUCT_NAME } from "#app/brand";
 import {
   isOpenAiCompatibleRoute,

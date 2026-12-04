@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { trackChild, untrackChild } from "@arkwarden-io/sandbox/subprocess";
+import { trackChild, untrackChild } from "@arkwarden/sandbox/subprocess";
 import pc from "picocolors";
 import { agents as agentMap } from "#app/agents/index";
 import type { Inputs } from "#app/main";

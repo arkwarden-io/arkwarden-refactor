@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { resolveEnv } from "@arkwarden-io/core/secrets";
+import { resolveEnv } from "@arkwarden/core/secrets";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";

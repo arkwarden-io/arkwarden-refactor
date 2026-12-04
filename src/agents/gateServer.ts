@@ -23,7 +23,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import {
   buildLearningsReflectionPrompt,
   buildPostRunPrompt,

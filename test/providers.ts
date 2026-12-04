@@ -14,7 +14,7 @@
  *
  * KNOWN GAP: the alias/resolution table used to be `src/models.ts` and was
  * listed on every entry, so touching it reran all model tests. It now lives in
- * `@arkwarden-io/models/catalog`, which no repo-relative glob can watch. A
+ * `@arkwarden/models/catalog`, which no repo-relative glob can watch. A
  * catalog change therefore does NOT trigger `models-live` from this repo any
  * more, and the packages repo must dispatch it on publish. Adding `package.json`
  * here is deliberately NOT the fix — these matrices make live model API calls,

@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { run as runSubprocess } from "#app/mcp/terraform/subprocess";
 
 /**
- * The fold engine, as the Action reaches it: `infraharvest fold`, which rewrites
+ * The fold engine, as the Action reaches it: `arkwarden-import fold`, which rewrites
  * three or more same-type resources of one file that differ only in literal
  * values into one `for_each` resource, keys = the old labels, with a `moved {}`
  * block per resource folded. The rewriting is deterministic and lives in the
@@ -12,7 +12,7 @@ import { run as runSubprocess } from "#app/mcp/terraform/subprocess";
  * answer. A change to either is a change to this file alone, and the tool above
  * it (`terraform_fold_for_each`) is tested against an injected {@link Folder}.
  *
- * The contract (`infraharvest fold <dir> --json`):
+ * The contract (`arkwarden-import fold <dir> --json`):
  *   - `--dry-run`: write nothing, report what would be written.
  *   - `--only <addr,addr>`: fold only these groups, named by the `address` a dry
  *     run printed. Group names are worked out over the FULL set and the filter
@@ -57,7 +57,7 @@ export type FoldReport = typeof FoldReport.infer;
 
 export type FoldOutcome =
   | { ok: true; report: FoldReport }
-  | { ok: false; code: "infraharvest_not_installed" | "fold_failed"; detail: string };
+  | { ok: false; code: "arkwarden_import_not_installed" | "fold_failed"; detail: string };
 
 export interface FoldRequest {
   /** absolute directory */
@@ -96,15 +96,15 @@ export function parseFoldReport(stdout: string): FoldReport | undefined {
 
 type Run = typeof runSubprocess;
 
-/** the real {@link Folder}: `infraharvest fold` on PATH. */
-export function infraharvestFolder(run: Run = runSubprocess): Folder {
+/** the real {@link Folder}: `arkwarden-import fold` on PATH. */
+export function arkwardenImportFolder(run: Run = runSubprocess): Folder {
   return (request) => {
-    const r = run("infraharvest", foldArgs(request), request.dir);
+    const r = run("arkwarden-import", foldArgs(request), request.dir);
     if (r.missing) {
       return {
         ok: false,
-        code: "infraharvest_not_installed",
-        detail: "infraharvest is not on PATH — install it in the workflow first",
+        code: "arkwarden_import_not_installed",
+        detail: "arkwarden-import is not on PATH — install it in the workflow first",
       };
     }
     if (r.status !== 0) {
@@ -112,7 +112,7 @@ export function infraharvestFolder(run: Run = runSubprocess): Folder {
       return {
         ok: false,
         code: "fold_failed",
-        detail: `infraharvest fold exited ${r.status}${tail ? `:\n${tail}` : ""}`,
+        detail: `arkwarden-import fold exited ${r.status}${tail ? `:\n${tail}` : ""}`,
       };
     }
     const report = parseFoldReport(r.stdout);
@@ -121,8 +121,8 @@ export function infraharvestFolder(run: Run = runSubprocess): Folder {
         ok: false,
         code: "fold_failed",
         detail:
-          "infraharvest fold printed something other than the JSON report this Action reads — " +
-          "the installed infraharvest is probably older than its `fold` command",
+          "arkwarden-import fold printed something other than the JSON report this Action reads — " +
+          "the installed arkwarden-import is probably older than its `fold` command",
       };
     }
     return { ok: true, report };

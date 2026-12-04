@@ -2,21 +2,21 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { modelAliases } from "@arkwarden-io/models/catalog";
-import { CostQuotaExceededError } from "@arkwarden-io/models/costQuota";
-import { TokenQuotaExceededError } from "@arkwarden-io/models/tokenQuota";
+import { modelAliases } from "@arkwarden/models/catalog";
+import { CostQuotaExceededError } from "@arkwarden/models/costQuota";
+import { TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
   runnerHomeReadDenyClaude,
   runnerHomeWriteDenyClaude,
-} from "@arkwarden-io/sandbox/nativeFsDenies";
+} from "@arkwarden/sandbox/nativeFsDenies";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   type SpawnOptions,
   SpawnTimeoutError,
   spawn,
-} from "@arkwarden-io/sandbox/subprocess";
+} from "@arkwarden/sandbox/subprocess";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallCapExceededError, createCallCap } from "#app/agents/callCap";
 import {
@@ -62,8 +62,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 // the harness shells out via spawn() — fake it so tests stay subprocess-free
 // and we can feed scripted NDJSON event streams. error classes stay real.
-vi.mock("@arkwarden-io/sandbox/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@arkwarden-io/sandbox/subprocess")>();
+vi.mock("@arkwarden/sandbox/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/subprocess")>();
   return { ...actual, spawn: vi.fn() };
 });
 // CLI install hits the npm registry — never in unit tests.

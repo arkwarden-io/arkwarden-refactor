@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import { resolveAllowedPaths } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";

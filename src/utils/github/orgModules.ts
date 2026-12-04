@@ -38,7 +38,7 @@
  * expanded and never learns this form exists.
  */
 
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import {
   CATALOGUE_NAME,
   type ModuleCatalogueEntry,

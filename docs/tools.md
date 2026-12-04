@@ -110,7 +110,7 @@ compliance/documentation tool family (until the site page catches up):
 - `terraform_fold_for_each` — the Refactor verb’s fold: three or more same-type resources of one file
   that differ only in literal values become ONE resource with a `for_each` (keys = their old labels,
   what differs in a local, references rewritten, a `moved {}` block per resource). The rewriting is
-  done by the infraharvest engine (`infraharvest fold`, which must be on `PATH`), deterministically;
+  done by the Arkwarden Import engine (`arkwarden-import fold`, which must be on `PATH`), deterministically;
   the agent only chooses which groups (`dry_run: true` lists them, `groups` picks). It is proven by a
   plan: the tool folds, runs `terraform_plan`, and keeps a group only when the plan shows nothing
   but moves — a group the plan blames is put back byte for byte and the plan read again (at most
@@ -133,7 +133,7 @@ compliance/documentation tool family (until the site page catches up):
   NIST 800-53, NIST CSF), never CIS/ISO/PCI. Mapped alerts are `reviewer`-source (not re-verifiable
   by our scanners); unmatched alerts come back under `unmapped`, each with a stable `code`. With
   **Import's OCSF inventory** (`iac_inventory`, or `$ARKWARDEN_IAC_INVENTORY_PATH`: the file
-  `infraharvest export --format ocsf` writes) the alert is first joined to the resource by its cloud
+  `arkwarden-import export --format ocsf` writes) the alert is first joined to the resource by its cloud
   id — the scanner's resource `uid` against the inventory's canonical `uid` (ARM ids compared
   case-insensitively), then on AWS its name against the import id with the same account, region and a
   compatible type — which names the exact address, module chain and root directory, so a resource whose

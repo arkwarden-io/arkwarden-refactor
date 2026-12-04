@@ -14,7 +14,7 @@
  * matching the pure stance of the evidence builder, and keeping diffs meaningful.
  */
 import { createHash } from "node:crypto";
-import type { EvidenceSubject } from "@arkwarden-io/attest/envelope";
+import type { EvidenceSubject } from "@arkwarden/attest/envelope";
 import { OSCAL_FILE, PRODUCT_NAME } from "#app/brand";
 import type { AssessmentScorecard } from "#app/mcp/assess";
 import type { CrosswalkReport } from "#app/mcp/crosswalk";

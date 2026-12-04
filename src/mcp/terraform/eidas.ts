@@ -3,15 +3,15 @@
  * evidence bundle ([[evidence]] v0.7).
  *
  * The declaration itself (the tier vocabulary, the asserts/does_not_assert
- * pairs, the never-overclaim derivation) lives in `@arkwarden-io/attest`.
+ * pairs, the never-overclaim derivation) lives in `@arkwarden/attest`.
  * What is bound here is the signing-key env-var NAME the unsigned-case text
  * quotes: that text goes into the SIGNED BYTES, so it must name the exact
  * setting an operator of THIS product has to fix — `ARKWARDEN_SIGNING_KEY`.
  */
-import { type EidasSeal, eidasSealFor as sharedEidasSealFor } from "@arkwarden-io/attest/eidas";
+import { type EidasSeal, eidasSealFor as sharedEidasSealFor } from "@arkwarden/attest/eidas";
 import { SIGNING_KEY_ENV, type SignatureMetadata } from "#app/mcp/terraform/signing";
 
-export type { EidasSeal } from "@arkwarden-io/attest/eidas";
+export type { EidasSeal } from "@arkwarden/attest/eidas";
 
 /** Declare the eIDAS assurance level for a bundle, naming this product's
  *  signing-key env var in the unsigned-case text. */

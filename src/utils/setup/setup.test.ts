@@ -2,7 +2,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { $, $async } from "@arkwarden-io/sandbox/shell";
+import { $, $async } from "@arkwarden/sandbox/shell";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
@@ -29,7 +29,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-vi.mock("@arkwarden-io/sandbox/shell", () => ({
+vi.mock("@arkwarden/sandbox/shell", () => ({
   $: vi.fn(() => ""),
   $async: vi.fn(async () => ""),
 }));

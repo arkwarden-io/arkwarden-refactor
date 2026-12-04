@@ -1,4 +1,4 @@
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";

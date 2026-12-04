@@ -1,6 +1,6 @@
 name: Catalog drift
 
-# Validates that every model alias in @arkwarden-io/models/catalog still
+# Validates that every model alias in @arkwarden/models/catalog still
 # resolves to a live, non-deprecated upstream model on models.dev /
 # openrouter.ai. Upstream catalog changes are unrelated to any given PR, so this
 # is kept OUT of PR CI (the default vitest config excludes *.main.test.ts) and
@@ -19,7 +19,6 @@ on:
 
 permissions:
   contents: read
-  packages: read # install @arkwarden-io/* from GitHub Packages
 
 # Only one catalog run per ref matters; cancel a superseded one.
 concurrency:
@@ -39,12 +38,8 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
-          registry-url: "https://npm.pkg.github.com"
-          scope: "@arkwarden-io"
 
       - run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm test:catalog
 
   # A scheduled run that fails notifies only the person who last edited the cron

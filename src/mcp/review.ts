@@ -3,10 +3,10 @@ import {
   countLinesInRanges,
   getDiffCoverageBreakdown,
   renderDiffCoverageBreakdown,
-} from "@arkwarden-io/ci/diffCoverage";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { retry } from "@arkwarden-io/core/retry";
-import { resolveWithinCwd } from "@arkwarden-io/sandbox/pathSafety";
+} from "@arkwarden/ci/diffCoverage";
+import { errorMessage } from "@arkwarden/core/errors";
+import { retry } from "@arkwarden/core/retry";
+import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";

@@ -6,7 +6,7 @@ import { eidasSealFor } from "#app/mcp/terraform/eidas";
  * this product's actual signing-key env var, so an operator reading the seal
  * block knows the exact setting to fix. The declaration mechanism itself (tier
  * vocabulary, never-overclaim derivation) is covered by
- * `@arkwarden-io/attest`'s own suite.
+ * `@arkwarden/attest`'s own suite.
  */
 describe("eidas binding", () => {
   it("names ARKWARDEN_SIGNING_KEY in the unsigned declaration", () => {

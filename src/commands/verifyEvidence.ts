@@ -7,7 +7,7 @@
  * auditor can run it anywhere. Exit 0 = signature OK; exit 1 = verification
  * failed / unreadable input.
  */
-import { runVerifyEvidenceCli as runSharedVerifyEvidenceCli } from "@arkwarden-io/attest/verifyEvidence";
+import { runVerifyEvidenceCli as runSharedVerifyEvidenceCli } from "@arkwarden/attest/verifyEvidence";
 import { EVIDENCE_FILE, PRODUCT_NAME } from "#app/brand";
 
 interface VerifyEvidenceCliParams {

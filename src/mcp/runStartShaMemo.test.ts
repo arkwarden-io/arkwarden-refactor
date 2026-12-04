@@ -3,8 +3,8 @@ import type { ToolContext } from "#app/mcp/server";
 
 const shellMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@arkwarden-io/sandbox/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@arkwarden-io/sandbox/shell")>();
+vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/shell")>();
   return { ...actual, $: shellMock };
 });
 

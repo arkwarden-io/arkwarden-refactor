@@ -5,8 +5,8 @@ import type { ExternalFinding } from "#app/mcp/terraform/cspm";
 /**
  * The IaC inventory join (finding-to-fix phase 1).
  *
- * Import (infraharvest) writes an OCSF inventory — `export --format ocsf`,
- * schema `infraharvest/ocsf-inventory/v1` — with one Cloud Resources Inventory
+ * Import (arkwarden-import) writes an OCSF inventory — `export --format ocsf`,
+ * schema `arkwarden-import/ocsf-inventory/v1` — with one Cloud Resources Inventory
  * Info event per resource and, in the `iac_source` profile, WHERE the code that
  * manages the resource is: its full Terraform address, the module call it sits
  * in, the root's directory and what the import did with it. A CSPM finding says
@@ -30,7 +30,7 @@ const MAX_ID_LENGTH = 2048;
 const MAX_ADDRESS_LENGTH = 4096;
 const MAX_PATH_LENGTH = 1024;
 
-export const INVENTORY_SCHEMA = "infraharvest/ocsf-inventory/v1";
+export const INVENTORY_SCHEMA = "arkwarden-import/ocsf-inventory/v1";
 /** OCSF class Cloud Resources Inventory Info. */
 const INVENTORY_CLASS_UID = 5023;
 

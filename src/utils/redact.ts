@@ -7,7 +7,7 @@
  * redacted. Do NOT add `"sideEffects": false` to package.json — esbuild would drop
  * this call and `akw_` tokens would print in cleartext on stderr and local sinks.
  */
-import { registerTokenPrefix } from "@arkwarden-io/core/redact";
+import { registerTokenPrefix } from "@arkwarden/core/redact";
 import { TOKEN_PREFIX } from "#app/brand";
 
 registerTokenPrefix(TOKEN_PREFIX);
@@ -16,4 +16,4 @@ export {
   _resetRegisteredSecrets,
   redactSecrets,
   registerSecret,
-} from "@arkwarden-io/core/redact";
+} from "@arkwarden/core/redact";

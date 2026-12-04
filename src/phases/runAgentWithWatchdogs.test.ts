@@ -17,10 +17,10 @@ vi.mock("#app/mcp/comment", () => ({ reportProgress: vi.fn(async () => {}) }));
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@arkwarden-io/ci/diffCoverage", () => ({
+vi.mock("@arkwarden/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
 }));
-vi.mock("@arkwarden-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
+vi.mock("@arkwarden/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 vi.mock("#app/utils/agent/codexHome", () => ({ ARKWARDEN_DATA_DIR: "/var/lib/arkwarden" }));
 vi.mock("#app/utils/prompt/todoTracking", () => ({
   createTodoTracker: vi.fn(() => ({

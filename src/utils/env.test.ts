@@ -7,7 +7,7 @@ import { getTempDir, readTempDir, TEMP_DIR_ENV } from "#app/utils/env";
  * failure still reads the way the checkout/commit tools surface it — that
  * message is user-facing and assembled from brand constants. The generic
  * accessors (`hasEnvVar`, `readEnv`, `githubContext`) are covered by
- * `@arkwarden-io/core`'s own suite.
+ * `@arkwarden/core`'s own suite.
  */
 
 afterEach(() => {

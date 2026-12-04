@@ -10,13 +10,13 @@
  *
  * Deliberately NOT here: the filesystem-deny wiring (Claude writes
  * `permissions.deny` rule strings, OpenCode a permission map — the shared part
- * is already `@arkwarden-io/sandbox/nativeFsDenies`), the spawn and watchdog
+ * is already `@arkwarden/sandbox/nativeFsDenies`), the spawn and watchdog
  * mechanics, and the usage parsing (a result event versus step-finish parts).
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { CostQuotaExceededError, type RunCostQuota } from "@arkwarden-io/models/costQuota";
-import { type RunTokenQuota, TokenQuotaExceededError } from "@arkwarden-io/models/tokenQuota";
+import { CostQuotaExceededError, type RunCostQuota } from "@arkwarden/models/costQuota";
+import { type RunTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { quotaComponents, type TokenUsage } from "#app/agents/quotaTokens";
 import {

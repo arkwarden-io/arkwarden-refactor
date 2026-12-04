@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
 import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";

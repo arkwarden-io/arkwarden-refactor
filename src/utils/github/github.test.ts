@@ -28,7 +28,7 @@ const retryState = vi.hoisted(() => ({
     | undefined,
 }));
 
-vi.mock("@arkwarden-io/core/retry", () => ({
+vi.mock("@arkwarden/core/retry", () => ({
   retry: vi.fn(
     async (
       fn: () => Promise<unknown>,

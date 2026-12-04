@@ -3,7 +3,7 @@ import {
   modelAliases,
   resolveCliModel,
   resolveDisplayAlias,
-} from "@arkwarden-io/models/catalog";
+} from "@arkwarden/models/catalog";
 import { describe, expect, it } from "vitest";
 
 // ── pure alias-registry invariants ──────────────────────────────────────────────
@@ -12,47 +12,6 @@ import { describe, expect, it } from "vitest";
 // network-dependent checks (models.dev / OpenRouter catalog drift, latest-model
 // snapshot) live in models-catalog.main.test.ts and run on main pushes plus
 // `arkwarden/models-bump` PRs (the bot's bump branch, gated in test.yml).
-
-// models that have no OpenRouter equivalent and require BYOK.
-// add a model here ONLY when it genuinely doesn't exist on both models.dev and OpenRouter.
-const BYOK_ONLY_MODELS = new Set<string>([]);
-
-// providers whose every alias is BYOK-only BY DESIGN: a gateway pick (Vercel AI
-// Gateway) has no Router path on purpose — silently rerouting it over the Router
-// proxy would bill the wallet for traffic the user pointed at their own gateway.
-const BYOK_ONLY_PROVIDERS = new Set(["vercel"]);
-
-describe("openRouterResolve completeness", () => {
-  for (const alias of modelAliases) {
-    if (alias.isFree) continue;
-    // routing slugs (e.g. bedrock/byok) are inherently BYOK — there's no
-    // single model to map to OpenRouter because the actual model ID is read
-    // from a per-run env var.
-    if (alias.routing) continue;
-    if (BYOK_ONLY_MODELS.has(alias.slug)) continue;
-    if (BYOK_ONLY_PROVIDERS.has(alias.provider)) continue;
-    it(`${alias.slug} has openRouterResolve`, () => {
-      expect(
-        alias.openRouterResolve,
-        `non-free model "${alias.slug}" is missing openRouterResolve — add it or add to BYOK_ONLY_MODELS`,
-      ).toBeDefined();
-    });
-  }
-
-  for (const alias of modelAliases) {
-    if (!alias.isFree) continue;
-    it(`${alias.slug} (free) does not need openRouterResolve`, () => {
-      expect(alias.openRouterResolve).toBeUndefined();
-    });
-  }
-
-  for (const alias of modelAliases) {
-    if (!alias.routing) continue;
-    it(`${alias.slug} (routing slug) has no openRouterResolve`, () => {
-      expect(alias.openRouterResolve).toBeUndefined();
-    });
-  }
-});
 
 describe("fallback chain resolution", () => {
   for (const alias of modelAliases.filter((a) => a.fallback)) {
@@ -92,13 +51,6 @@ describe("isFree invariants", () => {
         getModelEnvVars(alias.slug),
         `isFree alias "${alias.slug}" must declare \`envVars: []\` so validateAgentApiKey doesn't demand OPENCODE_API_KEY`,
       ).toEqual([]);
-    });
-
-    it(`${alias.slug} has no openRouterResolve`, () => {
-      expect(
-        alias.openRouterResolve,
-        `isFree alias "${alias.slug}" must omit \`openRouterResolve\` — free Zen models don't exist on OpenRouter`,
-      ).toBeUndefined();
     });
 
     it(`${alias.slug} fallback chain terminates at an isFree alias`, () => {

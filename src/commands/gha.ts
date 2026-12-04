@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import * as core from "@actions/core";
-import { errorMessage, errorMessageOr } from "@arkwarden-io/core/errors";
+import { errorMessage, errorMessageOr } from "@arkwarden/core/errors";
 import arg from "arg";
 import { main } from "#app/main";
 import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/github/token";

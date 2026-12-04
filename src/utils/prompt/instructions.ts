@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import { type AgentId, arkwardenMcpName, formatMcpToolRef, type PayloadEvent } from "#app/external";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import type { Mode } from "#app/modes";

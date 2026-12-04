@@ -21,10 +21,7 @@ describe("deriveSubagentModels", () => {
         reviewer: "opencode/claude-sonnet-5-5",
       });
     });
-    it("openrouter-anthropic-opus-via-anthropic-direct hits anthropic alias's openRouterResolve", () => {
-      // both the anthropic alias and the opencode alias have the same
-      // openRouterResolve. first-match-wins by alias declaration order
-      // (anthropic declared first in providers).
+    it("openrouter opus stays on the openrouter prefix", () => {
       expect(deriveSubagentModels("openrouter/anthropic/claude-opus-5.5")).toEqual({
         reviewer: "openrouter/anthropic/claude-sonnet-5.5",
       });

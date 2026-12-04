@@ -1,8 +1,8 @@
 import { rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { retry } from "@arkwarden-io/core/retry";
+import { errorMessage } from "@arkwarden/core/errors";
+import { retry } from "@arkwarden/core/retry";
 import { createAppAuth } from "@octokit/auth-app";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";

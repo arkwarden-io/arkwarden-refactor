@@ -46,7 +46,7 @@ sibling repo → run both suites.
 The only fixture that pins **logic** rather than a file format — which is the
 case a fixture handles worst, because two implementations can pass every pinned
 case and still disagree on an input neither covers. There is now one
-implementation: `@arkwarden-io/policy-spec`.
+implementation: `@arkwarden/policy-spec`.
 
 A compliance officer authors a policy rule as a closed SPEC (one resource type,
 one dotted attribute, one of twelve operators, a required `when_absent`). Both
@@ -85,7 +85,7 @@ update both sides in the same change.
 
 ---
 
-## report wire — RETIRED as a fixture, now `@arkwarden-io/report-contract`
+## report wire — RETIRED as a fixture, now `@arkwarden/report-contract`
 
 The seam every run crosses. The Action POSTs a full findings snapshot to
 `/api/repo/{owner}/{repo}/report`; the Cloud parses it with `reportSchema`.
@@ -128,7 +128,7 @@ truncated field cannot be read as a complete one.
 The Action's `FRAMEWORKS` (indicative crosswalk narration) and the Cloud's
 `CROSSWALK_PACK` (the maintained subscription pack) describe the same frameworks.
 They no longer each declare them: the registry metadata is
-`@arkwarden-io/crosswalk`, and each side attaches it by id — a layer naming a
+`@arkwarden/crosswalk`, and each side attaches it by id — a layer naming a
 framework the registry does not carry throws at module load.
 
 | Side | Test | Asserts |

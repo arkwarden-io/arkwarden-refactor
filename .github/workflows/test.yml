@@ -7,9 +7,8 @@ name: Test
 # run is also what makes docs/RELEASING.md true: merging the release PR runs
 # this gate set on the released SHA.
 #
-# A pull request from a fork cannot install the restricted @arkwarden-io
-# packages (its token has no read access to GitHub Packages), so it runs the
-# part of the gate that needs none of them: lint, the line-ending, entrypoint
+# A pull request from a fork runs only the part of the gate that needs no
+# secrets: lint, the line-ending, entrypoint
 # and README checks, and the token-free tests (vitest.fork.config.ts). The
 # private-package steps are skipped with a notice. This stays on the plain
 # `pull_request` event: the fork's code runs with a read-only token and no
@@ -20,12 +19,10 @@ on:
   push:
     branches: [main]
 
-# Least-privilege default token: this job only reads the checkout and the
-# @arkwarden-io packages on GitHub Packages. Set here at top level so the
+# Least-privilege default token: this job only reads the checkout. Set here at top level so the
 # read-only scope applies even if the repo default is "read and write".
 permissions:
   contents: read
-  packages: read
 
 # Cancel a superseded run on the same ref — a new push/PR-update makes the
 # in-flight CI obsolete, so don't burn a runner finishing it. (Releases use the
@@ -54,21 +51,15 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
-          # Auth for the restricted @arkwarden-io scope (see .npmrc): writes
-          # the registry credential line that reads NODE_AUTH_TOKEN below.
-          registry-url: "https://npm.pkg.github.com"
-          scope: "@arkwarden-io"
 
       - name: Fork pull request notice
         if: env.FORK_PR == 'true'
         run: |
-          echo "::notice title=Limited run for a fork pull request::Lint, line endings, entrypoints, README i18n and the token-free tests run here. Typecheck, docs, knip, the coverage suite and the build need the private @arkwarden-io packages and are skipped. The full suite runs when a maintainer re-runs from a trusted branch."
+          echo "::notice title=Limited run for a fork pull request::Lint, line endings, entrypoints, README i18n and the token-free tests run here. Typecheck, docs, knip, the coverage suite and the build are skipped. The full suite runs when a maintainer re-runs from a trusted branch."
           echo "Fork pull request: this is the token-free subset. The full suite runs when a maintainer re-runs from a trusted branch." >> "$GITHUB_STEP_SUMMARY"
 
       - if: env.FORK_PR != 'true'
         run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Fork runs install everything except the private packages: drop them from
       # package.json in this throwaway checkout and let pnpm prune them from the
       # lockfile, so no request ever reaches the restricted registry. No token is
@@ -80,7 +71,7 @@ jobs:
             import { readFileSync, writeFileSync } from "node:fs";
             const pkg = JSON.parse(readFileSync("package.json", "utf8"));
             for (const name of Object.keys(pkg.devDependencies ?? {})) {
-              if (name.startsWith("@arkwarden-io/")) delete pkg.devDependencies[name];
+              if (name.startsWith("@arkwarden/")) delete pkg.devDependencies[name];
             }
             writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
           '

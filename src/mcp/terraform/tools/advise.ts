@@ -30,7 +30,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import { LEARNINGS_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";

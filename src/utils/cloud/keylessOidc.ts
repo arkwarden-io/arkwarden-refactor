@@ -13,7 +13,7 @@
  * audience), distinct from Arkwarden Cloud's own `cloudOidcAudience()`.
  */
 
-import { setOidcTokenFetcher } from "@arkwarden-io/attest/keylessOidc";
+import { setOidcTokenFetcher } from "@arkwarden/attest/keylessOidc";
 import { fetchOidcIdToken, type OidcCreds } from "#app/utils/github/github";
 
 /** Record the OIDC request creds for later keyless signing. Call once at startup

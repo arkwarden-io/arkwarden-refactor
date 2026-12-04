@@ -1,8 +1,4 @@
-import {
-  DEFAULT_PROXY_MODEL,
-  modelAliases,
-  resolveDisplayAlias,
-} from "@arkwarden-io/models/catalog";
+import { modelAliases, resolveDisplayAlias } from "@arkwarden/models/catalog";
 import { describe, expect, it } from "vitest";
 
 // ── catalog drift tests ─────────────────────────────────────────────────────
@@ -76,52 +72,6 @@ describe("models.dev validity", async () => {
   }
 });
 
-describe("openRouterResolve models.dev validity", async () => {
-  const data = await api;
-  const seen = new Set<string>();
-
-  for (const alias of modelAliases) {
-    if (!alias.openRouterResolve) continue;
-    if (seen.has(alias.openRouterResolve)) continue;
-    seen.add(alias.openRouterResolve);
-
-    const parsed = parseResolve(alias.openRouterResolve);
-
-    it(`${alias.openRouterResolve} exists on models.dev`, () => {
-      const providerData = data[parsed.provider];
-      expect(providerData, `provider "${parsed.provider}" not found on models.dev`).toBeDefined();
-      const model = providerData!.models[parsed.modelId];
-      expect(
-        model,
-        `model "${parsed.modelId}" not found under ${parsed.provider} on models.dev`,
-      ).toBeDefined();
-    });
-  }
-});
-
-describe("DEFAULT_PROXY_MODEL models.dev validity", async () => {
-  const data = await api;
-  const parsed = parseResolve(DEFAULT_PROXY_MODEL);
-
-  it(`${DEFAULT_PROXY_MODEL} exists on models.dev`, () => {
-    const providerData = data[parsed.provider];
-    expect(providerData, `provider "${parsed.provider}" not found on models.dev`).toBeDefined();
-    const model = providerData!.models[parsed.modelId];
-    expect(
-      model,
-      `model "${parsed.modelId}" not found under ${parsed.provider} on models.dev`,
-    ).toBeDefined();
-  });
-
-  it(`${DEFAULT_PROXY_MODEL} is not deprecated on models.dev`, () => {
-    const model = data[parsed.provider]?.models[parsed.modelId];
-    if (!model) return;
-    expect(model.status, `${DEFAULT_PROXY_MODEL} is deprecated on models.dev`).not.toBe(
-      "deprecated",
-    );
-  });
-});
-
 type OpenRouterModel = { id: string };
 type OpenRouterModelsResponse = { data: OpenRouterModel[] };
 
@@ -129,14 +79,15 @@ const openRouterApi = fetch("https://openrouter.ai/api/v1/models").then(
   (r) => r.json() as Promise<OpenRouterModelsResponse>,
 );
 
-describe("openRouterResolve OpenRouter API validity", async () => {
+describe("openrouter provider ids OpenRouter API validity", async () => {
   const orData = await openRouterApi;
   const orModelIds = new Set(orData.data.map((m) => m.id));
   const seen = new Set<string>();
 
   for (const alias of modelAliases) {
-    if (!alias.openRouterResolve) continue;
-    const orModelId = alias.openRouterResolve.slice("openrouter/".length);
+    // a deprecated alias keeps its retired id on purpose; its fallback target is checked instead
+    if (alias.provider !== "openrouter" || alias.fallback) continue;
+    const orModelId = alias.resolve.slice("openrouter/".length);
     if (seen.has(orModelId)) continue;
     seen.add(orModelId);
 

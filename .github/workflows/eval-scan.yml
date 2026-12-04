@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -25,7 +24,7 @@ jobs:
   changes:
     # a release PR only bumps versions; the PRs it collects already ran this.
     # Dependabot's PRs get no repository secrets and a token that cannot read the
-    # restricted @arkwarden-io packages, so the install failed within a minute
+    # private @arkwarden packages, so the install failed within a minute
     # on every one of them (the same reason security-tests.yml skips them).
     if: ${{ github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--') }}
     runs-on: ubuntu-latest
@@ -100,11 +99,7 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
-          registry-url: "https://npm.pkg.github.com"
-          scope: "@arkwarden-io"
       - run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Same version + checksum discipline as the plan-oracle job, and the same
       # 1.16.4 the Dockerfile ships, so "terraform" means one thing everywhere.

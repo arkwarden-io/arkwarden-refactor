@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { ProcessRunner } from "@arkwarden-io/core/packageManager";
-import { spawn } from "@arkwarden-io/sandbox/subprocess";
+import type { ProcessRunner } from "@arkwarden/core/packageManager";
+import { spawn } from "@arkwarden/sandbox/subprocess";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
 import { skippedInstall } from "#app/prep/installPlan";

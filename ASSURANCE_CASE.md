@@ -132,7 +132,7 @@ drift from the enforcement. The derived write policy
 ([`src/agents/writePolicy.ts`](src/agents/writePolicy.ts)) is enforced by a pre-tool gate
 ([`src/agents/claudePretoolGate.ts`](src/agents/claudePretoolGate.ts),
 [`src/agents/gateServer.ts`](src/agents/gateServer.ts)) and by the push path. `globToRegex` has
-exactly one definition, in `@arkwarden-io/sandbox/glob`, because it is embedded verbatim into the
+exactly one definition, in `@arkwarden/sandbox/glob`, because it is embedded verbatim into the
 standalone gate scripts — the two gates must compile identical regexes, so a second copy would be a
 hole rather than duplication.
 

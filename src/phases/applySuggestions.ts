@@ -12,7 +12,7 @@
  *   - the PR comes from a fork: its branch is not this repository's to write,
  *   - the PR is closed.
  */
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";

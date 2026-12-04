@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { $async } from "@arkwarden-io/sandbox/shell";
+import { $async } from "@arkwarden/sandbox/shell";
 import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -47,11 +47,11 @@ const mocks = vi.hoisted(() => ({
 
 // `$async` answers from the same stub as `$`, so a test stubs one git result whichever
 // variant the command runs on; the `$async` spy records which ones ran non-blocking.
-vi.mock("@arkwarden-io/sandbox/shell", () => ({
+vi.mock("@arkwarden/sandbox/shell", () => ({
   $: mocks.$,
   $async: vi.fn(async (...args: Parameters<typeof mocks.$>) => mocks.$(...args)),
 }));
-vi.mock("@arkwarden-io/ci/gitAuth", () => ({
+vi.mock("@arkwarden/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
 }));

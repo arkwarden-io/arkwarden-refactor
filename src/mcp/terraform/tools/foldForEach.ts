@@ -9,12 +9,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import { resolveAllowedPaths } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
-import { type Folder, type FoldGroup, infraharvestFolder } from "#app/mcp/terraform/folder";
+import { arkwardenImportFolder, type Folder, type FoldGroup } from "#app/mcp/terraform/folder";
 import { blame, describeChanges, foldSummary } from "#app/mcp/terraform/foldPlan";
 import { runPlan } from "#app/mcp/terraform/tools/plan";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
@@ -50,7 +50,7 @@ export interface FoldRunners {
 }
 
 const realRunners: FoldRunners = {
-  folder: infraharvestFolder(),
+  folder: arkwardenImportFolder(),
   plan: (ctx) => runPlan(ctx),
 };
 
@@ -448,13 +448,13 @@ export function TerraformFoldForEachTool(ctx: LocalToolContext) {
       "Fold three or more same-type resources of one file that differ only in literal values (a dozen " +
       "`aws_sqs_queue` blocks, say) into ONE resource with a `for_each`, keys = their old labels, what " +
       "differs in a local, references rewritten and a `moved {}` block per resource — done by the " +
-      "infraharvest engine, deterministically; you only choose WHICH groups. Behaviour-preserving, and " +
+      "arkwarden-import engine, deterministically; you only choose WHICH groups. Behaviour-preserving, and " +
       "PROVEN by a plan: the tool folds, runs `terraform plan`, and keeps a group only when the plan shows " +
       "nothing but moves — a group the plan blames (an update, a replace, a create) is put back as it was " +
       "and the plan read again, and when no plan can be run nothing is kept. Start with `dry_run: true` " +
       "to see the proposed groups and what the engine leaves alone (with why); then call again, with " +
       "`groups` to fold only some. Returns `accepted_groups`, `rejected_groups` with the plan's reason, " +
-      "and `pr_summary`, the `## Plan proof` section of the PR body. Needs `infraharvest` on PATH and " +
+      "and `pr_summary`, the `## Plan proof` section of the PR body. Needs `arkwarden-import` on PATH and " +
       "cloud credentials for the plan; bounded by the run's allowed_paths before it writes.",
     parameters: TerraformFoldForEachParams,
     mutates: true,

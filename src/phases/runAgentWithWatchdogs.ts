@@ -1,16 +1,16 @@
-import { recordDiffReadFromToolUse } from "@arkwarden-io/ci/diffCoverage";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { recordDiffReadFromToolUse } from "@arkwarden/ci/diffCoverage";
+import { errorMessage } from "@arkwarden/core/errors";
 import {
   createCostQuota,
   RUN_COST_QUOTA_INPUT,
   resolveRunCostQuota,
-} from "@arkwarden-io/models/costQuota";
+} from "@arkwarden/models/costQuota";
 import {
   createTokenQuota,
   RUN_TOKEN_QUOTA_INPUT,
   resolveRunTokenQuota,
-} from "@arkwarden-io/models/tokenQuota";
-import { onExitSignal } from "@arkwarden-io/sandbox/exitHandler";
+} from "@arkwarden/models/tokenQuota";
+import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { resolveRunCallCap } from "#app/agents/callCap";
 import { buildRunQuotas, hasGraceReserve } from "#app/agents/quotaReserve";
 import type { Agent, AgentResult } from "#app/agents/shared";

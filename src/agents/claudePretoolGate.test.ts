@@ -13,7 +13,7 @@ import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { describe, expect, it } from "vitest";
 import {
   buildClaudePretoolGateSettings,

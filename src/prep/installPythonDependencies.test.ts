@@ -20,7 +20,7 @@ vi.mock("#app/utils/cli", () => ({
   },
 }));
 
-vi.mock("@arkwarden-io/sandbox/subprocess", () => ({
+vi.mock("@arkwarden/sandbox/subprocess", () => ({
   spawn: vi.fn(),
 }));
 
@@ -28,7 +28,7 @@ const runSandboxedMock = vi.hoisted(() => vi.fn());
 vi.mock("#app/mcp/shell", () => ({ runSandboxed: runSandboxedMock }));
 
 import { existsSync, readFileSync } from "node:fs";
-import { spawn } from "@arkwarden-io/sandbox/subprocess";
+import { spawn } from "@arkwarden/sandbox/subprocess";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { InstallNotRunError } from "#app/prep/treeGuard";
 import type { PythonPrepResult } from "#app/prep/types";

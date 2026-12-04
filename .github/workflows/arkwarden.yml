@@ -42,10 +42,6 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      # The `@main` ref installs the action's own dependencies from the lockfile
-      # (pnpm install), and eight of them are @arkwarden-io/* packages on GitHub
-      # Packages, which need this scope to download.
-      packages: read
       # id-token: write   # uncomment ONLY if you use the cloud plan gate
       #                    # (OIDC role assumption). Off by default so a run
       #                    # can't mint OIDC tokens it doesn't need.
@@ -57,13 +53,9 @@ jobs:
           # the action does its own scoped git auth; don't leave the workflow
           # token in .git/config.
           persist-credentials: false
-      # Writes the registry credential line (read from NODE_AUTH_TOKEN below) that
-      # the action's own `pnpm install` uses for the restricted @arkwarden-io scope.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-          registry-url: "https://npm.pkg.github.com"
-          scope: "@arkwarden-io"
       - name: Run agent
         # Pin to a release tag (auto-updates within the major) or, for stricter
         # supply-chain control, a full commit SHA. NEVER use @main: it is a
@@ -73,9 +65,6 @@ jobs:
         with:
           mode: ${{ inputs.mode }}
         env:
-          # The job's own read-scoped token, for the package install only. The
-          # shell the agent gets drops it with the other credentials.
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Model provider key — set the ONE for the provider you use and delete
           # the rest. Add any other secrets your run needs here (e.g. cloud
           # credentials for terraform_plan; prefer OIDC role assumption over

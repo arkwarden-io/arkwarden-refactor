@@ -3,7 +3,7 @@ import { BASE_EXCLUDE, baseTest, generousTimeouts } from "./vitest.shared.ts";
 
 /**
  * The test files a pull request from a fork can run. A fork's workflow run gets
- * no token that can read the restricted @arkwarden-io packages, so its install
+ * no token that can read the private @arkwarden packages, so its install
  * leaves them out (see .github/workflows/test.yml) and only suites whose import
  * graph never reaches one of them can load. test/forkSafeSuite.test.ts walks
  * that graph for every file listed here, so a source change that pulls a private

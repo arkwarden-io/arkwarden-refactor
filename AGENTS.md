@@ -29,9 +29,9 @@ trailing positional arg, checkov needs `==`. Pinning the install SCRIPT is not
 pinning the TOOL. A build-time assertion now fails the image if any tool resolves
 off-pin; keep it. `.github/workflows/docker-build.yml` builds the image when the Dockerfile changes, and `test/dockerfileToolPins.test.ts` keeps its versions equal to the CI workflows and the README template.
 
-**Shared code lives in `../arkwarden-packages` (`@arkwarden-io/*`).** Import it DIRECTLY, by
-per-module subpath — `@arkwarden-io/core/retry`, `@arkwarden-io/sandbox/shell`,
-`@arkwarden-io/ci/diffCoverage`. Never re-export a package module from a `src/utils/*` file just to
+**Shared code lives in `../arkwarden-packages` (`@arkwarden/*`).** Import it DIRECTLY, by
+per-module subpath — `@arkwarden/core/retry`, `@arkwarden/sandbox/shell`,
+`@arkwarden/ci/diffCoverage`. Never re-export a package module from a `src/utils/*` file just to
 give it a local name; that indirection was removed on purpose. Subpaths (not the `.` barrel) are the
 house style because `vi.mock` names a whole module: two barrel mocks in one test file collide on the
 same specifier, and a `{ $: … }` factory over the barrel would blank out `spawn` for the rest of the
@@ -51,7 +51,7 @@ the entrypoint rule below. `../docs/SHARED-PACKAGES.md` §0 records the reason p
 where it is specifically useful; don't add a stub or a re-export to make the set look complete.
 
 **The guardrail boundary is security-critical.** `globToRegex` has ONE definition, in
-`@arkwarden-io/sandbox/glob`, because it is embedded verbatim into the standalone gate scripts via
+`@arkwarden/sandbox/glob`, because it is embedded verbatim into the standalone gate scripts via
 `Function.prototype.toString` — the push-time and write-time gates must compile identical regexes, so
 a second copy is a hole, not duplication. And `publishWritePolicy` takes a THUNK so policy derivation
 runs inside its try/catch: `resolveRepoRoot()` can throw and `select_mode` must never fail a run.
@@ -60,31 +60,28 @@ Three consequences: (1) `#app/utils/log` calls `setLogger()` at import time, whi
 package output reach the job log — don't remove it, and don't add `"sideEffects": false` (esbuild
 would drop it and `src/utils/redact.ts`'s `registerTokenPrefix` call, leaking `akw_` tokens in
 cleartext). (2) `src/entry.ts` / `src/entryPost.ts` run via `node entry.ts` with NO node_modules, so
-their transitive graph must stay free of `@arkwarden-io/*` — `pnpm check:entrypoints` enforces it.
-(3) The packages install from **GitHub Packages** (restricted scope) as ordinary `^0.1.x` ranges —
-the repo `.npmrc` maps the scope to `npm.pkg.github.com`. Locally, auth comes from `~/.npmrc` (a
-classic PAT with `read:packages`); in CI each workflow's own `GITHUB_TOKEN` authenticates
-(`packages: read` + setup-node `registry-url`/`scope`), because every package grants this repo read
-access under "Manage Actions access". The sibling checkout is NOT needed to install or build. To
+their transitive graph must stay free of `@arkwarden/*` — `pnpm check:entrypoints` enforces it.
+(3) The packages install from **public npm** (`@arkwarden/*`) as ordinary `^0.1.x` ranges, with no
+registry auth locally or in CI. The sibling checkout is NOT needed to install or build. To
 develop against unreleased package changes, temporarily flip a specifier back to
 `link:../arkwarden-packages/packages/<name>` — but never commit that.
 
 **Hand-synced with the Cloud repo — change one, change both:**
 
 - ~~`src/mcp/frameworks.ts` ⇄ UI `src/domain/crosswalk/pack.ts`~~ — **retired.** The
-  framework registry is `@arkwarden-io/crosswalk`; this module attaches only its own
+  framework registry is `@arkwarden/crosswalk`; this module attaches only its own
   `reviewed` dates and throws on a framework the package does not carry.
   `contracts/frameworks.json` stays as an acceptance test on the installed package —
   and because the package's own suite reads THIS checkout's copy, so deleting it
   narrows that suite silently. An Action entry with no Cloud pack rows still goes in
   the fixture's `engine_only` list.
 - ~~`src/utils/cloud/cloudReport.ts` ⇄ UI `src/domain/wire/schemas.ts`~~ — **retired.** Both
-  sides build their enums, field lists and caps from `@arkwarden-io/report-contract`;
+  sides build their enums, field lists and caps from `@arkwarden/report-contract`;
   `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
   is unchanged**: the server rejects a value its enum does not carry, and a report is a
   full snapshot, so a drift 400s every customer's run at once. Order is Cloud → package
   → Action. The Action no longer forks `capWire`: `cloudReport.ts` imports it (and
-  `WIRE_LIMITS`) from `@arkwarden-io/report-contract/limits`, which carries the `…`
+  `WIRE_LIMITS`) from `@arkwarden/report-contract/limits`, which carries the `…`
   marker.
 - `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
   `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
@@ -102,7 +99,7 @@ develop against unreleased package changes, temporarily flip a specifier back to
 - `contracts/cloud-suppressions.arkwarden.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —
-  **retired.** The rule-spec semantics are `@arkwarden-io/policy-spec`; this module
+  **retired.** The rule-spec semantics are `@arkwarden/policy-spec`; this module
   keeps only the emitters (Rego, tfpolicy HCL, plan fixture). The theme vocabulary came
   with it — `authorPolicy` advertises `CROSSWALK_THEMES`, and `crosswalk.test.ts` pins
   it against this Action's `THEME_TO_NIST` keys, which is what turns a theme into a

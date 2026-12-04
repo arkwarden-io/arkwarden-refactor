@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { filterEnv } from "@arkwarden-io/core/secrets";
-import { spawn } from "@arkwarden-io/sandbox/subprocess";
+import { errorMessage } from "@arkwarden/core/errors";
+import { filterEnv } from "@arkwarden/core/secrets";
+import { spawn } from "@arkwarden/sandbox/subprocess";
 import type { ShellPermission } from "#app/external";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
 import { capOutput, runSandboxed } from "#app/mcp/shell";

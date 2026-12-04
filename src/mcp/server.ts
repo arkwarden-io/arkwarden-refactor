@@ -3,7 +3,7 @@ import "#app/mcp/arkConfig";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { errorMessage } from "@arkwarden-io/core/errors";
+import { errorMessage } from "@arkwarden/core/errors";
 import { FastMCP } from "fastmcp";
 import { type AgentId, arkwardenMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";

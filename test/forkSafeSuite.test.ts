@@ -5,14 +5,14 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { forkSafeTests } from "../vitest.fork.config.ts";
 
-// A pull request from a fork installs without the restricted @arkwarden-io
+// A pull request from a fork installs without the @arkwarden
 // packages, so the suites it runs (vitest.fork.config.ts) must never reach one.
 // This runs in the full suite, where the packages are installed and nothing
 // would otherwise notice a private import creeping into a "token-free" file.
 // It also pins the workflow wiring that keeps a fork run away from secrets.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PRIVATE_SCOPE = "@arkwarden-io/";
+const PRIVATE_SCOPE = "@arkwarden/";
 
 // every module specifier a file names: static, dynamic, side-effect and mocked.
 const SPECIFIER = /(?:from\s+|import\s*\(\s*|import\s+|vi\.\w+\(\s*|require\(\s*)["']([^"']+)["']/g;
@@ -28,7 +28,7 @@ function resolveLocal(from: string, specifier: string): string | undefined {
   return undefined;
 }
 
-/** every `@arkwarden-io/*` specifier reachable from `entry` through local imports. */
+/** every `@arkwarden/*` specifier reachable from `entry` through local imports. */
 function privateImportsReachableFrom(entry: string): string[] {
   const seen = new Set<string>();
   const found = new Set<string>();
@@ -64,7 +64,7 @@ describe("fork-safe test list", () => {
   });
 
   it("detects a private import (the walker is not vacuous)", () => {
-    // src/utils/github/github.ts imports the private @arkwarden-io packages.
+    // src/utils/github/github.ts imports the @arkwarden packages.
     expect(privateImportsReachableFrom("src/utils/github/github.ts")).not.toEqual([]);
   });
 });

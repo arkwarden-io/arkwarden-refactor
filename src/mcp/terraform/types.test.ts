@@ -6,7 +6,7 @@
  * barrel, where it overlapped the per-module suites.
  */
 
-import { isPathAllowed } from "@arkwarden-io/sandbox/glob";
+import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ALLOWED_PATHS } from "#app/mcp/guardrails";
 import { parseTrivyOutput } from "#app/mcp/terraform/scanners";

@@ -1,4 +1,4 @@
-import { $ } from "@arkwarden-io/sandbox/shell";
+import { $ } from "@arkwarden/sandbox/shell";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pickBaseBranch, resolveBaseBranch } from "#app/mcp/baseBranch";
 import {
@@ -20,7 +20,7 @@ import type { ToolState } from "#app/toolState";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
-vi.mock("@arkwarden-io/sandbox/shell", () => ({
+vi.mock("@arkwarden/sandbox/shell", () => ({
   $: vi.fn(() => "feature-branch"),
 }));
 

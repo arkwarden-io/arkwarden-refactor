@@ -7,18 +7,18 @@ export type {
   CreateProgressCommentTarget,
   ProgressComment,
   ProgressCommentType,
-} from "@arkwarden-io/ci/progressComment";
+} from "@arkwarden/ci/progressComment";
 export {
   createProgressComment,
   deleteProgressCommentApi,
   getProgressComment,
   updateProgressComment,
-} from "@arkwarden-io/ci/progressComment";
+} from "@arkwarden/ci/progressComment";
 export {
   isValidTimeString,
   parseTimeString,
   TIMEOUT_DISABLED,
-} from "@arkwarden-io/core/time";
+} from "@arkwarden/core/time";
 export type {
   AuthorPermission,
   ModelAlias,
@@ -33,8 +33,6 @@ export type {
 } from "#app/external";
 export {
   arkwardenMcpName,
-  DEFAULT_PROXY_MODEL,
-  getAutoSelectHintModel,
   getModelEnvVars,
   getModelManagedCredentials,
   getModelProvider,
@@ -45,7 +43,6 @@ export {
   resolveCliModel,
   resolveDisplayAlias,
   resolveModelSlug,
-  resolveOpenRouterModel,
 } from "#app/external";
 export type { Mode } from "#app/modes";
 export { modes } from "#app/modes";

@@ -7,8 +7,8 @@ import { closeSync, openSync, realpathSync, rmSync, writeFileSync } from "node:f
 import { constants as osConstants, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { errorMessage } from "@arkwarden-io/core/errors";
-import { packageManagerBinDir } from "@arkwarden-io/core/packageManager";
+import { errorMessage } from "@arkwarden/core/errors";
+import { packageManagerBinDir } from "@arkwarden/core/packageManager";
 import { type } from "arktype";
 import {
   actionRootDirs,

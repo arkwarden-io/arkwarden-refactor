@@ -14,7 +14,7 @@
  * holds them (`string | undefined`, no trimming, no defaults), so every call site keeps
  * its own parsing and its own fallback.
  *
- * This file must stay free of `@arkwarden-io/*` and `#app/*` imports: it is reachable
+ * This file must stay free of `@arkwarden/*` and `#app/*` imports: it is reachable
  * from `src/entry.ts`, which runs with no node_modules (see `pnpm check:entrypoints`).
  *
  * Direct reads that remain elsewhere are child-process environment construction (the

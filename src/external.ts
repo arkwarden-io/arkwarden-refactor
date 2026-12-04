@@ -85,10 +85,8 @@ export function findDanglingPromptToolRefs(params: {
 }
 
 // model alias registry lives in models.ts — re-exported here for shared access
-export type { ModelAlias, ModelProvider, ProviderConfig } from "@arkwarden-io/models/catalog";
+export type { ModelAlias, ModelProvider, ProviderConfig } from "@arkwarden/models/catalog";
 export {
-  DEFAULT_PROXY_MODEL,
-  getAutoSelectHintModel,
   getModelEnvVars,
   getModelManagedCredentials,
   getModelProvider,
@@ -99,8 +97,7 @@ export {
   resolveCliModel,
   resolveDisplayAlias,
   resolveModelSlug,
-  resolveOpenRouterModel,
-} from "@arkwarden-io/models/catalog";
+} from "@arkwarden/models/catalog";
 
 // tool permission types shared with server dispatch
 export type ToolPermission = "disabled" | "enabled";
