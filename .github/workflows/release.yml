@@ -14,8 +14,9 @@ run-name: "Release · ${{ github.ref_name }}"
 #                        package.json; the tests run on the PRs (test.yml).
 #   3. publish         — only after verify is green. Builds, generates + signs the
 #                        SBOM, attests provenance, publishes to npm via OIDC
-#                        trusted publishing (no NPM_TOKEN — see SECURITY note on
-#                        the publish step), attaches the SBOM to the Release and
+#                        trusted publishing (a bootstrap NPM_TOKEN is used only for
+#                        the very first publish — see SECURITY note on the publish
+#                        step), attaches the SBOM to the Release and
 #                        moves the vN / vN.M float tags that consumers pin to.
 #
 # Steps 2 and 3 are no-ops on ordinary pushes: they are `if:`-gated on
@@ -132,9 +133,15 @@ jobs:
     needs: [release-please, verify]
     # Redundant with the skip that propagates from `verify`, but stated so the
     # gate survives anyone later adding an `always()`-flavoured condition here.
+    # Main only: the recovery dispatch also has to be run from main.
     if: >-
-      needs.release-please.outputs.release_created == 'true' ||
-      github.event_name == 'workflow_dispatch'
+      github.ref == 'refs/heads/main' && (
+        needs.release-please.outputs.release_created == 'true' ||
+        github.event_name == 'workflow_dispatch'
+      )
+    # Protected environment: main only. NPM_TOKEN (first publish only) lives here,
+    # and the npm trusted publisher requires this environment.
+    environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -176,6 +183,24 @@ jobs:
             }
             console.log(`npm ${have} supports OIDC trusted publishing`);
           ' "$(npm --version)"
+      # BOOTSTRAP ONLY. A trusted publisher can only be configured on a package that
+      # already exists, so the very first publish needs a token. When the NPM_TOKEN
+      # secret is set it is used; when it is unset or empty NODE_AUTH_TOKEN is left
+      # alone and npm authenticates through OIDC. It has to be written conditionally:
+      # an EMPTY NODE_AUTH_TOKEN is still a value, and npm would use it instead of
+      # falling back to OIDC. Delete the secret once the trusted publisher is set up.
+      - name: Use NPM_TOKEN when it is set
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "::add-mask::$NPM_TOKEN"
+            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
+            echo "Publishing with NPM_TOKEN (bootstrap)"
+          else
+            echo "NPM_TOKEN is not set: publishing through OIDC trusted publishing"
+          fi
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # CycloneDX SBOM of the locked dependency tree (pnpm-lock.yaml is what CI
@@ -214,14 +239,18 @@ jobs:
             arkwarden.cdx.json
             arkwarden.cdx.json.sig
             arkwarden.cdx.json.sig.json
-      # SECURITY: there is deliberately NO NODE_AUTH_TOKEN / NPM_TOKEN here. npm
-      # authenticates via OIDC trusted publishing — the runner mints a short-lived,
-      # workflow-scoped id-token that npm exchanges for a publish grant, so this
-      # repo holds no long-lived npm credential to leak or rotate.
+      # SECURITY: npm authenticates via OIDC trusted publishing — the runner mints a
+      # short-lived, workflow-scoped id-token that npm exchanges for a publish grant,
+      # so this repo holds no long-lived npm credential to leak or rotate. The one
+      # exception is a one-time bootstrap token on the main-only `npm` environment,
+      # used only for the very first publish (trusted publishers can only be added to
+      # an existing package); it must be deleted afterwards.
       #
-      # Do not "helpfully" add `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` back:
+      # Do not "helpfully" set `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` on a step:
       # an EMPTY string is still a value, and npm will try to use it instead of
-      # falling back to OIDC. The variable must be entirely unset.
+      # falling back to OIDC. The variable must be entirely unset unless the token
+      # exists, which is why the "Use NPM_TOKEN when it is set" step above writes it
+      # conditionally.
       #
       # Split on repo visibility for the same reason as the attestation step
       # above: npm has not supported provenance from a PRIVATE source repository
