@@ -40,7 +40,7 @@
 # carried for FREE frameworks only (ENS, NIS2, GDPR, C5, NIST 800-53, NIST CSF);
 # CIS/ISO/PCI references are dropped at parse time and never stored.
 #
-# IMPORT INVENTORY (optional, recommended with Prowler): run `infraharvest export --format ocsf`
+# IMPORT INVENTORY (optional, recommended with Prowler): run `arkwarden-import export --format ocsf`
 # in a credentialed job (without --hash-ids or --drop-addresses) and point
 # ARKWARDEN_IAC_INVENTORY_PATH at the file. Each alert is then joined to the Terraform
 # address and file that manage the live resource by its cloud id (ARN or Azure resource id),
@@ -96,7 +96,7 @@ jobs:
       - id: session
         run: |
           set -euo pipefail
-          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=infraharvest-api" | jq -r .value)
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arkwarden-import-api" | jq -r .value)
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.

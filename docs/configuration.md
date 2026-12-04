@@ -128,8 +128,8 @@ access — Arkwarden only consumes output another tool produced):
   tool, so Markdown and HTML in them are neutralised at ingestion (they render as literal text in PR
   bodies, review comments and SARIF rather than as structure), and the tool result states the
   instruction/data boundary explicitly. See [tools](tools.md#the-native-rule-pack-arkwarden-findings).
-- `ARKWARDEN_IAC_INVENTORY_PATH` — Import's OCSF inventory (`infraharvest export --format ocsf`,
-  schema `infraharvest/ocsf-inventory/v1`, exported without `--hash-ids` or `--drop-addresses`), read
+- `ARKWARDEN_IAC_INVENTORY_PATH` — Import's OCSF inventory (`arkwarden-import export --format ocsf`,
+  schema `arkwarden-import/ocsf-inventory/v1`, exported without `--hash-ids` or `--drop-addresses`), read
   by `ingest_external_findings` (also its `iac_inventory` argument, which must be inside the
   workspace). It joins each alert to the exact Terraform address and file by the cloud resource id
   instead of looking for the id literally in the HCL; without it the heuristic runs alone. The file is

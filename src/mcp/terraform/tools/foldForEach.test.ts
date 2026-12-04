@@ -195,10 +195,14 @@ describe("terraform_fold_for_each — dry run", () => {
       { dry_run: true },
       {
         plan: vi.fn(),
-        folder: () => ({ ok: false, code: "infraharvest_not_installed", detail: "not on PATH" }),
+        folder: () => ({
+          ok: false,
+          code: "arkwarden_import_not_installed",
+          detail: "not on PATH",
+        }),
       },
     );
-    expect(out).toMatchObject({ ok: false, code: "infraharvest_not_installed" });
+    expect(out).toMatchObject({ ok: false, code: "arkwarden_import_not_installed" });
   });
 });
 

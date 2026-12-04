@@ -693,7 +693,7 @@ export function resolvePayload(
     // run steered by somebody below write access, like push.
     prApproveEnabled: !belowWriteReason && parseBooleanInput(inputs.pr_approve),
     // whether a review of a pull request carries a diagram of the resources it changes, when
-    // the checkout has an infraharvest graph. The workflow file decides: it adds a section to
+    // the checkout has an Arkwarden Import graph. The workflow file decides: it adds a section to
     // every review, and runs the renderer the workflow installed.
     diagram: parseBooleanInput(inputs.diagram),
 

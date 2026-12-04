@@ -88,7 +88,7 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
     "      These relocate nothing, so they need no `moved {}` blocks and are proven the same",
     "      way (same resource set, same argument names, validate + fmt clean).",
     "  (c) FOLD — write three or more near-identical resources of one type (a dozen queues that differ",
-    "      only in name and a few values) as ONE resource with a `for_each`, the infraharvest engine",
+    "      only in name and a few values) as ONE resource with a `for_each`, the arkwarden-import engine",
     "      doing the rewrite and a `moved {}` block per resource; proven by a plan showing only moves.",
     "Use `module_extraction_candidates`, `terraform_normalization_candidates` and",
     "`terraform_fold_for_each` (dry_run first) to find them.",

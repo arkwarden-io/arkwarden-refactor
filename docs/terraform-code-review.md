@@ -156,8 +156,8 @@ Set `diagram: "true"` to add a collapsible diagram to the review comment: the re
 request changes, the resources they refer to or that refer to them, and a mark by severity on each
 resource that has an introduced finding. It is off by default.
 
-- **When it is drawn.** Only when the checked-out repository has an infraharvest graph at
-  `_reports/evidence/graph.json`, the one an infraharvest run that signs its evidence commits. The
+- **When it is drawn.** Only when the checked-out repository has an Arkwarden Import graph at
+  `_reports/evidence/graph.json`, the one an Arkwarden Import run that signs its evidence commits. The
   changed resources are the ones the diff adds or removes and the ones the introduced findings sit in,
   matched to the graph by address. A graph written with hashed or dropped addresses cannot be matched,
   so it gets no diagram.
@@ -165,7 +165,7 @@ resource that has an introduced finding. It is off by default.
   wrong (the graph is not valid, the download fails, the diagram is refused) the log says
   so once and the review is posted without it; the review never fails because of the diagram.
 - **The graph is untrusted.** It is read as data from `_reports/evidence/graph.json`, in the form
-  infraharvest writes it, and the signature of the evidence it belongs to is not checked: whoever can
+  Arkwarden Import writes it, and the signature of the evidence it belongs to is not checked: whoever can
   change that file in the pull request can change what is drawn. Treat the diagram as a picture, not
   as evidence.
 - **The renderer.** With `diagram: "true"` the action downloads one pinned file itself, in the action

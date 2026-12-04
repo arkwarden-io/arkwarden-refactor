@@ -5,9 +5,9 @@
  * every way this can go wrong ends in one warning in the log and no diagram, never in a
  * failed review.
  *
- * WHERE THE PICTURE COMES FROM. A repository that imported its estate with infraharvest
+ * WHERE THE PICTURE COMES FROM. A repository that imported its estate with Arkwarden Import
  * and signed the evidence keeps the graph of it in `_reports/evidence/graph.json`
- * (`infraharvest/graph/v1`). This module cuts that graph down to the changed resources and
+ * (`arkwarden-import/graph/v1`). This module cuts that graph down to the changed resources and
  * the ones they refer to or are referred to by, lays the review's introduced findings over
  * it, and hands both to the renderer, a separate program the action downloads itself
  * when the input is on (`diagramRenderer.ts`: pinned by URL and sha256, checked once, when
@@ -42,7 +42,7 @@ import { runTreeToolSandboxed } from "#app/mcp/terraform/treeTools";
 import { log } from "#app/utils/cli";
 import { gitExecAsync } from "#app/utils/gitExec";
 
-/** Where an infraharvest run with signed evidence keeps its graph, in the checkout. */
+/** Where an Arkwarden Import run with signed evidence keeps its graph, in the checkout. */
 export const DIAGRAM_GRAPH_PATH = "_reports/evidence/graph.json";
 
 /** The most characters of Mermaid the review carries; GitHub draws no more than about this. */
@@ -51,7 +51,7 @@ export const DIAGRAM_MAX_CHARS = 45_000;
 /** A graph larger than this is not read: the largest estates are far below it. */
 const MAX_GRAPH_BYTES = 8 * 1024 * 1024;
 
-const GRAPH_SCHEMA = "infraharvest/graph/v1";
+const GRAPH_SCHEMA = "arkwarden-import/graph/v1";
 
 /** GitHub's limit on a review body. */
 const REVIEW_BODY_LIMIT = 65_536;
@@ -174,7 +174,7 @@ function isIndex(value: unknown, length: number): value is number {
 }
 
 /**
- * The graph in `text`, or null when it is not an `infraharvest/graph/v1` document: the
+ * The graph in `text`, or null when it is not an `arkwarden-import/graph/v1` document: the
  * arrays are arrays, every node has the fields the cut-down graph and the renderer need,
  * and every index points at a node.
  */

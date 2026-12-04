@@ -33,10 +33,10 @@ const node = (over: Record<string, unknown>) => ({ kind: "resource", account: "1
 /** a module call (0) with a bucket in it (1), a key (2), a role (3) and an instance (4) */
 function graphDoc(over: Record<string, unknown> = {}) {
   return {
-    schema: "infraharvest/graph/v1",
+    schema: "arkwarden-import/graph/v1",
     run_id: "11111111-1111-1111-1111-111111111111",
     generated_at: "2026-11-20T10:00:00Z",
-    tool: { name: "infraharvest", version: "0.1.0" },
+    tool: { name: "arkwarden-import", version: "0.1.0" },
     cloud: "aws",
     nodes: [
       node({
@@ -82,14 +82,14 @@ const finding = (
   }) as DeltaFinding;
 
 describe("parseGraph", () => {
-  it("accepts an infraharvest graph", () => {
+  it("accepts an Arkwarden Import graph", () => {
     expect(parsed().nodes).toHaveLength(5);
   });
 
   it.each([
     ["not JSON", "{"],
     ["not an object", "[]"],
-    ["another schema", JSON.stringify(graphDoc({ schema: "infraharvest/graph/v2" }))],
+    ["another schema", JSON.stringify(graphDoc({ schema: "arkwarden-import/graph/v2" }))],
     ["nodes that are not a list", JSON.stringify(graphDoc({ nodes: {} }))],
     ["a node of an unknown kind", JSON.stringify(graphDoc({ nodes: [node({ kind: "data" })] }))],
     ["a node with no account", JSON.stringify(graphDoc({ nodes: [{ kind: "resource" }] }))],
@@ -430,7 +430,7 @@ describe("the same address in two roots of one environment", () => {
             { severity: "high", rule_id: "trivy:AVD-1", type: "aws_vpc", id: "vpc-2" },
           ]);
           expect(graph.nodes.map((n: { id: string }) => n.id)).toEqual(["vpc-2", "sub-2"]);
-          // the pinned renderer reads roots since Terragram CLI 0.2.0, so they are passed on
+          // the pinned renderer reads roots since Arkwarden Diagram CLI 0.2.0, so they are passed on
           expect(
             graph.nodes.every((n: Record<string, unknown>) => typeof n.root === "string"),
           ).toBe(true);

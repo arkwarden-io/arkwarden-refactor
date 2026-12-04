@@ -1,5 +1,5 @@
 {
-  "$comment": "Cross-repo contract for the compliance framework registry. Committed in BOTH infraweaver-action (src/mcp/frameworks.ts FRAMEWORKS) and infraweaver-ui (src/features/crosswalk/pack.ts CROSSWALK_PACK); each side's test reads its own copy and byte-compares with the sibling when it is checked out. Covers only the frameworks BOTH sides carry — the Action ships extra starter frameworks with no Cloud pack rows, and those are listed under engine_only so their absence here is a recorded decision rather than an oversight.",
+  "$comment": "Cross-repo contract for the compliance framework registry. Committed in BOTH arkwarden-refactor (src/mcp/frameworks.ts FRAMEWORKS) and arkwarden-cloud (src/features/crosswalk/pack.ts CROSSWALK_PACK); each side's test reads its own copy and byte-compares with the sibling when it is checked out. Covers only the frameworks BOTH sides carry — the Action ships extra starter frameworks with no Cloud pack rows, and those are listed under engine_only so their absence here is a recorded decision rather than an oversight.",
   "version": 1,
   "enums": {
     "licence": ["public-domain", "open-government", "cc-by-4.0", "ids-only"],

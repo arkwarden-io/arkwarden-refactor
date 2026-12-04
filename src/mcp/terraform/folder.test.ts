@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldArgs, infraharvestFolder, parseFoldReport } from "#app/mcp/terraform/folder";
+import { arkwardenImportFolder, foldArgs, parseFoldReport } from "#app/mcp/terraform/folder";
 import type { RunResult } from "#app/mcp/terraform/subprocess";
 
 const REPORT = {
@@ -20,7 +20,7 @@ const REPORT = {
 
 const ok = (stdout: string): RunResult => ({ status: 0, stdout, stderr: "", missing: false });
 
-describe("the infraharvest fold command line", () => {
+describe("the arkwarden-import fold command line", () => {
   it("is `fold <dir> --json`, with the flags only when asked for", () => {
     expect(foldArgs({ dir: "/w/env", dryRun: false })).toEqual(["fold", "/w/env", "--json"]);
     expect(foldArgs({ dir: "/w/env", dryRun: true, only: ["a.b", "c.d"] })).toEqual([
@@ -52,21 +52,21 @@ describe("parseFoldReport", () => {
   });
 });
 
-describe("infraharvestFolder", () => {
-  it("runs infraharvest in the directory and returns its report", () => {
+describe("arkwardenImportFolder", () => {
+  it("runs arkwarden-import in the directory and returns its report", () => {
     const seen: { cmd: string; args: string[]; cwd: string }[] = [];
-    const folder = infraharvestFolder((cmd, args, cwd) => {
+    const folder = arkwardenImportFolder((cmd, args, cwd) => {
       seen.push({ cmd, args, cwd });
       return ok(JSON.stringify(REPORT));
     });
     expect(folder({ dir: "/w/env", dryRun: true })).toEqual({ ok: true, report: REPORT });
     expect(seen).toEqual([
-      { cmd: "infraharvest", args: ["fold", "/w/env", "--json", "--dry-run"], cwd: "/w/env" },
+      { cmd: "arkwarden-import", args: ["fold", "/w/env", "--json", "--dry-run"], cwd: "/w/env" },
     ]);
   });
 
   it("reports a missing binary as not installed", () => {
-    const folder = infraharvestFolder(() => ({
+    const folder = arkwardenImportFolder(() => ({
       status: -1,
       stdout: "",
       stderr: "",
@@ -74,12 +74,12 @@ describe("infraharvestFolder", () => {
     }));
     expect(folder({ dir: "/w", dryRun: true })).toMatchObject({
       ok: false,
-      code: "infraharvest_not_installed",
+      code: "arkwarden_import_not_installed",
     });
   });
 
   it("reports a failing command with the end of what it said", () => {
-    const folder = infraharvestFolder(() => ({
+    const folder = arkwardenImportFolder(() => ({
       status: 2,
       stdout: "",
       stderr: "a.tf:3: unterminated block",
@@ -91,8 +91,8 @@ describe("infraharvestFolder", () => {
     expect((out as { detail: string }).detail).toContain("unterminated block");
   });
 
-  it("says what is probably wrong when the output is not the report (an infraharvest without `fold`)", () => {
-    const folder = infraharvestFolder(() => ok("Usage: infraharvest [command]"));
+  it("says what is probably wrong when the output is not the report (an arkwarden-import without `fold`)", () => {
+    const folder = arkwardenImportFolder(() => ok("Usage: arkwarden-import [command]"));
     const out = folder({ dir: "/w", dryRun: true });
     expect(out).toMatchObject({ ok: false, code: "fold_failed" });
     expect((out as { detail: string }).detail).toMatch(/older than its `fold` command/);

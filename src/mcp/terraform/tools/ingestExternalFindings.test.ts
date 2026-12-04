@@ -634,7 +634,7 @@ describe("ingest_external_findings — IaC inventory", () => {
   }
 
   const INVENTORY = {
-    schema: "infraharvest/ocsf-inventory/v1",
+    schema: "arkwarden-import/ocsf-inventory/v1",
     redaction: { ids_hashed: false, addresses_dropped: false },
     events: [
       {
