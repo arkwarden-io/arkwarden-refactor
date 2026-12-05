@@ -58,6 +58,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
     parameters: TerraformEmitCostParams,
     // writes a file that lands in the PR diff — mutating for subagent purposes.
     mutates: true,
+    reach: "local",
     execute: execute(async () => {
       // Mode gate, mirroring terraform_module_docs: the push guardrail only
       // allow-lists `cost.md` for CostOptimization, so writing it under any other

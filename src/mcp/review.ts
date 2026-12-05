@@ -720,6 +720,8 @@ type KindedComment = SubmittedComment & {
 export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    // exempt: the review is the output of a review mode on the pull request under review (bound by assertTargetInScope); those modes read outsider text by design.
+    reach: "github-exempt",
     name: "create_pull_request_review",
     description:
       "Submit a review for an existing pull request. " +

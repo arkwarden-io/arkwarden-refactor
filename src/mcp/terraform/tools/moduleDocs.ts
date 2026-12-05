@@ -45,6 +45,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
     parameters: TerraformModuleDocsParams,
     // writes a file that lands in the PR diff — a mutating tool for subagent purposes.
     mutates: true,
+    reach: "local",
     execute: execute(async ({ module_dir, moves, proposed_unproven }) => {
       const cwd = ctx.payload.cwd ?? process.cwd();
       if (ctx.payload.docs !== true) {

@@ -1400,6 +1400,7 @@ export const KillBackgroundParams = type({
 export function KillBackgroundTool(ctx: ToolContext) {
   return tool({
     mutates: true,
+    reach: "local",
     name: "kill_background",
     description: `Kill a background process by its handle. Use this to stop dev servers or other long-running processes started with shell({ background: true }).`,
     parameters: KillBackgroundParams,

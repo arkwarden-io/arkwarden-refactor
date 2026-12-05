@@ -121,6 +121,21 @@ export async function noteReadFrom(
   run.toolState.untrustedTextReason = `this run read ${what} written by ${who}${how}, who has no write access to the repository`;
 }
 
+/**
+ * Refuse an outward write once the run has read outsider text: the one place that
+ * turns `untrustedTextReason` into a refusal, shared by the push tools and by
+ * every tool that writes to GitHub (see `guardOutwardWrite` in mcp/shared.ts).
+ * `consequence` finishes the message with what the refusal means for this tool.
+ */
+export function assertNoOutsiderText(
+  toolState: Pick<ToolState, "untrustedTextReason">,
+  toolName: string,
+  consequence: string,
+): void {
+  if (toolState.untrustedTextReason === undefined) return;
+  throw new Error(`${toolName} blocked: ${toolState.untrustedTextReason}. ${consequence}`);
+}
+
 /** `text` inside the untrusted-content fence, labelled with what and who; null stays null. */
 export function fenceThirdParty<T extends string | null | undefined>(
   what: string,

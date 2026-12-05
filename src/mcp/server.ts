@@ -268,7 +268,10 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Arkwarde
   return toolsForMode(tools, ctx.payload.mode);
 }
 
-function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): ArkwardenTool[] {
+export function buildOrchestratorTools(
+  ctx: ToolContext,
+  outputSchema?: JsonSchema,
+): ArkwardenTool[] {
   return toolsForMode(
     [
       ...buildCommonTools(ctx, outputSchema),
