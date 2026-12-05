@@ -1112,6 +1112,25 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
     expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(false);
   });
 
+  it("blocks on an inconclusive gate when the gate settings could not be read from a reviewed state, unless the workflow set it", () => {
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      // a PR-checkout event that names no base: the file's own block_on_inconclusive is dropped
+      // for the (looser) default, so the step has to block on its own account
+      vi.stubEnv("GITHUB_BASE_REF", "");
+      vi.stubEnv("GITHUB_EVENT_NAME", "workflow_run");
+      vi.stubEnv("GITHUB_EVENT_PATH", "");
+      withConfig("block_on_inconclusive: false");
+      setInputs({});
+      expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(true);
+
+      setInputs({ block_on_inconclusive: "false" });
+      expect(resolvePayload("p", makeRepoSettings()).blockOnInconclusive).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("accepts every boolean spelling for block_on_inconclusive, trimmed and in any case", () => {
     for (const on of ["true", "TRUE", " Yes ", "1", "on"]) {
       setInputs({ block_on_inconclusive: on });

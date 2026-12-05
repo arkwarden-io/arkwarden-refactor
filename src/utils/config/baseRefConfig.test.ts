@@ -9,6 +9,7 @@ import {
   GATE_RELEVANT_CONFIG_KEYS,
   PRESENTATIONAL_CONFIG_KEYS,
   resolveConfigAcrossRefs,
+  unreadableGateConfigReason,
 } from "#app/utils/config/baseRefConfig";
 
 /** A stubbed base-ref read, so these tests need no git repo. */
@@ -363,5 +364,29 @@ describe("checkedOutRefIsDefaultBranch", () => {
     expect(
       checkedOutRefIsDefaultBranch({ ...env, GITHUB_EVENT_PATH: eventFile("bad.json", "{nope") }),
     ).toBe(false);
+  });
+});
+
+describe("unreadableGateConfigReason", () => {
+  it("names a base ref that resolved to nothing, because the gate settings then fell back to the defaults", () => {
+    const reason = unreadableGateConfigReason("/repo", { kind: "base", ref: "main" }, () => ({
+      kind: "unavailable",
+    }));
+    expect(reason).toContain("base ref (main) could not be read");
+    expect(reason).toContain("defaults applied");
+  });
+
+  it("names a pull request checkout that has no base branch to read from", () => {
+    expect(unreadableGateConfigReason("/repo", { kind: "none-trusted" })).toContain(
+      "names no base",
+    );
+  });
+
+  it("is silent when the base was read (with or without a config file) and on a run that is not a PR's", () => {
+    const read = () => ({ kind: "absent", ref: "origin/main" }) as const;
+    expect(
+      unreadableGateConfigReason("/repo", { kind: "base", ref: "main" }, read),
+    ).toBeUndefined();
+    expect(unreadableGateConfigReason("/repo", { kind: "not-a-pr" })).toBeUndefined();
   });
 });

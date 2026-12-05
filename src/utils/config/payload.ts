@@ -17,6 +17,7 @@ import { loadArkwardenConfig } from "#app/utils/config/arkwardenConfig";
 import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
+  unreadableGateConfigReason,
 } from "#app/utils/config/baseRefConfig";
 import { gateBase } from "#app/utils/config/gateBaseRef";
 import {
@@ -801,7 +802,10 @@ export function resolvePayload(
     // failed (input > `.arkwarden.yml`; read from the base ref on a pull request).
     blockOnInconclusive: parseStrictBooleanInput(
       "block_on_inconclusive",
-      inputs.block_on_inconclusive ?? fileConfig.block_on_inconclusive,
+      inputs.block_on_inconclusive ??
+        // gate settings that could not be read from a reviewed state are the defaults, which
+        // are looser than the repo's own: block unless the workflow said otherwise.
+        (unreadableGateConfigReason(cwd, gatedBase) ? "true" : fileConfig.block_on_inconclusive),
     ),
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
