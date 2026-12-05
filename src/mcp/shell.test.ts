@@ -19,6 +19,9 @@ const cp = vi.hoisted(() => ({
   spawnSync: vi.fn(),
 }));
 
+/** programs this test pretends are not installed in a root-owned directory. */
+const untrusted = vi.hoisted(() => new Set<string>());
+
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return { ...actual, spawn: cp.spawn, spawnSync: cp.spawnSync };
@@ -29,7 +32,10 @@ vi.mock("node:child_process", async (importOriginal) => {
 // /usr/bin, whatever this machine has installed (trustedBinary.test.ts covers the lookup).
 vi.mock("#app/utils/trustedBinary", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/trustedBinary")>();
-  return { ...actual, trustedBinary: (name: string) => `/usr/bin/${name}` };
+  return {
+    ...actual,
+    trustedBinary: (name: string) => (untrusted.has(name) ? undefined : `/usr/bin/${name}`),
+  };
 });
 
 /** minimal ChildProcess stand-in. emits nothing until the test says so. */
@@ -86,6 +92,7 @@ let tempDir: string;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  untrusted.clear();
   tempDir = mkdtempSync(join(tmpdir(), "arkwarden-shell-test-"));
   vi.stubEnv("ARKWARDEN_TEMP_DIR", tempDir);
   // default: no CI, no GHA workspace — sandbox detection returns "none" and
@@ -1075,7 +1082,7 @@ describe("shell tool sandbox command construction", () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("GITHUB_WORKSPACE", "");
     cp.spawnSync.mockImplementation((cmd: string) => {
-      if (cmd === "git") return { status: 0, stdout: "/resolved/root\n" };
+      if (cmd === "/usr/bin/git") return { status: 0, stdout: "/resolved/root\n" };
       return { status: 0 };
     });
     const shell = await loadShell();
@@ -1091,7 +1098,7 @@ describe("shell tool sandbox command construction", () => {
     const args = (cp.spawn.mock.calls[0] ?? [])[1] as string[];
     expect(args[5] ?? "").toContain("'/resolved/root/.git'");
     expect(cp.spawnSync).toHaveBeenCalledWith(
-      "git",
+      "/usr/bin/git",
       ["rev-parse", "--show-toplevel"],
       expect.objectContaining({ encoding: "utf-8" }),
     );
@@ -1138,6 +1145,139 @@ describe("shell tool sandbox command construction", () => {
     await resultP;
     const args = (cp.spawn.mock.calls[0] ?? [])[1] as string[];
     expect(args[5] ?? "").toContain(".git");
+  });
+});
+
+describe("the git directories sealed without a trusted git", () => {
+  /** run one command in CI under `unshare` from `cwd`; the script it was launched with, or the result. */
+  async function launchFrom(cwd: string) {
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("GITHUB_WORKSPACE", "/nonexistent-workspace");
+    vi.spyOn(process, "cwd").mockReturnValue(cwd);
+    cp.spawnSync.mockImplementation(() => ({ status: 0 }));
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    const result = await resultP;
+    const script = ((cp.spawn.mock.calls[0] ?? [])[1] as string[] | undefined)?.[5] ?? "";
+    return { result, script };
+  }
+
+  const ranGit = () =>
+    cp.spawnSync.mock.calls.some(
+      ([cmd, args]) => String(cmd).endsWith("/git") && (args as string[])[0] === "rev-parse",
+    );
+
+  it("still seals the checkout's .git when there is no root-owned git", async () => {
+    untrusted.add("git");
+    const repo = join(tempDir, "repo");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    const { script } = await launchFrom(repo);
+    expect(ranGit()).toBe(false);
+    expect(script).toContain(`--bind '${repo}/.git' '${repo}/.git'`);
+    expect(script).toContain(`-o remount,bind,ro '${repo}/.git'`);
+  });
+
+  it("finds a repository in a parent directory of where the engine runs", async () => {
+    untrusted.add("git");
+    const repo = join(tempDir, "repo");
+    const deep = join(repo, "packages", "app");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    mkdirSync(deep, { recursive: true });
+    const { script } = await launchFrom(deep);
+    expect(script).toContain(`-o remount,bind,ro '${repo}/.git'`);
+  });
+
+  it("follows a .git file to the directory it names and to that directory's commondir", async () => {
+    untrusted.add("git");
+    const main = join(tempDir, "main");
+    const worktreeGit = join(main, ".git", "worktrees", "wt");
+    const checkout = join(tempDir, "checkout");
+    mkdirSync(worktreeGit, { recursive: true });
+    mkdirSync(checkout, { recursive: true });
+    writeFileSync(join(worktreeGit, "commondir"), "../..\n");
+    writeFileSync(
+      join(checkout, ".git"),
+      `gitdir: ${join("..", "main", ".git", "worktrees", "wt")}\n`,
+    );
+    const { script } = await launchFrom(checkout);
+    expect(script).toContain(`-o remount,bind,ro '${checkout}/.git'`);
+    expect(script).toContain(`-o remount,bind,ro '${worktreeGit}'`);
+    expect(script).toContain(`-o remount,bind,ro '${main}/.git'`);
+  });
+
+  it("adds what a root-owned git reports to what the walk found", async () => {
+    const repo = join(tempDir, "repo");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("GITHUB_WORKSPACE", "/nonexistent-workspace");
+    vi.spyOn(process, "cwd").mockReturnValue(repo);
+    cp.spawnSync.mockImplementation((cmd: string, args: string[]) =>
+      cmd.endsWith("/git") && args[0] === "rev-parse"
+        ? { status: 0, stdout: "/elsewhere/gitdir\n/elsewhere/common\n/elsewhere\n" }
+        : { status: 0 },
+    );
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+    const script = ((cp.spawn.mock.calls[0] ?? [])[1] as string[])[5] ?? "";
+    expect(script).toContain(`-o remount,bind,ro '${repo}/.git'`);
+    expect(script).toContain("-o remount,bind,ro '/elsewhere/gitdir'");
+    expect(script).toContain("-o remount,bind,ro '/elsewhere/common'");
+  });
+
+  it("refuses to start the shell when a .git cannot be followed", async () => {
+    untrusted.add("git");
+    const repo = join(tempDir, "repo");
+    mkdirSync(repo, { recursive: true });
+    writeFileSync(join(repo, ".git"), "not a gitdir file\n");
+    const { result } = await launchFrom(repo);
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("refusing to start the shell with it unsealed");
+    expect(cp.spawn).not.toHaveBeenCalled();
+  });
+
+  it("refuses to start the shell when a .git file names a directory that does not exist", async () => {
+    untrusted.add("git");
+    const repo = join(tempDir, "repo");
+    mkdirSync(repo, { recursive: true });
+    writeFileSync(join(repo, ".git"), "gitdir: ../missing\n");
+    const { result } = await launchFrom(repo);
+    expect(result.isError).toBe(true);
+    expect(cp.spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolveRepoRoot without a trusted git", () => {
+  async function resolveFrom(cwd: string) {
+    vi.stubEnv("GITHUB_WORKSPACE", "");
+    vi.spyOn(process, "cwd").mockReturnValue(cwd);
+    untrusted.add("git");
+    const shell = await loadShell();
+    return shell.resolveRepoRoot();
+  }
+
+  it("walks up for the .git and never runs git by name", async () => {
+    const repo = join(tempDir, "repo");
+    const deep = join(repo, "a", "b");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    mkdirSync(deep, { recursive: true });
+    expect(await resolveFrom(deep)).toBe(repo);
+    expect(cp.spawnSync).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when no git answers and there is no .git above it", async () => {
+    const lone = join(tempDir, "lone");
+    mkdirSync(lone, { recursive: true });
+    // tempDir lives under the system temp directory, which has no repository above it
+    await expect(resolveFrom(lone)).rejects.toThrow("cannot find the git repository root");
   });
 });
 

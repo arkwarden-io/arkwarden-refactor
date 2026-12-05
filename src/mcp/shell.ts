@@ -3,9 +3,18 @@
 // with `pnpm docs:security`)
 import { type ChildProcess, type StdioOptions, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  type Stats,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { constants as osConstants, userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@arkwarden/core/errors";
 import { packageManagerBinDir } from "@arkwarden/core/packageManager";
@@ -445,54 +454,138 @@ function buildFsMounts(repoDir: string, bins: { mount: string }): string {
     .join(" ");
 }
 
+/** a repository found by looking at the file system: its top, and every git directory it uses. */
+type FoundRepository = { top: string; gitPaths: string[] };
+
+/**
+ * Every repository from `start` up to the file system root, nearest first, found WITHOUT
+ * running git: a `.git` directory is itself the git directory; a `.git` file (a worktree, a
+ * submodule) names it on a `gitdir:` line, relative to the file, and that directory's
+ * `commondir` file, if any, names the repository it shares its config and hooks with.
+ * A `.git` that exists but cannot be followed throws: sealing nothing there would leave its
+ * config and hooks writable from the shell.
+ */
+function findRepositories(start: string): FoundRepository[] {
+  const found: FoundRepository[] = [];
+  let dir = resolve(start);
+  for (;;) {
+    const dotGit = join(dir, ".git");
+    const stat = statOrUndefined(dotGit);
+    if (stat?.isDirectory()) {
+      found.push({ top: dir, gitPaths: [dotGit] });
+    } else if (stat) {
+      const gitDir = readGitFile(dotGit);
+      const gitPaths = [dotGit, gitDir];
+      const common = readOptionalFile(join(gitDir, "commondir"))?.trim();
+      if (common) gitPaths.push(resolve(gitDir, common));
+      found.push({ top: dir, gitPaths });
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return found;
+    dir = parent;
+  }
+}
+
+function statOrUndefined(path: string): Stats | undefined {
+  try {
+    return statSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw new Error(
+      `cannot tell whether ${path} is a git directory (${errorMessage(error)}); refusing to start the shell with it unsealed`,
+    );
+  }
+}
+
+function readOptionalFile(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** the directory a `.git` file points at; throws when it names none that exists. */
+function readGitFile(dotGit: string): string {
+  const line = readOptionalFile(dotGit)
+    ?.split("\n")
+    .map((l) => l.trim())
+    .find((l) => l.startsWith("gitdir:"));
+  const target = line?.slice("gitdir:".length).trim();
+  if (!target) {
+    throw new Error(
+      `${dotGit} is not a git directory or a gitdir file; refusing to start the shell with it unsealed`,
+    );
+  }
+  const gitDir = resolve(dirname(dotGit), target);
+  if (!statOrUndefined(gitDir)?.isDirectory()) {
+    throw new Error(
+      `${dotGit} points at ${gitDir}, which is not a directory; refusing to start the shell with it unsealed`,
+    );
+  }
+  return gitDir;
+}
+
 /**
  * The git directories of the repository the ENGINE works in: where its `git` (run outside
  * the sandbox, reading that repository's own config) finds `.git/config` and the hooks.
  * `repoDir` is `$GITHUB_WORKSPACE`, which is that repository only when it is checked out
  * at the workspace root; with `actions/checkout` `path:` plus the `cwd` input the
  * repository sits below it and `${repoDir}/.git` does not exist, so nothing would be
- * sealed. Asked of git itself from the directory the engine runs in, and kept once found.
- * Empty when that directory is not a git repository.
+ * sealed. Found by walking up from the directory the engine runs in (no program runs for
+ * that, so it works with no root-owned git), plus whatever git itself reports when a
+ * root-owned git exists. Throws when a `.git` is found that cannot be followed. Empty when
+ * that directory is not in a git repository.
  */
 let _engineGitPaths: string[] | undefined;
 function engineGitPaths(): string[] {
   if (_engineGitPaths) return _engineGitPaths;
   const cwd = process.cwd();
-  let lines: string[] = [];
+  const paths = findRepositories(cwd).flatMap((repository) => repository.gitPaths);
   // by absolute path from a root-owned directory: this runs outside the sandbox, so a `git`
-  // planted in a writable PATH directory must not be the program that answers
+  // planted in a writable PATH directory must not be the program that answers. Only an
+  // addition to the walk above, never a condition of it.
   const git = trustedBinary("git");
-  try {
-    const out = git
-      ? spawnSync(git, ["rev-parse", "--absolute-git-dir", "--git-common-dir", "--show-toplevel"], {
+  if (git) {
+    try {
+      const out = spawnSync(
+        git,
+        ["rev-parse", "--absolute-git-dir", "--git-common-dir", "--show-toplevel"],
+        {
           cwd,
           env: { ...liveEnv(), ...isolatedGitEnv() },
           stdio: ["ignore", "pipe", "ignore"],
           encoding: "utf-8",
-        })
-      : undefined;
-    if (out?.status === 0 && typeof out.stdout === "string") {
-      lines = out.stdout.split("\n").filter(Boolean);
+        },
+      );
+      if (out?.status === 0 && typeof out.stdout === "string") {
+        const [gitDir, commonDir, top] = out.stdout.split("\n").filter(Boolean);
+        for (const path of [
+          gitDir && resolve(cwd, gitDir),
+          commonDir && resolve(cwd, commonDir),
+          // a worktree or submodule keeps a `.git` FILE here that names the real directory
+          top && join(resolve(cwd, top), ".git"),
+        ]) {
+          if (path) paths.push(path);
+        }
+      }
+    } catch {
+      // not a repository: the walk above is the answer
     }
-  } catch {
-    // not a repository, or no git: nothing further to seal
   }
-  const [gitDir, commonDir, top] = lines;
-  const paths = [
-    gitDir && resolve(cwd, gitDir),
-    commonDir && resolve(cwd, commonDir),
-    // a worktree or submodule keeps a `.git` FILE here that names the real directory
-    top && join(resolve(cwd, top), ".git"),
-  ].filter((p): p is string => Boolean(p));
-  if (paths.length > 0) _engineGitPaths = paths;
-  return paths;
+  const unique = [...new Set(paths)];
+  if (unique.length > 0) _engineGitPaths = unique;
+  return unique;
 }
 
 /** locate the repo root once at action startup. process.cwd() is unreliable
  * because main.ts may `process.chdir(payload.cwd)` for monorepo subdirs;
  * the agent's `working_directory` shell param also moves spawn cwd. we need
  * the actual git working tree root for the .git/* binds. memoized for the
- * lifetime of the action process. */
+ * lifetime of the action process. Outside GHA it is asked of the root-owned git,
+ * else found by walking up for a `.git`; when neither finds one it throws, as a
+ * guess at the root would leave the real one unsealed. */
 let _repoRoot: string | undefined;
 export function resolveRepoRoot(): string {
   if (_repoRoot) return _repoRoot;
@@ -501,20 +594,28 @@ export function resolveRepoRoot(): string {
     _repoRoot = fromEnv;
     return _repoRoot;
   }
-  // fallback: `git rev-parse --show-toplevel` from process.cwd(). only used
-  // outside GHA (local dev, custom runners). swallow errors and fall back
-  // to process.cwd() so we never throw from the shell-tool init path.
-  try {
-    _repoRoot = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd: process.cwd(),
-      env: { ...liveEnv(), ...isolatedGitEnv() },
-      stdio: ["ignore", "pipe", "ignore"],
-      encoding: "utf-8",
-    }).stdout?.trim();
-  } catch {
-    // intentionally empty — fall through to process.cwd()
+  const cwd = process.cwd();
+  const git = trustedBinary("git");
+  let root: string | undefined;
+  if (git) {
+    try {
+      root = spawnSync(git, ["rev-parse", "--show-toplevel"], {
+        cwd,
+        env: { ...liveEnv(), ...isolatedGitEnv() },
+        stdio: ["ignore", "pipe", "ignore"],
+        encoding: "utf-8",
+      }).stdout?.trim();
+    } catch {
+      // fall through to the walk
+    }
   }
-  if (!_repoRoot) _repoRoot = process.cwd();
+  root ||= findRepositories(cwd)[0]?.top;
+  if (!root) {
+    throw new Error(
+      `cannot find the git repository root from ${cwd}: no root-owned git answered and no .git was found above it`,
+    );
+  }
+  _repoRoot = root;
   return _repoRoot;
 }
 
