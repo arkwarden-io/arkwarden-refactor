@@ -23,9 +23,13 @@ const { startServer, setLogSinkMock, events } = vi.hoisted(() => ({
 }));
 
 vi.mock("#app/mcp/localServer", () => ({ startLocalMcpServer: startServer }));
-vi.mock("#app/utils/log", () => ({ setLogSink: setLogSinkMock }));
+vi.mock("#app/utils/log", () => ({
+  setLogSink: setLogSinkMock,
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
+}));
 
 const { runMcpCli } = await import("#app/commands/mcp");
+const { resetTreeTrust, untrustedTreeReason } = await import("#app/mcp/terraform/treeTrust");
 
 /** `process.exit` is `never`-typed; make it actually stop the flow under test. */
 class ExitError extends Error {
@@ -62,6 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetTreeTrust();
   vi.restoreAllMocks();
   // runMcpCli installs signal handlers on success; drop them so suites don't leak.
   process.removeAllListeners("SIGINT");
@@ -111,6 +116,18 @@ describe("arkwarden mcp — stdout belongs to JSON-RPC", () => {
   });
 });
 
+describe("arkwarden mcp — the workspace is untrusted unless the operator says otherwise", () => {
+  it("marks the tree untrusted by default, so init/validate/plan do not run on it", async () => {
+    await run(["--cwd", workspace()]);
+    expect(untrustedTreeReason()).toMatch(/--trust-tree/);
+  });
+
+  it("leaves the tree trusted when --trust-tree is passed", async () => {
+    await run(["--cwd", workspace(), "--trust-tree"]);
+    expect(untrustedTreeReason()).toBeUndefined();
+  });
+});
+
 describe("arkwarden mcp — help", () => {
   it("prints usage to stdout and starts no server when showHelp is set", async () => {
     await run([], { showHelp: true });
@@ -139,6 +156,7 @@ describe("arkwarden mcp — help", () => {
       "--scan-scope",
       "--iac-languages",
       "--module-catalogue",
+      "--trust-tree",
     ]) {
       expect(text, `${flag} is accepted but undocumented`).toContain(flag);
     }
