@@ -24,8 +24,14 @@
  *   - `not_confirmed_by_elicitation`: the client cannot be asked. The push proceeds as
  *     it did before this existed, and the record says it was not confirmed.
  *
- * A client that advertises elicitation but then fails the request is not treated as
- * one that cannot be asked: the push is refused, because nobody said yes.
+ * Whether a client can be asked is read from the capabilities it advertised when it
+ * connected. A client that advertises elicitation and then fails the request, for whatever
+ * reason, is refused: nobody said yes. So is a request
+ * nobody answers within five minutes (reason `timeout`).
+ *
+ * An unattended run (GitHub Actions, CI) is never asked: the agent CLI may advertise
+ * elicitation with nobody to answer, and the pull request review is the human gate there.
+ * It is recorded as `not_confirmed_by_elicitation` with reason `unattended`.
  */
 import { createHash } from "node:crypto";
 import { errorMessage } from "@arkwarden/core/errors";
@@ -33,6 +39,7 @@ import type { Context } from "fastmcp";
 import { REMEDIATE_AND_REFACTOR_MODE, REMEDIATE_MODE } from "#app/mcp/guardrails/paths";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
+import { runnerEnv } from "#app/utils/processEnv";
 
 export const PUSH_DIGEST_SCHEMA = "arkwarden/push-plan/v1";
 /** the schema of the file the confirmations are written to in the signed evidence bundle */
@@ -49,7 +56,17 @@ export function confirmsPushIn(mode: string | undefined): boolean {
 }
 
 /** How long a person has to answer. The SDK's own default is 60 seconds. */
-const ELICIT_TIMEOUT_MS = 15 * 60 * 1000;
+export const ELICIT_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * Whether nobody can be asking: the GitHub Action or any CI. There the agent CLI may
+ * advertise elicitation with no one to answer, and the pull request review is the human gate.
+ */
+export function isUnattendedRun(): boolean {
+  const on = (value: string | undefined) =>
+    value !== undefined && !["", "0", "false"].includes(value.trim().toLowerCase());
+  return on(runnerEnv.GITHUB_ACTIONS) || on(runnerEnv.CI);
+}
 
 export type PushConfirmationOutcome =
   | "accepted"
@@ -103,14 +120,17 @@ export function pushDigest(plan: Pick<PushPlan, "target" | "base" | "commit" | "
 }
 
 /** The part of FastMCP's tool context this needs. A call with none cannot be asked. */
-export type ElicitationHost = Pick<Context<any>, "client" | "elicit">;
+export type ElicitationHost = Pick<Context<any>, "client" | "elicit"> & {
+  /**
+   * What the connected client advertised at initialisation (`getClientCapabilities()`), added
+   * to the context by `addTools`. Absent or without `elicitation.form`: the client cannot be asked.
+   */
+  clientCapabilities?: { elicitation?: { form?: unknown } | undefined } | null | undefined;
+};
 
-/**
- * The SDK refuses an elicitation the client never advertised before sending anything
- * ("Client does not support form elicitation."). That, and only that, is "cannot be asked".
- */
-export function isElicitationUnsupported(error: unknown): boolean {
-  return /does not support (form )?elicitation/i.test(errorMessage(error));
+/** Whether the client said, when it connected, that it answers form elicitation. */
+export function clientCanBeAsked(host: ElicitationHost | undefined): boolean {
+  return host?.clientCapabilities?.elicitation?.form !== undefined;
 }
 
 function question(plan: PushPlan, digest: string): string {
@@ -159,6 +179,9 @@ export async function confirmPush(input: {
   plan: PushPlan;
   recompute: () => PushPlan;
   now?: () => Date;
+  /** overrides {@link isUnattendedRun}, for tests */
+  unattended?: boolean;
+  timeoutMs?: number;
 }): Promise<PushConfirmation> {
   const { toolState, host, plan } = input;
   const now = input.now ?? (() => new Date());
@@ -189,25 +212,45 @@ export async function confirmPush(input: {
       reason,
     });
   };
-  if (!host?.elicit) return notAsked("the client gave this call no way to ask");
+  if (input.unattended ?? isUnattendedRun()) return notAsked("unattended");
+  // asked only if the client advertised form elicitation when it connected: the capabilities,
+  // not the wording of an error, decide whether it can be asked
+  if (!host?.elicit || !clientCanBeAsked(host)) {
+    return notAsked("the client did not advertise elicitation");
+  }
 
+  const timeoutMs = input.timeoutMs ?? ELICIT_TIMEOUT_MS;
+  const timedOut = Symbol("timeout");
+  let timer: NodeJS.Timeout | undefined;
   let answer: Awaited<ReturnType<ElicitationHost["elicit"]>>;
   try {
-    answer = await host.elicit(
-      { mode: "form", message: question(plan, digest), requestedSchema: REQUESTED_SCHEMA },
-      { timeout: ELICIT_TIMEOUT_MS },
-    );
+    const raced = await Promise.race([
+      host.elicit(
+        { mode: "form", message: question(plan, digest), requestedSchema: REQUESTED_SCHEMA },
+        // the SDK's own timer runs a little behind ours, so ours is the one that answers
+        { timeout: timeoutMs + 1000 },
+      ),
+      new Promise<typeof timedOut>((resolve) => {
+        timer = setTimeout(() => resolve(timedOut), timeoutMs);
+      }),
+    ]);
+    if (raced === timedOut) throw new Error("the confirmation request timed out");
+    answer = raced;
   } catch (error) {
-    if (isElicitationUnsupported(error)) return notAsked("the client does not support elicitation");
+    const timeout = /timed out/i.test(errorMessage(error));
     record(toolState, {
       ...base,
       outcome: "refused",
       at: now().toISOString(),
-      reason: `the confirmation request failed: ${errorMessage(error)}`,
+      reason: timeout ? "timeout" : `the confirmation request failed: ${errorMessage(error)}`,
     });
     throw new Error(
-      `push blocked: the confirmation request to ${client ?? "the client"} failed (${errorMessage(error)}), so nobody confirmed this change.`,
+      timeout
+        ? `push blocked: nobody answered the confirmation request to ${client ?? "the client"} within ${Math.round(timeoutMs / 1000)} seconds, so nobody confirmed this change.`
+        : `push blocked: the confirmation request to ${client ?? "the client"} failed (${errorMessage(error)}), so nobody confirmed this change.`,
     );
+  } finally {
+    clearTimeout(timer);
   }
 
   const said = answer.action === "accept" && answer.content?.confirm === true;

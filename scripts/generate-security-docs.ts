@@ -127,12 +127,13 @@ export function renderSecurityModelDoc(): string {
     "  `push_branch` asks the person behind it whether this change may be pushed, as the last step before",
     "  the push. The question carries a digest — SHA-256 over the destination, the run-start and pushed",
     "  commits and the `git diff --binary` between them — and the answer applies to that digest only: the",
-    "  patch is derived again from the branch after the answer and the push is refused if it no longer",
-    "  matches. A decline refuses the push, and the same change is not asked about again. A client that",
-    "  cannot be asked keeps the previous behaviour, and the record says `not_confirmed_by_elicitation`. A",
-    "  client that advertises elicitation but fails the request is not treated as one that cannot be",
-    "  asked: the push is refused. Each answer (digest, client name, time, outcome) goes into the signed",
-    "  evidence bundle as `arkwarden-push-confirmations.json`.",
+    "  patch and the destination (remote, URL, remote branch) are derived again after the answer and the push",
+    "  is refused if they no longer match. A decline refuses the push, and the same change is not asked",
+    "  about again. A client that did not advertise form elicitation when it connected, and any GitHub",
+    "  Actions or CI run (where the pull request review is the human gate), is not asked: the push goes",
+    "  on and the record says `not_confirmed_by_elicitation`. A request that fails for any reason, or is",
+    "  not answered within five minutes, refuses the push. Each answer (digest, client name, time,",
+    "  outcome) goes into the signed evidence bundle as `arkwarden-push-confirmations.json`.",
   );
   lines.push("- **Never auto-merges.** A human always reviews; ArkWarden only ever opens a PR.");
   lines.push(

@@ -307,6 +307,33 @@ export function withProgressHeartbeat(tool: ArkwardenTool): ArkwardenTool {
 }
 
 /**
+ * Hand a tool the capabilities its client advertised when it connected, which FastMCP's
+ * tool context does not carry. A tool that asks the client something (`push_branch`
+ * confirming a push) needs them to know whether it can be asked at all. The session is the
+ * one the call came in on (HTTP), else the only one there is (stdio); with several sessions
+ * and no way to tell which, nothing is advertised and nothing is asked.
+ */
+export function withClientCapabilities(server: FastMCP<any>, tool: ArkwardenTool): ArkwardenTool {
+  if (typeof tool.execute !== "function") return tool;
+  const inner = tool.execute.bind(tool);
+  return {
+    ...tool,
+    execute: async (...args: Parameters<typeof inner>) => {
+      const [params, context] = args;
+      const sessions = server.sessions ?? [];
+      const session =
+        sessions.find(
+          (s) => context.sessionId !== undefined && s.sessionId === context.sessionId,
+        ) ?? (sessions.length === 1 ? sessions[0] : undefined);
+      return await inner(params, {
+        ...context,
+        clientCapabilities: session?.clientCapabilities ?? null,
+      } as typeof context);
+    },
+  } as ArkwardenTool;
+}
+
+/**
  * Refuse a tool that writes to GitHub once the run has read text from somebody
  * without write access. That text steers what the model writes next, and a comment,
  * a label, a closed pull request or an uploaded file is visible outside the run, so
@@ -345,7 +372,10 @@ export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: Arkwarde
     server.addTool(
       withProgressHeartbeat(
         instrument(
-          guardOutwardWrite(ctx.toolState, shouldSanitize ? sanitizeToolForGemini(tool) : tool),
+          withClientCapabilities(
+            server,
+            guardOutwardWrite(ctx.toolState, shouldSanitize ? sanitizeToolForGemini(tool) : tool),
+          ),
         ),
       ),
     );

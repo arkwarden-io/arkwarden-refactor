@@ -810,7 +810,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       // push, so nothing that follows can change what was confirmed.
       let confirmation: PushConfirmation | undefined;
       if (confirmsPushIn(runMode(ctx))) {
-        const planOf = (sha: string, withFiles: boolean): PushPlan => {
+        const planOf = (sha: string, withFiles: boolean, dest: PushDestination): PushPlan => {
           const base = runStartSha(ctx);
           const diff = (from: string, extra: string[]) =>
             gitExec(["diff", "--no-renames", ...extra, from, sha], {
@@ -818,8 +818,8 @@ export function PushBranchTool(ctx: GitToolContext) {
               config: PLAIN_PATHS_CONFIG,
             });
           return {
-            target: `${normalizeUrl(pushDest.url)} ${pushDest.remoteBranch}`,
-            targetLabel: `${pushDest.remoteName}/${pushDest.remoteBranch}`,
+            target: `${dest.remoteName} ${normalizeUrl(dest.url)} ${dest.remoteBranch}`,
+            targetLabel: `${dest.remoteName}/${dest.remoteBranch}`,
             base,
             commit: sha,
             // no run-start commit to diff from: the digest then covers the commit alone
@@ -832,9 +832,11 @@ export function PushBranchTool(ctx: GitToolContext) {
         confirmation = await confirmPush({
           toolState: ctx.toolState,
           host: context,
-          plan: planOf(gatedSha, true),
-          // the branch as it is after the answer, not the commit that was asked about
-          recompute: () => planOf(resolveTip(), false),
+          plan: planOf(gatedSha, true, pushDest),
+          // the branch AND the destination as they are after the answer, not what was asked
+          // about: the remote, its URL and the remote branch are part of the digest, so a
+          // remote repointed while the question was open is refused
+          recompute: () => planOf(resolveTip(), false, validatePushDestination(ctx, branch)),
         });
         assertTipUnmoved("while the confirmation was pending");
       }
