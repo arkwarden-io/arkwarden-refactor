@@ -24,6 +24,7 @@ import {
 } from "#app/mcp/git";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolResult } from "#app/mcp/shared";
+import { pushedHeadKey } from "#app/toolState";
 
 const mocks = vi.hoisted(() => ({
   // pins the spill file's random name so a test can plant a link at it
@@ -1454,12 +1455,33 @@ describe("push_branch tool", () => {
     expect(textOf(result)).toContain("(or 'rebase')");
   });
 
+  it("records a push to a fork under the fork's key, not as a push of origin's branch of that name", async () => {
+    dispatch({
+      "git status --porcelain": "",
+      "git remote get-url --push pr-9": "https://github.com/fork/r.git",
+      [tipOf("pr-9")]: "abc1234",
+      [HEAD_TIP]: "abc1234",
+    });
+    const ctx = makeCtx({
+      push: "restricted",
+      pushUrl: "https://github.com/fork/r.git",
+      pushDest: { remoteName: "pr-9", remoteBranch: "remediate/abc", localBranch: "pr-9" },
+      event: { is_pr: true, issue_number: 9 },
+    });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "pr-9", force: false });
+    expect(result.isError).toBeUndefined();
+    expect(ctx.toolState.pushedHeads?.get(pushedHeadKey("remediate/abc"))).toBeUndefined();
+    expect(
+      ctx.toolState.pushedHeads?.get(pushedHeadKey("remediate/abc", "https://github.com/fork/r")),
+    ).toBe("abc1234");
+  });
+
   it("records the commit it pushed, per remote branch", async () => {
     happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
     const ctx = featureCtx({ selectedMode: "Refactor" });
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(ctx.toolState.pushedHeads?.get("feature")).toBe("abc1234");
+    expect(ctx.toolState.pushedHeads?.get(pushedHeadKey("feature"))).toBe("abc1234");
   });
 
   it("pushes and records the commit it resolved before the gates, not a later HEAD", async () => {
@@ -1475,7 +1497,7 @@ describe("push_branch tool", () => {
       token: "test-token",
       disableHooks: true,
     });
-    expect(ctx.toolState.pushedHeads?.get("feature")).toBe("abc1234");
+    expect(ctx.toolState.pushedHeads?.get(pushedHeadKey("feature"))).toBe("abc1234");
   });
 
   it("refuses to push when the branch moved while the gates ran", async () => {
@@ -1491,7 +1513,7 @@ describe("push_branch tool", () => {
       "'feature' moved from abc1234 to def5678 while the checks ran",
     );
     expect(mocks.$git).not.toHaveBeenCalled();
-    expect(ctx.toolState.pushedHeads?.has("feature")).toBeFalsy();
+    expect(ctx.toolState.pushedHeads?.has(pushedHeadKey("feature"))).toBeFalsy();
   });
 
   it("refuses to push a branch that is not the checked-out commit, in any mode", async () => {
@@ -1516,7 +1538,7 @@ describe("push_branch tool", () => {
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("HEAD moved off 'feature'");
     expect(mocks.$git).not.toHaveBeenCalled();
-    expect(ctx.toolState.pushedHeads?.has("feature")).toBeFalsy();
+    expect(ctx.toolState.pushedHeads?.has(pushedHeadKey("feature"))).toBeFalsy();
   });
 
   it("refuses to push when the branch moved while the prepush hook ran", async () => {
@@ -1573,7 +1595,7 @@ describe("push_branch tool", () => {
     happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
     mocks.$git.mockRejectedValue(new Error("! [rejected] feature -> feature (non-fast-forward)"));
     const ctx = featureCtx({ selectedMode: "Refactor" });
-    ctx.toolState.pushedHeads = new Map([["feature", "0ld5ha"]]);
+    ctx.toolState.pushedHeads = new Map([[pushedHeadKey("feature"), "0ld5ha"]]);
     const text = textOf(
       await runTool(PushBranchTool(ctx), { branchName: "feature", force: false }),
     );
@@ -1623,10 +1645,10 @@ describe("push_branch tool", () => {
   it("allows a force push over a branch this run pushed itself", async () => {
     happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
     const ctx = featureCtx({ selectedMode: "Refactor" });
-    ctx.toolState.pushedHeads = new Map([["feature", "0ld5ha"]]);
+    ctx.toolState.pushedHeads = new Map([[pushedHeadKey("feature"), "0ld5ha"]]);
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: true });
     expect(result.isError).toBeUndefined();
-    expect(ctx.toolState.pushedHeads.get("feature")).toBe("abc1234");
+    expect(ctx.toolState.pushedHeads.get(pushedHeadKey("feature"))).toBe("abc1234");
   });
 
   it("in a write mode, pushes only the checked-out branch — the one the guardrails judged", async () => {
@@ -1830,7 +1852,7 @@ describe("non-committing modes block the authenticated write tools (upstream #10
       const ctx = makeCtx({ push: "enabled", selectedMode: undefined });
       (ctx.payload as { mode?: string }).mode = mode;
       (ctx.toolState as { pushedHeads?: Map<string, string> }).pushedHeads = new Map([
-        ["remediate/abc", "deadbeef"],
+        [pushedHeadKey("remediate/abc"), "deadbeef"],
       ]);
       const own = await runTool(DeleteBranchTool(ctx), { branchName: "remediate/abc" });
       expect(own.isError).toBeUndefined();
@@ -1841,6 +1863,18 @@ describe("non-committing modes block the authenticated write tools (upstream #10
       );
     },
   );
+
+  it("does not let delete_branch remove origin's branch because the run pushed that name to a fork", async () => {
+    mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
+    const ctx = makeCtx({ push: "enabled", selectedMode: "Remediate" });
+    (ctx.toolState as { pushedHeads?: Map<string, string> }).pushedHeads = new Map([
+      [pushedHeadKey("remediate/abc", "https://github.com/fork/r.git"), "deadbeef"],
+    ]);
+    const result = await runTool(DeleteBranchTool(ctx), { branchName: "remediate/abc" });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("did not push");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
 
   // an undefined mode means `select_mode` has not been called yet; the block
   // only fires once a review/plan mode is actually committed to.

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { noteReadFrom } from "#app/mcp/outsiderText";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { fenceUntrusted } from "#app/mcp/untrustedContent";
@@ -162,6 +163,18 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
           failed_jobs: [],
         };
       }
+
+      // the logs are what the workflow in the commit under test printed, so the account that
+      // pushed that commit wrote them: an outsider's fork PR is outsider text (cached per login)
+      await Promise.all(
+        failedRuns.map((run) =>
+          noteReadFrom(
+            ctx,
+            { login: run.actor?.login, type: run.actor?.type },
+            `the CI logs of workflow run ${run.id}`,
+          ),
+        ),
+      );
 
       // setup logs directory
       const tempDir = getTempDir();

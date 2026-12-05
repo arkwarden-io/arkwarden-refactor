@@ -29,7 +29,7 @@ import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
-import type { StoredPushDest, ToolState } from "#app/toolState";
+import { pushedHeadKey, type StoredPushDest, type ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { gitExec, gitExecAsync } from "#app/utils/gitExec";
@@ -727,6 +727,13 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
+      // where this run's pushes of this branch are recorded: a fork's branch of the same
+      // name is not origin's
+      const pushedKey = pushedHeadKey(
+        pushDest.remoteBranch,
+        pushesToBase ? undefined : normalizeUrl(pushDest.url),
+      );
+
       // a write mode proposes its change on a branch of this engine's own
       // naming, so it can neither extend nor (with force) overwrite a branch
       // that belongs to a person, such as a release branch. The default-branch
@@ -740,7 +747,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       if (
         force &&
         isBranchPerChangeMode(runMode(ctx)) &&
-        !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
+        !ctx.toolState.pushedHeads?.has(pushedKey)
       ) {
         throw new Error(
           `push blocked: force-pushing '${pushDest.remoteBranch}' would overwrite a branch this run did not push — if it exists, it belongs to another change. Push this change to a NEW branch name, without force.`,
@@ -815,10 +822,7 @@ export function PushBranchTool(ctx: GitToolContext) {
           // of this one: integrating it would fold two changes into one PR, and
           // adopting it would propose work this run never checked. Remediate
           // names its branch after the concern group, and a re-run updates it.
-          if (
-            isBranchPerChangeMode(runMode(ctx)) &&
-            !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
-          ) {
+          if (isBranchPerChangeMode(runMode(ctx)) && !ctx.toolState.pushedHeads?.has(pushedKey)) {
             throw new Error(
               `push rejected: a branch named '${pushDest.remoteBranch}' already exists on the remote, and this run did not push it — it belongs to another change (an earlier run's, or a person's).\n\n` +
                 `do not fetch, merge, rebase onto or check out that branch. create a NEW branch name for this change from your current commit (git({ command: "checkout", args: ["-b", "${pushDest.remoteBranch}-2"] })) and push_branch again.`,
@@ -856,7 +860,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       // record the commit that was pushed, not whatever HEAD is by now
       const pushedSha = gatedSha;
       ctx.toolState.pushedHeads ??= new Map();
-      ctx.toolState.pushedHeads.set(pushDest.remoteBranch, pushedSha);
+      ctx.toolState.pushedHeads.set(pushedKey, pushedSha);
       log.info(
         `» pushed branch ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch} (sha ${pushedSha})`,
       );
@@ -1760,7 +1764,7 @@ export function DeleteBranchTool(ctx: GitToolContext) {
       assertRemoteWriteAllowed(ctx, "delete_branch", {
         kind: "branch",
         name: params.branchName,
-        pushedByRun: ctx.toolState?.pushedHeads?.has(params.branchName) ?? false,
+        pushedByRun: ctx.toolState?.pushedHeads?.has(pushedHeadKey(params.branchName)) ?? false,
       });
 
       // defense-in-depth: deleting the default branch is catastrophic and

@@ -113,6 +113,7 @@ import {
 import type { ToolContext } from "#app/mcp/server";
 import { gitBlobId, writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
+import { pushedHeadKey } from "#app/toolState";
 import { log } from "#app/utils/cli";
 
 describe("isPathAllowed (default Terraform allow-list)", () => {
@@ -318,7 +319,12 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
 describe("assertHeadPushedThisRun (a PR presents only what this run pushed)", () => {
   const ctxOf = (mode: string | undefined, pushed?: [string, string][]) =>
     ({
-      toolState: { selectedMode: mode, pushedHeads: pushed ? new Map(pushed) : undefined },
+      toolState: {
+        selectedMode: mode,
+        pushedHeads: pushed
+          ? new Map(pushed.map(([b, sha]) => [pushedHeadKey(b), sha]))
+          : undefined,
+      },
     }) as unknown as Parameters<typeof assertHeadPushedThisRun>[0];
 
   it("passes the commit this run pushed to that branch", () => {
@@ -337,6 +343,16 @@ describe("assertHeadPushedThisRun (a PR presents only what this run pushed)", ()
     expect(() =>
       assertHeadPushedThisRun(ctxOf(REFACTOR_MODE, [["feat", "abc"]]), "feat", "def"),
     ).toThrow(/it pushed abc there/);
+  });
+
+  it("does not count a branch pushed to a fork as pushed to origin", () => {
+    const ctx = {
+      toolState: {
+        selectedMode: REFACTOR_MODE,
+        pushedHeads: new Map([[pushedHeadKey("feat", "https://github.com/fork/r.git"), "abc"]]),
+      },
+    } as unknown as Parameters<typeof assertHeadPushedThisRun>[0];
+    expect(() => assertHeadPushedThisRun(ctx, "feat", "abc")).toThrow(/pushed-head guardrail/);
   });
 
   it("is a no-op outside the write modes", () => {

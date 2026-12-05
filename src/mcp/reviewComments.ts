@@ -7,7 +7,7 @@ import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import type { ThreadSpan } from "#app/mcp/reviewDedup";
 import { type CommentMarker, isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
-import { assertTargetInScope } from "#app/mcp/scope";
+import { assertTargetInScope, isRunBound } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { ToolState } from "#app/toolState";
 import { getTempDir } from "#app/utils/env";
@@ -1056,14 +1056,14 @@ query($id: ID!) {
 
 /**
  * SECURITY: bind resolve_review_thread to the run's scoped PR (or one it
- * created). The thread id is opaque, so look up its PR first. Skips the check
- * for standalone runs (no triggering issue/PR) and, deliberately, when the
- * lookup can't determine a PR number — resolving a thread is low-risk and
- * reversible, so a transient API/permission hiccup must not block a legitimate
- * resolve. A definite out-of-scope match still throws.
+ * created). The thread id is opaque, so look up its PR first. The scope is the
+ * one every other write tool uses (`isRunBound`: the triggering PR, including a
+ * PR comment's, or the checked-out PR once outsider text was read); only a
+ * standalone run that read none skips the check. Fails closed: a lookup that
+ * errors or names no PR refuses the call, because the thread could be anywhere.
  */
 async function assertThreadInScope(ctx: GitHubToolContext, threadId: string): Promise<void> {
-  if (ctx.payload?.event?.issue_number === undefined) return;
+  if (!isRunBound(ctx)) return;
   let prNumber: number | undefined;
   try {
     const lookup = await ctx.octokit.graphql<{
@@ -1071,12 +1071,16 @@ async function assertThreadInScope(ctx: GitHubToolContext, threadId: string): Pr
     }>(REVIEW_THREAD_PR_QUERY, { id: threadId });
     prNumber = lookup.node?.pullRequest?.number;
   } catch (e) {
-    log.debug(`resolve_review_thread scope lookup failed (allowing): ${errorMessage(e)}`);
-    return;
+    throw new Error(
+      `blocked: could not tell which pull request review thread ${threadId} belongs to (${errorMessage(e)}); refusing to resolve a thread that may be outside this run's scope.`,
+    );
   }
-  if (typeof prNumber === "number") {
-    assertTargetInScope(ctx, prNumber, "resolve a review thread on");
+  if (typeof prNumber !== "number") {
+    throw new Error(
+      `blocked: review thread ${threadId} does not belong to a pull request this run can identify; refusing to resolve it.`,
+    );
   }
+  assertTargetInScope(ctx, prNumber, "resolve a review thread on");
 }
 
 const ResolveReviewThread = type({

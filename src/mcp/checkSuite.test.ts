@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analyzeLog, GetCheckSuiteLogsTool } from "#app/mcp/checkSuite";
 import type { ToolContext } from "#app/mcp/server";
+import { initToolState } from "#app/toolState";
 
 let tempDir = "";
 
@@ -22,7 +23,11 @@ async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolR
   return exec(params, {});
 }
 
-type WorkflowRun = { id: number; conclusion: string };
+type WorkflowRun = {
+  id: number;
+  conclusion: string;
+  actor?: { login: string; type: string } | null;
+};
 type Job = {
   id: number;
   name: string;
@@ -32,7 +37,13 @@ type Job = {
 };
 
 function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
+  const toolState = initToolState({ progressComment: undefined });
   const rest = {
+    repos: {
+      getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
+        data: { permission: username === "mallory" ? "read" : "write" },
+      })),
+    },
     actions: {
       listWorkflowRunsForRepo: { endpoint: "runs" },
       listJobsForWorkflowRun: { endpoint: "jobs" },
@@ -53,8 +64,9 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
   const ctx = {
     octokit,
     repo: { owner: "octo", name: "repo" },
+    toolState,
   } as unknown as ToolContext;
-  return { ctx, octokit };
+  return { ctx, octokit, toolState };
 }
 
 beforeEach(() => {
@@ -309,5 +321,24 @@ describe("GetCheckSuiteLogsTool", () => {
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("failed_jobs: []");
+  });
+  it("marks the run when a failed run was pushed by somebody without write access", async () => {
+    const { ctx, toolState } = makeCtx(
+      [{ id: 1, conclusion: "failure", actor: { login: "mallory", type: "User" } }],
+      [{ id: 11, name: "build", conclusion: "failure" }],
+    );
+    await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    expect(toolState.untrustedTextReason).toMatch(
+      /CI logs of workflow run 1 written by @mallory.*no write access/,
+    );
+  });
+
+  it("leaves the run unmarked when the failed runs were pushed by a writer", async () => {
+    const { ctx, toolState } = makeCtx(
+      [{ id: 1, conclusion: "failure", actor: { login: "wes", type: "User" } }],
+      [{ id: 11, name: "build", conclusion: "failure" }],
+    );
+    await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    expect(toolState.untrustedTextReason).toBeUndefined();
   });
 });

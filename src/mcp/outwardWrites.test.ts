@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildOrchestratorTools, type ToolContext } from "#app/mcp/server";
 import { type ArkwardenTool, addTools, guardOutwardWrite } from "#app/mcp/shared";
 import { initToolState } from "#app/toolState";
+import { markRunStartedByOutsider } from "#app/utils/config/triggerTrust";
 
 const REASON =
   "this run read an issue comment written by @mallory (none), who has no write access to the repository";
@@ -209,5 +210,160 @@ describe("guardOutwardWrite before any outsider text was read", () => {
     });
     expect(result.isError).toBeUndefined();
     expect(createComment).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a run started by text from somebody without write access", () => {
+  const trigger = (association: string) => ({
+    trigger: { eventName: "issue_comment", association, author: "mallory" },
+  });
+
+  it("is marked before any read tool runs, so every GitHub write refuses", async () => {
+    const ctx = makeCtx();
+    markRunStartedByOutsider(ctx.toolState, trigger("NONE"));
+    expect(ctx.toolState.untrustedTextReason).toMatch(
+      /started by text from someone without write access.*mallory/,
+    );
+    const tools = served(ctx);
+    for (const name of [
+      "add_labels",
+      "create_issue_comment",
+      "edit_issue_comment",
+      "upload_file",
+    ]) {
+      const result = await call(tools.get(name) as ArkwardenTool, {});
+      expect(result.isError, name).toBe(true);
+      expect(result.content[0]?.text, name).toContain(`${name} blocked: this run was started by`);
+    }
+  });
+
+  it("leaves a trusted author's run unmarked, so its writes still go through", async () => {
+    const addLabels = vi.fn(async () => ({ data: [{ name: "bug" }] }));
+    const ctx = makeCtx();
+    (ctx as unknown as { octokit: unknown }).octokit = { rest: { issues: { addLabels } } };
+    markRunStartedByOutsider(ctx.toolState, trigger("OWNER"));
+    markRunStartedByOutsider(ctx.toolState, { trigger: { eventName: "workflow_dispatch" } });
+    expect(ctx.toolState.untrustedTextReason).toBeUndefined();
+    const result = await call(served(ctx).get("add_labels") as ArkwardenTool, {
+      issue_number: 3,
+      labels: ["bug"],
+    });
+    expect(result.isError).toBeUndefined();
+    expect(addLabels).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the reason an earlier read recorded", () => {
+    const ctx = makeCtx(REASON);
+    markRunStartedByOutsider(ctx.toolState, trigger("NONE"));
+    expect(ctx.toolState.untrustedTextReason).toBe(REASON);
+  });
+});
+
+describe("review tools stay on the run's pull request once outsider text was read", () => {
+  /** a standalone run (no triggering PR) that checked out PR 7 and read an outsider's text. */
+  function markedStandaloneCtx(): ToolContext {
+    const ctx = makeCtx(REASON);
+    ctx.toolState.commentableLinesPullNumber = 7;
+    return ctx;
+  }
+
+  it("refuses a review, a reply and a thread on another pull request", async () => {
+    const graphql = vi.fn(async () => ({ node: { pullRequest: { number: 9 } } }));
+    const ctx = markedStandaloneCtx();
+    (ctx as unknown as { octokit: unknown }).octokit = { graphql };
+    const tools = served(ctx);
+    const review = await call(tools.get("create_pull_request_review") as ArkwardenTool, {
+      pull_number: 9,
+      body: "looks fine",
+    });
+    const reply = await call(tools.get("reply_to_review_comment") as ArkwardenTool, {
+      pull_number: 9,
+      comment_id: 1,
+      body: "done",
+    });
+    const thread = await call(tools.get("resolve_review_thread") as ArkwardenTool, {
+      thread_id: "T_1",
+    });
+    for (const result of [review, reply, thread]) {
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("this run is scoped to #7; refusing to");
+    }
+    expect(graphql).toHaveBeenCalledOnce();
+  });
+
+  it("refuses everything when the marked run has no pull request of its own", async () => {
+    const ctx = makeCtx(REASON);
+    const result = await call(served(ctx).get("reply_to_review_comment") as ArkwardenTool, {
+      pull_number: 7,
+      comment_id: 1,
+      body: "done",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("scoped to no pull request or issue");
+  });
+
+  it("does not bind a standalone run that read no outsider text", async () => {
+    const graphql = vi.fn(async () => ({
+      resolveReviewThread: { thread: { id: "T_1", isResolved: true } },
+    }));
+    const ctx = makeCtx();
+    (ctx as unknown as { octokit: unknown }).octokit = { graphql };
+    const result = await call(served(ctx).get("resolve_review_thread") as ArkwardenTool, {
+      thread_id: "T_1",
+    });
+    expect(result.isError).toBeUndefined();
+    expect(graphql).toHaveBeenCalledOnce();
+  });
+
+  describe("resolve_review_thread on a run started by a pull-request comment", () => {
+    function commentCtx(graphql: unknown): ToolContext {
+      const ctx = makeCtx();
+      (ctx.payload as { prComment?: unknown }).prComment = {
+        number: 7,
+        association: "OWNER",
+        author: "wes",
+      };
+      (ctx as unknown as { octokit: unknown }).octokit = { graphql };
+      return ctx;
+    }
+    const resolve = (ctx: ToolContext) =>
+      call(served(ctx).get("resolve_review_thread") as ArkwardenTool, { thread_id: "T_1" });
+
+    it("refuses a thread of another pull request", async () => {
+      const graphql = vi.fn(async () => ({ node: { pullRequest: { number: 9 } } }));
+      const result = await resolve(commentCtx(graphql));
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("this run is scoped to #7");
+      expect(graphql).toHaveBeenCalledOnce();
+    });
+
+    it("refuses when the thread's pull request cannot be looked up", async () => {
+      const graphql = vi.fn(async () => {
+        throw new Error("502 bad gateway");
+      });
+      const result = await resolve(commentCtx(graphql));
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("could not tell which pull request");
+      expect(graphql).toHaveBeenCalledOnce();
+    });
+
+    it("refuses a node that is not on a pull request", async () => {
+      const graphql = vi.fn(async () => ({ node: null }));
+      const result = await resolve(commentCtx(graphql));
+      expect(result.isError).toBe(true);
+      expect(graphql).toHaveBeenCalledOnce();
+    });
+
+    it("resolves a thread of the comment's own pull request", async () => {
+      const graphql = vi
+        .fn()
+        .mockResolvedValueOnce({ node: { pullRequest: { number: 7 } } })
+        .mockResolvedValueOnce({
+          resolveReviewThread: { thread: { id: "T_1", isResolved: true } },
+        });
+      const result = await resolve(commentCtx(graphql));
+      expect(result.isError).toBeUndefined();
+      expect(graphql).toHaveBeenCalledTimes(2);
+    });
   });
 });

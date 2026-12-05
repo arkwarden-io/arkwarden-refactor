@@ -20,6 +20,7 @@ import {
   resolvePayload,
   resolvePromptInput,
 } from "#app/utils/config/payload";
+import { markRunStartedByOutsider } from "#app/utils/config/triggerTrust";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { getJobToken } from "#app/utils/github/token";
 import { lookupTriggererPermission } from "#app/utils/github/triggererPermission";
@@ -136,6 +137,8 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   // tree that the engine must read but never execute: no terraform init/validate/plan.
   const untrusted = untrustedEventReason(payload);
   if (untrusted) markTreeUntrusted(untrusted);
+  // a trigger written by somebody below write access is outsider text the run already holds
+  markRunStartedByOutsider(toolState, payload);
   // user-facing language for the fixed comment/footer chrome — mirrored onto the
   // tool state so surfaces that only hold a ToolState (errorReport) localize too.
   toolState.language = payload.language;
