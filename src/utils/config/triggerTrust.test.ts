@@ -7,9 +7,31 @@ describe("triggererBelowWriteReason", () => {
     expect(triggererBelowWriteReason({ event: {} })).toBeUndefined();
   });
 
-  it.each(["OWNER", "MEMBER", "COLLABORATOR"])("trusts a %s comment", (association) => {
-    expect(triggererBelowWriteReason({ prComment: { association, author: "a" } })).toBeUndefined();
+  it("trusts an OWNER comment", () => {
+    expect(
+      triggererBelowWriteReason({ prComment: { association: "OWNER", author: "a" } }),
+    ).toBeUndefined();
   });
+
+  it.each(["MEMBER", "COLLABORATOR"])(
+    "trusts a %s comment only once the repository permission confirms write access",
+    (association) => {
+      const prComment = { association, author: "maya" };
+      for (const collaboratorPermission of ["admin", "maintain", "write"]) {
+        expect(triggererBelowWriteReason({ prComment, collaboratorPermission })).toBeUndefined();
+      }
+      // read-only org members and triage or read collaborators carry these labels too
+      for (const collaboratorPermission of ["read", "triage", "none"]) {
+        expect(triggererBelowWriteReason({ prComment, collaboratorPermission })).toMatch(
+          new RegExp(`maya.*${association}.*${collaboratorPermission} permission`),
+        );
+      }
+      // no confirmation (the lookup failed or was not made) fails closed
+      expect(triggererBelowWriteReason({ prComment })).toMatch(
+        new RegExp(`maya.*${association}.*could not be confirmed`),
+      );
+    },
+  );
 
   it.each(["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE"])(
     "names a %s comment as below write",
@@ -39,10 +61,25 @@ describe("triggererBelowWriteReason on an event that carries somebody's text", (
     trigger: { eventName: "issue_comment", author: "mallory", association },
   });
 
-  it.each(["OWNER", "MEMBER", "COLLABORATOR"])(
-    "trusts a plain issue comment from a %s",
+  it("trusts a plain issue comment from an OWNER", () => {
+    expect(triggererBelowWriteReason(issueComment("OWNER"))).toBeUndefined();
+  });
+
+  it.each(["MEMBER", "COLLABORATOR"])(
+    "trusts a plain issue comment from a %s only with confirmed write access",
     (association) => {
-      expect(triggererBelowWriteReason(issueComment(association))).toBeUndefined();
+      expect(triggererBelowWriteReason(issueComment(association))).toMatch(
+        /could not be confirmed/,
+      );
+      expect(
+        triggererBelowWriteReason({ ...issueComment(association), collaboratorPermission: "read" }),
+      ).toMatch(/read permission/);
+      expect(
+        triggererBelowWriteReason({
+          ...issueComment(association),
+          collaboratorPermission: "write",
+        }),
+      ).toBeUndefined();
     },
   );
 
@@ -91,6 +128,7 @@ describe("triggererBelowWriteReason on an event that carries somebody's text", (
       triggererBelowWriteReason({
         trigger: { eventName: "issue_comment" },
         prComment: { association: "MEMBER", author: "maya" },
+        collaboratorPermission: "write",
       }),
     ).toBeUndefined();
     expect(
@@ -117,6 +155,7 @@ describe("triggererBelowWriteReason on an event that carries somebody's text", (
     expect(
       triggererBelowWriteReason({
         trigger: { eventName: "commit_comment", association: "MEMBER", author: "maya" },
+        collaboratorPermission: "maintain",
       }),
     ).toBeUndefined();
   });
@@ -132,6 +171,7 @@ describe("triggererBelowWriteReason on an event that carries somebody's text", (
       expect(
         triggererBelowWriteReason({
           trigger: { eventName, association: "COLLABORATOR", author: "cy" },
+          collaboratorPermission: "admin",
         }),
       ).toBeUndefined();
     },

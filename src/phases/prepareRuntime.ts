@@ -22,6 +22,7 @@ import {
 } from "#app/utils/config/payload";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { getJobToken } from "#app/utils/github/token";
+import { lookupTriggererPermission } from "#app/utils/github/triggererPermission";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
@@ -116,11 +117,15 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
 
   // resolve payload to determine shell permission. The org's Cloud "required
   // controls" policy (org-scoped, from run-context) is merged into the gate here.
+  // A MEMBER or COLLABORATOR label is not write access (a read-only org member has it),
+  // so the comment's or change's author is asked for their real permission first.
+  const collaboratorPermission = await lookupTriggererPermission(initialOctokit, runContext.repo);
   const payload = resolvePayload(
     resolvedPromptInput,
     runContext.repoSettings,
     runContext.requiredControls,
     runContext.moduleCredentials,
+    collaboratorPermission,
   );
   toolState.model = payload.model;
   // the sandboxed shell's network policy, before any shell or lifecycle hook runs.

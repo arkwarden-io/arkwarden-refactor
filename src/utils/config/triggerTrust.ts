@@ -8,8 +8,23 @@
  * judgement serves the token request, the payload and the tree-trust check.
  */
 
-/** `author_association` values whose comment may start a run that writes or executes the tree. */
-const TRUSTED_ASSOCIATIONS: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+/**
+ * The `author_association` that is itself write access: the owner of the repository (or of
+ * the organisation that owns it). MEMBER and COLLABORATOR are not: GitHub gives MEMBER to
+ * every member of the owning organisation, including one whose only access is the
+ * organisation's base permission of read, and COLLABORATOR to anyone invited, triage and read
+ * roles included. Those two count only once {@link TriggererInput.collaboratorPermission}
+ * confirms write access.
+ */
+const WRITE_ASSOCIATIONS: ReadonlySet<string> = new Set(["OWNER"]);
+
+/** `author_association` values that say the author is on the repository's side, but not at what level. */
+const PERMISSION_CHECKED_ASSOCIATIONS: ReadonlySet<string> = new Set(["MEMBER", "COLLABORATOR"]);
+
+/** Whether an association's holder must have the repository permission looked up before they are trusted. */
+export function needsPermissionLookup(association: string | undefined): boolean {
+  return association !== undefined && PERMISSION_CHECKED_ASSOCIATIONS.has(association);
+}
 
 /** repository permissions (a dispatched event's `authorPermission`) that count as write access. */
 const TRUSTED_PERMISSIONS: ReadonlySet<string> = new Set(["admin", "maintain", "write"]);
@@ -47,7 +62,34 @@ export type TriggererInput = {
   triggerer?: string | undefined;
   /** the workflow's own event, read from the runner's event file */
   trigger?: TriggerText | undefined;
+  /**
+   * the repository permission GitHub's API reports for the author of the comment or change
+   * behind the run (admin, maintain, write, triage, read, none), looked up when their
+   * association is MEMBER or COLLABORATOR. Absent when no lookup was made or it failed, which
+   * leaves those two associations untrusted.
+   */
+  collaboratorPermission?: string | undefined;
 };
+
+/**
+ * Why an author with `association` is not known to have write access, or undefined when they
+ * are. OWNER is; MEMBER and COLLABORATOR are when `permission` says so; anything else is not.
+ */
+function associationBelowWrite(
+  association: string,
+  permission: string | undefined,
+): string | undefined {
+  if (WRITE_ASSOCIATIONS.has(association)) return undefined;
+  if (!PERMISSION_CHECKED_ASSOCIATIONS.has(association)) {
+    return `association ${association}; bots and apps count as non-collaborators`;
+  }
+  if (permission === undefined) {
+    return `association ${association}, whose write access could not be confirmed`;
+  }
+  return TRUSTED_PERMISSIONS.has(permission)
+    ? undefined
+    : `association ${association}, with ${permission} permission`;
+}
 
 /**
  * Is the workflow event `name` one that may be steered by somebody outside the repository
@@ -71,10 +113,13 @@ export function isOutsiderSteerableEvent(name: string | undefined): boolean {
  * clamp already does.
  */
 export function triggererBelowWriteReason(input: TriggererInput): string | undefined {
-  if (input.prComment && !TRUSTED_ASSOCIATIONS.has(input.prComment.association)) {
+  if (input.prComment) {
     // fail closed on purpose: a bot or app that comments a command has association NONE too,
     // and gets no write reach. Trusting it would trust whatever text it relays.
-    return `the triggering comment is from ${input.prComment.author}, who is not a collaborator (association ${input.prComment.association}; bots and apps count as non-collaborators)`;
+    const why = associationBelowWrite(input.prComment.association, input.collaboratorPermission);
+    if (why) {
+      return `the triggering comment is from ${input.prComment.author}, who is not a collaborator (${why})`;
+    }
   }
   const permission = input.event?.authorPermission;
   if (permission !== undefined && !TRUSTED_PERMISSIONS.has(permission)) {
@@ -87,8 +132,9 @@ export function triggererBelowWriteReason(input: TriggererInput): string | undef
     if (trigger.association === undefined) {
       return `the ${trigger.eventName} event does not say whether ${author} is a collaborator (bots and apps count as non-collaborators)`;
     }
-    if (!TRUSTED_ASSOCIATIONS.has(trigger.association)) {
-      return `the ${trigger.eventName} event is from ${author}, who is not a collaborator (association ${trigger.association}; bots and apps count as non-collaborators)`;
+    const why = associationBelowWrite(trigger.association, input.collaboratorPermission);
+    if (why) {
+      return `the ${trigger.eventName} event is from ${author}, who is not a collaborator (${why})`;
     }
   }
   return undefined;

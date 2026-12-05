@@ -956,7 +956,15 @@ describe("resolvePayload — shell permission resolution", () => {
       vi.stubEnv("GITHUB_EVENT_PATH", eventPath);
       writeComment("NONE");
       expect(resolvePayload("p", makeRepoSettings()).push).toBe("disabled");
+      // the label alone is not write access: a triage collaborator has it too
       writeComment("COLLABORATOR");
+      expect(resolvePayload("p", makeRepoSettings()).push).toBe("disabled");
+      expect(resolvePayload("p", makeRepoSettings(), [], undefined, "triage").push).toBe(
+        "disabled",
+      );
+      expect(resolvePayload("p", makeRepoSettings(), [], undefined, "write").push).toBe("enabled");
+      // an owner needs no lookup
+      writeComment("OWNER");
       expect(resolvePayload("p", makeRepoSettings()).push).toBe("enabled");
     });
 
@@ -988,7 +996,17 @@ describe("resolvePayload — shell permission resolution", () => {
         // nothing says who wrote it: the same as a non-collaborator, as the shell clamp has it
         write(eventName);
         expect(resolvePayload("p", makeRepoSettings()).push, eventName).toBe("disabled");
+        // a MEMBER may only have the organisation's base read permission
         write(eventName, "MEMBER");
+        expect(resolvePayload("p", makeRepoSettings()).push, eventName).toBe("disabled");
+        expect(resolvePayload("p", makeRepoSettings(), [], undefined, "read").push, eventName).toBe(
+          "disabled",
+        );
+        expect(
+          resolvePayload("p", makeRepoSettings(), [], undefined, "maintain").push,
+          eventName,
+        ).toBe("enabled");
+        write(eventName, "OWNER");
         expect(resolvePayload("p", makeRepoSettings()).push, eventName).toBe("enabled");
       }
     });

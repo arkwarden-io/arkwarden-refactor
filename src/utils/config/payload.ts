@@ -536,6 +536,10 @@ export function resolvePayload(
    *  dialog). A FALLBACK only — an explicit `module_fetch_token` / `registry_token`
    *  input always wins. undefined when none are stored for the repo. */
   managedCredentials?: { moduleFetchToken?: string; registryToken?: string },
+  /** The repository permission of a MEMBER or COLLABORATOR whose comment or change started
+   *  the run, looked up by the caller (see `lookupTriggererPermission`). Without it those
+   *  associations are not taken for write access. */
+  collaboratorPermission?: string,
 ) {
   const [rawPrompt, jsonPayload] =
     typeof resolvedPromptInput !== "string"
@@ -626,6 +630,7 @@ export function resolvePayload(
     event,
     triggerer,
     trigger,
+    collaboratorPermission,
   });
   if (belowWriteReason && inputs.push !== "disabled") {
     log.info(`» push disabled for this run: ${belowWriteReason}`);
@@ -695,6 +700,8 @@ export function resolvePayload(
     // stays as it was, so a comment-driven agent run behaves exactly as before.
     prComment: prCommentEvent,
     trigger,
+    // read again wherever the trigger's trust is judged (the git token's scope, the tree)
+    collaboratorPermission,
     timeout: inputs.timeout ?? jsonPayload?.timeout,
     cwd,
     progressComment: jsonPayload?.progressComment,
