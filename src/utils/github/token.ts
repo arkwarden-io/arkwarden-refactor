@@ -7,6 +7,7 @@ import type { PushPermission } from "#app/external";
 import { log } from "#app/utils/cli";
 import { stashKeylessOidcCreds } from "#app/utils/cloud/keylessOidc";
 import { runTokenClaimRedeemed } from "#app/utils/cloud/runTokenClaim";
+import { releaseCloudCredential, withholdFromCloud } from "#app/utils/cloud/withheldCredentials";
 import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/github/github";
 import { isGitHubActions } from "#app/utils/globals";
 import { runnerEnv } from "#app/utils/processEnv";
@@ -111,6 +112,8 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // external token takes precedence - use for both git and MCP
   if (externalToken) {
     mcpTokenValue = externalToken;
+    // the user supplied this to keep Arkwarden out of their GitHub trust path
+    withholdFromCloud(externalToken);
 
     if (isGitHubActions) {
       core.setSecret(externalToken);
@@ -123,6 +126,7 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
       mcpToken: externalToken,
       async [Symbol.asyncDispose]() {
         mcpTokenValue = undefined;
+        releaseCloudCredential(externalToken);
         // GH_TOKEN isn't acquired here, so it's not revoked here either
       },
     };
@@ -157,6 +161,8 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
       }
       core.setSecret(jobToken);
       mcpTokenValue = jobToken;
+      // the workflow's own token goes to GitHub only, never to Cloud
+      withholdFromCloud(jobToken);
       log.info(
         "» no id-token permission in this job: acting as the workflow's GITHUB_TOKEN for both git and MCP (its permissions apply; pull requests it opens do not trigger workflows)",
       );
@@ -165,6 +171,7 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
         mcpToken: jobToken,
         async [Symbol.asyncDispose]() {
           mcpTokenValue = undefined;
+          releaseCloudCredential(jobToken);
           // the job token is not ours to revoke
         },
       };

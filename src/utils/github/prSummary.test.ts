@@ -33,6 +33,7 @@ vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
 }));
 
 import { apiFetch } from "#app/utils/cloud/apiFetch";
+import { releaseCloudCredential, withholdFromCloud } from "#app/utils/cloud/withheldCredentials";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
 const apiFetchMock = vi.mocked(apiFetch);
@@ -139,6 +140,16 @@ describe("fetchPreviousSnapshot", () => {
   it("returns null on non-ok responses", async () => {
     apiFetchMock.mockResolvedValueOnce({ ok: false } as Response);
     await expect(fetchPreviousSnapshot(ctxWith("tok"), 7)).resolves.toBeNull();
+  });
+
+  it("never sends the workflow's own GitHub token or GH_TOKEN to Cloud", async () => {
+    withholdFromCloud("job-or-external-token");
+    try {
+      await expect(fetchPreviousSnapshot(ctxWith("job-or-external-token"), 7)).resolves.toBeNull();
+      expect(apiFetchMock).not.toHaveBeenCalled();
+    } finally {
+      releaseCloudCredential("job-or-external-token");
+    }
   });
 
   it("returns the snapshot from the API response", async () => {

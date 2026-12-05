@@ -1,5 +1,6 @@
 import { type ApiFetchOptions, apiFetch } from "#app/utils/cloud/apiFetch";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
+import { isWithheldFromCloud } from "#app/utils/cloud/withheldCredentials";
 
 /**
  * Thin typed seam over `apiFetch` for the Arkwarden Cloud routes.
@@ -37,8 +38,15 @@ export type CloudRequest = {
   redirect?: RequestInit["redirect"] | undefined;
 };
 
-/** Issue an authenticated Cloud API request; returns the raw `Response`. */
+/** Issue an authenticated Cloud API request; returns the raw `Response`.
+ *  Throws, before any network I/O, when the credential is one that must not leave the
+ *  runner (the workflow's job token or an external `GH_TOKEN`; see withheldCredentials). */
 export async function cloudRequest(req: CloudRequest): Promise<Response> {
+  if (req.credential && isWithheldFromCloud(req.credential)) {
+    throw new Error(
+      "refusing to send the workflow's GitHub token or GH_TOKEN to Arkwarden Cloud; only a run token or an installation token minted for this run may be sent",
+    );
+  }
   const headers: Record<string, string> = { ...req.headers };
   if (req.credential) Object.assign(headers, bearer(req.credential));
 
