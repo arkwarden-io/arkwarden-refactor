@@ -2053,6 +2053,14 @@ describe("opencode.run", () => {
     };
     expect(clientConfig.baseUrl).toBe("http://127.0.0.1:43117");
     expect(clientConfig.directory).toBe(process.cwd());
+    // the server is not left open to whatever else can reach its loopback port: it is
+    // started with a per-run Basic-auth password, and the client presents it
+    const serverPassword = spawnOptions.env.OPENCODE_SERVER_PASSWORD;
+    expect(serverPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(spawnOptions.env.OPENCODE_PASSWORD).toBe(serverPassword);
+    expect((clientConfig as unknown as { headers: Record<string, string> }).headers).toEqual({
+      Authorization: `Basic ${Buffer.from(`opencode:${serverPassword}`).toString("base64")}`,
+    });
     await clientConfig.fetch(new Request("http://127.0.0.1:43117/ping"));
     expect(undiciFetchMock).toHaveBeenCalledWith(
       "http://127.0.0.1:43117/ping",
