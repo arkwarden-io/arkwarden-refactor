@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "#app/brand";
 import { type ApiFetchOptions, apiFetch } from "#app/utils/cloud/apiFetch";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
 import { isWithheldFromCloud } from "#app/utils/cloud/withheldCredentials";
@@ -44,7 +45,7 @@ export type CloudRequest = {
 export async function cloudRequest(req: CloudRequest): Promise<Response> {
   if (req.credential && isWithheldFromCloud(req.credential)) {
     throw new Error(
-      "refusing to send the workflow's GitHub token or GH_TOKEN to Arkwarden Cloud; only a run token or an installation token minted for this run may be sent",
+      `refusing to send the workflow's GitHub token or GH_TOKEN to ${PRODUCT_NAME} Cloud; only a run token or an installation token minted for this run may be sent`,
     );
   }
   const headers: Record<string, string> = { ...req.headers };
