@@ -18,7 +18,10 @@ import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
 } from "#app/utils/config/baseRefConfig";
-import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
+import {
+  isOutsiderSteerableEvent,
+  triggererBelowWriteReason,
+} from "#app/utils/config/triggerTrust";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
 import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
@@ -207,6 +210,20 @@ export function resolvePromptInput(): ResolvedPromptInput {
 
   if (!parsed || typeof parsed !== "object" || !("~arkwarden" in parsed)) {
     // if it doesn't look like an arkwarden payload, return the plain text command
+    return command;
+  }
+
+  // SECURITY: the envelope states the run's author permission, event and prompt, so
+  // it is only believed where the caller had to hold write access to send it: a
+  // dispatch (the Cloud's, or any write token's), a schedule or a push. On an event
+  // whose text an outsider writes (a comment, an issue, a pull request) a workflow
+  // may forward that text into `prompt`, and an envelope in it would be the
+  // outsider's claim to be an admin. There it is the plain text it came as.
+  const eventName = runnerEnv.GITHUB_EVENT_NAME?.trim() || undefined;
+  if (isOutsiderSteerableEvent(eventName)) {
+    log.warning(
+      `» the prompt input holds a dispatch envelope, but a ${eventName} event is started by text an outsider can write — treating it as plain text`,
+    );
     return command;
   }
 
