@@ -46,8 +46,11 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
     wrote this run (bundle, signature, attestation) is admitted only with the exact bytes the tool
     wrote; an edited artefact, or any other file beside it, is refused.
 - **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.
-- **No stateful destroy.** A change that would destroy/replace stateful data is blocked (the plan
-  gate, when creds are present, backs this with a real plan).
+- **No stateful destroy.** A change that would destroy/replace stateful data is blocked. With creds
+  present the gate reads a real plan, which must describe the tree being pushed (a plan taken
+  before a later edit is refused); without a plan it refuses a diff that deletes a stateful
+  resource block with no `moved {}` block or `allow_replace` entry. A force-new argument change
+  is only caught by a plan.
 - **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository
   shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only
   ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so
@@ -537,10 +540,9 @@ all — fails the run rather than executing unverified code. Arkwarden also refu
 toolchain by piping a remote script into a shell; that path requires explicit opt-in via
 `ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT`.
 
-The CLI's platform binary packages follow the same rule. They are kept between runs in the Actions
-cache as the **tarball**, never as an unpacked tree: every use re-fetches the registry's digest,
-verifies the tarball against it, and extracts it afresh, so a poisoned cache entry fails the check and
-is downloaded again instead of being trusted.
+The CLI's platform binary packages follow the same rule. They are downloaded on every run and never
+restored from the Actions cache (its restore unpacks the archive before any digest can be checked):
+each tarball is verified against the registry's digest and then extracted afresh.
 
 CI workflows run with least-privilege tokens and SHA-pinned third-party actions. Each release ships
 a CycloneDX SBOM (`arkwarden.cdx.json`) alongside a signed build-provenance attestation

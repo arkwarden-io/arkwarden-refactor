@@ -86,6 +86,19 @@ function getUntrustedPathRoots(env: NodeJS.ProcessEnv): string[] {
   return roots;
 }
 
+// the PATH the child CLI runs with: the same entries resolveExecutable() trusts.
+// the child inherits the whole action environment (model key, tokens) and spawns
+// tar, npm, docker and others by bare name, so an untrusted entry left here would
+// run a planted binary with those secrets just as surely as a planted `npx`.
+function trustedPath(env: NodeJS.ProcessEnv): string {
+  const untrustedRoots = getUntrustedPathRoots(env);
+  return (env.PATH ?? "")
+    .split(delimiter)
+    .filter(Boolean)
+    .filter((entry) => !isUntrustedPathEntry(entry, untrustedRoots))
+    .join(delimiter);
+}
+
 function resolveExecutable(params: { command: string; env: NodeJS.ProcessEnv }): string | null {
   const pathValue = params.env.PATH ?? "";
   const untrustedRoots = getUntrustedPathRoots(params.env);
@@ -126,7 +139,7 @@ function createRuntimeContext(): RuntimeContext {
   // migration renamed the prefix). tracked: #713
   env.npm_config_min_release_age = "0";
   env.pnpm_config_minimum_release_age = "0";
-  const currentPath = runnerEnv.PATH ?? "";
+  const currentPath = trustedPath(env);
   env.PATH = currentPath ? `${nodeBinDir}${delimiter}${currentPath}` : nodeBinDir;
 
   return {

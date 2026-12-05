@@ -109,12 +109,20 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      # The commit that passed every check below. `publish` builds exactly this
+      # SHA, never the tag or branch NAME, so what is verified is what ships.
+      sha: ${{ steps.pin.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The tag, not the branch — main may already have moved on, and the
-          # thing being verified is the released commit.
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
+          # thing being verified is the released commit. On dispatch `tag` is
+          # free text, so it is resolved under refs/tags/: a branch of the same
+          # name cannot be checked out through it. Full history for the main
+          # ancestry check below.
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || needs.release-please.outputs.tag_name }}
+          fetch-depth: 0
           persist-credentials: false
       # Cheapest possible failure, first. release-please writes both the tag and
       # package.json from the same manifest so this should never fire — which is
@@ -128,6 +136,29 @@ jobs:
           [ "$tag" = "$pkg" ] || { echo "tag $tag != package.json $pkg"; exit 1; }
         env:
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
+      # The recovery dispatch re-drives a release that already happened, so the
+      # ref it names must be one: a version tag, reachable from main, with the
+      # GitHub Release release-please created. Anything else (a branch or tag an
+      # actor made up whose package.json carries the right string) stops here,
+      # before publish's credentials are in play. Nothing in this job runs the
+      # ref's code, and it holds no secrets.
+      - name: Require a released tag on main (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          [[ "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG_NAME"; exit 1; }
+          git rev-parse --verify --quiet "refs/tags/${TAG_NAME}^{commit}" >/dev/null \
+            || { echo "$TAG_NAME is not a tag"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main \
+            || { echo "$TAG_NAME is not on main"; exit 1; }
+          gh release view "$TAG_NAME" >/dev/null \
+            || { echo "no GitHub Release for $TAG_NAME"; exit 1; }
+        env:
+          TAG_NAME: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pin the verified commit
+        id: pin
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: [release-please, verify]
@@ -151,7 +182,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
+          # The commit `verify` approved, not a name that can move or be made up.
+          ref: ${{ needs.verify.outputs.sha }}
           # No step in this job uses git — the float tags are moved through the
           # refs API below, not `git push` — so the runner token must not be left
           # behind in .git/config where every later step (build, SBOM, publish)

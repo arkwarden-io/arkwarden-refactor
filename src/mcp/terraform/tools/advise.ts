@@ -47,7 +47,7 @@ import {
 } from "#app/mcp/terraform/suppressions";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
-import { runnerEnv } from "#app/utils/processEnv";
+import { type GateBase, gateBase } from "#app/utils/config/gateBaseRef";
 
 /** Most files one call reports on; a directory can expand past it. */
 const MAX_FILES = 50;
@@ -109,12 +109,14 @@ function mentionsFile(line: string, file: string): boolean {
  */
 function reviewedCopy<T>(
   cwd: string,
-  baseRef: string | undefined,
+  base: GateBase,
   path: string,
   parse: (raw: string) => T,
 ): { kind: "head" } | { kind: "base"; value: T | null } {
-  if (!baseRef) return { kind: "head" };
-  const source = readFileAtBaseRef(cwd, baseRef, path);
+  if (base.kind === "not-a-pr") return { kind: "head" };
+  // a PR's own code with no base to compare against: nothing can vouch for it
+  if (base.kind === "none-trusted") return { kind: "base", value: null };
+  const source = readFileAtBaseRef(cwd, base.ref, path);
   return { kind: "base", value: source.kind === "file" ? parse(source.raw) : null };
 }
 
@@ -144,9 +146,9 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
   const { files: expanded, notFound } = expandPaths(cwd, input.paths);
   const files = expanded.slice(0, MAX_FILES);
 
-  const baseRef = runnerEnv.GITHUB_BASE_REF?.trim() || undefined;
+  const base = gateBase();
   const baseline = loadBaselineFile(cwd);
-  const reviewedBaseline = reviewedCopy(cwd, baseRef, BASELINE_FILENAME, parseBaseline);
+  const reviewedBaseline = reviewedCopy(cwd, base, BASELINE_FILENAME, parseBaseline);
   const policy = loadSuppressionPolicyForRun(cwd).suppressions;
   const session = scanSessionOf(ctx.toolState);
   session.fixMemoryLibrary ??= loadFixMemory(cwd);
@@ -159,7 +161,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
     const inline = content === null ? [] : inlineWaivers(content, file);
     const reviewedInline = reviewedCopy(
       cwd,
-      baseRef,
+      base,
       file,
       (raw) => new Set(inlineWaivers(raw, file).map(waiverKey)),
     );

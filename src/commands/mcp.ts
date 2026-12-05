@@ -5,6 +5,7 @@ import arg from "arg";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
+import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { SEVERITIES, type Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
 
@@ -41,6 +42,18 @@ function printMcpUsage(params: { stream: typeof console.log; prog: string }): vo
     "  --iac-languages <list>        Assess scope: auto (default) | terraform | comma list",
   );
   params.stream("  --module-catalogue <list>     approved modules to prefer (comma/newline-sep)");
+  params.stream(
+    "  --trust-tree                  the workspace is your own code: let the tools run",
+  );
+  params.stream(
+    "                                terraform init/validate/plan (loads the providers it",
+  );
+  params.stream(
+    "                                names; plan gets your ambient cloud credentials) and use",
+  );
+  params.stream(
+    "                                its scanner config. Without it only static scanners run",
+  );
   params.stream("  -h, --help                    show help");
 }
 
@@ -53,6 +66,7 @@ function parseMcpArgs(args: string[]) {
       "--scan-scope": String,
       "--iac-languages": String,
       "--module-catalogue": String,
+      "--trust-tree": Boolean,
       "-h": "--help",
     },
     { argv: args },
@@ -110,6 +124,7 @@ export async function runMcpCli(params: McpCliParams): Promise<void> {
 
   // stdout is the JSON-RPC channel from here on — every diagnostic goes to stderr.
   setLogSink("stderr");
+  applyLocalTreeTrust({ trustTree: parsed["--trust-tree"] === true, surface: "arkwarden mcp" });
 
   // The stdio server takes no token, so an `org:` entry here cannot be
   // enumerated. Announce it instead of dropping it silently.

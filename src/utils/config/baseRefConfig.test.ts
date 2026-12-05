@@ -201,6 +201,24 @@ describe("resolveConfigAcrossRefs", () => {
     }
   });
 
+  it("drops EVERY gate key the head sets when it acts on a PR's code and no base can be named", () => {
+    const r = resolveConfigAcrossRefs({
+      cwd: "/repo",
+      headValues: {
+        severity_threshold: "critical",
+        block_on_inconclusive: "false",
+        allowed_paths: "**",
+        language: "de",
+      },
+      baseRef: undefined,
+      eventName: "pull_request_review",
+      prCodeWithoutBase: true,
+      readBase: base("severity_threshold: low"),
+    });
+    expect(r.values).toEqual({ language: "de" });
+    expect(r.notes.join("\n")).toMatch(/allowed_paths.*block_on_inconclusive.*severity_threshold/);
+  });
+
   it("keeps the head's shell network keys on a push or a schedule on the default branch", () => {
     for (const eventName of ["push", "schedule"]) {
       const head = { shell_network_allow: "mirror.example.com" } satisfies ArkwardenFileValues;

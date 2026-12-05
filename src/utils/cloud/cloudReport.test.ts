@@ -242,6 +242,37 @@ describe("buildReportBody", () => {
     expect(f.suppression_expires?.length).toBeLessThanOrEqual(32);
   });
 
+  it("never sends a secret in a finding's evidence, hint or source line, nor in a proven fix", () => {
+    const key = "AKIAIOSFODNN7EXAMPLE";
+    const leaky = concern({
+      id: "leak1",
+      evidence: `access key ${key} is hard-coded`,
+      remediation_hint: `rotate ${key}`,
+      code_snippet: `access_key = "${key}"`,
+    });
+    const secretRule = concern({
+      id: "leak2",
+      rule_id: "checkov:CKV_SECRET_2",
+      code_snippet: 'password = "hunter2-not-a-known-shape"',
+    });
+    const state = toolState({ lastScanConcerns: [leaky, secretRule] });
+    Object.assign(state.scanSession ?? {}, {
+      provenFixCaptures: [
+        {
+          finding_type: "trivy|x",
+          category: "security",
+          title: "x",
+          description: `hard-coded ${key}`,
+          before_example: `access_key = "${key}"`,
+        },
+      ],
+    });
+    const body = buildReportBody(state);
+    expect(JSON.stringify(body)).not.toContain(key);
+    expect(JSON.stringify(body)).not.toContain("hunter2");
+    expect(body.findings.find((f) => f.concern_id === "leak2")?.code_snippet).toBeUndefined();
+  });
+
   it("ranks an internet-exposed critical above a low advisory by risk_score", () => {
     const exposed = concern({
       id: "exposed",

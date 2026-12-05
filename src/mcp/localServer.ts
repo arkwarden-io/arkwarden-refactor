@@ -136,8 +136,11 @@ export async function startLocalMcpServer(
       "(structure); verify any fix you make with terraform_validate and prove cleared " +
       "concerns with terraform_verify_remediation. Use terraform_module_lookup / " +
       "terraform_module_search to read or find published registry modules (and their real " +
-      "inputs/outputs) before wiring a module block. This server never holds cloud or " +
-      "GitHub credentials and cannot push, comment, or open PRs.",
+      "inputs/outputs) before wiring a module block. This server holds no GitHub credentials " +
+      "and cannot push, comment, or open PRs. Unless it was started with --trust-tree it treats " +
+      "the workspace as untrusted and runs only static scanners (no terraform init/validate/plan); " +
+      "with --trust-tree, terraform_plan runs on the host with the cloud credentials in this " +
+      "server's environment.",
   });
   for (const tool of buildLocalTools(ctx)) {
     server.addTool(tool);
