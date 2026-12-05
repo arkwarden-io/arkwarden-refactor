@@ -104,7 +104,11 @@ export function rejectIfLeadingDash(value: string, kind: string): void {
   }
 }
 
-const OBJECT_ID = /^[0-9a-f]{7,64}$/i;
+// a FULL object id only: git fetches a commit by id when the refspec source is a
+// whole 40 (SHA-1) or 64 (SHA-256) hex string. A shorter hex string is never an
+// object id to `git fetch` — it is looked up as a ref name — so a branch or tag
+// called `deadbeef` or `20261205` is an ordinary name and stays fetchable.
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 /**
  * SECURITY: a pull-request ref (`pull/N/head`, `refs/pull/N/merge`) resolves on
@@ -121,7 +125,7 @@ export function rejectPullRefFetch(ref: string): void {
     const unplussed = part.replace(/^\+/, "");
     const name = unplussed.replace(/^refs\//, "");
     // GitHub serves a fork PR's commits through the base repository, so a bare
-    // object ID fetches one just as pull/N/head does; only branches and tags are
+    // full object ID fetches one just as pull/N/head does; only branches and tags are
     // fetched here. A ref under refs/ must sit in heads/ or tags/.
     const outsideBranchesAndTags = unplussed.startsWith("refs/") && !/^(heads|tags)\//.test(name);
     if (
@@ -466,6 +470,59 @@ export function assertWritableMode(
   }
 }
 
+/**
+ * Whether the run may write to the remote through one of the push-side tools
+ * (push_branch, push_tags, delete_branch), and the one place that decides it:
+ *
+ * - a write needs a chosen, committing mode (see {@link assertWritableMode});
+ * - once the run has read text from somebody without write access, nothing it
+ *   commits, tags or deletes leaves the machine: that text steers what the model
+ *   writes, and a pushed tag can start a tag-triggered workflow on it;
+ * - in a guarded mode a tag is never pushed (a mode opens a PR from a branch, it
+ *   does not publish releases) and a branch is touched only inside the engine's
+ *   own namespace, so a release branch, a person's branch or an existing tag is
+ *   out of reach however the tool is called.
+ *
+ * `target` is the ref the call would write, when it is already known; push_branch
+ * resolves its remote branch later and applies {@link assertEngineBranchOnly}
+ * itself.
+ */
+export function assertRemoteWriteAllowed(
+  ctx: GitToolContext,
+  toolName: string,
+  target?: { kind: "branch" | "tag"; name: string; pushedByRun?: boolean },
+): void {
+  assertWritableMode(ctx, toolName);
+
+  if (ctx.toolState?.untrustedTextReason !== undefined) {
+    throw new Error(
+      `${toolName} blocked: ${ctx.toolState.untrustedTextReason}. Nothing is pushed for the rest of this run; ask a maintainer to start a new run if the change should go out.`,
+    );
+  }
+
+  if (!target || !ctx.toolState || !isGuardedModeName(runMode(ctx))) return;
+  if (target.kind === "tag") {
+    throw new Error(
+      `${toolName} blocked: tag '${target.name}' cannot be pushed in this mode. A guarded mode proposes its change as a pull request from a branch of its own; it does not create or move tags.`,
+    );
+  }
+  assertEngineBranchOnly(toolName, target.name);
+  if (target.pushedByRun === false) {
+    throw new Error(
+      `${toolName} blocked: '${target.name}' is a branch this run did not push. In this mode only a branch the run itself pushed can be deleted.`,
+    );
+  }
+}
+
+/** a guarded mode writes only to a branch of this engine's own naming. */
+function assertEngineBranchOnly(toolName: string, branch: string): void {
+  if (!isEngineBranch(branch)) {
+    throw new Error(
+      `${toolName} blocked: '${branch}' is not a branch this engine opens PRs from. In this mode ${toolName} only writes to a 'remediate/…', 'remediate-refactor/…' or 'arkwarden/…' branch${toolName === "push_branch" ? "; create one from your current commit and push that" : ""}.`,
+    );
+  }
+}
+
 export function PushBranchTool(ctx: GitToolContext) {
   const defaultBranch = ctx.repo.data.default_branch || "main";
   const pushPermission = ctx.payload.push;
@@ -487,15 +544,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       if (pushPermission === "disabled") {
         throw new Error("Push is disabled. This repository is configured for read-only access.");
       }
-      assertWritableMode(ctx, "push_branch");
-
-      // text from somebody without write access steers what the model writes: nothing it
-      // commits after reading it leaves the machine
-      if (ctx.toolState.untrustedTextReason !== undefined) {
-        throw new Error(
-          `push blocked: ${ctx.toolState.untrustedTextReason}. Nothing is pushed for the rest of this run; ask a maintainer to start a new run if the change should go out.`,
-        );
-      }
+      assertRemoteWriteAllowed(ctx, "push_branch");
 
       const branch = branchName || gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
       // check the resolved branch too — rev-parse could surface a weird current
@@ -677,11 +726,8 @@ export function PushBranchTool(ctx: GitToolContext) {
       // naming, so it can neither extend nor (with force) overwrite a branch
       // that belongs to a person, such as a release branch. The default-branch
       // check above covers only one name; ownership is judged by the namespace.
-      if (isGuardedModeName(runMode(ctx)) && !isEngineBranch(pushDest.remoteBranch)) {
-        throw new Error(
-          `push blocked: '${pushDest.remoteBranch}' is not a branch this engine opens PRs from. In this mode push_branch only writes to a 'remediate/…', 'remediate-refactor/…' or 'arkwarden/…' branch; create one from your current commit and push that.`,
-        );
-      }
+      if (isGuardedModeName(runMode(ctx)))
+        assertEngineBranchOnly("push_branch", pushDest.remoteBranch);
 
       // git never rejects a force push, so the another-change check after the
       // push never sees one: refuse up front to overwrite a branch this run
@@ -1696,12 +1742,15 @@ export function DeleteBranchTool(ctx: GitToolContext) {
             "Current mode only allows pushing to non-protected branches.",
         );
       }
-      assertWritableMode(ctx, "delete_branch");
-
       // delete_branch is already gated on push: enabled, but also block the
       // refs/heads/... and symbolic-ref forms so this tool can't be tricked
       // into deleting a protected ref that wouldn't match a bare-name check.
       rejectSpecialRef(params.branchName, "branchName");
+      assertRemoteWriteAllowed(ctx, "delete_branch", {
+        kind: "branch",
+        name: params.branchName,
+        pushedByRun: ctx.toolState?.pushedHeads?.has(params.branchName) ?? false,
+      });
 
       // defense-in-depth: deleting the default branch is catastrophic and
       // unlike pushing to main it has no easy revert path (GitHub retains
@@ -1754,9 +1803,8 @@ export function PushTagsTool(ctx: GitToolContext) {
             "Current mode only allows pushing branches.",
         );
       }
-      assertWritableMode(ctx, "push_tags");
-
       validateTagName(params.tag);
+      assertRemoteWriteAllowed(ctx, "push_tags", { kind: "tag", name: params.tag });
       const pushArgs = [...(params.force ? ["-f"] : []), "origin", `refs/tags/${params.tag}`];
       await pushWithRetry(
         pushArgs,
