@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  actsOnPrCodeWithoutBase,
+  gateBase,
   gateBaseRef,
   recordCheckedOutPrBase,
   resetCheckedOutPrBase,
@@ -37,7 +37,7 @@ describe("gateBaseRef", () => {
       const path = event({ pull_request: { base: { ref: "release/1" } } });
       const env = { GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: path };
       expect(gateBaseRef(env)).toBe("release/1");
-      expect(actsOnPrCodeWithoutBase(env)).toBe(false);
+      expect(gateBase(env)).toEqual({ kind: "base", ref: expect.any(String) });
     },
   );
 
@@ -52,13 +52,16 @@ describe("gateBaseRef", () => {
     const path = event({ workflow_run: { pull_requests: [] } });
     const env = { GITHUB_EVENT_NAME: "workflow_run", GITHUB_EVENT_PATH: path };
     expect(gateBaseRef(env)).toBeUndefined();
-    expect(actsOnPrCodeWithoutBase(env)).toBe(true);
-    expect(actsOnPrCodeWithoutBase({ GITHUB_EVENT_NAME: "pull_request_review" })).toBe(true);
+    expect(gateBase(env)).toEqual({ kind: "none-trusted" });
+    expect(gateBase({ GITHUB_EVENT_NAME: "pull_request_review" })).toEqual({
+      kind: "none-trusted",
+    });
   });
 
   it("is undefined on a push, which is the reviewed state itself", () => {
     expect(gateBaseRef({ GITHUB_EVENT_NAME: "push" })).toBeUndefined();
-    expect(actsOnPrCodeWithoutBase({ GITHUB_EVENT_NAME: "push" })).toBe(false);
+    expect(gateBase({ GITHUB_EVENT_NAME: "push" })).toEqual({ kind: "not-a-pr" });
+    expect(gateBase({})).toEqual({ kind: "not-a-pr" });
   });
 
   it("follows a checkout_pr: an issue_comment run reaches the PR's code only through it", () => {
@@ -66,5 +69,13 @@ describe("gateBaseRef", () => {
     expect(gateBaseRef(env)).toBeUndefined();
     recordCheckedOutPrBase("main");
     expect(gateBaseRef(env)).toBe("main");
+    expect(gateBase(env)).toEqual({ kind: "base", ref: "main" });
+  });
+
+  it("names the base of a pull_request run", () => {
+    expect(gateBase({ GITHUB_BASE_REF: "main", GITHUB_EVENT_NAME: "pull_request" })).toEqual({
+      kind: "base",
+      ref: "main",
+    });
   });
 });

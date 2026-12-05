@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { BASELINE_FILE } from "#app/brand";
 import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
 import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
-import { gateBaseRef } from "#app/utils/config/gateBaseRef";
+import { type GateBase, gateBase } from "#app/utils/config/gateBaseRef";
 
 export const BASELINE_FILENAME = BASELINE_FILE;
 
@@ -215,10 +215,21 @@ export function loadBaseline(cwd: string | undefined): Set<string> | null {
  */
 export function loadBaselineForRun(
   cwd: string,
-  baseRef: string | undefined = gateBaseRef(),
+  gated: GateBase | string | undefined = gateBase(),
 ): { keys: Set<string> | null; note?: string } {
+  const resolved: GateBase =
+    typeof gated === "object" ? gated : gated ? { kind: "base", ref: gated } : gateBase();
+  if (resolved.kind === "none-trusted") {
+    return {
+      keys: null,
+      note:
+        `this run checks out a pull request's own code but names no base to read ${BASELINE_FILENAME} ` +
+        "from, so no baseline applies — a change cannot accept its own findings.",
+    };
+  }
   const head = loadBaseline(cwd);
-  if (!baseRef) return { keys: head };
+  if (resolved.kind === "not-a-pr") return { keys: head };
+  const baseRef = resolved.ref;
   const source = readFileAtBaseRef(cwd, baseRef, BASELINE_FILENAME);
   if (source.kind === "unavailable") {
     return head

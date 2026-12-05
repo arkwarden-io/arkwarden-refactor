@@ -74,11 +74,29 @@ export function gateBaseRef(env: NodeJS.ProcessEnv = liveEnv()): string | undefi
 }
 
 /**
- * The run checked out a PR's code but its base cannot be named (a `workflow_run`
- * that no PR triggered, an unreadable payload). Its gate config has no reviewed
- * state to come from, so it must not come from the tree.
+ * What a gate input (config, waivers, baseline, Rego policy) may be read from on
+ * this run:
+ *
+ *   - `base`: the PR's base branch names the reviewed state; read the input there.
+ *   - `none-trusted`: the run checked out a PR's own code (a `workflow_run` that no
+ *     PR triggered, an unreadable payload) but no base can be named. The tree is
+ *     what the change wrote, so it is no source for a waiver, baseline or policy:
+ *     the consumer uses an empty or default one.
+ *   - `not-a-pr`: nothing here is a PR's code; the checkout is the reviewed state.
+ *
+ * Every consumer asks this one question. Reading {@link gateBaseRef} alone and
+ * treating "no base" as "not a PR" is the mistake it exists to prevent.
  */
-export function actsOnPrCodeWithoutBase(env: NodeJS.ProcessEnv = liveEnv()): boolean {
+export type GateBase =
+  | { kind: "base"; ref: string }
+  | { kind: "none-trusted" }
+  | { kind: "not-a-pr" };
+
+export function gateBase(env: NodeJS.ProcessEnv = liveEnv()): GateBase {
+  const ref = gateBaseRef(env);
+  if (ref) return { kind: "base", ref };
   const eventName = str(env.GITHUB_EVENT_NAME);
-  return eventName !== undefined && PR_CHECKOUT_EVENTS.has(eventName) && !gateBaseRef(env);
+  return eventName !== undefined && PR_CHECKOUT_EVENTS.has(eventName)
+    ? { kind: "none-trusted" }
+    : { kind: "not-a-pr" };
 }

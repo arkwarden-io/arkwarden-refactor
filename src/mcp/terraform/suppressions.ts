@@ -14,7 +14,7 @@ import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { ARKWARDEN_CONFIG_FILENAMES } from "#app/utils/config/arkwardenConfig";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
-import { gateBaseRef } from "#app/utils/config/gateBaseRef";
+import { gateBase } from "#app/utils/config/gateBaseRef";
 
 type SuppressionSource = ConcernSuppression["source"];
 
@@ -406,8 +406,20 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
  */
 export function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
-  const baseRef = gateBaseRef();
-  if (!baseRef) return loadSuppressionPolicy(root);
+  const gated = gateBase();
+  if (gated.kind === "none-trusted") {
+    // the tree is a PR's own and no base can vouch for its waivers
+    return {
+      suppressions: [],
+      warnings: [
+        "this run checks out a pull request's own code but names no base to read the suppression " +
+          "policy from, so none applies — a waiver the change wrote cannot silence the findings " +
+          "reviewing it.",
+      ],
+    };
+  }
+  if (gated.kind === "not-a-pr") return loadSuppressionPolicy(root);
+  const baseRef = gated.ref;
 
   const source = readConfigAtBaseRef(root, baseRef);
   if (source.kind === "unavailable") {

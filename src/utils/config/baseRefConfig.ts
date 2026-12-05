@@ -259,7 +259,7 @@ export function resolveConfigAcrossRefs(args: {
   eventName?: string | undefined;
   /** the checked-out ref is the default branch ({@link checkedOutRefIsDefaultBranch}). */
   refIsDefaultBranch?: boolean | undefined;
-  /** the run checked out a PR's own code but no base could be named ({@link actsOnPrCodeWithoutBase}). */
+  /** the run checked out a PR's own code but no base could be named ({@link gateBase}). */
   prCodeWithoutBase?: boolean | undefined;
 }): BaseRefConfigResult {
   const { cwd, headValues, baseRef } = args;

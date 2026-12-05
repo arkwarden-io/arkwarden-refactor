@@ -18,7 +18,7 @@ import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
 } from "#app/utils/config/baseRefConfig";
-import { actsOnPrCodeWithoutBase, gateBaseRef } from "#app/utils/config/gateBaseRef";
+import { gateBase } from "#app/utils/config/gateBaseRef";
 import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
@@ -641,11 +641,12 @@ export function resolvePayload(
   // `severity_threshold` or disable a scanner in the very run that reviews it.
   // Presentational keys still come from the head. Degrades honestly (keeps the
   // head value + logs) when the base ref isn't fetched. See utils/baseRefConfig.ts.
+  const gatedBase = gateBase();
   const fileConfig = applyBaseRefConfigPolicy({
     cwd,
     headValues: loadArkwardenConfig(cwd),
-    baseRef: gateBaseRef(),
-    prCodeWithoutBase: actsOnPrCodeWithoutBase(),
+    baseRef: gatedBase.kind === "base" ? gatedBase.ref : undefined,
+    prCodeWithoutBase: gatedBase.kind === "none-trusted",
     eventName: runnerEnv.GITHUB_EVENT_NAME?.trim() || undefined,
     refIsDefaultBranch: checkedOutRefIsDefaultBranch(liveEnv()),
   });
