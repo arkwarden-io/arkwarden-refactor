@@ -151,6 +151,23 @@ describe("runArkwardenCli – npx bootstrap path", () => {
   });
 });
 
+describe("runArkwardenCli – child PATH", () => {
+  it("hands the CLI a PATH without workspace or relative entries", async () => {
+    const sep = process.platform === "win32" ? ";" : ":";
+    const workspace = join(nodeBinDir, "workspace-checkout");
+    const systemBin = join(dirname(nodeBinDir), "system-bin");
+    vi.stubEnv("GITHUB_WORKSPACE", workspace);
+    vi.stubEnv("PATH", [join(workspace, "bin"), systemBin, "bin", "."].join(sep));
+
+    await runArkwardenCli({ cliArgs: ["gha"] });
+
+    const env = execCall().options.env as NodeJS.ProcessEnv;
+    // the child runs tar/npm/docker by bare name with the action's secrets, so
+    // a planted binary in the checkout must not be reachable through its PATH
+    expect((env.PATH ?? "").split(sep)).toEqual([nodeBinDir, systemBin]);
+  });
+});
+
 describe("runArkwardenCli – local CLI path", () => {
   it("runs the checked-out cli.ts when ARKWARDEN_FORCE_LOCAL_CLI=1", async () => {
     vi.stubEnv("ARKWARDEN_FORCE_LOCAL_CLI", "1");

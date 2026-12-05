@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  applyLocalTreeTrust,
   executesTree,
   markTreeUntrusted,
   notRunReason,
@@ -129,5 +130,17 @@ describe("untrustedEventReason for a dispatched event", () => {
     expect(
       untrustedEventReason({ prComment: { association: "NONE", author: "ci-bot[bot]" } }),
     ).toMatch(/bots and apps count as non-collaborators/);
+  });
+});
+
+describe("applyLocalTreeTrust", () => {
+  it("distrusts a local tree by default and names the opt-in", () => {
+    applyLocalTreeTrust({ trustTree: false, surface: "arkwarden mcp" });
+    expect(untrustedTreeReason()).toMatch(/arkwarden mcp.*--trust-tree/);
+  });
+
+  it("leaves the tree alone when the operator trusts it", () => {
+    applyLocalTreeTrust({ trustTree: true, surface: "arkwarden mcp" });
+    expect(untrustedTreeReason()).toBeUndefined();
   });
 });

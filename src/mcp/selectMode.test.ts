@@ -4,6 +4,7 @@ import type { ToolContext } from "#app/mcp/server";
 import type { Mode } from "#app/modes";
 import type { ToolState } from "#app/toolState";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
+import { releaseCloudCredential, withholdFromCloud } from "#app/utils/cloud/withheldCredentials";
 
 vi.mock("#app/utils/cloud/apiFetch", () => ({
   apiFetch: vi.fn(),
@@ -155,6 +156,21 @@ describe("SelectModeTool", () => {
       expect(result.content[0].text).toContain("editing existing plan");
       expect(result.content[0].text).toContain("OLD-PLAN-BODY");
       expect(result.content[0].text).toContain("mcp__"); // claude-formatted tool refs
+    });
+
+    it("does not send a withheld GitHub token (job token or GH_TOKEN) to look up the plan comment", async () => {
+      apiFetchMock.mockResolvedValue(planCommentResponse({ commentId: 88, body: "OLD-PLAN-BODY" }));
+      withholdFromCloud("ghs_token");
+      try {
+        const { ctx, toolState } = makeCtx();
+        const result = await runTool(SelectModeTool(ctx), { mode: "Plan", issue_number: 42 });
+
+        expect(apiFetchMock).not.toHaveBeenCalled();
+        expect(toolState.existingPlanCommentId).toBeUndefined();
+        expect(result.content[0].text).toContain("PLAN-PROMPT");
+      } finally {
+        releaseCloudCredential("ghs_token");
+      }
     });
 
     it("falls back to the event's issue number when none is passed", async () => {

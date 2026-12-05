@@ -297,6 +297,51 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(scanSessionOf(ctx.toolState as ToolState).gateConcerns).toHaveLength(2);
   });
 
+  describe("an inline suppression directive written by the pull request itself", () => {
+    const DIRECTIVE = "# arkwarden:ignore:AVD-AWS-0088: accepted risk\n";
+
+    function repoWith(baseTf: string, headTf: string) {
+      const cwd = makeDir({ "infra/main.tf": baseTf });
+      git(cwd, "init", "-q", "-b", "main");
+      git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "add", ".");
+      git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+      const baseSha = git(cwd, "rev-parse", "HEAD");
+      writeFileSync(join(cwd, "infra/main.tf"), headTf);
+      git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "head");
+      return { cwd, baseSha, headSha: git(cwd, "rev-parse", "HEAD") };
+    }
+
+    it("does not silence the finding it introduces, and says the gate is inconclusive", async () => {
+      const { cwd, baseSha, headSha } = repoWith(
+        BUCKET("logs"),
+        `${DIRECTIVE}${BUCKET("audit")}${BUCKET("logs")}`,
+      );
+      const ctx = makeCtx(cwd);
+      await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
+
+      const session = scanSessionOf(ctx.toolState as ToolState);
+      expect(session.gateDelta?.introduced.map((f) => f.address)).toEqual(["aws_s3_bucket.audit"]);
+      expect(session.gateConcerns?.filter((c) => !c.suppression)).toHaveLength(2);
+      expect(session.gateCoverage?.gaps.join("\n")).toMatch(/adds 1 inline suppression/);
+    });
+
+    it("still honours a directive the base already carries", async () => {
+      const { cwd, baseSha, headSha } = repoWith(
+        `${DIRECTIVE}${BUCKET("logs")}`,
+        `${DIRECTIVE}${BUCKET("logs")}${BUCKET("audit")}`,
+      );
+      const ctx = makeCtx(cwd);
+      await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
+
+      const session = scanSessionOf(ctx.toolState as ToolState);
+      expect(session.gateDelta?.introduced.map((f) => f.address)).toEqual(["aws_s3_bucket.audit"]);
+      expect(
+        session.gateConcerns?.filter((c) => c.suppression).map((c) => c.location.line),
+      ).toEqual([2]);
+      expect(session.gateCoverage?.gaps.join("\n")).not.toMatch(/inline suppression/);
+    });
+  });
+
   it("judges a JSON-syntax finding on a review, and keeps the fix loop's .tf scope otherwise", async () => {
     const { cwd, baseSha } = prRepo();
     writeFileSync(join(cwd, "infra/s3.tf.json"), '{"resource":{}}\n');

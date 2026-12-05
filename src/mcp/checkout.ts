@@ -15,6 +15,7 @@ import { execute, tool } from "#app/mcp/shared";
 import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
+import { recordCheckedOutPrBase } from "#app/utils/config/gateBaseRef";
 import { getTempDir } from "#app/utils/env";
 import { computeIncrementalDiff } from "#app/utils/github/rangeDiff";
 import { actionEnv } from "#app/utils/processEnv";
@@ -417,6 +418,10 @@ export async function checkoutPrBranch(
     // is checked out
     await settleDependencyInstallation(toolState);
   }
+
+  // from here the working tree is this PR's: its config, waivers, baseline and policy
+  // are read from its base, never from what it wrote (see gateBaseRef.ts)
+  recordCheckedOutPrBase(pr.baseRef);
 
   // always use pr-{number} as local branch name for consistency
   // this avoids naming conflicts and makes push config simpler

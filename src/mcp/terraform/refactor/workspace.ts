@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { splitModuleSource, walkTfFiles } from "#app/mcp/modules";
+import { splitModuleSource, walkFilesBySuffix, walkTfFiles } from "#app/mcp/modules";
 import { readGitBlobs, run } from "#app/mcp/terraform/subprocess";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
@@ -105,6 +105,38 @@ export function workingTreeFingerprint(files: SourceFile[]): string {
     h.update("\u0000");
   }
   return h.digest("hex");
+}
+
+/** every file a plan of the tree reads: Terraform and OpenTofu sources (including
+ *  their JSON forms) and variable files. */
+const PLAN_INPUT_SUFFIXES = [
+  ".tf",
+  ".tofu",
+  ".tfvars",
+  ".tf.json",
+  ".tofu.json",
+  ".tfvars.json",
+] as const;
+
+/**
+ * The fingerprint a `terraform_plan` records and the push-time gates compare.
+ *
+ * Wider than {@link workingTreeFingerprint} over {@link readWorkingTree}, which
+ * reads `.tf` only: a plan reads `.tofu` sources and `.tfvars` too, so an edit to
+ * any of them after the plan must make the plan stale. A fingerprint blind to
+ * them let a plan of an earlier tree stand for a pushed tree whose `.tofu` files
+ * had since changed.
+ */
+export function planTreeFingerprint(cwd: string): string {
+  const files: SourceFile[] = [];
+  for (const rel of walkFilesBySuffix(cwd, PLAN_INPUT_SUFFIXES)) {
+    try {
+      files.push({ path: rel.replace(/\\/g, "/"), hcl: readFileSync(join(cwd, rel), "utf8") });
+    } catch {
+      /* skip unreadable file */
+    }
+  }
+  return workingTreeFingerprint(files);
 }
 
 /** the mode that remediates AND refactors on one branch — its refactor half is

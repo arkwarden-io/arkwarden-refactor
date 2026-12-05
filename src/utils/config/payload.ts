@@ -18,6 +18,7 @@ import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
 } from "#app/utils/config/baseRefConfig";
+import { gateBase } from "#app/utils/config/gateBaseRef";
 import {
   isOutsiderSteerableEvent,
   triggererBelowWriteReason,
@@ -662,10 +663,12 @@ export function resolvePayload(
   // `severity_threshold` or disable a scanner in the very run that reviews it.
   // Presentational keys still come from the head. Degrades honestly (keeps the
   // head value + logs) when the base ref isn't fetched. See utils/baseRefConfig.ts.
+  const gatedBase = gateBase();
   const fileConfig = applyBaseRefConfigPolicy({
     cwd,
     headValues: loadArkwardenConfig(cwd),
-    baseRef: runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
+    baseRef: gatedBase.kind === "base" ? gatedBase.ref : undefined,
+    prCodeWithoutBase: gatedBase.kind === "none-trusted",
     eventName: runnerEnv.GITHUB_EVENT_NAME?.trim() || undefined,
     refIsDefaultBranch: checkedOutRefIsDefaultBranch(liveEnv()),
   });

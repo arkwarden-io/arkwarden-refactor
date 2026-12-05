@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FIX_MEMORY_FILE } from "#app/brand";
+import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
 import { bareRuleOf, type Concern } from "#app/mcp/terraform/types";
 
 export const FIX_MEMORY_FILENAME = FIX_MEMORY_FILE;
@@ -114,9 +115,11 @@ export function captureProvenFix(c: Concern): ProvenFixPattern {
     canonical_class: c.canonical_class ?? null,
     category: c.category,
     title: c.rule_id,
-    description: cap(c.evidence, MAX_DESCRIPTION),
-    remediation_hint: cap(c.remediation_hint, MAX_DESCRIPTION),
-    before_example: cap(c.code_snippet, MAX_BEFORE_EXAMPLE),
+    // the pattern is committed to the repo's fix library and sent to the org library
+    // other repositories read, so the repo-derived text is scrubbed first
+    description: cap(redactEgress(c.evidence), MAX_DESCRIPTION),
+    remediation_hint: cap(redactEgress(c.remediation_hint), MAX_DESCRIPTION),
+    before_example: cap(snippetForEgress(c), MAX_BEFORE_EXAMPLE),
   };
 }
 

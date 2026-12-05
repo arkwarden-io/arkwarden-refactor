@@ -6,7 +6,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { collectCloudCredentials, runPlan } from "#app/mcp/terraform/tools/plan";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+import {
+  applyLocalTreeTrust,
+  markTreeUntrusted,
+  resetTreeTrust,
+} from "#app/mcp/terraform/treeTrust";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -27,6 +31,19 @@ describe("runPlan on an untrusted tree", () => {
     expect(JSON.stringify(result)).toContain("not run");
     expect(JSON.stringify(result)).toContain("pull request #7 comes from a fork");
     expect(JSON.stringify(result)).not.toContain("no cloud credentials");
+  });
+});
+
+describe("runPlan on a local server started without --trust-tree", () => {
+  afterEach(() => resetTreeTrust());
+  const ctx = { payload: { cwd: "." }, toolState: {}, tmpdir: "." } as unknown as LocalToolContext;
+
+  it("does not hand the ambient cloud credentials to terraform", async () => {
+    applyLocalTreeTrust({ trustTree: false, surface: "arkwarden mcp" });
+    const planOneRoot = vi.fn();
+    const result = await runPlan(ctx, { planOneRoot, hasCloudCredentials: () => true });
+    expect(planOneRoot).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).toContain("untrusted_tree");
   });
 });
 

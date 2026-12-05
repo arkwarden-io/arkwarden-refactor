@@ -13,6 +13,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import { ENGINE_CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
+import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { riskScore } from "#app/mcp/terraform/risk";
 import { type CloudFeed, scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
@@ -378,14 +379,20 @@ function concernFindingOf(c: Concern, cloud: CloudFeed | undefined) {
     // violation" and posture counts it as failing. Sending the real status is
     // the whole point of having computed it.
     assessability: concernVerificationStatus(c).status,
-    evidence: capWire(c.evidence, WIRE_CAPS.evidence),
+    // LLM02: evidence and the flagged source line are repo-derived and can carry a
+    // secret, so they are scrubbed before they leave the run (findings.ts does the
+    // same for SARIF). A finding about a secret sends no source line at all.
+    evidence: capWire(redactEgress(c.evidence), WIRE_CAPS.evidence),
     file: capWire(c.location.file, WIRE_CAPS.file),
     line: c.location.line ?? undefined,
-    remediation_hint: capWireOpt(textualHint(c.remediation_hint), WIRE_CAPS.remediation_hint),
+    remediation_hint: capWireOpt(
+      textualHint(redactEgress(c.remediation_hint)),
+      WIRE_CAPS.remediation_hint,
+    ),
     // The offending source line(s) the scanner flagged + the rule's canonical
     // docs page — so the finding detail shows the exact code and a working
     // "Open rule docs" link instead of placeholders.
-    code_snippet: capWireOpt(c.code_snippet ?? undefined, WIRE_CAPS.code_snippet),
+    code_snippet: capWireOpt(snippetForEgress(c) ?? undefined, WIRE_CAPS.code_snippet),
     doc_url: capWireOpt(ruleDocUrl(c) ?? undefined, WIRE_CAPS.doc_url),
     // The maintained-pack control ids this concern evidences (CE / ISO 27001 /
     // NCSC), the engine⇄Cloud join key the dashboard's per-control verdicts and
@@ -461,9 +468,10 @@ export function buildReportBody(toolState: ToolState) {
     canonical_class: p.canonical_class ?? undefined,
     category: p.category,
     title: p.title,
-    description: p.description ?? undefined,
-    remediation_hint: p.remediation_hint ?? undefined,
-    before_example: p.before_example ?? undefined,
+    // captures are scrubbed when made; this covers a pattern read back from a committed library
+    description: redactEgress(p.description) ?? undefined,
+    remediation_hint: redactEgress(p.remediation_hint) ?? undefined,
+    before_example: redactEgress(p.before_example) ?? undefined,
   }));
   // the provider-upgrade transforms this run's PLAN proved out. Computed
   // from the same statement the signed evidence carries, so the org library and

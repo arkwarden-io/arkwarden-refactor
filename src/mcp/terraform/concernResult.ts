@@ -14,7 +14,7 @@ import {
   planBatches,
 } from "#app/mcp/terraform/decisions";
 import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { suppressConcerns } from "#app/mcp/terraform/suppressions";
+import { type Suppression, suppressConcerns } from "#app/mcp/terraform/suppressions";
 import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
 import {
   type Concern,
@@ -55,6 +55,8 @@ export function annotateConcerns(
     inScope?: (c: Concern) => boolean;
     /** which files count as Terraform; the fix loop's `isTerraformConcern` by default. */
     isTerraform?: ((c: Concern) => boolean) | undefined;
+    /** which inline directives may suppress; all of them when absent. */
+    inlineAccepted?: ((directive: Suppression) => boolean) | undefined;
   },
 ): Concern[] {
   const inScope = opts.inScope ?? (() => true);
@@ -64,6 +66,8 @@ export function annotateConcerns(
       .filter(inScope)
       .filter((c) => SEVERITY_RANK[c.severity] >= opts.minRank),
     opts.cwd,
+    undefined,
+    opts.inlineAccepted,
   );
 }
 

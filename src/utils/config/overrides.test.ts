@@ -145,6 +145,36 @@ describe("applyOverrides", () => {
     }
   });
 
+  it("denies shell and interpreter start-up variables that make a child load code", () => {
+    for (const name of [
+      "SHELLOPTS",
+      "BASHOPTS",
+      "PS4",
+      "PROMPT_COMMAND",
+      "BASH_FUNC_jq%%",
+      "PYTHONHOME",
+      "PYTHONUSERBASE",
+      "PERL5OPT",
+      "PERL5LIB",
+      "RUBYOPT",
+      "RUBYLIB",
+      "JAVA_TOOL_OPTIONS",
+      "_JAVA_OPTIONS",
+      "JDK_JAVA_OPTIONS",
+      "GOFLAGS",
+      "shellopts",
+    ]) {
+      expect(isDeniedOverride(name), name).toBe(true);
+    }
+    const env: NodeJS.ProcessEnv = {};
+    const result = applyOverrides({
+      raw: '{"SHELLOPTS":"xtrace","PS4":"$(id)","ANTHROPIC_API_KEY":"sk-test"}',
+      env,
+    });
+    expect(result.denied).toEqual(["SHELLOPTS", "PS4"]);
+    expect(env.SHELLOPTS).toBeUndefined();
+  });
+
   it("refuses INPUT_SHELL and CI while applying the rest", () => {
     const env: NodeJS.ProcessEnv = { CI: "true" };
     const result = applyOverrides({
@@ -168,6 +198,8 @@ describe("applyOverrides", () => {
       "MY_KEY",
       "TF_VAR_region",
       "TF_LOG",
+      "GOOGLE_API_KEY",
+      "GEMINI_API_KEY",
     ]) {
       expect(isDeniedOverride(name), name).toBe(false);
     }

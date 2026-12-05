@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
@@ -12,16 +12,22 @@ import {
   runMode,
   runStartSha,
 } from "#app/mcp/guardrails/paths";
-import { walkFilesBySuffixDetailed } from "#app/mcp/modules";
+import { parseModuleBlocks, walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import {
   type DialectMarker,
   findDialectMarkers,
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
-import { addressKey, stripIndices } from "#app/mcp/terraform/refactor/addresses";
+import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
+import {
+  addressKey,
+  isModuleAddress,
+  moduleHops,
+  stripIndices,
+} from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
-import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
+import { planTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import {
@@ -279,24 +285,205 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
  */
 export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
-  const planned = scanSessionOf(ctx.toolState).plannedDestroy;
-  if (!planned || planned.stateful.length === 0) return;
-
+  const session = scanSessionOf(ctx.toolState);
+  const planned = session.plannedDestroy;
   const allow = resolveAllowReplace(ctx);
-  const { blocked } = partitionStatefulDestroy(planned.stateful, allow);
-  if (blocked.length === 0) {
-    log.info(
-      `» destroy-block guardrail ok (${planned.stateful.length} stateful destroy/replace allowed via allow_replace)`,
+
+  if (planned && planned.stateful.length > 0) {
+    const { blocked } = partitionStatefulDestroy(planned.stateful, allow);
+    if (blocked.length > 0) {
+      throw new Error(
+        `push blocked (Terraform-only guardrail): terraform plan shows this change would DESTROY or REPLACE ` +
+          `${blocked.length} stateful resource(s), which would likely cause data loss — a best-practice ` +
+          `remediation should not. Abandon this change, or, ONLY if the replacement is genuinely intended, ` +
+          `set the \`allow_replace\` input to include the resource address(es):\n` +
+          blocked.map((r) => `  - ${r.address} (${r.action}, ${r.type})`).join("\n"),
+      );
+    }
+  }
+
+  if (planned) {
+    // A plan is evidence about the tree it read, and the agent keeps editing
+    // afterwards: a clean verdict about an earlier tree says nothing about the one
+    // being pushed. Same binding the refactor proof gate applies, and the same
+    // fail-closed reading of a plan that recorded no fingerprint.
+    if (!planDescribesPushedTree(session)) {
+      throw new Error(
+        "push blocked (Terraform-only guardrail): the last terraform_plan was taken of an earlier " +
+          "tree than the one being pushed, so its stateful destroy/replace verdict does not describe " +
+          "this change. Re-run terraform_plan on the final tree (after your last edit) and push again.",
+      );
+    }
+    // The plan speaks for the roots it covered. A root it skipped (no backend
+    // credentials, a failed init) or never discovered has no verdict, so what the
+    // diff removes there is read from git exactly as when no plan ran.
+    const unplanned = removedStatefulResources(
+      ctx,
+      allow,
+      (dir) => !dirCoveredByPlan(dir, session.lastPlanRoots),
     );
+    if (unplanned.length > 0) throw removalError(unplanned, "no plan of the roots they sit in");
+    if (planned.stateful.length > 0) {
+      log.info(
+        `» destroy-block guardrail ok (${planned.stateful.length} stateful destroy/replace allowed via allow_replace)`,
+      );
+    }
     return;
   }
-  throw new Error(
-    `push blocked (Terraform-only guardrail): terraform plan shows this change would DESTROY or REPLACE ` +
-      `${blocked.length} stateful resource(s), which would likely cause data loss — a best-practice ` +
-      `remediation should not. Abandon this change, or, ONLY if the replacement is genuinely intended, ` +
-      `set the \`allow_replace\` input to include the resource address(es):\n` +
-      blocked.map((r) => `  - ${r.address} (${r.action}, ${r.type})`).join("\n"),
+
+  // No plan ran (no cloud credentials): derive the answer from git instead of
+  // staying silent. Deleting a stateful resource's block destroys it on the next
+  // apply, and that is visible in the diff without any plan.
+  const removed = removedStatefulResources(ctx, allow);
+  if (removed.length === 0) return;
+  throw removalError(removed, "no plan of the pushed tree");
+}
+
+function removalError(removed: string[], missing: string): Error {
+  return new Error(
+    `push blocked (Terraform-only guardrail): this change REMOVES ${removed.length} stateful ` +
+      `(data-bearing) resource block(s) with ${missing} to show otherwise, so the next ` +
+      `apply would DESTROY them and likely cause data loss. Restore the block, declare the relocation ` +
+      `with a \`moved {}\` block that this change adds and whose target exists, or, ONLY if the ` +
+      `deletion is genuinely intended, set the \`allow_replace\` input to include the ` +
+      `resource address(es):\n` +
+      removed.map((r) => `  - ${r}`).join("\n"),
   );
+}
+
+/**
+ * Did the last plan cover the root this directory belongs to? A directory belongs
+ * to the deepest root that contains it, and is covered when that root planned.
+ * A directory under no discovered root (a sibling `modules/` tree) is not
+ * covered, and neither is anything when the plan recorded no roots at all.
+ */
+function dirCoveredByPlan(
+  dir: string,
+  roots: { planned: string[]; all: string[] } | undefined,
+): boolean {
+  if (!roots) return false;
+  const within = (root: string) => root === "." || dir === root || dir.startsWith(`${root}/`);
+  const owner = roots.all
+    .filter(within)
+    .sort((a, b) => (a === "." ? 0 : a.length) - (b === "." ? 0 : b.length))
+    .pop();
+  return owner !== undefined && roots.planned.includes(owner);
+}
+
+/**
+ * Does the target of a `moved {}` block exist in the tree being pushed? `to` is
+ * walked from the directory holding the block: each `module.X` hop must be a
+ * LOCAL call in that directory whose source directory then holds the next, and
+ * the final `<type>.<name>` must be a resource declared where the walk ends. A
+ * registry or git module cannot be read from here, so it does not resolve.
+ */
+function movedTargetResolves(root: string, dir: string, to: string): boolean {
+  if (isModuleAddress(to)) return false;
+  const filesIn = (d: string): string[] => {
+    try {
+      return readdirSync(d, { withFileTypes: true })
+        .filter((e) => e.isFile() && (e.name.endsWith(".tf") || e.name.endsWith(".tofu")))
+        .map((e) => readFileSync(join(d, e.name), "utf-8"));
+    } catch {
+      return [];
+    }
+  };
+  let current = resolve(root, dir === "." ? "" : dir);
+  for (const hop of moduleHops(to)) {
+    const call = filesIn(current)
+      .flatMap((hcl) => parseModuleBlocks(hcl))
+      .find((m) => m.name === hop);
+    if (call?.kind !== "local") return false;
+    current = resolve(current, call.source);
+  }
+  const leaf = addressKey(to);
+  return filesIn(current).some((hcl) =>
+    parseResourcesWithArgs(hcl).some((r) => `${r.type}.${r.name}` === leaf),
+  );
+}
+
+/**
+ * Stateful resource blocks this run REMOVED from a directory without an
+ * `allow_replace` entry, a same-type block appearing beside it (that is a rename,
+ * which {@link assertNoUncoveredRename} owns and words better), or a `moved {}`
+ * block that covers it. A covering block must be one THIS run added (a repo
+ * carrying moves from an earlier refactor is not relocating now) and its target
+ * must resolve in the pushed tree ({@link movedTargetResolves}): a block pointing
+ * at a module that does not exist moves nothing, and the resource is destroyed
+ * all the same. Read from git at both refs, so it cannot be skipped by not
+ * calling a tool.
+ *
+ * `inScope` limits the answer to some directories: with a plan on record, only
+ * the ones the plan did not cover.
+ */
+function removedStatefulResources(
+  ctx: GuardrailContext,
+  allow: string[],
+  inScope: (dir: string) => boolean = () => true,
+): string[] {
+  const base = runStartSha(ctx);
+  if (!base) return [];
+  const changed = changedFilesSinceRunStart(ctx).filter(
+    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
+  );
+  if (changed.length === 0) return [];
+
+  const treeAt = (ref: string) => {
+    const byDir = new Map<string, Map<string, Set<string>>>();
+    const moved = new Map<string, MovedBlock[]>();
+    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
+      if (!hcl) continue;
+      const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+      const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
+      for (const r of parseResourcesWithArgs(hcl)) {
+        const names = byType.get(r.type) ?? new Set<string>();
+        names.add(r.name);
+        byType.set(r.type, names);
+      }
+      byDir.set(dir, byType);
+      moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
+    }
+    return { byDir, moved };
+  };
+  const before = treeAt(base);
+  const after = treeAt("HEAD");
+  const root = process.cwd();
+
+  // `from` addresses of the blocks this run added in a directory whose target
+  // resolves in the pushed tree
+  const coveringFrom = (dir: string): Set<string> => {
+    const had = new Set(
+      (before.moved.get(dir) ?? []).map((m) => `${addressKey(stripIndices(m.from))}=>${m.to}`),
+    );
+    const out = new Set<string>();
+    for (const m of after.moved.get(dir) ?? []) {
+      const from = addressKey(stripIndices(m.from));
+      if (had.has(`${from}=>${m.to}`)) continue;
+      if (movedTargetResolves(root, dir, m.to)) out.add(from);
+    }
+    return out;
+  };
+
+  const out: string[] = [];
+  for (const [dir, beforeTypes] of before.byDir) {
+    if (!inScope(dir)) continue;
+    const afterTypes = after.byDir.get(dir);
+    const declared = coveringFrom(dir);
+    for (const [type, beforeNames] of beforeTypes) {
+      if (!STATEFUL_RESOURCE_TYPES.has(type)) continue;
+      const afterNames = afterTypes?.get(type) ?? new Set<string>();
+      const added = [...afterNames].some((n) => !beforeNames.has(n));
+      for (const name of [...beforeNames].sort()) {
+        if (afterNames.has(name) || added) continue;
+        const address = `${type}.${name}`;
+        const qualified = dir === "." ? address : `${dir}/${address}`;
+        if (declared.has(address)) continue;
+        if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
+        out.push(qualified);
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -552,7 +739,7 @@ function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boo
   const recorded = session.lastPlanFingerprint;
   if (!recorded) return false;
   try {
-    return workingTreeFingerprint(readWorkingTree(process.cwd())) === recorded;
+    return planTreeFingerprint(process.cwd()) === recorded;
   } catch {
     return false;
   }

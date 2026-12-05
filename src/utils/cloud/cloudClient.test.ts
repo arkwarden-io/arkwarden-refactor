@@ -6,6 +6,7 @@ vi.mock("#app/utils/cloud/apiFetch", () => ({
 
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { bearer, cloudRequest } from "#app/utils/cloud/cloudClient";
+import { releaseCloudCredential, withholdFromCloud } from "#app/utils/cloud/withheldCredentials";
 
 const apiFetchMock = vi.mocked(apiFetch);
 
@@ -20,6 +21,20 @@ describe("bearer", () => {
 });
 
 describe("cloudRequest", () => {
+  it("refuses a withheld GitHub credential before any request is made", async () => {
+    withholdFromCloud("ghp_user_pat");
+    try {
+      await expect(
+        cloudRequest({ path: "/api/repo/o/r/pr/1/summary-comment", credential: "ghp_user_pat" }),
+      ).rejects.toThrow(/refusing to send/);
+      expect(apiFetchMock).not.toHaveBeenCalled();
+    } finally {
+      releaseCloudCredential("ghp_user_pat");
+    }
+    await cloudRequest({ path: "/api/x", credential: "ghp_user_pat" });
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("sets the Authorization header from credential and serializes a JSON body", async () => {
     await cloudRequest({
       path: "/api/repo/o/r/report",

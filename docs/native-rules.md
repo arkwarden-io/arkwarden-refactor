@@ -712,6 +712,10 @@ The standard inline directive works, in either the namespaced or bare form:
 
 A reason is mandatory, as everywhere else.
 
+On a pull-request review the directive takes effect once it is merged: one the pull request itself adds does
+not silence the finding it sits above in that review (the finding counts as introduced, and the gate reports
+the added directive as a coverage gap), the same rule that applies to a waiver in `.arkwarden.yml`.
+
 ## Coverage gaps
 
 The governance rules need only the source text, so they always run. **Two** rules need the provider

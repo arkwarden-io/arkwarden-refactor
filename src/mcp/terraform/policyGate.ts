@@ -49,6 +49,7 @@ import {
   resolveBaseCommitRef,
   showAtRef,
 } from "#app/utils/config/baseRefRead";
+import { gateBase } from "#app/utils/config/gateBaseRef";
 import { runnerEnv } from "#app/utils/processEnv";
 
 /**
@@ -688,12 +689,23 @@ function resolveRepoPolicy(
   tmpdir: string | undefined,
   notes: string[],
   skip: SkipFile,
+  headUntrusted = false,
 ): { policyDir: string; conftestCwd: string; baseUnread?: true } | null {
   const head = regoDirIn(cwd, skip);
   const headPolicy = (dir: string) => ({
     policyDir: withoutSkipped(cwd, dir, skip, tmpdir),
     conftestCwd: cwd,
   });
+  if (!baseRef && headUntrusted) {
+    // a PR's own tree and no base to read the reviewed policy from: what it
+    // denies still stands, but what it passes is not a pass.
+    if (!head) return null;
+    notes.push(
+      `this run checks out a pull request's own code but names no base to read the Rego policy ` +
+        `from — ran this ref's ${head}/, which the change can edit, so it cannot pass the gate.`,
+    );
+    return { ...headPolicy(head), baseUnread: true };
+  }
   if (!baseRef) return head ? headPolicy(head) : null;
   for (const dir of DEFAULT_POLICY_DIRS) {
     const tree = readTreeAtBaseRef(cwd, baseRef, dir);
@@ -804,6 +816,9 @@ export function evaluatePolicyGate(
   opts: {
     /** the PR's base branch (`GITHUB_BASE_REF`); undefined on a non-PR run. */
     baseRef?: string | undefined;
+    /** the run checked out a PR's own code but names no base ({@link gateBase}): its
+     *  tree is no reviewed policy. */
+    headUntrusted?: boolean | undefined;
     /** where the base ref's policy set is materialized. */
     tmpdir?: string | undefined;
     conftest?: typeof runConftest;
@@ -817,6 +832,7 @@ export function evaluatePolicyGate(
     opts.tmpdir,
     notes,
     cloudEmittedRego(rules),
+    opts.headUntrusted,
   );
   if (rawRules !== null && rules.length === 0 && rejected.length === 0 && !repoPolicy) {
     for (const n of notes) log.warning(`» policy gate: ${n}`);
@@ -933,11 +949,13 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
   const session = scanSessionOf(ctx.toolState);
   try {
     const cwd = ctx.payload.cwd ?? process.cwd();
+    const base = gateBase();
     const result = evaluatePolicyGate(
       cwd,
       session.policyRules === undefined ? [] : session.policyRules,
       {
-        baseRef: runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
+        baseRef: base.kind === "base" ? base.ref : undefined,
+        headUntrusted: base.kind === "none-trusted",
         tmpdir: ctx.tmpdir,
       },
     );
