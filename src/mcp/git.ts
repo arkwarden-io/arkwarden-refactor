@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { $git, $gitFetchWithDeepen } from "@arkwarden/ci/gitAuth";
 import { errorMessage } from "@arkwarden/core/errors";
 import { $, $async } from "@arkwarden/sandbox/shell";
@@ -25,6 +25,7 @@ import {
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
 import type { StoredPushDest, ToolState } from "#app/toolState";
@@ -1390,8 +1391,13 @@ function spillGitOutput(params: {
   lineCount: number;
 }): { output: string; outputPath: string } {
   const tempDir = getTempDir();
-  const outputPath = join(tempDir, `git-${params.command}-${randomUUID().slice(0, 8)}.txt`);
-  writeFileSync(outputPath, params.output);
+  // the sandboxed shell can write to this directory, so the file is created exclusively
+  // and never through a link planted at the name (the returned path is the one written)
+  const outputPath = writeToolOutputFile(
+    tempDir,
+    `git-${params.command}-${randomUUID().slice(0, 8)}.txt`,
+    params.output,
+  );
   const previewByLines = params.output.split("\n").slice(0, OVERFLOW_PREVIEW_LINES).join("\n");
   const preview =
     previewByLines.length <= OVERFLOW_PREVIEW_MAX_CHARS

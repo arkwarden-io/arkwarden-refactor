@@ -26,6 +26,8 @@ import type { ToolContext } from "#app/mcp/server";
 import type { ToolResult } from "#app/mcp/shared";
 
 const mocks = vi.hoisted(() => ({
+  // pins the spill file's random name so a test can plant a link at it
+  spillId: undefined as string | undefined,
   $: vi.fn<
     (
       cmd: string,
@@ -44,6 +46,11 @@ const mocks = vi.hoisted(() => ({
   // one: they need to make it throw the way the real gate does.
   assertNoForeignDialectIntroduced: vi.fn<(ctx: unknown) => void>(),
 }));
+
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, randomUUID: () => mocks.spillId ?? actual.randomUUID() };
+});
 
 // `$async` answers from the same stub as `$`, so a test stubs one git result whichever
 // variant the command runs on; the `$async` spy records which ones ran non-blocking.
@@ -1014,6 +1021,25 @@ describe("git tool huge-output spill", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    mocks.spillId = undefined;
+  });
+
+  it("never writes the spill file through a symlink planted at its name", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "spill-"));
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", dir);
+    mocks.spillId = "abcd1234-0000";
+    const victim = join(dir, "victim.txt");
+    writeFileSync(victim, "keep");
+    symlinkSync(victim, join(dir, "git-log-abcd1234.txt"));
+    const body = "z".repeat(50_001);
+    dispatch({ "git log": body });
+
+    const result = await runTool(GitTool(makeCtx()), { command: "log" });
+    expect(result.isError).toBeUndefined();
+    expect(readFileSync(victim, "utf-8")).toBe("keep");
+    const match = textOf(result).match(/saved to (\S*git-log-abcd1234-[0-9a-f]{12}\.txt)/);
+    expect(match).not.toBeNull();
+    expect(readFileSync(match?.[1] ?? "", "utf-8")).toBe(body);
   });
 
   it("spills >50K-char output to a tmp file and returns a head preview", async () => {
