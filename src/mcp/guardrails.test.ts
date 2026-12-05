@@ -618,6 +618,68 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).not.toThrow();
       });
 
+      describe("a planned root speaks only for itself and the local modules it calls", () => {
+        let root: string;
+        let cwd: ReturnType<typeof vi.spyOn>;
+        beforeEach(() => {
+          root = mkdtempSync(join(tmpdir(), "plan-roots-"));
+          cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+        });
+        afterEach(() => {
+          cwd.mockRestore();
+          rmSync(root, { recursive: true, force: true });
+        });
+        const onDisk = (files: Record<string, string>) => {
+          for (const [rel, text] of Object.entries(files)) {
+            mkdirSync(join(root, rel, ".."), { recursive: true });
+            writeFileSync(join(root, rel), text);
+          }
+        };
+
+        it("does not let root `.` claim a directory nothing calls", () => {
+          onDisk({ "main.tf": "", "stacks/b/db.tf": DB });
+          withTrees({ "stacks/b/db.tf": DB }, { "stacks/b/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /stacks\/b\/aws_db_instance\.main/,
+          );
+        });
+
+        it("does not let a root claim an undiscovered directory beneath it", () => {
+          onDisk({ "stacks/a/main.tf": "", "stacks/a/sub/db.tf": DB });
+          withTrees({ "stacks/a/sub/db.tf": DB }, { "stacks/a/sub/db.tf": "" });
+          expect(() =>
+            assertNoBlockedDestroy(planned({ planned: ["stacks/a"], all: ["stacks/a"] })),
+          ).toThrow(/stacks\/a\/sub\/aws_db_instance\.main/);
+        });
+
+        it("trusts the plan for a local module the planned root calls", () => {
+          onDisk({
+            "main.tf": 'module "db" {\n  source = "./modules/db"\n}',
+            "modules/db/main.tf": "",
+          });
+          withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
+          expect(() =>
+            assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] })),
+          ).not.toThrow();
+        });
+
+        it("follows nested local module calls, and not a registry module", () => {
+          onDisk({
+            "main.tf": 'module "a" {\n  source = "./modules/a"\n}',
+            "modules/a/main.tf": 'module "b" {\n  source = "../b"\n}',
+            "modules/b/main.tf": "",
+          });
+          withTrees({ "modules/b/db.tf": DB }, { "modules/b/db.tf": "" });
+          expect(() =>
+            assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] })),
+          ).not.toThrow();
+          onDisk({ "main.tf": 'module "a" {\n  source = "terraform-aws-modules/rds/aws"\n}' });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /modules\/b\/aws_db_instance\.main/,
+          );
+        });
+      });
+
       it("reads the whole diff when the plan recorded no roots", () => {
         withTrees({ "db.tf": DB }, { "db.tf": "" });
         const ctx = planned({ planned: [], all: [] });
