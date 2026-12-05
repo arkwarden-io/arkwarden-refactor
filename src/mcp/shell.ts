@@ -53,6 +53,7 @@ import {
   shellNetworkPolicy,
   shellProxyEnv,
 } from "#app/mcp/shellNetwork";
+import { credentialHideCommands } from "#app/mcp/workspaceCredentials";
 import { getTempDir, readTempDir } from "#app/utils/env";
 import { isolatedGitEnv } from "#app/utils/gitExec";
 import { log } from "#app/utils/log";
@@ -498,6 +499,8 @@ function buildFsMounts(repoDir: string, bins: { mount: string }): string {
     sealCommands(sealed, bins.mount),
     // after the seals, so the read-only mounts below the home survive in its copy
     homeSealCommands(runnerEnv.HOME, workspaces, bins.mount),
+    // after the home, so the covers sit on top of its mounts (workspaceCredentials.ts)
+    credentialHideCommands(liveEnv(), workspaces, bins.mount),
   ]
     .filter(Boolean)
     .join(" ");

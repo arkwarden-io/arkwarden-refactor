@@ -554,7 +554,7 @@ export function within(child: string, parent: string): boolean {
 }
 
 /** `/a/b/c` → [`/a`, `/a/b`]: every directory above it, shallowest first, never `/` itself. */
-function ancestorsOf(path: string): string[] {
+export function ancestorsOf(path: string): string[] {
   const out: string[] = [];
   for (let dir = dirname(normalize(path)); dir !== "/" && dir !== "."; dir = dirname(dir)) {
     out.unshift(dir);
@@ -566,7 +566,7 @@ function ancestorsOf(path: string): string[] {
  * The exit status of a launch whose seal did not take: the command never runs. 125 is what
  * `env`, `timeout` and friends use for "the wrapper itself failed".
  */
-const SEAL_FAILED_STATUS = 125;
+export const SEAL_FAILED_STATUS = 125;
 
 /**
  * The shell commands, run as root inside the namespace before the privilege drop, that seal
