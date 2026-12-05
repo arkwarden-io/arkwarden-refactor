@@ -78,6 +78,7 @@ export const UNTYPED_VARIABLE = "untyped-variable";
 export const UNDOCUMENTED_VARIABLE = "undocumented-variable";
 export const UNDOCUMENTED_OUTPUT = "undocumented-output";
 export const REPEATED_LITERAL = "repeated-literal";
+export const IDENTIFIER_STYLE = "identifier-style";
 
 export const NATIVE_RULES: readonly NativeRule[] = [
   {
@@ -380,7 +381,29 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "directory's scope, and the same value in twelve environment roots is twelve one-shot " +
       "values, not a repetition",
   },
+  {
+    id: IDENTIFIER_STYLE,
+    title: "Block label is not snake_case or repeats its type",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "the label of this `resource`, `data` or `module` block is not lower-case words joined by " +
+      'underscores, or contains its own type (`aws_instance` "aws_instance_web"), against the ' +
+      "naming style HashiCorp, Google Cloud and AWS all publish. Reported only when the repository " +
+      "sets `identifier_style: snake_case`",
+    doesNotAssert:
+      "that the configuration is wrong or that a rename is safe without its `moved {}` block — a " +
+      "label is the state address, so the rename is proven by a plan that shows no change. Variable " +
+      "and output names are not judged: they are a module's interface, and renaming one breaks " +
+      "callers this scan cannot see. Cloud resource names are a different question",
+  },
 ];
+
+/**
+ * The rules that run only when the repository turns them on. Off, they report
+ * nothing, and [[standardsReport]] must not read that silence as conforming.
+ */
+export const OPT_IN_RULES: readonly string[] = [IDENTIFIER_STYLE];
 
 /**
  * The rules that read the INSTALLED provider schema, and therefore the rules
