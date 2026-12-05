@@ -58,6 +58,7 @@ export const ARKWARDEN_CONFIG_KEYS = [
   "autonomy_threshold",
   "module_catalogue",
   "repeated_literal_threshold",
+  "identifier_style",
   "required_controls",
   "block_on_inconclusive",
   "var_files",

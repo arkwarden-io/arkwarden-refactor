@@ -625,6 +625,7 @@ export async function runAssessmentPipeline(
     // the SAME threshold everywhere a scan happens. A verifier running on a
     // different one would report a finding resolved because the knob moved.
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
+    identifierStyle: ctx.payload.identifierStyle,
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
   });
