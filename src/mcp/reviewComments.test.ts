@@ -656,13 +656,19 @@ describe("listOpenArkwardenThreads", () => {
   type ThreadNode = {
     isResolved: boolean;
     comments: {
-      nodes: ({ author: { login: string } | null } | null)[] | null;
+      nodes: ({ author: { login: string; __typename: string } | null } | null)[] | null;
     } | null;
   } | null;
 
   const outThread = (login: string | null, isResolved = false): ThreadNode => ({
     isResolved,
-    comments: { nodes: [login === null ? null : { author: { login } }] },
+    comments: {
+      nodes: [
+        login === null
+          ? null
+          : { author: { login, __typename: login.endsWith("[bot]") ? "Bot" : "User" } },
+      ],
+    },
   });
 
   const page = (

@@ -7,6 +7,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
+import { neutralizeEngineMarkers } from "#app/mcp/reviewMarkers";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
@@ -43,7 +44,11 @@ function replaceCommentFooter(
   body: string,
   customParts?: string[],
 ): string {
-  const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
+  // an engine marker in model text is shown as text: the apply command trusts
+  // markers only the engine wrote
+  const bodyWithoutFooter = neutralizeEngineMarkers(
+    stripExistingFooter(fixDoubleEscapedString(body)),
+  );
   const footer = buildCommentFooter(ctx, customParts);
   return `${bodyWithoutFooter}${footer}`;
 }
@@ -64,7 +69,11 @@ export function addFooter(ctx: GitHubToolContext, body: string): string {
       "body contains <br/> followed by a non-blank line, which breaks GitHub markdown rendering. always add a blank line after <br/> tags.",
     );
   }
-  const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
+  // an engine marker in model text is shown as text: the apply command trusts
+  // markers only the engine wrote
+  const bodyWithoutFooter = neutralizeEngineMarkers(
+    stripExistingFooter(fixDoubleEscapedString(body)),
+  );
   const footer = buildCommentFooter(ctx);
   // LLM02: scrub secrets before the comment becomes a durable, public artifact.
   return redactSecrets(`${bodyWithoutFooter}${footer}`);

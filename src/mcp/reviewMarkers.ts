@@ -10,6 +10,10 @@
  * Trust: a marker is honoured only on a comment a Bot account wrote. A person
  * who pastes one into their own comment gains nothing; another bot able to post
  * review comments already holds write access to the repository.
+ *
+ * The engine appends its marker (and its suggestion block) AFTER whatever text
+ * the reviewer model wrote, so a reader takes the LAST of each, and text the
+ * model supplies goes through `neutralizeEngineSyntax` before it is posted.
  */
 import { PRODUCT_SLUG } from "#app/brand";
 import { isArkwarden } from "#app/utils/config/payload";
@@ -36,7 +40,8 @@ export function renderCommentMarker(marker: CommentMarker): string {
 }
 
 export function parseCommentMarker(body: string | null | undefined): CommentMarker | null {
-  const m = body ? MARKER.exec(body) : null;
+  const all = body ? [...body.matchAll(new RegExp(MARKER.source, "g"))] : [];
+  const m = all[all.length - 1];
   if (!m) return null;
   if (m[1] === "judgement") return { kind: "judgement" };
   const fields = new Map(
@@ -87,12 +92,34 @@ export function splitMarkers(body: string): { text: string; markers: string[] } 
   };
 }
 
-const SUGGESTION = /```suggestion\r?\n([\s\S]*?)```/;
+const SUGGESTION_OPEN = "```suggestion";
+const SUGGESTION = /```suggestion\r?\n([\s\S]*?)```/y;
 
-/** The text of a comment's `suggestion` block, without its closing newline. */
+/**
+ * The text of a comment's LAST `suggestion` block, without its closing newline —
+ * the engine's own, which it appends after the reviewer's text.
+ */
 export function suggestionText(body: string): string | undefined {
+  const at = body.lastIndexOf(SUGGESTION_OPEN);
+  if (at < 0) return undefined;
+  SUGGESTION.lastIndex = at;
   const m = SUGGESTION.exec(body);
   return m ? (m[1] ?? "").replace(/\r?\n$/, "") : undefined;
+}
+
+/** `text` with every `<!-- arkwarden:… -->` comment shown as visible text instead. */
+export function neutralizeEngineMarkers(text: string): string {
+  return text.replace(new RegExp(`<!--(\\s*${PREFIX})`, "gi"), "&lt;!--$1");
+}
+
+/**
+ * Text the reviewer model wrote in an inline review comment, made unable to pass
+ * for the engine's: its markers are shown as text, and a `suggestion` fence
+ * becomes a plain `text` one. Only the engine's own marker and suggestion block
+ * are meant to be read back, and `proven` is its claim alone.
+ */
+export function neutralizeEngineSyntax(text: string): string {
+  return neutralizeEngineMarkers(text).replace(/(`{3,}|~{3,})[ \t]*suggestion/gi, "$1text");
 }
 
 /** The identity the workflow token (`GITHUB_TOKEN`) posts as. */
@@ -111,10 +138,11 @@ export function isOwnReviewComment(
     | undefined,
   body: string | null | undefined,
 ): boolean {
-  if (isArkwarden(author?.login)) return true;
+  // a Bot account only: the bare names `arkwarden` / `arkwardendev` are valid
+  // USER logins too, and a person's comment is never the engine's
+  if (author?.type !== "Bot") return false;
+  if (isArkwarden(author.login)) return true;
   return (
-    author?.type === "Bot" &&
-    author.login?.replace("[bot]", "") === WORKFLOW_TOKEN_BOT &&
-    parseCommentMarker(body) !== null
+    author.login?.replace("[bot]", "") === WORKFLOW_TOKEN_BOT && parseCommentMarker(body) !== null
   );
 }
