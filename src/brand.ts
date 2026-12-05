@@ -96,6 +96,8 @@ export const SARIF_FILE = `${PRODUCT_SLUG}.sarif`;
 export const VEX_FILE = `${PRODUCT_SLUG}-vex.cdx.json`;
 /** OSCAL Assessment Results document. */
 export const OSCAL_FILE = `${PRODUCT_SLUG}-oscal.json`;
+/** What each remediation push was confirmed with, in the signed evidence bundle. */
+export const PUSH_CONFIRMATIONS_FILE = `${PRODUCT_SLUG}-push-confirmations.json`;
 /** Credential-free cost-analysis artifact committed to the PR. */
 export const COST_FILE = "cost.md";
 

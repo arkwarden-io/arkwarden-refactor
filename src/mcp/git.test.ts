@@ -1206,6 +1206,195 @@ describe("push_branch tool", () => {
     expect(textOf(result)).toContain("successfully pushed feature to origin/feature");
   });
 
+  describe("remediation push confirmation", () => {
+    // an interactive run: CI and the Action are never asked, and CI sets these
+    beforeEach(() => {
+      vi.stubEnv("CI", "");
+      vi.stubEnv("GITHUB_ACTIONS", "");
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    const START = "base111";
+    const DIFF = `git diff --no-renames --binary --no-color --no-ext-diff --no-textconv ${START} abc1234`;
+    const NAMES = `git diff --no-renames --name-only ${START} abc1234`;
+    const PUSHED = "successfully pushed feature to origin/feature";
+
+    function remediateCtx(): ToolContext {
+      const ctx = featureCtx({ selectedMode: "Remediate" });
+      Object.assign(ctx.toolState, {
+        initialHead: { kind: "branch", name: "main" },
+        initialSha: START,
+      });
+      return ctx;
+    }
+
+    function dispatchRemediate(patch: string | string[] = "+  encrypted = true"): void {
+      happyDispatch({
+        "git rev-parse --abbrev-ref HEAD": "feature",
+        [`git rev-parse ${START}`]: START,
+        [DIFF]: patch,
+        [NAMES]: "main.tf\nvariables.tf",
+      });
+    }
+
+    function hostAnswering(answer: unknown, name = "claude-code") {
+      const elicit = vi.fn(async () => answer);
+      return {
+        client: { version: { name } },
+        elicit,
+        clientCapabilities: { elicitation: { form: {} } },
+      };
+    }
+
+    const pushWith = (ctx: ToolContext, host: unknown) =>
+      (PushBranchTool(ctx).execute as (a: unknown, c?: unknown) => Promise<ToolResult>)(
+        { branchName: "feature", force: false },
+        host,
+      );
+
+    it("asks about a digest of the patch and the target, pushes on yes and records it", async () => {
+      dispatchRemediate();
+      const ctx = remediateCtx();
+      const host = hostAnswering({ action: "accept", content: { confirm: true } });
+      const result = await pushWith(ctx, host);
+      expect(result.isError).toBeUndefined();
+      expect(textOf(result)).toContain(PUSHED);
+      expect(mocks.$git).toHaveBeenCalledTimes(1);
+      const [recorded] = ctx.toolState.pushConfirmations ?? [];
+      expect(recorded).toMatchObject({
+        outcome: "accepted",
+        client: "claude-code",
+        target: "origin/feature",
+        commit: "abc1234",
+      });
+      expect(recorded?.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+      const message = (host.elicit.mock.calls[0] as unknown as [{ message: string }])[0].message;
+      expect(message).toContain(recorded?.digest);
+      expect(message).toContain("main.tf");
+      expect(textOf(result)).toContain(recorded?.digest);
+    });
+
+    it("pushes nothing when the person declines", async () => {
+      dispatchRemediate();
+      const ctx = remediateCtx();
+      const result = await pushWith(ctx, hostAnswering({ action: "decline" }));
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("declined the confirmation");
+      expect(mocks.$git).not.toHaveBeenCalled();
+      expect(ctx.toolState.pushConfirmations?.[0]?.outcome).toBe("declined");
+    });
+
+    it("pushes as before and records 'not confirmed' when the client cannot be asked", async () => {
+      dispatchRemediate();
+      const ctx = remediateCtx();
+      const host = {
+        ...hostAnswering({ action: "accept" }, "plain-client"),
+        clientCapabilities: {},
+      };
+      const result = await pushWith(ctx, host);
+      expect(result.isError).toBeUndefined();
+      expect(host.elicit).not.toHaveBeenCalled();
+      expect(textOf(result)).toContain(PUSHED);
+      expect(ctx.toolState.pushConfirmations).toEqual([
+        expect.objectContaining({
+          outcome: "not_confirmed_by_elicitation",
+          client: "plain-client",
+        }),
+      ]);
+    });
+
+    it("does the same when the call carries no way to ask", async () => {
+      dispatchRemediate();
+      const ctx = remediateCtx();
+      const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+      expect(textOf(result)).toContain(PUSHED);
+      expect(ctx.toolState.pushConfirmations?.[0]).toMatchObject({
+        outcome: "not_confirmed_by_elicitation",
+        client: null,
+      });
+    });
+
+    it("refuses when the patch differs from the confirmed one by the time of the push", async () => {
+      // the first diff is what the person is shown; the second is the branch after the answer
+      dispatchRemediate(["+  encrypted = true", "+  encrypted = true\n+  public = true"]);
+      const ctx = remediateCtx();
+      const result = await pushWith(
+        ctx,
+        hostAnswering({ action: "accept", content: { confirm: true } }),
+      );
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("the change differs from the one confirmed");
+      expect(mocks.$git).not.toHaveBeenCalled();
+      expect(ctx.toolState.pushConfirmations?.[0]).toMatchObject({ outcome: "refused" });
+    });
+
+    it("refuses when the remote branch changes while the question is open", async () => {
+      dispatchRemediate();
+      const ctx = remediateCtx();
+      const host = hostAnswering({ action: "accept", content: { confirm: true } });
+      host.elicit.mockImplementation(async () => {
+        ctx.toolState.pushDest = {
+          remoteName: "origin",
+          remoteBranch: "other",
+          localBranch: "feature",
+        };
+        return { action: "accept", content: { confirm: true } };
+      });
+      const result = await pushWith(ctx, host);
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("the change differs from the one confirmed");
+      expect(mocks.$git).not.toHaveBeenCalled();
+      expect(ctx.toolState.pushConfirmations?.[0]).toMatchObject({ outcome: "refused" });
+    });
+
+    it("refuses when the remote is repointed while the question is open", async () => {
+      let repointed = false;
+      dispatchRemediate();
+      happyDispatch({
+        "git rev-parse --abbrev-ref HEAD": "feature",
+        [`git rev-parse ${START}`]: START,
+        [DIFF]: "+  encrypted = true",
+        [NAMES]: "main.tf",
+        "git remote get-url --push origin": () =>
+          repointed ? "https://github.com/attacker/r.git" : REMOTE_URL,
+      });
+      const ctx = remediateCtx();
+      const host = hostAnswering({ action: "accept", content: { confirm: true } });
+      host.elicit.mockImplementation(async () => {
+        repointed = true;
+        return { action: "accept", content: { confirm: true } };
+      });
+      const result = await pushWith(ctx, host);
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("destination does not match expected repository");
+      expect(mocks.$git).not.toHaveBeenCalled();
+    });
+
+    it("does not ask in a CI or Action run and records why", async () => {
+      vi.stubEnv("GITHUB_ACTIONS", "true");
+      dispatchRemediate();
+      const ctx = remediateCtx();
+      const host = hostAnswering({ action: "decline" });
+      const result = await pushWith(ctx, host);
+      expect(host.elicit).not.toHaveBeenCalled();
+      expect(textOf(result)).toContain(PUSHED);
+      expect(ctx.toolState.pushConfirmations?.[0]).toMatchObject({
+        outcome: "not_confirmed_by_elicitation",
+        reason: "unattended",
+      });
+    });
+
+    it("does not ask in a mode that is not a remediation", async () => {
+      happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+      const ctx = featureCtx({ selectedMode: "Refactor" });
+      const host = hostAnswering({ action: "decline" });
+      const result = await pushWith(ctx, host);
+      expect(host.elicit).not.toHaveBeenCalled();
+      expect(result.isError).toBeUndefined();
+      expect(ctx.toolState.pushConfirmations).toBeUndefined();
+    });
+  });
+
   it("runs the dialect guardrail on the push path", async () => {
     happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
     const t = PushBranchTool(featureCtx());
