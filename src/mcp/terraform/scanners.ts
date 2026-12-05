@@ -44,6 +44,7 @@ import {
   relocateToCalls,
   topModuleName,
 } from "#app/mcp/terraform/moduleFindings";
+import type { NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import {
   type ResolvedRoot,
@@ -2209,6 +2210,8 @@ export interface RunScannersOptions {
   repeatedLiteralThreshold?: number | undefined;
   /** the `identifier_style` setting for the native `identifier-style` rule. Undefined is `off`. */
   identifierStyle?: IdentifierStyle | undefined;
+  /** the `naming:` block for the native cloud-name rules. Undefined or null is off. */
+  naming?: NamingPolicy | null | undefined;
   /** the resolved tool selection. A scanner whose tool is gated/disabled
    * is reported as a `skipped` outcome (with the licence/disable reason) instead
    * of running, so `terraform_scan` and the ✗→✓ verifier see the SAME toolchain. */
@@ -2342,6 +2345,7 @@ export async function runScanners(
     scanNative(cwd, {
       repeatedLiteralThreshold: opts.repeatedLiteralThreshold,
       identifierStyle: opts.identifierStyle,
+      naming: opts.naming,
       snap,
     }),
   ];

@@ -16,6 +16,7 @@
  */
 
 import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
+import type { NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import {
   NATIVE_RULE_SCANNERS,
   WORKSPACE_OVERSIZE_GAP,
@@ -42,6 +43,8 @@ export interface NativeScanOptions {
   repeatedLiteralThreshold?: number | undefined;
   /** the `identifier_style` setting. Undefined is `off`: the rule is opt-in. */
   identifierStyle?: IdentifierStyle | undefined;
+  /** the `naming:` block. Undefined or null: the cloud-name rules are off. */
+  naming?: NamingPolicy | null | undefined;
   /**
    * The `.tf` tree, already read.
    *
@@ -95,6 +98,7 @@ export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOu
     truncated: tree.truncated,
     repeatedLiteralThreshold: opts.repeatedLiteralThreshold ?? DEFAULT_REPEAT_THRESHOLD,
     identifierStyle: opts.identifierStyle,
+    naming: opts.naming,
   });
 
   const concerns: Concern[] = [];

@@ -104,6 +104,7 @@
     "@arkwarden/core": "^0.2.0",
     "@arkwarden/crosswalk": "^0.2.0",
     "@arkwarden/models": "^0.2.0",
+    "@arkwarden/nomenclature": "^0.1.0",
     "@arkwarden/policy-spec": "^0.2.0",
     "@arkwarden/report-contract": "^0.2.0",
     "@arkwarden/sandbox": "^0.2.0",

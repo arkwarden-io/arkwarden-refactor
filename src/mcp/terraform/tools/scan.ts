@@ -117,6 +117,7 @@ export async function runScan(
     // different one would report a finding resolved because the knob moved.
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
+    naming: ctx.payload.naming,
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
   });

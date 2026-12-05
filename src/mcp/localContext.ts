@@ -35,6 +35,8 @@ export interface LocalToolContext {
     | "repeatedLiteralThreshold"
     // the opt-in `identifier-style` rule (`off` unless `identifier_style` turns it on)
     | "identifierStyle"
+    // the `naming:` block for the opt-in cloud-name rules (null unless set)
+    | "naming"
     // `-var-file` files the repo assigns to a root, loaded by trivy and checkov
     | "varFiles"
     | "costIncreaseBlockUsd"

@@ -58,6 +58,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       repeatedLiteralThreshold: undefined,
       // no settings on the local server, so the opt-in rule stays off
       identifierStyle: "off",
+      naming: null,
       varFiles: undefined,
       costIncreaseBlockUsd: undefined,
       // a local `arkwarden mcp` run has no PR/push surface, so the

@@ -123,6 +123,7 @@ async function scanTree(
     toolsNetwork: ctx.payload.toolsNetwork,
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
+    naming: ctx.payload.naming,
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
   });
