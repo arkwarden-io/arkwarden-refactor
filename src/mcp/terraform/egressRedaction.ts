@@ -45,38 +45,69 @@ export function isSecretFinding(c: Pick<Concern, "source" | "rule_id">): boolean
   return SECRET_CHECKS.has(bare);
 }
 
-/** a quoted literal after a key that names a credential: `password = "x"`, `"api_key": "x"`, `TOKEN: 'x'`, `pw = "x"` */
-const CREDENTIAL_ASSIGNMENT =
-  /((?:pass(?:word|wd|phrase)?|pwd?|secret|token|key|credential|auth)[\w-]{0,64}["']?\s*[=:]\s*)(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')/gi;
-
-/** a heredoc opened on a credential-named key (`password = <<-EOT`), through the end of that line. */
-const CREDENTIAL_HEREDOC =
-  /(?:pass(?:word|wd|phrase)?|pwd?|secret|token|key|credential|auth)[\w-]{0,64}["']?\s*[=:]\s*<<([-~])?[ \t]*(["']?)([A-Za-z_]\w*)\2[^\n]*\n/gi;
+/** an identifier that names a credential: `password`, `db_pw`, `api_key`, `auth_header`, ... */
+const CREDENTIAL_NAME = /pass|pwd?|secret|token|key|credential|auth/i;
 
 /**
- * a shell assignment of a credential-named variable, as in `user_data` and
- * provisioner scripts: `export DB_PASS=x`, `TOKEN="x"`. No space around the `=`,
- * which is what tells it from HCL (`kms_key_id = aws_kms_key.a.arn` stays readable).
- * Both name runs are bounded, so a long word cannot make the match quadratic.
+ * The start of an assignment whose value is a quoted literal: the WHOLE identifier
+ * (one unbounded run, started only at its first character so each is read once),
+ * then `=` or `:`. Whether it names a credential is tested on the captured name, so a
+ * long name can neither make the match quadratic nor slip past a length cap.
+ * `password = "x"`, `"api_key": "x"`, `TOKEN: 'x'`, `pw = "x"`.
  */
-const SHELL_CREDENTIAL_ASSIGNMENT =
-  /(\b[\w-]{0,64}(?:pass(?:word|wd|phrase)?|pwd?|secret|token|key|credential|auth)[\w-]{0,64}=)(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[^\s"'\\;&|]+)/gi;
+const QUOTED_ASSIGNMENT_HEAD = /(?<![\w-])([\w-]+)["']?\s*[=:]\s*(?=["'])/g;
+const QUOTED_VALUE = /"(?:[^"\\\n]|\\.)*"|'[^'\n]*'/y;
+
+/** a heredoc opened on a key (`password = <<-EOT`), through the end of that line. */
+const HEREDOC_HEAD =
+  /(?<![\w-])([\w-]+)["']?\s*[=:]\s*<<([-~])?[ \t]*(["']?)([A-Za-z_]\w*)\3[^\n]*\n/g;
+
+/**
+ * A shell assignment, as in `user_data` and provisioner scripts: `export DB_PASS=x`,
+ * `TOKEN="x"`. No space around the `=`, which is what tells it from HCL
+ * (`kms_key_id = aws_kms_key.a.arn` stays readable).
+ */
+const SHELL_ASSIGNMENT_HEAD = /(?<![\w-])([\w-]+)=(?=\S)/g;
+const SHELL_VALUE = /"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[^\s"';&|]+/y;
+
+/**
+ * Replace the value after every `head` match whose captured name is a credential's.
+ * A match on any other name consumes only its head, so assignments inside its value
+ * are still scanned.
+ */
+function maskValues(text: string, head: RegExp, value: RegExp, mask: string): string {
+  let out = "";
+  let from = 0;
+  head.lastIndex = 0;
+  for (let m = head.exec(text); m !== null; m = head.exec(text)) {
+    if (!CREDENTIAL_NAME.test(m[1] ?? "")) continue;
+    const start = m.index + m[0].length;
+    value.lastIndex = start;
+    const v = value.exec(text);
+    if (!v) continue;
+    out += text.slice(from, start) + mask;
+    from = start + v[0].length;
+    head.lastIndex = from;
+  }
+  return out + text.slice(from);
+}
 
 /** `text` with the body of every heredoc assigned to a credential-named key replaced by "***". */
 function maskCredentialHeredocs(text: string): string {
   let out = "";
   let from = 0;
-  CREDENTIAL_HEREDOC.lastIndex = 0;
-  for (let m = CREDENTIAL_HEREDOC.exec(text); m !== null; m = CREDENTIAL_HEREDOC.exec(text)) {
+  HEREDOC_HEAD.lastIndex = 0;
+  for (let m = HEREDOC_HEAD.exec(text); m !== null; m = HEREDOC_HEAD.exec(text)) {
+    if (!CREDENTIAL_NAME.test(m[1] ?? "")) continue;
     const bodyStart = m.index + m[0].length;
-    const indentedEnd = m[1] !== undefined; // `<<-` and `<<~` allow an indented terminator
+    const indentedEnd = m[2] !== undefined; // `<<-` and `<<~` allow an indented terminator
     // the terminator line, or the end of the text when the snippet stops inside the heredoc
     let bodyEnd = text.length;
     for (let line = bodyStart; line < text.length; ) {
       let eol = text.indexOf("\n", line);
       if (eol === -1) eol = text.length;
       const raw = text.slice(line, eol).replace(/\r$/, "");
-      if ((indentedEnd ? raw.trim() : raw) === m[3]) {
+      if ((indentedEnd ? raw.trim() : raw) === m[4]) {
         bodyEnd = line;
         break;
       }
@@ -84,7 +115,7 @@ function maskCredentialHeredocs(text: string): string {
     }
     out += `${text.slice(from, bodyStart)}***\n`;
     from = bodyEnd;
-    CREDENTIAL_HEREDOC.lastIndex = Math.max(bodyEnd, bodyStart);
+    HEREDOC_HEAD.lastIndex = Math.max(bodyEnd, bodyStart);
   }
   return out + text.slice(from);
 }
@@ -96,9 +127,9 @@ function maskCredentialHeredocs(text: string): string {
  * toward masking too much; a leaked credential is the failure that matters.
  */
 function maskCredentialAssignments(text: string): string {
-  return maskCredentialHeredocs(text)
-    .replace(CREDENTIAL_ASSIGNMENT, '$1"***"')
-    .replace(SHELL_CREDENTIAL_ASSIGNMENT, "$1***");
+  const unheredoced = maskCredentialHeredocs(text);
+  const quoted = maskValues(unheredoced, QUOTED_ASSIGNMENT_HEAD, QUOTED_VALUE, '"***"');
+  return maskValues(quoted, SHELL_ASSIGNMENT_HEAD, SHELL_VALUE, "***");
 }
 
 /** `text` with secret-shaped substrings masked; null/undefined stay as they are. */

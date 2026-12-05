@@ -108,11 +108,28 @@ describe("snippetForEgress: values the quoted-literal rule cannot see", () => {
     expect(snippet(code)).toBe(code);
   });
 
+  it("masks a credential key whose name runs on past any length cap, in each assignment form", () => {
+    const long = `password_${"x".repeat(200)}`;
+    const out = snippet(
+      `${long} = "hunter2hunter2"\n${long.toUpperCase()}=hunter3hunter3\n${long} = <<EOT\nhunter4hunter4\nEOT\n`,
+    );
+    expect(out).not.toContain("hunter2");
+    expect(out).not.toContain("hunter3");
+    expect(out).not.toContain("hunter4");
+  });
+
+  it("still masks a credential nested in the quoted value of an ordinary key", () => {
+    const out = snippet(`value = "{ pw: 'hunter2hunter2' }"\nother = { api = "k" }`);
+    expect(out).not.toContain("hunter2hunter2");
+  });
+
   it("stays linear on a long run of name characters", () => {
     const start = Date.now();
     snippet(`${"a-".repeat(100_000)}=`);
     snippet(`${"password".repeat(20_000)} "`);
     snippet(`password = <<EOT\n${"x\n".repeat(100_000)}`);
+    snippet(`${"password_".repeat(20_000)}=`);
+    snippet(`${"a ".repeat(100_000)}= "`);
     expect(Date.now() - start).toBeLessThan(2000);
   });
 });
