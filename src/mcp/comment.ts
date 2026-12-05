@@ -14,8 +14,13 @@ import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { getApiUrl } from "#app/utils/cloud/apiUrl";
 import { serialized } from "#app/utils/concurrency";
+import { isArkwarden } from "#app/utils/config/payload";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
-import { buildArkwardenFooter, stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
+import {
+  ARKWARDEN_DIVIDER,
+  buildArkwardenFooter,
+  stripExistingFooter,
+} from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
 
@@ -109,6 +114,9 @@ export function CreateCommentTool(ctx: GitHubWriteToolContext) {
       });
 
       ctx.toolState.wasUpdated = true;
+      ctx.toolState.ownCommentIds = (ctx.toolState.ownCommentIds ?? new Set<number>()).add(
+        result.data.id,
+      );
       log.info(`» created comment ${result.data.id}`);
 
       // a standalone answer comment on the run's OWN target makes the sticky
@@ -171,30 +179,64 @@ function issueNumberFromUrl(url: string | undefined): number | undefined {
 }
 
 /**
- * SECURITY: bind edit_issue_comment to the run's scoped issue/PR. A comment id
- * is repo-global, so resolve it to the issue/PR it lives on first (an injected
- * agent must not be able to overwrite a comment on an UNRELATED issue/PR).
- * Skips for standalone runs and, deliberately, fails OPEN when the lookup can't
- * determine the issue — editing a comment is reversible and low-risk, so a
- * transient API/permission hiccup must not block a legitimate edit. A definite
- * out-of-scope match still throws.
+ * Whether the run wrote this comment: its progress or plan comment, one it
+ * created this session, or one an Arkwarden Bot account posted with the
+ * engine's footer (the app, or the workflow token's `github-actions[bot]`).
+ * A person's comment, or another bot's, is never the run's.
  */
-async function assertCommentInScope(ctx: GitHubWriteToolContext, commentId: number): Promise<void> {
-  if (ctx.payload?.event?.issue_number === undefined) return;
-  let issueNumber: number | undefined;
+function isOwnComment(
+  ctx: GitHubWriteToolContext,
+  data: {
+    id: number;
+    body?: string | null | undefined;
+    user?: { login?: string; type?: string } | null;
+  },
+): boolean {
+  const { toolState } = ctx;
+  if (data.id === toolState.progressComment?.id || data.id === toolState.existingPlanCommentId) {
+    return true;
+  }
+  if (toolState.ownCommentIds?.has(data.id)) return true;
+  const login = data.user?.login?.replace("[bot]", "");
+  return (
+    data.user?.type === "Bot" &&
+    (isArkwarden(data.user.login) || login === "github-actions") &&
+    (data.body ?? "").includes(ARKWARDEN_DIVIDER)
+  );
+}
+
+/**
+ * SECURITY: bind edit_issue_comment to what this run may edit. A comment id is
+ * repo-global, so resolve it first: it must live on the run's scoped issue/PR
+ * (an injected agent must not overwrite a comment on an UNRELATED issue/PR) and
+ * it must be one the run itself wrote — a person's comment on the same PR is
+ * theirs, and the app holds the permission to rewrite it. A lookup that fails
+ * refuses the edit: it cannot be shown to be the run's own.
+ */
+async function assertCommentEditable(
+  ctx: GitHubWriteToolContext,
+  commentId: number,
+): Promise<void> {
+  let data: Awaited<ReturnType<typeof ctx.octokit.rest.issues.getComment>>["data"];
   try {
-    const { data } = await ctx.octokit.rest.issues.getComment({
+    ({ data } = await ctx.octokit.rest.issues.getComment({
       owner: ctx.repo.owner,
       repo: ctx.repo.name,
       comment_id: commentId,
-    });
-    issueNumber = issueNumberFromUrl(data.issue_url);
+    }));
   } catch (e) {
-    log.debug(`edit_issue_comment scope lookup failed (allowing): ${errorMessage(e)}`);
-    return;
+    throw new Error(
+      `could not look up comment ${commentId} to confirm this run wrote it, so it was not edited: ${errorMessage(e)}`,
+    );
   }
-  if (issueNumber !== undefined) {
-    assertTargetInScope(ctx, issueNumber, "edit a comment on");
+  if (ctx.payload?.event?.issue_number !== undefined) {
+    const issueNumber = issueNumberFromUrl(data.issue_url);
+    if (issueNumber !== undefined) assertTargetInScope(ctx, issueNumber, "edit a comment on");
+  }
+  if (!isOwnComment(ctx, data)) {
+    throw new Error(
+      `comment ${commentId} was not written by this run, so it was not edited. edit_issue_comment only changes the run's own comments; post a new comment instead.`,
+    );
   }
 }
 
@@ -205,7 +247,7 @@ export function EditCommentTool(ctx: GitHubWriteToolContext) {
     description: "Edit a GitHub issue comment by its ID",
     parameters: EditComment,
     execute: execute(async ({ commentId, body }) => {
-      await assertCommentInScope(ctx, commentId);
+      await assertCommentEditable(ctx, commentId);
       const bodyWithFooter = addFooter(ctx, body);
 
       const result = await ctx.octokit.rest.issues.updateComment({
