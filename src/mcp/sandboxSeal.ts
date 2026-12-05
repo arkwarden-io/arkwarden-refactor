@@ -26,15 +26,15 @@
 // below it survive), which makes it a mount point that cannot be renamed and stays writable.
 
 import {
-  type Dirent,
   closeSync,
   constants,
+  type Dirent,
   fchmodSync,
   fstatSync,
   ftruncateSync,
   lstatSync,
-  openSync,
   mkdirSync,
+  openSync,
   readdirSync,
   realpathSync,
   statSync,

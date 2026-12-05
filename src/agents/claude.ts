@@ -56,7 +56,6 @@ import {
   CLAUDE_PRETOOL_GATE_FILENAME,
   CLAUDE_STOP_HOOK_FILENAME,
 } from "#app/agents/claudePretoolGate";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { startGateServer } from "#app/agents/gateServer";
 import {
@@ -104,6 +103,7 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import {
   hasManagedProxySession,
