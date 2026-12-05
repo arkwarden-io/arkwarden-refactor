@@ -75,6 +75,26 @@ describe("captureProvenFix", () => {
     expect(p.times_proven).toBeUndefined();
   });
 
+  it("never carries a secret into a pattern the repo commits and the org library serves", () => {
+    const key = "AKIAIOSFODNN7EXAMPLE";
+    const p = captureProvenFix(
+      concern({
+        evidence: `access key ${key} is hard-coded`,
+        remediation_hint: `rotate ${key}`,
+        code_snippet: `access_key = "${key}"`,
+      }),
+    );
+    expect(JSON.stringify(p)).not.toContain(key);
+    // a finding about a secret keeps no source line at all
+    const q = captureProvenFix(
+      concern({
+        rule_id: "checkov:CKV_SECRET_2",
+        code_snippet: 'password = "hunter2-not-a-known-shape"',
+      }),
+    );
+    expect(q.before_example).toBeNull();
+  });
+
   it("caps oversized description + example", () => {
     const p = captureProvenFix(
       concern({ evidence: "x".repeat(1000), code_snippet: "y".repeat(5000) }),
