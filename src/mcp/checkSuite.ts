@@ -131,6 +131,55 @@ type JobLogResult = {
   full_log_path: string;
 };
 
+/** The parts of a workflow run that say where the commit it ran came from. */
+type CiRunSource = {
+  id: number;
+  head_repository?: { full_name: string } | null;
+  pull_requests?: { number: number }[] | null;
+  actor?: { login: string; type: string } | null;
+};
+
+/**
+ * Mark the run when the CI logs it is about to read were printed by code from somebody
+ * without write access. Re-running a workflow does not change whose commit it runs, so
+ * the trigger of the run is no evidence: a head repository other than this one (a fork)
+ * always marks; otherwise the author of the pull request the run belongs to is checked, and
+ * for a push to a branch of this repository, the account that pushed it. A source that
+ * cannot be determined marks, since a failed lookup is untrusted.
+ */
+async function noteCiLogSource(ctx: GitHubToolContext, run: CiRunSource): Promise<void> {
+  if (ctx.toolState.untrustedTextReason !== undefined) return;
+  const what = `the CI logs of workflow run ${run.id}`;
+  const head = run.head_repository?.full_name;
+  if (!head || head.toLowerCase() !== `${ctx.repo.owner}/${ctx.repo.name}`.toLowerCase()) {
+    await noteReadFrom(
+      ctx,
+      {},
+      `${what} (${head ? `from fork ${head}` : "head repository unknown"})`,
+    );
+    return;
+  }
+  const pr = run.pull_requests?.[0];
+  if (!pr) {
+    await noteReadFrom(ctx, { login: run.actor?.login, type: run.actor?.type }, what);
+    return;
+  }
+  try {
+    const { data } = await ctx.octokit.rest.pulls.get({
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      pull_number: pr.number,
+    });
+    await noteReadFrom(
+      ctx,
+      { login: data.user?.login, association: data.author_association, type: data.user?.type },
+      `${what} of pull request #${pr.number}`,
+    );
+  } catch {
+    await noteReadFrom(ctx, {}, `${what} of pull request #${pr.number} (author unknown)`);
+  }
+}
+
 export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
   return tool({
     name: "get_check_suite_logs",
@@ -164,17 +213,9 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
         };
       }
 
-      // the logs are what the workflow in the commit under test printed, so the account that
-      // pushed that commit wrote them: an outsider's fork PR is outsider text (cached per login)
-      await Promise.all(
-        failedRuns.map((run) =>
-          noteReadFrom(
-            ctx,
-            { login: run.actor?.login, type: run.actor?.type },
-            `the CI logs of workflow run ${run.id}`,
-          ),
-        ),
-      );
+      // the logs are what the workflow in the commit under test printed: judge where that
+      // commit came from, not who last started or re-ran the run
+      for (const run of failedRuns) await noteCiLogSource(ctx, run);
 
       // setup logs directory
       const tempDir = getTempDir();

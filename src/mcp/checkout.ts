@@ -12,6 +12,7 @@ import { rejectIfLeadingDash } from "#app/mcp/git";
 import { noteReadFrom } from "#app/mcp/outsiderText";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
+import { recordCheckedOutPull } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -799,6 +800,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     }
     ctx.toolState.commentableLinesByFile = cached;
     ctx.toolState.commentableLinesPullNumber = pull_number;
+    recordCheckedOutPull(ctx, pull_number);
     ctx.toolState.commentableLinesCheckoutSha = ctx.toolState.checkoutSha;
 
     const incrementalInstructions = incrementalDiffPath

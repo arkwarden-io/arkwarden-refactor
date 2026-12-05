@@ -27,6 +27,9 @@ type WorkflowRun = {
   id: number;
   conclusion: string;
   actor?: { login: string; type: string } | null;
+  triggering_actor?: { login: string; type: string } | null;
+  head_repository?: { full_name: string } | null;
+  pull_requests?: { number: number }[] | null;
 };
 type Job = {
   id: number;
@@ -39,6 +42,14 @@ type Job = {
 function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
   const toolState = initToolState({ progressComment: undefined });
   const rest = {
+    pulls: {
+      get: vi.fn(async ({ pull_number }: { pull_number: number }) => ({
+        data: {
+          user: { login: pull_number === 9 ? "mallory" : "wes", type: "User" },
+          author_association: "NONE",
+        },
+      })),
+    },
     repos: {
       getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
         data: { permission: username === "mallory" ? "read" : "write" },
@@ -56,7 +67,9 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
     },
   };
   const paginate = vi.fn(async (endpoint: unknown) => {
-    if (endpoint === rest.actions.listWorkflowRunsForRepo) return runs;
+    if (endpoint === rest.actions.listWorkflowRunsForRepo) {
+      return runs.map((run) => ({ head_repository: { full_name: "octo/repo" }, ...run }));
+    }
     if (endpoint === rest.actions.listJobsForWorkflowRun) return jobs;
     throw new Error("unexpected paginate endpoint");
   });
@@ -340,5 +353,53 @@ describe("GetCheckSuiteLogsTool", () => {
     );
     await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
     expect(toolState.untrustedTextReason).toBeUndefined();
+  });
+  describe("judges the source of the commit, not who started or re-ran the run", () => {
+    const failedJob = [{ id: 11, name: "build", conclusion: "failure" }];
+    const maintainer = { login: "wes", type: "User" };
+    const read = async (run: Omit<WorkflowRun, "id" | "conclusion">) => {
+      const { ctx, toolState, octokit } = makeCtx(
+        [{ id: 1, conclusion: "failure", ...run }],
+        failedJob,
+      );
+      await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+      return { toolState, octokit };
+    };
+
+    it("marks a fork's run that a maintainer re-ran", async () => {
+      const { toolState } = await read({
+        actor: maintainer,
+        triggering_actor: maintainer,
+        head_repository: { full_name: "mallory/repo" },
+      });
+      expect(toolState.untrustedTextReason).toMatch(
+        /CI logs of workflow run 1 \(from fork mallory\/repo\)/,
+      );
+    });
+
+    it("marks a run whose head repository is not known", async () => {
+      const { toolState } = await read({ actor: maintainer, head_repository: null });
+      expect(toolState.untrustedTextReason).toMatch(/head repository unknown/);
+    });
+
+    it("marks a same-repository run of a pull request an outsider wrote", async () => {
+      const { toolState } = await read({ actor: maintainer, pull_requests: [{ number: 9 }] });
+      expect(toolState.untrustedTextReason).toMatch(/of pull request #9 written by @mallory/);
+    });
+
+    it("leaves a same-repository run of a writer's pull request unmarked", async () => {
+      const { toolState } = await read({ actor: maintainer, pull_requests: [{ number: 3 }] });
+      expect(toolState.untrustedTextReason).toBeUndefined();
+    });
+
+    it("marks when the pull request's author cannot be read", async () => {
+      const { ctx, toolState, octokit } = makeCtx(
+        [{ id: 1, conclusion: "failure", actor: maintainer, pull_requests: [{ number: 3 }] }],
+        failedJob,
+      );
+      octokit.rest.pulls.get.mockRejectedValueOnce(new Error("404"));
+      await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+      expect(toolState.untrustedTextReason).toMatch(/author unknown/);
+    });
   });
 });

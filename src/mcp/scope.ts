@@ -73,11 +73,19 @@ export function isRunBound(ctx: ScopeContext): boolean {
 
 /**
  * The PR/issue a bound run writes to: the triggering one, or, on a standalone run
- * that read outsider text, the pull request it checked out (`checkout_pr` is where
- * such a run reads that PR's text). undefined = nothing to write to.
+ * that read outsider text, the first pull request it checked out (`checkout_pr` is where
+ * such a run reads that PR's text; a later checkout does not move it). undefined = nothing to write to.
  */
 function boundTarget(ctx: ScopeContext): number | undefined {
-  return scopedTarget(ctx) ?? ctx.toolState.commentableLinesPullNumber;
+  return scopedTarget(ctx) ?? ctx.toolState.boundPullNumber;
+}
+
+/**
+ * Note a pull request the run checked out. Only the first is kept: a later `checkout_pr`
+ * is still allowed but cannot move the pull request a marked run may write to.
+ */
+export function recordCheckedOutPull(ctx: ScopeContext, pullNumber: number): void {
+  ctx.toolState.boundPullNumber ??= pullNumber;
 }
 
 /** true when `target` is the run's triggering issue/PR (or, once marked, its checked-out PR) or one it created. */

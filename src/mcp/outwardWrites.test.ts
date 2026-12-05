@@ -9,6 +9,7 @@
 import { tmpdir } from "node:os";
 import type { FastMCP } from "fastmcp";
 import { describe, expect, it, vi } from "vitest";
+import { recordCheckedOutPull } from "#app/mcp/scope";
 import { buildOrchestratorTools, type ToolContext } from "#app/mcp/server";
 import { type ArkwardenTool, addTools, guardOutwardWrite } from "#app/mcp/shared";
 import { initToolState } from "#app/toolState";
@@ -263,7 +264,7 @@ describe("review tools stay on the run's pull request once outsider text was rea
   /** a standalone run (no triggering PR) that checked out PR 7 and read an outsider's text. */
   function markedStandaloneCtx(): ToolContext {
     const ctx = makeCtx(REASON);
-    ctx.toolState.commentableLinesPullNumber = 7;
+    recordCheckedOutPull(ctx, 7);
     return ctx;
   }
 
@@ -289,6 +290,27 @@ describe("review tools stay on the run's pull request once outsider text was rea
       expect(result.content[0]?.text).toContain("this run is scoped to #7; refusing to");
     }
     expect(graphql).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the first checked-out pull request when the model checks out another", async () => {
+    const graphql = vi.fn(async () => ({ node: { pullRequest: { number: 9 } } }));
+    const ctx = markedStandaloneCtx();
+    // a second checkout_pr, on a PR the model chose, records its pull number again
+    recordCheckedOutPull(ctx, 9);
+    (ctx as unknown as { octokit: unknown }).octokit = { graphql };
+    const tools = served(ctx);
+    const reply = await call(tools.get("reply_to_review_comment") as ArkwardenTool, {
+      pull_number: 9,
+      comment_id: 1,
+      body: "done",
+    });
+    const thread = await call(tools.get("resolve_review_thread") as ArkwardenTool, {
+      thread_id: "T_1",
+    });
+    for (const result of [reply, thread]) {
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("this run is scoped to #7; refusing to");
+    }
   });
 
   it("refuses everything when the marked run has no pull request of its own", async () => {
