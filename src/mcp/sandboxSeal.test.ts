@@ -611,6 +611,15 @@ describe("harness assets written under a temp dir an earlier sandbox could write
     expect(statSync(path).mode & 0o777).toBe(0o755);
   });
 
+  it("writeHarnessFile tightens the mode of an existing, looser file", () => {
+    const path = join(dir, "arkwarden-loose.json");
+    writeFileSync(path, "old");
+    chmodSync(path, 0o666);
+    writeHarnessFile(path, "{}", 0o600);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(readFileSync(path, "utf8")).toBe("{}");
+  });
+
   it("writeHarnessFile creates the file when nothing was pre-created", () => {
     const path = join(dir, "arkwarden-new.json");
     writeHarnessFile(path, "{}", 0o644);
@@ -703,6 +712,34 @@ describe("harness assets written under a temp dir an earlier sandbox could write
     it("refuses a directory outside the root", () => {
       expect(() => mkdirWithin(root, join(outside, "made"))).toThrow(/outside the workspace/);
       expect(existsSync(join(outside, "made"))).toBe(false);
+    });
+
+    it("accepts a workspace root reached through a symlink, whichever name the paths use", () => {
+      const linkedRoot = join(dir, "linked-workspace");
+      symlinkSync(root, linkedRoot);
+      const nested = join(linkedRoot, "compliance", "deep");
+      mkdirWithin(linkedRoot, nested);
+      writeHarnessFile(join(nested, "a.json"), "{}", 0o644, linkedRoot);
+      expect(readFileSync(join(root, "compliance", "deep", "a.json"), "utf8")).toBe("{}");
+      // the same tree named by its real path while the root is the link
+      const real = join(root, "compliance", "real");
+      mkdirWithin(linkedRoot, real);
+      writeHarnessFile(join(real, "b.json"), "{}", 0o644, linkedRoot);
+      expect(readFileSync(join(real, "b.json"), "utf8")).toBe("{}");
+    });
+
+    it("still refuses a link planted inside a root that is itself reached through a link", () => {
+      const linkedRoot = join(dir, "linked-workspace");
+      symlinkSync(root, linkedRoot);
+      symlinkSync(outside, join(root, "compliance"));
+      expect(() => mkdirWithin(linkedRoot, join(linkedRoot, "compliance", "made"))).toThrow(
+        /outside the workspace/,
+      );
+      expect(existsSync(join(outside, "made"))).toBe(false);
+      expect(() =>
+        writeHarnessFile(join(linkedRoot, "compliance", "a.json"), "evil", 0o644, linkedRoot),
+      ).toThrow(/outside the workspace/);
+      expect(existsSync(join(outside, "a.json"))).toBe(false);
     });
   });
 
