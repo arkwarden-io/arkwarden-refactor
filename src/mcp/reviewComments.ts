@@ -5,10 +5,12 @@ import { isTransientServerError, retry } from "@arkwarden/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import type { ThreadSpan } from "#app/mcp/reviewDedup";
 import { type CommentMarker, isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
+import type { ToolState } from "#app/toolState";
 import { getTempDir } from "#app/utils/env";
 import { resolveBodyAssets } from "#app/utils/github/body";
 import { stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
@@ -55,7 +57,8 @@ query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
               startLine
               originalLine
               originalStartLine
-              author { login }
+              author { login __typename }
+              authorAssociation
               pullRequestReview {
                 databaseId
                 author { login }
@@ -239,7 +242,9 @@ export type ReviewThreadComment = {
   startLine: number | null;
   originalLine: number | null;
   originalStartLine: number | null;
-  author: { login: string } | null;
+  author: { login: string; __typename?: string } | null;
+  /** GraphQL `authorAssociation`: whether the author can write to the repository */
+  authorAssociation?: string | null;
   pullRequestReview: {
     databaseId: number | null;
     author: { login: string } | null;
@@ -586,7 +591,13 @@ export function buildThreadBlocks(
       block.push(
         `\`\`\`\`comment author=${author} id=${comment.fullDatabaseId ?? "unknown"} review=${comment.pullRequestReview?.databaseId ?? "unknown"} thread=${thread.id}${formatReactionCounts(comment)}${marker}`,
       );
-      block.push(comment.body || "(no comment body)");
+      // anyone with an account can write this: it is quoted as data, and a run of
+      // four backticks in it cannot close the block it sits in
+      block.push(
+        comment.body
+          ? fenceThirdParty("review comment", author, comment.body.replace(/`{4,}/g, "```"))
+          : "(no comment body)",
+      );
       block.push("````");
       block.push("");
     }
@@ -712,6 +723,8 @@ interface GetReviewDataInput {
   approvedBy?: string | undefined;
   tmpdir: string;
   githubToken: string;
+  /** the run's state, told when the review is by someone with no write access */
+  toolState?: Pick<ToolState, "untrustedTextReason"> | undefined;
 }
 
 // pure formatter: takes already-fetched GitHub responses and produces the
@@ -777,7 +790,7 @@ export function formatReviewData(input: FormatReviewDataInput):
     pullNumber: input.pullNumber,
     reviewId: input.reviewId,
     reviewer,
-    reviewBody,
+    reviewBody: fenceThirdParty("review body", reviewer, reviewBody),
   });
 
   return { threadBlocks, reviewer, formatted };
@@ -807,6 +820,30 @@ async function getReviewData(input: GetReviewDataInput): Promise<
     getReviewThreads(input),
   ]);
   const { threads, truncated } = threadsResult;
+
+  if (input.toolState) {
+    const run = {
+      toolState: input.toolState,
+      octokit: input.octokit,
+      repo: { owner: input.owner, name: input.name },
+    };
+    const rev = review.data;
+    await noteReadFrom(
+      run,
+      { login: rev.user?.login, association: rev.author_association, type: rev.user?.type },
+      `review ${input.reviewId}`,
+    );
+    for (const thread of threads) {
+      for (const c of thread.comments?.nodes ?? []) {
+        if (!c) continue;
+        await noteReadFrom(
+          run,
+          { login: c.author?.login, association: c.authorAssociation, type: c.author?.__typename },
+          `a review comment on PR #${input.pullNumber}`,
+        );
+      }
+    }
+  }
 
   // skip listFiles when there are no threads — prFiles is only used for
   // building thread blocks, and an empty array short-circuits below.
@@ -880,6 +917,7 @@ export function GetReviewCommentsTool(ctx: GitHubToolContext) {
         approvedBy,
         tmpdir: ctx.tmpdir,
         githubToken: ctx.githubInstallationToken,
+        toolState: ctx.toolState,
       });
 
       if (!result) {
@@ -950,16 +988,34 @@ export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
         headers: { accept: "application/vnd.github.full+json" },
       });
 
+      for (const review of reviews) {
+        // an empty review is a thread reply wrapper: no text of the author's own
+        if (!review.body) continue;
+        await noteReadFrom(
+          ctx,
+          {
+            login: review.user?.login,
+            association: review.author_association,
+            type: review.user?.type,
+          },
+          `a review of PR #${params.pull_number}`,
+        );
+      }
+
       const processedReviews = await Promise.all(
         reviews.map(async (review) => ({
           id: review.id,
           node_id: review.node_id,
-          body: await resolveBodyAssets({
-            body: review.body,
-            bodyHtml: review.body_html,
-            tmpdir: ctx.tmpdir,
-            githubToken: ctx.githubInstallationToken,
-          }),
+          body: fenceThirdParty(
+            "review body",
+            review.user?.login,
+            await resolveBodyAssets({
+              body: review.body,
+              bodyHtml: review.body_html,
+              tmpdir: ctx.tmpdir,
+              githubToken: ctx.githubInstallationToken,
+            }),
+          ),
           state: review.state,
           user: review.user?.login,
           submitted_at: review.submitted_at,

@@ -112,7 +112,7 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
   // The agent that edited this file read attacker-controlled text (a fork's pull
   // request, a comment from a non-collaborator), and what it writes is served to
   // later runs of the repository. Nothing from such a run is persisted.
-  const untrusted = untrustedTreeReason();
+  const untrusted = untrustedTreeReason() ?? ctx.toolState.untrustedTextReason;
   if (untrusted) {
     log.info(`» learnings not saved: ${untrusted}`);
     return;

@@ -437,6 +437,14 @@ export function PushBranchTool(ctx: GitToolContext) {
       }
       assertWritableMode(ctx, "push_branch");
 
+      // text from somebody without write access steers what the model writes: nothing it
+      // commits after reading it leaves the machine
+      if (ctx.toolState.untrustedTextReason !== undefined) {
+        throw new Error(
+          `push blocked: ${ctx.toolState.untrustedTextReason}. Nothing is pushed for the rest of this run; ask a maintainer to start a new run if the change should go out.`,
+        );
+      }
+
       const branch = branchName || gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
       // check the resolved branch too — rev-parse could surface a weird current
       // branch name that would otherwise bypass the user-facing check. use

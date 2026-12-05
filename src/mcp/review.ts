@@ -41,7 +41,7 @@ import {
   partitionDuplicateComments,
   type ThreadSpan,
 } from "#app/mcp/reviewDedup";
-import { renderCommentMarker } from "#app/mcp/reviewMarkers";
+import { neutralizeEngineSyntax, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import {
   type CommentKind,
   classifyComments,
@@ -606,6 +606,23 @@ function emptyCommentRefusal(refused: SubmittedComment[]): Error {
   );
 }
 
+/**
+ * A `suggestion` goes inside the engine's own fence, so it may not carry a
+ * fence of its own (the apply command would read the text up to it, short of
+ * what the prover re-scanned) or an engine marker. Neither occurs in code.
+ */
+function refuseSuggestionSyntax(comments: readonly SubmittedComment[]): void {
+  const bad = comments.filter(
+    (c) => c.suggestion !== undefined && /```|<!--\s*arkwarden:/i.test(c.suggestion),
+  );
+  if (bad.length === 0) return;
+  const where = bad.map((c) => `\`${c.path}:${c.line}\``).join(", ");
+  throw new Error(
+    `refusing ${bad.length} inline comment(s) whose \`suggestion\` holds a code fence or an engine marker: ${where}. ` +
+      "put only the replacement lines in `suggestion` and explain in `body`. nothing was submitted.",
+  );
+}
+
 /** Each comment once, in the order first sent. */
 function uniqueComments(comments: SubmittedComment[]): SubmittedComment[] {
   const seen = new Set<string>();
@@ -669,6 +686,7 @@ export function StageReviewTool(ctx: GitHubWriteToolContext) {
           : { pullNumber: pull_number, comments: [], dismissed: [] };
       const emptied = refuseEmptyComments(ctx, comments);
       if (emptied.refused.length > 0) throw emptyCommentRefusal(emptied.refused);
+      refuseSuggestionSyntax(emptied.kept);
       staged.comments = uniqueComments([...staged.comments, ...emptied.kept]);
       staged.dismissed = uniqueDismissals([...staged.dismissed, ...dismissed]);
       ctx.toolState.stagedReview = staged;
@@ -726,6 +744,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       const fromStage = staged?.pullNumber === pull_number ? staged : undefined;
       const sent = refuseEmptyComments(ctx, reviewInput.comments ?? []);
       if (sent.refused.length > 0) throw emptyCommentRefusal(sent.refused);
+      refuseSuggestionSyntax(sent.kept);
       const comments = uniqueComments([...(fromStage?.comments ?? []), ...sent.kept]);
       const dismissed = uniqueDismissals([
         ...(fromStage?.dismissed ?? []),
@@ -1069,7 +1088,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // limit ranks it by, whatever marker the reviewer gave it
       const findingSeverity = new Map<ReviewComment, Severity>();
       const reviewComments = auditedComments.map((comment, index) => {
-        let commentBody = fixDoubleEscapedString(comment.body || "");
+        // the engine's marker and suggestion block are appended below and are the
+        // only ones the apply command may read: the model's own text carries none
+        let commentBody = neutralizeEngineSyntax(fixDoubleEscapedString(comment.body || ""));
         if (comment.suggestion !== undefined) {
           const proof = proofs.get(index);
           const suggestionBlock = proof
