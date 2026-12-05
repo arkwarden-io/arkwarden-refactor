@@ -175,7 +175,12 @@ PyPI publish would go through. So the control is the pair: the allow-list, and a
 carries **no GitHub or package-registry token** (`GITHUB_TOKEN`, `GH_TOKEN`, `NPM_TOKEN`,
 `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and the like are removed by name, even when the workflow's env
 allow-list names one; see "The agent never sees a secret"). A credential the agent finds on disk is
-what the sandbox's mounts and the file-tool denies are for. The Go module proxy
+what the sandbox's mounts and the file-tool denies are for: the runner user's `~/.config`, `~/.aws`,
+`~/.azure`, `~/.docker`, `~/.kube`, `~/.ssh`, `~/.gnupg`, `~/.terraform.d` and the plain-text
+credential files (`~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.terraformrc`) are covered by an
+empty file system in the shell, so it does not see them, and a shell that cannot cover one does not start.
+A credential a step left elsewhere (in the workspace, say) is still readable, and the allow-list does not stop
+an upload made with a token the attacker supplies. The Go module proxy
 (`proxy.golang.org`, `sum.golang.org`) is **not** a default, because it fetches any module path from any
 origin on a client's behalf, so a module path can carry data out. A repository that runs Go or Terratest
 adds both with `shell_network_allow`, accepting that.

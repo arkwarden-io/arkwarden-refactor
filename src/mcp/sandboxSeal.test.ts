@@ -147,6 +147,38 @@ describe("homeSealCommands", () => {
     expect(script).toContain("exit 125");
   });
 
+  it("covers the credential directories and files under the home so the shell cannot read them", () => {
+    const script = homeSealCommands("/home/runner", ["/home/runner/work/repo"], MOUNT, exists);
+    for (const dir of [".config", ".aws", ".azure", ".docker", ".kube", ".ssh", ".gnupg"]) {
+      expect(script).toContain(
+        `[ ! -d '/home/runner/${dir}' ] || '${MOUNT}' -t tmpfs -o ro tmpfs '/home/runner/${dir}'`,
+      );
+    }
+    for (const file of [".netrc", ".npmrc", ".git-credentials"]) {
+      expect(script).toContain(
+        `[ ! -f '/home/runner/${file}' ] || '${MOUNT}' --bind /dev/null '/home/runner/${file}'`,
+      );
+    }
+    // after the home is read-only, so the covers sit on top of it
+    expect(script.indexOf("-t tmpfs")).toBeGreaterThan(
+      script.indexOf("remount,bind,ro '/home/runner'"),
+    );
+    // one that cannot be covered ends the launch
+    expect(script).toContain("so the shell was not started");
+  });
+
+  it("does not cover a credential path that holds or contains a workspace", () => {
+    const script = homeSealCommands(
+      "/home/runner",
+      ["/home/runner/.config/work", "/home/runner/.ssh"],
+      MOUNT,
+      exists,
+    );
+    expect(script).not.toContain("tmpfs -o ro tmpfs '/home/runner/.config'");
+    expect(script).not.toContain("tmpfs -o ro tmpfs '/home/runner/.ssh'");
+    expect(script).toContain("tmpfs -o ro tmpfs '/home/runner/.aws'");
+  });
+
   it("leaves a workspace outside the home alone", () => {
     const script = homeSealCommands("/home/runner", ["/github/workspace"], MOUNT, exists);
     expect(script).not.toContain("/github/workspace");

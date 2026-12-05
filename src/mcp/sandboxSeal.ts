@@ -486,6 +486,30 @@ export function reenterCommand(cwd: string): string {
 }
 
 /**
+ * Directories and files under the runner's real home that hold credentials a step may have
+ * left there: the CLIs' config (`gh`, gcloud and the rest live in `.config`), the cloud
+ * credentials, the container and cluster configs, ssh and gpg keys, and the plain-text
+ * credential files of git, npm, pip, Terraform and curl.
+ */
+const HOME_HIDDEN_DIRS = [
+  ".config",
+  ".aws",
+  ".azure",
+  ".docker",
+  ".kube",
+  ".ssh",
+  ".gnupg",
+  ".terraform.d",
+] as const;
+const HOME_HIDDEN_FILES = [
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".terraformrc",
+] as const;
+
+/**
  * The commands that make the runner's real home directory read-only for the shell, which
  * has a home of its own (see `shellHomeEnv`). What a command writes into the runner's home
  * is what the engine's unsandboxed spawns read afterwards (`~/.gitconfig`, `~/.terraformrc`,
@@ -496,6 +520,13 @@ export function reenterCommand(cwd: string): string {
  * bound recursively again and remounted writable. Run it after `sealCommands`, so the seals
  * below the home survive in the copy. Empty for a home that is not an absolute directory
  * path, is `/`, is itself a workspace, or does not exist.
+ *
+ * Read-only is not enough for what a step left there to be read: the shell can still send
+ * what it reads to an allowed host. The credential directories and files of
+ * `HOME_HIDDEN_DIRS` / `HOME_HIDDEN_FILES` are therefore covered by an empty read-only
+ * tmpfs (or `/dev/null`) after the home is sealed, so the shell sees nothing in them. The
+ * shell has a home of its own and uses none of them. A path that holds or sits inside a
+ * workspace is left alone, and one that exists but cannot be covered ends the launch.
  */
 export function homeSealCommands(
   home: string | undefined,
@@ -519,10 +550,27 @@ export function homeSealCommands(
   const message = shSingleQuote(
     `the sandbox could not make ${root} read-only, so the shell was not started`,
   );
+  const hide = (name: string, kind: "dir" | "file"): string[] => {
+    const path = join(root, name);
+    if (spaces.some((ws) => within(ws, path) || within(path, ws))) return [];
+    const p = shSingleQuote(path);
+    const failed = shSingleQuote(
+      `the sandbox could not hide ${path} from the shell, so the shell was not started`,
+    );
+    const cover =
+      kind === "dir"
+        ? `${m} -t tmpfs -o ro tmpfs ${p} 2>/dev/null`
+        : `${m} --bind /dev/null ${p} 2>/dev/null`;
+    return [
+      `[ ! -${kind === "dir" ? "d" : "f"} ${p} ] || ${cover} || { echo ${failed} >&2; exit ${SEAL_FAILED_STATUS}; };`,
+    ];
+  };
   return [
     `${m} --rbind ${q} ${q} 2>/dev/null && ${m} -o remount,bind,ro ${q} 2>/dev/null;`,
     ...writable,
     `{ [ ! -w ${q} ] || { echo ${message} >&2; exit ${SEAL_FAILED_STATUS}; }; };`,
+    ...HOME_HIDDEN_DIRS.flatMap((name) => hide(name, "dir")),
+    ...HOME_HIDDEN_FILES.flatMap((name) => hide(name, "file")),
   ].join(" ");
 }
 
