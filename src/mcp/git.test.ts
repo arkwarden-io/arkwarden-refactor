@@ -99,6 +99,7 @@ type CtxOverrides = {
   event?: Record<string, unknown>;
   refreshGitToken?: (stale: string) => Promise<string>;
   selectedMode?: string;
+  untrustedTextReason?: string;
 };
 
 function makeCtx(over: CtxOverrides = {}): ToolContext {
@@ -118,6 +119,7 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
       pushDest: over.pushDest,
       prepushFailureCount: over.prepushFailureCount ?? 0,
       selectedMode: over.selectedMode,
+      untrustedTextReason: over.untrustedTextReason,
     },
   } as unknown as ToolContext;
 }
@@ -1037,6 +1039,18 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("read-only");
+  });
+
+  it("refuses to push once the run has read text from somebody without write access", async () => {
+    const reason =
+      "this run read a comment on #7 written by @mallory (none), who has no write access to the repository";
+    happyDispatch();
+    const t = PushBranchTool(featureCtx({ untrustedTextReason: reason }));
+    const result = await runTool(t, { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("push blocked");
+    expect(textOf(result)).toContain(reason);
+    expect(mocks.$).not.toHaveBeenCalled();
   });
 
   it("rejects special-ref branch names before touching git", async () => {
