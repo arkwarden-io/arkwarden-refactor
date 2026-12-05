@@ -55,7 +55,7 @@ jobs:
           terraform_wrapper: false
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
           cache: true
       # checkov takes most of a minute to install; its environment is cached per
       # version and Python, so the install runs only when either changes.
@@ -91,7 +91,7 @@ jobs:
       - name: Upload SARIF to Code Scanning
         if: always() && steps.arkwarden.outputs.findings-sarif-path != ''
         continue-on-error: true # tolerate GHAS/code-scanning not being enabled
-        uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ steps.arkwarden.outputs.findings-sarif-path }}
           category: arkwarden
