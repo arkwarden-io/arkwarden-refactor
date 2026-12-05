@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { formatFilesWithLineNumbers } from "#app/mcp/checkout";
-import { fenceThirdParty } from "#app/mcp/outsiderText";
+import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -29,6 +29,13 @@ export function CommitInfoTool(ctx: GitHubToolContext) {
 
       const data = response.data;
       const files = data.files ?? [];
+
+      // the message is the author's text; a commit email with no GitHub account is unknown
+      await noteReadFrom(
+        ctx,
+        { login: data.author?.login, type: data.author?.type },
+        `commit ${data.sha.slice(0, 7)}`,
+      );
 
       // format diff with line numbers and write to file
       const formatResult = formatFilesWithLineNumbers(files);
