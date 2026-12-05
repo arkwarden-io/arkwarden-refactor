@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("#app/utils/cli", () => ({ log: { info: vi.fn(), warning: vi.fn(), debug: vi.fn() } }));
 
@@ -45,6 +45,14 @@ function host(
     elicit: ReturnType<typeof vi.fn>;
   };
 }
+
+// an interactive run unless a test says otherwise: CI and the Action set these on a runner,
+// and an unattended run is never asked
+beforeEach(() => {
+  vi.stubEnv("CI", "");
+  vi.stubEnv("GITHUB_ACTIONS", "");
+});
+afterEach(() => vi.unstubAllEnvs());
 
 const state = (): ToolState => ({}) as ToolState;
 const ask = (toolState: ToolState, h: ElicitationHost | undefined, recompute = () => PLAN) =>

@@ -11,6 +11,26 @@ function run(sessions: { sessionId?: string; clientCapabilities: unknown }[], se
 }
 
 describe("withClientCapabilities", () => {
+  it("changes nothing a client sees when it lists tools: only execute is replaced", () => {
+    const tool = {
+      name: "t",
+      description: "d",
+      parameters: { a: 1 },
+      annotations: { readOnlyHint: true },
+      mutates: true,
+      reach: "git",
+      execute: async () => "x",
+    };
+    const wrapped = withClientCapabilities(
+      { sessions: [] } as never,
+      tool as unknown as ArkwardenTool,
+    );
+    const { execute: before, ...rest } = tool;
+    const { execute: after, ...wrappedRest } = wrapped;
+    expect(wrappedRest).toEqual(rest);
+    expect(after).not.toBe(before);
+  });
+
   const caps = { elicitation: { form: {} } };
 
   it("gives a tool the capabilities of the only session", async () => {
