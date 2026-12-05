@@ -79,3 +79,30 @@ describe("shellEnv", () => {
     expect(isPublishCredentialName("PATH")).toBe(false);
   });
 });
+
+describe("shellEnv credential file pointers", () => {
+  const POINTERS = [
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_GHA_CREDS_PATH",
+    "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AZURE_CONFIG_DIR",
+    "AZURE_FEDERATED_TOKEN_FILE",
+    "KUBECONFIG",
+    "DOCKER_CONFIG",
+    "NPM_CONFIG_USERCONFIG",
+  ];
+
+  it("drops the variables that point at a credential file, even one the workflow allow-listed", () => {
+    for (const name of POINTERS) vi.stubEnv(name, "/work/gha-creds-1.json");
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("PATH", "/usr/bin");
+    setEnvAllowlist(POINTERS.join("\n"));
+    for (const mode of ["restricted", "inherit"] as const) {
+      const env = shellEnv(mode);
+      for (const name of POINTERS) expect(env, `${mode} ${name}`).not.toHaveProperty(name);
+      expect(env.CI).toBe("true");
+    }
+  });
+});
