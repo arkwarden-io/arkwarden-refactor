@@ -217,6 +217,12 @@ export interface ToolState {
   // target issue/PR. signals the progress comment is now redundant chrome so
   // run-end cleanup deletes it even though report_progress finalized.
   answerCommentPosted?: boolean;
+  // why this run read text from somebody with no write access (an outsider's issue
+  // comment, PR body or review thread), when it did: it then persists no learnings
+  untrustedTextReason?: string;
+  // ids of the comments create_issue_comment posted this session: the run's own,
+  // so edit_issue_comment may change them whatever account the token posts as
+  ownCommentIds?: Set<number>;
   // set by select_mode when Plan + issue_number and plan-comment API returns existing plan (for report_progress target_plan_comment)
   existingPlanCommentId?: number;
   previousPlanBody?: string;

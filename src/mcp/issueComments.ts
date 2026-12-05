@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/github/body";
 
@@ -26,16 +27,32 @@ export function GetIssueCommentsTool(ctx: GitHubToolContext) {
       });
 
       const processedComments = await Promise.all(
-        comments.map(async (comment) => ({
-          id: comment.id,
-          body: await resolveBodyAssets({
-            body: comment.body,
-            bodyHtml: comment.body_html,
-            tmpdir: ctx.tmpdir,
-            githubToken: ctx.githubInstallationToken,
-          }),
-          user: comment.user?.login,
-        })),
+        comments.map(async (comment) => {
+          // anyone who can comment can write here: fence it, and note who wrote it
+          await noteReadFrom(
+            ctx,
+            {
+              login: comment.user?.login,
+              association: comment.author_association,
+              type: comment.user?.type,
+            },
+            `a comment on #${issue_number}`,
+          );
+          return {
+            id: comment.id,
+            body: fenceThirdParty(
+              "issue comment",
+              comment.user?.login,
+              await resolveBodyAssets({
+                body: comment.body,
+                bodyHtml: comment.body_html,
+                tmpdir: ctx.tmpdir,
+                githubToken: ctx.githubInstallationToken,
+              }),
+            ),
+            user: comment.user?.login,
+          };
+        }),
       );
 
       return {

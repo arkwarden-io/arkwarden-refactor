@@ -1,6 +1,8 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { resolveBodyAssets } from "#app/utils/github/body";
 
 const IssueInfo = type({
@@ -31,6 +33,12 @@ export function IssueInfoTool(ctx: GitHubToolContext) {
         githubToken: ctx.githubInstallationToken,
       });
 
+      await noteReadFrom(
+        ctx,
+        { login: data.user?.login, association: data.author_association, type: data.user?.type },
+        `issue #${issue_number}`,
+      );
+
       // set issue context
       ctx.toolState.issueNumber = issue_number;
 
@@ -45,8 +53,8 @@ export function IssueInfoTool(ctx: GitHubToolContext) {
       return {
         number: data.number,
         url: data.html_url,
-        title: data.title,
-        body: body,
+        title: neutralizeMarkup(data.title),
+        body: fenceThirdParty("issue body", data.user?.login, body),
         state: data.state,
         locked: data.locked,
         labels: data.labels?.map((label) => (typeof label === "string" ? label : label.name)),
