@@ -102,11 +102,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Same version + checksum discipline as the plan-oracle job, and the same
-      # 1.16.4 the Dockerfile ships, so "terraform" means one thing everywhere.
+      # 1.17.3 the Dockerfile ships, so "terraform" means one thing everywhere.
       - name: Install terraform (pinned + checksum-verified)
         env:
-          TF_VERSION: "1.16.4"
-          TF_SHA256: "dc94af0eef1147718ad7c8daea792ed199e3e0492eec180d0adafa2a65a879df"
+          TF_VERSION: "1.17.3"
+          TF_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
         run: |
           set -euo pipefail
           url="https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
@@ -128,12 +128,12 @@ jobs:
       # shipped image runs. The action verifies the release checksum itself.
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
-          tflint_version: v0.64.0
+          tflint_version: v0.66.0
       # captured, not piped — see the terraform step above for why.
       - run: |
           tflint_version="$(tflint --version)"
-          [[ "$tflint_version" == *"0.64.0"* ]] || {
-            echo "::error::expected tflint 0.64.0, got: ${tflint_version%%$'\n'*}"
+          [[ "$tflint_version" == *"0.66.0"* ]] || {
+            echo "::error::expected tflint 0.66.0, got: ${tflint_version%%$'\n'*}"
             exit 1
           }
 

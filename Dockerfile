@@ -61,18 +61,18 @@ RUN mkdir -p /etc/apt/keyrings \
 # and tests have terraform/tflint/trivy/checkov on PATH. The tools degrade
 # gracefully (reported "skipped") when absent, so this block is only required
 # for the local/dogfood path, not for the action to load.
-# Versions are pinned and the terraform zip is checksum-verified against
-# HashiCorp's published SHA256SUMS. tflint/trivy are installed via their upstream
-# scripts fetched at a RELEASE TAG (not master/main) so a compromise of the
-# upstream default branch can't inject code that runs as root at build time.
+# Versions are pinned and the terraform and tflint zips are checksum-verified
+# against the release's published SHA256SUMS / checksums.txt. trivy is installed
+# via its upstream script fetched at a RELEASE TAG (not master/main) so a
+# compromise of the upstream default branch can't inject code that runs as root
+# at build time. tflint dropped its install script from v0.65.0 on, so its
+# release zip is fetched and verified directly.
 # (This is the local dogfood image only — see the SECURITY BOUNDARY NOTE below —
 # but pinning costs nothing and keeps the build reproducible.)
 #
-# PINNING THE SCRIPT IS NOT PINNING THE TOOL. Both upstream installers default to
-# floating-latest and take the version out-of-band: tflint's reads $TFLINT_VERSION
-# from the ENVIRONMENT (a plain shell assignment here would NOT reach it — it must
-# be exported onto the `bash` child), and trivy's takes the tag as a trailing
-# POSITIONAL argument. Without both, this RUN installs whatever shipped today —
+# PINNING THE SCRIPT IS NOT PINNING THE TOOL. trivy's upstream installer defaults
+# to floating-latest and takes the tag as a trailing POSITIONAL argument. Without
+# it, this RUN installs whatever shipped today —
 # exactly the exposure that made the March 2026 backdoored-trivy window dangerous.
 # checkov is pinned with `==` for the same reason, and lives in its own venv
 # (/opt/checkov): Ubuntu 26.04 ships python3-packaging, which pip cannot replace.
@@ -85,19 +85,22 @@ RUN mkdir -p /etc/apt/keyrings \
 # breaks the build instead of silently installing floating-latest.
 # TRIVY_VERSION must stay in step with the `version:` pin the templates ship
 # (README.md, docs/i18n/README.<lang>.md, examples/**); update both together.
-ARG TF_VERSION=1.16.4
-ARG TFLINT_VERSION=v0.64.0
+ARG TF_VERSION=1.17.3
+ARG TFLINT_VERSION=v0.66.0
 ARG TRIVY_VERSION=v0.74.0
 ARG CHECKOV_VERSION=3.3.22
 
 RUN ARCH="$(dpkg --print-architecture)" \
-    && export TFLINT_VERSION \
     && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${ARCH}.zip" -o "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" \
     && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_SHA256SUMS" -o /tmp/terraform.sums \
     && (cd /tmp && grep "terraform_${TF_VERSION}_linux_${ARCH}.zip" terraform.sums | sha256sum -c -) \
     && unzip -q "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" -d /usr/local/bin \
     && rm "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" /tmp/terraform.sums \
-    && curl -fsSL "https://raw.githubusercontent.com/terraform-linters/tflint/${TFLINT_VERSION}/install_linux.sh" | bash \
+    && curl -fsSL "https://github.com/terraform-linters/tflint/releases/download/${TFLINT_VERSION}/tflint_linux_${ARCH}.zip" -o "/tmp/tflint_linux_${ARCH}.zip" \
+    && curl -fsSL "https://github.com/terraform-linters/tflint/releases/download/${TFLINT_VERSION}/checksums.txt" -o /tmp/tflint.sums \
+    && (cd /tmp && grep " tflint_linux_${ARCH}.zip\$" tflint.sums | sha256sum -c -) \
+    && unzip -q "/tmp/tflint_linux_${ARCH}.zip" -d /usr/local/bin \
+    && rm "/tmp/tflint_linux_${ARCH}.zip" /tmp/tflint.sums \
     && curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_VERSION}/contrib/install.sh" | sh -s -- -b /usr/local/bin "${TRIVY_VERSION}" \
     && apt-get update -qq \
     && apt-get install -qq -y --no-install-recommends python3-venv \
