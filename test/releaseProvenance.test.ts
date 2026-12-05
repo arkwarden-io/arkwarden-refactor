@@ -30,7 +30,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { ENV_PREFIX, PRODUCT_SLUG } from "#app/brand";
+import { CLI_BIN, ENV_PREFIX, PRODUCT_SLUG } from "#app/brand";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const workflow = readFileSync(join(repoRoot, ".github", "workflows", "release.yml"), "utf8");
@@ -181,7 +181,7 @@ describe("README documents how to verify a release", () => {
   it("gives the signature verification commands", () => {
     // A signature nobody knows how to check is decoration. This is also the
     // artefact set a CRA / procurement dossier points at.
-    expect(readme).toContain(`${PRODUCT_SLUG} verify-evidence ${SBOM}`);
+    expect(readme).toContain(`${CLI_BIN} verify-evidence ${SBOM}`);
     expect(readme).toMatch(/gh release download/);
   });
 

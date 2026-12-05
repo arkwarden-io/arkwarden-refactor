@@ -1,5 +1,5 @@
 /**
- * `arkwarden mcp` — the LOCAL stdio MCP server.
+ * `arkwarden-refactor mcp` — the LOCAL stdio MCP server.
  *
  * Exposes arkwarden's read-only Terraform intelligence (scan, validate, verify,
  * plan, currency, modules, provider schema, roots) to MCP clients — Claude Code,

@@ -35,7 +35,7 @@ compliance/documentation tool family (until the site page catches up):
   session, the bundle also carries its
   `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
   statement. Signed with a detached Ed25519 `.sig` when `ARKWARDEN_SIGNING_KEY`
-  is set, verifiable offline with `arkwarden verify-evidence <bundle> <sig> <pubkey>`.
+  is set, verifiable offline with `arkwarden-refactor verify-evidence <bundle> <sig> <pubkey>`.
 - `create_pull_request_review` — the review submission. Three mechanical guards sit in front of
   GitHub: a comment whose line misses the diff is **re-anchored** from the verbatim `existing_code`
   snippet when that text occurs exactly once (ambiguous or absent, and it drops as before); a
@@ -64,7 +64,7 @@ compliance/documentation tool family (until the site page catches up):
   resources in one file stay distinct alerts across edits. When `.arkwarden.baseline.json` has a
   resolved ledger, a finding it records as fixed comes back under `reintroduced` (and a SARIF
   `reintroduced` property) — still an ordinary finding that gates as any new one. Create and
-  refresh the baseline with `arkwarden assess --write-baseline`; each write records the accepted
+  refresh the baseline with `arkwarden-refactor assess --write-baseline`; each write records the accepted
   keys that are now gone. Among groups of equal severity, `groups` are ordered reintroduced →
   new in a changed file → new → changed → already accepted, with the band on each group's
   `priority`.

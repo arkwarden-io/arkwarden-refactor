@@ -60,7 +60,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       identifierStyle: "off",
       varFiles: undefined,
       costIncreaseBlockUsd: undefined,
-      // a local `arkwarden mcp` run has no PR/push surface, so the
+      // a local `arkwarden-refactor mcp` run has no PR/push surface, so the
       // allow_replace gate never engages — terraform_plan reports
       // blocked_destructive informationally with push_will_block: false.
       allowReplace: undefined,
@@ -76,7 +76,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       toolsNetwork: parseToolsNetwork(options.toolsNetwork),
       gitleaks: false,
       terratest: false,
-      // a local `arkwarden mcp` user invoking terraform_module_docs has asked
+      // a local `arkwarden-refactor mcp` user invoking terraform_module_docs has asked
       // for the README write (same rationale as the emit_sarif exception), and
       // there is no push surface here for the allow-list to gate.
       docs: true,

@@ -71,7 +71,7 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
  * records `clean`.
  *
  * The string values are kept as-is: the scorecard's `posture` field and the
- * `arkwarden assess --fail-on` gate are both branched on by users.
+ * `arkwarden-refactor assess --fail-on` gate are both branched on by users.
  */
 export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 

@@ -1,5 +1,5 @@
 /**
- * `arkwarden assess [dir]` — the read-only scorecard as a CI gate, without
+ * `arkwarden-refactor assess [dir]` — the read-only scorecard as a CI gate, without
  * the Action.
  *
  * The Assess pipeline already existed in two places: the `Assess` agent mode and

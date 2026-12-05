@@ -150,7 +150,7 @@ env:
 ```
 
 Each artefact then ships with a sibling `.sig` plus the public key + fingerprint embedded in its
-`signature` metadata; verify with `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+`signature` metadata; verify with `arkwarden-refactor verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 Without the secret nothing breaks — artefacts honestly record `"signature": null`.
 
 #### Signed evidence bundle — keyless, kept by the Cloud
@@ -213,7 +213,7 @@ gh release download vX.Y.Z -p 'arkwarden.cdx.json*'
 # 2. Verify the signature offline — no network, no trust in npm or GitHub,
 #    using the public key shipped beside it.
 node -e "const s=require('./arkwarden.cdx.json.sig.json');require('node:fs').writeFileSync('pub.pem',s.public_key)"
-arkwarden verify-evidence arkwarden.cdx.json arkwarden.cdx.json.sig pub.pem
+arkwarden-refactor verify-evidence arkwarden.cdx.json arkwarden.cdx.json.sig pub.pem
 ```
 
 `arkwarden.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from
@@ -248,7 +248,7 @@ machine-generated references next to the code.
 | [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://arkwarden.io/docs/security-model> |
 | [Native rules](docs/native-rules.md)             | The `source: arkwarden` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
-| [MCP server (local)](docs/mcp.md)                | `arkwarden mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://arkwarden.io/docs/mcp>            |
+| [MCP server (local)](docs/mcp.md)                | `arkwarden-refactor mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://arkwarden.io/docs/mcp>            |
 | ArkWarden MCP server                           | `npx -y @arkwarden/mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://arkwarden.io/docs/mcp-cloud>      |
 | [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://arkwarden.io/docs/tools>          |
 | [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |

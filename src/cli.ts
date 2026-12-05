@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import pc from "picocolors";
-import { PRODUCT_SLUG } from "#app/brand";
+import { CLI_BIN } from "#app/brand";
 import { runAssessCli } from "#app/commands/assess";
 import { runExplainCli } from "#app/commands/explain";
 import { runCli as runGhaCli } from "#app/commands/gha";
@@ -13,7 +13,7 @@ import { actionEnv } from "#app/utils/processEnv";
 
 const VERSION = actionEnv.CLI_VERSION ?? "0.0.0";
 const bin = basename(process.argv[1] || "");
-const PROG = bin === "pf" || bin === PRODUCT_SLUG ? bin : PRODUCT_SLUG;
+const PROG = bin === "pf" || bin === CLI_BIN ? bin : CLI_BIN;
 const rawArgs = process.argv.slice(2);
 
 function printMainUsage(stream: typeof console.log): void {
@@ -72,7 +72,7 @@ async function run(): Promise<void> {
 
   if (!command) {
     if (globalParsed["--help"]) {
-      console.log(`${pc.bold(PRODUCT_SLUG)} v${VERSION}\n`);
+      console.log(`${pc.bold(CLI_BIN)} v${VERSION}\n`);
       printMainUsage(console.log);
       process.exit(0);
     }

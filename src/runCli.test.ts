@@ -95,7 +95,7 @@ describe("runArkwardenCli – npx bootstrap path", () => {
     expect(args).toEqual([
       "--yes",
       `--package=${actionPackageJson.name}@${actionPackageJson.version}`,
-      "arkwarden",
+      "arkwarden-refactor",
       "gha",
       "token",
     ]);
@@ -124,7 +124,7 @@ describe("runArkwardenCli – npx bootstrap path", () => {
       "pnpm",
       "dlx",
       `--package=${actionPackageJson.name}@${actionPackageJson.version}`,
-      "arkwarden",
+      "arkwarden-refactor",
       "gha",
     ]);
   });

@@ -125,7 +125,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // needs. the action's own entry point started this process WITHOUT the variables in its
   // environment (`entry.ts` re-execs, see `utils/oidcHandoff`), which is what keeps them out of
   // /proc/<pid>/environ; this drops the in-memory copy and unsets them where a run was not
-  // started that way (Windows, `arkwarden gha` invoked directly). inheritEnv() also denies
+  // started that way (Windows, `arkwarden-refactor gha` invoked directly). inheritEnv() also denies
   // the pair, so this is defence in depth.
   dropOidcCreds();
 

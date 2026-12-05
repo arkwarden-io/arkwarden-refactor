@@ -28,7 +28,7 @@ export function markTreeUntrusted(reason: string): void {
 }
 
 /**
- * The local entry points (`arkwarden assess`, `arkwarden mcp`) are pointed at a
+ * The local entry points (`arkwarden-refactor assess`, `arkwarden-refactor mcp`) are pointed at a
  * directory by a person or by an IDE agent, and cannot tell their own checkout
  * from a third party's clone or a PR branch. Outside CI there is no sandbox, so
  * `init`/`validate`/`plan` and the tree's own scanner config would run as that

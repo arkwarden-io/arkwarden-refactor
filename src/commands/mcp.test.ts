@@ -1,5 +1,5 @@
 /**
- * `arkwarden mcp` — the stdio MCP server entry point.
+ * `arkwarden-refactor mcp` — the stdio MCP server entry point.
  *
  * It had no test. The invariant it exists to protect is narrow and total: from
  * the moment the server starts, **stdout is the JSON-RPC channel**, so a single
@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 const run = (args: string[], over: { showHelp?: boolean } = {}) =>
-  runMcpCli({ args, prog: "arkwarden", ...over });
+  runMcpCli({ args, prog: "arkwarden-refactor", ...over });
 
 /** Run and capture the exit code instead of letting the ExitError escape. */
 async function runExpectingExit(args: string[]): Promise<number> {
@@ -132,7 +132,7 @@ describe("arkwarden mcp — help", () => {
   it("prints usage to stdout and starts no server when showHelp is set", async () => {
     await run([], { showHelp: true });
 
-    expect(stdout.join("\n")).toContain("usage: arkwarden mcp");
+    expect(stdout.join("\n")).toContain("usage: arkwarden-refactor mcp");
     expect(startServer).not.toHaveBeenCalled();
     expect(setLogSinkMock).not.toHaveBeenCalled();
   });
@@ -142,7 +142,7 @@ describe("arkwarden mcp — help", () => {
       stdout.length = 0;
       vi.clearAllMocks();
       await run([flag]);
-      expect(stdout.join("\n"), flag).toContain("usage: arkwarden mcp");
+      expect(stdout.join("\n"), flag).toContain("usage: arkwarden-refactor mcp");
       expect(startServer, flag).not.toHaveBeenCalled();
     }
   });

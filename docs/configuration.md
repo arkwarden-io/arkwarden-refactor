@@ -143,7 +143,7 @@ access — ArkWarden only consumes output another tool produced):
 - `ARKWARDEN_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
   Hand it a **redacted** plan: produce it in the job that holds the cloud role, run
-  `arkwarden redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
+  `arkwarden-refactor redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
   that runs the agent (the raw plan never leaves the credentialed job). See
   [`examples/drift-detect.yml`](../examples/drift-detect.yml) and the
   [security model](security-model.md).
@@ -180,7 +180,7 @@ if you set it but carries no default. The CLI has no limit on the total spawned 
 These are defence in depth — the managed-model spend cap already bounds what a run can cost.
 The action sets no equivalent for the OpenCode harness.
 
-## Explaining a path: `arkwarden explain`
+## Explaining a path: `arkwarden-refactor explain`
 
 Configuration is layered — built-in default, a preset the repo `extends`, the repo's own file, the
 workflow input — and a finding can be waived by a policy entry nobody has re-read since it was
@@ -188,7 +188,7 @@ written. When a scan reports too much or too little, the question is always *whi
 that*.
 
 ```console
-$ arkwarden explain env/prod/main.tf
+$ arkwarden-refactor explain env/prod/main.tf
 path: env/prod/main.tf
 config: .arkwarden.yml (extends arkwarden:strict)
 
