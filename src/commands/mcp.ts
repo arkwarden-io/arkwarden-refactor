@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
-import { PRODUCT_SLUG } from "#app/brand";
+import { CLI_BIN, PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
@@ -32,7 +32,9 @@ function printMcpUsage(params: { stream: typeof console.log; prog: string }): vo
   params.stream("terraform tools — scan, validate, verify, plan, version currency,");
   params.stream("modules, provider schema, roots — to MCP clients like Claude Code,");
   params.stream("Cursor, or Windsurf. example registration:");
-  params.stream(`  claude mcp add ${PRODUCT_SLUG} -- npx -y ${PRODUCT_SLUG} mcp`);
+  params.stream(
+    `  claude mcp add ${PRODUCT_SLUG} -- npx -y -p @${PRODUCT_SLUG}/refactor ${CLI_BIN} mcp`,
+  );
   params.stream("");
   params.stream("options:");
   params.stream("  --cwd <dir>                   workspace to operate on (default: current dir)");
