@@ -1,0 +1,49 @@
+/**
+ * The `workflow_dispatch` recovery lever must publish only what a normal release
+ * would have: a real tag, on main, with a GitHub Release. `tag` is free text, so
+ * without that binding a branch named `vX.Y.Z` whose package.json matches would be
+ * built and published by main's workflow, in the job that holds the OIDC and PAT
+ * credentials. Like releaseProvenance.test.ts this reads the workflow as text.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const workflow = readFileSync(join(repoRoot, ".github", "workflows", "release.yml"), "utf8");
+
+/** The text of one top-level job, up to the next job (two-space indent key) or EOF. */
+function job(name: string): string {
+  const start = workflow.indexOf(`\n  ${name}:\n`);
+  expect(start, `job ${name} must exist`).toBeGreaterThan(-1);
+  const rest = workflow.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}[a-z][a-z-]*:\n/);
+  return next === -1 ? rest : rest.slice(0, next + 1);
+}
+
+describe("release.yml dispatch binding", () => {
+  const verify = job("verify");
+  const publish = job("publish");
+
+  it("checks out the dispatched name as a tag, never as a branch", () => {
+    expect(verify).toMatch(/ref:.*refs\/tags\/\{0\}.*inputs\.tag/);
+    expect(verify).toMatch(/fetch-depth:\s*0/);
+  });
+
+  it("requires the dispatched tag to be a version tag on main with a Release", () => {
+    expect(verify).toMatch(/\^v\[0-9\]\+/);
+    expect(verify).toContain("git merge-base --is-ancestor HEAD origin/main");
+    expect(verify).toContain('gh release view "$TAG_NAME"');
+  });
+
+  it("hands the verified commit to publish, which builds that SHA not a name", () => {
+    expect(verify).toMatch(
+      /outputs:\s*\n(?:\s*#.*\n)*\s*sha:\s*\$\{\{\s*steps\.\w+\.outputs\.sha\s*\}\}/,
+    );
+    const checkout = publish.slice(publish.indexOf("actions/checkout"));
+    const ref = checkout.match(/ref:\s*(.+)/)?.[1] ?? "";
+    expect(ref).toContain("needs.verify.outputs.sha");
+    expect(ref).not.toContain("inputs.tag");
+  });
+});

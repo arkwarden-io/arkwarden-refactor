@@ -87,7 +87,9 @@ gh workflow run release.yml --repo arkwarden-io/arkwarden-refactor -f tag=vX.Y.Z
 
 It runs verify + publish at that tag using the workflow from `main` (a plain
 re-run would use the tagged commit's possibly-broken workflow — that
-distinction has mattered). The publish is idempotent: a version npm already has
+distinction has mattered). `verify` refuses anything that is not a `vX.Y.Z` tag
+reachable from `main` with a GitHub Release, and `publish` builds the SHA `verify`
+approved, so a branch or an unreleased tag cannot be published through the lever. The publish is idempotent: a version npm already has
 is skipped, the SBOM re-attaches with `--clobber`, and the float tags move via
 the PAT (they usually target a non-HEAD commit in recovery — see above).
 
