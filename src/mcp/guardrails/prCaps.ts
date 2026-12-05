@@ -20,6 +20,20 @@ function resolveMaxPrs(ctx: GuardrailContext): number {
 }
 
 /**
+ * Whether a listed PR was opened from a branch of this repository. A fork's branch is named
+ * by whoever owns the fork, so a PR from one on `remediate/x` is not this engine's PR: it
+ * must neither fill the caps nor stand in for a duplicate (the same test `staleFix` applies
+ * to the same population). A PR whose head repository is gone (a deleted fork) has no
+ * `head.repo` and is not this repository's either.
+ */
+function isFromThisRepo(pr: {
+  head: { repo: { id: number } | null };
+  base: { repo: { id: number } };
+}) {
+  return pr.head.repo?.id === pr.base.repo.id;
+}
+
+/**
  * Enforce the per-run PR cap before opening a remediation PR. Throws when the
  * cap is already reached so the agent stops at the configured number of scoped
  * PRs instead of fanning out.
@@ -107,7 +121,9 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
       state: "open",
       per_page: 100,
     });
-    const openRemediation = open.filter((pr) => groupIdFromBranch(pr.head.ref) !== null);
+    const openRemediation = open.filter(
+      (pr) => isFromThisRepo(pr) && groupIdFromBranch(pr.head.ref) !== null,
+    );
     if (openRemediation.length >= concurrentLimit) {
       throw new Error(
         `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} ${PRODUCT_NAME} ` +
@@ -133,7 +149,9 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
     });
     const recentRemediation = recent.data.filter(
       (pr) =>
-        groupIdFromBranch(pr.head.ref) !== null && new Date(pr.created_at).getTime() >= cutoffMs,
+        isFromThisRepo(pr) &&
+        groupIdFromBranch(pr.head.ref) !== null &&
+        new Date(pr.created_at).getTime() >= cutoffMs,
     );
     if (recentRemediation.length >= hourlyLimit) {
       throw new Error(
@@ -212,7 +230,8 @@ export async function assertNotAlreadyProposed(
       per_page: 100,
     });
     const engine = open.filter(
-      (pr) => ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch,
+      (pr) =>
+        isFromThisRepo(pr) && ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch,
     );
     if (engine.length > MAX_OPEN_PRS_COMPARED) {
       log.warning(
