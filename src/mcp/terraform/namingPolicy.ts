@@ -4,7 +4,7 @@
  *
  * ```yaml
  * naming:
- *   preset: azure-caf                                   # Microsoft's abbreviations
+ *   preset: [azure-caf, google-blueprint]               # each vendor's abbreviations
  *   pattern: "{abbr}-{workload}-{env}-{region}-{instance}"  # or the team's own
  *   env: [dev, test, prod]
  *   regions: { uksouth: uks, westeurope: weu }
@@ -13,7 +13,7 @@
  *
  * THE BLOCK IS THE OPT-IN. With no `naming:` block neither cloud-name rule runs.
  * With one, `name-invalid` runs, and `name-off-convention` runs as well when a
- * `preset` or a `pattern` says what the convention is. `naming: {}` turns on the
+ * `preset` (one or a list) or a `pattern` says what the convention is. `naming: {}` turns on the
  * validity check alone.
  *
  * It arrives here as JSON text: [[arkwardenConfig]] carries every file value as a
@@ -24,16 +24,20 @@
 
 import { errorMessage } from "@arkwarden/core/errors";
 
-/** The presets a team can name. `azure-caf`: Microsoft's abbreviation must appear in the name. */
-export type NamingPreset = "azure-caf";
+/**
+ * The presets a team can name. Each applies to its own cloud's resources: the
+ * vendor's abbreviation must appear in the name. `azure-caf`: Microsoft's Cloud
+ * Adoption Framework. `google-blueprint`: Google's enterprise foundations blueprint.
+ */
+export type NamingPreset = "azure-caf" | "google-blueprint";
 
 export interface NamingPolicy {
-  preset: NamingPreset | null;
+  presets: NamingPreset[];
   /** the team's own pattern, with `{abbr}`, `{workload}`, `{env}`, `{region}` and `{instance}`. */
   pattern: string | null;
   /** the environment names `{env}` accepts; empty accepts any word. */
   env: string[];
-  /** Azure location → the short code `{region}` must use for it. */
+  /** a resource's `location` (or Google `region`) → the short code `{region}` must use for it. */
   regions: Record<string, string>;
   /** resource addresses the rules skip: exact, or a prefix ending in `*`. */
   exempt: string[];
@@ -41,7 +45,7 @@ export interface NamingPolicy {
 
 export const PLACEHOLDERS = ["abbr", "workload", "env", "region", "instance"] as const;
 
-const PRESETS: ReadonlySet<string> = new Set<NamingPreset>(["azure-caf"]);
+const PRESETS: ReadonlySet<string> = new Set<NamingPreset>(["azure-caf", "google-blueprint"]);
 const KEYS: ReadonlySet<string> = new Set(["preset", "pattern", "env", "regions", "exempt"]);
 const WORD = /^[a-z0-9]+$/i;
 
@@ -96,14 +100,14 @@ export function parseNamingPolicy(raw: string | undefined): ParsedNamingPolicy {
     if (!KEYS.has(key)) warnings.push(`naming: ignoring unrecognised key "${key}"`);
   }
 
-  let preset: NamingPreset | null = null;
-  if (record.preset !== undefined && record.preset !== null) {
-    const p = String(record.preset).trim().toLowerCase();
-    if (PRESETS.has(p)) preset = p as NamingPreset;
-    else
+  const presets: NamingPreset[] = [];
+  for (const name of stringList(record.preset, "preset", warnings)) {
+    const p = name.toLowerCase();
+    if (!PRESETS.has(p)) {
       warnings.push(
-        `naming.preset: unknown preset "${String(record.preset)}" (expected azure-caf)`,
+        `naming.preset: unknown preset "${name}" (expected ${[...PRESETS].join(" or ")})`,
       );
+    } else if (!presets.includes(p as NamingPreset)) presets.push(p as NamingPreset);
   }
 
   let pattern: string | null = null;
@@ -139,7 +143,7 @@ export function parseNamingPolicy(raw: string | undefined): ParsedNamingPolicy {
 
   return {
     policy: {
-      preset,
+      presets,
       pattern,
       env,
       regions,
@@ -158,5 +162,5 @@ export function isExempt(policy: NamingPolicy, address: string): boolean {
 
 /** True when the policy says what the convention is, so `name-off-convention` can run. */
 export function hasConvention(policy: NamingPolicy): boolean {
-  return policy.preset !== null || policy.pattern !== null;
+  return policy.presets.length > 0 || policy.pattern !== null;
 }

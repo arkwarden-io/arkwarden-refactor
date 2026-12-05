@@ -30,7 +30,7 @@ describe("parseNamingPolicy", () => {
     });
     expect(warnings).toEqual([]);
     expect(policy).toEqual({
-      preset: "azure-caf",
+      presets: ["azure-caf"],
       pattern: "{abbr}-{workload}-{env}-{region}-{instance}",
       env: ["dev", "prod"],
       regions: { uksouth: "uks" },
@@ -45,8 +45,18 @@ describe("parseNamingPolicy", () => {
       env: ["prod", "pre prod"],
       colour: "blue",
     });
-    expect(policy).toMatchObject({ preset: null, pattern: null, env: ["prod"] });
+    expect(policy).toMatchObject({ presets: [], pattern: null, env: ["prod"] });
     expect(warnings).toHaveLength(4);
+  });
+
+  it("reads a list of presets, one per cloud, once each", () => {
+    const { policy, warnings } = parse({
+      preset: ["azure-caf", "Google-Blueprint", "azure-caf", "aws-label"],
+    });
+    expect(policy?.presets).toEqual(["azure-caf", "google-blueprint"]);
+    expect(warnings).toEqual([
+      'naming.preset: unknown preset "aws-label" (expected azure-caf or google-blueprint)',
+    ]);
   });
 
   it("turns the rules off when the block is not a mapping", () => {
