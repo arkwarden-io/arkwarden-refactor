@@ -1107,7 +1107,8 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
       setInputs({});
       const { shellNetwork } = resolvePayload("p", makeRepoSettings());
       expect(shellNetwork.mode).toBe("allowlist");
-      expect(shellNetwork.hosts).toContain("registry.npmjs.org");
+      expect(shellNetwork.hosts).not.toContain("registry.npmjs.org");
+      expect(shellNetwork.hosts).not.toContain("api.github.com");
       expect(shellNetwork.hosts).toContain("registry.terraform.io");
     });
 

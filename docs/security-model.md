@@ -159,8 +159,10 @@ shell's `HTTPS_PROXY` traffic to it over a unix socket, and the proxy tunnels a 
 - the tunnel is opened to **the address that was checked**, not to the name again, so a DNS answer that
   changes between the check and the connection (rebinding) is not followed.
 
-The defaults are `registry.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, `files.pythonhosted.org`, `registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`: the package-manager registries and what Terraform and
-OpenTofu download on `init`. A repository adds hosts with `shell_network_allow` in
+The defaults are `registry.yarnpkg.com`, `pypi.org`, `files.pythonhosted.org`, `registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`: the package-manager registries and what Terraform and
+OpenTofu download on `init`. `api.github.com` and `registry.npmjs.org` are **not** defaults: the first takes
+GitHub API writes and the second `npm` publishes, so a repository that needs either lists it in `shell_network_allow`
+(an `npm` or `pnpm` install, or corepack fetching pnpm, needs `registry.npmjs.org`). A repository adds hosts with `shell_network_allow` in
 `.arkwarden.yml` (hostnames and `*.example.com` only; a scheme, port, path, IP address or bare `*` is
 ignored with a warning). A wildcard admits every host under it, so do not write one for a domain where
 strangers can host content (`*.github.io`, a public bucket host). On a pull request the key is read from the
@@ -170,8 +172,8 @@ own values are **ignored** and the defaults apply, and the run says so.
 
 **What the allow-list does not do.** It limits *destinations*; it does not stop an authenticated upload to
 a destination it allows. The GitHub hosts stay in the shell's defaults because tools it runs fetch from them,
-and with a token the agent obtained, a `git push`, a GitHub API write or an `npm` or
-PyPI publish would go through. So the control is the pair: the allow-list, and a shell environment that
+and with a token the agent obtained, a `git push` or a PyPI publish (or, once a repository opts in, a GitHub
+API write or an `npm` publish) would go through. So the control is the pair: the allow-list, and a shell environment that
 carries **no GitHub or package-registry token** (`GITHUB_TOKEN`, `GH_TOKEN`, `NPM_TOKEN`,
 `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and the like are removed by name, even when the workflow's env
 allow-list names one; see "The agent never sees a secret"). A credential the agent finds on disk is
@@ -192,7 +194,7 @@ write to. So they reach GitHub only at the hosts the tree itself names: `github.
 `git::https://github.com/...` or `github.com/org/repo` module source, a module from the public registries
 (which resolves to a GitHub clone) and a provider outside the `hashicorp` namespace, with the release-asset
 hosts for those providers and `codeload.github.com` for a repository archive. OpenTofu's registry points at
-GitHub releases, so it gets the release hosts too. `api.github.com` is never reached. `plan` (and every other
+GitHub releases, so it gets the release hosts too. `api.github.com` is not reached unless the repository lists it. `plan` (and every other
 command that runs the tree rather than downloading it) reaches no GitHub host at all, not even one listed in
 `shell_network_allow`: `init` has already fetched what it uses, and `plan` is the step that holds the cloud
 credentials. The configuration is

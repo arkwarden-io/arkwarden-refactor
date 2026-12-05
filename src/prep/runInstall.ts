@@ -29,7 +29,7 @@ const quote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
  * good, the environment the shell tool gets (`shellEnv`: no token, and no GitHub or registry
  * publish credential even one the workflow allow-listed), `.git`, the runner's
  * file commands and the engine data dir fenced off, and a timeout enforced inside the
- * namespace. The network is the shell tool's allow-list (the public package registries, GitHub
+ * namespace. The network is the shell tool's allow-list (the yarn, PyPI and Terraform registries, GitHub
  * and `shell_network_allow`): a private registry has to be added there, or the install fails
  * with the registry refused. Output comes back merged, as the shell tool reports it.
  *

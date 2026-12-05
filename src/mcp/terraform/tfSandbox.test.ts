@@ -271,13 +271,16 @@ describe("the GitHub hosts of init and plan", () => {
     await network.resetShellNetwork();
   });
 
-  it("gives the agent's shell every GitHub default all the same", async () => {
+  it("gives the agent's shell every GitHub default but api.github.com all the same", async () => {
     probes({ unshare: 0, netns: 0 });
     const { network, sandbox } = await load();
     finishNext("ok");
     await sandbox.runToolSandboxed("terraform", ["fmt"], "/work/repo", undefined, "shell", 1000);
     expect(proxies).toHaveLength(1);
-    for (const github of GITHUB_HOSTS) expect(proxies[0]?.hosts).toContain(github);
+    for (const github of GITHUB_HOSTS.filter((h) => h !== "api.github.com")) {
+      expect(proxies[0]?.hosts).toContain(github);
+    }
+    expect(proxies[0]?.hosts).not.toContain("api.github.com");
     await network.resetShellNetwork();
   });
 
