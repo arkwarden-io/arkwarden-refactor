@@ -12,6 +12,7 @@ import {
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
+import { pushedHeadKey } from "#app/toolState";
 import { log } from "#app/utils/cli";
 
 /** maximum remediation PRs a single run may open (default 1). */
@@ -66,7 +67,7 @@ export function assertHeadPushedThisRun(
   headSha: string,
 ): void {
   if (!isGuardedMode(ctx)) return;
-  const pushed = ctx.toolState.pushedHeads?.get(branch);
+  const pushed = ctx.toolState.pushedHeads?.get(pushedHeadKey(branch));
   if (pushed === headSha) return;
   throw new Error(
     `PR blocked (pushed-head guardrail): '${branch}' at ${headSha.slice(0, 12)} is not a commit this run pushed ` +

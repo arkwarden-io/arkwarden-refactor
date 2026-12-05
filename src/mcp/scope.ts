@@ -62,12 +62,37 @@ export function recordCreatedTarget(ctx: ScopeContext, target: number): void {
   ctx.toolState.createdTargets.add(target);
 }
 
-/** true when `target` is the run's triggering issue/PR or one it created. */
+/**
+ * Whether writes are bound to a PR/issue at all: the run was triggered against one,
+ * or it has read outsider text (see `mcp/outsiderText.ts`). A standalone run that
+ * has not read any is the only unbound one.
+ */
+export function isRunBound(ctx: ScopeContext): boolean {
+  return scopedTarget(ctx) !== undefined || ctx.toolState.untrustedTextReason !== undefined;
+}
+
+/**
+ * The PR/issue a bound run writes to: the triggering one, or, on a standalone run
+ * that read outsider text, the first pull request it checked out (`checkout_pr` is where
+ * such a run reads that PR's text; a later checkout does not move it). undefined = nothing to write to.
+ */
+function boundTarget(ctx: ScopeContext): number | undefined {
+  return scopedTarget(ctx) ?? ctx.toolState.boundPullNumber;
+}
+
+/**
+ * Note a pull request the run checked out. Only the first is kept: a later `checkout_pr`
+ * is still allowed but cannot move the pull request a marked run may write to.
+ */
+export function recordCheckedOutPull(ctx: ScopeContext, pullNumber: number): void {
+  ctx.toolState.boundPullNumber ??= pullNumber;
+}
+
+/** true when `target` is the run's triggering issue/PR (or, once marked, its checked-out PR) or one it created. */
 export function isTargetInScope(ctx: ScopeContext, target: number): boolean {
-  const scoped = scopedTarget(ctx);
-  // standalone run — no triggering issue/PR to bind to (no injection surface).
-  if (scoped === undefined) return true;
-  if (target === scoped) return true;
+  // standalone run that read no outsider text — no triggering issue/PR to bind to (no injection surface).
+  if (!isRunBound(ctx)) return true;
+  if (target === boundTarget(ctx)) return true;
   return ctx.toolState.createdTargets?.has(target) ?? false;
 }
 
@@ -78,9 +103,9 @@ export function isTargetInScope(ctx: ScopeContext, target: number): boolean {
  */
 export function assertTargetInScope(ctx: ScopeContext, target: number, action: string): void {
   if (isTargetInScope(ctx, target)) return;
-  const scoped = scopedTarget(ctx);
+  const scoped = boundTarget(ctx);
   throw new Error(
-    `blocked: this run is scoped to #${scoped}; refusing to ${action} #${target}. ` +
+    `blocked: this run is scoped to ${scoped === undefined ? "no pull request or issue" : `#${scoped}`}; refusing to ${action} #${target}. ` +
       `${PRODUCT_SLUG} only writes to the issue/PR that triggered the run (or one it opened during the run). ` +
       `if acting on #${target} is intended, trigger a run against #${target}.`,
   );

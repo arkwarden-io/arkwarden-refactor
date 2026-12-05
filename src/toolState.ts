@@ -141,6 +141,9 @@ export interface ToolState {
   // comparing both fields forces a re-fetch when either moves.
   commentableLinesByFile?: Map<string, CommentableLines>;
   commentableLinesPullNumber?: number;
+  // the first pull request this run checked out, written once (see `recordCheckedOutPull`):
+  // once the run holds outsider text, the review tools are bound to it, whatever is checked out later
+  boundPullNumber?: number;
   commentableLinesCheckoutSha?: string | undefined;
   // SHA to diff incrementally against — set from event payload on first checkout,
   // then from checkoutSha when review.ts detects new commits mid-review
@@ -149,9 +152,10 @@ export interface ToolState {
   // number of remediation PRs opened this run. set only in Remediate mode by
   // create_pull_request; read by the max_prs guardrail (mcp/guardrails.ts).
   remediationPrsOpened?: number;
-  // remote branch → the commit push_branch pushed there this run. read by the
-  // pushed-head guardrail: a write mode's PR may only present a commit this
-  // run pushed, because the push is where every content guardrail runs.
+  // (destination repository, branch) → the commit push_branch pushed there this run,
+  // keyed by `pushedHeadKey`. read by the pushed-head guardrail: a write mode's PR may
+  // only present a commit this run pushed, because the push is where every content
+  // guardrail runs.
   pushedHeads?: Map<string, string>;
   // the terraform tool-to-tool session: the baseline/scan/plan/cost/refactor
   // signals the terraform MCP tools hand to one another and to end-of-run
@@ -217,8 +221,9 @@ export interface ToolState {
   // target issue/PR. signals the progress comment is now redundant chrome so
   // run-end cleanup deletes it even though report_progress finalized.
   answerCommentPosted?: boolean;
-  // why this run read text from somebody with no write access (an outsider's issue
-  // comment, PR body or review thread), when it did: it then persists no learnings
+  // why this run holds text from somebody with no write access (an outsider's issue
+  // comment, PR body or review thread read mid-run, or the trigger itself), when it does:
+  // it then persists no learnings and writes nothing to GitHub
   untrustedTextReason?: string;
   // ids of the comments create_issue_comment posted this session: the run's own,
   // so edit_issue_comment may change them whatever account the token posts as
@@ -298,6 +303,17 @@ export interface ToolState {
 
 interface InitToolStateParams {
   progressComment: { id: string; type: ProgressCommentType } | undefined;
+}
+
+/**
+ * The key of a branch this run pushed in `ToolState.pushedHeads`. The destination
+ * repository is part of it: a branch pushed to a fork is not the branch of that
+ * name on origin, so only a push to origin (no `remoteUrl`) counts as having pushed
+ * origin's branch (a PR's head, a branch `delete_branch` may remove). A space
+ * cannot appear in a branch name, so the two parts cannot run together.
+ */
+export function pushedHeadKey(branch: string, remoteUrl?: string): string {
+  return `${remoteUrl ?? "origin"} ${branch}`;
 }
 
 export function initToolState(params: InitToolStateParams): ToolState {

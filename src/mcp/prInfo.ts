@@ -10,7 +10,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       closingIssuesReferences(first: 10) {
-        nodes { number title }
+        nodes { number title author { login __typename } authorAssociation }
       }
     }
   }
@@ -20,7 +20,14 @@ query($owner: String!, $repo: String!, $number: Int!) {
 type ClosingIssuesResponse = {
   repository: {
     pullRequest: {
-      closingIssuesReferences: { nodes: Array<{ number: number; title: string }> };
+      closingIssuesReferences: {
+        nodes: Array<{
+          number: number;
+          title: string;
+          author?: { login: string; __typename: string } | null;
+          authorAssociation?: string | null;
+        }>;
+      };
     };
   };
 };
@@ -69,6 +76,19 @@ export function PullRequestInfoTool(ctx: GitHubToolContext) {
         { login: data.user?.login, association: data.author_association, type: data.user?.type },
         `pull request #${pull_number}`,
       );
+
+      // the titles of the issues this PR closes are written by whoever opened those issues
+      for (const issue of closingIssues) {
+        await noteReadFrom(
+          ctx,
+          {
+            login: issue.author?.login,
+            association: issue.authorAssociation,
+            type: issue.author?.__typename,
+          },
+          `the title of issue #${issue.number}`,
+        );
+      }
 
       const body = await resolveBodyAssets({
         body: data.body,
