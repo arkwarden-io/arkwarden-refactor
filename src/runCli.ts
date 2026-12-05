@@ -139,7 +139,7 @@ function createRuntimeContext(): RuntimeContext {
   // migration renamed the prefix). tracked: #713
   env.npm_config_min_release_age = "0";
   env.pnpm_config_minimum_release_age = "0";
-  const currentPath = trustedPath(process.env);
+  const currentPath = trustedPath(env);
   env.PATH = currentPath ? `${nodeBinDir}${delimiter}${currentPath}` : nodeBinDir;
 
   return {
