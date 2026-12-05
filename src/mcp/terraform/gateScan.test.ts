@@ -178,6 +178,29 @@ describe("captureGateScan", () => {
   });
 });
 
+describe("captureGateScan — gate settings that could not be read from a reviewed state", () => {
+  it("is inconclusive-bound when the run checks out a PR's code but names no base, because the head's gate keys were dropped for the defaults", async () => {
+    vi.stubEnv("GITHUB_BASE_REF", "");
+    vi.stubEnv("GITHUB_EVENT_NAME", "workflow_run");
+    vi.stubEnv("GITHUB_EVENT_PATH", "");
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    await captureGateScan(ctx, fakeScanners([]));
+    vi.unstubAllEnvs();
+    const { gaps } = scanSessionOf(ctx.toolState as ToolState).gateCoverage ?? { gaps: [] };
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toContain("names no base branch");
+  });
+
+  it("records no such gap on a run that is not a PR's", async () => {
+    vi.stubEnv("GITHUB_BASE_REF", "");
+    vi.stubEnv("GITHUB_EVENT_NAME", "push");
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    await captureGateScan(ctx, fakeScanners([]));
+    vi.unstubAllEnvs();
+    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage).toEqual({ gaps: [] });
+  });
+});
+
 describe("captureGateScan — what the scan could not look at", () => {
   const outcomesOf = (outcomes: ScannerOutcome[]): ScanScanners => ({
     runScannersCached: async () => outcomes,

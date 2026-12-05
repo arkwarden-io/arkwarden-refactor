@@ -45,6 +45,15 @@
  * ever resolve to nothing, on any run) the head's values for them are ignored and
  * the default policy applies.
  *
+ * The run does not stop in the two cases where the base names nothing to fetch (a
+ * PR-checkout event with no base in its payload, a ref that resolves to no commit
+ * after the fetch). There every head gate key is dropped and the defaults apply,
+ * and the defaults are looser than a repo's own settings for most of these keys,
+ * so {@link unreadableGateConfigReason} marks the run: the findings gate then
+ * reports `inconclusive`, never `pass`, and `block_on_inconclusive` is on unless
+ * the workflow set it. The baseline and waiver fallbacks go the same way (everything
+ * counts as new, no waiver applies).
+ *
  * DIRECTION IS NOT INSPECTED. A PR that *tightens* a gate also defers to the
  * base value — not because tightening is dangerous, but because "which value
  * applies" must not depend on a per-key notion of stricter/looser that we would
@@ -62,6 +71,7 @@ import {
   parseArkwardenConfig,
 } from "#app/utils/config/arkwardenConfig";
 import { resolveBaseCommitRef, showAtRef } from "#app/utils/config/baseRefRead";
+import type { GateBase } from "#app/utils/config/gateBaseRef";
 import { liveEnv } from "#app/utils/processEnv";
 
 /**
@@ -165,6 +175,27 @@ export function readConfigAtBaseRef(
   }
   cache.set(key, result);
   return result;
+}
+
+/**
+ * Why this run's gate-relevant config could not be read from a reviewed state, or
+ * undefined when it could (or the run is not a PR's). While this is set the gate
+ * settings in force are the defaults, not the repo's: a pass would vouch for
+ * settings nobody chose, so the findings gate is inconclusive and, unless the
+ * workflow set `block_on_inconclusive`, blocks.
+ */
+export function unreadableGateConfigReason(
+  cwd: string | undefined,
+  base: GateBase,
+  readBase: typeof readConfigAtBaseRef = readConfigAtBaseRef,
+): string | undefined {
+  if (base.kind === "none-trusted") {
+    return `this run checks out a pull request's own code but names no base branch, so the gate settings in ${CONFIG_FILE} could not be read from a reviewed state and the defaults applied`;
+  }
+  if (base.kind === "base" && readBase(cwd, base.ref).kind === "unavailable") {
+    return `the base ref (${base.ref}) could not be read, so the gate settings in ${CONFIG_FILE} could not be read from a reviewed state and the defaults applied; fetch-depth: 0 (or fetching the base branch) fixes this`;
+  }
+  return undefined;
 }
 
 /**

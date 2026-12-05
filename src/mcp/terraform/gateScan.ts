@@ -37,6 +37,8 @@ import {
   type Severity,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { unreadableGateConfigReason } from "#app/utils/config/baseRefConfig";
+import { gateBase } from "#app/utils/config/gateBaseRef";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { runnerEnv } from "#app/utils/processEnv";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
@@ -480,10 +482,14 @@ async function captureGateScanInner(
     session.gateLineage = new Map(concerns.map((c) => [c.id, lineageOf(c)]));
     session.gateResolved = loadResolvedLedger(cwd);
     session.gateConcerns = concerns;
-    session.gateCoverage = { gaps: scanned.gaps };
-    if (scanned.gaps.length > 0) {
+    // gate settings that fell back to the defaults for want of a readable base are not the
+    // repo's own: what the scan judged against is unknown, so a pass cannot stand.
+    const configGap = unreadableGateConfigReason(cwd, gateBase());
+    const gaps = configGap ? [...scanned.gaps, configGap] : scanned.gaps;
+    session.gateCoverage = { gaps };
+    if (gaps.length > 0) {
       log.warning(
-        `» findings gate: the scan did not cover everything, so a passing gate is inconclusive — ${scanned.gaps.join("; ")}`,
+        `» findings gate: the scan did not cover everything, so a passing gate is inconclusive — ${gaps.join("; ")}`,
       );
     }
     const active = concerns.filter((c) => !c.suppression).length;
