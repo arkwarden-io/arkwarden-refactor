@@ -13,9 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installEnv,
   installFromNpmTarball,
+  tarballFilePath,
   verifyTarballIntegrity,
 } from "#app/utils/setup/install";
-import { tarballCachePath } from "#app/utils/setup/tarballCache";
 
 vi.mock("node:child_process", () => ({
   execFile: vi.fn(),
@@ -225,12 +225,11 @@ describe("installFromNpmTarball", () => {
     expect(fetchUrl(fetchMock, 1)).toBe("https://registry.npmjs.org/mytool/-/mytool-1.2.3.tgz");
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "tar",
-      ["-xzf", tarballCachePath("mytool", "1.2.3"), "-C", installRoot],
+      ["-xzf", tarballFilePath("mytool", "1.2.3"), "-C", installRoot],
       expect.objectContaining({ encoding: "utf-8", timeout: expect.any(Number) }),
     );
     expect(chmodSync).toHaveBeenCalledWith(cliPath, 0o755);
-    // the same path on every run, so the cache can find the file next time
-    expect(createWriteStream).toHaveBeenCalledWith(tarballCachePath("mytool", "1.2.3"));
+    expect(createWriteStream).toHaveBeenCalledWith(tarballFilePath("mytool", "1.2.3"));
   });
 
   it("resolves 'latest' through the registry metadata first", async () => {

@@ -95,7 +95,6 @@
     "upDeps": "pnpm up --latest"
   },
   "devDependencies": {
-    "@actions/cache": "^6.3.0",
     "@actions/core": "^3.0.1",
     "@anthropic-ai/claude-code": "2.1.330",
     "@arkwarden/attest": "^0.2.0",

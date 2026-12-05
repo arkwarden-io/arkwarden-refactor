@@ -693,10 +693,9 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
-    "The CLI's platform binary packages follow the same rule. They are kept between runs in the Actions",
-    "cache as the **tarball**, never as an unpacked tree: every use re-fetches the registry's digest,",
-    "verifies the tarball against it, and extracts it afresh, so a poisoned cache entry fails the check and",
-    "is downloaded again instead of being trusted.",
+    "The CLI's platform binary packages follow the same rule. They are downloaded on every run and never",
+    "restored from the Actions cache (its restore unpacks the archive before any digest can be checked):",
+    "each tarball is verified against the registry's digest and then extracted afresh.",
   );
   lines.push("");
   lines.push(

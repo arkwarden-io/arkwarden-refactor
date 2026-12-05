@@ -9,13 +9,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { errorMessage } from "@arkwarden/core/errors";
 import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
-import { actionEnv, liveEnv } from "#app/utils/processEnv";
+import { actionEnv, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import {
   cpuinfoHasAvx2,
   isCompatiblePlatformPackage,
@@ -24,7 +25,6 @@ import {
   type PlatformInfo,
   type PlatformManifest,
 } from "#app/utils/setup/platformPackages";
-import { restoreTarball, saveTarball, tarballCachePath } from "#app/utils/setup/tarballCache";
 
 // the longest the extract or the dependency install may run; a hung `npm` must
 // not hold the run until the job's own timeout.
@@ -203,16 +203,27 @@ export function verifyTarballIntegrity(
 }
 
 /**
- * Get a tarball onto disk, verified against the digest the registry published.
+ * Where a package's tarball is written on the runner. `RUNNER_TEMP` is the runner's
+ * own scratch space (emptied between jobs on a hosted runner); the OS temp
+ * directory stands in off Actions.
+ */
+export function tarballFilePath(packageName: string, version: string): string {
+  const safe = packageName.replace(/[@/]/g, "-").replace(/^-/, "");
+  return join(
+    runnerEnv.RUNNER_TEMP || tmpdir(),
+    "arkwarden-npm-tarballs",
+    `${safe}-${version}.tgz`,
+  );
+}
+
+/**
+ * Download a tarball and verify it against the digest the registry published.
  *
- * A cached copy skips the transfer but NOT the digest check, which runs on the
- * restored file and the downloaded one alike: that identity is the whole reason
- * caching here is safe (see `tarballCache`). `dist` is always the registry's word,
- * fetched this run and never cached, so a poisoned entry cannot vouch for itself.
- * A restored file that fails the check is discarded and downloaded afresh rather
- * than failing the run: the download is verified too. Only a verified tarball is
- * ever stored. Returns the path of the verified file; it is never the extracted
- * tree that is kept, only this file.
+ * Always downloaded, never restored from the Actions cache: the toolkit restore unpacks
+ * the archive (`tar -P`, absolute paths honoured) before any digest can be
+ * checked, so a cache entry planted under the predictable key could write files
+ * outside the cache path ahead of this check. Returns the path of the verified
+ * file.
  */
 async function fetchVerifiedTarball(params: {
   packageName: string;
@@ -222,26 +233,8 @@ async function fetchVerifiedTarball(params: {
   timeoutMs: number;
 }): Promise<string> {
   const descriptor = `${params.packageName}@${params.version}`;
-  // stable across runs: the cache is keyed on the path as well as the name
-  const tarballPath = tarballCachePath(params.packageName, params.version);
-  mkdirSync(dirname(tarballPath), { recursive: true });
-
-  const restored = await restoreTarball({
-    tarballPath,
-    packageName: params.packageName,
-    version: params.version,
-  });
-  if (restored) {
-    try {
-      verifyTarballIntegrity(tarballPath, params.dist, descriptor);
-      log.debug(`» integrity verified for ${descriptor} (from cache)`);
-      return tarballPath;
-    } catch (error) {
-      log.warning(
-        `» cached ${descriptor} tarball failed verification (${errorMessage(error)}); downloading it again`,
-      );
-    }
-  }
+  const path = tarballFilePath(params.packageName, params.version);
+  mkdirSync(dirname(path), { recursive: true });
 
   log.debug(`» downloading from ${params.tarballUrl}...`);
   const response = await fetch(params.tarballUrl, {
@@ -253,20 +246,15 @@ async function fetchVerifiedTarball(params: {
 
   // Write tarball to file
   if (!response.body) throw new Error("Response body is null");
-  const fileStream = createWriteStream(tarballPath);
+  const fileStream = createWriteStream(path);
   await pipeline(response.body, fileStream);
-  log.debug(`» downloaded tarball to ${tarballPath}`);
+  log.debug(`» downloaded tarball to ${path}`);
 
   // Verify BEFORE extracting — an unverified tarball is never unpacked, let
   // alone executed. Throws (fail-closed) on mismatch or missing digest.
-  verifyTarballIntegrity(tarballPath, params.dist, descriptor);
-  await saveTarball({
-    tarballPath,
-    packageName: params.packageName,
-    version: params.version,
-  });
+  verifyTarballIntegrity(path, params.dist, descriptor);
   log.debug(`» integrity verified for ${descriptor}`);
-  return tarballPath;
+  return path;
 }
 
 // the platform binaries are far larger than the wrapper: give a slow runner room
@@ -367,7 +355,7 @@ async function installPlatformPackages(params: {
         tarballUrl: `${params.npmRegistry}/${encodePackageName(name)}/-/${fileName}-${version}.tgz`,
         timeoutMs: PLATFORM_FETCH_TIMEOUT_MS,
       });
-      // fresh every run: the cache holds the verified tarball, never the unpacked tree
+      // fresh every run: the verified tarball is extracted into a new tree
       const destination = join(modulesDir, name);
       mkdirSync(destination, { recursive: true });
       const extract = await runInstallStep("tar", [
