@@ -579,6 +579,13 @@ export interface ApplySuppressionsOptions {
    * a clean tree, so this is a signal, never a gate.
    */
   onUnused?: (suppression: Suppression) => void;
+  /**
+   * Which INLINE directives may suppress. Absent: all of them. A pull-request
+   * review passes one that admits only the directives the base already carries
+   * (see {@link inlineDirectiveKey}), because an inline directive is policy the
+   * PR itself wrote, and policy takes effect once it is merged.
+   */
+  inlineAccepted?: (directive: Suppression) => boolean;
 }
 
 export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOptions): Concern[] {
@@ -604,7 +611,11 @@ export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOp
     if (cached) return cached;
     const content = read(file);
     const inline = content === null ? [] : collectInline(content, file, opts.onWarn);
-    const candidates = [...inline.filter((entry) => isActive(entry, today)), ...activePolicy];
+    const accepted = opts.inlineAccepted ?? (() => true);
+    const candidates = [
+      ...inline.filter((entry) => isActive(entry, today) && accepted(entry)),
+      ...activePolicy,
+    ];
     candidatesByFile.set(file, candidates);
     return candidates;
   };
@@ -676,13 +687,19 @@ function defaultRead(cwd: string, rel: string): string | null {
   }
 }
 
-export function suppressConcerns(concerns: Concern[], cwd: string, now?: Date): Concern[] {
+export function suppressConcerns(
+  concerns: Concern[],
+  cwd: string,
+  now?: Date,
+  inlineAccepted?: (directive: Suppression) => boolean,
+): Concern[] {
   const { suppressions, warnings } = loadSuppressionPolicyForRun(cwd);
   for (const w of warnings) log.warning(`» ${w}`);
   return applySuppressions(concerns, {
     policy: suppressions,
     cwd,
     ...(now ? { now } : {}),
+    ...(inlineAccepted ? { inlineAccepted } : {}),
     onWarn: (w) => log.warning(`» ${w}`),
     onUnused: (s) =>
       log.warning(
@@ -690,4 +707,36 @@ export function suppressConcerns(concerns: Concern[], cwd: string, now?: Date): 
           "(a typo or a renamed rule waives nothing, silently)",
       ),
   });
+}
+
+/** Every inline directive in a file: `#arkwarden:ignore` and the native scanner skips. */
+export function inlineDirectivesOf(content: string, file: string): Suppression[] {
+  return collectInline(content, file, undefined);
+}
+
+/**
+ * What an inline directive is ABOUT, independent of the line number it sits on:
+ * file, rule, scanner, and the resource it annotates (the enclosing block, or
+ * the block header on the next line for the above-the-resource placement). The
+ * same directive on the same resource in two trees has the same key, so a
+ * review can tell the directives a PR added from the ones it inherited.
+ */
+export function inlineDirectiveKey(content: string, directive: Suppression): string {
+  const line = directive.line ?? 0;
+  const lines = content.split(/\r?\n/);
+  let anchor = resourceAddressAt(content, line);
+  if (anchor === null) {
+    for (let i = line; i < lines.length; i++) {
+      const text = (lines[i] ?? "").trim();
+      if (text === "" || text.startsWith("#") || text.startsWith("//")) continue;
+      anchor = text;
+      break;
+    }
+  }
+  return [
+    directive.file ?? "",
+    directive.rule.toLowerCase(),
+    directive.tool ?? "",
+    anchor ?? "",
+  ].join("\u0000");
 }

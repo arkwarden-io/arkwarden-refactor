@@ -22,6 +22,11 @@ import { changedTerraformFiles, initFailures } from "#app/mcp/terraform/scanners
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
+import {
+  inlineDirectiveKey,
+  inlineDirectivesOf,
+  type Suppression,
+} from "#app/mcp/terraform/suppressions";
 import { inChangedFiles, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { scopeFor, treeLayout } from "#app/mcp/terraform/treeLayout";
 import {
@@ -107,6 +112,7 @@ async function scanTree(
   isTerraform?: (c: Concern) => boolean,
   scope?: string[],
   onOutcomes?: (outcomes: ScannerOutcome[]) => void,
+  inlineAccepted?: (directive: Suppression) => boolean,
 ): Promise<Concern[]> {
   const outcomes = await scanners.runScannersCached(cwd, {
     selection: resolveToolSelection(ctx.payload),
@@ -122,8 +128,46 @@ async function scanTree(
   const threshold = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
   return annotateConcerns(
     outcomes.flatMap((o) => o.concerns),
-    { cwd, minRank: SEVERITY_RANK[threshold], inScope: inChangedFiles(changed), isTerraform },
+    {
+      cwd,
+      minRank: SEVERITY_RANK[threshold],
+      inScope: inChangedFiles(changed),
+      isTerraform,
+      inlineAccepted,
+    },
   );
+}
+
+/**
+ * The inline suppression directives the base tree already carries, as keys
+ * (`inlineDirectiveKey`). A directive in the head that is not among them was
+ * written by the pull request under review; like a waiver in the suppression
+ * policy it applies once merged, so the review does not let it silence the
+ * finding it sits above.
+ */
+function reviewedInlineKeys(base: BaseCheckout): Set<string> {
+  const read = repoFileReader(base.cwd);
+  const keys = new Set<string>();
+  for (const rel of walkTfFiles(base.cwd)) {
+    const content = read(rel);
+    if (content === null) continue;
+    for (const d of inlineDirectivesOf(content, rel)) keys.add(inlineDirectiveKey(content, d));
+  }
+  return keys;
+}
+
+/** The head's inline directives that the base does not carry, as `file:line rule`. */
+function unreviewedInlineDirectives(cwd: string, reviewed: ReadonlySet<string>): string[] {
+  const read = repoFileReader(cwd);
+  const out: string[] = [];
+  for (const rel of walkTfFiles(cwd)) {
+    const content = read(rel);
+    if (content === null) continue;
+    for (const d of inlineDirectivesOf(content, rel)) {
+      if (!reviewed.has(inlineDirectiveKey(content, d))) out.push(`${rel}:${d.line} ${d.rule}`);
+    }
+  }
+  return out;
 }
 
 /** The PR's base, checked out beside the head. */
@@ -215,6 +259,8 @@ async function reviewScans(
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
   const base = await checkOutBase(cwd, pr, ctx.tmpdir);
+  const headReader = repoFileReader(cwd);
+  const readHeadFile = (rel: string) => headReader(rel) ?? "";
   let headOutcomes: ScannerOutcome[] = [];
   let baseOutcomes: ScannerOutcome[] = [];
   // what the secrets scan could not do, which is a gap too
@@ -222,6 +268,7 @@ async function reviewScans(
   try {
     const changed = diffScope(ctx, cwd, scanners);
     const scope = base ? reviewScope(ctx, cwd, base) : undefined;
+    const reviewedInline = base ? reviewedInlineKeys(base) : undefined;
     const started = Date.now();
     const scanBase = async (b: BaseCheckout) =>
       existsSync(b.cwd)
@@ -232,14 +279,41 @@ async function reviewScans(
     // settled, not `all`: a failed head scan must not leave the base scanning
     // a worktree the `finally` below removes
     const [head, baseScan, secrets] = await Promise.allSettled([
-      scanTree(ctx, cwd, changed, scanners, reviewedConcern, scope, (o) => {
-        headOutcomes = o;
-      }),
+      scanTree(
+        ctx,
+        cwd,
+        changed,
+        scanners,
+        reviewedConcern,
+        scope,
+        (o) => {
+          headOutcomes = o;
+        },
+        reviewedInline
+          ? (d) => reviewedInline.has(inlineDirectiveKey(readHeadFile(d.file ?? ""), d))
+          : undefined,
+      ),
       base ? scanBase(base) : Promise.resolve([]),
       secretsOf(ctx, cwd, base, secretGaps),
     ]);
     if (head.status === "rejected") throw head.reason;
     const gaps = [...coverageGaps(headOutcomes, initFailures(cwd)), ...secretGaps];
+    if (reviewedInline) {
+      const pending = unreviewedInlineDirectives(cwd, reviewedInline);
+      if (pending.length > 0) {
+        const shown = pending.slice(0, 5).join(", ");
+        const more = pending.length > 5 ? ` and ${pending.length - 5} more` : "";
+        gaps.push(
+          `this pull request adds ${pending.length} inline suppression directive(s) (${shown}${more}); ` +
+            "they apply once merged, and a scanner's own skip comment hides its finding from this scan",
+        );
+      }
+    } else if (head.value.some((c) => c.suppression?.source === "inline")) {
+      gaps.push(
+        "the base could not be checked out, so inline suppression directives could not be told from " +
+          "the ones this pull request adds",
+      );
+    }
     if (!base) return { head: head.value, gaps };
     const added = secrets.status === "fulfilled" ? secrets.value : [];
     if (baseScan.status === "rejected") {
