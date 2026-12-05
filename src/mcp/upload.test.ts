@@ -197,3 +197,83 @@ describe("upload_file — the upload", () => {
     expect(r.text).toMatch(/failed to upload file: Forbidden/);
   });
 });
+
+describe("upload_file — the native read-deny fence", () => {
+  const savedEnv = { ...process.env };
+  afterEach(() => {
+    for (const k of ["RUNNER_TEMP", "GITHUB_STATE", "HOME"] as const) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+  });
+
+  it.each([
+    "terraform.tfstate",
+    "terraform.tfstate.backup",
+    "terraform.tfstate.1700000000.backup",
+    "prod.tfstate",
+  ])("refuses Terraform state %s inside the repo", async (name) => {
+    mkdirSync(join(repo, "infra"), { recursive: true });
+    writeFileSync(join(repo, "infra", name), '{"resources":[]}');
+    const r = await run(join(repo, "infra", name));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/a terraform state is never uploaded/);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses Terraform state placed in the temp dir", async () => {
+    const state = join(work, "terraform.tfstate");
+    writeFileSync(state, "{}");
+    expect((await run(state)).isError).toBe(true);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses the runner file-command directory", async () => {
+    const runnerTemp = join(work, "_temp");
+    const cmds = join(runnerTemp, "_runner_file_commands");
+    mkdirSync(cmds, { recursive: true });
+    writeFileSync(join(cmds, "save_state_1"), "ARKWARDEN_RUN_TOKEN=secret");
+    process.env.RUNNER_TEMP = runnerTemp;
+    process.env.GITHUB_STATE = join(cmds, "save_state_1");
+    const r = await run(join(cmds, "save_state_1"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/a runner file is never uploaded/);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses the whole runner temp dir when it is the shared temp root", async () => {
+    const runnerTemp = join(work, "_temp");
+    mkdirSync(runnerTemp, { recursive: true });
+    writeFileSync(join(runnerTemp, "leftover.json"), "{}");
+    process.env.RUNNER_TEMP = runnerTemp;
+    const r = await run(join(runnerTemp, "leftover.json"));
+    expect(r.isError).toBe(true);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses the runner user's credential config under HOME", async () => {
+    const home = join(work, "home");
+    mkdirSync(join(home, ".config", "gh"), { recursive: true });
+    writeFileSync(join(home, ".config", "gh", "hosts.yml"), "oauth_token: x");
+    process.env.HOME = home;
+    const r = await run(join(home, ".config", "gh", "hosts.yml"));
+    expect(r.isError).toBe(true);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses a nested checkout's .git directory", async () => {
+    mkdirSync(join(repo, "vendor", "sub", ".git"), { recursive: true });
+    writeFileSync(join(repo, "vendor", "sub", ".git", "config"), "[core]");
+    const r = await run(join(repo, "vendor", "sub", ".git", "config"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/\.git directory/);
+  });
+
+  it("refuses a symlink in the repo that points at Terraform state", async () => {
+    writeFileSync(join(repo, "real.tfstate"), "{}");
+    symlinkSync(join(repo, "real.tfstate"), join(repo, "innocent.png"));
+    const r = await run(join(repo, "innocent.png"));
+    expect(r.isError).toBe(true);
+    expect(signed).not.toHaveBeenCalled();
+  });
+});

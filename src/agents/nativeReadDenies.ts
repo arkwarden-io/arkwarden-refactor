@@ -1,4 +1,5 @@
-import { isAbsolute, join, relative } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, isAbsolute, join, relative } from "node:path";
 
 /**
  * Paths the agent's NATIVE file tools (Read, Grep, Glob, Edit, Write) must not
@@ -124,4 +125,40 @@ export function nativeFileDenyOpencode(
     rules[suffix] = "deny";
   }
   return rules;
+}
+
+/** Basenames of Terraform state files: the same set as {@link TFSTATE_GLOBS}. */
+const TFSTATE_NAME = /\.tfstate(?:\.backup|\..*\.backup)?$/;
+
+/** The path itself, and where it really points when it exists. */
+function pathForms(p: string): string[] {
+  try {
+    const real = realpathSync(p);
+    return real === p ? [p] : [p, real];
+  } catch {
+    return [p];
+  }
+}
+
+/**
+ * Whether a file the agent names is one its NATIVE tools are fenced out of
+ * ({@link runnerDenyPaths} and Terraform state). For the other tools that read a
+ * file by path on the agent's behalf and send it somewhere (`upload_file`): they
+ * must not be a way round the same fence. `real` is the resolved path of the file;
+ * returns the reason it is denied, or `undefined`.
+ */
+export function nativeReadDenyReason(
+  real: string,
+  env: NodeJS.ProcessEnv,
+  agentTmp?: string,
+): "terraform state" | "runner file" | undefined {
+  if (TFSTATE_NAME.test(basename(real))) return "terraform state";
+  const { files, dirs } = runnerDenyPaths(env, agentTmp);
+  for (const file of files) {
+    if (pathForms(file).includes(real)) return "runner file";
+  }
+  for (const dir of dirs) {
+    if (pathForms(dir).some((d) => real === d || isInside(d, real))) return "runner file";
+  }
+  return undefined;
 }
