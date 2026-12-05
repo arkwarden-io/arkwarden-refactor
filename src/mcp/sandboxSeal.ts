@@ -27,7 +27,13 @@
 
 import {
   type Dirent,
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  ftruncateSync,
   lstatSync,
+  openSync,
   mkdirSync,
   readdirSync,
   realpathSync,
@@ -101,6 +107,65 @@ export function harnessAssets(tempDir: string, fs: SealFs = realFs): string[] {
     // no Claude config in this run
   }
   return out;
+}
+
+/**
+ * Create the harness's own files directly under `tempDir` (`names`, each carrying the
+ * product prefix) as empty regular files, before ANY sandboxed command has run.
+ *
+ * `harnessAssets` seals only what exists when a launch starts, and the lifecycle hooks and
+ * the background dependency install start before the harness writes its scripts. With the
+ * names in place first, every launch from the very first one holds them read-only (a
+ * path that is a mount point cannot be unlinked, renamed or swapped for a link from inside),
+ * and the harness later fills them IN PLACE (`writeHarnessFile`). Never replaces anything:
+ * a name that already exists must be a plain, singly linked regular file or this throws.
+ */
+export function prepareHarnessSeal(tempDir: string, names: readonly string[]): void {
+  for (const name of names) {
+    const path = join(tempDir, name);
+    try {
+      writeFileSync(path, "", { flag: "wx", mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    const info = lstatSync(path);
+    if (!info.isFile()) throw new Error(`${path} is not a regular file; refusing to use it`);
+    if (info.nlink > 1) throw new Error(`${path} has more than one link; refusing to use it`);
+  }
+}
+
+/**
+ * Write an executable harness asset (a hook script, the gate, the flag settings) that the
+ * agent CLI will run with the run's secrets. The temp dir is writable by every earlier
+ * sandboxed command, so the file is not written by name alone: it is opened without
+ * following a link (a planted symlink fails the open), checked through the descriptor to be
+ * a regular file with a single link (a hardlink shares an inode with a path the shell can
+ * still write) and only then truncated, so the check precedes any change to the inode. An
+ * existing file is rewritten in place, which keeps the read-only mount a sandbox holds on
+ * it; a missing one is created exclusively. `mode` is applied to the descriptor, since
+ * `open` leaves the mode of an existing file alone.
+ */
+export function writeHarnessFile(path: string, content: string, mode: number): void {
+  const noFollow = constants.O_NOFOLLOW;
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_WRONLY | noFollow);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, mode);
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw new Error(`${path} is not a regular file; refusing to write it`);
+    if (info.nlink > 1) {
+      throw new Error(`${path} has more than one link; refusing to write it`);
+    }
+    ftruncateSync(fd, 0);
+    fchmodSync(fd, mode);
+    writeFileSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**

@@ -19,7 +19,7 @@
  * security is enforced at the tool layer, not the process layer.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -52,8 +52,11 @@ import { CallCapExceededError, type RunCallCap } from "#app/agents/callCap";
 import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
+  CLAUDE_FLAG_SETTINGS_FILENAME,
   CLAUDE_PRETOOL_GATE_FILENAME,
+  CLAUDE_STOP_HOOK_FILENAME,
 } from "#app/agents/claudePretoolGate";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { startGateServer } from "#app/agents/gateServer";
 import {
@@ -296,15 +299,15 @@ function writePretoolGateAssets(
   settingsPath: string;
 } {
   const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
-  writeFileSync(
+  writeHarnessFile(
     scriptPath,
     buildClaudePretoolGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir), {
       hosts: webFetchHostsOf(ctx),
       refusalLogPath: webFetchRefusalLogPath(ctx.tmpdir),
     }),
+    0o755,
   );
-  chmodSync(scriptPath, 0o755);
-  const settingsPath = join(ctx.tmpdir, "arkwarden-claude-settings.json");
+  const settingsPath = join(ctx.tmpdir, CLAUDE_FLAG_SETTINGS_FILENAME);
   const settings = buildClaudePretoolGateSettings(scriptPath, CLAUDE_EXEC_TOOL_DENY_RULES);
   // the harness-owned tmpdir files (this gate script, the Stop hook, the
   // write-policy JSON) are executed/re-read during the run, so a native write
@@ -322,7 +325,7 @@ function writePretoolGateAssets(
       { hooks: [{ type: "command", command: stopHookPath }] },
     ];
   }
-  writeFileSync(settingsPath, JSON.stringify(settings));
+  writeHarnessFile(settingsPath, JSON.stringify(settings), 0o644);
   return { scriptPath, settingsPath };
 }
 
@@ -1650,8 +1653,8 @@ export const claude = agent({
     // `buildStopHookScript` for the cost rationale (PR #792 audit) and
     // `gateServer.ts` for the decision policy. Written before the gate assets
     // so its path can be registered in the flag settings too (non-CI parity).
-    const stopHookPath = join(ctx.tmpdir, "arkwarden-stop-hook.sh");
-    writeFileSync(stopHookPath, buildStopHookScript(), { mode: 0o755 });
+    const stopHookPath = join(ctx.tmpdir, CLAUDE_STOP_HOOK_FILENAME);
+    writeHarnessFile(stopHookPath, buildStopHookScript(), 0o755);
 
     // PreToolUse gate that hard-blocks state-mutating MCP tool calls from
     // subagents (the `agent_id` field is non-empty in the hook input only
