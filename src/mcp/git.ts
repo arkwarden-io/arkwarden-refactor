@@ -25,7 +25,14 @@ import {
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
+import { PLAIN_PATHS_CONFIG, runStartSha } from "#app/mcp/guardrails/paths";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
+import {
+  confirmPush,
+  confirmsPushIn,
+  type PushConfirmation,
+  type PushPlan,
+} from "#app/mcp/pushConfirmation";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
@@ -544,7 +551,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       "Never force push unless explicitly requested. Pushes to the default branch are blocked in restricted mode. " +
       "If the response reports a timeout, the underlying push may have actually succeeded — verify with `git log origin/<branch>` (or this tool with command 'log') before retrying, otherwise you'll push a duplicate.",
     parameters: PushBranch,
-    execute: execute(async ({ branchName, force }) => {
+    execute: execute(async ({ branchName, force }, context) => {
       // permission check
       if (pushPermission === "disabled") {
         throw new Error("Push is disabled. This repository is configured for read-only access.");
@@ -798,6 +805,40 @@ export function PushBranchTool(ctx: GitToolContext) {
         assertTipUnmoved("while the prepush hook ran");
       }
 
+      // Remediation modes: ask the person behind the client whether THIS change may be
+      // pushed, bound to a digest of the patch and the destination. Last thing before the
+      // push, so nothing that follows can change what was confirmed.
+      let confirmation: PushConfirmation | undefined;
+      if (confirmsPushIn(runMode(ctx))) {
+        const planOf = (sha: string, withFiles: boolean): PushPlan => {
+          const base = runStartSha(ctx);
+          const diff = (from: string, extra: string[]) =>
+            gitExec(["diff", "--no-renames", ...extra, from, sha], {
+              log: false,
+              config: PLAIN_PATHS_CONFIG,
+            });
+          return {
+            target: `${normalizeUrl(pushDest.url)} ${pushDest.remoteBranch}`,
+            targetLabel: `${pushDest.remoteName}/${pushDest.remoteBranch}`,
+            base,
+            commit: sha,
+            // no run-start commit to diff from: the digest then covers the commit alone
+            patch: base
+              ? diff(base, ["--binary", "--no-color", "--no-ext-diff", "--no-textconv"])
+              : null,
+            files: base && withFiles ? diff(base, ["--name-only"]).split("\n").filter(Boolean) : [],
+          };
+        };
+        confirmation = await confirmPush({
+          toolState: ctx.toolState,
+          host: context,
+          plan: planOf(gatedSha, true),
+          // the branch as it is after the answer, not the commit that was asked about
+          recompute: () => planOf(resolveTip(), false),
+        });
+        assertTipUnmoved("while the confirmation was pending");
+      }
+
       log.debug(`pushing ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch}`);
       if (force) {
         log.warning(`force pushing - this will overwrite remote history`);
@@ -878,6 +919,9 @@ export function PushBranchTool(ctx: GitToolContext) {
         force,
         prepushSkipped,
         message,
+        ...(confirmation
+          ? { confirmation: confirmation.outcome, plan_digest: confirmation.digest }
+          : {}),
       };
     }),
   });

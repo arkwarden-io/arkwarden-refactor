@@ -6,6 +6,7 @@ import {
 } from "@arkwarden/ci/progressComment";
 import type { AgentUsage } from "@arkwarden/models/usage";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import type { PushConfirmation } from "#app/mcp/pushConfirmation";
 import type { StagedReview } from "#app/mcp/review";
 import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";
 import type { PrepResult } from "#app/prep/types";
@@ -157,6 +158,10 @@ export interface ToolState {
   // only present a commit this run pushed, because the push is where every content
   // guardrail runs.
   pushedHeads?: Map<string, string>;
+  // what each remediation push was confirmed with, in order: the answer to the
+  // elicitation `push_branch` asked, or that the client could not be asked (see
+  // mcp/pushConfirmation.ts). Written into the signed evidence bundle at the end of the run.
+  pushConfirmations?: PushConfirmation[];
   // the terraform tool-to-tool session: the baseline/scan/plan/cost/refactor
   // signals the terraform MCP tools hand to one another and to end-of-run
   // reporting. Extracted from this god-bag into its own typed, documented

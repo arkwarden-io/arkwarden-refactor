@@ -122,6 +122,18 @@ export function renderSecurityModelDoc(): string {
     "- **Branch ownership.** A push may only write to a `remediate/…`, `remediate-refactor/…` or",
     "  `arkwarden/…` branch, so a release or feature branch can be neither extended nor force-pushed.",
   );
+  lines.push(
+    "- **Confirmed push (Remediate, RemediateAndRefactor).** When the MCP client supports elicitation,",
+    "  `push_branch` asks the person behind it whether this change may be pushed, as the last step before",
+    "  the push. The question carries a digest — SHA-256 over the destination, the run-start and pushed",
+    "  commits and the `git diff --binary` between them — and the answer applies to that digest only: the",
+    "  patch is derived again from the branch after the answer and the push is refused if it no longer",
+    "  matches. A decline refuses the push, and the same change is not asked about again. A client that",
+    "  cannot be asked keeps the previous behaviour, and the record says `not_confirmed_by_elicitation`. A",
+    "  client that advertises elicitation but fails the request is not treated as one that cannot be",
+    "  asked: the push is refused. Each answer (digest, client name, time, outcome) goes into the signed",
+    "  evidence bundle as `arkwarden-push-confirmations.json`.",
+  );
   lines.push("- **Never auto-merges.** A human always reviews; ArkWarden only ever opens a PR.");
   lines.push(
     "- **Equivalence hard-fail (Refactor / config-preserving dependency bumps).** A refactor that cannot",

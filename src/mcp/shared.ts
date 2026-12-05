@@ -3,6 +3,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { FastMCP, Tool } from "fastmcp";
 import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
+import type { ElicitationHost } from "#app/mcp/pushConfirmation";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
 import { formatJsonValue, log } from "#app/utils/cli";
@@ -211,12 +212,14 @@ const handleToolError = (error: unknown): ToolResult => {
  * @param toolName - optional tool name for error logging
  */
 export const execute = <T, R extends Record<string, any> | string>(
-  fn: (params: T) => Promise<R>,
+  fn: (params: T, context?: ElicitationHost) => Promise<R>,
   toolName?: string,
 ) => {
-  const _fn = async (params: T): Promise<ToolResult> => {
+  // FastMCP calls `execute(args, context)`; a tool that wants to ask the client something
+  // reads it from the second argument, every other tool ignores it
+  const _fn = async (params: T, context?: ElicitationHost): Promise<ToolResult> => {
     try {
-      const result = await fn(params);
+      const result = await fn(params, context);
       return handleToolSuccess(result);
     } catch (error) {
       const prefix = toolName ? `[${toolName}]` : "tool";
