@@ -1,6 +1,8 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { resolveBodyAssets } from "#app/utils/github/body";
 
 const CLOSING_ISSUES_QUERY = `
@@ -62,6 +64,12 @@ export function PullRequestInfoTool(ctx: GitHubToolContext) {
       const isFork = data.head.repo?.full_name !== data.base.repo.full_name;
       const closingIssues = graphqlResponse.repository.pullRequest.closingIssuesReferences.nodes;
 
+      noteReadFrom(
+        ctx.toolState,
+        { login: data.user?.login, association: data.author_association, type: data.user?.type },
+        `pull request #${pull_number}`,
+      );
+
       const body = await resolveBodyAssets({
         body: data.body,
         bodyHtml: issueResponse.data.body_html,
@@ -72,8 +80,8 @@ export function PullRequestInfoTool(ctx: GitHubToolContext) {
       return {
         number: data.number,
         url: data.html_url,
-        title: data.title,
-        body: body,
+        title: neutralizeMarkup(data.title),
+        body: fenceThirdParty("PR body", data.user?.login, body),
         state: data.state,
         draft: data.draft,
         merged: data.merged,
@@ -84,7 +92,10 @@ export function PullRequestInfoTool(ctx: GitHubToolContext) {
         author: data.user?.login,
         assignees: data.assignees?.map((a) => a.login),
         labels: data.labels.map((l) => l.name),
-        closingIssues: closingIssues.map((i) => ({ number: i.number, title: i.title })),
+        closingIssues: closingIssues.map((i) => ({
+          number: i.number,
+          title: neutralizeMarkup(i.title),
+        })),
       };
     }),
   });

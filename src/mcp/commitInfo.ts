@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { formatFilesWithLineNumbers } from "#app/mcp/checkout";
+import { fenceThirdParty } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -38,7 +39,7 @@ export function CommitInfoTool(ctx: GitHubToolContext) {
 
       return {
         sha: data.sha,
-        message: data.commit.message,
+        message: fenceThirdParty("commit message", data.author?.login, data.commit.message),
         author: data.author?.login ?? null,
         committer: data.committer?.login ?? null,
         date: data.commit.author?.date ?? data.commit.committer?.date ?? "",
