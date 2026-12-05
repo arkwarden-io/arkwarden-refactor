@@ -417,6 +417,7 @@ function buildFsMounts(repoDir: string, bins: { mount: string }): string {
   if (tempDir) prepareConfigSeal(tempDir);
   const sealed = [
     `${repoDir}/.git`,
+    ...engineGitPaths(),
     ...(tempDir
       ? [
           packageManagerBinDir(tempDir),
@@ -442,6 +443,48 @@ function buildFsMounts(repoDir: string, bins: { mount: string }): string {
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/**
+ * The git directories of the repository the ENGINE works in: where its `git` (run outside
+ * the sandbox, reading that repository's own config) finds `.git/config` and the hooks.
+ * `repoDir` is `$GITHUB_WORKSPACE`, which is that repository only when it is checked out
+ * at the workspace root; with `actions/checkout` `path:` plus the `cwd` input the
+ * repository sits below it and `${repoDir}/.git` does not exist, so nothing would be
+ * sealed. Asked of git itself from the directory the engine runs in, and kept once found.
+ * Empty when that directory is not a git repository.
+ */
+let _engineGitPaths: string[] | undefined;
+function engineGitPaths(): string[] {
+  if (_engineGitPaths) return _engineGitPaths;
+  const cwd = process.cwd();
+  let lines: string[] = [];
+  try {
+    const out = spawnSync(
+      "git",
+      ["rev-parse", "--absolute-git-dir", "--git-common-dir", "--show-toplevel"],
+      {
+        cwd,
+        env: { ...liveEnv(), ...isolatedGitEnv() },
+        stdio: ["ignore", "pipe", "ignore"],
+        encoding: "utf-8",
+      },
+    );
+    if (out?.status === 0 && typeof out.stdout === "string") {
+      lines = out.stdout.split("\n").filter(Boolean);
+    }
+  } catch {
+    // not a repository, or no git: nothing further to seal
+  }
+  const [gitDir, commonDir, top] = lines;
+  const paths = [
+    gitDir && resolve(cwd, gitDir),
+    commonDir && resolve(cwd, commonDir),
+    // a worktree or submodule keeps a `.git` FILE here that names the real directory
+    top && join(resolve(cwd, top), ".git"),
+  ].filter((p): p is string => Boolean(p));
+  if (paths.length > 0) _engineGitPaths = paths;
+  return paths;
 }
 
 /** locate the repo root once at action startup. process.cwd() is unreliable

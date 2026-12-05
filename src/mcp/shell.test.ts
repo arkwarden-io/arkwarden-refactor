@@ -1097,6 +1097,28 @@ describe("shell tool sandbox command construction", () => {
     );
   });
 
+  it("seals the git directory of the checkout the engine runs in, not only the workspace root's", async () => {
+    // actions/checkout `path: repo` plus the `cwd` input: GITHUB_WORKSPACE has no .git
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("GITHUB_WORKSPACE", "/work");
+    cp.spawnSync.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "git" && args[0] === "rev-parse") {
+        return { status: 0, stdout: "/work/repo/.git\n/work/repo/.git\n/work/repo\n" };
+      }
+      return { status: 0 };
+    });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+    const script = ((cp.spawn.mock.calls[0] ?? [])[1] as string[])[5] ?? "";
+    expect(script).toContain("--bind '/work/repo/.git' '/work/repo/.git'");
+    expect(script).toContain("-o remount,bind,ro '/work/repo/.git'");
+  });
+
   it("falls back to process.cwd() when the git probe yields nothing", async () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("GITHUB_WORKSPACE", "");
