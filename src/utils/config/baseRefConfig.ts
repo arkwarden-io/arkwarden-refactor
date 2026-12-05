@@ -259,9 +259,26 @@ export function resolveConfigAcrossRefs(args: {
   eventName?: string | undefined;
   /** the checked-out ref is the default branch ({@link checkedOutRefIsDefaultBranch}). */
   refIsDefaultBranch?: boolean | undefined;
+  /** the run checked out a PR's own code but no base could be named ({@link actsOnPrCodeWithoutBase}). */
+  prCodeWithoutBase?: boolean | undefined;
 }): BaseRefConfigResult {
   const { cwd, headValues, baseRef } = args;
   const notes: string[] = [];
+  if (!baseRef && args.prCodeWithoutBase === true) {
+    // Every gate key, not just the shell network ones: this tree is the PR's and
+    // there is no reviewed state to take them from, so the defaults apply.
+    const values: ArkwardenFileValues = { ...headValues };
+    const dropped = GATE_RELEVANT_CONFIG_KEYS.filter((k) => values[k] !== undefined);
+    for (const key of dropped) delete values[key];
+    if (dropped.length > 0) {
+      notes.push(
+        `the ${args.eventName ?? "triggering"} event checks out a pull request's own code but names no ` +
+          `base branch to resolve gate-relevant config against — ignoring this ref's [${dropped.join(", ")}] ` +
+          "and using the defaults, so the change under review cannot choose the gates that judge it.",
+      );
+    }
+    return { values, notes };
+  }
   if (!baseRef) {
     const { eventName } = args;
     if (!eventName) {
@@ -341,6 +358,7 @@ export function applyBaseRefConfigPolicy(args: {
   baseRef: string | undefined;
   eventName?: string | undefined;
   refIsDefaultBranch?: boolean | undefined;
+  prCodeWithoutBase?: boolean | undefined;
 }): ArkwardenFileValues {
   const { values, notes } = resolveConfigAcrossRefs(args);
   for (const n of notes) log.warning(`» ${CONFIG_FILE}: ${n}`);

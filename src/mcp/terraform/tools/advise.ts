@@ -28,6 +28,7 @@
  * `loadSuppressionPolicyForRun` applies. Off a pull request there is no base to
  * compare against and the checkout is what applies, as it is for the gate.
  */
+
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
@@ -47,7 +48,7 @@ import {
 } from "#app/mcp/terraform/suppressions";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
-import { runnerEnv } from "#app/utils/processEnv";
+import { gateBaseRef } from "#app/utils/config/gateBaseRef";
 
 /** Most files one call reports on; a directory can expand past it. */
 const MAX_FILES = 50;
@@ -146,7 +147,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
   const { files: expanded, notFound } = expandPaths(cwd, input.paths);
   const files = expanded.slice(0, MAX_FILES);
 
-  const baseRef = runnerEnv.GITHUB_BASE_REF?.trim() || undefined;
+  const baseRef = gateBaseRef();
   const baseline = loadBaselineFile(cwd);
   const reviewedBaseline = reviewedCopy(cwd, baseRef, BASELINE_FILENAME, parseBaseline);
   const policy = loadSuppressionPolicyForRun(cwd).suppressions;

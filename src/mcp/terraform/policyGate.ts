@@ -49,6 +49,7 @@ import {
   resolveBaseCommitRef,
   showAtRef,
 } from "#app/utils/config/baseRefRead";
+import { gateBaseRef } from "#app/utils/config/gateBaseRef";
 import { runnerEnv } from "#app/utils/processEnv";
 
 /**
@@ -937,7 +938,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
       cwd,
       session.policyRules === undefined ? [] : session.policyRules,
       {
-        baseRef: runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
+        baseRef: gateBaseRef(),
         tmpdir: ctx.tmpdir,
       },
     );

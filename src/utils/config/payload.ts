@@ -18,6 +18,7 @@ import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
 } from "#app/utils/config/baseRefConfig";
+import { actsOnPrCodeWithoutBase, gateBaseRef } from "#app/utils/config/gateBaseRef";
 import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
@@ -643,7 +644,8 @@ export function resolvePayload(
   const fileConfig = applyBaseRefConfigPolicy({
     cwd,
     headValues: loadArkwardenConfig(cwd),
-    baseRef: runnerEnv.GITHUB_BASE_REF?.trim() || undefined,
+    baseRef: gateBaseRef(),
+    prCodeWithoutBase: actsOnPrCodeWithoutBase(),
     eventName: runnerEnv.GITHUB_EVENT_NAME?.trim() || undefined,
     refIsDefaultBranch: checkedOutRefIsDefaultBranch(liveEnv()),
   });

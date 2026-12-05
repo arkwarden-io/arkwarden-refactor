@@ -14,7 +14,7 @@ import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { ARKWARDEN_CONFIG_FILENAMES } from "#app/utils/config/arkwardenConfig";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
-import { runnerEnv } from "#app/utils/processEnv";
+import { gateBaseRef } from "#app/utils/config/gateBaseRef";
 
 type SuppressionSource = ConcernSuppression["source"];
 
@@ -406,7 +406,7 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
  */
 export function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
-  const baseRef = runnerEnv.GITHUB_BASE_REF?.trim() || undefined;
+  const baseRef = gateBaseRef();
   if (!baseRef) return loadSuppressionPolicy(root);
 
   const source = readConfigAtBaseRef(root, baseRef);
