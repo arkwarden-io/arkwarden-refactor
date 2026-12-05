@@ -42,6 +42,8 @@ import {
   writeRunErrorOutputs,
 } from "#app/utils/run/runLifecycle";
 
+const cloudNotice = vi.hoisted(() => ({ value: undefined as string | undefined }));
+vi.mock("#app/utils/cloud/runContext", () => ({ cloudScopeNotice: () => cloudNotice.value }));
 vi.mock("#app/utils/github/reviewCleanup", () => ({ postReviewCleanup: vi.fn(async () => {}) }));
 vi.mock("#app/utils/github/prSummary", () => ({ persistSummary: vi.fn(async () => {}) }));
 vi.mock("#app/utils/cloud/learnings", () => ({ persistLearnings: vi.fn(async () => {}) }));
@@ -615,7 +617,22 @@ describe("writeRunErrorOutputs — the catch path", () => {
 });
 
 describe("finalizeWithoutAgent", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cloudNotice.value = undefined;
+  });
+
+  it("says the org's Cloud policy was not applied under a scan-only summary", async () => {
+    cloudNotice.value = "### Cloud policy was not applied\n\nrequired controls are unknown";
+    await finalizeWithoutAgent({
+      toolState: {} as ToolState,
+      requiredControls: [],
+      summary: "## Terraform review (scan only)\n\nNo findings.",
+    });
+    const text = summaryText();
+    expect(text).toContain("No findings.");
+    expect(text).toContain("Cloud policy was not applied");
+  });
 
   it("reports a pass for a PR that changes no Terraform, so a required check can settle", async () => {
     await finalizeWithoutAgent({
@@ -705,6 +722,19 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
     expect(message).toContain("findings-gate is inconclusive");
     expect(message).toContain("scanner crashed");
     expect(outputValue("findings-gate")).toBe("inconclusive");
+  });
+
+  it("fails a run whose Cloud policy never arrived, even when both gates pass", async () => {
+    cloudNotice.value = "### Cloud policy was not applied";
+    try {
+      expect(await judged({ gateConcerns: [] }, false)).toBeUndefined();
+      const message = await judged({ gateConcerns: [] }, true);
+      expect(message).toContain("Cloud policy");
+      expect(message).toContain("was not applied");
+      expect(message).toContain("not a pass");
+    } finally {
+      cloudNotice.value = undefined;
+    }
   });
 
   it("does not fail a pass, or a run where no gate ran", async () => {

@@ -443,9 +443,9 @@ function listReasons(reasons: string[]): string {
 /**
  * `block_on_inconclusive`: the error that fails the step when `findings-gate` or
  * `policy-gate` ended `inconclusive` — a gate that could not look at everything is
- * not a pass. Undefined (the step stands) when the input is off, when neither gate
- * is inconclusive, or when either gate FAILED: the Action never fails the step on a
- * `fail` (it sets the output and the workflow decides), and this input does not
+ * not a pass, and neither is a run whose Cloud policy never arrived. Undefined (the step
+ * stands) when the input is off, when neither gate is inconclusive and the Cloud policy was
+ * applied, or when either gate FAILED: the Action never fails the step on a `fail` (it sets the output and the workflow decides), and this input does not
  * change that. Names what did not run, from the gate's own gaps and reasons.
  */
 export function inconclusiveGateFailure(
@@ -462,6 +462,11 @@ export function inconclusiveGateFailure(
   }
   if (policy?.verdict === "inconclusive") {
     parts.push(`policy-gate is inconclusive (${listReasons(policyInconclusiveReasons(policy))})`);
+  }
+  // the org's required controls are not part of either gate's own record: when the Cloud's
+  // policy never arrived they were judged as an empty list, which is not a pass either
+  if (cloudScopeNotice()) {
+    parts.push("the org's Cloud policy (required controls, approved rules) was not applied");
   }
   if (parts.length === 0) return undefined;
   const message = `block_on_inconclusive: ${parts.join("; ")}. An inconclusive gate is not a pass.`;

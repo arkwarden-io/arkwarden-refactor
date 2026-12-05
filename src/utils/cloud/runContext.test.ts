@@ -7,8 +7,9 @@ const apiFetchMock = vi.fn();
 vi.mock("#app/utils/cloud/apiFetch", () => ({
   apiFetch: (args: unknown) => apiFetchMock(args),
 }));
+const backend = vi.hoisted(() => ({ configured: true }));
 vi.mock("#app/utils/cloud/apiUrl", () => ({
-  isBackendConfigured: () => true,
+  isBackendConfigured: () => backend.configured,
   cloudOidcAudience: () => "arkwarden-api",
 }));
 const warnMock = vi.fn();
@@ -32,6 +33,7 @@ import {
 const repoContext = { owner: "acme", name: "infra" } as never;
 
 beforeEach(() => {
+  backend.configured = true;
   apiFetchMock.mockReset();
   warnMock.mockReset();
 });
@@ -97,6 +99,61 @@ describe("fetchRunContext — a malformed response", () => {
     expect(ctx.requiredControls).toEqual(["A2.1"]);
     expect(ctx.moduleCredentials).toBeUndefined();
     expect(ctx.apiToken).toBe("akw_minted");
+  });
+});
+
+describe("fetchRunContext — a policy that did not arrive is not an empty policy", () => {
+  const notApplied = "Cloud policy was not applied";
+
+  it("flags a run with no credential at all, as every fork pull request is", async () => {
+    const ctx = await fetchRunContext({ repoContext });
+
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(ctx.requiredControls).toEqual([]);
+    expect(ctx.policyRulesUnavailable).toBe(true);
+    expect(cloudScopeNotice()).toContain(notApplied);
+  });
+
+  it.each([401, 403, 408, 429, 500, 503])("flags HTTP %i", async (status) => {
+    apiFetchMock.mockResolvedValue({ ok: false, status, json: async () => null });
+
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
+
+    expect(ctx.requiredControls).toEqual([]);
+    expect(ctx.policyRulesUnavailable).toBe(true);
+    expect(cloudScopeNotice()).toContain(notApplied);
+  });
+
+  it("flags a network failure, without echoing control characters from its message", async () => {
+    apiFetchMock.mockRejectedValue(new Error("ECONNRESET\n::error::forged"));
+
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
+
+    expect(ctx.policyRulesUnavailable).toBe(true);
+    expect(cloudScopeNotice()).toContain(notApplied);
+    expect(cloudScopeNotice()).not.toContain("\n::error::");
+  });
+
+  it("says nothing when no Cloud is configured: an OSS run has no org policy to miss", async () => {
+    backend.configured = false;
+
+    const ctx = await fetchRunContext({ repoContext });
+
+    expect(ctx.policyRulesUnavailable).toBeUndefined();
+    expect(cloudScopeNotice()).toBeUndefined();
+  });
+
+  it("does not flag a run whose policy was delivered", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ settings: null, requiredControls: ["pci-3.4"] }),
+    });
+
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
+
+    expect(ctx.requiredControls).toEqual(["pci-3.4"]);
+    expect(ctx.policyRulesUnavailable).toBeUndefined();
+    expect(cloudScopeNotice()).toBeUndefined();
   });
 });
 
@@ -185,15 +242,17 @@ describe("fetchRunContext — a token missing a scope", () => {
     expect(warnings()).not.toContain("forged");
   });
 
-  it("reads another 403, or one with no body, as the unauthenticated run it was", async () => {
+  it("treats another 403, or one with no body, as policy that did not arrive", async () => {
     apiFetchMock.mockResolvedValue({ ok: false, status: 403 });
     const bare = await fetchRunContext({ token: "akw_org", repoContext });
     apiFetchMock.mockResolvedValue(refusal({ error: "forbidden" }));
     const other = await fetchRunContext({ token: "akw_org", repoContext });
 
-    expect(bare.policyRulesUnavailable).toBeUndefined();
-    expect(other.policyRulesUnavailable).toBeUndefined();
-    expect(cloudScopeNotice()).toBeUndefined();
+    // an auth rejection is not "the org requires nothing": its mandatory controls are unknown
+    expect(bare.policyRulesUnavailable).toBe(true);
+    expect(other.policyRulesUnavailable).toBe(true);
+    expect(cloudScopeNotice()).toContain("Cloud policy was not applied");
+    expect(cloudScopeNotice()).toContain("HTTP 403");
   });
 
   it("forgets the notice when the next fetch succeeds", async () => {
@@ -278,16 +337,16 @@ describe("fetchRunContext — Cloud auth hint", () => {
     expect((await fetchWith("nonsense")).policyRules).toEqual([]);
   });
 
-  it("marks the org's rules UNKNOWN when a configured Cloud fails, but not on an auth rejection", async () => {
-    // a 5xx / network failure hides rules that exist; a 401 is an unauthenticated
-    // (pure OSS) run, which has none.
+  it("marks the org's policy UNKNOWN whenever a configured Cloud does not deliver it", async () => {
+    // a 5xx / network failure hides rules that exist, and so does a 401: the empty
+    // requiredControls it falls back to is "unknown", never "the org requires none".
     const fetchStatus = async (status: number) => {
       apiFetchMock.mockResolvedValue({ ok: false, status, json: async () => null });
       return fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
     };
     expect((await fetchStatus(503)).policyRulesUnavailable).toBe(true);
     expect((await fetchStatus(429)).policyRulesUnavailable).toBe(true);
-    expect((await fetchStatus(401)).policyRulesUnavailable).toBeUndefined();
+    expect((await fetchStatus(401)).policyRulesUnavailable).toBe(true);
 
     apiFetchMock.mockRejectedValue(new Error("ECONNRESET"));
     const failed = await fetchRunContext({ token: "t", repoContext, oidcToken: "eyJ.jwt" });

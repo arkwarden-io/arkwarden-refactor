@@ -115,6 +115,48 @@ describe("resolveTokens with external GH_TOKEN", () => {
   });
 });
 
+describe("resolveTokens keeps GitHub credentials the user chose away from Cloud", () => {
+  it("withholds an external GH_TOKEN from Cloud until dispose", async () => {
+    const token = await loadToken();
+    const { isWithheldFromCloud } = await import("#app/utils/cloud/withheldCredentials");
+    vi.stubEnv("GH_TOKEN", "external-token");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(isWithheldFromCloud("external-token")).toBe(true);
+
+    await ref[Symbol.asyncDispose]();
+    expect(isWithheldFromCloud("external-token")).toBe(false);
+  });
+
+  it("withholds the workflow job token on the claim path until dispose", async () => {
+    claimState.redeemed = true;
+    const token = await loadToken();
+    const { isWithheldFromCloud } = await import("#app/utils/cloud/withheldCredentials");
+    getInputMock.mockImplementation(
+      (name) => ({ token: "job-token", api_token: "akw_run" })[name as string] ?? "",
+    );
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(isWithheldFromCloud("job-token")).toBe(true);
+    // the run token is what Cloud is meant to receive
+    expect(isWithheldFromCloud("akw_run")).toBe(false);
+
+    await ref[Symbol.asyncDispose]();
+    expect(isWithheldFromCloud("job-token")).toBe(false);
+  });
+
+  it("does not withhold a token minted for this run", async () => {
+    claimState.redeemed = false;
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock.mockResolvedValue("ghs_minted");
+    const token = await loadToken();
+    const { isWithheldFromCloud } = await import("#app/utils/cloud/withheldCredentials");
+
+    await token.resolveTokens({ push: "enabled" });
+    expect(isWithheldFromCloud("ghs_minted")).toBe(false);
+  });
+});
+
 // The split-job form: a separate identity job holds `id-token` and passes a run token
 // in as `api_token`; this job, the one that runs the model, has none. There is nothing to
 // mint an installation token with, so the run acts as the workflow's own GITHUB_TOKEN,
