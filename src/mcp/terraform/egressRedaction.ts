@@ -10,7 +10,8 @@ import { redactSecrets } from "#app/utils/redact";
  * match, and the line is the secret. Any other finding's snippet can still hold
  * one (a checkov finding on an `aws_db_instance` quotes the block with its
  * `password = "…"`), so a quoted literal assigned to a credential-named key is
- * masked in every snippet.
+ * masked in every snippet, as are heredoc bodies and shell `NAME=value` assignments of
+ * credential-named variables.
  */
 
 const SECRET_RULE = /secret|password|credential|private[-_]?key/i;
@@ -44,13 +45,60 @@ export function isSecretFinding(c: Pick<Concern, "source" | "rule_id">): boolean
   return SECRET_CHECKS.has(bare);
 }
 
-/** a quoted literal after a key that names a credential: `password = "x"`, `"api_key": "x"`, `TOKEN: 'x'` */
+/** a quoted literal after a key that names a credential: `password = "x"`, `"api_key": "x"`, `TOKEN: 'x'`, `pw = "x"` */
 const CREDENTIAL_ASSIGNMENT =
-  /((?:pass(?:word|wd|phrase)?|secret|token|key|credential|auth)[\w-]*["']?\s*[=:]\s*)(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')/gi;
+  /((?:pass(?:word|wd|phrase)?|pwd?|secret|token|key|credential|auth)[\w-]{0,64}["']?\s*[=:]\s*)(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')/gi;
 
-/** `text` with the value of every credential-named assignment replaced by "***". */
+/** a heredoc opened on a credential-named key (`password = <<-EOT`), through the end of that line. */
+const CREDENTIAL_HEREDOC =
+  /(?:pass(?:word|wd|phrase)?|pwd?|secret|token|key|credential|auth)[\w-]{0,64}["']?\s*[=:]\s*<<([-~])?[ \t]*(["']?)([A-Za-z_]\w*)\2[^\n]*\n/gi;
+
+/**
+ * a shell assignment of a credential-named variable, as in `user_data` and
+ * provisioner scripts: `export DB_PASS=x`, `TOKEN="x"`. No space around the `=`,
+ * which is what tells it from HCL (`kms_key_id = aws_kms_key.a.arn` stays readable).
+ * Both name runs are bounded, so a long word cannot make the match quadratic.
+ */
+const SHELL_CREDENTIAL_ASSIGNMENT =
+  /(\b[\w-]{0,64}(?:pass(?:word|wd|phrase)?|pwd?|secret|token|key|credential|auth)[\w-]{0,64}=)(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[^\s"'\\;&|]+)/gi;
+
+/** `text` with the body of every heredoc assigned to a credential-named key replaced by "***". */
+function maskCredentialHeredocs(text: string): string {
+  let out = "";
+  let from = 0;
+  CREDENTIAL_HEREDOC.lastIndex = 0;
+  for (let m = CREDENTIAL_HEREDOC.exec(text); m !== null; m = CREDENTIAL_HEREDOC.exec(text)) {
+    const bodyStart = m.index + m[0].length;
+    const indentedEnd = m[1] !== undefined; // `<<-` and `<<~` allow an indented terminator
+    // the terminator line, or the end of the text when the snippet stops inside the heredoc
+    let bodyEnd = text.length;
+    for (let line = bodyStart; line < text.length; ) {
+      let eol = text.indexOf("\n", line);
+      if (eol === -1) eol = text.length;
+      const raw = text.slice(line, eol).replace(/\r$/, "");
+      if ((indentedEnd ? raw.trim() : raw) === m[3]) {
+        bodyEnd = line;
+        break;
+      }
+      line = eol + 1;
+    }
+    out += `${text.slice(from, bodyStart)}***\n`;
+    from = bodyEnd;
+    CREDENTIAL_HEREDOC.lastIndex = Math.max(bodyEnd, bodyStart);
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * `text` with the value of every credential-named assignment replaced by "***":
+ * quoted literals (at any depth: inside `jsonencode(...)`, `environment` maps),
+ * heredoc bodies, and shell `NAME=value` inside strings and scripts. It errs
+ * toward masking too much; a leaked credential is the failure that matters.
+ */
 function maskCredentialAssignments(text: string): string {
-  return text.replace(CREDENTIAL_ASSIGNMENT, '$1"***"');
+  return maskCredentialHeredocs(text)
+    .replace(CREDENTIAL_ASSIGNMENT, '$1"***"')
+    .replace(SHELL_CREDENTIAL_ASSIGNMENT, "$1***");
 }
 
 /** `text` with secret-shaped substrings masked; null/undefined stay as they are. */
