@@ -113,6 +113,14 @@ resource "azurerm_storage_account" "b" { name = "stappdevweu01" }`;
       expect(rules(hcl, team)).toEqual([]);
     });
 
+    it("treats a location named like an object property as an unlisted location", () => {
+      const hcl = `resource "azurerm_key_vault" "a" {
+  location = "constructor"
+  name     = "kv-app-prod-uks-001"
+}`;
+      expect(rules(hcl, team)).toEqual([]);
+    });
+
     it("reports an unknown environment, and a region code that is not the resource's location", () => {
       const hcl = `resource "azurerm_key_vault" "a" { name = "kv-app-qa-uks-001" }
 resource "azurerm_key_vault" "b" {

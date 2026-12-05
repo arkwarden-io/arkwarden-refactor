@@ -87,7 +87,10 @@ export function conventionProblem(
     if (policy.pattern.includes("{abbr}") && abbr === null) return null;
     const location =
       typeof args.location === "string" ? args.location.toLowerCase().replace(/\s+/g, "") : null;
-    const regionCode = location !== null ? policy.regions[location] : undefined;
+    const regionCode =
+      location !== null && Object.hasOwn(policy.regions, location)
+        ? policy.regions[location]
+        : undefined;
     const codes = Object.values(policy.regions);
     const slot: Record<string, string> = {
       abbr: escapeRegExp(abbr ?? ""),

@@ -121,7 +121,8 @@ export function parseNamingPolicy(raw: string | undefined): ParsedNamingPolicy {
     return false;
   });
 
-  const regions: Record<string, string> = {};
+  // no prototype: a location such as `constructor` must not read an inherited value
+  const regions: Record<string, string> = Object.create(null);
   if (record.regions !== undefined && record.regions !== null) {
     if (typeof record.regions !== "object" || Array.isArray(record.regions)) {
       warnings.push("naming.regions: ignored, expected a mapping of location to short code");
