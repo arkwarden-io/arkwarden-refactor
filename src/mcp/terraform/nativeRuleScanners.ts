@@ -27,6 +27,7 @@
 import { scanDialect } from "#app/mcp/terraform/dialect";
 import { scanGovernanceFile } from "#app/mcp/terraform/governance";
 import { scanHardcodedSecrets } from "#app/mcp/terraform/hardcodedSecrets";
+import { scanIdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import { scanInterfaceHygiene } from "#app/mcp/terraform/moduleInterfaceRules";
 import { scanUnpinnedModules } from "#app/mcp/terraform/moduleVersionConstraints";
 import {
@@ -36,6 +37,7 @@ import {
   DEPRECATED_STATE_LOCKING,
   DYNAMIC_DESTROY_PROTECTION,
   HARDCODED_SECRET_ARGUMENT,
+  IDENTIFIER_STYLE,
   IMPERATIVE_ACTION_TRIGGER,
   LEGACY_BLOCK_ASSIGNMENT,
   LEGACY_INTERPOLATION,
@@ -208,5 +210,12 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
     scan: (ctx) => ({
       concerns: scanRepeatedLiterals(ctx.files, ctx.repeatedLiteralThreshold),
     }),
+  },
+  {
+    name: "identifier-style",
+    rules: [IDENTIFIER_STYLE],
+    // Per DIRECTORY: a suggested label must not collide with an address the
+    // directory already uses. Off unless the repository opted in.
+    scan: (ctx) => ({ concerns: scanIdentifierStyle(ctx.files, ctx.identifierStyle) }),
   },
 ];
