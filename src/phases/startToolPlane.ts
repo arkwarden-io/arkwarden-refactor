@@ -5,6 +5,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
 import type { Agent } from "#app/agents/shared";
+import { refreshWritePolicy } from "#app/agents/writePolicy";
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
 import { prepareHarnessSeal } from "#app/mcp/sandboxSeal";
@@ -235,6 +236,11 @@ export async function armToolPlane(params: {
   // derive the subagent deny set from the same tool registry the server just
   // registered (each tool's `mutates` flag), to embed into the agent's gate.
   const subagentDeniedTools = subagentDeniedToolNames(toolContext, outputSchema);
+
+  // a pinned run is in its mode from the start, so the write-time policy the
+  // agent gates read is published now rather than at a `select_mode` call the
+  // agent is only asked, not forced, to make first.
+  if (payload.mode) refreshWritePolicy(toolContext);
 
   // seed the rolling repo-level learnings tmpfile. the agent reads the file
   // at startup (path is surfaced in the LEARNINGS section of the prompt) and

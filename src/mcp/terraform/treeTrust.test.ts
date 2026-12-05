@@ -26,9 +26,23 @@ describe("untrustedEventReason", () => {
     expect(untrustedEventReason({ pullRequest: { fork: false, number: 7 } })).toBeUndefined();
   });
 
-  it.each(["OWNER", "MEMBER", "COLLABORATOR"])("trusts a comment from a %s", (association) => {
-    expect(untrustedEventReason({ prComment: { association, author: "a" } })).toBeUndefined();
+  it("trusts a comment from an OWNER", () => {
+    expect(
+      untrustedEventReason({ prComment: { association: "OWNER", author: "a" } }),
+    ).toBeUndefined();
   });
+
+  it.each(["MEMBER", "COLLABORATOR"])(
+    "trusts a comment from a %s only with confirmed write access",
+    (association) => {
+      const prComment = { association, author: "a" };
+      expect(untrustedEventReason({ prComment })).toMatch(/could not be confirmed/);
+      expect(untrustedEventReason({ prComment, collaboratorPermission: "read" })).toMatch(
+        /read permission/,
+      );
+      expect(untrustedEventReason({ prComment, collaboratorPermission: "write" })).toBeUndefined();
+    },
+  );
 
   it.each(["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE"])(
     "distrusts a comment from %s",

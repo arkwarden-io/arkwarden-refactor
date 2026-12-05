@@ -76,13 +76,16 @@ export function renderSecurityModelDoc(): string {
   lines.push(
     `These modes may write Terraform and open PRs — ${GUARDED_MODE_NAMES.join(", ")}. Every other mode is`,
     "unaffected. All limits below fail **closed** at push time; they are code, not prompt text.",
+    "The mode is the one `select_mode` recorded, or the one the workflow pinned: a pinned run is bound by",
+    "every limit below from its first call, and `push_branch` and `create_pull_request` refuse to run",
+    "before any mode is chosen.",
   );
   lines.push("");
   lines.push(
     "The path limits are additionally enforced at **write time**: a `PreToolUse` gate (Claude Code) and",
     "a `tool.execute.before` gate (opencode) refuse a disallowed write before it reaches disk, so a file",
     "the push gate would ultimately reject never exists in the tree for an intermediate `terraform plan`",
-    "or re-scan to observe. Both gates read one policy file published when the mode is selected, and both",
+    "or re-scan to observe. Both gates read one policy file published when the mode is selected (at start for a pinned mode), and both",
     "embed the same glob matcher the push-time gates use, so the two layers cannot disagree.",
   );
   lines.push("");
@@ -114,6 +117,10 @@ export function renderSecurityModelDoc(): string {
     "  shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only",
     "  ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so",
     "  the gate never guesses which binary your pipeline runs.",
+  );
+  lines.push(
+    "- **Branch ownership.** A push may only write to a `remediate/…`, `remediate-refactor/…` or",
+    "  `arkwarden/…` branch, so a release or feature branch can be neither extended nor force-pushed.",
   );
   lines.push("- **Never auto-merges.** A human always reviews; Arkwarden only ever opens a PR.");
   lines.push(

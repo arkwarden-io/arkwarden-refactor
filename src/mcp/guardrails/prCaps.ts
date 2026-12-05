@@ -8,6 +8,7 @@ import {
   type OpenPrCapContext,
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
+  runMode,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
@@ -16,6 +17,20 @@ import { log } from "#app/utils/cli";
 /** maximum remediation PRs a single run may open (default 1). */
 function resolveMaxPrs(ctx: GuardrailContext): number {
   return ctx.payload.maxPrs ?? 1;
+}
+
+/**
+ * Whether a listed PR was opened from a branch of this repository. A fork's branch is named
+ * by whoever owns the fork, so a PR from one on `remediate/x` is not this engine's PR: it
+ * must neither fill the caps nor stand in for a duplicate (the same test `staleFix` applies
+ * to the same population). A PR whose head repository is gone (a deleted fork) has no
+ * `head.repo` and is not this repository's either.
+ */
+function isFromThisRepo(pr: {
+  head: { repo: { id: number } | null };
+  base: { repo: { id: number } };
+}) {
+  return pr.head.repo?.id === pr.base.repo.id;
 }
 
 /**
@@ -106,7 +121,9 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
       state: "open",
       per_page: 100,
     });
-    const openRemediation = open.filter((pr) => groupIdFromBranch(pr.head.ref) !== null);
+    const openRemediation = open.filter(
+      (pr) => isFromThisRepo(pr) && groupIdFromBranch(pr.head.ref) !== null,
+    );
     if (openRemediation.length >= concurrentLimit) {
       throw new Error(
         `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} ${PRODUCT_NAME} ` +
@@ -132,7 +149,9 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
     });
     const recentRemediation = recent.data.filter(
       (pr) =>
-        groupIdFromBranch(pr.head.ref) !== null && new Date(pr.created_at).getTime() >= cutoffMs,
+        isFromThisRepo(pr) &&
+        groupIdFromBranch(pr.head.ref) !== null &&
+        new Date(pr.created_at).getTime() >= cutoffMs,
     );
     if (recentRemediation.length >= hourlyLimit) {
       throw new Error(
@@ -146,6 +165,13 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
 
 /** the head branches this engine opens its own PRs from. */
 const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|arkwarden\/)/;
+
+/** whether a remote branch name is one this engine opens PRs from. A guarded
+ *  mode may only push to such a name: any other existing branch is a person's
+ *  (a release or feature branch) and no guardrail here is entitled to move it. */
+export function isEngineBranch(name: string): boolean {
+  return ENGINE_PR_BRANCH.test(name);
+}
 
 /** the modes that cut a fresh branch, and so a fresh PR, for each change.
  *  Remediate is not one: its branch is named by the concern group, so a re-run
@@ -190,7 +216,7 @@ export async function assertNotAlreadyProposed(
   ctx: OpenPrCapContext,
   opts: { branch: string; base: string; changed: readonly string[] },
 ): Promise<void> {
-  if (!isBranchPerChangeMode(ctx.toolState.selectedMode)) return;
+  if (!isBranchPerChangeMode(runMode(ctx))) return;
   const changed = new Set(opts.changed);
   if (changed.size === 0) return;
   const owner = ctx.repo.owner;
@@ -204,7 +230,8 @@ export async function assertNotAlreadyProposed(
       per_page: 100,
     });
     const engine = open.filter(
-      (pr) => ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch,
+      (pr) =>
+        isFromThisRepo(pr) && ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch,
     );
     if (engine.length > MAX_OPEN_PRS_COMPARED) {
       log.warning(

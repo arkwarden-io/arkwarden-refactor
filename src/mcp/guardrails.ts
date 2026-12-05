@@ -29,6 +29,7 @@ export {
   REMEDIATE_MODE,
   resolveAllowedPaths,
   resolveProtectedPaths,
+  runMode,
   runStartSha,
   TERRATEST_ALLOWED_PATHS,
   UPDATE_DEPENDENCIES_MODE,
@@ -41,6 +42,7 @@ export {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   isBranchPerChangeMode,
+  isEngineBranch,
   recordRemediationPrOpened,
 } from "#app/mcp/guardrails/prCaps";
 export {

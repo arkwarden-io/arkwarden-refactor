@@ -20,12 +20,14 @@ import {
   enforceProtectedPaths,
   enforceRemediationPaths,
   isBranchPerChangeMode,
+  isEngineBranch,
   isGuardedModeName,
+  runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
-import type { StoredPushDest } from "#app/toolState";
+import type { StoredPushDest, ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { gitExec, gitExecAsync } from "#app/utils/gitExec";
@@ -99,6 +101,39 @@ function normalizeUrl(url: string): string {
 export function rejectIfLeadingDash(value: string, kind: string): void {
   if (value.startsWith("-")) {
     throw new Error(`Blocked: ${kind} '${value}' starts with '-' — git could parse it as a flag.`);
+  }
+}
+
+const OBJECT_ID = /^[0-9a-f]{7,64}$/i;
+
+/**
+ * SECURITY: a pull-request ref (`pull/N/head`, `refs/pull/N/merge`) resolves on
+ * the base repository for a FORK's PR too, so fetching one puts a fork's code one
+ * `git checkout FETCH_HEAD` away from the working tree without `checkout_pr`
+ * ever seeing it — and `checkout_pr` is where a fork tree is marked untrusted, so
+ * that terraform is never run on it. A PR is brought in through `checkout_pr`;
+ * a refspec with a wildcard is refused too, because it would fetch those refs
+ * along with the rest, and so is an object ID (a fork's PR commit is reachable by
+ * its SHA on the base repository) or any ref outside heads/ and tags/.
+ */
+export function rejectPullRefFetch(ref: string): void {
+  for (const part of ref.split(":")) {
+    const unplussed = part.replace(/^\+/, "");
+    const name = unplussed.replace(/^refs\//, "");
+    // GitHub serves a fork PR's commits through the base repository, so a bare
+    // object ID fetches one just as pull/N/head does; only branches and tags are
+    // fetched here. A ref under refs/ must sit in heads/ or tags/.
+    const outsideBranchesAndTags = unplussed.startsWith("refs/") && !/^(heads|tags)\//.test(name);
+    if (
+      name.startsWith("pull/") ||
+      name.includes("*") ||
+      OBJECT_ID.test(unplussed) ||
+      outsideBranchesAndTags
+    ) {
+      throw new Error(
+        `Blocked: git_fetch of '${ref}' — pull-request refs, object IDs, wildcard refspecs and refs outside heads/ and tags/ are not fetched here, because they can carry a fork's code into the working tree. Use checkout_pr to bring a pull request in.`,
+      );
+    }
   }
 }
 
@@ -385,11 +420,12 @@ async function pushWithRetry(
  *
  * The behavioural mode is chosen at RUNTIME via `select_mode`, after the tool
  * set has already been registered, so the git-write tools enforce this at call
- * time rather than being withheld at build time. An undefined mode
- * (`select_mode` not yet called) is allowed: the block only fires once a
- * review/plan mode is actually committed to. A PINNED review mode is not
- * offered these tools at all (`REVIEW_WITHHELD_TOOLS`); this is the backstop
- * for the run whose mode was chosen late.
+ * time rather than being withheld at build time. A run with no mode yet
+ * (neither pinned nor `select_mode` called) is refused too: every push
+ * guardrail is keyed on the mode, so a write before one is chosen would pass
+ * none of them. A PINNED review mode is not offered these tools at all
+ * (`REVIEW_WITHHELD_TOOLS`); this is the backstop for the run whose mode was
+ * chosen late.
  *
  * This is the only reachable authenticated write path — git credentials are
  * ASKPASS-ephemeral per `$git()` call, so a raw shell `git push` has no
@@ -401,11 +437,27 @@ async function pushWithRetry(
  * finished — too late to stop the push it is describing. Upstream #1061, where
  * an IncrementalReview run pushed an unprompted fix to a contributor's branch.
  */
-export function assertWritableMode(ctx: Pick<GitToolContext, "toolState">, toolName: string): void {
+export function assertWritableMode(
+  ctx: {
+    toolState?: Pick<ToolState, "selectedMode"> | undefined;
+    payload?: { mode?: string | undefined } | undefined;
+  },
+  toolName: string,
+): void {
   // optional-chained: a few call paths (and tests) build a ToolContext
-  // without a toolState, and a missing mode is the permissive case anyway.
-  const mode = ctx.toolState?.selectedMode;
-  if (mode && NON_COMMITTING_MODES.has(mode)) {
+  // without a toolState; with none there is no run to hold a mode.
+  if (!ctx.toolState) return;
+  // the pinned mode counts as chosen: a pinned run need not call select_mode
+  // for the gates (and this refusal) to know which mode it is in.
+  const mode = runMode({ toolState: ctx.toolState, payload: ctx.payload });
+  if (!mode) {
+    // every guardrail is keyed on the mode, so a write before one is chosen
+    // would go through none of them.
+    throw new Error(
+      `${toolName} is blocked until a mode is selected — call select_mode first. The push and PR guardrails are bound to the selected mode, so nothing may be written to the remote before it.`,
+    );
+  }
+  if (NON_COMMITTING_MODES.has(mode)) {
     throw new Error(
       `${toolName} is blocked in ${mode} mode — review and plan runs must not push or commit code. ` +
         `Finish by submitting your review or plan. ` +
@@ -454,7 +506,7 @@ export function PushBranchTool(ctx: GitToolContext) {
 
       // every guardrail below judges HEAD, so a write mode pushes the branch it
       // checked: naming another one would push commits nothing here inspected.
-      if (branchName && isGuardedModeName(ctx.toolState.selectedMode)) {
+      if (branchName && isGuardedModeName(runMode(ctx))) {
         const current = gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
         if (current !== branchName) {
           throw new Error(
@@ -621,12 +673,22 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
+      // a write mode proposes its change on a branch of this engine's own
+      // naming, so it can neither extend nor (with force) overwrite a branch
+      // that belongs to a person, such as a release branch. The default-branch
+      // check above covers only one name; ownership is judged by the namespace.
+      if (isGuardedModeName(runMode(ctx)) && !isEngineBranch(pushDest.remoteBranch)) {
+        throw new Error(
+          `push blocked: '${pushDest.remoteBranch}' is not a branch this engine opens PRs from. In this mode push_branch only writes to a 'remediate/…', 'remediate-refactor/…' or 'arkwarden/…' branch; create one from your current commit and push that.`,
+        );
+      }
+
       // git never rejects a force push, so the another-change check after the
       // push never sees one: refuse up front to overwrite a branch this run
       // did not push.
       if (
         force &&
-        isBranchPerChangeMode(ctx.toolState.selectedMode) &&
+        isBranchPerChangeMode(runMode(ctx)) &&
         !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
       ) {
         throw new Error(
@@ -703,7 +765,7 @@ export function PushBranchTool(ctx: GitToolContext) {
           // adopting it would propose work this run never checked. Remediate
           // names its branch after the concern group, and a re-run updates it.
           if (
-            isBranchPerChangeMode(ctx.toolState.selectedMode) &&
+            isBranchPerChangeMode(runMode(ctx)) &&
             !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
           ) {
             throw new Error(
@@ -1584,7 +1646,9 @@ export function GitTool(ctx: GitToolContext) {
 }
 
 const GitFetch = type({
-  ref: type.string.describe("Ref to fetch: branch name, tag, or 'pull/N/head' for PRs"),
+  ref: type.string.describe(
+    "Ref to fetch: branch name or tag (a pull request is brought in with checkout_pr)",
+  ),
   depth: type.number.describe("Fetch depth (for shallow clones)").optional(),
 });
 
@@ -1593,10 +1657,12 @@ export function GitFetchTool(ctx: GitToolContext) {
     name: "git_fetch",
     description:
       "Fetch refs from remote repository. Use this instead of git fetch directly. " +
-      'Example: `git_fetch({ ref: "main" })`. With depth: `git_fetch({ ref: "pull/1234/head", depth: 1 })`.',
+      'Example: `git_fetch({ ref: "main" })`. With depth: `git_fetch({ ref: "main", depth: 1 })`. ' +
+      "Pull-request refs (`pull/N/head`) are refused: use checkout_pr to bring a pull request in.",
     parameters: GitFetch,
     execute: execute(async (params) => {
       rejectIfLeadingDash(params.ref, "ref");
+      rejectPullRefFetch(params.ref);
       validateFetchOrigin(ctx);
       const fetchArgs = ["--no-tags", "origin", params.ref];
       if (params.depth !== undefined) {

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { COST_FILE } from "#app/brand";
 
 // the guardrails read git through `$` (@arkwarden/sandbox/shell) and run
 // gitleaks via `spawnSync` — both are mocked so no real subprocess executes.
@@ -74,6 +75,7 @@ import {
   DOCS_ALLOWED_PATHS,
   enforceProtectedPaths,
   enforceRemediationPaths,
+  isEngineBranch,
   parseGitleaksReport,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
@@ -148,6 +150,8 @@ describe("PR-cap guardrail is scoped to the Terraform-write modes", () => {
   });
 });
 
+const BASE = { repo: { id: 1 } };
+
 describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
   // Faked octokit: `paginate` returns the OPEN PRs (concurrency check); a direct
   // `pulls.list` call returns the recently-created PRs (hourly check).
@@ -157,11 +161,17 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
     prConcurrentLimit?: number;
     prHourlyLimit?: number;
     openRefs?: string[];
-    recent?: { ref: string; msAgo: number }[];
+    recent?: { ref: string; msAgo: number; fork?: boolean }[];
+    /** open PRs raised from somebody's fork, on branches named like the engine's */
+    forkRefs?: string[];
   }) => {
-    const open = (opts.openRefs ?? []).map((ref) => ({ head: { ref } }));
+    const open = [
+      ...(opts.openRefs ?? []).map((ref) => ({ head: { ref, repo: { id: 1 } }, base: BASE })),
+      ...(opts.forkRefs ?? []).map((ref) => ({ head: { ref, repo: { id: 2 } }, base: BASE })),
+    ];
     const recent = (opts.recent ?? []).map((r) => ({
-      head: { ref: r.ref },
+      head: { ref: r.ref, repo: { id: r.fork ? 2 : 1 } },
+      base: BASE,
       created_at: iso(r.msAgo),
     }));
     const paginate = vi.fn(async () => open);
@@ -196,6 +206,37 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
       openRefs: [...remediate(2), "feature/x", "dependabot/npm/y", "arkwarden/generate-z"],
     });
     // only the 2 `remediate/*` count → under the cap of 3.
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("does not count fork PRs on engine-named branches towards the concurrency cap", async () => {
+    // anyone can open a PR from a fork on a branch called `remediate/x`; those are not ours
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 3,
+      openRefs: remediate(1),
+      forkRefs: ["remediate/x1", "remediate/x2", "remediate/x3", "remediate/x4"],
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("does not count a PR whose head repository was deleted", async () => {
+    const { ctx, paginate } = makeCtx({ prConcurrentLimit: 1 });
+    paginate.mockResolvedValue([
+      { head: { ref: "remediate/gone", repo: null }, base: BASE },
+    ] as never);
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("does not count fork PRs towards the hourly cap", async () => {
+    const { ctx } = makeCtx({
+      prHourlyLimit: 2,
+      prConcurrentLimit: 0,
+      recent: [
+        { ref: "remediate/a", msAgo: 1000, fork: true },
+        { ref: "remediate/b", msAgo: 2000, fork: true },
+        { ref: "remediate/c", msAgo: 3000 },
+      ],
+    });
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
   });
 
@@ -287,7 +328,7 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
   // GitHub does) and each PR's file list.
   const makeCtx = (opts: {
     mode?: string;
-    open?: { number: number; ref: string; base?: string; files: string[] }[];
+    open?: { number: number; ref: string; base?: string; files: string[]; fork?: boolean }[];
     fail?: boolean;
   }) => {
     const open = opts.open ?? [];
@@ -298,7 +339,11 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
       if (endpoint === list) {
         return open
           .filter((pr) => (pr.base ?? "main") === params.base)
-          .map((pr) => ({ number: pr.number, head: { ref: pr.ref } }));
+          .map((pr) => ({
+            number: pr.number,
+            head: { ref: pr.ref, repo: { id: pr.fork ? 2 : 1 } },
+            base: BASE,
+          }));
       }
       const pr = open.find((p) => p.number === params.pull_number);
       return (pr?.files ?? []).map((filename) => ({ filename }));
@@ -326,6 +371,31 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(
       /#96 \(`arkwarden\/refactor-dev-data`\) is already open against `main` and changes env\/dev\/main\.tf/,
     );
+  });
+
+  it("ignores a fork's PR on an engine-named branch, which neither blocks nor is fetched", async () => {
+    const { ctx, paginate } = makeCtx({
+      open: [{ number: 66, ref: "arkwarden/refactor-x", files: ["env/dev/main.tf"], fork: true }],
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
+    // only the open-PR listing: no file listing was paid for the fork's PR
+    expect(paginate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a real duplicate in the compared window however many newer fork PRs there are", async () => {
+    const forks = Array.from({ length: 40 }, (_, i) => ({
+      number: 100 + i,
+      ref: `arkwarden/spam-${i}`,
+      files: [],
+      fork: true,
+    }));
+    const { ctx } = makeCtx({
+      open: [
+        ...forks,
+        { number: 5, ref: "arkwarden/refactor-dev-data", files: ["env/dev/main.tf"] },
+      ],
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(/#5 /);
   });
 
   it("allows a change to other files, a PR against another base, and an update of its own PR", async () => {
@@ -2573,5 +2643,75 @@ describe("runStartSha (the baseline every push-time gate diffs against)", () => 
   it("falls back to the branch name when no commit was recorded", () => {
     shellMock.mockImplementation((_bin: string, args: string[]) => args[1] ?? "");
     expect(runStartSha(ctx({ initialHead: { kind: "branch", name: "main" } }))).toBe("main");
+  });
+});
+
+describe("a pinned mode binds the guardrails without a select_mode call", () => {
+  // the workflow pins the mode in the payload; the agent is only ASKED to call
+  // select_mode first, so the gates must not wait for it
+  const pinned = (mode: string, payload: Record<string, unknown> = {}) =>
+    ({
+      toolState: { initialHead: { kind: "branch", name: "main" } },
+      payload: { mode, ...payload },
+      tmpdir: "",
+    }) as unknown as ToolContext;
+
+  it("applies the Terraform-only path allow-list to a pinned Remediate run", () => {
+    gitStub({ diffNames: ".github/workflows/x.yml\n" });
+    expect(() => enforceRemediationPaths(pinned(REMEDIATE_MODE))).toThrow(
+      /push blocked.*\.github\/workflows\/x\.yml/s,
+    );
+  });
+
+  it("applies the PR caps to a pinned run", () => {
+    const ctx = pinned(REFACTOR_MODE, { maxPrs: 1 });
+    ctx.toolState.remediationPrsOpened = 1;
+    expect(() => assertUnderPrCap(ctx)).toThrow(/PR limit reached/);
+    recordRemediationPrOpened(ctx);
+    expect(ctx.toolState.remediationPrsOpened).toBe(2);
+  });
+
+  it("keeps a pinned read-only mode unguarded", () => {
+    gitStub({ diffNames: "README.md\n" });
+    expect(() => enforceRemediationPaths(pinned("Assess"))).not.toThrow();
+  });
+
+  it("adds the cost artifact path for a pinned CostOptimization run", () => {
+    expect(resolveAllowedPaths(pinned(COST_OPTIMIZATION_MODE))).toContain(COST_FILE);
+    expect(resolveAllowedPaths(pinned(REMEDIATE_MODE))).toEqual([...DEFAULT_ALLOWED_PATHS]);
+  });
+
+  it("lets the selected mode win over the pin (they are the same by construction)", () => {
+    const ctx = pinned(REMEDIATE_MODE);
+    ctx.toolState.selectedMode = "Assess";
+    gitStub({ diffNames: "README.md\n" });
+    expect(() => enforceRemediationPaths(ctx)).not.toThrow();
+  });
+});
+
+describe("isEngineBranch (the branches a guarded mode may write to)", () => {
+  it("accepts the namespaces the engine opens its PRs from", () => {
+    for (const name of [
+      "remediate/s3-encryption",
+      "remediate/batch-abc123--develop",
+      "remediate-refactor/g1",
+      "arkwarden/refactor-logging",
+      "arkwarden/generate-vpc",
+    ]) {
+      expect(isEngineBranch(name), name).toBe(true);
+    }
+  });
+
+  it("rejects a person's branch and near-miss names", () => {
+    for (const name of [
+      "main",
+      "release/1.x",
+      "feature/remediate/x",
+      "remediate",
+      "arkwardenx/y",
+      "Remediate/x",
+    ]) {
+      expect(isEngineBranch(name), name).toBe(false);
+    }
   });
 });

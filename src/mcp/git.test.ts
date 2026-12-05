@@ -69,8 +69,14 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertThirdPartyAdoptionOptIn: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
-  isGuardedModeName: (mode: string | undefined) => mode === "Refactor" || mode === "Remediate",
+  isGuardedModeName: (mode: string | undefined) =>
+    mode === "Refactor" || mode === "Remediate" || mode === "RefreshRemediation",
   isBranchPerChangeMode: (mode: string | undefined) => mode === "Refactor",
+  // the real namespace rule is covered in guardrails.test.ts; here only the
+  // person's branch the test names must be told apart
+  isEngineBranch: (name: string) => !name.startsWith("release/"),
+  runMode: (ctx: { toolState: { selectedMode?: string }; payload?: { mode?: string } }) =>
+    ctx.toolState.selectedMode ?? ctx.payload?.mode,
   // Runs the body — the memo scope is transparent to what the gates DO, and
   // these tests are about the gates. Its own behaviour is proved in
   // guardrails.test.ts, at the shell boundary where the saving is visible.
@@ -98,7 +104,7 @@ type CtxOverrides = {
   prepushScript?: string | null;
   event?: Record<string, unknown>;
   refreshGitToken?: (stale: string) => Promise<string>;
-  selectedMode?: string;
+  selectedMode?: string | undefined;
   untrustedTextReason?: string;
 };
 
@@ -118,7 +124,8 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
       originUrl: "originUrl" in over ? over.originUrl : "https://github.com/o/r.git",
       pushDest: over.pushDest,
       prepushFailureCount: over.prepushFailureCount ?? 0,
-      selectedMode: over.selectedMode,
+      // a write tool is refused before any mode is chosen; "Build" is the plain unguarded mode
+      selectedMode: "selectedMode" in over ? over.selectedMode : "Build",
       untrustedTextReason: over.untrustedTextReason,
     },
   } as unknown as ToolContext;
@@ -622,12 +629,56 @@ describe("git_fetch tool", () => {
       "git_fetch",
     );
 
-    await runTool(t, { ref: "pull/12/head", depth: 1 });
+    await runTool(t, { ref: "release/1.x", depth: 1 });
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
-      ["--no-tags", "origin", "pull/12/head", "--depth=1"],
+      ["--no-tags", "origin", "release/1.x", "--depth=1"],
       { token: "test-token" },
       "git_fetch",
     );
+  });
+
+  it.each([
+    "pull/12/head",
+    "refs/pull/12/head",
+    "+pull/12/head:refs/remotes/pr/12",
+    "main:refs/pull/12/merge",
+    "refs/*:refs/remotes/all/*",
+  ])("refuses a pull-request ref or wildcard refspec: %s", async (ref) => {
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
+    const result = await runTool(GitFetchTool(makeCtx()), { ref, depth: 1 });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Use checkout_pr");
+    expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "0123456789abcdef0123456789abcdef01234567",
+    "0123456789abcdef0123456789abcdef01234567:refs/heads/x",
+    "+0123456789ABCDEF0123456789abcdef01234567:refs/heads/x",
+    "abc1234",
+    "refs/remotes/origin/main",
+    "refs/changes/12/3",
+  ])("refuses an object ID or a ref outside heads/ and tags/: %s", async (ref) => {
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
+    const result = await runTool(GitFetchTool(makeCtx()), { ref });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Blocked: git_fetch");
+    expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "main",
+    "refs/tags/v1",
+    "refs/heads/main",
+    "release/1.x",
+    "tags/v1",
+    "main:refs/heads/x",
+  ])("still fetches a branch or tag: %s", async (ref) => {
+    mocks.$gitFetchWithDeepen.mockResolvedValue({ stdout: "", stderr: "" });
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
+    const result = await runTool(GitFetchTool(makeCtx()), { ref });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$gitFetchWithDeepen).toHaveBeenCalled();
   });
 
   it("refuses to fetch once origin points anywhere but the repository setup named", async () => {
@@ -1033,6 +1084,32 @@ describe("push_branch tool", () => {
       ...over,
     });
   }
+
+  it("refuses to push before any mode is selected or pinned", async () => {
+    const t = PushBranchTool(featureCtx({ selectedMode: undefined }));
+    const result = await runTool(t, { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("call select_mode first");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("refuses to push in a pinned read-only mode that never called select_mode", async () => {
+    const ctx = featureCtx({ selectedMode: undefined });
+    (ctx.payload as { mode?: string }).mode = "Assess";
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("blocked in Assess mode");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("holds a pinned write mode to its guardrails without a select_mode call", async () => {
+    const ctx = featureCtx({ selectedMode: undefined });
+    (ctx.payload as { mode?: string }).mode = "Remediate";
+    dispatch({ "git rev-parse --abbrev-ref HEAD": "other" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("is not the checked-out branch");
+  });
 
   it("refuses to push when push is disabled", async () => {
     const t = PushBranchTool(makeCtx({ push: "disabled" }));
@@ -1467,6 +1544,25 @@ describe("push_branch tool", () => {
     expect(textOf(result)).toContain("would overwrite a branch this run did not push");
     expect(mocks.$git).not.toHaveBeenCalled();
   });
+
+  it.each(["Remediate", "RefreshRemediation"])(
+    "in %s, refuses to write to a branch outside the engine's namespace, forced or not",
+    async (selectedMode) => {
+      const ctx = featureCtx({
+        selectedMode,
+        pushDest: { remoteName: "origin", remoteBranch: "release/1.x", localBranch: "feature" },
+      });
+      for (const force of [true, false]) {
+        happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+        const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force });
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain(
+          "'release/1.x' is not a branch this engine opens PRs from",
+        );
+      }
+      expect(mocks.$git).not.toHaveBeenCalled();
+    },
+  );
 
   it("allows a force push over a branch this run pushed itself", async () => {
     happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
