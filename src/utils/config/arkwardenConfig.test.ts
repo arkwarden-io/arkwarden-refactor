@@ -48,6 +48,18 @@ describe("parseArkwardenConfig", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("carries the naming block as JSON text, and refuses anything but a mapping", () => {
+    const { values, warnings } = parseArkwardenConfig(
+      ["naming:", "  preset: azure-caf", "  env: [dev, prod]"].join("\n"),
+    );
+    expect(JSON.parse(values.naming ?? "")).toEqual({ preset: "azure-caf", env: ["dev", "prod"] });
+    expect(warnings).toEqual([]);
+    expect(parseArkwardenConfig("naming: {}").values.naming).toBe("{}");
+    expect(parseArkwardenConfig("naming: azure-caf").warnings).toEqual([
+      expect.stringContaining('ignoring "naming" — expected a mapping'),
+    ]);
+  });
+
   it("warns and skips an unrecognised key", () => {
     const { values, warnings } = parseArkwardenConfig("nope: 1\ntools_enabled: trivy");
     expect(values).toEqual({ tools_enabled: "trivy" });

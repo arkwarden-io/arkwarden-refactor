@@ -44,6 +44,9 @@ importers:
       '@arkwarden/models':
         specifier: ^0.2.0
         version: 0.2.0
+      '@arkwarden/nomenclature':
+        specifier: ^0.1.0
+        version: 0.1.0
       '@arkwarden/policy-spec':
         specifier: ^0.2.0
         version: 0.2.0
@@ -280,6 +283,10 @@ packages:
 
   '@arkwarden/models@0.2.0':
     resolution: {integrity: sha512-FLaSU0Yn6e/YhAdvIehKHjvCeNSQiczSfh60lhWHtHAxE2/DqSvAhHYnrSWhXScbdOH80AAXQXAg95JVwxhPjw==}
+    engines: {node: '>=24'}
+
+  '@arkwarden/nomenclature@0.1.0':
+    resolution: {integrity: sha512-axm8RYNXfFA2ph5MfCjn1+5eWF0jvx3iuxcfpew/U7dDlNpcAjS4MMzEi7NXDRbevd7TvVuWLtjb7+1WQaT+Lg==}
     engines: {node: '>=24'}
 
   '@arkwarden/policy-spec@0.2.0':
@@ -3190,6 +3197,8 @@ snapshots:
   '@arkwarden/crosswalk@0.2.0': {}
 
   '@arkwarden/models@0.2.0': {}
+
+  '@arkwarden/nomenclature@0.1.0': {}
 
   '@arkwarden/policy-spec@0.2.0':
     dependencies:
