@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "#app/mcp/server";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import {
   fetchPreviousSnapshot,
   persistSummary,
@@ -247,6 +248,27 @@ describe("persistSummary", () => {
     });
     await persistSummary(ctxWith({ summaryFilePath: path }));
     expect(patchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not persist after the run read text from somebody without write access", async () => {
+    const dir = freshDir();
+    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: LONG_SNAPSHOT });
+    await persistSummary(
+      ctxWith({ summaryFilePath: path, untrustedTextReason: "read a comment by @mallory" }),
+    );
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not persist when the tree came from a fork", async () => {
+    const dir = freshDir();
+    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: LONG_SNAPSHOT });
+    markTreeUntrusted("pull request #7 comes from a fork");
+    try {
+      await persistSummary(ctxWith({ summaryFilePath: path }));
+      expect(patchMock).not.toHaveBeenCalled();
+    } finally {
+      resetTreeTrust();
+    }
   });
 
   it("swallows PATCH failures (best-effort)", async () => {

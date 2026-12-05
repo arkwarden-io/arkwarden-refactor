@@ -223,7 +223,11 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
             job_name: job.name,
             job_url: job.html_url ?? "",
             failed_steps: failedSteps,
-            log_index: analysis.index,
+            // the same outsider-chosen log, as one-line extracts: fenced like the excerpt
+            log_index: analysis.index.map((entry) => ({
+              ...entry,
+              content: fenceUntrusted(`CI job log line ${entry.line} — ${job.name}`, entry.content),
+            })),
             excerpt: {
               start_line: analysis.excerpt.startLine,
               end_line: analysis.excerpt.endLine,

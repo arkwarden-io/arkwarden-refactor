@@ -117,7 +117,7 @@ export async function runCodexWriteback(): Promise<CodexWritebackOutcome> {
       }),
     });
     if (!response.ok) {
-      const body = await response.text().catch(() => "");
+      const body = (await response.text().catch(() => "")).slice(0, 200);
       core.warning(`codex post-hook: writeback returned ${response.status}: ${body}`);
       return "rejected";
     }

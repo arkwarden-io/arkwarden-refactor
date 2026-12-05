@@ -29,10 +29,18 @@ export function CommitInfoTool(ctx: GitHubToolContext) {
       const data = response.data;
       const files = data.files ?? [];
 
-      // the message is the author's text; a commit email with no GitHub account is unknown
+      // The author is whichever account GitHub matches to the author email, and anyone
+      // can put a maintainer's email in a commit, so it proves nothing. Only a
+      // signature GitHub verified ties the commit to an account: the committer's.
+      // GitHub itself (web-flow) signs squash and rebase merges of commits it did not
+      // write, so that signer vouches for nobody. Without one, the author is unknown.
+      const signer =
+        data.commit.verification?.verified === true && data.committer?.login !== "web-flow"
+          ? data.committer
+          : null;
       await noteReadFrom(
         ctx,
-        { login: data.author?.login, type: data.author?.type },
+        { login: signer?.login, type: signer?.type },
         `commit ${data.sha.slice(0, 7)}`,
       );
 
@@ -48,7 +56,7 @@ export function CommitInfoTool(ctx: GitHubToolContext) {
 
       return {
         sha: data.sha,
-        message: fenceThirdParty("commit message", data.author?.login, data.commit.message),
+        message: fenceThirdParty("commit message", signer?.login, data.commit.message),
         author: data.author?.login ?? null,
         committer: data.committer?.login ?? null,
         date: data.commit.author?.date ?? data.commit.committer?.date ?? "",

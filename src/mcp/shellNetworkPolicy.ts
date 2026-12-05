@@ -7,11 +7,11 @@
  */
 
 /**
- * the registries the shell reaches by default: package-manager indexes and the Terraform /
- * OpenTofu registries. `registry.npmjs.org` is not one: a repo that installs from npm adds it.
+ * the registries the shell reaches by default: the Python index and the Terraform / OpenTofu
+ * registries. `registry.npmjs.org` is not one, nor is its alias `registry.yarnpkg.com` (`yarn publish`
+ * uses it): a repo that installs from npm or yarn adds the one it needs.
  */
 const NON_GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
-  "registry.yarnpkg.com",
   "pypi.org",
   "files.pythonhosted.org",
   "registry.terraform.io",
@@ -36,9 +36,10 @@ export const GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
  * Terraform / OpenTofu need to install and `init`. Exact hostnames, or `*.host`
  * for every subdomain of host.
  *
- *  - yarn: the public registry. `registry.npmjs.org` is NOT a default (it takes
- *    publishes with any token); a repo that installs with npm or pnpm, or has
- *    corepack fetch pnpm, adds it with `shell_network_allow`.
+ *  - npm and yarn: neither registry is a default. `registry.npmjs.org` takes
+ *    publishes with any token, and `registry.yarnpkg.com` is the same registry under
+ *    another name; a repo that installs with npm, yarn or pnpm, or has corepack
+ *    fetch pnpm, adds the host with `shell_network_allow`.
  *  - pip: the index and the file host its wheels come from.
  *  - Terraform / OpenTofu: service discovery and the provider listing
  *    (`registry.*`) and the HashiCorp provider binaries (`releases.hashicorp.com`).

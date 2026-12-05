@@ -1,6 +1,8 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
 const GetIssueEvents = type({
   issue_number: type.number.describe("The issue number to get events for"),
@@ -25,6 +27,14 @@ export function GetIssueEventsTool(ctx: GitHubToolContext) {
       // Only include events not reflected in current issue state (get_issue already has labels, assignees, state, etc.)
       // Keep only relationship/reference events that show connections to other issues/PRs/commits
       const relevantEventTypes = new Set(["cross_referenced", "referenced"]);
+
+      // whoever mentions #N from any public issue or pull request authors the title that
+      // comes back, so each one is read from an account that may have no write access
+      const authors: Array<{
+        login?: string | undefined;
+        type?: string | undefined;
+        what: string;
+      }> = [];
 
       const parsedEvents = events.flatMap((event) => {
         // octokit's timeline-event union includes members with `event?:
@@ -53,27 +63,33 @@ export function GetIssueEventsTool(ctx: GitHubToolContext) {
         // Event-specific data
         if (event.event === "cross_referenced") {
           if ("source" in event && event.source) {
+            type Referrer = {
+              number: number;
+              title: string;
+              html_url: string;
+              user?: { login?: string; type?: string } | null;
+            };
             const source = event.source as {
               type?: string;
-              issue?: { number: number; title: string; html_url: string };
-              pull_request?: { number: number; title: string; html_url: string };
+              issue?: Referrer;
+              pull_request?: Referrer;
+            };
+            const quote = (what: string, r: Referrer) => {
+              authors.push({
+                login: r.user?.login,
+                type: r.user?.type,
+                what: `${what} #${r.number}'s title`,
+              });
+              return {
+                number: r.number,
+                title: fenceThirdParty(`${what} title`, r.user?.login, neutralizeMarkup(r.title)),
+                html_url: r.html_url,
+              };
             };
             baseEvent.source = {
               type: source.type,
-              issue: source.issue
-                ? {
-                    number: source.issue.number,
-                    title: source.issue.title,
-                    html_url: source.issue.html_url,
-                  }
-                : null,
-              pull_request: source.pull_request
-                ? {
-                    number: source.pull_request.number,
-                    title: source.pull_request.title,
-                    html_url: source.pull_request.html_url,
-                  }
-                : null,
+              issue: source.issue ? quote("issue", source.issue) : null,
+              pull_request: source.pull_request ? quote("pull request", source.pull_request) : null,
             };
           }
         }
@@ -89,6 +105,8 @@ export function GetIssueEventsTool(ctx: GitHubToolContext) {
 
         return [baseEvent];
       });
+
+      for (const a of authors) await noteReadFrom(ctx, a, a.what);
 
       return {
         issue_number,
