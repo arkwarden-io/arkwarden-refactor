@@ -1,4 +1,5 @@
 import { resolveEnv } from "@arkwarden/core/secrets";
+import { isCredentialPointerName } from "#app/mcp/workspaceCredentials";
 
 /**
  * The environment of the sandboxed shell and of the lifecycle hooks that run in it.
@@ -15,7 +16,9 @@ import { resolveEnv } from "@arkwarden/core/secrets";
  *
  * Names are matched whole and case-insensitively. Not covered: a credential the
  * agent finds on disk (the runner's `~/.npmrc`, `~/.pypirc`, a git credential
- * helper), which the sandbox's mounts and the file-tool denies are for.
+ * helper), which the sandbox's mounts and the file-tool denies are for. The variables that
+ * point at such a file (`GOOGLE_APPLICATION_CREDENTIALS`, `AWS_SHARED_CREDENTIALS_FILE`, ...)
+ * are dropped here too, and the files themselves are hidden (`workspaceCredentials.ts`).
  */
 const PUBLISH_CREDENTIAL_NAME = new RegExp(
   `^(?:${[
@@ -55,6 +58,8 @@ export function isPublishCredentialName(name: string): boolean {
 /** The env for the sandboxed shell: `resolveEnv` minus every GitHub and registry credential. */
 export function shellEnv(mode: "inherit" | "restricted"): Record<string, string | undefined> {
   return Object.fromEntries(
-    Object.entries(resolveEnv(mode)).filter(([name]) => !isPublishCredentialName(name)),
+    Object.entries(resolveEnv(mode)).filter(
+      ([name]) => !isPublishCredentialName(name) && !isCredentialPointerName(name),
+    ),
   );
 }
