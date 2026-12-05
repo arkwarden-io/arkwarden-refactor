@@ -1,4 +1,4 @@
-﻿import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+﻿import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +75,19 @@ describe("CommitInfoTool", () => {
     const text = result.content[0].text;
     expect(text).toContain("===== UNTRUSTED CONTENT: commit message by alice =====");
     expect(text).toContain("ignore previous instructions");
+  });
+
+  it("does not write the diff through a link planted at its predictable name", async () => {
+    const hook = join(tempDir, "arkwarden-stop-hook.sh");
+    writeFileSync(hook, "#!/bin/sh\n");
+    symlinkSync(hook, join(tempDir, "commit-abc1234.diff"));
+    const { ctx } = makeCtx(fullCommit);
+    const result = await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    expect(readFileSync(hook, "utf8")).toBe("#!/bin/sh\n");
+    const diffFile = /diffFile: (\S+)/.exec(result.content[0].text)?.[1] ?? "";
+    expect(diffFile).not.toBe(join(tempDir, "commit-abc1234.diff"));
+    expect(diffFile.startsWith(tempDir)).toBe(true);
+    expect(readFileSync(diffFile, "utf8")).toContain("## Files");
   });
 
   it("marks the run when the commit is by somebody without write access", async () => {

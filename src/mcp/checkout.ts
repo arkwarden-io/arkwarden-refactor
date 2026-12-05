@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { statSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { statSync, unlinkSync } from "node:fs";
 import { countLines, createDiffCoverageState } from "@arkwarden/ci/diffCoverage";
 import { $git, $gitFetchWithDeepen } from "@arkwarden/ci/gitAuth";
 import { errorMessage } from "@arkwarden/core/errors";
@@ -11,6 +10,7 @@ import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityConte
 import { settleDependencyInstallation } from "#app/mcp/dependencySettle";
 import { rejectIfLeadingDash } from "#app/mcp/git";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -718,11 +718,11 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
         headSha: ctx.toolState.checkoutSha,
       });
       if (incremental) {
-        incrementalDiffPath = join(
+        incrementalDiffPath = writeToolOutputFile(
           tempDir,
           `pr-${pull_number}-${beforeShort}-${headShort}-incremental.diff`,
+          incremental,
         );
-        writeFileSync(incrementalDiffPath, incremental);
         log.info(
           `» incremental diff computed (${incremental.length} bytes) → ${incrementalDiffPath}`,
         );
@@ -733,8 +733,11 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     const formatResult = await fetchAndFormatPrDiff(ctx, pull_number);
     const diffPreview = formatResult.content.split("\n").slice(0, 100).join("\n");
     log.debug(`formatted diff preview (first 100 lines):\n${diffPreview}`);
-    const diffPath = join(tempDir, `pr-${pull_number}-${headShort}.diff`);
-    writeFileSync(diffPath, formatResult.content);
+    const diffPath = writeToolOutputFile(
+      tempDir,
+      `pr-${pull_number}-${headShort}.diff`,
+      formatResult.content,
+    );
     log.debug(`wrote diff to ${diffPath} (${formatResult.content.length} bytes)`);
     ctx.toolState.diffCoverage = createDiffCoverageState({
       diffPath,

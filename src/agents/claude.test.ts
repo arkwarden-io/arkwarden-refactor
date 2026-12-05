@@ -383,9 +383,9 @@ describe("buildManagedSettings", () => {
       expect(entry.hooks[0]?.command).toContain("arkwarden-pretool-gate.mjs");
       // run with the interpreter that runs this action, by absolute path: a bare `node`
       // is looked up on a PATH a workflow may have pointed into the checkout
-      expect(entry.hooks[0]?.command).toBe(
-        `${JSON.stringify(process.execPath)} "/tmp/run/arkwarden-pretool-gate.mjs"`,
-      );
+      const command = entry.hooks[0]?.command ?? "";
+      expect(command.startsWith(`${JSON.stringify(process.execPath)} -e `)).toBe(true);
+      expect(command.endsWith(' "/tmp/run/arkwarden-pretool-gate.mjs"')).toBe(true);
     }
     expect(hooks.Stop).toBeUndefined();
   });

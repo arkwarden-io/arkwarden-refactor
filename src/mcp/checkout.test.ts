@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CheckoutPrTool,
@@ -710,6 +710,8 @@ describe("checkout_pr tool", () => {
     });
   }
 
+  let scratchDir = "";
+
   beforeEach(() => {
     vi.resetAllMocks();
     fsCtl.locks.clear();
@@ -717,11 +719,13 @@ describe("checkout_pr tool", () => {
     fsCtl.unlinkError = false;
     mocks.$gitFetchWithDeepen.mockResolvedValue({ stdout: "", stderr: "" });
     mocks.executeLifecycleHook.mockResolvedValue({});
-    vi.stubEnv("ARKWARDEN_TEMP_DIR", tmpdir());
+    scratchDir = mkdtempSync(join(tmpdir(), "arkwarden-checkout-"));
+    vi.stubEnv("ARKWARDEN_TEMP_DIR", scratchDir);
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    rmSync(scratchDir, { recursive: true, force: true });
   });
 
   it("refuses to run with a dirty working tree", async () => {
@@ -804,6 +808,25 @@ describe("checkout_pr tool", () => {
       totalLines: number;
     };
     expect(existsSync(coverage.diffPath)).toBe(true);
+    expect(readFileSync(coverage.diffPath, "utf-8")).toContain("src/a.ts");
+  });
+
+  it("does not write the diff through a link planted at its predictable name", async () => {
+    // the shell can create entries in the temp dir; the engine writes outside its mounts, so a
+    // plain write would follow the link and overwrite the target (a harness hook script)
+    const target = join(scratchDir, "arkwarden-pretool-gate.mjs");
+    writeFileSync(target, "// the gate\n");
+    const planted = join(scratchDir, "pr-5-ead5a12.diff");
+    symlinkSync(target, planted);
+    toolDispatch({ "git symbolic-ref --short HEAD": "main" });
+    const { ctx, toolState } = makeToolCtx({
+      initialHead: { kind: "branch", name: "main" },
+    });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBeUndefined();
+    expect(readFileSync(target, "utf-8")).toBe("// the gate\n");
+    const coverage = toolState.diffCoverage as { diffPath: string };
+    expect(coverage.diffPath).not.toBe(planted);
     expect(readFileSync(coverage.diffPath, "utf-8")).toContain("src/a.ts");
   });
 

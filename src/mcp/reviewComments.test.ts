@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -345,6 +345,23 @@ describe("GetReviewCommentsTool", () => {
       },
       repos: { getCollaboratorPermissionLevel },
     },
+  });
+
+  it("does not write the threads through a link planted at their predictable name", async () => {
+    const dir = scratch();
+    process.env.ARKWARDEN_TEMP_DIR = dir;
+    const gate = join(dir, "arkwarden-pretool-gate.mjs");
+    writeFileSync(gate, "// the gate\n");
+    symlinkSync(gate, join(dir, `review-${TARGET_REVIEW_ID}-threads.md`));
+    const ctx = makeCtx({ octokit: octokitFor([thread()]) });
+
+    const result = await runTool(GetReviewCommentsTool(ctx), {
+      pull_number: 5,
+      review_id: TARGET_REVIEW_ID,
+    });
+
+    expect(readFileSync(gate, "utf8")).toBe("// the gate\n");
+    expect(readFileSync(String(result.commentsPath), "utf8")).toContain("## src/foo.ts:12");
   });
 
   it("writes the formatted threads to ARKWARDEN_TEMP_DIR and returns the TOC", async () => {

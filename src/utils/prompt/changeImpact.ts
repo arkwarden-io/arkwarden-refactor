@@ -1,5 +1,4 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
 import { parseDiffLines } from "#app/utils/unifiedDiff";
@@ -341,11 +340,11 @@ export function createChangeImpactArtifact(params: {
     fileCount: params.files.length,
     lookupError,
   });
-  const path = join(
+  const path = writeToolOutputFile(
     params.tmpdir,
     `pr-${params.pullNumber}-${params.headSha.slice(0, 7)}-impact.md`,
+    artifact.content,
   );
-  writeFileSync(path, artifact.content);
   log.debug(
     `» change impact: ${artifact.atomCount} atom(s), ${artifact.referenceCount} reference(s) → ${path}`,
   );

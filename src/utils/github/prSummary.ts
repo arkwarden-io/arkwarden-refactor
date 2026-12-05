@@ -1,8 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { SUMMARY_FILE } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
@@ -67,7 +68,7 @@ export async function seedSummaryFile(params: {
     params.previousSnapshot && params.previousSnapshot.trim().length >= MIN_SNAPSHOT_LENGTH
       ? params.previousSnapshot
       : SUMMARY_SCAFFOLD;
-  await writeFile(path, seed, "utf8");
+  writeHarnessFile(path, seed, 0o644);
   return path;
 }
 

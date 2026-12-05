@@ -25,6 +25,7 @@
 // of a sealed path is therefore bound onto itself, recursively (so mounts already made
 // below it survive), which makes it a mount point that cannot be renamed and stays writable.
 
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -40,7 +41,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import {
   EVIDENCE_FILE,
   LEARNINGS_FILE,
@@ -166,6 +167,44 @@ export function writeHarnessFile(path: string, content: string, mode: number): v
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * Write one engine output (a diff, a thread dump, a log) into a directory the sandboxed
+ * shell can write to, and return the path actually written. The engine runs outside the
+ * sandbox's mounts as the same user, so a plain `writeFileSync` to a predictable name
+ * follows a link the shell planted there and overwrites whatever it points at (a harness
+ * script, for one). The file is created exclusively and without following a link
+ * (`O_EXCL` fails on any existing entry, a dangling or live symlink included), so nothing
+ * that already exists is ever written through. When the preferred name is taken, as it is
+ * after a repeated call or when something was planted there, a random suffix is added and
+ * the caller reports the returned path.
+ */
+export function writeToolOutputFile(dir: string, name: string, content: string): string {
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+  const ext = extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const path = join(
+      dir,
+      attempt === 0 ? name : `${stem}-${randomBytes(6).toString("hex")}${ext}`,
+    );
+    let fd: number;
+    try {
+      fd = openSync(path, flags, 0o644);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EEXIST" || code === "ELOOP") continue;
+      throw err;
+    }
+    try {
+      writeFileSync(fd, content);
+    } finally {
+      closeSync(fd);
+    }
+    return path;
+  }
+  throw new Error(`could not create a new file for ${name} in ${dir}; refusing to reuse one`);
 }
 
 /**

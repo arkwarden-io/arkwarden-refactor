@@ -9,7 +9,7 @@ it("gives every gate hook a timeout long enough for a cold start on a loaded run
   }
 });
 
-import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -340,5 +340,64 @@ describe("write-path gate", () => {
       const viaGate = runGate(guarded, write(path)).status === 0;
       expect(viaGate, `disagreement on ${path}`).toBe(viaGuardrails);
     }
+  });
+});
+
+describe("gate hook hardening", () => {
+  function setup() {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "arkwarden-gate-hard-")));
+    return { dir, scriptPath: join(dir, "gate.mjs") };
+  }
+
+  /** run the registered hook command through a shell, as claude-code does. */
+  function runRegistered(scriptPath: string, input: Record<string, unknown>) {
+    const [entry] = buildClaudePretoolGateSettings(scriptPath, []).hooks.PreToolUse;
+    const command = entry?.hooks[0]?.command ?? "";
+    const result = spawnSync("sh", ["-c", command], {
+      input: JSON.stringify(input),
+      encoding: "utf8",
+    });
+    return { status: result.status ?? -1, stderr: result.stderr ?? "" };
+  }
+
+  it("runs the gate script through the registered command", () => {
+    const { scriptPath } = setup();
+    writeFileSync(scriptPath, buildClaudePretoolGateSource([], ""));
+    expect(runRegistered(scriptPath, { tool_name: "mcp__arkwarden__read_file" }).status).toBe(0);
+  });
+
+  it("exits 2, not a non-blocking 1, when the gate script fails to load", () => {
+    const { scriptPath } = setup();
+    // a script that was overwritten with a diff: a SyntaxError when node loads it
+    writeFileSync(scriptPath, "## Files (1)\n- x → lines 1-5\n");
+    const { status, stderr } = runRegistered(scriptPath, { tool_name: "mcp__arkwarden__x" });
+    expect(status).toBe(2);
+    expect(stderr).toContain("gate failed to load");
+  });
+
+  it("exits 2 when the gate script is missing", () => {
+    const { dir } = setup();
+    expect(runRegistered(join(dir, "gone.mjs"), { tool_name: "Write" }).status).toBe(2);
+  });
+
+  it("does not append the web-fetch refusal log through a planted link", () => {
+    const { dir, scriptPath } = setup();
+    const victim = join(dir, "victim.sh");
+    writeFileSync(victim, "#!/bin/sh\n");
+    const log = join(dir, "refusals.log");
+    symlinkSync(victim, log);
+    writeFileSync(
+      scriptPath,
+      buildClaudePretoolGateSource([], "", {
+        hosts: ["registry.terraform.io"],
+        refusalLogPath: log,
+      }),
+    );
+    const { status } = runRegistered(scriptPath, {
+      tool_name: "WebFetch",
+      tool_input: { url: "https://evil.example/x" },
+    });
+    expect(status).toBe(2);
+    expect(readFileSync(victim, "utf8")).toBe("#!/bin/sh\n");
   });
 });
