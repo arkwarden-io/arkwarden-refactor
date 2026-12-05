@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
@@ -1856,23 +1864,45 @@ describe("emitted compliance artefacts at push time", () => {
     });
   }
 
+  it("refuses to write through a compliance/ directory the shell swapped for a link out of the workspace", () => {
+    const outside = mkdtempSync(join(tmpdir(), "iw-outside-"));
+    try {
+      writeFileSync(join(outside, "arkwarden-evidence.json"), "keep");
+      rmSync(join(top, "compliance"), { recursive: true });
+      symlinkSync(outside, join(top, "compliance"));
+      const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
+      expect(() => writeEmittedArtefact(ctx.toolState, top, join(top, BUNDLE), "evil\n")).toThrow(
+        /outside the workspace/,
+      );
+      expect(readFileSync(join(outside, "arkwarden-evidence.json"), "utf8")).toBe("keep");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("creates a missing nested artefact directory inside the workspace", () => {
+    const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
+    writeEmittedArtefact(ctx.toolState, top, join(top, "compliance/new/deep/a.json"), "{}\n");
+    expect(existsSync(join(top, "compliance/new/deep/a.json"))).toBe(true);
+  });
+
   it("lets through the evidence bundle committed exactly as the tool wrote it", () => {
     const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
-    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), '{"posture":"pass"}\n');
+    writeEmittedArtefact(ctx.toolState, top, join(top, BUNDLE), '{"posture":"pass"}\n');
     pushed(`main.tf\n${BUNDLE}\n`, { [BUNDLE]: gitBlobId('{"posture":"pass"}\n') });
     expect(() => enforceRemediationPaths(ctx)).not.toThrow();
   });
 
   it("refuses the bundle once it was edited after the tool wrote it", () => {
     const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
-    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), '{"posture":"fail"}\n');
+    writeEmittedArtefact(ctx.toolState, top, join(top, BUNDLE), '{"posture":"fail"}\n');
     pushed(`main.tf\n${BUNDLE}\n`, { [BUNDLE]: gitBlobId('{"posture":"pass"}\n') });
     expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*arkwarden-evidence\.json/s);
   });
 
   it("refuses a file beside it that no emit tool wrote", () => {
     const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
-    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), "{}\n");
+    writeEmittedArtefact(ctx.toolState, top, join(top, BUNDLE), "{}\n");
     pushed(`${BUNDLE}\ncompliance/notes.md\n`, {
       [BUNDLE]: gitBlobId("{}\n"),
       "compliance/notes.md": gitBlobId("{}\n"),
@@ -1885,15 +1915,15 @@ describe("emitted compliance artefacts at push time", () => {
     // what the tool wrote and must still not pass as an artefact
     const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
     mkdirSync(join(top, ".github"));
-    writeEmittedArtefact(ctx.toolState, join(top, ".github/CODEOWNERS"), "{}\n");
+    writeEmittedArtefact(ctx.toolState, top, join(top, ".github/CODEOWNERS"), "{}\n");
     pushed(".github/CODEOWNERS\n", { ".github/CODEOWNERS": gitBlobId("{}\n") });
     expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*\.github\/CODEOWNERS/s);
   });
 
   it("accepts an earlier version the tool wrote, after a re-emit", () => {
     const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
-    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), "first\n");
-    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), "second\n");
+    writeEmittedArtefact(ctx.toolState, top, join(top, BUNDLE), "first\n");
+    writeEmittedArtefact(ctx.toolState, top, join(top, BUNDLE), "second\n");
     pushed(`${BUNDLE}\n`, { [BUNDLE]: gitBlobId("first\n") });
     expect(() => enforceRemediationPaths(ctx)).not.toThrow();
   });

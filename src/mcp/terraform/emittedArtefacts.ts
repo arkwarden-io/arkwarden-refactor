@@ -14,8 +14,8 @@
  * is still refused.
  */
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { dirname, resolve } from "node:path";
+import { mkdirWithin, writeHarnessFile } from "#app/mcp/sandboxSeal";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 
 /** the directory every emit tool writes to by default, repo-relative. */
@@ -27,14 +27,20 @@ export function gitBlobId(bytes: string | Uint8Array): string {
   return createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
 }
 
-/** Write an emit tool's artefact to `path` (absolute) and remember the bytes written. */
+/**
+ * Write an emit tool's artefact to `path` (absolute, inside `workspace`) and remember the
+ * bytes written.
+ */
 export function writeEmittedArtefact(
   toolState: Parameters<typeof scanSessionOf>[0],
+  workspace: string,
   path: string,
   bytes: string,
 ): void {
-  // in place, never through a link the shell planted at the path (the workspace is shell-writable)
-  writeHarnessFile(path, bytes, 0o644);
+  // the workspace is shell-writable: no directory created, and no file written, through a
+  // link (at the path or in any parent) that leaves it
+  mkdirWithin(workspace, dirname(path));
+  writeHarnessFile(path, bytes, 0o644, workspace);
   const session = scanSessionOf(toolState);
   session.emittedArtefacts ??= {};
   const written = session.emittedArtefacts;

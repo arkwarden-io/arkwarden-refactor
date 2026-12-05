@@ -1,5 +1,4 @@
-import { mkdirSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -67,13 +66,12 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
         signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
       });
       const bytes = `${JSON.stringify(doc, null, 2)}\n`;
-      // the default compliance/ dir may not exist yet on a first run.
-      mkdirSync(dirname(target), { recursive: true });
-      writeEmittedArtefact(ctx.toolState, target, bytes);
+      // (the default compliance/ dir may not exist yet on a first run; the writer creates it)
+      writeEmittedArtefact(ctx.toolState, cwd, target, bytes);
       // same signing contract as the evidence bundle: detached signature over
       // the exact bytes the artefact holds on disk.
       if (signingKey)
-        writeEmittedArtefact(ctx.toolState, sigPath, `${signBytes(bytes, signingKey)}\n`);
+        writeEmittedArtefact(ctx.toolState, cwd, sigPath, `${signBytes(bytes, signingKey)}\n`);
 
       log.info(
         `» terraform_emit_vex: ${doc.vulnerabilities.length} vulnerability statement(s) → ${target}` +
