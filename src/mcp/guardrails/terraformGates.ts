@@ -26,7 +26,11 @@ import {
   stripIndices,
 } from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
-import { type Multiplicity, parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
+import {
+  enumerateInstanceKeys,
+  type Multiplicity,
+  parseResourcesWithArgs,
+} from "#app/mcp/terraform/refactor/resources";
 import { planTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
@@ -494,8 +498,8 @@ function removedStatefulResources(
 
   const treeAt = (ref: string) => {
     const byDir = new Map<string, Map<string, Set<string>>>();
-    // `<type>.<name>` of the blocks a literal `count = 0` / `for_each = {}` leaves with no instance
-    const emptied = new Map<string, Set<string>>();
+    // each block's `count` / `for_each`, by directory and `<type>.<name>` (null: a single instance)
+    const multi = new Map<string, Map<string, Multiplicity | null>>();
     const moved = new Map<string, MovedBlock[]>();
     for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
       if (!hcl) continue;
@@ -505,16 +509,14 @@ function removedStatefulResources(
         const names = byType.get(r.type) ?? new Set<string>();
         names.add(r.name);
         byType.set(r.type, names);
-        if (hasNoInstances(r.multiplicity)) {
-          const set = emptied.get(dir) ?? new Set<string>();
-          set.add(`${r.type}.${r.name}`);
-          emptied.set(dir, set);
-        }
+        const forDir = multi.get(dir) ?? new Map<string, Multiplicity | null>();
+        forDir.set(`${r.type}.${r.name}`, r.multiplicity);
+        multi.set(dir, forDir);
       }
       byDir.set(dir, byType);
       moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
     }
-    return { byDir, moved, emptied };
+    return { byDir, moved, multi };
   };
   const before = treeAt(base);
   const after = treeAt("HEAD");
@@ -529,30 +531,51 @@ function removedStatefulResources(
       const afterNames = afterTypes?.get(type) ?? new Set<string>();
       for (const name of [...beforeNames].sort()) {
         const address = `${type}.${name}`;
-        // the block is still there but this run made it make nothing: the next apply
-        // destroys its instances as surely as deleting it would
+        // the block is still there but this run added a `count` / `for_each` or changed it to
+        // something not provably one or more: without a plan that may leave it no instance, and
+        // the next apply destroys what it had as surely as deleting the block would
         const disabled =
           afterNames.has(name) &&
-          after.emptied.get(dir)?.has(address) === true &&
-          before.emptied.get(dir)?.has(address) !== true;
+          mayLeaveNoInstance(
+            before.multi.get(dir)?.get(address) ?? null,
+            after.multi.get(dir)?.get(address) ?? null,
+          );
         if (afterNames.has(name) && !disabled) continue;
         const qualified = dir === "." ? address : `${dir}/${address}`;
         if (declared.has(address)) continue;
         if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
-        out.push(disabled ? `${qualified} (count / for_each set to no instances)` : qualified);
+        out.push(
+          disabled
+            ? `${qualified} (count / for_each added or changed, not provably one or more)`
+            : qualified,
+        );
       }
     }
   }
   return out;
 }
 
-/** a literal `count = 0` or an empty literal `for_each`: the block stays, its instances go. */
-function hasNoInstances(m: Multiplicity | null): boolean {
-  if (m === null) return false;
-  const expr = m.expression.trim();
-  return m.kind === "count"
-    ? /^0+$/.test(expr)
-    : /^(?:toset\s*\(\s*)?(?:\[\s*\]|\{\s*\})\s*\)?$/.test(expr);
+/**
+ * Did this run give a block a `count` / `for_each` that may leave it with no instance? Only a
+ * new or changed expression counts (an unchanged one is the state the repo already applies), and
+ * only one that is not PROVABLY one or more: a positive integer `count` (quoted or not) or a
+ * `for_each` over a non-empty literal collection. Anything else (`1 - 1`, a conditional, a
+ * variable, a local) is read as possibly empty, because nothing here evaluates it.
+ */
+function mayLeaveNoInstance(before: Multiplicity | null, after: Multiplicity | null): boolean {
+  if (after === null) return false;
+  if (before !== null && before.kind === after.kind && before.expression === after.expression) {
+    return false;
+  }
+  return !provablyAtLeastOne(after);
+}
+
+function provablyAtLeastOne(m: Multiplicity): boolean {
+  if (m.kind === "count") {
+    const literal = /^"?(\d+)"?$/.exec(m.expression.trim());
+    return literal?.[1] !== undefined && Number(literal[1]) > 0;
+  }
+  return (enumerateInstanceKeys(m)?.length ?? 0) > 0;
 }
 
 /**

@@ -579,35 +579,61 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
     });
 
-    describe("a block left in place but emptied by a literal count or for_each is a removal", () => {
+    describe("a block left in place with a count or for_each not provably one or more is a possible removal", () => {
       const withBody = (extra: string) => DB.replace("{\n", `{\n  ${extra}\n`);
-
-      it("refuses `count = 0`", () => {
-        withTrees({ "db.tf": DB }, { "db.tf": withBody("count = 0") });
+      const refused = (head: string, base = DB) => {
+        withTrees({ "db.tf": base }, { "db.tf": head });
         expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      };
+      const allowed = (head: string, base = DB) => {
+        withTrees({ "db.tf": base }, { "db.tf": head });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      };
+
+      it.each([
+        ["a literal zero", "count = 0"],
+        ["a quoted zero", 'count = "0"'],
+        ["arithmetic", "count = 1 - 1"],
+        ["a conditional on a variable", "count = var.on ? 1 : 0"],
+        ["a conditional on a literal", "count = false ? 1 : 0"],
+        ["a zero with a trailing comment", "count = 0 # off for now"],
+        ["an empty map", "for_each = {}"],
+        ["an empty set, spaced and commented", "for_each = toset( [ ] ) # none"],
+        ["a reference", "for_each = local.databases"],
+        ["a reference to an empty local", "for_each = local.none"],
+      ])("refuses %s added to a block that had none", (_label, body) => {
+        refused(withBody(body));
       });
 
-      it("refuses an empty literal `for_each`, and `count = 0` replacing a variable", () => {
-        withTrees({ "db.tf": DB }, { "db.tf": withBody("for_each = {}") });
-        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
-        withTrees(
-          { "db.tf": withBody("count = var.enabled ? 1 : 0") },
-          { "db.tf": withBody("count = 0") },
-        );
-        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      it("refuses a changed expression, including one that replaces a variable", () => {
+        refused(withBody("count = 0"), withBody("count = var.enabled ? 1 : 0"));
+        refused(withBody("count = var.n"), withBody("count = 2"));
+        refused(withBody("for_each = {}"), withBody('for_each = { a = "x" }'));
       });
 
-      it("allows it with allow_replace, or when the base already had no instances", () => {
+      it.each([
+        ["a positive literal", "count = 2"],
+        ["a quoted positive literal", 'count = "1"'],
+        ["a positive literal with a comment", "count = 1 # one"],
+        ["a non-empty literal list", 'for_each = toset(["a", "b"])'],
+      ])("accepts %s added to a block that had none", (_label, body) => {
+        allowed(withBody(body));
+      });
+
+      it("leaves an unchanged expression alone, whatever it says", () => {
+        allowed(withBody("count = 0"), withBody("count = 0"));
+        allowed(withBody("count = var.on ? 1 : 0"), withBody("count = var.on ? 1 : 0"));
+        allowed(withBody("for_each = local.databases"), withBody("for_each = local.databases"));
+        allowed(withBody("count = 2"), withBody("count = 1"));
+      });
+
+      it("is excused by allow_replace", () => {
         withTrees({ "db.tf": DB }, { "db.tf": withBody("count = 0") });
         expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
-        withTrees({ "db.tf": withBody("count = 0") }, { "db.tf": withBody("count = 0") });
-        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
       });
 
-      it("leaves a count that stays above zero or that it cannot read alone", () => {
-        withTrees({ "db.tf": withBody("count = 1") }, { "db.tf": withBody("count = 2") });
-        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
-        withTrees({ "db.tf": DB }, { "db.tf": withBody("count = var.enabled ? 1 : 0") });
+      it("ignores a non-stateful block", () => {
+        withTrees({ "sg.tf": SG }, { "sg.tf": SG.replace("{\n", "{\n  count = 0\n") });
         expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
       });
     });
