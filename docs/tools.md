@@ -207,7 +207,7 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`arkwarden:` findings)
 
-Twenty-one findings ArkWarden produces itself, because no upstream scanner can. They appear as
+Twenty-two findings ArkWarden produces itself, because no upstream scanner can. They appear as
 ordinary concerns with `source: arkwarden`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
@@ -238,8 +238,9 @@ asserts and what it deliberately does not.
 | `undocumented-variable` | advisory | `not-code-verifiable` | A **module's** `variable` carries no `description`. Roots are out of scope: nothing consumes their interface. |
 | `undocumented-output` | advisory | `not-code-verifiable` | A **module's** `output` carries no `description`. |
 | `repeated-literal` | advisory | `not-code-verifiable` | The same string appears as a VALUE ≥ `repeated_literal_threshold` times (default 3) in ONE directory, so the copies can drift apart. Block labels, map keys, `terraform{}` contents and interpolated strings never count. |
+| `identifier-style` | advisory | `not-code-verifiable` | Off unless `identifier_style: snake_case`. A `resource`, `data` or `module` label is not snake_case or repeats its type; the finding names the new label and the `moved {}` block, so the rename plans as no change. |
 
-The six `style` rules at the bottom are the one group that cites **no** compliance control, and the
+The seven `style` rules at the bottom are the one group that cites **no** compliance control, and the
 registry test asserts they cite none — a missing `description` is not a control question, and forcing
 a citation would be worse than an empty one.
 

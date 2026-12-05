@@ -1,10 +1,11 @@
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
+import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import {
   acquireNewToken,
@@ -51,8 +52,13 @@ const oidcFetch = vi.fn(async (_url: string, _init?: RequestInit) =>
 );
 
 vi.mock("node:fs/promises", () => ({
-  writeFile: vi.fn(async () => undefined),
   rename: vi.fn(async () => undefined),
+}));
+
+// the staging file is created by the safe-write helper (covered against a real directory in
+// github.usageSummary.test.ts); here it only records what it was asked to write
+vi.mock("#app/mcp/sandboxSeal", () => ({
+  writeToolOutputFile: vi.fn((dir: string, name: string) => join(dir, name)),
 }));
 
 const apiFetchMock = vi.mocked(apiFetch);
@@ -638,9 +644,9 @@ describe("ensureGitHubToken", () => {
 describe("writeGitHubUsageSummaryToFile", () => {
   async function writtenSummary(path: string): Promise<UsageSummary> {
     await writeGitHubUsageSummaryToFile(path);
-    const call = vi.mocked(writeFile).mock.calls.at(-1);
-    if (!call) throw new Error("expected writeFile to have been called");
-    return JSON.parse(String(call[1])) as UsageSummary;
+    const call = vi.mocked(writeToolOutputFile).mock.calls.at(-1);
+    if (!call) throw new Error("expected writeToolOutputFile to have been called");
+    return JSON.parse(String(call[2])) as UsageSummary;
   }
 
   it("writes the summary atomically via a temp file in the same directory", async () => {
@@ -648,7 +654,11 @@ describe("writeGitHubUsageSummaryToFile", () => {
     const summary = await writtenSummary(target);
 
     const expectedTmp = join(dirname(target), `.usage-summary-${process.pid}.tmp`);
-    expect(writeFile).toHaveBeenCalledWith(expectedTmp, expect.any(String));
+    expect(writeToolOutputFile).toHaveBeenCalledWith(
+      dirname(target),
+      `.usage-summary-${process.pid}.tmp`,
+      expect.any(String),
+    );
     expect(rename).toHaveBeenCalledWith(expectedTmp, target);
     expect(summary.version).toBe(1);
     expect(summary.github.core).toMatchObject({
