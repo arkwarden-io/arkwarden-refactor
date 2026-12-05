@@ -103,8 +103,10 @@ export interface RunContext {
    *  the engine's `policy-gate`. An untrusted blob validated engine-side
    *  (`coercePolicyRules`); `[]` for OSS / unconfigured runs. */
   policyRules: unknown[];
-  /** true when the Cloud is configured but did not answer, so `policyRules` is
-   *  unknown rather than empty. Engine-side only; never on the wire. */
+  /** true when the Cloud is configured but its policy did not reach this run (it did not
+   *  answer, rejected the run, or no credential existed, as on a fork pull request), so
+   *  `policyRules` and `requiredControls` are unknown rather than empty. Engine-side
+   *  only; never on the wire. */
   policyRulesUnavailable?: boolean;
   /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
    *  when none are stored for this repo. */
@@ -247,8 +249,10 @@ type ScopeRefusal = { scope: string };
 let scopeNotice: string | undefined;
 
 /**
- * The run summary's note that the Cloud refused the run's token for a missing scope, or
- * undefined when it did not. Read after `fetchRunContext`; set by it.
+ * The run summary's note that the org's Cloud policy was not applied to this run (the Cloud
+ * refused the token's scope, rejected the run's identity, did not answer, or no credential
+ * was available at all, as for every fork pull request), or undefined when it was applied
+ * or no Cloud is configured. Read after `fetchRunContext`; set by it.
  */
 export function cloudScopeNotice(): string | undefined {
   return scopeNotice;
@@ -288,21 +292,31 @@ function refusedForScope(refusal: ScopeRefusal): RunContext {
   return { ...defaultRunContext, policyRulesUnavailable: true };
 }
 
+/** a failure reason as it may appear in the job summary: an error message can come from the
+ *  network, so only plain characters are kept, and only the start of it. */
+function summaryText(reason: string): string {
+  return reason.replace(/[^\w .,:/()-]/g, " ").slice(0, 120);
+}
+
 /**
- * `transient`: the Cloud is configured and did not answer (5xx, network, empty
- * body), so the org's approved policy rules are UNKNOWN rather than absent — the
- * policy gate must not read "no rules" as a pass. An auth rejection is not
- * transient: that run is unauthenticated and runs as pure OSS, with no org rules.
+ * The Cloud is configured but its policy did not reach this run (no credential, an auth
+ * rejection, 5xx, 429, network failure, empty body). The org's required controls and
+ * approved rules are then UNKNOWN, not absent: `requiredControls` comes back empty
+ * because there is nowhere to read them from, so the run is marked
+ * `policyRulesUnavailable` and its summary says the policy was not applied, rather
+ * than letting the gate read an empty list as "this org requires nothing". With no
+ * Cloud configured (`API_URL` unset) there is no org policy and nothing to flag.
  */
-function fellBackToDefaults(reason: string, transient = false): RunContext {
-  if (isBackendConfigured()) {
-    log.warning(
-      `» repo settings unavailable (${reason}); using defaults — Cloud policy (required controls, modes, model) is NOT applied for this run`,
-    );
-  }
-  return transient && isBackendConfigured()
-    ? { ...defaultRunContext, policyRulesUnavailable: true }
-    : defaultRunContext;
+function fellBackToDefaults(reason: string): RunContext {
+  if (!isBackendConfigured()) return defaultRunContext;
+  const message =
+    `${PRODUCT_NAME} Cloud policy was not applied to this run (${summaryText(reason)}). The org's mandatory ` +
+    "required controls and approved rules are unknown, so a pass below does not cover them.";
+  log.warning(
+    `» repo settings unavailable (${reason}); using defaults — Cloud policy (required controls, modes, model) is NOT applied for this run`,
+  );
+  scopeNotice = ["### Cloud policy was not applied", "", message].join("\n");
+  return { ...defaultRunContext, policyRulesUnavailable: true };
 }
 
 /**
@@ -370,7 +384,7 @@ export async function fetchRunContext(params: {
   // run gets the defaults at once, with no round trip.
   if (!params.token && !params.oidcToken) {
     if (isBackendConfigured()) log.warning(cloudAuthHint(401, undefined));
-    return defaultRunContext;
+    return fellBackToDefaults("no api_token or OIDC token was available");
   }
   // no `signal`: apiFetch applies the cloud transport's default timeout
   try {
@@ -393,24 +407,18 @@ export async function fetchRunContext(params: {
       if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
         log.warning(cloudAuthHint(response.status, params.oidcToken));
       }
-      // 429/408 hide rules that exist just as a 5xx does; only an auth-shaped
-      // rejection means the run is genuinely unauthenticated.
-      return fellBackToDefaults(
-        `run-context HTTP ${response.status}`,
-        response.status >= 500 || response.status === 429 || response.status === 408,
-      );
+      return fellBackToDefaults(`run-context HTTP ${response.status}`);
     }
 
     // untrusted: anything but a JSON object is not a run context, and is named as such
     // (the policy rules stay UNKNOWN, as for an empty body, rather than reading as none)
     const body: unknown = await response.json();
     if (body === null || body === undefined) {
-      return fellBackToDefaults("run-context returned no body", true);
+      return fellBackToDefaults("run-context returned no body");
     }
     if (!isRecord(body)) {
       return fellBackToDefaults(
         `run-context body is ${Array.isArray(body) ? "an array" : typeof body}, not an object`,
-        true,
       );
     }
     const data = body;
@@ -442,6 +450,6 @@ export async function fetchRunContext(params: {
       ...(moduleCredentials ? { moduleCredentials } : {}),
     };
   } catch (err) {
-    return fellBackToDefaults(errorMessageOr(err, "request failed"), true);
+    return fellBackToDefaults(errorMessageOr(err, "request failed"));
   }
 }
