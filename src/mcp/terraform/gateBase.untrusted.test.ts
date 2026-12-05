@@ -93,6 +93,16 @@ describe("a run that acts on a PR's code but names no base", () => {
     expect(gate?.notes.join(" ")).toMatch(/no base/);
   });
 
+  it("is inconclusive, not a pass, when the tree carries no Rego policy at all", () => {
+    // no base to read the reviewed policy from and none in the tree: "no policy" is
+    // exactly what a change that deleted the policy directory looks like.
+    const conftest = vi.fn();
+    const gate = evaluatePolicyGate(dir, [], { headUntrusted: true, conftest });
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.repo).toMatchObject({ skipped: expect.stringMatching(/no base/) });
+    expect(conftest).not.toHaveBeenCalled();
+  });
+
   it("hands terraform_advise no waiver or accepted finding as reviewed", () => {
     writeFileSync(
       join(dir, "main.tf"),

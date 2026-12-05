@@ -526,6 +526,43 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
       });
 
+      it("refuses a module-prefixed `from` as cover for a top-level removal", () => {
+        const nested =
+          "moved {\n  from = module.x.aws_db_instance.main\n  to   = module.db.aws_db_instance.main\n}";
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees(
+          { "db.tf": DB },
+          { "db.tf": nested, "main.tf": MODULE_CALL, "modules/db/main.tf": DB },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("accepts an exact top-level `from` with an indexed instance", () => {
+        const indexed = MOVED.replace(
+          "from = aws_db_instance.main",
+          "from = aws_db_instance.main[0]",
+        );
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees(
+          { "db.tf": DB },
+          { "db.tf": indexed, "main.tf": MODULE_CALL, "modules/db/main.tf": DB },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("refuses a module-prefixed `to` that does not resolve", () => {
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees(
+          { "db.tf": DB },
+          {
+            "db.tf": MOVED.replace("module.db.", "module.nope.module.db."),
+            "main.tf": MODULE_CALL,
+            "modules/db/main.tf": DB,
+          },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
       it("refuses a block the base already carried", () => {
         onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
         withTrees({ "db.tf": `${DB}\n${MOVED}` }, { "db.tf": MOVED });
@@ -548,6 +585,39 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         onDisk({ "main.tf": 'module "db" {\n  source = "terraform-aws-modules/rds/aws"\n}' });
         withTrees({ "db.tf": DB }, { "db.tf": MOVED });
         expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      describe("a same-type block added beside the removal is not a cover", () => {
+        const RENAMED = DB.replace('"main"', '"primary"');
+        const MOVED_LOCAL =
+          "moved {\n  from = aws_db_instance.main\n  to   = aws_db_instance.primary\n}";
+
+        it("refuses a remove-and-add rename that declares no `moved {}` block", () => {
+          onDisk({ "db.tf": RENAMED });
+          withTrees({ "db.tf": DB }, { "db.tf": RENAMED });
+          expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+        });
+
+        it("accepts the rename when this run's `moved {}` block lands on the new block", () => {
+          onDisk({ "db.tf": `${RENAMED}\n${MOVED_LOCAL}` });
+          withTrees({ "db.tf": DB }, { "db.tf": `${RENAMED}\n${MOVED_LOCAL}` });
+          expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+        });
+
+        it("refuses a `moved {}` block whose target does not exist", () => {
+          onDisk({ "db.tf": RENAMED });
+          withTrees(
+            { "db.tf": DB },
+            { "db.tf": `${RENAMED}\n${MOVED_LOCAL.replace("primary", "ghost")}` },
+          );
+          expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+        });
+
+        it("accepts the rename when allow_replace names it", () => {
+          onDisk({ "db.tf": RENAMED });
+          withTrees({ "db.tf": DB }, { "db.tf": RENAMED });
+          expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
+        });
       });
     });
 
@@ -583,6 +653,109 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       it("trusts a single-root plan for the whole tree", () => {
         withTrees({ "db.tf": DB }, { "db.tf": "" });
         expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).not.toThrow();
+      });
+
+      describe("a planned root speaks only for itself", () => {
+        let root: string;
+        let cwd: ReturnType<typeof vi.spyOn>;
+        beforeEach(() => {
+          root = mkdtempSync(join(tmpdir(), "plan-roots-"));
+          cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+        });
+        afterEach(() => {
+          cwd.mockRestore();
+          rmSync(root, { recursive: true, force: true });
+        });
+        const onDisk = (files: Record<string, string>) => {
+          for (const [rel, text] of Object.entries(files)) {
+            mkdirSync(join(root, rel, ".."), { recursive: true });
+            writeFileSync(join(root, rel), text);
+          }
+        };
+        const CALL = 'module "db" {\n  source = "./modules/db"\n}';
+
+        it("does not let root `.` claim a directory nothing calls", () => {
+          onDisk({ "main.tf": "", "stacks/b/db.tf": DB });
+          withTrees({ "stacks/b/db.tf": DB }, { "stacks/b/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /stacks\/b\/aws_db_instance\.main/,
+          );
+        });
+
+        it("does not let a root claim an undiscovered directory beneath it", () => {
+          onDisk({ "stacks/a/main.tf": "", "stacks/a/sub/db.tf": DB });
+          withTrees({ "stacks/a/sub/db.tf": DB }, { "stacks/a/sub/db.tf": "" });
+          expect(() =>
+            assertNoBlockedDestroy(planned({ planned: ["stacks/a"], all: ["stacks/a"] })),
+          ).toThrow(/stacks\/a\/sub\/aws_db_instance\.main/);
+        });
+
+        it("does not let a modules.json naming a directory cover it", () => {
+          onDisk({
+            "main.tf": "",
+            ".terraform/modules/modules.json": JSON.stringify({
+              Modules: [{ Key: "db", Source: "./modules/db", Dir: "modules/db" }],
+            }),
+          });
+          withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /modules\/db\/aws_db_instance\.main/,
+          );
+        });
+
+        it("still checks a module dir beneath a planned root", () => {
+          withTrees({ "stacks/a/modules/db/db.tf": DB }, { "stacks/a/modules/db/db.tf": "" });
+          expect(() =>
+            assertNoBlockedDestroy(planned({ planned: ["stacks/a"], all: ["stacks/a"] })),
+          ).toThrow(/stacks\/a\/modules\/db\/aws_db_instance\.main/);
+        });
+
+        it("does not read module calls out of a block comment", () => {
+          onDisk({ "main.tf": `/*\n${CALL}\n*/`, "modules/db/main.tf": "" });
+          withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /modules\/db\/aws_db_instance\.main/,
+          );
+        });
+
+        it("does not read module calls out of a heredoc", () => {
+          onDisk({
+            "main.tf": `locals {\n  doc = <<EOT\n${CALL}\nEOT\n}`,
+            "modules/db/main.tf": "",
+          });
+          withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /modules\/db\/aws_db_instance\.main/,
+          );
+        });
+
+        it("does not read module calls out of a file the plan binary does not load", () => {
+          onDisk({ "main.tf": "", "notes.tf.bak": CALL, "modules/db/main.tf": "" });
+          withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /modules\/db\/aws_db_instance\.main/,
+          );
+        });
+
+        it("does not cover a root that was discovered but not planned", () => {
+          withTrees({ "stacks/b/db.tf": DB }, { "stacks/b/db.tf": "" });
+          expect(() =>
+            assertNoBlockedDestroy(
+              planned({ planned: ["stacks/a"], all: ["stacks/a", "stacks/b"] }),
+            ),
+          ).toThrow(/stacks\/b\/aws_db_instance\.main/);
+        });
+
+        it("covers only the planned roots, not the module dirs beneath them", () => {
+          withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /modules\/db\/aws_db_instance\.main/,
+          );
+          withTrees({ "db.tf": DB }, { "db.tf": "" });
+          expect(() =>
+            assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] })),
+          ).not.toThrow();
+        });
       });
 
       it("reads the whole diff when the plan recorded no roots", () => {
@@ -792,6 +965,25 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
 });
 
 describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mode)", () => {
+  // a `moved {}` block only covers a rename when its target resolves in the
+  // pushed tree, which is read from the working directory.
+  let renameRoot: string;
+  let renameCwd: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    renameRoot = mkdtempSync(join(tmpdir(), "rename-target-"));
+    renameCwd = vi.spyOn(process, "cwd").mockReturnValue(renameRoot);
+  });
+  afterEach(() => {
+    renameCwd.mockRestore();
+    rmSync(renameRoot, { recursive: true, force: true });
+  });
+  const pushedTree = (files: Record<string, string>) => {
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(join(renameRoot, rel, ".."), { recursive: true });
+      writeFileSync(join(renameRoot, rel), text);
+    }
+  };
+
   // both trees come from `git show <ref>:<path>`; the mock answers rev-parse,
   // the changed-file list, and each ref's content separately.
   const withTrees = (
@@ -829,13 +1021,19 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
   });
 
   it("accepts the rename when a `moved {}` block declares it", () => {
-    withTrees(
-      { "main.tf": SG("open") },
-      {
-        "main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`,
-      },
-    );
+    const head = `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`;
+    pushedTree({ "main.tf": head });
+    withTrees({ "main.tf": SG("open") }, { "main.tf": head });
     expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("refuses a `moved {}` block whose target does not resolve in the pushed tree", () => {
+    const head = `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.ghost\n}`;
+    pushedTree({ "main.tf": head });
+    withTrees({ "main.tf": SG("open") }, { "main.tf": head });
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+      /aws_security_group\.open disappeared/,
+    );
   });
 
   it("does not credit a `moved {}` block that was already there", () => {
@@ -850,12 +1048,9 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
   });
 
   it("accepts an instance-keyed `moved {}` block — one block per key, one relocation", () => {
-    withTrees(
-      { "main.tf": SG("open") },
-      {
-        "main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open["a"]\n  to   = aws_security_group.locked["a"]\n}`,
-      },
-    );
+    const head = `${SG("locked")}\nmoved {\n  from = aws_security_group.open["a"]\n  to   = aws_security_group.locked["a"]\n}`;
+    pushedTree({ "main.tf": head });
+    withTrees({ "main.tf": SG("open") }, { "main.tf": head });
     expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
   });
 
@@ -883,12 +1078,11 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
   it("does not let a `moved {}` in one directory license another's rename", () => {
     // a moved block is read by the configuration that CONTAINS it, so one in
     // env/dev says nothing about a disappearance in env/prod.
+    const dev = `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`;
+    pushedTree({ "env/dev/main.tf": dev, "env/prod/main.tf": SG("locked") });
     withTrees(
       { "env/dev/main.tf": SG("open"), "env/prod/main.tf": SG("open") },
-      {
-        "env/dev/main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`,
-        "env/prod/main.tf": SG("locked"),
-      },
+      { "env/dev/main.tf": dev, "env/prod/main.tf": SG("locked") },
     );
     const run = () => assertNoUncoveredRename(ctx(REMEDIATE_MODE));
     expect(run).toThrow(/env\/prod/);

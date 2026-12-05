@@ -690,7 +690,7 @@ function resolveRepoPolicy(
   notes: string[],
   skip: SkipFile,
   headUntrusted = false,
-): { policyDir: string; conftestCwd: string; baseUnread?: true } | null {
+): { policyDir: string; conftestCwd: string; baseUnread?: true } | { unknown: string } | null {
   const head = regoDirIn(cwd, skip);
   const headPolicy = (dir: string) => ({
     policyDir: withoutSkipped(cwd, dir, skip, tmpdir),
@@ -698,8 +698,19 @@ function resolveRepoPolicy(
   });
   if (!baseRef && headUntrusted) {
     // a PR's own tree and no base to read the reviewed policy from: what it
-    // denies still stands, but what it passes is not a pass.
-    if (!head) return null;
+    // denies still stands, but what it passes is not a pass. A tree with no policy
+    // is no proof the repo has none (the change may have deleted it), so the
+    // repo's policy is unknown, never "no policy".
+    if (!head) {
+      notes.push(
+        "this run checks out a pull request's own code but names no base to read the Rego " +
+          "policy from, and the tree carries none — whether the repo has a policy is unknown.",
+      );
+      return {
+        unknown:
+          "no base to read the repo's Rego policy from and none in the checked-out tree, so it cannot be told whether one applies",
+      };
+    }
     notes.push(
       `this run checks out a pull request's own code but names no base to read the Rego policy ` +
         `from — ran this ref's ${head}/, which the change can edit, so it cannot pass the gate.`,
@@ -883,7 +894,10 @@ export function evaluatePolicyGate(
 
   let repo: PolicyGateResult["repo"];
   let repoInconclusive = false;
-  if (repoPolicy) {
+  if (repoPolicy && "unknown" in repoPolicy) {
+    repo = { skipped: repoPolicy.unknown };
+    repoInconclusive = true;
+  } else if (repoPolicy) {
     if (!planPath || !plan) {
       repo = {
         skipped: "no plan JSON from the workflow in the workspace (plan.json / tfplan.json)",
