@@ -23,6 +23,7 @@
  * outcome.
  */
 
+import { unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as core from "@actions/core";
 import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
@@ -400,12 +401,44 @@ async function emitFindingsOutputs(
       ...(lineage ? { lineageOf: (c) => lineage.get(c.id) ?? lineageKeyOf(c, null) } : {}),
       ...(session.gateResolved ? { resolved: session.gateResolved } : {}),
     });
-    // the workspace is shell-writable: a planted link at the path must not be written through
-    writeHarnessFile(sarifPath, `${JSON.stringify(report, null, 2)}\n`, 0o644, workspace);
-    core.setOutput("findings-sarif-path", sarifPath);
-    log.info(`» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`);
+    if (writeGateSarif(sarifPath, `${JSON.stringify(report, null, 2)}\n`, workspace)) {
+      core.setOutput("findings-sarif-path", sarifPath);
+      log.info(`» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`);
+    }
   } catch (error) {
     log.debug(`findings output emit failed: ${error}`);
+  }
+}
+
+/**
+ * Write the gate's SARIF to `path` in the workspace and say whether the harness's own bytes are
+ * there. The workspace is shell-writable, so the write never follows a link at the path; when it
+ * is refused (a planted link, a hardlinked file, anything that is not a plain file), the entry is
+ * removed (`unlink` never follows a link) and the file is created afresh. If it still cannot be
+ * written the output is NOT set, so nothing downstream reads whatever the agent left at the path,
+ * and a warning says so.
+ */
+function writeGateSarif(path: string, content: string, workspace: string): boolean {
+  try {
+    writeHarnessFile(path, content, 0o644, workspace);
+    return true;
+  } catch {
+    // fall through: replace whatever is there
+  }
+  try {
+    unlinkSync(path);
+  } catch {
+    // nothing there, or not removable: the retry below decides
+  }
+  try {
+    writeHarnessFile(path, content, 0o644, workspace);
+    return true;
+  } catch (error) {
+    core.warning(
+      `could not write the gate's SARIF to ${path} (${error instanceof Error ? error.message : String(error)}); the findings-sarif-path output is not set, and any file already at that path is not the gate's.`,
+      { title: "findings SARIF not written" },
+    );
+    return false;
   }
 }
 
