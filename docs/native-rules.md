@@ -3,7 +3,7 @@
 Almost everything ArkWarden reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Twenty-one findings are the exception, because no upstream scanner can produce them. They carry
+Twenty-two findings are the exception, because no upstream scanner can produce them. They carry
 `source: arkwarden` and a `rule_id` of `arkwarden:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -675,11 +675,51 @@ The key is classified **gate-relevant**, so on a pull request it is read from th
 than the PR's own head. Raising it hides findings, and "can hide a finding" — not "can hide a
 *gating* finding" — is the test that classification has to pass.
 
+## `identifier-style` — band `advisory`, off by default
+
+A `resource`, `data` or `module` label that is not lower-case words joined by underscores, or that
+contains its own type (`resource "aws_instance" "aws_instance_web"`). HashiCorp's style guide,
+Google Cloud's Terraform best practices and AWS Prescriptive Guidance all publish the same style.
+
+### Off until the repository opts in
+
+Set `identifier_style: snake_case` (the action input or `.arkwarden.yml`). A first scan of an
+inherited estate would otherwise report most of its resources, and a team with a house style of its
+own has done nothing wrong. While it is off the rule reports nothing, and the standards report leaves
+it out of every list rather than counting its silence as conforming. The key is **gate-relevant**: a
+pull request cannot turn it off for its own run.
+
+### The fix is a rename the plan proves
+
+A label is the state address, so renaming it alone would plan a destroy and a create. Each finding
+names the new label and the `moved {}` block that carries the state across (Terraform 1.1+,
+OpenTofu 1.6+):
+
+```hcl
+resource "aws_instance" "web_server" { … }
+
+moved {
+  from = aws_instance.WebServer
+  to   = aws_instance.web_server
+}
+```
+
+The plan must show no change; the destroy/replace guardrail refuses one that does. A data source
+holds no state to move, so its rename needs no `moved {}` block. A suggestion is withheld when it
+would collide with a label already used in the directory, or with another suggestion.
+
+### What it does not judge
+
+Variable and output names: they are a module's interface, and callers, `.tfvars` files and
+`terraform_remote_state` readers use them, so a rename breaks code this scan cannot see. Nor cloud
+resource names (the `name` argument), which are a different question: renaming those usually
+replaces the resource.
+
 ---
 
 ## Compliance mapping
 
-Fifteen of the twenty-one map through the crosswalk like any other finding; the six `style` rules
+Fifteen of the twenty-two map through the crosswalk like any other finding; the seven `style` rules
 deliberately map to nothing, for the reason their own section gives. `hardcoded-secret-argument`,
 `secret-persisted-to-state` and `committed-state-file` all land on the existing `secrets-management`
 theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`) — the credential is in git, the value reaches state, the
