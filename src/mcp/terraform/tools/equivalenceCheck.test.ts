@@ -637,6 +637,18 @@ moved { from = aws_s3_bucket_server_side_encryption_configuration.logs  to = mod
     expect(out.moves_detected).toBe(2);
   });
 
+  it("holds a pinned RemediateAndRefactor run to the same check without a select_mode call", async () => {
+    const { dir, baseSha } = makeRepo({
+      "main.tf": `resource "aws_s3_bucket" "logs" {}\n`,
+    });
+    const ctx = localCtx(dir, baseSha);
+    (ctx.payload as { mode?: string }).mode = "RemediateAndRefactor";
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+    expect(out.ok).toBe(false);
+    expect(out.code).toBe("refactor_uncommitted_required");
+  });
+
   it("refuses a vacuous pass when the refactor edits are not left uncommitted", async () => {
     // committed fix == HEAD, working tree clean: there is nothing to prove yet.
     const { dir, baseSha } = makeRepo({

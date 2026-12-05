@@ -47,6 +47,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
   return {
     payload: {
       cwd: options.cwd,
+      // no workflow pins a mode on the local server
+      mode: undefined,
       scanScope: options.scanScope,
       iacLanguages: options.iacLanguages,
       severityThreshold: options.severityThreshold,

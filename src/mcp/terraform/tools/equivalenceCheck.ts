@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { REMEDIATE_AND_REFACTOR_MODE } from "#app/mcp/guardrails";
+import { REMEDIATE_AND_REFACTOR_MODE, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { checkOutDetached } from "#app/mcp/terraform/gitScope";
@@ -64,7 +64,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // identical working tree would vacuously report `equivalent: true`. Refuse
       // that false positive rather than emit a proof of nothing.
       if (
-        ctx.toolState.selectedMode === REMEDIATE_AND_REFACTOR_MODE &&
+        runMode(ctx) === REMEDIATE_AND_REFACTOR_MODE &&
         changedFilesSinceBase(cwd, base).length === 0
       ) {
         return toolSkip(

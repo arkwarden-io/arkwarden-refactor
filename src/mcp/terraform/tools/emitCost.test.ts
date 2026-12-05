@@ -79,6 +79,17 @@ describe("terraform_emit_cost — the mode gate", () => {
     expect(String(result.text)).toContain(COST_OPTIMIZATION_MODE);
   });
 
+  it("writes in a run the workflow pinned to CostOptimization without a select_mode call", async () => {
+    const cwd = workspace({ "main.tf": PRICED_TF });
+    const ctx = ctxFor(cwd, undefined);
+    (ctx.payload as { mode?: string }).mode = COST_OPTIMIZATION_MODE;
+    const result = await run(ctx);
+
+    expect(result.isError).toBeUndefined();
+    expect(String(result.text)).not.toContain("cost_mode_only");
+    expect(existsSync(join(cwd, COST_FILE))).toBe(true);
+  });
+
   it("writes under CostOptimization", async () => {
     const cwd = workspace({ "main.tf": PRICED_TF });
     const result = await run(ctxFor(cwd, COST_OPTIMIZATION_MODE));

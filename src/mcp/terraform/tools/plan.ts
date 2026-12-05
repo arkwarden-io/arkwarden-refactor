@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
-import { isGuardedModeName, partitionStatefulDestroy } from "#app/mcp/guardrails";
+import { isGuardedModeName, partitionStatefulDestroy, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { resolveRoots } from "#app/mcp/terraform/paths";
@@ -329,8 +329,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     classified.stateful,
     allowReplace,
   );
-  const pushWillBlock =
-    isGuardedModeName(ctx.toolState.selectedMode) && blockedDestructive.length > 0;
+  const pushWillBlock = isGuardedModeName(runMode(ctx)) && blockedDestructive.length > 0;
   // record the blast tier + idempotency for the confidence label.
   session.lastBlastTier = blastRadius.tier;
   session.lastIdempotent = agg.idempotent;
