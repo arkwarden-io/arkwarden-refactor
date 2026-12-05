@@ -148,6 +148,13 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
 /** the head branches this engine opens its own PRs from. */
 const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|arkwarden\/)/;
 
+/** whether a remote branch name is one this engine opens PRs from. A guarded
+ *  mode may only push to such a name: any other existing branch is a person's
+ *  (a release or feature branch) and no guardrail here is entitled to move it. */
+export function isEngineBranch(name: string): boolean {
+  return ENGINE_PR_BRANCH.test(name);
+}
+
 /** the modes that cut a fresh branch, and so a fresh PR, for each change.
  *  Remediate is not one: its branch is named by the concern group, so a re-run
  *  for the same group updates the same PR. */

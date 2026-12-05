@@ -20,6 +20,7 @@ import {
   enforceProtectedPaths,
   enforceRemediationPaths,
   isBranchPerChangeMode,
+  isEngineBranch,
   isGuardedModeName,
   runMode,
   withChangedFilesMemo,
@@ -628,6 +629,16 @@ export function PushBranchTool(ctx: GitToolContext) {
         throw new Error(
           `Push blocked: cannot push directly to default branch '${pushDest.remoteBranch}'. ` +
             `Create a feature branch and open a PR instead.`,
+        );
+      }
+
+      // a write mode proposes its change on a branch of this engine's own
+      // naming, so it can neither extend nor (with force) overwrite a branch
+      // that belongs to a person, such as a release branch. The default-branch
+      // check above covers only one name; ownership is judged by the namespace.
+      if (isGuardedModeName(runMode(ctx)) && !isEngineBranch(pushDest.remoteBranch)) {
+        throw new Error(
+          `push blocked: '${pushDest.remoteBranch}' is not a branch this engine opens PRs from. In this mode push_branch only writes to a 'remediate/…', 'remediate-refactor/…' or 'arkwarden/…' branch; create one from your current commit and push that.`,
         );
       }
 

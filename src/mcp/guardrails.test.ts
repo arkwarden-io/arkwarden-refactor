@@ -74,6 +74,7 @@ import {
   DOCS_ALLOWED_PATHS,
   enforceProtectedPaths,
   enforceRemediationPaths,
+  isEngineBranch,
   parseGitleaksReport,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
@@ -2266,5 +2267,32 @@ describe("a pinned mode binds the guardrails without a select_mode call", () => 
     ctx.toolState.selectedMode = "Assess";
     gitStub({ diffNames: "README.md\n" });
     expect(() => enforceRemediationPaths(ctx)).not.toThrow();
+  });
+});
+
+describe("isEngineBranch (the branches a guarded mode may write to)", () => {
+  it("accepts the namespaces the engine opens its PRs from", () => {
+    for (const name of [
+      "remediate/s3-encryption",
+      "remediate/batch-abc123--develop",
+      "remediate-refactor/g1",
+      "arkwarden/refactor-logging",
+      "arkwarden/generate-vpc",
+    ]) {
+      expect(isEngineBranch(name), name).toBe(true);
+    }
+  });
+
+  it("rejects a person's branch and near-miss names", () => {
+    for (const name of [
+      "main",
+      "release/1.x",
+      "feature/remediate/x",
+      "remediate",
+      "arkwardenx/y",
+      "Remediate/x",
+    ]) {
+      expect(isEngineBranch(name), name).toBe(false);
+    }
   });
 });

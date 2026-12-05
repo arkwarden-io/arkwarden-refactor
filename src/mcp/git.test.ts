@@ -69,8 +69,12 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertThirdPartyAdoptionOptIn: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
-  isGuardedModeName: (mode: string | undefined) => mode === "Refactor" || mode === "Remediate",
+  isGuardedModeName: (mode: string | undefined) =>
+    mode === "Refactor" || mode === "Remediate" || mode === "RefreshRemediation",
   isBranchPerChangeMode: (mode: string | undefined) => mode === "Refactor",
+  // the real namespace rule is covered in guardrails.test.ts; here only the
+  // person's branch the test names must be told apart
+  isEngineBranch: (name: string) => !name.startsWith("release/"),
   runMode: (ctx: { toolState: { selectedMode?: string }; payload?: { mode?: string } }) =>
     ctx.toolState.selectedMode ?? ctx.payload?.mode,
   // Runs the body — the memo scope is transparent to what the gates DO, and
@@ -100,7 +104,7 @@ type CtxOverrides = {
   prepushScript?: string | null;
   event?: Record<string, unknown>;
   refreshGitToken?: (stale: string) => Promise<string>;
-  selectedMode?: string;
+  selectedMode?: string | undefined;
 };
 
 function makeCtx(over: CtxOverrides = {}): ToolContext {
@@ -1482,6 +1486,25 @@ describe("push_branch tool", () => {
     expect(textOf(result)).toContain("would overwrite a branch this run did not push");
     expect(mocks.$git).not.toHaveBeenCalled();
   });
+
+  it.each(["Remediate", "RefreshRemediation"])(
+    "in %s, refuses to write to a branch outside the engine's namespace, forced or not",
+    async (selectedMode) => {
+      const ctx = featureCtx({
+        selectedMode,
+        pushDest: { remoteName: "origin", remoteBranch: "release/1.x", localBranch: "feature" },
+      });
+      for (const force of [true, false]) {
+        happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+        const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force });
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain(
+          "'release/1.x' is not a branch this engine opens PRs from",
+        );
+      }
+      expect(mocks.$git).not.toHaveBeenCalled();
+    },
+  );
 
   it("allows a force push over a branch this run pushed itself", async () => {
     happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });

@@ -55,6 +55,8 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
   shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only
   ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so
   the gate never guesses which binary your pipeline runs.
+- **Branch ownership.** A push may only write to a `remediate/…`, `remediate-refactor/…` or
+  `arkwarden/…` branch, so a release or feature branch can be neither extended nor force-pushed.
 - **Never auto-merges.** A human always reviews; Arkwarden only ever opens a PR.
 - **Equivalence hard-fail (Refactor / config-preserving dependency bumps).** A refactor that cannot
   prove behaviour-preservation — same resource set, identical arguments, every relocated address

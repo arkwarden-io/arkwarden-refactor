@@ -42,6 +42,7 @@ export {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   isBranchPerChangeMode,
+  isEngineBranch,
   recordRemediationPrOpened,
 } from "#app/mcp/guardrails/prCaps";
 export {
