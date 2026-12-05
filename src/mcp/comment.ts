@@ -96,6 +96,7 @@ const Comment = type({
 export function CreateCommentTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    reach: "github",
     name: "create_issue_comment",
     description:
       "Create a comment on a GitHub issue or PR. " +
@@ -243,6 +244,7 @@ async function assertCommentEditable(
 export function EditCommentTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    reach: "github",
     name: "edit_issue_comment",
     description: "Edit a GitHub issue comment by its ID",
     parameters: EditComment,
@@ -480,6 +482,8 @@ async function writeProgress(
 export function ReportProgressTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    // exempt: the run's own single status comment on the thread that started it, and how a run that read outsider text still reports its outcome.
+    reach: "github-exempt",
     name: "report_progress",
     description:
       "Share progress on the associated GitHub issue/PR. The first call creates a comment; subsequent calls update it in place. " +
@@ -623,6 +627,8 @@ export function duplicateReplyDecision(params: {
 export function ReplyToReviewCommentTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    // exempt: review output on the pull request under review, bound by assertTargetInScope; review modes read outsider text by design.
+    reach: "github-exempt",
     name: "reply_to_review_comment",
     description:
       "Reply to a PR review comment thread (NOT issue comments — this only works for inline review comments on PR diffs). " +

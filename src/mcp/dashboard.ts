@@ -166,6 +166,7 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
     // the flag was missing, which meant subagents could write the repo's dashboard
     // issue. Found by the verb-name ratchet in server.test.ts.
     mutates: true,
+    reach: "github",
     execute: execute(async (data) => {
       if (ctx.payload.push === "disabled") {
         throw new Error(

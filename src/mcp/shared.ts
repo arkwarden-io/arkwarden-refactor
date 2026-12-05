@@ -2,7 +2,9 @@ import { errorMessage } from "@arkwarden/core/errors";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { FastMCP, Tool } from "fastmcp";
 import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer";
+import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import type { ToolContext } from "#app/mcp/server";
+import type { ToolState } from "#app/toolState";
 import { formatJsonValue, log } from "#app/utils/cli";
 import { startSpan, telemetryEnabled } from "#app/utils/telemetry";
 import { toonEncode } from "#app/utils/toon";
@@ -15,7 +17,23 @@ import { toonEncode } from "#app/utils/toon";
  * so a new mutating tool is gated the moment it's tagged — no separate list to
  * drift out of sync.
  */
-export type ArkwardenTool = Tool<any, any> & { mutates?: boolean };
+export type ArkwardenTool = Tool<any, any> & { mutates?: boolean; reach?: WriteReach };
+
+/**
+ * How far a mutating tool reaches, declared on every tool that sets `mutates`
+ * (the `tool()` helper rejects a mutating tool without one, so a new write tool
+ * cannot be added unclassified):
+ *
+ * - `local`: the checkout, the run's own files or run state; nothing leaves the machine.
+ * - `git`: a push-side tool. It refuses itself through `assertRemoteWriteAllowed`.
+ * - `github`: writes to GitHub (REST or GraphQL) or to a public URL. `addTools`
+ *   refuses it once the run has read text from somebody without write access
+ *   (`toolState.untrustedTextReason`), whatever the tool's own checks say.
+ * - `github-exempt`: writes to GitHub but stays allowed after such a read, because
+ *   it is the run's own output channel or an engine mechanism, not something the
+ *   text can use to reach further. Each use is explained at the tool.
+ */
+export type WriteReach = "local" | "git" | "github" | "github-exempt";
 
 /**
  * The modes that need a given tool, for the tools worth withholding from the
@@ -126,8 +144,9 @@ export function toolsForMode<T extends { name: string }>(
 }
 
 export const tool = <const params>(
-  toolDef: Tool<any, StandardSchemaV1<params>> & { mutates?: boolean },
-): Tool<any, StandardSchemaV1<params>> & { mutates?: boolean } => toolDef;
+  toolDef: Tool<any, StandardSchemaV1<params>> &
+    ({ mutates: true; reach: WriteReach } | { mutates?: false; reach?: never }),
+): Tool<any, StandardSchemaV1<params>> & { mutates?: boolean; reach?: WriteReach } => toolDef;
 
 export interface ToolResult {
   content: {
@@ -284,11 +303,48 @@ export function withProgressHeartbeat(tool: ArkwardenTool): ArkwardenTool {
   } as ArkwardenTool;
 }
 
+/**
+ * Refuse a tool that writes to GitHub once the run has read text from somebody
+ * without write access. That text steers what the model writes next, and a comment,
+ * a label, a closed pull request or an uploaded file is visible outside the run, so
+ * none of them leaves for the rest of the run (the push tools apply the same rule
+ * themselves). Applies to every tool declared `reach: "github"`; it runs before the
+ * tool's own checks and before anything is sent. The result is an error the model
+ * sees, like any other refusal.
+ */
+export function guardOutwardWrite(
+  toolState: Pick<ToolState, "untrustedTextReason">,
+  tool: ArkwardenTool,
+): ArkwardenTool {
+  if (tool.reach !== "github" || typeof tool.execute !== "function") return tool;
+  const inner = tool.execute.bind(tool);
+  return {
+    ...tool,
+    execute: async (...args: Parameters<typeof inner>) => {
+      try {
+        assertNoOutsiderText(
+          toolState,
+          tool.name,
+          "Nothing is written to GitHub through this tool for the rest of this run; report_progress still reports the outcome on the thread that started it. Ask a maintainer to start a new run if the change should go out.",
+        );
+      } catch (error) {
+        log.info(`[${tool.name}] error: ${errorMessage(error)}`);
+        return handleToolError(error);
+      }
+      return await inner(...args);
+    },
+  } as ArkwardenTool;
+}
+
 export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: ArkwardenTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
     server.addTool(
-      withProgressHeartbeat(instrument(shouldSanitize ? sanitizeToolForGemini(tool) : tool)),
+      withProgressHeartbeat(
+        instrument(
+          guardOutwardWrite(ctx.toolState, shouldSanitize ? sanitizeToolForGemini(tool) : tool),
+        ),
+      ),
     );
   }
   return server;

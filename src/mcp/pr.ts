@@ -124,6 +124,7 @@ const UpdatePullRequestBody = type({
 export function UpdatePullRequestBodyTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    reach: "github",
     name: "update_pull_request_body",
     description: "Update the body/description of an existing pull request",
     parameters: UpdatePullRequestBody,
@@ -153,6 +154,7 @@ export function UpdatePullRequestBodyTool(ctx: GitHubWriteToolContext) {
 export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    reach: "github",
     name: "create_pull_request",
     description: "Create a pull request from the current branch",
     parameters: PullRequest,

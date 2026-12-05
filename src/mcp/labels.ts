@@ -12,6 +12,7 @@ const AddLabelsParams = type({
 export function AddLabelsTool(ctx: GitHubToolContext) {
   return tool({
     mutates: true,
+    reach: "github",
     name: "add_labels",
     description:
       "Add labels to a GitHub issue or pull request. Only use labels that already exist in the repository.",

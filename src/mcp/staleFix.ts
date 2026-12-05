@@ -639,6 +639,7 @@ const ClosePullRequest = type({
 export function ClosePullRequestTool(ctx: GitHubToolContext) {
   return tool({
     mutates: true,
+    reach: "github",
     name: "close_pull_request",
     description:
       `Close (NOT merge) a pull request. Use: a ${PRODUCT_NAME} remediation PR whose concern is already ` +

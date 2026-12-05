@@ -22,6 +22,7 @@ const Issue = type({
 export function IssueTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
+    reach: "github",
     name: "create_issue",
     description: "Create a new GitHub issue",
     parameters: Issue,

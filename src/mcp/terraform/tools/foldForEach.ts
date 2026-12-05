@@ -458,6 +458,7 @@ export function TerraformFoldForEachTool(ctx: LocalToolContext) {
       "cloud credentials for the plan; bounded by the run's allowed_paths before it writes.",
     parameters: TerraformFoldForEachParams,
     mutates: true,
+    reach: "local",
     execute: execute(async (params: TerraformFoldForEachInput) => runFoldForEach(ctx, params)),
   });
 }

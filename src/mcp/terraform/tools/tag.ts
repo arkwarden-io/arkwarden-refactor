@@ -277,6 +277,7 @@ export function TerraformTagTool(ctx: LocalToolContext) {
       "files it changed — verify with terraform_validate before opening the PR.",
     parameters: TerraformTagParams,
     mutates: true,
+    reach: "local",
     execute: execute(async (params: TerraformTagInput) => runTag(ctx, params)),
   });
 }

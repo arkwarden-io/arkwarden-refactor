@@ -890,6 +890,8 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
 
   return tool({
     mutates: true,
+    // exempt: its only GitHub write is a temporary arkwarden/tmp/<sha> ref the engine names and deletes again to fetch an unreachable commit of this repository; no text the run read reaches it.
+    reach: "github-exempt",
     name: "checkout_pr",
     timeoutMs: 600_000,
     description:

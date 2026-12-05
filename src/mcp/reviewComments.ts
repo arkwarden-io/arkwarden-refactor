@@ -1086,6 +1086,8 @@ const ResolveReviewThread = type({
 export function ResolveReviewThreadTool(ctx: GitHubToolContext) {
   return tool({
     mutates: true,
+    // exempt: review output on the pull request under review, bound by assertTargetInScope; review modes read outsider text by design.
+    reach: "github-exempt",
     name: "resolve_review_thread",
     description:
       "Mark a review thread as resolved using GitHub's GraphQL API. " +

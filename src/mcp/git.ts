@@ -25,6 +25,7 @@ import {
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
+import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
@@ -495,9 +496,11 @@ export function assertRemoteWriteAllowed(
 ): void {
   assertWritableMode(ctx, toolName);
 
-  if (ctx.toolState?.untrustedTextReason !== undefined) {
-    throw new Error(
-      `${toolName} blocked: ${ctx.toolState.untrustedTextReason}. Nothing is pushed for the rest of this run; ask a maintainer to start a new run if the change should go out.`,
+  if (ctx.toolState) {
+    assertNoOutsiderText(
+      ctx.toolState,
+      toolName,
+      "Nothing is pushed for the rest of this run; ask a maintainer to start a new run if the change should go out.",
     );
   }
 
@@ -530,6 +533,7 @@ export function PushBranchTool(ctx: GitToolContext) {
 
   return tool({
     mutates: true,
+    reach: "git",
     name: "push_branch",
     description:
       "Push the current branch to the remote repository. Omit branchName to push the current branch (recommended). " +
@@ -1736,6 +1740,7 @@ export function DeleteBranchTool(ctx: GitToolContext) {
 
   return tool({
     mutates: true,
+    reach: "git",
     name: "delete_branch",
     description:
       "Delete a remote branch. Requires push: enabled permission. " +
@@ -1799,6 +1804,7 @@ export function PushTagsTool(ctx: GitToolContext) {
 
   return tool({
     mutates: true,
+    reach: "git",
     name: "push_tags",
     description: "Push a tag to remote. Requires push: enabled permission.",
     parameters: PushTags,
