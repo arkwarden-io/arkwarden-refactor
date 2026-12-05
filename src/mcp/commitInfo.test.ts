@@ -21,11 +21,12 @@ const fullCommit = {
   html_url: "https://gh/commit/abc1234",
   commit: {
     message: "fix: tighten bucket policy",
+    verification: { verified: true },
     author: { date: "2026-01-01T00:00:00Z" },
     committer: { date: "2026-01-02T00:00:00Z" },
   },
   author: { login: "alice" },
-  committer: null,
+  committer: { login: "alice" },
   parents: [{ sha: "p1" }, { sha: "p2" }],
   stats: { additions: 3, deletions: 1, total: 4 },
   files: [
@@ -94,21 +95,54 @@ describe("CommitInfoTool", () => {
     const { ctx, toolState } = makeCtx({
       ...fullCommit,
       author: { login: "mallory", type: "User" },
+      committer: { login: "mallory", type: "User" },
     });
     await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
     expect(toolState.untrustedTextReason).toMatch(/commit abc1234 written by @mallory/);
   });
 
   it("marks the run when the commit author is not a GitHub account", async () => {
-    const { ctx, toolState } = makeCtx({ ...fullCommit, author: null });
+    const { ctx, toolState } = makeCtx({ ...fullCommit, author: null, committer: null });
     await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
     expect(toolState.untrustedTextReason).toMatch(/an unknown author/);
   });
 
-  it("does not mark the run when the commit author can write", async () => {
+  it("does not mark the run when a verified commit is signed by somebody who can write", async () => {
     const { ctx, toolState } = makeCtx({ ...fullCommit, author: { login: "alice", type: "User" } });
     await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
     expect(toolState.untrustedTextReason).toBeUndefined();
+  });
+
+  it("does not take the author's word: a maintainer's email on an unverified commit marks the run", async () => {
+    const { ctx, toolState } = makeCtx({
+      ...fullCommit,
+      author: { login: "alice", type: "User" },
+      committer: { login: "mallory", type: "User" },
+      commit: { ...fullCommit.commit, verification: { verified: false } },
+    });
+    const result = await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    expect(toolState.untrustedTextReason).toMatch(/an unknown author/);
+    expect(result.content[0].text).not.toContain("commit message by alice");
+  });
+
+  it("does not trust a verified commit whose signer is not the claimed author", async () => {
+    const { ctx, toolState } = makeCtx({
+      ...fullCommit,
+      author: { login: "alice", type: "User" },
+      committer: { login: "mallory", type: "User" },
+    });
+    await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    expect(toolState.untrustedTextReason).toMatch(/written by @mallory/);
+  });
+
+  it("does not trust GitHub's own signature on a merge of somebody else's commit", async () => {
+    const { ctx, toolState } = makeCtx({
+      ...fullCommit,
+      author: { login: "alice", type: "User" },
+      committer: { login: "web-flow", type: "User" },
+    });
+    await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    expect(toolState.untrustedTextReason).toMatch(/an unknown author/);
   });
 
   it("returns commit metadata and writes the formatted diff to disk", async () => {

@@ -7,6 +7,7 @@ import { addFooter } from "#app/mcp/comment";
 import { runMode } from "#app/mcp/guardrails/paths";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
@@ -520,7 +521,12 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
         state: "open",
         per_page: 100,
       });
-      const remediation = open.filter((pr) => isRemediationBranch(pr.head.ref)).slice(0, cap);
+      // A fork PR can reuse the name of a remediation branch, and compareCommits would
+      // then resolve that name against this repository's own branch. Only branches
+      // pushed here are the engine's.
+      const remediation = open
+        .filter((pr) => isRemediationBranch(pr.head.ref) && pr.head.repo?.id === pr.base.repo.id)
+        .slice(0, cap);
 
       // Bounded parallelism: each PR costs a compareCommits + a checks read, and
       // running the (up to 30) PRs serially cost the SUM of those round trips.
@@ -566,7 +572,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
             pr: {
               number: pr.number,
               url: pr.html_url,
-              title: pr.title,
+              title: neutralizeMarkup(pr.title),
               branch: pr.head.ref,
               base: pr.base.ref,
               group_id: groupIdFromBranch(pr.head.ref),

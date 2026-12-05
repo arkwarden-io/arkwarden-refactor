@@ -38,5 +38,7 @@ export function info(message: string): void {
 }
 
 export function warning(message: string): void {
-  console.log(`::warning::${message}`);
+  // the runner reads workflow commands line by line: escape as @actions/core does
+  const escaped = message.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+  console.log(`::warning::${escaped}`);
 }

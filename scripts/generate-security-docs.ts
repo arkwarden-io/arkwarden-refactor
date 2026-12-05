@@ -259,9 +259,9 @@ export function renderSecurityModelDoc(): string {
   lines.push("");
   lines.push(
     `The defaults are ${hosts(DEFAULT_SHELL_NETWORK_HOSTS)}: the package-manager registries and what Terraform and`,
-    "OpenTofu download on `init`. `api.github.com` and `registry.npmjs.org` are **not** defaults: the first takes",
-    "GitHub API writes and the second `npm` publishes, so a repository that needs either lists it in `shell_network_allow`",
-    "(an `npm` or `pnpm` install, or corepack fetching pnpm, needs `registry.npmjs.org`). A repository adds hosts with `shell_network_allow` in",
+    "OpenTofu download on `init`. `api.github.com`, `registry.npmjs.org` and `registry.yarnpkg.com` are **not** defaults: the first takes",
+    "GitHub API writes and the others `npm` publishes (`yarnpkg.com` is the same registry), so a repository that needs one lists it in `shell_network_allow`",
+    "(an `npm`, `yarn` or `pnpm` install, or corepack fetching pnpm, needs `registry.npmjs.org`, or `registry.yarnpkg.com` for yarn). A repository adds hosts with `shell_network_allow` in",
     "`.arkwarden.yml` (hostnames and `*.example.com` only; a scheme, port, path, IP address or bare `*` is",
     "ignored with a warning). A wildcard admits every host under it, so do not write one for a domain where",
     "strangers can host content (`*.github.io`, a public bucket host). On a pull request the key is read from the",

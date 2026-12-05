@@ -230,6 +230,18 @@ describe("runCodexWriteback — failures stay best-effort", () => {
     expect(gha.warning.mock.calls.at(-1)?.[0]).toContain("403");
   });
 
+  it("logs a bounded slice of a rejection body", async () => {
+    arrangeRefreshed();
+    cloud.cloudFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: async () => "x".repeat(5000),
+    });
+
+    await runCodexWriteback();
+    expect(String(gha.warning.mock.calls.at(-1)?.[0]).length).toBeLessThan(300);
+  });
+
   it("survives an error body that itself fails to read", async () => {
     arrangeRefreshed();
     cloud.cloudFetch.mockResolvedValue({

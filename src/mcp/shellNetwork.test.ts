@@ -15,7 +15,6 @@ import {
 describe("default allow-list", () => {
   it("covers the package managers and what terraform init downloads", () => {
     for (const host of [
-      "registry.yarnpkg.com",
       "pypi.org",
       "files.pythonhosted.org",
       "registry.terraform.io",
@@ -29,12 +28,14 @@ describe("default allow-list", () => {
     }
   });
 
-  it("leaves out api.github.com and registry.npmjs.org: a repo opts in with shell_network_allow", () => {
+  it("leaves out api.github.com, registry.npmjs.org and registry.yarnpkg.com: a repo opts in with shell_network_allow", () => {
     expect(DEFAULT_SHELL_NETWORK_HOSTS).not.toContain("api.github.com");
     expect(DEFAULT_SHELL_NETWORK_HOSTS).not.toContain("registry.npmjs.org");
+    expect(DEFAULT_SHELL_NETWORK_HOSTS).not.toContain("registry.yarnpkg.com");
     const { policy } = resolveShellNetwork(undefined, undefined);
     expect(policy.hosts).not.toContain("api.github.com");
     expect(policy.hosts).not.toContain("registry.npmjs.org");
+    expect(policy.hosts).not.toContain("registry.yarnpkg.com");
   });
 
   it("lets a repo opt back in to api.github.com and registry.npmjs.org", () => {
