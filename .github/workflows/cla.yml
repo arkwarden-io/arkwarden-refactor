@@ -105,7 +105,7 @@ jobs:
           # CLA. dependabot covers routine dep bumps and GitHub's automatic
           # security updates (.github/dependabot.yml is this repo's updater);
           # github-actions covers PRs opened by our own workflows.
-          allowlist: dependabot[bot],github-actions[bot],IgnatG
+          allowlist: dependabot[bot],github-actions[bot],IgnatG,arkwarden-io
           # This action locks a PR's conversation on merge by DEFAULT
           # (lock-pullrequest-aftermerge=true). Keep merged PR conversations open
           # so post-merge follow-ups and bot comments still land — locking a
