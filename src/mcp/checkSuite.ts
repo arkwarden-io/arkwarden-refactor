@@ -116,6 +116,20 @@ const RUN_LIST_CONCURRENCY = 4;
  *  request rate. */
 const LOG_FETCH_CONCURRENCY = 4;
 
+/** The most of one job log that is kept: written to disk and analysed. A CI log is whatever the
+ *  workflow printed, so it has no natural bound; the tail is kept because a failed job ends with
+ *  its failure. */
+const MAX_JOB_LOG_CHARS = 8 * 1024 * 1024;
+
+/** `text` as is when it fits, else its last `MAX_JOB_LOG_CHARS` (from a line start) behind a marker line. */
+function capJobLog(text: string): string {
+  if (text.length <= MAX_JOB_LOG_CHARS) return text;
+  const tail = text.slice(text.length - MAX_JOB_LOG_CHARS);
+  const firstLine = tail.indexOf("\n");
+  const kept = firstLine === -1 ? tail : tail.slice(firstLine + 1);
+  return `[log truncated: the first ${text.length - kept.length} of ${text.length} characters were dropped, the tail is kept; line numbers below count from this line]\n${kept}`;
+}
+
 type JobLogResult = {
   job_id: number;
   job_name: string;
@@ -255,8 +269,9 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
             job_id: job.id,
             request: { signal: AbortSignal.timeout(10_000) },
           });
-          const logsText =
-            typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8");
+          const logsText = capJobLog(
+            typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8"),
+          );
 
           // write full log to disk
           const logPath = writeToolOutputFile(logsDir, `job-${job.id}.log`, logsText);

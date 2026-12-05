@@ -1,14 +1,23 @@
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SARIF_FILE } from "#app/brand";
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { gitBlobId } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { verifyBytes } from "#app/mcp/terraform/signing";
 import { TerraformEmitEvidenceTool } from "#app/mcp/terraform/tools/emitEvidence";
+import { TerraformEmitSarifTool } from "#app/mcp/terraform/tools/emitSarif";
 import { TerraformEmitVexTool } from "#app/mcp/terraform/tools/emitVex";
 import { TerraformModuleDocsTool } from "#app/mcp/terraform/tools/moduleDocs";
 
@@ -388,5 +397,90 @@ output "bucket_arn" {
     expect(result.isError).toBeUndefined();
     expect(result.content[0]?.text).toContain("docs_disabled");
     expect(existsSync(join(cwd, "modules", "logging", "README.md"))).toBe(false);
+  });
+});
+
+describe("emit tools never write through a link planted in the workspace", () => {
+  const MODULE_HCL = 'variable "name" {\n  type = string\n}\n';
+
+  /** a file outside the workspace the engine could overwrite, and a link to it */
+  function plant(path: string, dangling = false): string {
+    const outside = mkdtempSync(join(tmpdir(), "arkwarden-emit-outside-"));
+    const victim = join(outside, "victim.txt");
+    if (!dangling) writeFileSync(victim, "keep me");
+    symlinkSync(victim, path);
+    return victim;
+  }
+
+  it("terraform_module_docs refuses a README.md that is a link", async () => {
+    const cwd = workspace();
+    mkdirSync(join(cwd, "modules", "logging"), { recursive: true });
+    writeFileSync(join(cwd, "modules", "logging", "main.tf"), MODULE_HCL);
+    const victim = plant(join(cwd, "modules", "logging", "README.md"));
+    const tool = TerraformModuleDocsTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+
+    const result = await tool.execute({ module_dir: "modules/logging" });
+
+    expect(result.isError).toBe(true);
+    expect(readFileSync(victim, "utf8")).toBe("keep me");
+  });
+
+  it("terraform_module_docs creates nothing through a dangling README.md link", async () => {
+    const cwd = workspace();
+    mkdirSync(join(cwd, "modules", "logging"), { recursive: true });
+    writeFileSync(join(cwd, "modules", "logging", "main.tf"), MODULE_HCL);
+    const victim = plant(join(cwd, "modules", "logging", "README.md"), true);
+    const tool = TerraformModuleDocsTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+
+    const result = await tool.execute({ module_dir: "modules/logging" });
+
+    expect(result.isError).toBe(true);
+    expect(existsSync(victim)).toBe(false);
+  });
+
+  it("terraform_module_docs still rewrites a regular README.md in place", async () => {
+    const cwd = workspace();
+    mkdirSync(join(cwd, "modules", "logging"), { recursive: true });
+    writeFileSync(join(cwd, "modules", "logging", "main.tf"), MODULE_HCL);
+    writeFileSync(join(cwd, "modules", "logging", "README.md"), "stale");
+    const tool = TerraformModuleDocsTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+
+    const result = await tool.execute({ module_dir: "modules/logging" });
+
+    expect(result.isError).toBeUndefined();
+    expect(readFileSync(join(cwd, "modules", "logging", "README.md"), "utf8")).toContain(
+      "# `logging` module",
+    );
+  });
+
+  // `resolveWithinCwd` already refuses a link that leaves the workspace; these links point INSIDE it,
+  // which that check admits, so only the write itself can refuse them
+  it("terraform_emit_sarif skips rather than writing through a link at the SARIF path", async () => {
+    const cwd = workspace();
+    const victim = join(cwd, "victim.txt");
+    writeFileSync(victim, "keep me");
+    symlinkSync(victim, join(cwd, SARIF_FILE));
+    const tool = TerraformEmitSarifTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+
+    const result = await tool.execute({});
+
+    expect(JSON.stringify(result)).toContain("sarif_write_failed");
+    expect(readFileSync(victim, "utf8")).toBe("keep me");
+  });
+
+  it("terraform_emit_sarif creates nothing through a dangling link, and still writes a plain path", async () => {
+    const cwd = workspace();
+    const victim = join(cwd, "not-yet.txt");
+    symlinkSync(victim, join(cwd, SARIF_FILE));
+    const tool = TerraformEmitSarifTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+
+    await tool.execute({});
+    expect(existsSync(victim)).toBe(false);
+
+    const result = await tool.execute({ output_path: "out/findings.sarif" });
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(readFileSync(join(cwd, "out", "findings.sarif"), "utf8")).version).toBe(
+      "2.1.0",
+    );
   });
 });

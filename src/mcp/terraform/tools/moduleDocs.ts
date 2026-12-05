@@ -1,9 +1,10 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { collectModuleInterface } from "#app/mcp/modules";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import {
   buildModuleReadme,
@@ -126,7 +127,8 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
         refactor,
         gitHead,
       });
-      writeFileSync(target, readme);
+      // the workspace is shell-writable: a README.md committed as a link must not be written through
+      writeHarnessFile(target, readme, 0o644, cwd);
       log.info(
         `» terraform_module_docs: ${module_dir} — ${iface.variables.length} input(s), ${iface.outputs.length} output(s)` +
           (verdict ? `, verdict ${verdict}` : "") +

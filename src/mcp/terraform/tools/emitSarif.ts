@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import { errorMessage } from "@arkwarden/core/errors";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
@@ -7,6 +6,7 @@ import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { loadResolvedLedger } from "#app/mcp/terraform/baseline";
+import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -53,7 +53,8 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // escape attempt surfaces as a clear error, not a "write failed" skip.
       const target = resolveWithinCwd(cwd, output_path ?? SARIF_FILE);
       try {
-        writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+        // the workspace is shell-writable: write without following a link at the path or in a parent
+        writeEmittedArtefact(ctx.toolState, cwd, target, `${JSON.stringify(report, null, 2)}\n`);
       } catch (e) {
         return skipResult(
           "sarif_write_failed",
