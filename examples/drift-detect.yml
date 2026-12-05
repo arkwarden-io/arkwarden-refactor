@@ -74,8 +74,8 @@ jobs:
         env:
           # Bump both together, to a release that includes `redact-plan`:
           #   npm view @arkwarden/refactor@<version> dist.integrity
-          ARKWARDEN_CLI_VERSION: "0.3.14"
-          ARKWARDEN_CLI_INTEGRITY: "sha512-57IKzs6ugI45yRmGDiuWxWgXBieCfm+crY7QE/F5A2h0ERzo0sjSKO0iewA2FWHcuIVBcU6JtpnWYN5inZ0qmQ=="
+          ARKWARDEN_CLI_VERSION: "0.1.0"
+          ARKWARDEN_CLI_INTEGRITY: "sha512-5CPjV84EOQ5TldV7Q/P2KClOzdGp7T47l4ItqErKTE+4gjhX2P4KbmU+PDhsG1p+hFKHGXuypFbr5plcaOQqYw=="
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
