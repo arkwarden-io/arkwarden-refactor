@@ -416,13 +416,24 @@ function coveringMovedFrom(
   after: Map<string, MovedBlock[]>,
   dir: string,
 ): Set<string> {
+  // a block credits a removal only when its `from` is the plain `<type>.<name>`
+  // at THIS directory's own level: `module.x.aws_db.a` relocates a resource inside
+  // a module, and says nothing about a top-level `aws_db.a` disappearing here.
+  const fromOf = (m: MovedBlock): string | undefined => {
+    const from = stripIndices(m.from);
+    return moduleHops(from).length === 0 ? from : undefined;
+  };
   const had = new Set(
-    (before.get(dir) ?? []).map((m) => `${addressKey(stripIndices(m.from))}=>${m.to}`),
+    (before.get(dir) ?? []).flatMap((m) => {
+      const from = fromOf(m);
+      return from === undefined ? [] : [`${from}=>${m.to}`];
+    }),
   );
   const root = process.cwd();
   const out = new Set<string>();
   for (const m of after.get(dir) ?? []) {
-    const from = addressKey(stripIndices(m.from));
+    const from = fromOf(m);
+    if (from === undefined) continue;
     if (had.has(`${from}=>${m.to}`)) continue;
     if (movedTargetResolves(root, dir, m.to)) out.add(from);
   }

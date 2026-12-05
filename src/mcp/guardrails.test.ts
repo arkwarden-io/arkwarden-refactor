@@ -526,6 +526,43 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
       });
 
+      it("refuses a module-prefixed `from` as cover for a top-level removal", () => {
+        const nested =
+          "moved {\n  from = module.x.aws_db_instance.main\n  to   = module.db.aws_db_instance.main\n}";
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees(
+          { "db.tf": DB },
+          { "db.tf": nested, "main.tf": MODULE_CALL, "modules/db/main.tf": DB },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("accepts an exact top-level `from` with an indexed instance", () => {
+        const indexed = MOVED.replace(
+          "from = aws_db_instance.main",
+          "from = aws_db_instance.main[0]",
+        );
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees(
+          { "db.tf": DB },
+          { "db.tf": indexed, "main.tf": MODULE_CALL, "modules/db/main.tf": DB },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("refuses a module-prefixed `to` that does not resolve", () => {
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees(
+          { "db.tf": DB },
+          {
+            "db.tf": MOVED.replace("module.db.", "module.nope.module.db."),
+            "main.tf": MODULE_CALL,
+            "modules/db/main.tf": DB,
+          },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
       it("refuses a block the base already carried", () => {
         onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
         withTrees({ "db.tf": `${DB}\n${MOVED}` }, { "db.tf": MOVED });
