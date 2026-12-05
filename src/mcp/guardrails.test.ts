@@ -50,6 +50,7 @@ vi.mock("#app/mcp/terraform/refactor/workspace", async (importOriginal) => {
     ...actual,
     readWorkingTree: vi.fn(() => []),
     workingTreeFingerprint: vi.fn(() => CURRENT_TREE),
+    planTreeFingerprint: vi.fn(() => CURRENT_TREE),
   };
 });
 
@@ -488,19 +489,108 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
     });
 
-    it("allows it with allow_replace, or a moved block, and ignores non-stateful removals", () => {
+    it("allows it with allow_replace, and ignores non-stateful removals", () => {
       withTrees({ "db.tf": DB }, { "db.tf": "" });
       expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
-      withTrees(
-        { "db.tf": DB },
-        {
-          "db.tf":
-            "moved {\n  from = aws_db_instance.main\n  to   = module.db.aws_db_instance.main\n}",
-        },
-      );
-      expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
       withTrees({ "sg.tf": SG }, { "sg.tf": "" });
       expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+    });
+
+    describe("a `moved {}` block covers the removal only when it is this run's and lands", () => {
+      const MOVED =
+        "moved {\n  from = aws_db_instance.main\n  to   = module.db.aws_db_instance.main\n}";
+      const MODULE_CALL = 'module "db" {\n  source = "./modules/db"\n}';
+      let root: string;
+      let cwd: ReturnType<typeof vi.spyOn>;
+      beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), "moved-target-"));
+        cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+      });
+      afterEach(() => {
+        cwd.mockRestore();
+        rmSync(root, { recursive: true, force: true });
+      });
+      const onDisk = (files: Record<string, string>) => {
+        for (const [rel, text] of Object.entries(files)) {
+          mkdirSync(join(root, rel, ".."), { recursive: true });
+          writeFileSync(join(root, rel), text);
+        }
+      };
+
+      it("accepts a block this run added whose target resolves in the pushed tree", () => {
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees(
+          { "db.tf": DB },
+          { "db.tf": MOVED, "main.tf": MODULE_CALL, "modules/db/main.tf": DB },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("refuses a block the base already carried", () => {
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": DB });
+        withTrees({ "db.tf": `${DB}\n${MOVED}` }, { "db.tf": MOVED });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("refuses a block whose target module call does not exist", () => {
+        onDisk({ "main.tf": "" });
+        withTrees({ "db.tf": DB }, { "db.tf": MOVED });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("refuses a block whose target module does not declare the resource", () => {
+        onDisk({ "main.tf": MODULE_CALL, "modules/db/main.tf": SG });
+        withTrees({ "db.tf": DB }, { "db.tf": MOVED });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("refuses a block whose target is a registry module it cannot read", () => {
+        onDisk({ "main.tf": 'module "db" {\n  source = "terraform-aws-modules/rds/aws"\n}' });
+        withTrees({ "db.tf": DB }, { "db.tf": MOVED });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+    });
+
+    describe("a plan that covered only some roots", () => {
+      const planned = (roots: { planned: string[]; all: string[] }) =>
+        ({
+          toolState: {
+            selectedMode: REMEDIATE_MODE,
+            initialHead: { kind: "branch", name: "main" },
+            scanSession: {
+              plannedDestroy: { stateful: [], ephemeral: [] },
+              lastPlanFingerprint: CURRENT_TREE,
+              lastPlanRoots: roots,
+            },
+          },
+          payload: {},
+        }) as unknown as ToolContext;
+
+      it("still reads the git diff for a root the plan skipped", () => {
+        withTrees({ "stacks/b/db.tf": DB }, { "stacks/b/db.tf": "" });
+        expect(() =>
+          assertNoBlockedDestroy(planned({ planned: ["stacks/a"], all: ["stacks/a", "stacks/b"] })),
+        ).toThrow(/stacks\/b\/aws_db_instance\.main/);
+      });
+
+      it("trusts the plan for a root it covered", () => {
+        withTrees({ "stacks/a/db.tf": DB }, { "stacks/a/db.tf": "" });
+        expect(() =>
+          assertNoBlockedDestroy(planned({ planned: ["stacks/a"], all: ["stacks/a", "stacks/b"] })),
+        ).not.toThrow();
+      });
+
+      it("trusts a single-root plan for the whole tree", () => {
+        withTrees({ "db.tf": DB }, { "db.tf": "" });
+        expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).not.toThrow();
+      });
+
+      it("reads the whole diff when the plan recorded no roots", () => {
+        withTrees({ "db.tf": DB }, { "db.tf": "" });
+        const ctx = planned({ planned: [], all: [] });
+        delete (ctx.toolState.scanSession as { lastPlanRoots?: unknown }).lastPlanRoots;
+        expect(() => assertNoBlockedDestroy(ctx)).toThrow(/aws_db_instance\.main/);
+      });
     });
   });
 
