@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
-import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
+import { fenceThirdParty, noteReadFrom, onceThreadAuthor } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/github/body";
 
@@ -26,6 +26,16 @@ export function GetIssueCommentsTool(ctx: GitHubToolContext) {
         headers: { accept: "application/vnd.github.full+json" },
       });
 
+      // a bot's comment is judged by who started the issue, looked up only if one is read
+      const issueAuthor = onceThreadAuthor(async () => {
+        const { data } = await ctx.octokit.rest.issues.get({
+          owner: ctx.repo.owner,
+          repo: ctx.repo.name,
+          issue_number,
+        });
+        return { login: data.user?.login, type: data.user?.type };
+      });
+
       const processedComments = await Promise.all(
         comments.map(async (comment) => {
           // anyone who can comment can write here: fence it, and note who wrote it
@@ -37,6 +47,7 @@ export function GetIssueCommentsTool(ctx: GitHubToolContext) {
               type: comment.user?.type,
             },
             `a comment on #${issue_number}`,
+            issueAuthor,
           );
           return {
             id: comment.id,

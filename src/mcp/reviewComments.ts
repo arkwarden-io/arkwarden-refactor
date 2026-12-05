@@ -3,7 +3,7 @@ import { isTransientServerError, retry } from "@arkwarden/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
-import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
+import { fenceThirdParty, noteReadFrom, onceThreadAuthor } from "#app/mcp/outsiderText";
 import type { ThreadSpan } from "#app/mcp/reviewDedup";
 import { type CommentMarker, isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
@@ -827,10 +827,20 @@ async function getReviewData(input: GetReviewDataInput): Promise<
       repo: { owner: input.owner, name: input.name },
     };
     const rev = review.data;
+    // a bot's review or comment is judged by who opened the pull request, looked up only if one is read
+    const prAuthor = onceThreadAuthor(async () => {
+      const { data } = await input.octokit.rest.pulls.get({
+        owner: input.owner,
+        repo: input.name,
+        pull_number: input.pullNumber,
+      });
+      return { login: data.user?.login, type: data.user?.type };
+    });
     await noteReadFrom(
       run,
       { login: rev.user?.login, association: rev.author_association, type: rev.user?.type },
       `review ${input.reviewId}`,
+      prAuthor,
     );
     for (const thread of threads) {
       for (const c of thread.comments?.nodes ?? []) {
@@ -839,6 +849,7 @@ async function getReviewData(input: GetReviewDataInput): Promise<
           run,
           { login: c.author?.login, association: c.authorAssociation, type: c.author?.__typename },
           `a review comment on PR #${input.pullNumber}`,
+          prAuthor,
         );
       }
     }
@@ -986,6 +997,15 @@ export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
         headers: { accept: "application/vnd.github.full+json" },
       });
 
+      // a bot's review is judged by who opened the pull request, looked up only if one is read
+      const prAuthor = onceThreadAuthor(async () => {
+        const { data } = await ctx.octokit.rest.pulls.get({
+          owner: ctx.repo.owner,
+          repo: ctx.repo.name,
+          pull_number: params.pull_number,
+        });
+        return { login: data.user?.login, type: data.user?.type };
+      });
       for (const review of reviews) {
         // an empty review is a thread reply wrapper: no text of the author's own
         if (!review.body) continue;
@@ -997,6 +1017,7 @@ export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
             type: review.user?.type,
           },
           `a review of PR #${params.pull_number}`,
+          prAuthor,
         );
       }
 

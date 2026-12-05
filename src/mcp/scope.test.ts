@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ScopeContext } from "#app/mcp/scope";
 import {
   assertTargetInScope,
+  bindTriggeringPull,
   isTargetInScope,
   recordCheckedOutPull,
   recordCreatedTarget,
@@ -101,6 +102,55 @@ describe("scope guard once the run has read outsider text", () => {
     recordCheckedOutPull(ctx, 8);
     expect(isTargetInScope(ctx, 7)).toBe(true);
     expect(isTargetInScope(ctx, 8)).toBe(false);
+  });
+
+  describe("bound by the triggering event", () => {
+    // a review, review comment or review thread event: no scoped number, but a pull request
+    const reviewCtx = () => {
+      const ctx = {
+        payload: {
+          event: { trigger: "unknown" },
+          trigger: { eventName: "pull_request_review", pullNumber: 7 },
+        },
+        toolState: { untrustedTextReason: "this run was started by text from someone" },
+      } as unknown as ScopeContext;
+      bindTriggeringPull(ctx);
+      return ctx;
+    };
+
+    it("is bound to the event's pull request before any checkout", () => {
+      const ctx = reviewCtx();
+      expect(isTargetInScope(ctx, 7)).toBe(true);
+      expect(isTargetInScope(ctx, 8)).toBe(false);
+    });
+
+    it("cannot be moved by a first checkout of another pull request", () => {
+      const ctx = reviewCtx();
+      recordCheckedOutPull(ctx, 8);
+      expect(isTargetInScope(ctx, 7)).toBe(true);
+      expect(isTargetInScope(ctx, 8)).toBe(false);
+      expect(() => assertTargetInScope(ctx, 8, "comment on")).toThrow(/scoped to #7/);
+    });
+
+    it("leaves the first checkout to decide when the event is about no pull request", () => {
+      const ctx = {
+        payload: { event: { trigger: "unknown" }, trigger: { eventName: "issues" } },
+        toolState: { untrustedTextReason: "x" },
+      } as unknown as ScopeContext;
+      bindTriggeringPull(ctx);
+      expect(ctx.toolState.boundPullNumber).toBeUndefined();
+      recordCheckedOutPull(ctx, 8);
+      expect(isTargetInScope(ctx, 8)).toBe(true);
+    });
+
+    it("binds a run no read has marked yet, so a later mark finds it bound", () => {
+      const ctx = reviewCtx();
+      delete ctx.toolState.untrustedTextReason;
+      expect(isTargetInScope(ctx, 9)).toBe(true);
+      ctx.toolState.untrustedTextReason = "this run read a comment written by @mallory";
+      expect(isTargetInScope(ctx, 9)).toBe(false);
+      expect(isTargetInScope(ctx, 7)).toBe(true);
+    });
   });
 
   it("still lets it write to a pull request it opened itself", () => {

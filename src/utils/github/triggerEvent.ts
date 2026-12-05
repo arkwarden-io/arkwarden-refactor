@@ -34,13 +34,43 @@ const CARRIERS: Readonly<Record<string, Carrier>> = {
   },
 };
 
+/** the keys under which each event carries the pull request it is about, besides `issue_comment`'s `issue` */
+const PULL_REQUEST_EVENTS: ReadonlySet<string> = new Set([
+  "pull_request",
+  "pull_request_target",
+  "pull_request_review",
+  "pull_request_review_comment",
+  "pull_request_review_thread",
+]);
+
+const positiveInteger = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined;
+
+/**
+ * The pull request an event is about: the `pull_request` of a pull request event or of
+ * a review, a review comment or a review thread, or the `issue` of a comment on a pull
+ * request's conversation. undefined for an event about no pull request.
+ */
+function pullNumberOf(eventName: string, raw: Json | undefined): number | undefined {
+  if (PULL_REQUEST_EVENTS.has(eventName)) {
+    const pr = obj(raw?.pull_request);
+    return positiveInteger(pr?.number) ?? positiveInteger(raw?.number);
+  }
+  if (eventName === "issue_comment") {
+    const issue = obj(raw?.issue);
+    return obj(issue?.pull_request) ? positiveInteger(issue?.number) : undefined;
+  }
+  return undefined;
+}
+
 /**
  * Who wrote the text behind a workflow, or opened the change, that started it, from the
  * event payload: GitHub's `author_association` of that author. The event name alone is
  * returned when the payload does not say (an event with no known carrier, a shape this does
  * not know, an unreadable file), which the trust check treats as "not a collaborator".
  * `undefined` for an event with no outside-controlled text (a schedule, a push, a dispatch,
- * a merge queue) and for no event at all.
+ * a merge queue) and for no event at all. `pullNumber` is the pull request the event
+ * is about, when it names one.
  */
 export function parseTriggerText(
   eventName: string | undefined,
@@ -50,8 +80,10 @@ export function parseTriggerText(
   const text = CARRIERS[eventName]?.(obj(raw));
   const association = text?.author_association;
   const author = obj(text?.user)?.login;
+  const pullNumber = pullNumberOf(eventName, obj(raw));
   return {
     eventName,
+    ...(pullNumber !== undefined ? { pullNumber } : {}),
     ...(typeof association === "string" && association !== "" ? { association } : {}),
     ...(typeof author === "string" ? { author } : {}),
   };

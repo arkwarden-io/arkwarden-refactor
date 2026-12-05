@@ -142,8 +142,10 @@ export interface ToolState {
   // comparing both fields forces a re-fetch when either moves.
   commentableLinesByFile?: Map<string, CommentableLines>;
   commentableLinesPullNumber?: number;
-  // the first pull request this run checked out, written once (see `recordCheckedOutPull`):
-  // once the run holds outsider text, the review tools are bound to it, whatever is checked out later
+  // the pull request a run with no scoped number is bound to, written once: the one its
+  // triggering event is about (see `bindTriggeringPull`), else the first it checked out (see
+  // `recordCheckedOutPull`). once the run holds outsider text, the review tools are bound to it,
+  // whatever is checked out later
   boundPullNumber?: number;
   commentableLinesCheckoutSha?: string | undefined;
   // SHA to diff incrementally against — set from event payload on first checkout,
