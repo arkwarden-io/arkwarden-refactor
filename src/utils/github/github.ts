@@ -1,5 +1,5 @@
-import { rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { rename } from "node:fs/promises";
+import { dirname } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import { retry } from "@arkwarden/core/retry";
@@ -7,6 +7,7 @@ import { createAppAuth } from "@octokit/auth-app";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
 import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { cloudOidcAudience } from "#app/utils/cloud/apiUrl";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
@@ -493,8 +494,13 @@ function getGitHubUsageSummary(): UsageSummary {
 
 export async function writeGitHubUsageSummaryToFile(path: string): Promise<void> {
   const summary = getGitHubUsageSummary();
-  const tmpPath = join(dirname(path), `.usage-summary-${process.pid}.tmp`);
-  await writeFile(tmpPath, JSON.stringify(summary));
+  // the directory is shell-writable and the name predictable: create the staging file exclusively
+  // without following a link (a taken name gets a random suffix), then rename it into place
+  const tmpPath = writeToolOutputFile(
+    dirname(path),
+    `.usage-summary-${process.pid}.tmp`,
+    JSON.stringify(summary),
+  );
   await rename(tmpPath, path);
 }
 

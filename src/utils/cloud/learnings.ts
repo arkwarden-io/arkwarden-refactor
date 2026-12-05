@@ -1,8 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { LEARNINGS_FILE } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
@@ -64,7 +65,8 @@ export async function seedLearningsFile(params: {
 }): Promise<string> {
   const path = learningsFilePath(params.tmpdir);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, params.current ?? "", "utf8");
+  // the temp dir is writable by every earlier sandboxed command: never write through a planted link
+  writeHarnessFile(path, params.current ?? "", 0o644);
   return path;
 }
 

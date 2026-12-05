@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
@@ -9,6 +9,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
+import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import {
   detectIdleFloor,
   IDLE_FLOOR_DOES_NOT_ASSERT,
@@ -95,7 +96,8 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
 
       const markdown = renderCostMarkdown(report, packageJson.version);
       try {
-        writeFileSync(target, markdown, "utf8");
+        // the workspace is shell-writable: write without following a link at the path
+        writeEmittedArtefact(ctx.toolState, cwd, target, markdown);
       } catch (e) {
         return skipResult(
           "cost_write_failed",
