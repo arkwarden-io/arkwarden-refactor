@@ -352,24 +352,21 @@ function removalError(removed: string[], missing: string): Error {
 
 /**
  * Did the last plan cover this directory? Only when the directory IS a root that
- * planned, or a local module directory the plan recorded evaluating (from the
- * planned roots' `.terraform/modules/modules.json`, not from re-reading the
- * editable HCL). A directory that is itself a discovered root the plan did not
- * run is never covered, however it is reached. Anything else (a sibling
- * `modules/` tree nothing calls, a stack the plan never discovered, a registry
- * module whose files are not here) is uncovered, and so is everything when the
- * plan recorded no roots at all.
+ * planned. A module directory is never inferred as covered: neither the editable
+ * HCL nor `.terraform/modules/modules.json` (both agent-writable) is trusted
+ * evidence, and a module an unplanned root also calls would be suppressed wrongly.
+ * So module dirs, a sibling `modules/` tree, a stack the plan never discovered, a
+ * root discovered but not planned, and everything when the plan recorded no roots
+ * all get the git removal check.
  */
 function dirCoveredByPlan(
   dir: string,
-  roots: { planned: string[]; all: string[]; moduleDirs?: string[] } | undefined,
+  roots: { planned: string[]; all: string[] } | undefined,
 ): boolean {
   if (!roots) return false;
   const norm = (d: string) => (d === "" ? "." : d);
   const target = norm(dir);
-  if (roots.planned.some((r) => norm(r) === target)) return true;
-  if (roots.all.some((r) => norm(r) === target)) return false;
-  return (roots.moduleDirs ?? []).some((m) => norm(m) === target);
+  return roots.planned.some((r) => norm(r) === target);
 }
 
 /**

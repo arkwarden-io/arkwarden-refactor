@@ -622,7 +622,7 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
     });
 
     describe("a plan that covered only some roots", () => {
-      const planned = (roots: { planned: string[]; all: string[]; moduleDirs?: string[] }) =>
+      const planned = (roots: { planned: string[]; all: string[] }) =>
         ({
           toolState: {
             selectedMode: REMEDIATE_MODE,
@@ -655,7 +655,7 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).not.toThrow();
       });
 
-      describe("a planned root speaks only for itself and the module dirs the plan recorded", () => {
+      describe("a planned root speaks only for itself", () => {
         let root: string;
         let cwd: ReturnType<typeof vi.spyOn>;
         beforeEach(() => {
@@ -690,13 +690,24 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
           ).toThrow(/stacks\/a\/sub\/aws_db_instance\.main/);
         });
 
-        it("trusts the plan for a module dir the plan recorded", () => {
+        it("does not let a modules.json naming a directory cover it", () => {
+          onDisk({
+            "main.tf": "",
+            ".terraform/modules/modules.json": JSON.stringify({
+              Modules: [{ Key: "db", Source: "./modules/db", Dir: "modules/db" }],
+            }),
+          });
           withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
+          expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+            /modules\/db\/aws_db_instance\.main/,
+          );
+        });
+
+        it("still checks a module dir beneath a planned root", () => {
+          withTrees({ "stacks/a/modules/db/db.tf": DB }, { "stacks/a/modules/db/db.tf": "" });
           expect(() =>
-            assertNoBlockedDestroy(
-              planned({ planned: ["."], all: ["."], moduleDirs: ["modules/db"] }),
-            ),
-          ).not.toThrow();
+            assertNoBlockedDestroy(planned({ planned: ["stacks/a"], all: ["stacks/a"] })),
+          ).toThrow(/stacks\/a\/modules\/db\/aws_db_instance\.main/);
         });
 
         it("does not read module calls out of a block comment", () => {
@@ -726,20 +737,16 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
           );
         });
 
-        it("does not cover a root that was discovered but not planned, even when called", () => {
+        it("does not cover a root that was discovered but not planned", () => {
           withTrees({ "stacks/b/db.tf": DB }, { "stacks/b/db.tf": "" });
           expect(() =>
             assertNoBlockedDestroy(
-              planned({
-                planned: ["stacks/a"],
-                all: ["stacks/a", "stacks/b"],
-                moduleDirs: ["stacks/b"],
-              }),
+              planned({ planned: ["stacks/a"], all: ["stacks/a", "stacks/b"] }),
             ),
           ).toThrow(/stacks\/b\/aws_db_instance\.main/);
         });
 
-        it("covers only the planned roots when the plan recorded no module dirs", () => {
+        it("covers only the planned roots, not the module dirs beneath them", () => {
           withTrees({ "modules/db/db.tf": DB }, { "modules/db/db.tf": "" });
           expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
             /modules\/db\/aws_db_instance\.main/,

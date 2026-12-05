@@ -1,5 +1,5 @@
-import { readFileSync, rmSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { type } from "arktype";
 import { isGuardedModeName, partitionStatefulDestroy } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -34,39 +34,6 @@ const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-js
 
 /** distinguishes the saved plans of a multi-root run within one process. */
 let planFileSeq = 0;
-
-/**
- * The local module directories a planned root evaluated, as repo-relative paths,
- * read from the `.terraform/modules/modules.json` that init wrote for it. That
- * file is the plan binary's own record of what it loaded (each entry's `Dir` is
- * relative to the root), unlike the HCL in the working tree, which the agent
- * edits and which a regex can misread. Only entries whose source is a relative
- * path count (registry and git modules are downloaded under `.terraform`), and
- * only those that stay inside the repo. A missing or unreadable file yields
- * none, so the root alone is covered.
- */
-function plannedModuleDirs(cwd: string, relDir: string): string[] {
-  const rootAbs = resolve(cwd, relDir);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(
-      readFileSync(join(rootAbs, ".terraform", "modules", "modules.json"), "utf-8"),
-    );
-  } catch {
-    return [];
-  }
-  const entries = (parsed as { Modules?: unknown } | null)?.Modules;
-  if (!Array.isArray(entries)) return [];
-  const dirs = new Set<string>();
-  for (const e of entries as { Source?: unknown; Dir?: unknown }[]) {
-    if (typeof e?.Source !== "string" || typeof e.Dir !== "string") continue;
-    if (!e.Source.startsWith("./") && !e.Source.startsWith("../")) continue;
-    const rel = relative(cwd, resolve(rootAbs, e.Dir)).split(sep).join("/") || ".";
-    if (rel === ".." || rel.startsWith("../") || rel.split("/").includes(".terraform")) continue;
-    dirs.add(rel);
-  }
-  return [...dirs];
-}
 
 interface RootPlanOutcome {
   ran: boolean;
@@ -395,7 +362,6 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   session.lastPlanRoots = {
     planned: ran.map((p) => p.dir),
     all: perRoot.map((p) => p.dir),
-    moduleDirs: [...new Set(ran.flatMap((p) => plannedModuleDirs(cwd, p.dir)))],
   };
   // the create/delete pairing this plan implies, per root and concatenated —
   // the corroboration terraform_equivalence_check folds into its verdict.

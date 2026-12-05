@@ -518,52 +518,6 @@ describe("runPlan (injected runners)", () => {
     expect(roots?.all).toEqual(expect.arrayContaining(roots?.planned ?? []));
   });
 
-  describe("records the module dirs the plan evaluated, from modules.json", () => {
-    const writeModulesJson = (
-      cwd: string,
-      modules: { Key: string; Source: string; Dir: string }[],
-    ) => {
-      mkdirSync(join(cwd, ".terraform", "modules"), { recursive: true });
-      writeFileSync(
-        join(cwd, ".terraform", "modules", "modules.json"),
-        JSON.stringify({ Modules: [{ Key: "", Source: "", Dir: "." }, ...modules] }),
-      );
-    };
-    const planOnce = async (ctx: ReturnType<typeof makeCtx>) => {
-      await runPlan(
-        ctx,
-        runners({ planOneRoot: async () => ({ ran: true, summary: summary(), stable: true }) }),
-      );
-      return ctx.toolState.scanSession?.lastPlanRoots;
-    };
-
-    it("keeps local module dirs inside the repo and drops registry, escaping and root entries", async () => {
-      const ctx = makeCtx();
-      const cwd = ctx.payload.cwd as string;
-      writeModulesJson(cwd, [
-        { Key: "db", Source: "./modules/db", Dir: "modules/db" },
-        { Key: "db.inner", Source: "../inner", Dir: "modules/inner" },
-        {
-          Key: "rds",
-          Source: "registry.terraform.io/terraform-aws-modules/rds/aws",
-          Dir: ".terraform/modules/rds",
-        },
-        { Key: "out", Source: "../../outside", Dir: "../outside" },
-      ]);
-      const roots = await planOnce(ctx);
-      expect(roots?.moduleDirs).toEqual(["modules/db", "modules/inner"]);
-    });
-
-    it("records no module dirs when modules.json is missing or unreadable", async () => {
-      const ctx = makeCtx();
-      expect((await planOnce(ctx))?.moduleDirs).toEqual([]);
-      const cwd = ctx.payload.cwd as string;
-      mkdirSync(join(cwd, ".terraform", "modules"), { recursive: true });
-      writeFileSync(join(cwd, ".terraform", "modules", "modules.json"), "{not json");
-      expect((await planOnce(ctx))?.moduleDirs).toEqual([]);
-    });
-  });
-
   it("escalates to human review when a stateful resource would be destroyed", async () => {
     const ctx = makeCtx();
     const runner: PlanRunners = runners({
