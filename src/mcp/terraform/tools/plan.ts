@@ -17,7 +17,11 @@ import {
   type RootPlan,
 } from "#app/mcp/terraform/plan";
 import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
-import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
+import {
+  planTreeFingerprint,
+  readWorkingTree,
+  workingTreeFingerprint,
+} from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
@@ -350,7 +354,15 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // never paired at all — the agent edits after planning, and a verdict about an
   // earlier tree is not a verdict about the one being pushed.
   const planFingerprint = workingTreeFingerprint(readWorkingTree(cwd));
-  session.lastPlanFingerprint = planFingerprint;
+  // wider than the pairing's fingerprint below: it also covers `.tofu` and
+  // variable files, which the plan read too
+  session.lastPlanFingerprint = planTreeFingerprint(cwd);
+  // which roots this plan covered, so the push-time destroy gate reads the git
+  // diff for the ones it did not (skipped, or not discovered at all)
+  session.lastPlanRoots = {
+    planned: ran.map((p) => p.dir),
+    all: perRoot.map((p) => p.dir),
+  };
   // the create/delete pairing this plan implies, per root and concatenated —
   // the corroboration terraform_equivalence_check folds into its verdict.
   //

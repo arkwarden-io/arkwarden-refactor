@@ -27,6 +27,23 @@ export function markTreeUntrusted(reason: string): void {
   );
 }
 
+/**
+ * The local entry points (`arkwarden assess`, `arkwarden mcp`) are pointed at a
+ * directory by a person or by an IDE agent, and cannot tell their own checkout
+ * from a third party's clone or a PR branch. Outside CI there is no sandbox, so
+ * `init`/`validate`/`plan` and the tree's own scanner config would run as that
+ * user with their home and (for `plan`) their ambient cloud credentials. So the
+ * local surfaces treat the tree as untrusted until the operator says otherwise
+ * with `--trust-tree`.
+ */
+export function applyLocalTreeTrust(params: { trustTree: boolean; surface: string }): void {
+  if (params.trustTree) return;
+  markTreeUntrusted(
+    `${params.surface} was not given --trust-tree, so the tree may be someone else's code; ` +
+      "pass --trust-tree to run terraform init/validate/plan and the tree's own scanner config",
+  );
+}
+
 /** Why the tree must not be executed, or undefined when it may be. */
 export function untrustedTreeReason(): string | undefined {
   return untrustedReason;

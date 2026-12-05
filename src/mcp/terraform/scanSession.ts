@@ -310,6 +310,11 @@ export interface ScanSession {
   // pushed — the agent goes on editing after a plan, and a pure-move plan of an
   // earlier tree says nothing about the one in the PR.
   lastPlanFingerprint?: string;
+  // the roots the last plan covered (`planned`) out of every root it tried
+  // (`all`), as directories relative to the working directory (`.` for the
+  // top). Read by the push-time destroy gate, which derives the removed-resource
+  // answer from git for every directory the plan did not cover.
+  lastPlanRoots?: { planned: string[]; all: string[] };
   // the create/delete pairing the last plan implied, with a fingerprint of the
   // tree that plan SAW. Set by terraform_plan (per root, then concatenated);
   // read by terraform_equivalence_check, which folds it into the verdict only

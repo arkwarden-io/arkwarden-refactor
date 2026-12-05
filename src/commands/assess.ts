@@ -6,11 +6,12 @@
  * the `terraform_assess` MCP tool. Both need a host — a GitHub Actions runner or
  * an MCP client — so a plain "score this directory and fail the build if it is
  * bad" had no entry point, even though the pipeline itself is deterministic,
- * offline and needs no GitHub context at all.
+ * free of GitHub context. Only static scanners run unless `--trust-tree` says the directory is the
+ * operator's own code (see `applyLocalTreeTrust`).
  *
  * This is a thin wrapper: the same `runAssessmentPipeline` on the same
  * `buildLocalContext` the stdio MCP server uses, so a local gate reports the
- * IDENTICAL posture as CI from the identical toolchain. No model, no network,
+ * IDENTICAL posture as CI from the identical toolchain. No model, no GitHub,
  * and no writes unless `--write-baseline` asks for the one file it writes.
  *
  * **Exit codes are the product.** `posture` is a three-value word the pipeline
@@ -41,6 +42,7 @@ import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { writeBaseline } from "#app/mcp/terraform/baseline";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
+import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
@@ -112,7 +114,8 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream(`usage: ${prog} assess [dir] [options]\n`);
   stream(`read-only ${PRODUCT_NAME} scorecard for a directory: runs the deterministic`);
   stream("check tools, maps findings to compliance controls, prints the posture, and");
-  stream("exits on it — a CI gate with no GitHub Action, no model and no network.");
+  stream("exits on it — a CI gate with no GitHub Action and no model. By default only static");
+  stream("scanners run; --trust-tree adds terraform init/validate, which download providers.");
   stream("");
   stream("exit codes:");
   stream("  0  clean, or advisory (see --fail-on)");
@@ -133,6 +136,13 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream(
     "                                (keeps a ledger of findings resolved since the last write)",
   );
+  stream(
+    "  --trust-tree                  the directory is your own code: run terraform init/validate",
+  );
+  stream(
+    "                                (loads the providers it names) and use its scanner config.",
+  );
+  stream("                                Without it only static scanners run and exit 2 applies");
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
@@ -162,6 +172,7 @@ function parseAssessArgs(args: string[]) {
       "--quiet": Boolean,
       "--write-baseline": Boolean,
       "--allow-missing-scanners": Boolean,
+      "--trust-tree": Boolean,
       "-h": "--help",
       "-q": "--quiet",
     },
@@ -266,6 +277,7 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   // stdout carries the report (a caller may pipe it to jq or a job summary), so
   // scanner chatter goes to stderr — the same split the stdio MCP server makes.
   setLogSink("stderr");
+  applyLocalTreeTrust({ trustTree: parsed["--trust-tree"] === true, surface: "arkwarden assess" });
 
   // `assess` is offline by construction, so it has no client to enumerate an
   // org with. Say so, rather than dropping the entry and leaving the operator

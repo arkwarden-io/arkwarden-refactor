@@ -492,6 +492,32 @@ describe("runPlan (injected runners)", () => {
     expect(ctx.toolState.scanSession?.lastPlanPairs).toBeUndefined();
   });
 
+  it("records which roots the plan covered, so a skipped root is not mistaken for a clean one", async () => {
+    const ctx = makeCtx();
+    const cwd = ctx.payload.cwd as string;
+    for (const env of ["dev", "prod"]) {
+      mkdirSync(join(cwd, "env", env), { recursive: true });
+      writeFileSync(
+        join(cwd, "env", env, "main.tf"),
+        `provider "aws" {\n  region = "eu-west-2"\n}\n`,
+      );
+    }
+    let call = 0;
+    await runPlan(
+      ctx,
+      runners({
+        planOneRoot: async () =>
+          call++ === 0
+            ? { ran: true, summary: summary(), stable: true }
+            : { ran: false, skipReason: "init failed" },
+      }),
+    );
+    const roots = ctx.toolState.scanSession?.lastPlanRoots;
+    expect(roots?.all).toHaveLength(2);
+    expect(roots?.planned).toHaveLength(1);
+    expect(roots?.all).toEqual(expect.arrayContaining(roots?.planned ?? []));
+  });
+
   it("escalates to human review when a stateful resource would be destroyed", async () => {
     const ctx = makeCtx();
     const runner: PlanRunners = runners({
