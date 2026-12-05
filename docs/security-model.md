@@ -530,10 +530,9 @@ all — fails the run rather than executing unverified code. Arkwarden also refu
 toolchain by piping a remote script into a shell; that path requires explicit opt-in via
 `ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT`.
 
-The CLI's platform binary packages follow the same rule. They are kept between runs in the Actions
-cache as the **tarball**, never as an unpacked tree: every use re-fetches the registry's digest,
-verifies the tarball against it, and extracts it afresh, so a poisoned cache entry fails the check and
-is downloaded again instead of being trusted.
+The CLI's platform binary packages follow the same rule. They are downloaded on every run and never
+restored from the Actions cache (its restore unpacks the archive before any digest can be checked):
+each tarball is verified against the registry's digest and then extracted afresh.
 
 CI workflows run with least-privilege tokens and SHA-pinned third-party actions. Each release ships
 a CycloneDX SBOM (`arkwarden.cdx.json`) alongside a signed build-provenance attestation

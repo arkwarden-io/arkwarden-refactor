@@ -22,7 +22,7 @@ import { errorMessage } from "@arkwarden/core/errors";
  * a bearer going to an arbitrary host (API_ALLOWED_HOSTS, the model-proxy one),
  * the OIDC audience, the npm registry the agent CLI comes from, the GitHub App
  * credentials, and the variables that make a process load code (PATH, NODE_*,
- * LD_*, BASH_ENV) or write to the runner's file commands. Customer-facing
+ * LD_*, BASH_ENV, and the shell and interpreter start-up families below) or write to the runner's file commands. Customer-facing
  * provider keys (ANTHROPIC_API_KEY, OPENAI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN,
  * etc.) are intentionally NOT denied — overriding those is the use case.
  */
@@ -76,6 +76,10 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
  *   - `RUNNER_`: the runner's temp, tool-cache and workspace locations
  *   - `TFLINT_` / `TF_CLI_`: tflint's config and plugin directory, and the arguments
  *     and config file terraform takes from the environment
+ *   - `BASH_FUNC_`: exported shell functions, which bash imports at start-up and which
+ *     would shadow `jq`, `curl` and `cat` in the agent's managed hook script
+ *   - `PYTHON` / `PERL` / `RUBY` / `JAVA_` / `_JAVA_` / `JDK_JAVA_`: interpreter and JVM
+ *     start-up options (PYTHONHOME, PERL5OPT, RUBYOPT, JAVA_TOOL_OPTIONS, ...)
  */
 const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
   "GITHUB_",
@@ -89,6 +93,13 @@ const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
   "RUNNER_",
   "TFLINT_",
   "TF_CLI_",
+  "BASH_FUNC_",
+  "PYTHON",
+  "PERL",
+  "RUBY",
+  "JAVA_",
+  "_JAVA_",
+  "JDK_JAVA_",
 ];
 
 /** Proxy, trust-store and shell/interpreter start-up names, denied whatever their case. */
@@ -105,8 +116,11 @@ const DENIED_OVERRIDE_NAMES_ANY_CASE: ReadonlySet<string> = new Set([
   "BASH_ENV",
   "HOME",
   "SHELL",
-  "PYTHONPATH",
-  "PYTHONSTARTUP",
+  "SHELLOPTS",
+  "BASHOPTS",
+  "PS4",
+  "PROMPT_COMMAND",
+  "GOFLAGS",
   "TF_CLI_CONFIG_FILE",
 ]);
 
