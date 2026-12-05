@@ -585,6 +585,8 @@ export async function runAssessmentPipeline(
   scorecard: AssessmentScorecard;
   /** run-to-run change vs the committed baseline; null when no baseline exists. */
   delta: { delta: BaselineDelta; since: string | null } | null;
+  /** in-scope findings the severity threshold dropped before the scorecard was built. */
+  omittedBelowThreshold: number;
 }> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const minRank = SEVERITY_RANK[threshold];
@@ -634,12 +636,12 @@ export async function runAssessmentPipeline(
     checkov: outcomes.some((o) => o.source === "checkov" && o.ran),
   });
   const inScope = inLanguageScope(effectiveScope);
+  const inScopeConcerns = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns))).filter(inScope);
   const scanned = attachSourceSnippets(
-    sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
-      .filter(inScope)
-      .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
+    inScopeConcerns.filter((c) => SEVERITY_RANK[c.severity] >= minRank),
     cwd,
   );
+  const omittedBelowThreshold = inScopeConcerns.length - scanned.length;
   // Annotate suppressions once, then split. Posture, counts, score and crosswalk
   // reflect only the OPEN findings (a suppression is an accepted finding — kept
   // out of the posture and surfaced in the waiver audit trail instead); `concerns`
@@ -680,6 +682,7 @@ export async function runAssessmentPipeline(
     verification,
     scorecard,
     delta,
+    omittedBelowThreshold,
   };
 }
 
