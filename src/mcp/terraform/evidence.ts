@@ -40,7 +40,7 @@ import packageJson from "#package.json" with { type: "json" };
  * per-control statements with their five-status verdict ([[verification]]), the
  * crosswalk index, and the scanner coverage — into one deterministic JSON file.
  *
- * SCHEMA / HONESTY: this is Arkwarden's OWN structured schema, NOT OSCAL. A
+ * SCHEMA / HONESTY: this is ArkWarden's OWN structured schema, NOT OSCAL. A
  * strict OSCAL (or compliance-trestle / C2P) emitter is a deliberate follow-up,
  * gated on a buyer who actually needs OSCAL — emitting OSCAL nobody consumes is
  * cost without value. The bundle is INDICATIVE alignment guidance, never an audit
@@ -344,7 +344,7 @@ export function proposedChangeOf(mode: string | undefined): string {
 /**
  * Build the refactor evidence statement (pure). Returns undefined when nothing
  * refactor-related happened (no equivalence proof, not a proposed-unproven b.4,
- * no external module) so the bundle omits the section entirely. Arkwarden asserts
+ * no external module) so the bundle omits the section entirely. ArkWarden asserts
  * only what the inputs prove — a failed or absent proof asserts nothing.
  */
 export function buildRefactorStatement(args: {
@@ -498,12 +498,12 @@ export interface EvidenceScope {
 /**
  * The product bundle: the shared envelope (schema id, timestamp, tool,
  * provenance, subject, suppressions, signature, disclaimer — see
- * `@arkwarden/attest/envelope`) extended with Arkwarden's statement
+ * `@arkwarden/attest/envelope`) extended with ArkWarden's statement
  * sections. The serialised FIELD ORDER is part of the signed bytes and comes
  * from the object literal in `buildEvidenceBundle` below, not from this type.
  */
 export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA> {
-  /** Arkwarden's own schema id — explicitly NOT OSCAL (see module note). */
+  /** ArkWarden's own schema id — explicitly NOT OSCAL (see module note). */
   schema: typeof EVIDENCE_SCHEMA;
   tool: { name: typeof TOOL_NAME; version: string };
   posture: AssessmentScorecard["posture"];

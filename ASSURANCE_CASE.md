@@ -22,7 +22,7 @@ rests on a property no test currently protects, it says so.
 
 ## 1. Purpose and operating context
 
-Arkwarden runs an AI coding agent inside someone else's CI, with a repository token, over
+ArkWarden runs an AI coding agent inside someone else's CI, with a repository token, over
 infrastructure-as-code it did not write. It scans Terraform with external scanners, opens pull
 requests that fix what it found, and re-runs the same scanners to prove the fix resolved the
 finding without regressing others.
@@ -35,7 +35,7 @@ Three facts about that context shape everything below.
    examined.
 2. **The agent is non-deterministic.** It can be wrong, and it can be persuaded. No claim here
    depends on the model behaving.
-3. **A human merge is always the last gate.** Arkwarden opens pull requests. It never merges
+3. **A human merge is always the last gate.** ArkWarden opens pull requests. It never merges
    them, and it holds no cloud credentials, so nothing it does reaches live infrastructure on its
    own.
 
@@ -47,7 +47,7 @@ Three facts about that context shape everything below.
 | B2 | The agent → the working tree and the remote | — | file writes, commits, pushes, PRs, review comments |
 | B3 | The runner → a model provider | prompts and tool results | completions and tool calls |
 | B4 | The runner → the package registries and scanner distributors | — | the agent CLI tarball, scanner binaries |
-| B5 | The runner → Arkwarden Cloud (optional) | run token | findings, posture, activity |
+| B5 | The runner → ArkWarden Cloud (optional) | run token | findings, posture, activity |
 | B6 | Workflow inputs and repo config → the run's own gates | `mode`, `push`, `shell`, `.arkwarden.yml` | — |
 
 B1 and B6 are the two an attacker controls by opening a pull request. They receive the most
@@ -78,7 +78,7 @@ itself is not claimed to be preventable.
 2. **Deterministic.** Externally-authored short text is stripped of Markdown and HTML control
    structure as it enters the data model, in
    [`src/mcp/untrustedContent.ts`](src/mcp/untrustedContent.ts). This removes a class outright:
-   injected markup can no longer forge Arkwarden's own voice in a PR body or review comment, hide
+   injected markup can no longer forge ArkWarden's own voice in a PR body or review comment, hide
    content inside `<details>`, or smuggle zero-width characters past the human being asked to
    approve. Channels that must stay byte-faithful (job logs, commit subjects) are wrapped in a
    fence they cannot close from the inside.
@@ -150,7 +150,7 @@ does not depend on it.
 
 ### T4 — A credential leaves the runner
 
-**Threat.** The repository token, a model API key, or an Arkwarden Cloud token is exfiltrated —
+**Threat.** The repository token, a model API key, or an ArkWarden Cloud token is exfiltrated —
 echoed into a PR comment, written to a file the agent can read back, planted in a dependency
 manifest, or carried in a git remote URL.
 
@@ -178,7 +178,7 @@ is one of the twelve modules under mutation testing.
 ### T5 — A compromised scanner or agent CLI executes on the runner
 
 **Threat.** A scanner binary or the agent CLI is replaced upstream — the class of attack the Trivy
-compromise exploited — and Arkwarden executes it.
+compromise exploited — and ArkWarden executes it.
 
 **Claim.** The pinned version is verified before execution, and a version that resolves off-pin
 fails the run.
@@ -212,7 +212,7 @@ scans of the merge base against the branch to block a newly-vulnerable dependenc
 
 ### T6 — A refactor destroys infrastructure
 
-**Threat.** Arkwarden proposes a change that reads as a safe rename but re-addresses resources, so
+**Threat.** ArkWarden proposes a change that reads as a safe rename but re-addresses resources, so
 the next `terraform apply` destroys and recreates live infrastructure.
 
 **Claim.** No refactor is proposed without the `moved` blocks that make it a state move, and the
@@ -251,7 +251,7 @@ it, and a suppressed finding is **listed in the review body, never silently dele
 filter eats true positives invisibly. Verification failure **keeps** the finding and marks it
 unverified; it does not drop it.
 
-### T8 — Arkwarden acts on the wrong pull request
+### T8 — ArkWarden acts on the wrong pull request
 
 **Threat.** A steered agent submits a review — or worse, an approval that satisfies a
 required-reviews branch protection gate — on a pull request other than the one the run was
@@ -262,7 +262,7 @@ opened.
 
 **Mechanism.** `assertTargetInScope` in [`src/mcp/scope.ts`](src/mcp/scope.ts) throws on a
 cross-target write; it guards review submission and the push path alike. Approval is refused
-outright while any unresolved Arkwarden thread remains open on the pull request, enforced
+outright while any unresolved ArkWarden thread remains open on the pull request, enforced
 mechanically against the full thread set rather than the latest commit's diff.
 
 ### T9 — A prompt-level bypass of a pinned mode

@@ -24,7 +24,7 @@ import { redactSecrets } from "#app/utils/redact";
 
 /**
  * The subset of a terraform-reviewer (Assessor) `findings.json` finding that
- * Arkwarden consumes. The reviewer's contract is a deliberate SUPERSET of the
+ * ArkWarden consumes. The reviewer's contract is a deliberate SUPERSET of the
  * Concern model (same content-id formula, same severity enum) — see
  * ../terraform-reviewer/schemas/findings.schema.json. Extra fields
  * (lens/standard/control_id/confidence/state) are ignored except `state`.
@@ -47,16 +47,16 @@ const ReviewerFindingsReport = type({
 });
 
 /**
- * Map a reviewer `source` to a Concern source. The scanners Arkwarden also runs
+ * Map a reviewer `source` to a Concern source. The scanners ArkWarden also runs
  * (checkov / tflint / trivy / terraform-fmt / terraform-validate) keep their
  * name, so re-running them reproduces the identical content id — those concerns
  * are ✗→✓ verifiable. Everything else (tfsec — whose rule ids differ from
  * trivy's — plus infracost, llm, …) collapses to `reviewer`: the original tool
- * stays visible in `rule_id`, but Arkwarden can't reproduce the id, so
+ * stays visible in `rule_id`, but ArkWarden can't reproduce the id, so
  * `terraform_verify_remediation` will honestly report it unresolved.
  *
  * NB: trivy ✗→✓ verifiability assumes the reviewer's trivy `rule_id` equals
- * Arkwarden's (both `trivy:<AVDID>`). That holds today (the reviewer's SARIF
+ * ArkWarden's (both `trivy:<AVDID>`). That holds today (the reviewer's SARIF
  * `ruleId` is the AVD id); if a future Trivy diverges SARIF ruleId from the
  * JSON AVDID, trivy-source findings would stop matching on re-scan.
  */
@@ -108,10 +108,10 @@ export function parseReviewerFindings(json: string, cwd = ""): Concern[] {
     const line = f.location?.line ?? null;
     const source = mapReviewerSource(f.source);
     const ruleId = f.rule_id || "finding";
-    // Arkwarden's own parsers store `rule_id` namespaced (`${source}:${rule}`)
+    // ArkWarden's own parsers store `rule_id` namespaced (`${source}:${rule}`)
     // but hash only the bare rule into the content id. Strip a matching
     // `${source}:` prefix so a checkov/tflint/trivy/fmt finding from the reviewer
-    // reproduces the SAME id Arkwarden's own scan would — keeping it ✗→✓
+    // reproduces the SAME id ArkWarden's own scan would — keeping it ✗→✓
     // verifiable. `reviewer`-source findings keep the full rule_id in the hash
     // (they aren't reproducible anyway). Both namespaced and bare inputs work.
     const bareRule =
@@ -185,7 +185,7 @@ export function isSarif(parsed: unknown): boolean {
 }
 
 /** map a SARIF driver name to a Concern source (so a re-run reproduces the id
- * for the scanners Arkwarden also runs; everything else → `reviewer`). */
+ * for the scanners ArkWarden also runs; everything else → `reviewer`). */
 function mapSarifDriver(name: string | undefined): Concern["source"] {
   switch ((name ?? "").toLowerCase()) {
     case "trivy":
@@ -222,7 +222,7 @@ function sarifSeverity(level: string | undefined, securitySeverity: string | und
 /**
  * Parse a SARIF 2.1.0 report (the standard scanner-output format Trivy /
  * Checkov / tflint all emit) into Concern[]. The driver name picks the source so
- * a finding from a scanner Arkwarden re-runs reproduces the SAME content id
+ * a finding from a scanner ArkWarden re-runs reproduces the SAME content id
  * (✗→✓ verifiable); other tools collapse to `reviewer`. Rule docs come from the
  * matching `tool.driver.rules[].helpUri`. Non-Terraform files are dropped.
  */
@@ -248,7 +248,7 @@ export function parseSarifFindings(json: string, cwd = ""): Concern[] {
       const line = typeof start === "number" && start > 0 ? start : null;
       const rawRule = result.ruleId || "finding";
       // strip a `${source}:` prefix if a tool already namespaced it, so the
-      // content id matches Arkwarden's own scan of the same rule.
+      // content id matches ArkWarden's own scan of the same rule.
       const bareRule =
         source !== "reviewer" && rawRule.startsWith(`${source}:`)
           ? rawRule.slice(source.length + 1)
@@ -349,7 +349,7 @@ function reintroducedProperty(hit: ReintroducedFinding | undefined): {
 
 /**
  * Emit a set of concerns as a SARIF 2.1.0 report for GitHub code-scanning (the
- * inverse of `parseSarifFindings` — close the loop so an Arkwarden scan can
+ * inverse of `parseSarifFindings` — close the loop so an ArkWarden scan can
  * populate the repo's Security tab via `github/codeql-action/upload-sarif`). One
  * `run` with the `arkwarden` driver, a deduped `rules` array (each rule's
  * `helpUri` from `ruleDocUrl`), and one `result` per concern carrying its

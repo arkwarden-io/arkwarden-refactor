@@ -5,7 +5,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* rename Infraweaver to Arkwarden Refactor across code, config and wire identifiers ([#210](https://github.com/arkwarden-io/arkwarden-refactor/issues/210))
+* rename Infraweaver to ArkWarden Refactor across code, config and wire identifiers ([#210](https://github.com/arkwarden-io/arkwarden-refactor/issues/210))
 * **terraform:** run engine Terraform in the shell sandbox ([#157](https://github.com/arkwarden-io/arkwarden-refactor/issues/157))
 * the disabled stop hook and its settings are removed.
 
@@ -322,6 +322,6 @@
 
 ### Chores
 
-* rename Infraweaver to Arkwarden Refactor across code, config and wire identifiers ([#210](https://github.com/arkwarden-io/arkwarden-refactor/issues/210)) ([ad90bef](https://github.com/arkwarden-io/arkwarden-refactor/commit/ad90bef081cae2c2a489271d7ddee6e40e2dbd349507e8bbcf91a75a45d5a56a))
+* rename Infraweaver to ArkWarden Refactor across code, config and wire identifiers ([#210](https://github.com/arkwarden-io/arkwarden-refactor/issues/210)) ([ad90bef](https://github.com/arkwarden-io/arkwarden-refactor/commit/ad90bef081cae2c2a489271d7ddee6e40e2dbd349507e8bbcf91a75a45d5a56a))
 
 ## Changelog

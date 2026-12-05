@@ -11,7 +11,7 @@ import type { UserFacingLanguage } from "#app/utils/config/payload";
 export const ARKWARDEN_DIVIDER = "<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 
 export interface BuildArkwardenFooterParams {
-  /** add "via Arkwarden" link */
+  /** add "via ArkWarden" link */
   triggeredBy?: boolean;
   /** arbitrary custom parts (e.g., action links) */
   customParts?: string[] | undefined;

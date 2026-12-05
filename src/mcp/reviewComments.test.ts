@@ -84,7 +84,7 @@ describe("formatReviewData", () => {
   it("strips an existing arkwarden footer from the review body", () => {
     const result = formatReviewData({
       review: {
-        body: "Real feedback.\n\n<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup>via Arkwarden</sup>",
+        body: "Real feedback.\n\n<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup>via ArkWarden</sup>",
         user: null,
       },
       threads: [],
@@ -95,7 +95,7 @@ describe("formatReviewData", () => {
     expect(result).toBeDefined();
     expect(result?.reviewer).toBe("unknown");
     expect(result?.formatted.content).toContain("Real feedback.");
-    expect(result?.formatted.content).not.toContain("via Arkwarden");
+    expect(result?.formatted.content).not.toContain("via ArkWarden");
   });
 });
 
@@ -806,7 +806,7 @@ describe("listOpenArkwardenThreads", () => {
     pullNumber: 1,
   });
 
-  // the approval gate reads the list's length: every open Arkwarden finding
+  // the approval gate reads the list's length: every open ArkWarden finding
   const openCount = async (octokit: Octokit) =>
     (await listOpenArkwardenThreads(args(octokit))).length;
 

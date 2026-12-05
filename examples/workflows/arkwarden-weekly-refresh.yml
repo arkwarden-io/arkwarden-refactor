@@ -1,6 +1,6 @@
-name: Arkwarden Weekly Refresh
+name: ArkWarden Weekly Refresh
 
-# A scheduled housekeeping sweep that keeps open Arkwarden remediation PRs healthy:
+# A scheduled housekeeping sweep that keeps open ArkWarden remediation PRs healthy:
 # re-derives any fix whose base branch has moved, CLOSES one whose concern was
 # already resolved upstream (a human fixed it, or the base changed), heals one whose
 # CI is red, and labels `needs-human` any branch a human has pushed to. Stops
@@ -64,7 +64,7 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden refresh sweep
+      - name: ArkWarden refresh sweep
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: RefreshRemediation

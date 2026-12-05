@@ -1,7 +1,7 @@
-name: Arkwarden (self-hosted runner)
+name: ArkWarden (self-hosted runner)
 
-# Run Arkwarden on YOUR OWN self-hosted GitHub Actions runner instead of a
-# GitHub-hosted one. Arkwarden is a standard Action, so this is just a different
+# Run ArkWarden on YOUR OWN self-hosted GitHub Actions runner instead of a
+# GitHub-hosted one. ArkWarden is a standard Action, so this is just a different
 # `runs-on:` — but it unlocks the fully-sovereign setup: pair a self-hosted runner
 # with a self-hosted model and the run never leaves your network.
 #
@@ -9,11 +9,11 @@ name: Arkwarden (self-hosted runner)
 #  - Your Terraform / state lives behind a private network the GitHub-hosted
 #    runners can't reach.
 #  - Compliance requires the run (and the model) to stay inside your perimeter.
-#  - You want zero model egress: point Arkwarden at a self-hosted OpenAI-compatible
+#  - You want zero model egress: point ArkWarden at a self-hosted OpenAI-compatible
 #    server (vLLM / Ollama / TGI) running on the same network.
 #
 # ── RUNNER PREREQUISITES ─────────────────────────────────────────────────────
-#  The runner needs the deterministic scanners Arkwarden shells out to: terraform,
+#  The runner needs the deterministic scanners ArkWarden shells out to: terraform,
 #  trivy, checkov (and optionally tflint). Two ways to provide them:
 #    A. Internet-connected runner — keep the `Setup *` steps below (they download
 #       the tools per run, same as a GitHub-hosted runner).
@@ -83,7 +83,7 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden remediation (self-hosted)
+      - name: ArkWarden remediation (self-hosted)
         uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           # `mode: remediate` ships the Action-owned vetted standard — no prompt.
@@ -99,7 +99,7 @@ jobs:
           model: openai-compatible/byok
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # ── sovereign, no-egress model ─ point Arkwarden at YOUR endpoint ──────
+          # ── sovereign, no-egress model ─ point ArkWarden at YOUR endpoint ──────
           # Any OpenAI-compatible server works: a self-hosted vLLM / Ollama / TGI, a
           # HuggingFace Inference Endpoint, or Azure OpenAI. OPENAI_COMPATIBLE_API_KEY
           # is optional — omit it for a keyless local server (e.g. Ollama).

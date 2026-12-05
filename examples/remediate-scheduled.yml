@@ -10,7 +10,7 @@
 #
 # Cron is always UTC. Pick a time that is off-peak / out-of-hours for YOUR team
 # (e.g. 02:00 in your timezone) so review requests land when someone can triage
-# them the next working morning — Arkwarden never merges, so nothing ships while
+# them the next working morning — ArkWarden never merges, so nothing ships while
 # you sleep; the PRs are simply waiting for review.
 #
 # Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
@@ -77,7 +77,7 @@ jobs:
           severity_threshold: medium
           # Land a few fixes per night, but never a flood:
           max_prs: "3" #   at most 3 new PRs per run …
-          pr_concurrent_limit: "10" # … and never more than 10 Arkwarden PRs open at once …
+          pr_concurrent_limit: "10" # … and never more than 10 ArkWarden PRs open at once …
           pr_hourly_limit: "5" #   … and at most 5 opened in any rolling hour.
           push: restricted
         env:

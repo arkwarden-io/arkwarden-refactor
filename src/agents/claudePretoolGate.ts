@@ -283,7 +283,7 @@ process.stdin.on("end", () => {
  * `matchesPattern` helper (anything outside `[a-zA-Z0-9_|]` triggers the
  * regex branch — verified in claude-code's own `src/utils/hooks.ts`), so this
  * anchors at the
- * start of the tool name and fires for every Arkwarden MCP tool. We narrow
+ * start of the tool name and fires for every ArkWarden MCP tool. We narrow
  * inside the script itself rather than declaring per-tool matchers because
  * the deny list is the source of truth.
  *

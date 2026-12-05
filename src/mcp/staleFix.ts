@@ -14,7 +14,7 @@ import { mapWithConcurrency } from "#app/utils/concurrency";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 /**
- * Stale-fix self-healing. An Arkwarden remediation PR is "base + a minimal,
+ * Stale-fix self-healing. An ArkWarden remediation PR is "base + a minimal,
  * proven fix". When the base branch advances after the PR is opened, the PR goes
  * stale: its diff is computed against an old base, the concern may already be
  * resolved upstream (a human fixed it, or the base changed the file), or the
@@ -32,12 +32,12 @@ import type { OctokitWithPlugins } from "#app/utils/github/github";
  * and keeps the PR diff to exactly the fix).
  */
 
-// the branch-name conventions Arkwarden opens PRs under: `remediate/<group-id>`
+// the branch-name conventions ArkWarden opens PRs under: `remediate/<group-id>`
 // (incl. `remediate/batch-<hash>`) for a fix and `arkwarden/generate-<slug>` for
-// a generation. The naming is the primary "this is Arkwarden's PR" signal.
+// a generation. The naming is the primary "this is ArkWarden's PR" signal.
 const REMEDIATION_BRANCH = /^(?:remediate\/|arkwarden\/generate-)/;
 
-/** true when `branch` is an Arkwarden remediation/generation branch. */
+/** true when `branch` is an ArkWarden remediation/generation branch. */
 export function isRemediationBranch(branch: string): boolean {
   return REMEDIATION_BRANCH.test(branch);
 }
@@ -160,7 +160,7 @@ export function listOpenRemediationPrs(ctx: {
 }
 
 /** core matcher: a NON-EMPTY identity string (a GitHub login or a git author
- * name) that belongs to a bot — Arkwarden's own, or any `[bot]` account. */
+ * name) that belongs to a bot — ArkWarden's own, or any `[bot]` account. */
 function matchesBotIdentity(identity: string): boolean {
   const normalized = identity.replace(/\[bot\]$/i, "").toLowerCase();
   return (
@@ -174,7 +174,7 @@ function isBotEmail(email: string): boolean {
   return /\[bot\]@/i.test(email);
 }
 
-/** true when a commit-author LOGIN is Arkwarden's bot (so a commit by it is NOT
+/** true when a commit-author LOGIN is ArkWarden's bot (so a commit by it is NOT
  * a human edit). A null/absent login is treated as non-human here for backward
  * compatibility of this login-only helper — but prefer {@link isBotCommit}, which
  * resolves an absent login via the commit's git identity rather than assuming
@@ -188,7 +188,7 @@ export function isBotActor(login: string | null | undefined): boolean {
 /** the authorship slice of a compareCommits entry that {@link isBotCommit} reads. */
 export interface CommitAuthorship {
   /** the GitHub user GitHub resolved from the commit's author email, or null when
-   * the email isn't linked to any account — true for Arkwarden's own `[bot]`
+   * the email isn't linked to any account — true for ArkWarden's own `[bot]`
    * noreply email AND for a human committing under an unverified email. */
   author?: { login?: string | null } | null;
   /** the raw git author identity from the commit object, present even when the
@@ -199,13 +199,13 @@ export interface CommitAuthorship {
 }
 
 /**
- * Decide whether a remediation-branch commit is Arkwarden's own (a bot commit,
+ * Decide whether a remediation-branch commit is ArkWarden's own (a bot commit,
  * safe to force-overwrite on refresh) or a human/third-party edit (must be
  * preserved — escalate instead of refresh).
  *
  * A resolved GitHub `author.login` is authoritative: a positive bot match is a
  * bot, a real login is a human. When the login is ABSENT — which happens both for
- * Arkwarden's own commits (its `arkwarden[bot]` noreply email doesn't map to a
+ * ArkWarden's own commits (its `arkwarden[bot]` noreply email doesn't map to a
  * GitHub account) and for a human committing under an unverified email — fall
  * back to the commit's git identity: only a recognised bot name/email
  * (`arkwarden[bot]`, any `[bot]`) counts as a bot; ANY other identity is treated
@@ -283,7 +283,7 @@ export function nextSelfHealLabel(attempts: number): string {
  *    `current` → `skip` (the fix is still derived against the live base).
  *  - a branch whose own CI is red (and base unchanged) is `checks_failing` →
  *    `refresh`: re-derive the fix on the current base and re-prove it (the
- *    self-heal case — a failed plan/test/policy on Arkwarden's own PR). Two guards
+ *    self-heal case — a failed plan/test/policy on ArkWarden's own PR). Two guards
  *    stop this looping forever: (1) if it is ALREADY labelled needs-human and the
  *    base hasn't moved, re-deriving would only reproduce the same failing fix, so
  *    `skip`; (2) once `selfHealAttempts` reaches `maxSelfHealAttempts` (default 3)
@@ -551,7 +551,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
           ];
           // resolve each commit via login when present, else its git identity —
           // a human commit whose email isn't linked to a GitHub account (null
-          // login) must NOT be mistaken for Arkwarden's bot and force-overwritten.
+          // login) must NOT be mistaken for ArkWarden's bot and force-overwritten.
           const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
           const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
           const checks = await readChecksState(ctx, owner, repo, pr.head.sha);

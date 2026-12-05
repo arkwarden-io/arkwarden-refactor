@@ -181,7 +181,7 @@ function issueNumberFromUrl(url: string | undefined): number | undefined {
 
 /**
  * Whether the run wrote this comment: its progress or plan comment, one it
- * created this session, or one an Arkwarden Bot account posted with the
+ * created this session, or one an ArkWarden Bot account posted with the
  * engine's footer (the app, or the workflow token's `github-actions[bot]`).
  * A person's comment, or another bot's, is never the run's.
  */

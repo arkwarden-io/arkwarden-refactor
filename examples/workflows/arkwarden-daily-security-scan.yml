@@ -1,13 +1,13 @@
-name: Arkwarden Daily Security Scan
+name: ArkWarden Daily Security Scan
 
 # A scheduled Terraform security sweep that opens a scoped, reviewable fix PR for
-# the most serious issues every morning — the Arkwarden answer to a generic agent's
+# the most serious issues every morning — the ArkWarden answer to a generic agent's
 # "daily security scan".
 #
 # ── HOW THIS DIFFERS FROM A FREE-TEXT "security agent" PROMPT ─────────────────
 # Generic coding agents take a paragraph of English ("you are a security agent,
 # find vulnerabilities and fix them") as the instruction. That is non-deterministic
-# and prompt-injectable. Arkwarden is the opposite: `mode: remediate` runs a VETTED,
+# and prompt-injectable. ArkWarden is the opposite: `mode: remediate` runs a VETTED,
 # Action-owned Terraform-security standard (encryption, public-exposure, least-
 # privilege IAM, host hardening, no plaintext secrets, ...). The deterministic
 # scanners decide what is wrong; the Action applies the minimal fix and PROVES it
@@ -81,7 +81,7 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden daily security remediation
+      - name: ArkWarden daily security remediation
         uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           # `mode: remediate` ships the Action-owned vetted standard — no prompt.

@@ -83,7 +83,7 @@ describe("the real SBOM", () => {
 
   // Validated against BOTH schemas: the SBOM is emitted as 1.7 but stays inside
   // the 1.6 structural subset, so a scanner that has not moved to ECMA-424 2nd
-  // ed. can still answer "does this CVE affect Arkwarden?" from our own SBOM.
+  // ed. can still answer "does this CVE affect ArkWarden?" from our own SBOM.
   for (const spec of [CYCLONEDX_SPEC_VERSION, CYCLONEDX_COMPATIBLE_SPEC_VERSION]) {
     it(`renders from pnpm-lock.yaml and validates against the CycloneDX ${spec} schema`, () => {
       const fixtures = new URL("../fixtures/cyclonedx/", import.meta.url);

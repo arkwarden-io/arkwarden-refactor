@@ -5,16 +5,16 @@ import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
 /**
- * Terratest scaffolding (opt-in via the `terratest` input). When Arkwarden
+ * Terratest scaffolding (opt-in via the `terratest` input). When ArkWarden
  * GENERATES a reusable module, it can also scaffold a minimal Go
  * [Terratest](https://terratest.gruntwork.io/) smoke test + a Terraform-native
  * `*.tftest.hcl` so the generated infrastructure is testable from the first
- * commit. Both tests plan the module **directly** — Arkwarden does not generate
+ * commit. Both tests plan the module **directly** — ArkWarden does not generate
  * `examples/` fixtures.
  *
  * Design choices:
  *  - **Plan-only, never apply.** The scaffolded tests run `terraform init` +
- *    `plan` against the module and assert it plans cleanly. Arkwarden never
+ *    `plan` against the module and assert it plans cleanly. ArkWarden never
  *    applies (no cloud credentials — the sovereignty stance), so the generated
  *    tests mirror that: they're a deployability smoke test the USER runs in their
  *    own pipeline (with creds) for real apply/assert coverage.

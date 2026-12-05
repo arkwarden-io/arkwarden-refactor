@@ -12,7 +12,7 @@ export { githubContext, hasEnvVar, readEnv } from "@arkwarden/core/env";
 /** The action's shared temp dir env var, created by `createTempDirectory()` in setup.ts. */
 export const TEMP_DIR_ENV = `${ENV_PREFIX}TEMP_DIR`;
 
-/** The action's shared temp dir, or undefined outside an Arkwarden action run. */
+/** The action's shared temp dir, or undefined outside an ArkWarden action run. */
 export function readTempDir(): string | undefined {
   return readEnvDir(TEMP_DIR_ENV);
 }

@@ -1,8 +1,8 @@
-name: Arkwarden Self-Heal Remediation PRs
+name: ArkWarden Self-Heal Remediation PRs
 
-# When CI goes RED on one of Arkwarden's own remediation PRs (a `remediate/*`
+# When CI goes RED on one of ArkWarden's own remediation PRs (a `remediate/*`
 # branch — e.g. a `terraform plan` regressed after the base moved, or a module
-# test broke), this re-runs Arkwarden in `RefreshRemediation` mode to re-derive the
+# test broke), this re-runs ArkWarden in `RefreshRemediation` mode to re-derive the
 # fix on the current base, re-PROVE it (✗→✓), and force-update the PR in place — or
 # escalate it to `needs-human` if it can't be made green. Self-healing fix PRs,
 # specialised for Terraform.
@@ -11,7 +11,7 @@ name: Arkwarden Self-Heal Remediation PRs
 # `workflow_run` runs on the DEFAULT branch with write access to the token. The
 # documented risk is checking out and EXECUTING untrusted head-branch code. This
 # workflow does neither:
-#   • It only acts when the failing branch is one of Arkwarden's OWN bot branches
+#   • It only acts when the failing branch is one of ArkWarden's OWN bot branches
 #     (`startsWith(head_branch, 'remediate/')`) — never an arbitrary contributor
 #     branch.
 #   • It checks out the DEFAULT branch (not the PR head). RefreshRemediation
@@ -31,14 +31,14 @@ name: Arkwarden Self-Heal Remediation PRs
 # ── ONE-TIME SETUP ───────────────────────────────────────────────────────────
 #  1. Replace the `workflows:` list below with the EXACT name(s) of the CI
 #     workflow(s) that run on your PRs (the `name:` at the top of those files) —
-#     e.g. your Terraform plan/test workflow and/or "Arkwarden PR Security Gate".
+#     e.g. your Terraform plan/test workflow and/or "ArkWarden PR Security Gate".
 #  2. Settings → Actions → General → enable "Allow GitHub Actions to create and
 #     approve pull requests".
 
 on:
   workflow_run:
     # 👇 EDIT: the CI workflow name(s) whose failure should trigger a self-heal.
-    workflows: ["Terraform CI", "Arkwarden PR Security Gate"]
+    workflows: ["Terraform CI", "ArkWarden PR Security Gate"]
     types: [completed]
 
 # Least-privilege for the heal job.
@@ -56,7 +56,7 @@ jobs:
   heal:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    # Only when the watched CI FAILED, only on Arkwarden's own remediation branches,
+    # Only when the watched CI FAILED, only on ArkWarden's own remediation branches,
     # and only when the branch is in THIS repository. A fork can open a pull request
     # from a branch named `remediate/x`; `workflow_run` runs in the base repository
     # with `contents: write` and the model budget, so without the last line an
@@ -98,7 +98,7 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden self-heal (RefreshRemediation)
+      - name: ArkWarden self-heal (RefreshRemediation)
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           # Vetted, Action-owned sweep: finds open remediation PRs, re-derives the

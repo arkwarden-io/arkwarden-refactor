@@ -161,7 +161,7 @@ export const Inputs = type({
   "fp_filtering_instructions?": type.string.or("undefined"),
   "remediation_instructions?": type.string.or("undefined"),
   "refactor_instructions?": type.string.or("undefined"),
-  // Arkwarden Cloud org token (akw_...) — when present, the run reports its
+  // ArkWarden Cloud org token (akw_...) — when present, the run reports its
   // findings/posture to Cloud after success (utils/cloudReport.ts). Optional.
   "api_token?": type.string.or("undefined"),
 });
@@ -507,9 +507,9 @@ export function parseAllowReplace(raw: string | undefined): string[] | undefined
 }
 
 /**
- * true when `actor` is Arkwarden's own GitHub identity — the bot login
+ * true when `actor` is ArkWarden's own GitHub identity — the bot login
  * (`arkwarden[bot]` / `arkwardendev[bot]`) or the bare account. used to skip
- * self-triggered events and to recognise Arkwarden-originated review threads
+ * self-triggered events and to recognise ArkWarden-originated review threads
  * (the never-approve-with-outstanding-findings gate). matches with or without
  * the `[bot]` suffix since GraphQL and REST report the login differently.
  */
@@ -720,7 +720,7 @@ export function resolvePayload(
     // run steered by somebody below write access, like push.
     prApproveEnabled: !belowWriteReason && parseBooleanInput(inputs.pr_approve),
     // whether a review of a pull request carries a diagram of the resources it changes, when
-    // the checkout has an Arkwarden Import graph. The workflow file decides: it adds a section to
+    // the checkout has an ArkWarden Import graph. The workflow file decides: it adds a section to
     // every review, and runs the renderer the workflow installed.
     diagram: parseBooleanInput(inputs.diagram),
 
@@ -916,7 +916,7 @@ export function resolvePayload(
     // standard and does not reopen the free-form-prompt path.
     remediationInstructions: inputs.remediation_instructions,
     refactorInstructions: inputs.refactor_instructions,
-    // Arkwarden Cloud org token — read by finalizeSuccessRun to report this run
+    // ArkWarden Cloud org token — read by finalizeSuccessRun to report this run
     // to Cloud (utils/cloudReport.ts). Already masked above.
     cloudApiToken: inputs.api_token,
   };

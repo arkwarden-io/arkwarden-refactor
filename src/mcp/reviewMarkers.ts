@@ -126,7 +126,7 @@ export function neutralizeEngineSyntax(text: string): string {
 const WORKFLOW_TOKEN_BOT = "github-actions";
 
 /**
- * A review comment the engine wrote: by the Arkwarden app, or by the
+ * A review comment the engine wrote: by the ArkWarden app, or by the
  * workflow-token bot when it carries the marker. Another installed bot that
  * repeats user text with the marker in it is not ours, so a "proven" suggestion
  * it plants cannot be applied.

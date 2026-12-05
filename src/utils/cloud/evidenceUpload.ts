@@ -1,6 +1,6 @@
 /**
  * Upload the run's signed evidence bundle (see `utils/evidence/signedEvidence.ts`) to the
- * Arkwarden Cloud, with the RUN TOKEN of this job:
+ * ArkWarden Cloud, with the RUN TOKEN of this job:
  *
  *   1. `POST /api/v1/evidence` with `{ sums, bundle, manifest }`, gzipped, under the
  *      `Idempotency-Key` `<run_id>:evidence:<GITHUB_RUN_ID>:<GITHUB_RUN_ATTEMPT>`. The

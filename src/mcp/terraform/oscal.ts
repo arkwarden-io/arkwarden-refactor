@@ -1,8 +1,8 @@
 /**
  * Strict OSCAL Assessment Results emitter (the buyer-gated follow-up to the
- * Arkwarden-native evidence bundle in [[evidence]]).
+ * ArkWarden-native evidence bundle in [[evidence]]).
  *
- * The native bundle is Arkwarden's own schema; this renders the SAME assessment as
+ * The native bundle is ArkWarden's own schema; this renders the SAME assessment as
  * NIST **OSCAL 1.1.2 Assessment Results** JSON, so a buyer whose GRC tooling
  * imports OSCAL (compliance-trestle / C2P / Auditree) can ingest it directly. It
  * is INDICATIVE (crosswalk-derived, no formal assessment plan) and honest: every

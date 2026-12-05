@@ -377,7 +377,7 @@ describe("validateAgentApiKey — Vertex project resolution", () => {
 
 describe("isApiKeyAuthError", () => {
   it("matches the missing-key marker thrown by validateAgentApiKey", () => {
-    expect(isApiKeyAuthError("no API key found. Arkwarden needs ...")).toBe(true);
+    expect(isApiKeyAuthError("no API key found. ArkWarden needs ...")).toBe(true);
   });
 
   it("matches Claude CLI 401 strings", () => {
@@ -400,7 +400,7 @@ describe("isApiKeyAuthError", () => {
     ).toBe(true);
     expect(
       isApiKeyAuthError(
-        "» Arkwarden result error: subtype=success, api_error_status=401, message=Failed to authenticate.",
+        "» ArkWarden result error: subtype=success, api_error_status=401, message=Failed to authenticate.",
       ),
     ).toBe(true);
   });

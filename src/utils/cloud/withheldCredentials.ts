@@ -1,10 +1,10 @@
 /**
- * Credentials that must never be sent to Arkwarden Cloud.
+ * Credentials that must never be sent to ArkWarden Cloud.
  *
- * Two GitHub tokens can end up as the run's MCP token without Arkwarden having minted
+ * Two GitHub tokens can end up as the run's MCP token without ArkWarden having minted
  * them: the workflow's own job token (the split-job claim path) and an external
  * `GH_TOKEN`, which may be a PAT or an app token the user supplied precisely to keep
- * Arkwarden out of their GitHub trust path. Cloud routes that take a GitHub token read
+ * ArkWarden out of their GitHub trust path. Cloud routes that take a GitHub token read
  * it from the run's MCP token, so without a check at the one place every Cloud request
  * goes through, those two would be sent as `Authorization: Bearer`.
  *

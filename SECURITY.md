@@ -1,6 +1,6 @@
 # Security Policy
 
-Arkwarden runs AI coding agents with write access to repositories and CI
+ArkWarden runs AI coding agents with write access to repositories and CI
 secrets, and is positioned for security- and compliance-sensitive (incl.
 UK/EU public-sector) use. We take vulnerability reports seriously.
 
@@ -60,7 +60,7 @@ In scope: the action runtime, the MCP tool surface, the dependency-bootstrap
 path, the guardrails (push/shell/secret/path enforcement), and the credential
 handling in CI. Out of scope: vulnerabilities in third-party scanners
 (`terraform`, `tflint`, `trivy`, `checkov`, …) or LLM providers — report those
-upstream, though we welcome a heads-up if Arkwarden's use amplifies them.
+upstream, though we welcome a heads-up if ArkWarden's use amplifies them.
 
 For the threat model itself — the trust boundaries, the threats each guardrail
 answers, and an explicit list of what the product does **not** claim — see
@@ -122,7 +122,7 @@ It does **not** inventory anything the lockfile does not pin:
 
 ## Regulatory reporting
 
-Arkwarden is developed as a product placed on the market, so an
+ArkWarden is developed as a product placed on the market, so an
 **actively-exploited** vulnerability may carry statutory reporting duties on a
 **24-hour** clock in addition to the coordinated-disclosure process above. That
 clock starts when we hold credible evidence that a vulnerability in a released
@@ -134,6 +134,6 @@ depends on any of that — report first, we handle the rest.
 ## Related products
 
 `arkwarden-mcp` (published to npm) is covered by this policy and the same
-contact. Arkwarden Cloud has its own policy in the `arkwarden-cloud` repository,
+contact. ArkWarden Cloud has its own policy in the `arkwarden-cloud` repository,
 sharing the same security address, the same 3-working-day acknowledgement, and
 the same safe-harbour terms.

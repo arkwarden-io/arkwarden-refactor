@@ -483,7 +483,7 @@ function octokitErr(status: number, message: string): Error & { status: number }
 const TRANSIENT_422 = () => octokitErr(422, "An internal error occurred, please try again.");
 
 /** an empty outstanding-threads GraphQL page — the approval gate sees 0
- *  Arkwarden threads and lets an approval through. Tests exercising the gate
+ *  ArkWarden threads and lets an approval through. Tests exercising the gate
  *  override `octokit.graphql`. */
 const noOutstandingThreadsPage = () => ({
   repository: {
@@ -797,7 +797,7 @@ describe("CreatePullRequestReviewTool", () => {
     expect(result.reason).toMatch(/neither `body` nor `comments`/);
   });
 
-  it("blocks an approval while an unresolved Arkwarden review thread remains open", async () => {
+  it("blocks an approval while an unresolved ArkWarden review thread remains open", async () => {
     // graphql reports one unresolved arkwarden-authored root thread → the gate
     // must reject the approval before any createReview call.
     const createReview = vi.fn();
@@ -828,7 +828,7 @@ describe("CreatePullRequestReviewTool", () => {
         pull_number: 5,
         approved: true,
       }),
-    ).rejects.toThrow(/cannot approve: 1 unresolved Arkwarden review thread/);
+    ).rejects.toThrow(/cannot approve: 1 unresolved ArkWarden review thread/);
     expect(createReview).not.toHaveBeenCalled();
   });
 
@@ -876,7 +876,7 @@ describe("CreatePullRequestReviewTool", () => {
     expect(createReview).toHaveBeenCalledWith(expect.objectContaining({ event: "APPROVE" }));
   });
 
-  it("allows an approval once all Arkwarden threads are resolved (gate passes)", async () => {
+  it("allows an approval once all ArkWarden threads are resolved (gate passes)", async () => {
     // default makeCtx graphql returns no outstanding threads.
     const createReview = vi.fn().mockResolvedValue(reviewResponse(70));
     const ctx = makeCtx({
@@ -1355,7 +1355,7 @@ describe("CreatePullRequestReviewTool", () => {
   });
 
   it("withholds an inline comment that duplicates an open review thread", async () => {
-    // one unresolved Arkwarden thread already anchored at src/foo.ts:11 RIGHT
+    // one unresolved ArkWarden thread already anchored at src/foo.ts:11 RIGHT
     const graphql = vi.fn(async () => ({
       repository: {
         pullRequest: {

@@ -19,7 +19,7 @@ on:
 
 # Least privilege: read the code; no write scopes — the audit opens nothing.
 # (To enable the signed evidence bundle below, also grant `id-token: write` here
-# — it lets Arkwarden sign the evidence with the workflow's OIDC identity.)
+# — it lets ArkWarden sign the evidence with the workflow's OIDC identity.)
 permissions:
   contents: read
   # id-token: write   # uncomment for ARKWARDEN_KEYLESS_SIGNING (Sigstore) below
@@ -63,7 +63,7 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden compliance audit
+      - name: ArkWarden compliance audit
         id: audit
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:

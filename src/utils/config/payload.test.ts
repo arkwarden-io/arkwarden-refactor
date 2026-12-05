@@ -656,7 +656,7 @@ describe("withLanguageDirective", () => {
     expect(out).toContain("German");
     // it must fence off identifiers/code and keep the product names verbatim.
     expect(out).toMatch(/PROSE ONLY/);
-    expect(out).toMatch(/Arkwarden, Remediate/);
+    expect(out).toMatch(/ArkWarden, Remediate/);
   });
 });
 

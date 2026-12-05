@@ -1,6 +1,6 @@
 # Example: scheduled + on-demand Terraform remediation.
 #
-# Arkwarden scans the repo's Terraform, fixes the highest-severity concern with
+# ArkWarden scans the repo's Terraform, fixes the highest-severity concern with
 # the minimal correct change, validates it, and opens ONE scoped PR that proves
 # the fix ✗ → ✓ by re-scanning the branch. It never auto-merges.
 #
@@ -72,7 +72,7 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           # mode: remediate ships a vetted built-in prompt, so no `prompt:` is needed

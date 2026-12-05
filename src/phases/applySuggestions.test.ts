@@ -213,7 +213,7 @@ describe("runApplyCommand", () => {
       parents: [HEAD],
       message:
         "Apply 1 proven review suggestion\n\n" +
-        "Each was proved by Arkwarden's re-scan of aaaaaaa; requested by @dev in #39.",
+        "Each was proved by ArkWarden's re-scan of aaaaaaa; requested by @dev in #39.",
     });
     expect(calls.updateRef.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ ref: "heads/pr/provider", force: false }),

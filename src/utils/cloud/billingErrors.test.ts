@@ -34,7 +34,7 @@ describe("formatBillingErrorSummary", () => {
       new BillingError("x", { code: "router_requires_card" }),
       "acme",
     );
-    expect(msg).toContain("**Add a card to start using Arkwarden Router.**");
+    expect(msg).toContain("**Add a card to start using ArkWarden Router.**");
     expect(msg).toContain("https://arkwarden.io/console/acme#model-access");
   });
 
@@ -97,7 +97,7 @@ describe("formatBillingErrorSummary", () => {
 
   it("renders the empty-balance default branch", () => {
     const msg = formatBillingErrorSummary(new BillingError("x"), "acme");
-    expect(msg).toContain("**Your Arkwarden balance is empty.**");
+    expect(msg).toContain("**Your ArkWarden balance is empty.**");
     expect(msg).toContain("https://arkwarden.io/console/acme#billing");
   });
 

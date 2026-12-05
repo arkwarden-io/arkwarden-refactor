@@ -182,7 +182,7 @@ function render(packages) {
   const out = [
     "# Third-party notices",
     "",
-    "Arkwarden Refactor is licensed under the AGPL-3.0-or-later (see `LICENSE`). Its",
+    "ArkWarden Refactor is licensed under the AGPL-3.0-or-later (see `LICENSE`). Its",
     "published bundle (`dist/`) inlines the third-party packages below. Their licence",
     "texts and copyright notices are reproduced here, as those licences require.",
     "",

@@ -2,14 +2,14 @@
 
 ## Our pledge
 
-We want participation in the Arkwarden project to be a respectful, harassment-free
+We want participation in the ArkWarden project to be a respectful, harassment-free
 experience for everyone, regardless of background or identity. We expect all
 contributors, maintainers, and participants to act professionally and considerately
 in all project spaces — issues, pull requests, discussions, and any other channel.
 
 ## Our standard
 
-Arkwarden adopts the **[Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/)**
+ArkWarden adopts the **[Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/)**
 as its code of conduct. Please read it — it defines the expected behaviour, the
 responsibilities of maintainers, the scope, and the enforcement guidelines in full.
 

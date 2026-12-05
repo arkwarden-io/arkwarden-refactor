@@ -1,8 +1,8 @@
-# arkwarden-refactor — Arkwarden Refactor
+# arkwarden-refactor — ArkWarden Refactor
 
 TypeScript ESM GitHub Action + CLI, bundled with esbuild, **pnpm**, Biome, Vitest,
 Stryker mutation testing, Docker for local dogfooding. AGPL-3.0. Sibling repo:
-`../arkwarden-cloud` (Arkwarden Cloud). Node **24**, pnpm **11** (`engines`).
+`../arkwarden-cloud` (ArkWarden Cloud). Node **24**, pnpm **11** (`engines`).
 
 **Package manager is pnpm here, npm in the Cloud repo** — intentional, not drift.
 Install with `pnpm install --frozen-lockfile`.

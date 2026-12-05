@@ -1,17 +1,17 @@
-# Example: the DOGFOOD recipe — run Arkwarden on a real Terraform repo on a
+# Example: the DOGFOOD recipe — run ArkWarden on a real Terraform repo on a
 # schedule and measure the P1 "done-when": ≥80% of merged remediation PRs need NO
 # hand-edit, sustained over two consecutive weeks.
 #
 # Point this at the sanctioned dogfood target (terraform-aws-repo-examples), NOT
 # at production infra. Each run opens a small, bounded batch of fix PRs; a human
-# reviews + merges them; Arkwarden Cloud records whether each merge needed
+# reviews + merges them; ArkWarden Cloud records whether each merge needed
 # edits. That record is made server-side, not by this workflow: the run that
 # OPENS a PR is long finished by the time a human merges it, so only the Cloud is
 # still around to observe the close. `npm run dogfood:metrics` (in arkwarden-cloud)
 # reads those outcomes and prints the gate verdict.
 #
 # The merge-without-edit RATE is what proves the Action is good enough to ship the
-# Arkwarden Refactor confidently — it's an OUTCOME only real review-and-merge over time
+# ArkWarden Refactor confidently — it's an OUTCOME only real review-and-merge over time
 # produces; this workflow + the metrics script are the instrument, not the result.
 #
 # Copy into .github/workflows/ of the dogfood repo. Third-party actions below are

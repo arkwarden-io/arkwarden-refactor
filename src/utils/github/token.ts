@@ -112,7 +112,7 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // external token takes precedence - use for both git and MCP
   if (externalToken) {
     mcpTokenValue = externalToken;
-    // the user supplied this to keep Arkwarden out of their GitHub trust path
+    // the user supplied this to keep ArkWarden out of their GitHub trust path
     withholdFromCloud(externalToken);
 
     if (isGitHubActions) {

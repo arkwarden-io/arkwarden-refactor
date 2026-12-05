@@ -22,7 +22,7 @@ const sharedConfig = {
   // Bundle all dependencies — the GitHub Actions runtime has no node_modules.
   // EXCEPTION: these three are optional schema-adapter peers that `xsschema`
   // (reached via fastmcp's `toJsonSchema`) lazily imports ONLY for projects that
-  // validate with valibot / effect-schema / sury. Arkwarden validates with
+  // validate with valibot / effect-schema / sury. ArkWarden validates with
   // arktype, so they are never loaded at runtime; marking them external stops
   // esbuild from trying to bundle (and failing to resolve) adapter code nothing
   // here uses. They are intentionally NOT declared as dependencies for the same

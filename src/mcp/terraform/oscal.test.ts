@@ -55,7 +55,7 @@ function build(cw: CrosswalkReport) {
   });
 }
 
-/** the OSCAL prop namespace a consumer keys the Arkwarden-specific props off. */
+/** the OSCAL prop namespace a consumer keys the ArkWarden-specific props off. */
 const NS = "https://arkwarden.io/ns/oscal";
 
 /**

@@ -4,7 +4,7 @@ import { resolveApiUrl } from "#app/utils/cloud/cloudFetchCore";
 import { cloudEnv } from "#app/utils/processEnv";
 
 /**
- * resolve the Arkwarden API base URL. validation (https enforcement, the
+ * resolve the ArkWarden API base URL. validation (https enforcement, the
  * bearer-credential host allowlist, API_ALLOWED_HOSTS) lives in
  * cloudFetchCore.ts so the stdlib-only post hook enforces the same policy.
  */
@@ -15,7 +15,7 @@ export function getApiUrl(): string {
 }
 
 /**
- * Whether a real Arkwarden backend is configured.
+ * Whether a real ArkWarden backend is configured.
  *
  * Standalone BYOK runs (the OSS default) leave `API_URL` unset — `getApiUrl`
  * then falls back to the marketing host, which serves no API. The dormant

@@ -2,7 +2,7 @@
 #
 # A "real-world" shape:
 #   • workflow_dispatch inputs    → tune severity / PR count at run time.
-#   • mode: remediate             → uses Arkwarden's vetted built-in standard
+#   • mode: remediate             → uses ArkWarden's vetted built-in standard
 #                                   (security → correctness → style → tagging →
 #                                   cost). The prompt is Action-owned for a pinned
 #                                   mode — you don't (and can't) author it here.
@@ -85,7 +85,7 @@ jobs:
 
       # Optional: conftest (OPA) powers the `policy_check` gate. If your repo ships
       # Rego under ./policy AND a terraform plan JSON is present (needs cloud creds
-      # — see the README's plan-gate OIDC note), Arkwarden runs the policy and
+      # — see the README's plan-gate OIDC note), ArkWarden runs the policy and
       # treats a denial as a stop-sign. Without a plan, policy_check degrades green.
       - name: Install conftest
         run: |
@@ -102,7 +102,7 @@ jobs:
           rm -f "$file" checksums.txt
 
       # ── run the remediator ───────────────────────────────────────────────────
-      - name: Arkwarden remediate
+      - name: ArkWarden remediate
         uses: arkwarden-io/arkwarden-refactor@v0.1 # the published action (pin a SHA for stricter control)
         with:
           mode: remediate
@@ -133,7 +133,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
 
       # ── publish the scan to the Security tab ─────────────────────────────────
-      # Arkwarden's terraform_emit_sarif writes ./arkwarden.sarif when the run
+      # ArkWarden's terraform_emit_sarif writes ./arkwarden.sarif when the run
       # produces a scan. `if: always()` so it uploads even when no PR was opened.
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('arkwarden.sarif') != ''

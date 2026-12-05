@@ -143,7 +143,7 @@ async function installClaudeCli(): Promise<string> {
 
 /**
  * Native claude-code tools that execute arbitrary shell/code and therefore
- * bypass Arkwarden's security boundary (the restricted MCP `shell` tool with a
+ * bypass ArkWarden's security boundary (the restricted MCP `shell` tool with a
  * filtered, secret-free env). These run inside the agent process with full env,
  * so leaving any of them enabled defeats both `shell: "disabled"` AND the
  * env-filtering that the MCP shell relies on even when shell is enabled.
@@ -1707,7 +1707,7 @@ export const claude = agent({
     // AWS_REGION are already in process.env from the workflow's `env:` block.
     // see https://docs.claude.com/en/docs/claude-code/amazon-bedrock.
     //
-    // we only force CLAUDE_CODE_USE_BEDROCK=1 when this is an Arkwarden-routed
+    // we only force CLAUDE_CODE_USE_BEDROCK=1 when this is an ArkWarden-routed
     // bedrock run; if the user has set the env var manually for some other
     // reason (e.g. always-Bedrock org policy), `...process.env` already
     // carries it through and we don't disturb it.

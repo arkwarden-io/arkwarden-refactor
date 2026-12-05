@@ -239,8 +239,8 @@ export interface AgentRunContext {
    */
   graceReserve?: RunQuotas | undefined;
   /**
-   * Arkwarden API JWT scoped to this run. agents only need this when they
-   * have to write state back to Arkwarden mid-run (today: opencode.ts uses
+   * ArkWarden API JWT scoped to this run. agents only need this when they
+   * have to write state back to ArkWarden mid-run (today: opencode.ts uses
    * it to seed the post-hook's writeback envelope for Codex auth refresh).
    * empty string when the run wasn't context-resolved (e.g. local dry-runs).
    */

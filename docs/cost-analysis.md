@@ -1,6 +1,6 @@
 # Cost analysis — the idle floor
 
-Arkwarden publishes one cost number, and refuses to publish the one you might expect.
+ArkWarden publishes one cost number, and refuses to publish the one you might expect.
 
 The **idle floor** is what a configuration bills at *zero traffic*: the charges that accrue because
 a resource exists, before a single request, byte or query. It is not a monthly estimate, and

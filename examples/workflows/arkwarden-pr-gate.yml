@@ -1,4 +1,4 @@
-name: Arkwarden PR Security Gate
+name: ArkWarden PR Security Gate
 
 # Blocks a pull request that INTRODUCES a new high/critical Terraform security
 # finding — without flooding on a messy repo's pre-existing backlog. Runs a
@@ -67,7 +67,7 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden assess
+      - name: ArkWarden assess
         id: assess
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
@@ -97,7 +97,7 @@ jobs:
           TOTAL_COUNT: ${{ steps.assess.outputs.findings-count }}
         run: |
           if [ "$GATE" = "fail" ]; then
-            echo "::error::Arkwarden gate failed — this PR introduces a new high/critical Terraform finding."
+            echo "::error::ArkWarden gate failed — this PR introduces a new high/critical Terraform finding."
             echo "New findings: $NEW_COUNT (total: $TOTAL_COUNT)"
             echo "See the Security → Code scanning tab for details, or run the Remediate workflow to open a fix PR."
           else

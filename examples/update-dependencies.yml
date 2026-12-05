@@ -1,6 +1,6 @@
 # Example: upgrade stale Terraform provider/module versions, with a proof.
 #
-# Arkwarden turns the version-currency ADVISORY into action: it bumps outdated or
+# ArkWarden turns the version-currency ADVISORY into action: it bumps outdated or
 # unpinned provider + module versions and opens ONE scoped PR per provider/module
 # that PROVES the bump is safe. A constraint-only bump (patch/minor, or pinning a
 # floating version) is behaviour-preserving and proven by the keys-free
@@ -67,7 +67,7 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           mode: updatedependencies

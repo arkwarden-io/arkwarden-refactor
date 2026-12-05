@@ -1,7 +1,7 @@
 # Example: multi-language IaC assessment — one read-only scan across Terraform
 # AND the other IaC formats your scanners already parse.
 #
-# Arkwarden's Assess pillar is Terraform-first but reads every IaC language Trivy
+# ArkWarden's Assess pillar is Terraform-first but reads every IaC language Trivy
 # and Checkov understand: CloudFormation, Kubernetes, Helm, Dockerfile, Azure
 # ARM/Bicep, Serverless and Ansible — plus OpenTofu (.tf and .tofu). One run
 # reports posture, a compliance crosswalk, and a per-language breadth block over
@@ -9,7 +9,7 @@
 #
 # IMPORTANT — the moat is intact: this multi-language coverage is ASSESS ONLY.
 # The proven ✗→✓ fix loop (Remediate) stays Terraform-specific, because the fix +
-# equivalence machinery is Terraform-specific and Arkwarden never fakes a proof
+# equivalence machinery is Terraform-specific and ArkWarden never fakes a proof
 # for a format it can't verify. Non-Terraform findings are assessed and reported;
 # fix them by hand. A detected language no scanner can read (e.g. Pulumi programs,
 # which need the Pulumi engine + a backend) is surfaced as an honest coverage gap,

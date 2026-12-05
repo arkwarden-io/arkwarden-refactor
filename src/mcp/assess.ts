@@ -44,7 +44,7 @@ import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/pro
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /**
- * Assess pillar — the read-only product. Arkwarden's scanner
+ * Assess pillar — the read-only product. ArkWarden's scanner
  * engine has two modes off ONE codebase: Remediate = engine + fix loop + verify;
  * **Assess = engine, read-only**. This surfaces that read-only half as a
  * first-class deliverable: run the deterministic scanners, normalise into the

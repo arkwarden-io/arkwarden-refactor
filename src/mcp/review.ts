@@ -823,12 +823,12 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       // INVARIANT: never approve a PR while ANY outstanding, unaddressed
-      // Arkwarden finding remains open — even on an incremental commit that
+      // ArkWarden finding remains open — even on an incremental commit that
       // introduces no NEW issues. The approval verdict is otherwise just the
       // agent's `approved` boolean with zero verification, and the
       // incremental-review framing biases the agent toward the latest diff, so a
       // prior unresolved thread outside the delta could slip an approval through.
-      // Enforce it mechanically against the FULL set of open Arkwarden-originated
+      // Enforce it mechanically against the FULL set of open ArkWarden-originated
       // review threads. Applies regardless of prApproveEnabled — a downgrade to
       // COMMENT would still leave a misleading "no issues" body on a PR that has
       // unresolved findings.

@@ -86,7 +86,7 @@ Nothing is written to disk. The tool returns content; a human commits it.
 
 ## Verify it yourself
 
-The tool self-tested the rule's **semantics**. It did not *execute* the emitted text — Arkwarden
+The tool self-tested the rule's **semantics**. It did not *execute* the emitted text — ArkWarden
 bundles neither OPA nor tfpolicy, so it says so (`asserts` / `does_not_assert`) rather than implying
 otherwise. Closing that gap is two commands:
 

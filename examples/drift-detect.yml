@@ -22,7 +22,7 @@
 # attribute name does not give it away is not caught — see docs/security-model.md.
 #
 # With NO plan artifact the run reports INCONCLUSIVE — never a false "no drift".
-# (Letting Arkwarden plan against live state itself would put the cloud role
+# (Letting ArkWarden plan against live state itself would put the cloud role
 # back in the agent's job; this example deliberately does not offer that.)
 #
 # Trust: the `plan` job runs YOUR repository's Terraform with the cloud role, so it
@@ -144,14 +144,14 @@ jobs:
           name: arkwarden-redacted-plan
           path: ${{ runner.temp }}/redacted-plan
 
-      - name: Arkwarden drift detect
+      - name: ArkWarden drift detect
         id: drift
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Zero-credential: Arkwarden reads the redacted plan produced above and
+          # Zero-credential: ArkWarden reads the redacted plan produced above and
           # never touches the cloud itself.
           ARKWARDEN_PLAN_JSON_PATH: ${{ runner.temp }}/redacted-plan/plan.json
 
@@ -161,4 +161,4 @@ jobs:
         env:
           DRIFTED: ${{ steps.drift.outputs.drifted_resources }}
         run: |
-          echo "::warning::Arkwarden detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."
+          echo "::warning::ArkWarden detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."

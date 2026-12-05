@@ -2,7 +2,7 @@
 //
 // THIS IS WHY `CODEX_AUTH_JSON` HAS TO LIVE IN ARKWARDEN'S OWN SECRET STORE,
 // NOT IN GITHUB ACTIONS SECRETS. The refresh chain rotates on every use; this
-// PUTs the rotated chain back to Arkwarden Postgres so the next run starts
+// PUTs the rotated chain back to ArkWarden Postgres so the next run starts
 // from a fresh token. GH Actions secrets are read-only at runtime — there is
 // no API to write them back from inside a job — so a token stashed there
 // silently goes stale on the first refresh and the next run fails.
@@ -54,7 +54,7 @@ type WritebackState = {
 };
 
 /**
- * Persist a refreshed Codex auth chain back to the Arkwarden secret store.
+ * Persist a refreshed Codex auth chain back to the ArkWarden secret store.
  *
  * Never throws: the caller is a `post:` hook running after the job has already
  * reported its result.

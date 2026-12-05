@@ -1,6 +1,6 @@
 /**
  * Ed25519-signs the release SBOM (`arkwarden.cdx.json`) so a consumer can prove the
- * dependency inventory they hold is the one Arkwarden published — the signing companion
+ * dependency inventory they hold is the one ArkWarden published — the signing companion
  * to `generate-sbom.ts`. `npm publish --provenance` + `attest-build-provenance` already
  * bind the SBOM to *this build*; this adds an offline, key-based signature verifiable
  * with nothing but the public key, mirroring Cloud's `EVIDENCE_SIGNING_KEY` story and

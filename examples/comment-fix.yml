@@ -1,13 +1,13 @@
 # Example: trigger a fix from a PR/issue comment.
 #
-# Comment `@arkwarden fix …` on an issue or PR and Arkwarden scopes the run to
+# Comment `@arkwarden fix …` on an issue or PR and ArkWarden scopes the run to
 # what you asked:
 #   @arkwarden fix #<concern-id>        — fix exactly one concern
 #   @arkwarden fix all high-severity    — fix every concern at/above a severity
 #   @arkwarden fix main.tf              — fix one file's group
 #   @arkwarden fix all                  — fix everything (still bounded by max_prs)
 #
-# The comment body is forwarded as `command`; Arkwarden parses the `@arkwarden fix …` scope.
+# The comment body is forwarded as `command`; ArkWarden parses the `@arkwarden fix …` scope.
 
 name: arkwarden-comment-fix
 
@@ -64,11 +64,11 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
-          # Forward the comment — Arkwarden reads the `@arkwarden fix …` scope from it.
+          # Forward the comment — ArkWarden reads the `@arkwarden fix …` scope from it.
           command: ${{ github.event.comment.body }}
           # restricted: feature-branch push only — enough to open a PR. The comment
           # body is untrusted text, so keep the blast radius narrow (no direct

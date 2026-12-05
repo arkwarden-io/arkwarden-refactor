@@ -1,14 +1,14 @@
-# Arkwarden Refactor
+# ArkWarden Refactor
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
 [![Version](https://img.shields.io/badge/version-0.1.0)](package.json) <!-- x-release-please-version -->
 
-**Arkwarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
+**ArkWarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
 > 🌐 **Languages:** [🇩🇪 Deutsch](docs/i18n/README.de.md) · [🇪🇸 Español](docs/i18n/README.es.md) · [🇵🇱 Polski](docs/i18n/README.pl.md) · [🇷🇴 Română](docs/i18n/README.ro.md) — condensed summaries; this English README is canonical.
 
-Arkwarden Refactor is the open-source ([AGPL-3.0](#licence)) part of Arkwarden: a GitHub Action and
+ArkWarden Refactor is the open-source ([AGPL-3.0](#licence)) part of ArkWarden: a GitHub Action and
 agent runtime that runs in your CI. Point it at a repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
 reviewable pull request per concern** that fixes the issue and **proves it fixed** by re-scanning the
 branch (✗ → ✓). It never auto-merges — a human always reviews.
@@ -30,7 +30,7 @@ branch (✗ → ✓). It never auto-merges — a human always reviews.
 ## Quickstart
 
 ```yaml
-name: Arkwarden — Terraform remediation
+name: ArkWarden — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -55,7 +55,7 @@ jobs:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
@@ -86,14 +86,14 @@ flowchart LR
 ```
 
 **Scanners find the problem, the agent applies the minimal fix, and the scanners verify it** before a
-single PR is opened. Coverage is inherited, not reinvented: findings come from the scanners Arkwarden
+single PR is opened. Coverage is inherited, not reinvented: findings come from the scanners ArkWarden
 runs (Checkov's 1,000+ policies, Trivy's AVD checks, tflint's provider rulesets, `fmt`/`validate`), so
 new upstream checks show up the day you update the scanner. The PR's **Validation (✗ → ✓)** section is
-the part you can trust without trusting Arkwarden — re-run the same scanners on the branch and
+the part you can trust without trusting ArkWarden — re-run the same scanners on the branch and
 reproduce it. Higher-risk fixes (a regression, a stateful destroy/replace, a large blast radius, a
 non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 
-## How Arkwarden compares
+## How ArkWarden compares
 
 |                                              | Reports findings |   Fixes the code   |   Proves the fix   |      Opens a PR      | Auto-merges |
 | -------------------------------------------- | :--------------: | :----------------: | :----------------: | :------------------: | :---------: |
@@ -101,13 +101,13 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 | **Plan orchestrators** (Atlantis, Digger)    |        ❌        |         ❌         |         ❌         |  comments on yours   |     ❌      |
 | **Dependency bots** (Dependabot, Renovate)   |    ✅ (deps)     | ✅ (version bumps) |         ❌         |          ✅          |  optional   |
 | **Auto-fix AI bots**                         |     partial      |         ✅         |       rarely       |          ✅          |    often    |
-| **Arkwarden**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
+| **ArkWarden**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
 
 ## Modes
 
 A run is one **mode** — the verb it performs. Pin it with the `mode:` input for a deterministic CI
 run (the Terraform CI modes ship an Action-owned prompt that a workflow can't override), or omit it
-to let Arkwarden pick from the trigger. Full reference: **<https://arkwarden.io/docs/modes>**.
+to let ArkWarden pick from the trigger. Full reference: **<https://arkwarden.io/docs/modes>**.
 
 | Mode | Commits? | What it does |
 | --- | :---: | --- |
@@ -124,7 +124,7 @@ to let Arkwarden pick from the trigger. Full reference: **<https://arkwarden.io/
 | **CostOptimization** | ✅ | infracost-quantified rightsizing PRs (needs `INFRACOST_API_KEY`). |
 
 Plus general verbs auto-selected from the trigger — **Build**, **Review**, **IncrementalReview**,
-**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. Arkwarden
+**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. ArkWarden
 **never auto-merges** — every PR is left for human review.
 
 ### Signed evidence
@@ -152,8 +152,8 @@ Without the secret nothing breaks — artefacts honestly record `"signature": nu
 #### Signed evidence bundle — keyless, kept by the Cloud
 
 For evidence with no key to manage, set `ARKWARDEN_KEYLESS_SIGNING: true` on a GitHub Actions run that
-emits evidence, with `id-token: write` on the job. At the end of the run Arkwarden collects the files
-the emit tools wrote (`terraform_emit_evidence`, `_oscal`, `_vex`), in the format every Arkwarden engine
+emits evidence, with `id-token: write` on the job. At the end of the run ArkWarden collects the files
+the emit tools wrote (`terraform_emit_evidence`, `_oscal`, `_vex`), in the format every ArkWarden engine
 shares:
 
 - a **flat directory** of those files and a `manifest.json` (schema `arkwarden/evidence-manifest/v1`,
@@ -170,7 +170,7 @@ Only a file that still holds what its tool wrote is signed; one the agent edited
 and named in the log. The signature is made by the job, so a job that redeems a run-token claim (the
 split-job form, which drops the job's OIDC identity) can not sign: it says so and uploads nothing.
 
-The bundle is then uploaded to Arkwarden Cloud with the run's token (`POST /api/v1/evidence`, each
+The bundle is then uploaded to ArkWarden Cloud with the run's token (`POST /api/v1/evidence`, each
 file `PUT` to its signed URL, then completion), where the Cloud verifies the signature, the certificate's
 repository, commit and workflow run, re-hashes what it stored against `SHA256SUMS`, and keeps it for the
 plan's retention (Team 365 days, Enterprise 1095). A plan with no hosted evidence gets a notice, any other
@@ -197,7 +197,7 @@ Signing writes the workflow's identity into the public Rekor log, which is why i
 [fulcio]: https://github.com/sigstore/fulcio
 [rekor]: https://github.com/sigstore/rekor
 
-#### Verifying Arkwarden itself
+#### Verifying ArkWarden itself
 
 Evidence over trust applies to us too: don't take the release on faith, check it. Every version tag
 publishes a signed inventory of what went into it, attached to the GitHub Release.
@@ -245,7 +245,7 @@ machine-generated references next to the code.
 | [Native rules](docs/native-rules.md)             | The `source: arkwarden` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
 | [MCP server (local)](docs/mcp.md)                | `arkwarden mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://arkwarden.io/docs/mcp>            |
-| Arkwarden MCP server                           | `npx -y @arkwarden/mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://arkwarden.io/docs/mcp-cloud>      |
+| ArkWarden MCP server                           | `npx -y @arkwarden/mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://arkwarden.io/docs/mcp-cloud>      |
 | [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://arkwarden.io/docs/tools>          |
 | [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |
 
@@ -257,7 +257,7 @@ machine-generated references next to the code.
 
 ## Contributing
 
-Contributions are welcome. Arkwarden standardises on **Node 24** and **pnpm 11**:
+Contributions are welcome. ArkWarden standardises on **Node 24** and **pnpm 11**:
 
 ```bash
 corepack enable
@@ -303,13 +303,13 @@ steps and the supported-version window.
 
 ## Security
 
-Arkwarden runs AI coding agents with write access to repositories and CI secrets, and is positioned for
+ArkWarden runs AI coding agents with write access to repositories and CI secrets, and is positioned for
 security- and compliance-sensitive use. **Please don't open public issues for vulnerabilities** — report
 them privately via [GitHub Security Advisories](https://github.com/arkwarden-io/arkwarden-refactor/security/advisories/new).
 See [`SECURITY.md`](SECURITY.md) for scope, supported versions, and response targets.
 
 ## Licence
 
-Arkwarden is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
+ArkWarden is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
 
-A commercial licence is also available for organisations that cannot use Arkwarden under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@arkwarden.io](mailto:contact@arkwarden.io).
+A commercial licence is also available for organisations that cannot use ArkWarden under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@arkwarden.io](mailto:contact@arkwarden.io).

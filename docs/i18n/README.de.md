@@ -1,14 +1,14 @@
 <!-- ARKWARDEN_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
 
-# Arkwarden
+# ArkWarden
 
 > 🌐 **Sprachen:** [English (Original)](../../README.md) · **Deutsch** · [Español](README.es.md) · [Polski](README.pl.md) · [Română](README.ro.md)
 >
 > _Diese Übersetzung ist eine gekürzte Kurzfassung, die nur der Orientierung dient. Verbindlich und vollständig ist die [englische README](../../README.md); die gesamte Dokumentation liegt unter <https://arkwarden.io/docs> vor._
 
-**Arkwarden bringt Ihr Terraform automatisch auf Best Practice — als überprüfbare Pull Requests.**
+**ArkWarden bringt Ihr Terraform automatisch auf Best Practice — als überprüfbare Pull Requests.**
 
-Arkwarden ist eine quelloffene ([AGPL-3.0](../../README.md#licence)) GitHub Action und Agent-Laufzeit. Richten Sie sie auf ein Repository, scannt sie das Terraform mit deterministischen Standard-Werkzeugen und öffnet dann **einen einzigen, überprüfbaren Pull Request pro Concern**, der das Problem behebt und den Fix **beweist**, indem der Branch erneut gescannt wird (✗ → ✓). Es merged niemals automatisch — ein Mensch prüft immer.
+ArkWarden ist eine quelloffene ([AGPL-3.0](../../README.md#licence)) GitHub Action und Agent-Laufzeit. Richten Sie sie auf ein Repository, scannt sie das Terraform mit deterministischen Standard-Werkzeugen und öffnet dann **einen einzigen, überprüfbaren Pull Request pro Concern**, der das Problem behebt und den Fix **beweist**, indem der Branch erneut gescannt wird (✗ → ✓). Es merged niemals automatisch — ein Mensch prüft immer.
 
 - **Es beweist seine eigenen Fixes.** Der PR-Text hält `✗ → ✓ <rule> resolved` fest, erzeugt durch erneutes Ausführen derselben deterministischen Scanner auf dem Branch. Jeder kann es reproduzieren — Nachweis, keine Behauptung.
 - **Werkzeuge entscheiden, das LLM assistiert.** Findings stammen aus `terraform fmt`/`validate`, tflint, Trivy und Checkov — nicht aus der Meinung des Modells. Der Agent wendet nur den minimalen, eng begrenzten Fix an.
@@ -20,7 +20,7 @@ Arkwarden ist eine quelloffene ([AGPL-3.0](../../README.md#licence)) GitHub Acti
 ## Schnellstart
 
 ```yaml
-name: Arkwarden — Terraform remediation
+name: ArkWarden — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -45,7 +45,7 @@ jobs:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
@@ -74,7 +74,7 @@ flowchart LR
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Die Scanner finden das Problem, der Agent wendet den minimalen Fix an, und die Scanner verifizieren ihn** — bevor ein einziger PR geöffnet wird. Die Abdeckung ist geerbt, nicht neu erfunden: Findings stammen aus den Scannern, die Arkwarden ausführt (Checkovs 1.000+ Policies, Trivys AVD-Checks, tflints Provider-Regelsätze, `fmt`/`validate`), sodass neue Upstream-Checks am selben Tag erscheinen, an dem Sie den Scanner aktualisieren. Der Abschnitt **Validation (✗ → ✓)** des PR ist der Teil, dem Sie vertrauen können, ohne Arkwarden zu vertrauen — führen Sie dieselben Scanner auf dem Branch erneut aus und reproduzieren Sie ihn. Höher-riskante Fixes (eine Regression, ein Stateful-Destroy/Replace, ein großer Blast-Radius, ein nicht-deterministischer Plan) erhalten ein `> [!CAUTION]`-Banner und ein `needs-human`-Label.
+**Die Scanner finden das Problem, der Agent wendet den minimalen Fix an, und die Scanner verifizieren ihn** — bevor ein einziger PR geöffnet wird. Die Abdeckung ist geerbt, nicht neu erfunden: Findings stammen aus den Scannern, die ArkWarden ausführt (Checkovs 1.000+ Policies, Trivys AVD-Checks, tflints Provider-Regelsätze, `fmt`/`validate`), sodass neue Upstream-Checks am selben Tag erscheinen, an dem Sie den Scanner aktualisieren. Der Abschnitt **Validation (✗ → ✓)** des PR ist der Teil, dem Sie vertrauen können, ohne ArkWarden zu vertrauen — führen Sie dieselben Scanner auf dem Branch erneut aus und reproduzieren Sie ihn. Höher-riskante Fixes (eine Regression, ein Stateful-Destroy/Replace, ein großer Blast-Radius, ein nicht-deterministischer Plan) erhalten ein `> [!CAUTION]`-Banner und ein `needs-human`-Label.
 
 ---
 

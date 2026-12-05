@@ -1,5 +1,5 @@
 /**
- * The NATIVE rule pack — the small set of findings Arkwarden produces itself,
+ * The NATIVE rule pack — the small set of findings ArkWarden produces itself,
  * rather than normalising out of trivy / checkov / tflint.
  *
  * WHY A NATIVE SOURCE AT ALL. Everything else here is deliberately a

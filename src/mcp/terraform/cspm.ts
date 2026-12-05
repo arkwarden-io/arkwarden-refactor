@@ -28,7 +28,7 @@ import { neutralizeCapped, neutralizeCappedOptional } from "#app/mcp/untrustedCo
  * Ingest EXTERNAL findings — a CSPM / cloud-security alert feed the customer already
  * produces (Wiz, Orca, Prisma, or any tool) — and tie each alert back to the exact
  * Terraform resource in the repo, so a runtime cloud finding can enter the normal
- * remediation loop WITHOUT Arkwarden ever holding a cloud credential. The customer's
+ * remediation loop WITHOUT ArkWarden ever holding a cloud credential. The customer's
  * CSPM holds the creds and emits the alerts; we only consume its output.
  *
  * The crux is the mapping: a CSPM alert is keyed by a live cloud resource (an ARN /
@@ -38,7 +38,7 @@ import { neutralizeCapped, neutralizeCappedOptional } from "#app/mcp/untrustedCo
  * in code are reported separately (never silently dropped, never fabricated).
  *
  * Provenance: a mapped alert becomes a `reviewer`-source concern (the existing class
- * for findings whose originating tool Arkwarden does not re-run). It is therefore
+ * for findings whose originating tool ArkWarden does not re-run). It is therefore
  * honestly `not-code-verifiable` by the `✗→✓` re-scan — the same treatment a
  * reviewer/tfsec finding gets — unless its misconfig class also fires a local scanner
  * rule. Pure: no filesystem, no network (the tool wrapper supplies the file bodies).

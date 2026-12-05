@@ -2,7 +2,7 @@
 
 # Refactor fixture corpus
 
-Ground-truth Terraform trees for the module standardisation in Arkwarden Refactor. Each fixture is a **complete, self-contained Terraform repo** that the harness runs real `terraform` and real scanners against.
+Ground-truth Terraform trees for the module standardisation in ArkWarden Refactor. Each fixture is a **complete, self-contained Terraform repo** that the harness runs real `terraform` and real scanners against.
 
 > **Not to be confused with `../../fixtures/`** (repo root). That directory holds *scanner eval targets* — deliberately-vulnerable Terraform used by `pnpm eval:scan` to measure detection drift against a committed baseline. This directory holds *refactor oracles*: before/after trees that prove a conversion preserves behaviour.
 
