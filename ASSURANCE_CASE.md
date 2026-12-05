@@ -348,7 +348,7 @@ against. It is not a benchmark, and it does not predict recall or precision on r
 
 - **Run.** The `Eval scan` workflow, run `37512518505`, 2026-10-06, on pull request #75 (merged the
   same day).
-- **Toolchain.** Terraform 1.17.3 (`fmt` and `validate`), TFLint 0.66.0, Trivy 0.74.0, Checkov
+- **Toolchain.** Terraform 1.17.3 (`fmt` and `validate`), TFLint 0.66.0, Trivy 0.76.2, Checkov
   3.3.22 — the pins the shipped image uses — plus the Action's own native rules at that commit.
 - **What is counted.** Recall is declared defects detected at or above their declared minimum
   severity, over the declared defects a covering scanner ran for. Precision is matched findings over

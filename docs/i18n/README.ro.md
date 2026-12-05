@@ -46,7 +46,7 @@ jobs:
           tflint_version: v0.66.0
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov==3.3.22
 
       - name: Run ArkWarden

@@ -87,7 +87,7 @@ RUN mkdir -p /etc/apt/keyrings \
 # (README.md, docs/i18n/README.<lang>.md, examples/**); update both together.
 ARG TF_VERSION=1.17.3
 ARG TFLINT_VERSION=v0.66.0
-ARG TRIVY_VERSION=v0.74.0
+ARG TRIVY_VERSION=v0.76.2
 ARG CHECKOV_VERSION=3.3.22
 
 RUN ARCH="$(dpkg --print-architecture)" \
