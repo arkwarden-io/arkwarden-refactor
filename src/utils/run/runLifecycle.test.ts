@@ -393,6 +393,30 @@ describe("finalizeSuccessRun — findings outputs", () => {
     expect(outputValue("findings-gate")).toBe("inconclusive");
   });
 
+  it("emits inconclusive, not pass, when the org's Cloud policy never arrived", async () => {
+    // the required controls were judged as an empty list: a pass would vouch for nothing
+    const input = finalizeInput(scanned([], { policyRules: null }));
+    await finalizeSuccessRun(input);
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+    expect(inconclusiveGateFailure(input.toolState, true)).toContain("Cloud policy");
+  });
+
+  it("still emits pass when the org's Cloud policy was applied, even with no rules", async () => {
+    await finalizeSuccessRun(finalizeInput(scanned([], { policyRules: [] })));
+    expect(outputValue("findings-gate")).toBe("pass");
+  });
+
+  it("keeps a fail a fail when the org's Cloud policy never arrived", async () => {
+    vi.mocked(evaluateGate).mockReturnValueOnce({
+      newConcerns: [],
+      gating: [],
+      pass: false,
+      hasBaseline: false,
+    } as never);
+    await finalizeSuccessRun(finalizeInput(scanned([concern("a")], { policyRules: null })));
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+
   it("keeps the concerns the gate counted as new for the report of a run on a branch", async () => {
     const found = concern("a");
     vi.mocked(evaluateGate).mockReturnValueOnce({

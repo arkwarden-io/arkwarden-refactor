@@ -721,7 +721,17 @@ function resolveRepoPolicy(
   for (const dir of DEFAULT_POLICY_DIRS) {
     const tree = readTreeAtBaseRef(cwd, baseRef, dir);
     if (tree.kind === "unavailable") {
-      if (!head) return null;
+      if (!head) {
+        // as with no base at all: a tree with no policy is no proof the repo has none, since
+        // the change may have deleted it, so the repo's policy is unknown, never "no policy"
+        notes.push(
+          `could not read the base ref (${baseRef}) to resolve the Rego policy, and the tree ` +
+            "carries none — whether the repo has a policy is unknown.",
+        );
+        return {
+          unknown: `the base ref (${baseRef}) could not be read and the checked-out tree carries no Rego policy, so it cannot be told whether one applies`,
+        };
+      }
       // this ref's policy is one the change itself may have relaxed, so what it
       // passes is not a pass — only what it denies still stands.
       notes.push(

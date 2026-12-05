@@ -262,6 +262,10 @@ export async function finalizeWithoutAgent(input: {
  *  path emitted them reaches the catch path, which must not annotate twice. */
 const gateOutputsEmitted = new WeakSet<ToolState>();
 
+/** why a findings gate that never saw the org's Cloud policy cannot pass. */
+const ORG_POLICY_NOT_APPLIED =
+  "the org's Cloud policy (required controls, approved rules) was not applied to this run";
+
 /**
  * The findings-* and policy-* outputs. Both verdicts are decided before the
  * agent starts, so they are emitted on the success AND the catch path: an agent
@@ -346,7 +350,14 @@ async function emitFindingsOutputs(
     // a scanner never examined are not absent. A FAIL stands (what was found is
     // real); only the pass becomes "inconclusive", the verdict the policy gate
     // already uses, and the Cloud report records it as not evaluated.
-    const gaps = session.gateCoverage?.gaps ?? [];
+    // The org's required controls and approved rules are part of what a pass vouches for
+    // (`policyRules` is null only when the Cloud is configured but its policy did not
+    // arrive: no credential on a fork PR, an auth refusal, a 5xx). They were judged as an
+    // empty list, so a pass without them is not a pass, whatever `block_on_inconclusive` says.
+    const gaps = [
+      ...(session.gateCoverage?.gaps ?? []),
+      ...(session.policyRules === null ? [ORG_POLICY_NOT_APPLIED] : []),
+    ];
     const verdict = !pass ? "fail" : gaps.length > 0 ? "inconclusive" : "pass";
     core.setOutput("findings-gate", verdict);
     if (verdict !== "inconclusive") session.gateVerdict = verdict;

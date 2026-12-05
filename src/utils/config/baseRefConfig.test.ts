@@ -127,12 +127,23 @@ describe("resolveConfigAcrossRefs", () => {
     expect(r.notes).toEqual([]);
   });
 
-  it("degrades to the head value AND says so when the base ref can't be read", () => {
-    // A shallow clone must not turn a hardening measure into an outage — but it
-    // must never look like the check ran, either.
-    const r = resolve({ allowed_paths: "**/*" }, unreadable);
-    expect(r.values.allowed_paths).toBe("**/*");
+  it("FAILS CLOSED on every gate key, and says so, when the base ref can't be read", () => {
+    // The head's values are the change's own: with no base to vouch for them the
+    // defaults apply, so a PR cannot widen its paths, lower its threshold or drop
+    // a scanner for the run that reviews it.
+    const r = resolve(
+      {
+        allowed_paths: "**/*",
+        severity_threshold: "critical",
+        required_controls: "none",
+        tools_enabled: "none",
+        language: "de",
+      },
+      unreadable,
+    );
+    expect(r.values).toEqual({ language: "de" });
     expect(r.notes[0]).toMatch(/could not read the base ref/);
+    expect(r.notes[0]).toMatch(/ignoring this ref's \[allowed_paths, required_controls/);
     expect(r.notes[0]).toMatch(/fetch-depth: 0/);
   });
 
@@ -145,14 +156,13 @@ describe("resolveConfigAcrossRefs", () => {
     );
     expect(Object.hasOwn(r.values, "shell_network_allow")).toBe(false);
     expect(Object.hasOwn(r.values, "shell_network")).toBe(false);
-    // every other gate key still degrades to the head value, as before
-    expect(r.values.allowed_paths).toBe("**/*");
+    // and so does every other gate key
+    expect(Object.hasOwn(r.values, "allowed_paths")).toBe(false);
     const text = r.notes.join("\n");
-    expect(text).toMatch(/ignoring this ref's \[shell_network_allow, shell_network\]/);
-    expect(text).toMatch(/default shell network policy/);
+    expect(text).toMatch(
+      /ignoring this ref's \[allowed_paths, .*shell_network_allow, shell_network\]/,
+    );
     expect(text).toMatch(/fetch-depth: 0/);
-    // the "using this ref's values" note does not claim the network keys
-    expect(text).not.toMatch(/using this ref's values for \[[^\]]*shell_network/);
   });
 
   it("says nothing about the shell network when the head sets none and the base is unreadable", () => {

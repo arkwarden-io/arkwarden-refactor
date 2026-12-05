@@ -40,6 +40,19 @@ vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   };
 });
 
+// where the working directory sits in its repository, as `git rev-parse --show-toplevel
+// --show-prefix` answers it: the gates place a plan's cwd-relative roots and a moved target on
+// disk against it. Unset, the working directory IS the repository root.
+const placement = vi.hoisted(() => ({ top: undefined as string | undefined, prefix: "" }));
+const revParse = (args: string[]): string =>
+  args[1] === "--show-toplevel"
+    ? `${placement.top ?? process.cwd()}\n${placement.prefix}`
+    : "basesha";
+afterEach(() => {
+  placement.top = undefined;
+  placement.prefix = "";
+});
+
 // the refactor proof gate fingerprints the tree being pushed, to tell a plan
 // that describes it from one taken before the agent went on editing. Stubbed so
 // the gate's tests state the tree's identity outright instead of walking the
@@ -535,7 +548,7 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
   describe("with no plan, the diff itself is the evidence", () => {
     const withTrees = (base: Record<string, string>, head: Record<string, string>) =>
       shellMock.mockImplementation((_bin: string, args: string[]) => {
-        if (args[0] === "rev-parse") return "basesha";
+        if (args[0] === "rev-parse") return revParse(args);
         if (args[0] === "diff") return `${Object.keys({ ...base, ...head }).join("\n")}\n`;
         const spec = args[1] ?? "";
         const ref = spec.slice(0, spec.indexOf(":"));
@@ -566,6 +579,65 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
     });
 
+    describe("a block left in place with a count or for_each not provably one or more is a possible removal", () => {
+      const withBody = (extra: string) => DB.replace("{\n", `{\n  ${extra}\n`);
+      const refused = (head: string, base = DB) => {
+        withTrees({ "db.tf": base }, { "db.tf": head });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      };
+      const allowed = (head: string, base = DB) => {
+        withTrees({ "db.tf": base }, { "db.tf": head });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      };
+
+      it.each([
+        ["a literal zero", "count = 0"],
+        ["a quoted zero", 'count = "0"'],
+        ["arithmetic", "count = 1 - 1"],
+        ["a conditional on a variable", "count = var.on ? 1 : 0"],
+        ["a conditional on a literal", "count = false ? 1 : 0"],
+        ["a zero with a trailing comment", "count = 0 # off for now"],
+        ["an empty map", "for_each = {}"],
+        ["an empty set, spaced and commented", "for_each = toset( [ ] ) # none"],
+        ["a reference", "for_each = local.databases"],
+        ["a reference to an empty local", "for_each = local.none"],
+      ])("refuses %s added to a block that had none", (_label, body) => {
+        refused(withBody(body));
+      });
+
+      it("refuses a changed expression, including one that replaces a variable", () => {
+        refused(withBody("count = 0"), withBody("count = var.enabled ? 1 : 0"));
+        refused(withBody("count = var.n"), withBody("count = 2"));
+        refused(withBody("for_each = {}"), withBody('for_each = { a = "x" }'));
+      });
+
+      it.each([
+        ["a positive literal", "count = 2"],
+        ["a quoted positive literal", 'count = "1"'],
+        ["a positive literal with a comment", "count = 1 # one"],
+        ["a non-empty literal list", 'for_each = toset(["a", "b"])'],
+      ])("accepts %s added to a block that had none", (_label, body) => {
+        allowed(withBody(body));
+      });
+
+      it("leaves an unchanged expression alone, whatever it says", () => {
+        allowed(withBody("count = 0"), withBody("count = 0"));
+        allowed(withBody("count = var.on ? 1 : 0"), withBody("count = var.on ? 1 : 0"));
+        allowed(withBody("for_each = local.databases"), withBody("for_each = local.databases"));
+        allowed(withBody("count = 2"), withBody("count = 1"));
+      });
+
+      it("is excused by allow_replace", () => {
+        withTrees({ "db.tf": DB }, { "db.tf": withBody("count = 0") });
+        expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
+      });
+
+      it("ignores a non-stateful block", () => {
+        withTrees({ "sg.tf": SG }, { "sg.tf": SG.replace("{\n", "{\n  count = 0\n") });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+    });
+
     describe("a `moved {}` block covers the removal only when it is this run's and lands", () => {
       const MOVED =
         "moved {\n  from = aws_db_instance.main\n  to   = module.db.aws_db_instance.main\n}";
@@ -592,6 +664,22 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         withTrees(
           { "db.tf": DB },
           { "db.tf": MOVED, "main.tf": MODULE_CALL, "modules/db/main.tf": DB },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("resolves the target against the repository root when the working directory is a subdirectory", () => {
+        onDisk({ "infra/main.tf": MODULE_CALL, "infra/modules/db/main.tf": DB });
+        cwd.mockReturnValue(join(root, "infra"));
+        placement.top = root;
+        placement.prefix = "infra";
+        withTrees(
+          { "infra/db.tf": DB },
+          {
+            "infra/db.tf": MOVED,
+            "infra/main.tf": MODULE_CALL,
+            "infra/modules/db/main.tf": DB,
+          },
         );
         expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
       });
@@ -805,6 +893,38 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
           expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
             /modules\/db\/aws_db_instance\.main/,
           );
+        });
+
+        describe("when the working directory is a subdirectory of the repository", () => {
+          beforeEach(() => {
+            placement.top = root;
+            placement.prefix = "infra";
+          });
+
+          it("does not let the planned root `.` excuse a removal at the repository root", () => {
+            withTrees({ "db.tf": DB }, { "db.tf": "" });
+            expect(() => assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] }))).toThrow(
+              /aws_db_instance\.main/,
+            );
+          });
+
+          it("does not let a planned `envs/prod` excuse a repository-root `envs/prod`", () => {
+            withTrees({ "envs/prod/db.tf": DB }, { "envs/prod/db.tf": "" });
+            expect(() =>
+              assertNoBlockedDestroy(planned({ planned: ["envs/prod"], all: ["envs/prod"] })),
+            ).toThrow(/envs\/prod\/aws_db_instance\.main/);
+          });
+
+          it("still trusts the plan for the roots it planned, placed under the working directory", () => {
+            withTrees({ "infra/db.tf": DB }, { "infra/db.tf": "" });
+            expect(() =>
+              assertNoBlockedDestroy(planned({ planned: ["."], all: ["."] })),
+            ).not.toThrow();
+            withTrees({ "infra/envs/prod/db.tf": DB }, { "infra/envs/prod/db.tf": "" });
+            expect(() =>
+              assertNoBlockedDestroy(planned({ planned: ["envs/prod"], all: ["envs/prod"] })),
+            ).not.toThrow();
+          });
         });
 
         it("does not cover a root that was discovered but not planned", () => {
@@ -1062,7 +1182,7 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
     changed?: string,
   ) =>
     shellMock.mockImplementation((_bin: string, args: string[]) => {
-      if (args[0] === "rev-parse") return "basesha";
+      if (args[0] === "rev-parse") return revParse(args);
       if (args[0] === "diff") return changed ?? `${Object.keys({ ...base, ...head }).join("\n")}\n`;
       const spec = args[1] ?? "";
       const [ref, path] = [spec.slice(0, spec.indexOf(":")), spec.slice(spec.indexOf(":") + 1)];
