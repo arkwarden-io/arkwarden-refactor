@@ -152,6 +152,10 @@ describe("test.yml fork wiring", () => {
     expect(order(link)).toBeLessThan(order(coverage));
     expect(order(token)).toBeGreaterThan(order(steps.find((s) => s.run === "pnpm knip")));
     expect(coverage?.env.CROSS_REPO_REQUIRED).toContain("steps.siblings.outcome == 'success'");
+    // a run without the App key (a Dependabot run has no Actions secrets) skips the token step
+    // instead of failing it, and so never sets CROSS_REPO_REQUIRED
+    expect(workflow.jobs.test.env.HAS_CROSS_REPO_KEY).toContain("secrets.CROSS_REPO_APP_KEY != ''");
+    expect(token?.if).toContain("env.HAS_CROSS_REPO_KEY == 'true'");
   });
 
   it("runs lint and the token-free tests on every run", () => {
