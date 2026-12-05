@@ -57,6 +57,7 @@ export function TerraformStandardsReportTool(ctx: LocalToolContext) {
       }
       const report = await standardsReport(cwd, {
         identifierStyle: ctx.payload.identifierStyle,
+        naming: ctx.payload.naming,
       });
       scanSessionOf(ctx.toolState).standardsReport = report;
       log.info(

@@ -79,6 +79,7 @@ export async function runVerifyRemediation(
     // different one would report a finding resolved because the knob moved.
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
+    naming: ctx.payload.naming,
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
     // an ingested cloud finding is cleared only if no skip silenced its rules: checkov says so

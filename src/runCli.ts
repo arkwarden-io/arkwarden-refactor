@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PRODUCT_SLUG } from "#app/brand";
+import { CLI_BIN, PRODUCT_SLUG } from "#app/brand";
 import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 import actionPackageJson from "#package.json" with { type: "json" };
 
@@ -151,7 +151,7 @@ function createRuntimeContext(): RuntimeContext {
   };
 }
 
-// $GITHUB_WORKSPACE is the customer's repo. running `npx --yes --package=@arkwarden/refactor@… arkwarden`
+// $GITHUB_WORKSPACE is the customer's repo. running `npx --yes --package=@arkwarden/refactor@… arkwarden-refactor`
 // there makes npm read THEIR `package.json` first, which on npm v11+ enforces
 // `devEngines.packageManager` and aborts the bootstrap with EBADDEVENGINES
 // before the agent ever boots. our bootstrap doesn't need anything from the
@@ -160,8 +160,8 @@ function createRuntimeContext(): RuntimeContext {
 //
 // `mkdtempSync` (vs raw `tmpdir()`): `$TMPDIR` is overridable from a prior
 // `$GITHUB_ENV` step, and a customer-authored or compromised prior step
-// could plant `node_modules/arkwarden/` in the resolved tmpdir to hijack
-// `npx --yes --package=@arkwarden/refactor@<version> arkwarden` resolution. a fresh per-invocation
+// could plant `node_modules/arkwarden-refactor/` in the resolved tmpdir to hijack
+// `npx --yes --package=@arkwarden/refactor@<version> arkwarden-refactor` resolution. a fresh per-invocation
 // subdirectory is mode 0700 and not pre-writable by anything earlier in
 // the job.
 function runCommand(params: {
@@ -262,7 +262,7 @@ async function runPackageCli(
     await runCommand({
       context,
       command: npxPath,
-      args: ["--yes", `--package=${packageSpec}`, PRODUCT_SLUG, ...cliArgs],
+      args: ["--yes", `--package=${packageSpec}`, CLI_BIN, ...cliArgs],
     });
     return;
   }
@@ -276,7 +276,7 @@ async function runPackageCli(
     await runCommand({
       context,
       command: corepackPath,
-      args: ["pnpm", "dlx", `--package=${packageSpec}`, PRODUCT_SLUG, ...cliArgs],
+      args: ["pnpm", "dlx", `--package=${packageSpec}`, CLI_BIN, ...cliArgs],
     });
     return;
   }

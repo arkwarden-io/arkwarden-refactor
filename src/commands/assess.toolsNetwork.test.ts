@@ -47,17 +47,23 @@ describe("arkwarden assess --tools-network", () => {
   });
 
   it("sandboxes the scan's Terraform by default", async () => {
-    await runAssessCli({ args: [dir], prog: "arkwarden" });
+    await runAssessCli({ args: [dir], prog: "arkwarden-refactor" });
     expect(seen.sandboxed).toEqual([true]);
   });
 
   it("turns the Terraform sandbox off for `terraform=open`, as the action's input does", async () => {
-    await runAssessCli({ args: [dir, "--tools-network", "terraform=open"], prog: "arkwarden" });
+    await runAssessCli({
+      args: [dir, "--tools-network", "terraform=open"],
+      prog: "arkwarden-refactor",
+    });
     expect(seen.sandboxed).toEqual([false]);
   });
 
   it("does not turn it off for a scanner's own policy", async () => {
-    await runAssessCli({ args: [dir, "--tools-network", "trivy=open"], prog: "arkwarden" });
+    await runAssessCli({
+      args: [dir, "--tools-network", "trivy=open"],
+      prog: "arkwarden-refactor",
+    });
     expect(seen.sandboxed).toEqual([true]);
   });
 });

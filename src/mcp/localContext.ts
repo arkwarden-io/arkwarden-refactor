@@ -8,7 +8,7 @@ import type { OctokitWithPlugins } from "#app/utils/github/github";
  *
  *   - the GitHub Action run: the full `ToolContext` (structurally assignable —
  *     it carries these fields plus the GitHub/auth surface), and
- *   - `arkwarden mcp` (the local stdio MCP server): exactly this shape, built
+ *   - `arkwarden-refactor mcp` (the local stdio MCP server): exactly this shape, built
  *     from CLI flags — no octokit, no tokens, no event payload.
  *
  * Keep this interface to fields a LOCAL run can genuinely provide. A tool that
@@ -35,6 +35,8 @@ export interface LocalToolContext {
     | "repeatedLiteralThreshold"
     // the opt-in `identifier-style` rule (`off` unless `identifier_style` turns it on)
     | "identifierStyle"
+    // the `naming:` block for the opt-in cloud-name rules (null unless set)
+    | "naming"
     // `-var-file` files the repo assigns to a root, loaded by trivy and checkov
     | "varFiles"
     | "costIncreaseBlockUsd"
@@ -77,7 +79,7 @@ export interface LocalToolContext {
   tmpdir: string;
   /** resolved upstream model specifier driving this run's agent (e.g.
    * "anthropic/claude-opus-4-8"). The Action's full `ToolContext` carries it
-   * (structurally assignable); a local `arkwarden mcp` session has no agent of
+   * (structurally assignable); a local `arkwarden-refactor mcp` session has no agent of
    * its own, so it is absent there. Read by `terraform_emit_evidence` for the
    * bundle's PROVENANCE block — recording WHO produced the evidence, not
    * just what was found. */

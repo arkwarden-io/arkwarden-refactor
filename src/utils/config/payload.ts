@@ -9,6 +9,7 @@ import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
+import { type NamingPolicy, parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { SEVERITIES } from "#app/mcp/terraform/severities";
 import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
@@ -344,6 +345,16 @@ function parseIdentifierStyle(raw: string | undefined): IdentifierStyle {
     `identifier_style: unknown value "${raw}" (expected snake_case or off); the rule stays off`,
   );
   return "off";
+}
+
+/**
+ * The `naming:` block, from the file only (it has no action input). A block that
+ * cannot be read leaves the cloud-name rules off and says why.
+ */
+function parseNaming(raw: string | undefined): NamingPolicy | null {
+  const { policy, warnings } = parseNamingPolicy(raw);
+  for (const w of warnings) log.warning(`» ${w}`);
+  return policy;
 }
 
 /** Inline comments one review posts when `review_comment_limit` is unset. */
@@ -802,6 +813,7 @@ export function resolvePayload(
     ),
     // the opt-in naming rule for resource, data and module labels.
     identifierStyle: parseIdentifierStyle(inputs.identifier_style ?? fileConfig.identifier_style),
+    naming: parseNaming(fileConfig.naming),
     // `-var-file` files and the root each belongs to, for the files no
     // matching can place (`treeLayout.ts`).
     varFiles: parseVarFiles(inputs.var_files ?? fileConfig.var_files),

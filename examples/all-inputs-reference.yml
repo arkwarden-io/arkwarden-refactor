@@ -131,7 +131,7 @@ jobs:
           # AWS_*, ARM_*, GOOGLE_* (or an OIDC role) — unlock the terraform plan gate (plan-only, least-privilege)
           # ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}  # sign evidence/VEX artefacts (detached Ed25519 .sig;
           #   base64-encoded PKCS#8 private-key PEM). Unset ⇒ artefacts record "signature": null. Verify offline with
-          #   `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+          #   `arkwarden-refactor verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 
           # ── zero-credential ingestion (read a file another tool produced) ─────
           # ARKWARDEN_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json  # a CSPM / external

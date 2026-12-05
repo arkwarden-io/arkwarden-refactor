@@ -205,7 +205,7 @@ makes that visible in the artefact. Inside the namespace the scanner's own conne
 route, but it can still leave something behind for a process outside it to act on later.
 
 **Supply chain of our own release.** Each release ships a CycloneDX SBOM with a detached Ed25519
-signature, verifiable offline with `arkwarden verify-evidence`. `npm publish --provenance` and
+signature, verifiable offline with `arkwarden-refactor verify-evidence`. `npm publish --provenance` and
 build-provenance attestation are wired and gate on repository visibility. A CI job diffs Trivy
 scans of the merge base against the branch to block a newly-vulnerable dependency
 ([`scripts/dep-cve-gate.ts`](scripts/dep-cve-gate.ts)).

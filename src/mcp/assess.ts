@@ -71,7 +71,7 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
  * records `clean`.
  *
  * The string values are kept as-is: the scorecard's `posture` field and the
- * `arkwarden assess --fail-on` gate are both branched on by users.
+ * `arkwarden-refactor assess --fail-on` gate are both branched on by users.
  */
 export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 
@@ -626,6 +626,7 @@ export async function runAssessmentPipeline(
     // different one would report a finding resolved because the knob moved.
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
+    naming: ctx.payload.naming,
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
   });

@@ -16,7 +16,7 @@ import {
 import { normalizeExtends, resolvePresets } from "#app/utils/config/presets";
 
 /**
- * `arkwarden explain <path>` — why this file is treated the way it is.
+ * `arkwarden-refactor explain <path>` — why this file is treated the way it is.
  *
  * THE QUESTION THIS ANSWERS. Every support conversation about a scan that
  * reported too much or too little ends in the same place: which layer decided

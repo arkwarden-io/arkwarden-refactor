@@ -60,9 +60,9 @@ describe("arkwarden assess --write-baseline", () => {
 
   it("writes the baseline, keeps a resolved ledger across writes, and never applies the gate", async () => {
     scan.concerns = [concern("checkov:CKV_AWS_18"), concern("checkov:CKV_AWS_20")];
-    await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
+    await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden-refactor" });
     scan.concerns = [concern("checkov:CKV_AWS_18")];
-    await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
+    await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden-refactor" });
 
     const written = JSON.parse(readFileSync(join(dir, BASELINE_FILE), "utf-8"));
     expect(written.keys).toHaveLength(1);
@@ -81,12 +81,12 @@ describe("arkwarden assess --write-baseline", () => {
 
     beforeEach(async () => {
       scan.concerns = [concern("checkov:CKV_AWS_18")];
-      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
+      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden-refactor" });
       vi.mocked(runAssessmentPipeline).mockClear();
     });
 
     it("scans at the lowest severity by default", async () => {
-      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
+      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden-refactor" });
       expect(vi.mocked(runAssessmentPipeline).mock.calls[0]![1]).toBe("info");
     });
 
@@ -96,7 +96,7 @@ describe("arkwarden assess --write-baseline", () => {
         const before = previousBaseline();
         scan.concerns = [];
         await expect(
-          runAssessCli({ args: [dir, "--write-baseline", ...flags], prog: "arkwarden" }),
+          runAssessCli({ args: [dir, "--write-baseline", ...flags], prog: "arkwarden-refactor" }),
         ).rejects.toThrow("process.exit(2)");
         expect(runAssessmentPipeline).not.toHaveBeenCalled();
         expect(previousBaseline()).toBe(before);
@@ -106,7 +106,7 @@ describe("arkwarden assess --write-baseline", () => {
     it("accepts the flags when they do not narrow", async () => {
       await runAssessCli({
         args: [dir, "--write-baseline", "--severity-threshold", "info", "--iac-languages", "auto"],
-        prog: "arkwarden",
+        prog: "arkwarden-refactor",
       });
       expect(process.exit).not.toHaveBeenCalled();
     });
@@ -118,7 +118,7 @@ describe("arkwarden assess --write-baseline", () => {
         { source: "checkov", ran: false, skipped_reason: "checkov not installed", concerns: [] },
       ];
       await expect(
-        runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" }),
+        runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden-refactor" }),
       ).rejects.toThrow("process.exit(2)");
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining("checkov (checkov not installed)"),
@@ -131,7 +131,7 @@ describe("arkwarden assess --write-baseline", () => {
       scan.outcomes = [
         { source: "tflint", ran: false, skipped_reason: "licence-gated", concerns: [] },
       ];
-      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden" });
+      await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden-refactor" });
       expect(process.exit).not.toHaveBeenCalled();
     });
   });

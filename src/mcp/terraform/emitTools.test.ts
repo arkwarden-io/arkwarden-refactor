@@ -24,7 +24,7 @@ import { TerraformModuleDocsTool } from "#app/mcp/terraform/tools/moduleDocs";
 /**
  * End-to-end acceptance for the signed-evidence story: run the EMIT tools
  * against a real (empty) workspace, then verify the detached signature over
- * the exact bytes on disk — the same check `arkwarden verify-evidence` does.
+ * the exact bytes on disk — the same check `arkwarden-refactor verify-evidence` does.
  * The workspace has no Terraform on purpose: every scanner skips instantly,
  * so the pipeline is exercised without any external binary or network.
  */

@@ -43,11 +43,14 @@
 import { parseModuleInterfaceSites } from "#app/mcp/modules";
 import { classifyRootDirs, groupFilesByDir } from "#app/mcp/roots";
 import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
+import { hasConvention, type NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
 import {
   BAND_SEVERITY,
   COMMITTED_STATE_FILE,
   IDENTIFIER_STYLE,
+  NAME_INVALID,
+  NAME_OFF_CONVENTION,
   NATIVE_RULES,
   NATIVE_SOURCE,
   type NativeBand,
@@ -352,6 +355,8 @@ export function conformingRules(
  * nobody has decided proves nothing, and adding a rule to `NATIVE_RULES`
  * without deciding this should under-claim, not over-claim.
  */
+/** an `azurerm` resource: the cloud-name rules have something to judge. */
+const AZURE_RESOURCE = /(?:^|\n)\s*resource\s+"?azurerm_/;
 const ANY_BLOCK = /(?:^|\n)\s*(?:resource|module|data|variable|output|locals|provider)\s*[">{]/;
 
 const SUBJECT: Record<string, RegExp> = {
@@ -388,6 +393,8 @@ const SUBJECT: Record<string, RegExp> = {
   "repeated-literal": ANY_BLOCK,
   // the subject when the rule is on; off, it is not applicable at all (below).
   "identifier-style": /(?:^|\n)\s*(?:resource|data|module)\s+(?:"|[A-Za-z_])/,
+  "name-invalid": AZURE_RESOURCE,
+  "name-off-convention": AZURE_RESOURCE,
 };
 
 /** the rules whose applicability has been decided. Asserted total against
@@ -587,7 +594,10 @@ export function buildStandardsReport(
 export async function standardsReport(
   cwd: string,
   /** the repository's opt-in settings, so a rule it turned on is reported and one it did not is left out. */
-  opts: { identifierStyle?: IdentifierStyle | undefined } = {},
+  opts: {
+    identifierStyle?: IdentifierStyle | undefined;
+    naming?: NamingPolicy | null | undefined;
+  } = {},
 ): Promise<StandardsReport> {
   const tree = readTfTree(cwd);
   // The scan re-derives its findings from the SAME tree this report counts its
@@ -595,7 +605,11 @@ export async function standardsReport(
   // twice was not a correctness problem — both reads see the same disk — it
   // just doubled the I/O of the report on exactly the large estates it is meant
   // for. `cwd` still drives the provider schema and the `.tofu` half.
-  const outcome = scanNative(cwd, { tree, identifierStyle: opts.identifierStyle });
+  const outcome = scanNative(cwd, {
+    tree,
+    identifierStyle: opts.identifierStyle,
+    naming: opts.naming,
+  });
   const gaps = outcome.partial ?? [];
   const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);
   const stateGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${COMMITTED_STATE_FILE}`);
@@ -615,7 +629,11 @@ export async function standardsReport(
     // so if it was cut short BOTH halves of this report describe a fraction of
     // the estate. Saying so is the whole point of the file's discipline.
     truncated: tree.truncated,
-    optedIn: opts.identifierStyle && opts.identifierStyle !== "off" ? [IDENTIFIER_STYLE] : [],
+    optedIn: [
+      ...(opts.identifierStyle && opts.identifierStyle !== "off" ? [IDENTIFIER_STYLE] : []),
+      ...(opts.naming ? [NAME_INVALID] : []),
+      ...(opts.naming && hasConvention(opts.naming) ? [NAME_OFF_CONVENTION] : []),
+    ],
   });
 }
 
