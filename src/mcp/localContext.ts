@@ -18,6 +18,9 @@ export interface LocalToolContext {
   payload: Pick<
     ResolvedPayload,
     | "cwd"
+    // the mode the workflow pinned: a tool that gates on the run's mode reads it
+    // through `runMode`, since a pinned run need not call select_mode.
+    | "mode"
     | "scanScope"
     // multi-language Assess scope: which IaC languages the READ-ONLY surfaces
     // (Assess / SARIF / evidence) report on ("auto" | "terraform" | comma list).

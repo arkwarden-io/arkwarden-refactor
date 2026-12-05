@@ -4,7 +4,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
-import { COST_OPTIMIZATION_MODE } from "#app/mcp/guardrails";
+import { COST_OPTIMIZATION_MODE, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -62,7 +62,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
       // Mode gate, mirroring terraform_module_docs: the push guardrail only
       // allow-lists `cost.md` for CostOptimization, so writing it under any other
       // guarded mode would hard-block that run's push. Skip, never throw.
-      const mode = ctx.toolState.selectedMode;
+      const mode = runMode(ctx);
       if (mode !== COST_OPTIMIZATION_MODE) {
         return skipResult(
           "cost_mode_only",

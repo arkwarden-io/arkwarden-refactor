@@ -655,7 +655,6 @@ describe("git_fetch tool", () => {
     "0123456789abcdef0123456789abcdef01234567",
     "0123456789abcdef0123456789abcdef01234567:refs/heads/x",
     "+0123456789ABCDEF0123456789abcdef01234567:refs/heads/x",
-    "abc1234",
     "refs/remotes/origin/main",
     "refs/changes/12/3",
   ])("refuses an object ID or a ref outside heads/ and tags/: %s", async (ref) => {
@@ -668,6 +667,14 @@ describe("git_fetch tool", () => {
 
   it.each([
     "main",
+    // hex-looking names are ordinary branch and tag names unless they are a whole object id
+    "deadbeef",
+    "cafe1234",
+    "1234567",
+    "20261205",
+    "tags/20261205",
+    "refs/tags/20261205",
+    "0123456789abcdef0123456789abcdef0123456",
     "refs/tags/v1",
     "refs/heads/main",
     "release/1.x",
@@ -679,6 +686,13 @@ describe("git_fetch tool", () => {
     const result = await runTool(GitFetchTool(makeCtx()), { ref });
     expect(result.isError).toBeUndefined();
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalled();
+  });
+
+  it("refuses a full SHA-256 object ID as well", async () => {
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
+    const result = await runTool(GitFetchTool(makeCtx()), { ref: "a".repeat(64) });
+    expect(result.isError).toBe(true);
+    expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
   });
 
   it("refuses to fetch once origin points anywhere but the repository setup named", async () => {
@@ -1125,9 +1139,25 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(featureCtx({ untrustedTextReason: reason }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("push blocked");
+    expect(textOf(result)).toContain("push_branch blocked");
     expect(textOf(result)).toContain(reason);
     expect(mocks.$).not.toHaveBeenCalled();
+  });
+
+  it("refuses push_tags and delete_branch too once the run has read outsider text", async () => {
+    const reason =
+      "this run read issue #7 written by @mallory (none), who has no write access to the repository";
+    mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
+    const ctx = makeCtx({ push: "enabled", untrustedTextReason: reason });
+    const tag = await runTool(PushTagsTool(ctx), { tag: "v1.0.0", force: true });
+    expect(tag.isError).toBe(true);
+    expect(textOf(tag)).toContain("push_tags blocked");
+    expect(textOf(tag)).toContain(reason);
+    const del = await runTool(DeleteBranchTool(ctx), { branchName: "feature" });
+    expect(del.isError).toBe(true);
+    expect(textOf(del)).toContain("delete_branch blocked");
+    expect(textOf(del)).toContain(reason);
+    expect(mocks.$git).not.toHaveBeenCalled();
   });
 
   it("rejects special-ref branch names before touching git", async () => {
@@ -1725,12 +1755,66 @@ describe("non-committing modes block the authenticated write tools (upstream #10
     expect(mocks.$git).not.toHaveBeenCalled();
   });
 
-  it("allows push_tags in a committing mode", async () => {
+  it("allows push_tags in an unguarded committing mode", async () => {
     mocks.$git.mockResolvedValueOnce({ stdout: "", stderr: "" });
-    const t = PushTagsTool(makeCtx({ push: "enabled", selectedMode: "Remediate" }));
+    const t = PushTagsTool(makeCtx({ push: "enabled", selectedMode: "Build" }));
     const result = await runTool(t, { tag: "v1.0.0", force: false });
     expect(result.isError).toBeUndefined();
   });
+
+  it.each(["Remediate", "Refactor"])(
+    "refuses push_tags in the guarded mode %s, forced or not, selected or pinned",
+    async (mode) => {
+      for (const force of [true, false]) {
+        const selected = makeCtx({ push: "enabled", selectedMode: mode });
+        const pinned = makeCtx({ push: "enabled", selectedMode: undefined });
+        (pinned.payload as { mode?: string }).mode = mode;
+        for (const ctx of [selected, pinned]) {
+          const result = await runTool(PushTagsTool(ctx), { tag: "v1.0.0", force });
+          expect(result.isError).toBe(true);
+          expect(textOf(result)).toContain("cannot be pushed in this mode");
+        }
+      }
+      expect(mocks.$git).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["Remediate", "Refactor"])(
+    "confines delete_branch in %s to a branch of the engine's namespace the run pushed",
+    async (mode) => {
+      mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
+      for (const name of ["release/1.x", "release/2.x"]) {
+        const result = await runTool(
+          DeleteBranchTool(makeCtx({ push: "enabled", selectedMode: mode })),
+          { branchName: name },
+        );
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain("is not a branch this engine opens PRs from");
+      }
+      // the engine's naming, but another run's branch
+      const other = await runTool(
+        DeleteBranchTool(makeCtx({ push: "enabled", selectedMode: mode })),
+        { branchName: "remediate/abc" },
+      );
+      expect(other.isError).toBe(true);
+      expect(textOf(other)).toContain("did not push");
+      expect(mocks.$git).not.toHaveBeenCalled();
+
+      // the branch this run pushed, with the mode pinned rather than selected
+      const ctx = makeCtx({ push: "enabled", selectedMode: undefined });
+      (ctx.payload as { mode?: string }).mode = mode;
+      (ctx.toolState as { pushedHeads?: Map<string, string> }).pushedHeads = new Map([
+        ["remediate/abc", "deadbeef"],
+      ]);
+      const own = await runTool(DeleteBranchTool(ctx), { branchName: "remediate/abc" });
+      expect(own.isError).toBeUndefined();
+      expect(mocks.$git).toHaveBeenCalledWith(
+        "push",
+        ["origin", "--delete", "refs/heads/remediate/abc"],
+        expect.anything(),
+      );
+    },
+  );
 
   // an undefined mode means `select_mode` has not been called yet; the block
   // only fires once a review/plan mode is actually committed to.

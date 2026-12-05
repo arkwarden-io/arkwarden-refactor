@@ -196,6 +196,17 @@ describe("listOpenRemediationPrs", () => {
     );
   });
 
+  it("lists for a run pinned to Remediate that never called select_mode", async () => {
+    const paginate = vi.fn(async () => [pr("remediate/abc", "main")]);
+    const ctx = {
+      repo: { owner: "o", name: "r", data: {} },
+      octokit: { paginate, rest: { pulls: { list: vi.fn() } } },
+      toolState: {},
+      payload: { mode: "Remediate" },
+    } as unknown as Parameters<typeof listOpenRemediationPrs>[0];
+    expect(await listOpenRemediationPrs(ctx)).toEqual([{ head: "remediate/abc", base: "main" }]);
+  });
+
   it("makes no API call outside Remediate, the one mode that pushes a group's branch", async () => {
     const paginate = vi.fn(async () => [pr("remediate/abc", "main")]);
     for (const selectedMode of ["TerraformCodeReview", "Refactor", undefined]) {

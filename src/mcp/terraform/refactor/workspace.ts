@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { runMode } from "#app/mcp/guardrails/paths";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { splitModuleSource, walkFilesBySuffix, walkTfFiles } from "#app/mcp/modules";
 import { readGitBlobs, run } from "#app/mcp/terraform/subprocess";
@@ -150,7 +151,7 @@ const REMEDIATE_AND_REFACTOR_MODE = "RemediateAndRefactor";
  * that post-fix commit (the current HEAD): the fix's argument changes are the
  * refactor's starting point and must NOT be counted against its equivalence. */
 export function resolveBaseSha(ctx: LocalToolContext, cwd: string): string | null {
-  if (ctx.toolState.selectedMode === REMEDIATE_AND_REFACTOR_MODE) {
+  if (runMode(ctx) === REMEDIATE_AND_REFACTOR_MODE) {
     const r = run("git", ["rev-parse", "HEAD"], cwd);
     return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
   }

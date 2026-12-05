@@ -4,8 +4,10 @@ import { type } from "arktype";
 import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { addFooter } from "#app/mcp/comment";
+import { runMode } from "#app/mcp/guardrails/paths";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
@@ -122,10 +124,15 @@ const openPrsByRun = new WeakMap<object, Promise<OpenRemediationPr[]>>();
 export function listOpenRemediationPrs(ctx: {
   octokit?: OctokitWithPlugins | undefined;
   repo?: { owner?: string; name?: string } | undefined;
-  toolState?: { selectedMode?: string | undefined } | undefined;
+  toolState?: Pick<ToolState, "selectedMode"> | undefined;
+  // the pinned mode counts as chosen: a pinned Remediate run that never called
+  // select_mode still gets the duplicate-PR check
+  payload?: { mode?: string | undefined } | undefined;
 }): Promise<OpenRemediationPr[]> {
   const { octokit, repo, toolState } = ctx;
-  if (toolState?.selectedMode !== "Remediate") return Promise.resolve([]);
+  if (!toolState || runMode({ toolState, payload: ctx.payload }) !== "Remediate") {
+    return Promise.resolve([]);
+  }
   if (!octokit || !repo?.owner || !repo.name) return Promise.resolve([]);
   const cached = openPrsByRun.get(toolState);
   if (cached) return cached;
