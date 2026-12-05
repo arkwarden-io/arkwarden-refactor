@@ -56,8 +56,11 @@ overrides:
 # version: they come from our own release pipeline and public scope, and a
 # release exists to be consumed as soon as it is published.
 #
-# Live third-party entries: lefthook@2.1.16 and its platform binaries (published
-# 2026-10-01, landed the same day as the git-hook tooling).
+# Live third-party entries: none.
+#
+# Pruned 2026-12-05 (no longer named by the lockfile): lefthook@2.1.16,
+# @anthropic-ai/claude-code@2.1.292, opencode-ai@1.18.35 and @opencode-ai/sdk@1.18.35
+# with their platform binaries, and dotenv@18.0.6.
 #
 # Pruned 2026-10-01 (aged past 24h): @arkwarden/models@0.1.4,
 # @anthropic-ai/claude-code@2.1.266 and its platform binaries, knip@6.35.0, and
@@ -75,41 +78,6 @@ overrides:
 # @arkwarden versions that change replaced.
 minimumReleaseAgeExclude:
   - '@arkwarden/*'
-  - lefthook@2.1.16
-  - lefthook-darwin-arm64@2.1.16
-  - lefthook-darwin-x64@2.1.16
-  - lefthook-freebsd-arm64@2.1.16
-  - lefthook-freebsd-x64@2.1.16
-  - lefthook-linux-arm64@2.1.16
-  - lefthook-linux-x64@2.1.16
-  - lefthook-openbsd-arm64@2.1.16
-  - lefthook-openbsd-x64@2.1.16
-  - lefthook-windows-arm64@2.1.16
-  - lefthook-windows-x64@2.1.16
-  - '@anthropic-ai/claude-code-darwin-arm64@2.1.292'
-  - '@anthropic-ai/claude-code-darwin-x64@2.1.292'
-  - '@anthropic-ai/claude-code-linux-arm64-musl@2.1.292'
-  - '@anthropic-ai/claude-code-linux-arm64@2.1.292'
-  - '@anthropic-ai/claude-code-linux-x64-musl@2.1.292'
-  - '@anthropic-ai/claude-code-linux-x64@2.1.292'
-  - '@anthropic-ai/claude-code-win32-arm64@2.1.292'
-  - '@anthropic-ai/claude-code-win32-x64@2.1.292'
-  - '@anthropic-ai/claude-code@2.1.292'
-  - '@opencode-ai/sdk@1.18.35'
-  - dotenv@18.0.6
-  - opencode-ai@1.18.35
-  - opencode-darwin-arm64@1.18.35
-  - opencode-darwin-x64-baseline@1.18.35
-  - opencode-darwin-x64@1.18.35
-  - opencode-linux-arm64-musl@1.18.35
-  - opencode-linux-arm64@1.18.35
-  - opencode-linux-x64-baseline-musl@1.18.35
-  - opencode-linux-x64-baseline@1.18.35
-  - opencode-linux-x64-musl@1.18.35
-  - opencode-linux-x64@1.18.35
-  - opencode-windows-arm64@1.18.35
-  - opencode-windows-x64-baseline@1.18.35
-  - opencode-windows-x64@1.18.35
 
 patchedDependencies:
   '@stryker-mutator/vitest-runner@10.0.0': patches/@stryker-mutator__vitest-runner@10.0.0.patch
