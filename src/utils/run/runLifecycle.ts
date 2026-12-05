@@ -23,7 +23,6 @@
  * outcome.
  */
 
-import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as core from "@actions/core";
 import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
@@ -31,6 +30,7 @@ import type { AgentResult } from "#app/agents/shared";
 import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { shellNetworkSummary } from "#app/mcp/shellNetwork";
 import { evaluateGate } from "#app/mcp/terraform/baseline";
@@ -400,7 +400,8 @@ async function emitFindingsOutputs(
       ...(lineage ? { lineageOf: (c) => lineage.get(c.id) ?? lineageKeyOf(c, null) } : {}),
       ...(session.gateResolved ? { resolved: session.gateResolved } : {}),
     });
-    await writeFile(sarifPath, `${JSON.stringify(report, null, 2)}\n`);
+    // the workspace is shell-writable: a planted link at the path must not be written through
+    writeHarnessFile(sarifPath, `${JSON.stringify(report, null, 2)}\n`, 0o644, workspace);
     core.setOutput("findings-sarif-path", sarifPath);
     log.info(`» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`);
   } catch (error) {

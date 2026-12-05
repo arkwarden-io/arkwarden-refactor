@@ -295,6 +295,26 @@ describe("GetCheckSuiteLogsTool", () => {
     );
   });
 
+  it("keeps the tail of an oversized log behind a truncation marker, and a normal log whole", async () => {
+    const { ctx, octokit } = makeCtx(
+      [{ id: 1, conclusion: "failure" }],
+      [{ id: 11, name: "build", conclusion: "failure" }],
+    );
+    const head = "start-of-log\n";
+    const filler = `${"x".repeat(99)}\n`.repeat(100_000); // ~10 MB, over the cap
+    octokit.rest.actions.downloadJobLogsForWorkflowRun.mockResolvedValueOnce({
+      data: `${head}${filler}##[error] the real failure\n`,
+    });
+    await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+
+    const [logsDir] = logsDirs();
+    const written = readFileSync(join(tempDir, logsDir as string, "job-11.log"), "utf8");
+    expect(written.startsWith("[log truncated: the first ")).toBe(true);
+    expect(written).not.toContain("start-of-log");
+    expect(written.endsWith("##[error] the real failure\n")).toBe(true);
+    expect(written.length).toBeLessThan(8 * 1024 * 1024 + 300);
+  });
+
   it("skips a job whose log-URL request rejects", async () => {
     const { ctx, octokit } = makeCtx(
       [{ id: 1, conclusion: "failure" }],

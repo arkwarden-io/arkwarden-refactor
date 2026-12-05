@@ -12,7 +12,7 @@
  * Driven end-to-end against a real temp workspace — no `fs` mocking, so the file
  * that is asserted is the file that was written.
  */
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -225,5 +225,28 @@ describe("terraform_emit_cost — degrades instead of failing the run", () => {
 
     expect(result.isError).toBeUndefined();
     expect(String(result.text)).toContain("found: true");
+  });
+});
+
+describe("terraform_emit_cost — a link planted at the artifact path", () => {
+  // `resolveWithinCwd` already refuses a link that leaves the workspace; these links point INSIDE
+  // it, which that check admits, so only the write itself can refuse them
+  it("is not written through, and the tool skips", async () => {
+    const cwd = workspace({ "main.tf": PRICED_TF, "victim.txt": "keep me" });
+    symlinkSync(join(cwd, "victim.txt"), join(cwd, COST_FILE));
+
+    const result = await run(ctxFor(cwd, COST_OPTIMIZATION_MODE));
+
+    expect(String(result.text)).toContain("cost_write_failed");
+    expect(readFileSync(join(cwd, "victim.txt"), "utf8")).toBe("keep me");
+  });
+
+  it("is not followed when dangling either", async () => {
+    const cwd = workspace({ "main.tf": PRICED_TF });
+    symlinkSync(join(cwd, "not-yet.txt"), join(cwd, COST_FILE));
+
+    await run(ctxFor(cwd, COST_OPTIMIZATION_MODE));
+
+    expect(existsSync(join(cwd, "not-yet.txt"))).toBe(false);
   });
 });

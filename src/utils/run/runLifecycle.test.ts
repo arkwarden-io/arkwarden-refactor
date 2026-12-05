@@ -15,13 +15,13 @@
  * under it. Each combination is asserted rather than described.
  */
 
-import { writeFile } from "node:fs/promises";
 import * as core from "@actions/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { evaluateGate } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
@@ -66,7 +66,7 @@ vi.mock("#app/mcp/terraform/findings", () => ({
   buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
-vi.mock("node:fs/promises", () => ({ writeFile: vi.fn(async () => {}) }));
+vi.mock("#app/mcp/sandboxSeal", () => ({ writeHarnessFile: vi.fn() }));
 vi.mock("@actions/core", () => ({ setOutput: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 
 const REPO = { owner: "acme", name: "infra" };
@@ -357,7 +357,16 @@ describe("finalizeSuccessRun — findings outputs", () => {
     await finalizeSuccessRun(finalizeInput(scanned([])));
     expect(outputValue("findings-count")).toBe("0");
     expect(outputValue("findings-gate")).toBe("pass");
-    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(writeHarnessFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the SARIF through the contained no-follow helper, rooted at the workspace", async () => {
+    await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+    const [path, , mode, root] = vi.mocked(writeHarnessFile).mock.calls[0] ?? [];
+    expect(mode).toBe(0o644);
+    expect(typeof root).toBe("string");
+    expect(String(path).startsWith(String(root))).toBe(true);
+    expect(String(path)).toMatch(/\.sarif$/);
   });
 
   it("excludes suppressed concerns from the count", async () => {
@@ -490,7 +499,7 @@ describe("finalizeSuccessRun — findings outputs", () => {
     await finalizeSuccessRun(
       finalizeInput(scanned([concern("a")], { emittedSarifPath: "/w/custom.sarif" })),
     );
-    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(writeHarnessFile).toHaveBeenCalledTimes(1);
     expect(outputValue("findings-sarif-path")).not.toBe("/w/custom.sarif");
     expect(outputValue("findings-sarif-path")).toMatch(/\.sarif$/);
   });
@@ -512,7 +521,9 @@ describe("finalizeSuccessRun — findings outputs", () => {
   });
 
   it("survives a SARIF write failure without flipping the run", async () => {
-    vi.mocked(writeFile).mockRejectedValueOnce(new Error("EACCES"));
+    vi.mocked(writeHarnessFile).mockImplementationOnce(() => {
+      throw new Error("EACCES");
+    });
     await expect(
       finalizeSuccessRun(finalizeInput(scanned([concern("a")]))),
     ).resolves.toBeUndefined();
