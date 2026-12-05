@@ -459,17 +459,18 @@ function engineGitPaths(): string[] {
   if (_engineGitPaths) return _engineGitPaths;
   const cwd = process.cwd();
   let lines: string[] = [];
+  // by absolute path from a root-owned directory: this runs outside the sandbox, so a `git`
+  // planted in a writable PATH directory must not be the program that answers
+  const git = trustedBinary("git");
   try {
-    const out = spawnSync(
-      "git",
-      ["rev-parse", "--absolute-git-dir", "--git-common-dir", "--show-toplevel"],
-      {
-        cwd,
-        env: { ...liveEnv(), ...isolatedGitEnv() },
-        stdio: ["ignore", "pipe", "ignore"],
-        encoding: "utf-8",
-      },
-    );
+    const out = git
+      ? spawnSync(git, ["rev-parse", "--absolute-git-dir", "--git-common-dir", "--show-toplevel"], {
+          cwd,
+          env: { ...liveEnv(), ...isolatedGitEnv() },
+          stdio: ["ignore", "pipe", "ignore"],
+          encoding: "utf-8",
+        })
+      : undefined;
     if (out?.status === 0 && typeof out.stdout === "string") {
       lines = out.stdout.split("\n").filter(Boolean);
     }

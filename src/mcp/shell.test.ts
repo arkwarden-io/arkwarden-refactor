@@ -1102,7 +1102,7 @@ describe("shell tool sandbox command construction", () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("GITHUB_WORKSPACE", "/work");
     cp.spawnSync.mockImplementation((cmd: string, args: string[]) => {
-      if (cmd === "git" && args[0] === "rev-parse") {
+      if (cmd.endsWith("/git") && args[0] === "rev-parse") {
         return { status: 0, stdout: "/work/repo/.git\n/work/repo/.git\n/work/repo\n" };
       }
       return { status: 0 };
@@ -1123,7 +1123,7 @@ describe("shell tool sandbox command construction", () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("GITHUB_WORKSPACE", "");
     cp.spawnSync.mockImplementation((cmd: string) => {
-      if (cmd === "git") return { status: 128, stdout: undefined };
+      if (cmd.endsWith("/git")) return { status: 128, stdout: undefined };
       return { status: 0 };
     });
     const shell = await loadShell();
