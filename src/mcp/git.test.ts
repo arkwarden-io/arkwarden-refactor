@@ -627,12 +627,26 @@ describe("git_fetch tool", () => {
       "git_fetch",
     );
 
-    await runTool(t, { ref: "pull/12/head", depth: 1 });
+    await runTool(t, { ref: "release/1.x", depth: 1 });
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
-      ["--no-tags", "origin", "pull/12/head", "--depth=1"],
+      ["--no-tags", "origin", "release/1.x", "--depth=1"],
       { token: "test-token" },
       "git_fetch",
     );
+  });
+
+  it.each([
+    "pull/12/head",
+    "refs/pull/12/head",
+    "+pull/12/head:refs/remotes/pr/12",
+    "main:refs/pull/12/merge",
+    "refs/*:refs/remotes/all/*",
+  ])("refuses a pull-request ref or wildcard refspec: %s", async (ref) => {
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
+    const result = await runTool(GitFetchTool(makeCtx()), { ref, depth: 1 });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Use checkout_pr");
+    expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
   });
 
   it("refuses to fetch once origin points anywhere but the repository setup named", async () => {

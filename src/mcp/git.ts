@@ -104,6 +104,26 @@ export function rejectIfLeadingDash(value: string, kind: string): void {
   }
 }
 
+/**
+ * SECURITY: a pull-request ref (`pull/N/head`, `refs/pull/N/merge`) resolves on
+ * the base repository for a FORK's PR too, so fetching one puts a fork's code one
+ * `git checkout FETCH_HEAD` away from the working tree without `checkout_pr`
+ * ever seeing it — and `checkout_pr` is where a fork tree is marked untrusted, so
+ * that terraform is never run on it. A PR is brought in through `checkout_pr`;
+ * a refspec with a wildcard is refused too, because it would fetch those refs
+ * along with the rest.
+ */
+export function rejectPullRefFetch(ref: string): void {
+  for (const part of ref.split(":")) {
+    const name = part.replace(/^\+/, "").replace(/^refs\//, "");
+    if (name.startsWith("pull/") || name.includes("*")) {
+      throw new Error(
+        `Blocked: git_fetch of '${ref}' — pull-request refs and wildcard refspecs are not fetched here, because they can carry a fork's code into the working tree. Use checkout_pr to bring a pull request in.`,
+      );
+    }
+  }
+}
+
 // SECURITY: branch inputs to push/delete must be bare branch names. a branch
 // name like "refs/heads/main" bypasses the restricted-mode default-branch
 // check below (which does exact-string compare against "main"), and symbolic
@@ -1605,7 +1625,9 @@ export function GitTool(ctx: GitToolContext) {
 }
 
 const GitFetch = type({
-  ref: type.string.describe("Ref to fetch: branch name, tag, or 'pull/N/head' for PRs"),
+  ref: type.string.describe(
+    "Ref to fetch: branch name or tag (a pull request is brought in with checkout_pr)",
+  ),
   depth: type.number.describe("Fetch depth (for shallow clones)").optional(),
 });
 
@@ -1614,10 +1636,12 @@ export function GitFetchTool(ctx: GitToolContext) {
     name: "git_fetch",
     description:
       "Fetch refs from remote repository. Use this instead of git fetch directly. " +
-      'Example: `git_fetch({ ref: "main" })`. With depth: `git_fetch({ ref: "pull/1234/head", depth: 1 })`.',
+      'Example: `git_fetch({ ref: "main" })`. With depth: `git_fetch({ ref: "main", depth: 1 })`. ' +
+      "Pull-request refs (`pull/N/head`) are refused: use checkout_pr to bring a pull request in.",
     parameters: GitFetch,
     execute: execute(async (params) => {
       rejectIfLeadingDash(params.ref, "ref");
+      rejectPullRefFetch(params.ref);
       validateFetchOrigin(ctx);
       const fetchArgs = ["--no-tags", "origin", params.ref];
       if (params.depth !== undefined) {
