@@ -333,7 +333,11 @@ describe("GetReviewCommentsTool", () => {
     repository: { pullRequest: { reviewThreads: { nodes: threads } } },
   });
 
-  const octokitFor = (threads: ReviewThread[], reviewBody = "Overall summary.") => ({
+  const octokitFor = (
+    threads: ReviewThread[],
+    reviewBody = "Overall summary.",
+    prAuthor = "alice",
+  ) => ({
     graphql: vi.fn().mockResolvedValue(graphqlResponse(threads)),
     paginate: vi.fn().mockResolvedValue([{ filename: "src/foo.ts", patch: comment().diffHunk }]),
     rest: {
@@ -341,6 +345,7 @@ describe("GetReviewCommentsTool", () => {
         getReview: vi.fn().mockResolvedValue({
           data: { body: reviewBody, user: { login: "reviewer" }, author_association: "MEMBER" },
         }),
+        get: vi.fn().mockResolvedValue({ data: { user: { login: prAuthor, type: "User" } } }),
         listFiles: vi.fn(),
       },
       repos: { getCollaboratorPermissionLevel },
@@ -416,6 +421,30 @@ describe("GetReviewCommentsTool", () => {
     expect(written).not.toContain("````\n## src/other.ts:1");
     expect(toolState.untrustedTextReason).toMatch(
       /review comment on PR #5 written by @mallory \(none\)/,
+    );
+  });
+
+  it("judges the engine's own review comment by who opened the pull request", async () => {
+    const own = thread({
+      comments: {
+        nodes: [
+          comment({
+            author: { login: "arkwarden", __typename: "Bot" },
+            authorAssociation: "NONE",
+          }),
+        ],
+      },
+    });
+    const read = async (prAuthor: string) => {
+      process.env.ARKWARDEN_TEMP_DIR = scratch();
+      const toolState: { untrustedTextReason?: string } = {};
+      const ctx = makeCtx({ octokit: octokitFor([own], "Overall summary.", prAuthor), toolState });
+      await runTool(GetReviewCommentsTool(ctx), { pull_number: 5, review_id: TARGET_REVIEW_ID });
+      return toolState.untrustedTextReason;
+    };
+    expect(await read("alice")).toBeUndefined();
+    expect(await read("mallory")).toMatch(
+      /review comment on PR #5 posted by @arkwarden on a thread/,
     );
   });
 
@@ -611,13 +640,21 @@ describe("ListPullRequestReviewsTool", () => {
       commit_id: "abc",
       html_url: "https://github.test/r/1",
     });
-    const listWith = async (r: ReturnType<typeof review>) => {
+    const botReviewOn = (prAuthor: string) =>
+      listWith(
+        { ...review("arkwarden[bot]", "NONE"), user: { login: "arkwarden[bot]", type: "Bot" } },
+        prAuthor,
+      );
+    async function listWith(r: ReturnType<typeof review>, prAuthor = "alice") {
       const toolState: { untrustedTextReason?: string } = {};
       const ctx = makeCtx({
         octokit: {
           paginate: vi.fn().mockResolvedValue([r]),
           rest: {
-            pulls: { listReviews: vi.fn() },
+            pulls: {
+              listReviews: vi.fn(),
+              get: vi.fn().mockResolvedValue({ data: { user: { login: prAuthor, type: "User" } } }),
+            },
             repos: {
               getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
                 data: {
@@ -632,8 +669,10 @@ describe("ListPullRequestReviewsTool", () => {
       });
       await runTool(ListPullRequestReviewsTool(ctx), { pull_number: 9 });
       return toolState.untrustedTextReason;
-    };
+    }
     expect(await listWith(review("alice", "MEMBER"))).toBeUndefined();
+    expect(await botReviewOn("alice")).toBeUndefined();
+    expect(await botReviewOn("mallory")).toMatch(/review of PR #9 posted by @arkwarden\[bot\]/);
     expect(await listWith(review("mallory", "NONE"))).toMatch(
       /review of PR #9 written by @mallory/,
     );

@@ -16,21 +16,28 @@ const getCollaboratorPermissionLevel = vi.fn(async ({ username }: { username: st
   data: { permission: NON_WRITERS.has(username) ? "read" : "write" },
 }));
 
-function makeCtx(comments: Record<string, unknown>[]) {
+function makeCtx(
+  comments: Record<string, unknown>[],
+  issueAuthor: { login: string; type: string } | Error = { login: "alice", type: "User" },
+) {
   const listComments = vi.fn();
+  const get = vi.fn(async () => {
+    if (issueAuthor instanceof Error) throw issueAuthor;
+    return { data: { user: issueAuthor } };
+  });
   const paginate = vi.fn(async (_route: unknown, _params: unknown) => comments);
   const toolState: ToolState = initToolState({ progressComment: undefined });
   const ctx = {
     octokit: {
       paginate,
-      rest: { issues: { listComments }, repos: { getCollaboratorPermissionLevel } },
+      rest: { issues: { listComments, get }, repos: { getCollaboratorPermissionLevel } },
     },
     repo: { owner: "octo", name: "repo" },
     toolState,
     tmpdir: "/tmp",
     githubInstallationToken: "tok",
   } as unknown as ToolContext;
-  return { ctx, paginate, listComments, toolState };
+  return { ctx, paginate, listComments, get, toolState };
 }
 
 describe("GetIssueCommentsTool", () => {
@@ -125,6 +132,56 @@ describe("GetIssueCommentsTool", () => {
         author_association: "NONE",
       },
     ]);
+    await runTool(GetIssueCommentsTool(ctx), { issue_number: 7 });
+    expect(toolState.untrustedTextReason).toBeUndefined();
+  });
+
+  it("looks up who started the issue only when a bot's comment is read, and once", async () => {
+    const bot = (id: number) => ({
+      id,
+      body: "progress",
+      user: { login: "arkwarden[bot]", type: "Bot" },
+    });
+    const withBots = makeCtx([bot(1), bot(2), bot(3)]);
+    await runTool(GetIssueCommentsTool(withBots.ctx), { issue_number: 7 });
+    expect(withBots.get).toHaveBeenCalledTimes(1);
+    expect(withBots.toolState.untrustedTextReason).toBeUndefined();
+
+    const humans = makeCtx([{ id: 1, body: "x", user: { login: "alice", type: "User" } }]);
+    await runTool(GetIssueCommentsTool(humans.ctx), { issue_number: 7 });
+    expect(humans.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["arkwarden[bot]", "an outsider"],
+    ["github-actions[bot]", "an outsider"],
+  ])("marks the run for %s's comment on an issue started by %s", async (bot) => {
+    const { ctx, toolState } = makeCtx(
+      [{ id: 1, body: "quoting the report", user: { login: bot, type: "Bot" } }],
+      { login: "mallory", type: "User" },
+    );
+    await runTool(GetIssueCommentsTool(ctx), { issue_number: 7 });
+    expect(toolState.untrustedTextReason).toMatch(
+      new RegExp(
+        `a comment on #7 posted by @${bot.replace("[", "\\[").replace("]", "\\]")} on a thread`,
+      ),
+    );
+  });
+
+  it("marks the run for a bot's comment when the issue's author cannot be looked up", async () => {
+    const { ctx, toolState } = makeCtx(
+      [{ id: 1, body: "x", user: { login: "arkwarden[bot]", type: "Bot" } }],
+      new Error("boom"),
+    );
+    await runTool(GetIssueCommentsTool(ctx), { issue_number: 7 });
+    expect(toolState.untrustedTextReason).toBeDefined();
+  });
+
+  it("trusts a bot's comment on an issue the engine started itself", async () => {
+    const { ctx, toolState } = makeCtx(
+      [{ id: 1, body: "x", user: { login: "arkwarden[bot]", type: "Bot" } }],
+      { login: "github-actions[bot]", type: "Bot" },
+    );
     await runTool(GetIssueCommentsTool(ctx), { issue_number: 7 });
     expect(toolState.untrustedTextReason).toBeUndefined();
   });
