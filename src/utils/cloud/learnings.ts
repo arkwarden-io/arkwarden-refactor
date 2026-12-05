@@ -1,7 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { LEARNINGS_FILE } from "#app/brand";
+import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { ToolContext } from "#app/mcp/server";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
@@ -45,6 +46,9 @@ import {
 
 export const LEARNINGS_FILE_NAME = LEARNINGS_FILE;
 
+/** What is read off disk at most, before the length cap applies. */
+const MAX_LEARNINGS_FILE_BYTES = 4 * 1024 * 1024;
+
 export function learningsFilePath(tmpdir: string): string {
   return join(tmpdir, LEARNINGS_FILE_NAME);
 }
@@ -69,13 +73,10 @@ export async function seedLearningsFile(params: {
  * server's max length to avoid a 400 round-trip. given the run's `seed`, an
  * over-cap body sheds seeded lines first so the run's own additions survive. */
 export async function readLearningsFile(path: string, seed?: string): Promise<string | null> {
-  let raw: string;
-  try {
-    raw = await readFile(path, "utf8");
-  } catch {
-    return null;
-  }
-  const body = raw.trim();
+  // the file is the agent's, in a directory its shell can write: never follow a link planted at it
+  const read = readRegularFileBounded(path, MAX_LEARNINGS_FILE_BYTES, { followSymlinks: false });
+  if (read.kind !== "text") return null;
+  const body = read.text.trim();
   return seed === undefined
     ? truncateAtLineBoundary(body, MAX_LEARNINGS_LENGTH)
     : truncateKeepingNew(body, MAX_LEARNINGS_LENGTH, seed);

@@ -85,3 +85,22 @@ describe("learnings tmpfile round-trip", () => {
     expect(await readLearningsFile(path)).toBe(legacy);
   });
 });
+
+describe("readLearningsFile — a link planted at the agent-owned file", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "arkwarden-learnings-link-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("does not follow a symlink to a file only the engine can read", async () => {
+    const { symlink } = await import("node:fs/promises");
+    const secret = join(dir, "engine-only.env");
+    await writeFile(secret, "RUN_TOKEN=s3cret");
+    const path = learningsFilePath(dir);
+    await symlink(secret, path);
+    expect(await readLearningsFile(path)).toBeNull();
+  });
+});

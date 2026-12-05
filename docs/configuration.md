@@ -60,25 +60,30 @@ to an allow-list of hostnames and refuses everything else: IP addresses, plain `
 ports, and any name that resolves to a private, loopback or link-local address (the cloud metadata
 endpoint included). See the [security model](security-model.md) for how it works.
 
-The allow-list starts with the npm, pnpm and yarn registries, PyPI and `files.pythonhosted.org`,
+The allow-list starts with the yarn registry, PyPI and `files.pythonhosted.org`,
 `registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, GitHub (`github.com`,
-`api.github.com`, `codeload.github.com` and the release-asset hosts). Terraform and OpenTofu are given less of
+`codeload.github.com` and the release-asset hosts). `api.github.com` and `registry.npmjs.org` are **not**
+on it: the first takes GitHub API writes and the second `npm` publishes. A repository that needs the GitHub
+API from the shell, or installs with npm or pnpm (corepack fetches pnpm from `registry.npmjs.org` too), opts in
+by listing them under `shell_network_allow`. Terraform and OpenTofu are given less of
 GitHub than that: `init` reaches `github.com` only where the tree's own `git::https://github.com`
 module sources, public-registry modules and non-`hashicorp` providers need it (with the release-asset hosts for
-the providers and `codeload.github.com` for a repository archive), and never `api.github.com`; `plan` reaches no
+the providers and `codeload.github.com` for a repository archive), and `api.github.com` only if listed here; `plan` reaches no
 GitHub host at all, not even one listed here, because `init` has already fetched what it uses. A module
 that only appears once another is downloaded is refused and logged; list its host here. Add your own in
 `.arkwarden.yml`:
 
 ```yaml
 shell_network_allow:
+  - registry.npmjs.org           # npm / pnpm installs
+  - api.github.com               # GitHub REST API from the shell
   - artifacts.corp.example.com   # an exact hostname
   - "*.cdn.example.com"          # every subdomain of cdn.example.com (not the apex)
 ```
 
-**The allow-list limits destinations, not what is done at them.** GitHub stays in the shell's defaults because
-the tools it runs fetch from it, and an authenticated upload to an allowed service (a `git push`, a
-GitHub API write, an `npm` or PyPI publish) would go through if the agent held a token for it. So the
+**The allow-list limits destinations, not what is done at them.** GitHub's git and download hosts stay in the shell's defaults because
+the tools it runs fetch from them, and an authenticated upload to an allowed service (a `git push`, a
+PyPI publish, or once you opt in a GitHub API write or an `npm` publish) would go through if the agent held a token for it. So the
 shell's environment carries no GitHub or package-registry token: `GITHUB_TOKEN`, `GH_TOKEN`,
 `NPM_TOKEN`, `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and similar are removed by name, even if the
 workflow's env allow-list names one. Do not hand the shell such a credential some other way.

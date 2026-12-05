@@ -3,11 +3,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { type } from "arktype";
 import { fileTypeFromBuffer } from "file-type";
+import { nativeReadDenyReason } from "#app/agents/nativeReadDenies";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
-import { runnerEnv } from "#app/utils/processEnv";
+import { liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/setup/moduleFetch";
 
 /** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
@@ -33,7 +34,7 @@ function isWithin(child: string, parent: string): boolean {
  * temp dir (where agents scratch screenshots/artifacts), and never the `.git`
  * dir. realpath both sides so symlinks can't escape the boundary.
  */
-function assertUploadablePath(requested: string, real: string): void {
+function assertUploadablePath(requested: string, real: string, agentTmp?: string): void {
   const repoRoot = fs.realpathSync(runnerEnv.GITHUB_WORKSPACE || process.cwd());
   const tmpRoot = fs.realpathSync(os.tmpdir());
 
@@ -45,8 +46,19 @@ function assertUploadablePath(requested: string, real: string): void {
         `working tree or the temp dir may be uploaded.`,
     );
   }
-  if (inRepo && isWithin(real, path.join(repoRoot, ".git"))) {
+  // any `.git` segment, not only the workspace root's: a checkout nested under the
+  // workspace (actions/checkout `path:`) keeps its config and remotes in its own.
+  if (inRepo && path.relative(repoRoot, real).split(path.sep).includes(".git")) {
     throw new Error("upload_file: refusing to read from the .git directory.");
+  }
+  // The files the agent's native Read/Grep/Glob/Edit/Write are fenced out of
+  // (Terraform state, the runner's file commands and credentials) stay out of this
+  // read-and-publish path too: it is the same data class with a public URL on it.
+  const denied = nativeReadDenyReason(real, liveEnv(), agentTmp);
+  if (denied) {
+    throw new Error(
+      `upload_file: refusing to read '${requested}' — a ${denied} is never uploaded.`,
+    );
   }
   // The temp root is agent-readable, but run credentials (the module-fetch SSH
   // private key) are written into a dedicated subdir there. `upload_file` yields
@@ -68,7 +80,7 @@ type OpenedUpload = { buffer: Buffer; real: string };
  * the guard judges is the one the descriptor names: `/proc/self/fd` on Linux, or the
  * re-resolved path whose device and inode must match the descriptor elsewhere.
  */
-function readUploadable(requested: string): OpenedUpload {
+function readUploadable(requested: string, agentTmp?: string): OpenedUpload {
   // O_NONBLOCK so that opening a FIFO returns at once and is then refused below
   const fd = fs.openSync(requested, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
   try {
@@ -84,7 +96,7 @@ function readUploadable(requested: string): OpenedUpload {
     if (named.ino !== opened.ino || named.dev !== opened.dev) {
       throw new Error(`upload_file: '${requested}' changed while it was being opened.`);
     }
-    assertUploadablePath(requested, real);
+    assertUploadablePath(requested, real, agentTmp);
     if (opened.size > MAX_UPLOAD_BYTES) {
       throw new Error(
         `upload_file: '${requested}' is ${opened.size} bytes, exceeding the ${MAX_UPLOAD_BYTES}-byte (10MB) limit.`,
@@ -97,7 +109,7 @@ function readUploadable(requested: string): OpenedUpload {
   }
 }
 
-export function UploadFileTool(ctx: CloudToolContext) {
+export function UploadFileTool(ctx: CloudToolContext & { tmpdir?: string }) {
   return tool({
     mutates: true,
     name: "upload_file",
@@ -107,7 +119,7 @@ export function UploadFileTool(ctx: CloudToolContext) {
     execute: execute(async (params) => {
       // validate the opened file before reading it: upload_file yields a
       // permanent public URL, so an unconstrained read is an exfiltration sink.
-      const { buffer, real } = readUploadable(params.path);
+      const { buffer, real } = readUploadable(params.path, ctx.tmpdir);
       const filename = path.basename(real);
       const contentLength = buffer.length;
 

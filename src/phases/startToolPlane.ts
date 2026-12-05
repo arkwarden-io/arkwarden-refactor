@@ -3,9 +3,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
+import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
 import type { Agent } from "#app/agents/shared";
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
+import { prepareHarnessSeal } from "#app/mcp/sandboxSeal";
 import { orchestratorToolNames, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { computeModes } from "#app/modes";
@@ -84,6 +86,11 @@ export async function buildToolContext(params: {
   publish: (ctx: ToolContext) => void;
 }): Promise<BuiltToolContext> {
   const { payload, runContext, toolState, tokenRef, octokit, agent, resolvedModel, timer } = params;
+
+  // the harness's script and settings files exist, empty, before the first sandboxed command
+  // (the post-checkout script, the setup hook, the background install), so each of those
+  // launches seals them and none can plant or link a file at the name first
+  if (agent.name === "claude") prepareHarnessSeal(params.tmpdir, CLAUDE_HARNESS_ROOT_FILES);
 
   await setupGit({
     gitToken: tokenRef.gitToken,

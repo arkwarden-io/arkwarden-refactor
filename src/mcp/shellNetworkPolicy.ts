@@ -6,9 +6,11 @@
  * mechanism that enforces it is `shellNetwork.ts` and `shellEgressProxy.ts`.
  */
 
-/** the registries the shell reaches: package managers and the Terraform / OpenTofu registries. */
+/**
+ * the registries the shell reaches by default: package-manager indexes and the Terraform /
+ * OpenTofu registries. `registry.npmjs.org` is not one: a repo that installs from npm adds it.
+ */
 const NON_GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
-  "registry.npmjs.org",
   "registry.yarnpkg.com",
   "pypi.org",
   "files.pythonhosted.org",
@@ -17,10 +19,13 @@ const NON_GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
   "registry.opentofu.org",
 ];
 
-/** the GitHub hosts of the defaults: the shell gets all of them, the engine's Terraform only what its tree names. */
+/**
+ * the GitHub hosts of the defaults: the shell gets all of them, the engine's Terraform only what
+ * its tree names. `api.github.com` is not one: it takes writes (comments, issues, gists) with
+ * any token, so a repo that needs it lists it in `shell_network_allow`.
+ */
 export const GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
   "github.com",
-  "api.github.com",
   "codeload.github.com",
   "objects.githubusercontent.com",
   "release-assets.githubusercontent.com",
@@ -31,20 +36,23 @@ export const GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
  * Terraform / OpenTofu need to install and `init`. Exact hostnames, or `*.host`
  * for every subdomain of host.
  *
- *  - npm, pnpm, yarn: the public registries (corepack fetches pnpm from npm).
+ *  - yarn: the public registry. `registry.npmjs.org` is NOT a default (it takes
+ *    publishes with any token); a repo that installs with npm or pnpm, or has
+ *    corepack fetch pnpm, adds it with `shell_network_allow`.
  *  - pip: the index and the file host its wheels come from.
  *  - Terraform / OpenTofu: service discovery and the provider listing
  *    (`registry.*`) and the HashiCorp provider binaries (`releases.hashicorp.com`).
  *  - GitHub (`GITHUB_SHELL_NETWORK_HOSTS`): `git::https://github.com` module
  *    sources, GitHub-hosted provider releases and archives, and what the shell's
- *    own tools fetch.
+ *    own tools fetch. `api.github.com` is NOT a default: a repo that needs the
+ *    REST API from the shell adds it with `shell_network_allow`.
  *
  * Every one of these is read-only to an unauthenticated client, and the shell's
  * environment carries no GitHub or registry token (`shellEnv`). That limits what
  * the allow-list can be used for; it does NOT make the hosts incapable of taking
  * data. An allow-list limits destinations, not what is done at them: an
- * authenticated upload to an allowed service (a `git push`, a GitHub API write,
- * an `npm` or PyPI publish) would still go through with a token the agent
+ * authenticated upload to an allowed service (a `git push`, a PyPI publish, or
+ * an opted-in GitHub API write or `npm` publish) would still go through with a token the agent
  * obtained, so the shell is never given one.
  *
  * THE ENGINE'S TERRAFORM DOES NOT GET THE GITHUB HOSTS BY DEFAULT. `init` and

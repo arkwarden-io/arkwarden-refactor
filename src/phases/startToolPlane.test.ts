@@ -7,6 +7,9 @@
  * token getters are live rather than mint-time snapshots (#891/#964), and the
  * learnings/summary seeds fire only on their documented gates.
  */
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Agent } from "#app/agents/shared";
@@ -80,6 +83,7 @@ import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
 import { seedSummaryFile } from "#app/utils/github/prSummary";
 import { executeLifecycleHook } from "#app/utils/run/lifecycle";
 import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/setup/packageManager";
+import { setupGit } from "#app/utils/setup/setup";
 
 const agent = { name: "opencode" } as unknown as Agent;
 const timer = { checkpoint: vi.fn() };
@@ -139,6 +143,26 @@ describe("buildToolContext", () => {
     });
     await buildToolContext(makeBuildParams());
     expect(order).toEqual(["pmResolve", "pmEnsure", "setupHook"]);
+  });
+
+  it("creates the Claude harness files before the first sandboxed command can run", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-plane-"));
+    try {
+      let presentAtFirstLaunch: boolean[] = [];
+      vi.mocked(setupGit).mockImplementationOnce(async () => {
+        presentAtFirstLaunch = [
+          "arkwarden-pretool-gate.mjs",
+          "arkwarden-stop-hook.sh",
+          "arkwarden-claude-settings.json",
+        ].map((name) => existsSync(join(dir, name)));
+      });
+      await buildToolContext(
+        makeBuildParams({ tmpdir: dir, agent: { name: "claude" } as unknown as Agent }),
+      );
+      expect(presentAtFirstLaunch).toEqual([true, true, true]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("publishes the context BEFORE the terminal-state save, so a throw there still reaches main()'s catch", async () => {

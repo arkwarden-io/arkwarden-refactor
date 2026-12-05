@@ -26,9 +26,15 @@
 // below it survive), which makes it a mount point that cannot be renamed and stays writable.
 
 import {
+  closeSync,
+  constants,
   type Dirent,
+  fchmodSync,
+  fstatSync,
+  ftruncateSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   realpathSync,
   statSync,
@@ -101,6 +107,65 @@ export function harnessAssets(tempDir: string, fs: SealFs = realFs): string[] {
     // no Claude config in this run
   }
   return out;
+}
+
+/**
+ * Create the harness's own files directly under `tempDir` (`names`, each carrying the
+ * product prefix) as empty regular files, before ANY sandboxed command has run.
+ *
+ * `harnessAssets` seals only what exists when a launch starts, and the lifecycle hooks and
+ * the background dependency install start before the harness writes its scripts. With the
+ * names in place first, every launch from the very first one holds them read-only (a
+ * path that is a mount point cannot be unlinked, renamed or swapped for a link from inside),
+ * and the harness later fills them IN PLACE (`writeHarnessFile`). Never replaces anything:
+ * a name that already exists must be a plain, singly linked regular file or this throws.
+ */
+export function prepareHarnessSeal(tempDir: string, names: readonly string[]): void {
+  for (const name of names) {
+    const path = join(tempDir, name);
+    try {
+      writeFileSync(path, "", { flag: "wx", mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    const info = lstatSync(path);
+    if (!info.isFile()) throw new Error(`${path} is not a regular file; refusing to use it`);
+    if (info.nlink > 1) throw new Error(`${path} has more than one link; refusing to use it`);
+  }
+}
+
+/**
+ * Write an executable harness asset (a hook script, the gate, the flag settings) that the
+ * agent CLI will run with the run's secrets. The temp dir is writable by every earlier
+ * sandboxed command, so the file is not written by name alone: it is opened without
+ * following a link (a planted symlink fails the open), checked through the descriptor to be
+ * a regular file with a single link (a hardlink shares an inode with a path the shell can
+ * still write) and only then truncated, so the check precedes any change to the inode. An
+ * existing file is rewritten in place, which keeps the read-only mount a sandbox holds on
+ * it; a missing one is created exclusively. `mode` is applied to the descriptor, since
+ * `open` leaves the mode of an existing file alone.
+ */
+export function writeHarnessFile(path: string, content: string, mode: number): void {
+  const noFollow = constants.O_NOFOLLOW;
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_WRONLY | noFollow);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, mode);
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw new Error(`${path} is not a regular file; refusing to write it`);
+    if (info.nlink > 1) {
+      throw new Error(`${path} has more than one link; refusing to write it`);
+    }
+    ftruncateSync(fd, 0);
+    fchmodSync(fd, mode);
+    writeFileSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -421,6 +486,30 @@ export function reenterCommand(cwd: string): string {
 }
 
 /**
+ * Directories and files under the runner's real home that hold credentials a step may have
+ * left there: the CLIs' config (`gh`, gcloud and the rest live in `.config`), the cloud
+ * credentials, the container and cluster configs, ssh and gpg keys, and the plain-text
+ * credential files of git, npm, pip, Terraform and curl.
+ */
+const HOME_HIDDEN_DIRS = [
+  ".config",
+  ".aws",
+  ".azure",
+  ".docker",
+  ".kube",
+  ".ssh",
+  ".gnupg",
+  ".terraform.d",
+] as const;
+const HOME_HIDDEN_FILES = [
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+  ".terraformrc",
+] as const;
+
+/**
  * The commands that make the runner's real home directory read-only for the shell, which
  * has a home of its own (see `shellHomeEnv`). What a command writes into the runner's home
  * is what the engine's unsandboxed spawns read afterwards (`~/.gitconfig`, `~/.terraformrc`,
@@ -431,6 +520,13 @@ export function reenterCommand(cwd: string): string {
  * bound recursively again and remounted writable. Run it after `sealCommands`, so the seals
  * below the home survive in the copy. Empty for a home that is not an absolute directory
  * path, is `/`, is itself a workspace, or does not exist.
+ *
+ * Read-only is not enough for what a step left there to be read: the shell can still send
+ * what it reads to an allowed host. The credential directories and files of
+ * `HOME_HIDDEN_DIRS` / `HOME_HIDDEN_FILES` are therefore covered by an empty read-only
+ * tmpfs (or `/dev/null`) after the home is sealed, so the shell sees nothing in them. The
+ * shell has a home of its own and uses none of them. A path that holds or sits inside a
+ * workspace is left alone, and one that exists but cannot be covered ends the launch.
  */
 export function homeSealCommands(
   home: string | undefined,
@@ -454,10 +550,27 @@ export function homeSealCommands(
   const message = shSingleQuote(
     `the sandbox could not make ${root} read-only, so the shell was not started`,
   );
+  const hide = (name: string, kind: "dir" | "file"): string[] => {
+    const path = join(root, name);
+    if (spaces.some((ws) => within(ws, path) || within(path, ws))) return [];
+    const p = shSingleQuote(path);
+    const failed = shSingleQuote(
+      `the sandbox could not hide ${path} from the shell, so the shell was not started`,
+    );
+    const cover =
+      kind === "dir"
+        ? `${m} -t tmpfs -o ro tmpfs ${p} 2>/dev/null`
+        : `${m} --bind /dev/null ${p} 2>/dev/null`;
+    return [
+      `[ ! -${kind === "dir" ? "d" : "f"} ${p} ] || ${cover} || { echo ${failed} >&2; exit ${SEAL_FAILED_STATUS}; };`,
+    ];
+  };
   return [
     `${m} --rbind ${q} ${q} 2>/dev/null && ${m} -o remount,bind,ro ${q} 2>/dev/null;`,
     ...writable,
     `{ [ ! -w ${q} ] || { echo ${message} >&2; exit ${SEAL_FAILED_STATUS}; }; };`,
+    ...HOME_HIDDEN_DIRS.flatMap((name) => hide(name, "dir")),
+    ...HOME_HIDDEN_FILES.flatMap((name) => hide(name, "file")),
   ].join(" ");
 }
 

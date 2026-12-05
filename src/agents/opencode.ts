@@ -44,6 +44,7 @@
  *   - todo tracker / onToolUse forwarding
  */
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { dirname, join } from "node:path";
@@ -257,6 +258,31 @@ export function parseModel(
 }
 
 // ── server boot ────────────────────────────────────────────────────────────────
+
+/**
+ * A fresh HTTP Basic-auth credential for the `opencode serve` this run starts. The server
+ * listens on 127.0.0.1 with the agent's whole environment and can run commands and read
+ * files outside the shell sandbox's seals; without a password, reaching its loopback port
+ * (a shell started with `shell_network: open` shares the host's network) is all it takes to
+ * drive it. The password is set under both names the server reads (`OPENCODE_SERVER_PASSWORD`,
+ * and `OPENCODE_PASSWORD` in v2), the username is always `opencode`, and the client sends
+ * the matching header. Neither name reaches the shell: `*_PASSWORD` is dropped from its env.
+ */
+export function opencodeServerAuth(password: string = randomBytes(24).toString("hex")): {
+  env: Record<string, string>;
+  headers: Record<string, string>;
+} {
+  return {
+    env: {
+      OPENCODE_SERVER_PASSWORD: password,
+      OPENCODE_PASSWORD: password,
+      OPENCODE_SERVER_USERNAME: "opencode",
+    },
+    headers: {
+      Authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`,
+    },
+  };
+}
 
 interface ServerHandle {
   baseUrl: string;
@@ -1587,8 +1613,10 @@ export const opencode = agent({
     // PWD is pinned to the repo dir — see baseAgentEnv for why. opencode-ai
     // (≥1.14) resolves the session's `directory` from `process.env.PWD`, so any
     // in-server tool that re-resolves cwd locally lands in repoDir.
+    const serverAuth = opencodeServerAuth();
     const env: NodeJS.ProcessEnv = {
       ...baseAgentEnv(homeEnv, repoDir),
+      ...serverAuth.env,
       OPENCODE_CONFIG_CONTENT: buildSecurityConfig(ctx, model),
       OPENCODE_PERMISSION: permissionOverride,
       // the opencode server expands {env:ARKWARDEN_MCP_TOKEN} in the MCP header
@@ -1655,6 +1683,7 @@ export const opencode = agent({
       const client = createOpencodeClient({
         baseUrl: server.baseUrl,
         directory: repoDir,
+        headers: serverAuth.headers,
         fetch: fetchWithoutTimeout,
       });
 

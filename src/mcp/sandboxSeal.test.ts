@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,6 +20,7 @@ import {
   harnessAssets,
   homeSealCommands,
   prepareConfigSeal,
+  prepareHarnessSeal,
   reenterCommand,
   sealCommands,
   shSingleQuote,
@@ -26,6 +28,7 @@ import {
   toolInstallDirs,
   within,
   writablePathDirs,
+  writeHarnessFile,
 } from "#app/mcp/sandboxSeal";
 
 const MOUNT = "/usr/bin/mount";
@@ -142,6 +145,38 @@ describe("homeSealCommands", () => {
     }
     expect(script).toContain("[ ! -w '/home/runner' ]");
     expect(script).toContain("exit 125");
+  });
+
+  it("covers the credential directories and files under the home so the shell cannot read them", () => {
+    const script = homeSealCommands("/home/runner", ["/home/runner/work/repo"], MOUNT, exists);
+    for (const dir of [".config", ".aws", ".azure", ".docker", ".kube", ".ssh", ".gnupg"]) {
+      expect(script).toContain(
+        `[ ! -d '/home/runner/${dir}' ] || '${MOUNT}' -t tmpfs -o ro tmpfs '/home/runner/${dir}'`,
+      );
+    }
+    for (const file of [".netrc", ".npmrc", ".git-credentials"]) {
+      expect(script).toContain(
+        `[ ! -f '/home/runner/${file}' ] || '${MOUNT}' --bind /dev/null '/home/runner/${file}'`,
+      );
+    }
+    // after the home is read-only, so the covers sit on top of it
+    expect(script.indexOf("-t tmpfs")).toBeGreaterThan(
+      script.indexOf("remount,bind,ro '/home/runner'"),
+    );
+    // one that cannot be covered ends the launch
+    expect(script).toContain("so the shell was not started");
+  });
+
+  it("does not cover a credential path that holds or contains a workspace", () => {
+    const script = homeSealCommands(
+      "/home/runner",
+      ["/home/runner/.config/work", "/home/runner/.ssh"],
+      MOUNT,
+      exists,
+    );
+    expect(script).not.toContain("tmpfs -o ro tmpfs '/home/runner/.config'");
+    expect(script).not.toContain("tmpfs -o ro tmpfs '/home/runner/.ssh'");
+    expect(script).toContain("tmpfs -o ro tmpfs '/home/runner/.aws'");
   });
 
   it("leaves a workspace outside the home alone", () => {
@@ -537,5 +572,63 @@ describe("actionRootDirs", () => {
   it("skips relative and missing paths", () => {
     expect(actionRootDirs("relative/dir", "entry.ts", [])).toEqual([]);
     expect(actionRootDirs(join(root, "missing"), undefined, [])).toEqual([]);
+  });
+});
+
+describe("harness assets written under a temp dir an earlier sandbox could write", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "arkwarden-harness-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("prepareHarnessSeal pre-creates each name so every launch seals it from the start", () => {
+    prepareHarnessSeal(dir, ["arkwarden-stop-hook.sh", "arkwarden-pretool-gate.mjs"]);
+    expect(harnessAssets(dir).sort()).toEqual([
+      join(dir, "arkwarden-pretool-gate.mjs"),
+      join(dir, "arkwarden-stop-hook.sh"),
+    ]);
+  });
+
+  it("prepareHarnessSeal keeps a regular file already there and refuses a planted symlink", () => {
+    writeFileSync(join(dir, "arkwarden-a"), "x");
+    prepareHarnessSeal(dir, ["arkwarden-a"]);
+    expect(readFileSync(join(dir, "arkwarden-a"), "utf8")).toBe("x");
+    symlinkSync("/etc/passwd", join(dir, "arkwarden-b"));
+    expect(() => prepareHarnessSeal(dir, ["arkwarden-b"])).toThrow(/not a regular file/);
+  });
+
+  it("writeHarnessFile writes the pre-created file in place and sets its mode", () => {
+    prepareHarnessSeal(dir, ["arkwarden-stop-hook.sh"]);
+    const path = join(dir, "arkwarden-stop-hook.sh");
+    const before = statSync(path).ino;
+    writeHarnessFile(path, "#!/bin/sh\n", 0o755);
+    expect(readFileSync(path, "utf8")).toBe("#!/bin/sh\n");
+    expect(statSync(path).ino).toBe(before);
+    expect(statSync(path).mode & 0o777).toBe(0o755);
+  });
+
+  it("writeHarnessFile creates the file when nothing was pre-created", () => {
+    const path = join(dir, "arkwarden-new.json");
+    writeHarnessFile(path, "{}", 0o644);
+    expect(readFileSync(path, "utf8")).toBe("{}");
+  });
+
+  it("writeHarnessFile does not write through a symlink planted at the name", () => {
+    const outside = join(dir, "outside.txt");
+    writeFileSync(outside, "keep");
+    const path = join(dir, "arkwarden-gate.mjs");
+    symlinkSync(outside, path);
+    expect(() => writeHarnessFile(path, "evil", 0o755)).toThrow();
+    expect(readFileSync(outside, "utf8")).toBe("keep");
+  });
+
+  it("writeHarnessFile refuses a hardlink to another file and leaves that file alone", () => {
+    const shared = join(dir, "tracked.tf");
+    writeFileSync(shared, "resource {}");
+    const path = join(dir, "arkwarden-gate.mjs");
+    linkSync(shared, path);
+    expect(() => writeHarnessFile(path, "evil", 0o755)).toThrow(/more than one link/);
+    expect(readFileSync(shared, "utf8")).toBe("resource {}");
   });
 });

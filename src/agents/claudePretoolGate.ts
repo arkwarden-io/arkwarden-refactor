@@ -95,6 +95,23 @@ import { PRODUCT_NAME } from "#app/brand";
  */
 export const CLAUDE_PRETOOL_GATE_FILENAME = "arkwarden-pretool-gate.mjs" as const;
 
+/** The Stop hook script the Claude harness writes into the run's temp dir. */
+export const CLAUDE_STOP_HOOK_FILENAME = "arkwarden-stop-hook.sh" as const;
+
+/** The flag-settings file (gate and Stop hook registration) the Claude harness writes there. */
+export const CLAUDE_FLAG_SETTINGS_FILENAME = "arkwarden-claude-settings.json" as const;
+
+/**
+ * The files the Claude harness writes directly into the run's temp dir and the agent CLI then
+ * executes or loads with the run's secrets. They are created empty before any sandboxed
+ * command runs (see `prepareHarnessSeal`), so every launch seals them.
+ */
+export const CLAUDE_HARNESS_ROOT_FILES = [
+  CLAUDE_PRETOOL_GATE_FILENAME,
+  CLAUDE_STOP_HOOK_FILENAME,
+  CLAUDE_FLAG_SETTINGS_FILENAME,
+] as const;
+
 /**
  * Claude Code's native file-writing tools. The gate intercepts these to enforce
  * `allowed_paths` / `protected_paths` at WRITE time; without them the only

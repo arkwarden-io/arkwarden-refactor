@@ -15,7 +15,6 @@ import {
 describe("default allow-list", () => {
   it("covers the package managers and what terraform init downloads", () => {
     for (const host of [
-      "registry.npmjs.org",
       "registry.yarnpkg.com",
       "pypi.org",
       "files.pythonhosted.org",
@@ -28,6 +27,36 @@ describe("default allow-list", () => {
     ]) {
       expect(DEFAULT_SHELL_NETWORK_HOSTS).toContain(host);
     }
+  });
+
+  it("leaves out api.github.com and registry.npmjs.org: a repo opts in with shell_network_allow", () => {
+    expect(DEFAULT_SHELL_NETWORK_HOSTS).not.toContain("api.github.com");
+    expect(DEFAULT_SHELL_NETWORK_HOSTS).not.toContain("registry.npmjs.org");
+    const { policy } = resolveShellNetwork(undefined, undefined);
+    expect(policy.hosts).not.toContain("api.github.com");
+    expect(policy.hosts).not.toContain("registry.npmjs.org");
+  });
+
+  it("lets a repo opt back in to api.github.com and registry.npmjs.org", () => {
+    const { policy, warnings } = resolveShellNetwork(
+      "api.github.com\nregistry.npmjs.org",
+      undefined,
+    );
+    expect(warnings).toEqual([]);
+    expect(policy.hosts).toContain("api.github.com");
+    expect(policy.hosts).toContain("registry.npmjs.org");
+    expect(policy.extra).toEqual(["api.github.com", "registry.npmjs.org"]);
+  });
+
+  it("refuses an invalid opt-in: a URL or an IP does not widen the list", () => {
+    const { policy, warnings } = resolveShellNetwork(
+      "https://api.github.com, 140.82.112.5, registry.npmjs.org:443",
+      undefined,
+    );
+    expect(policy.hosts).not.toContain("api.github.com");
+    expect(policy.hosts).not.toContain("registry.npmjs.org");
+    expect(policy.extra).toEqual([]);
+    expect(warnings).toHaveLength(3);
   });
 
   it("leaves out the Go module proxy: a module path can carry data to any origin", () => {
