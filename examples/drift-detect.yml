@@ -64,6 +64,7 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
+          terraform_version: 1.16.4
           terraform_wrapper: false
 
       # The redactor, fetched BEFORE the cloud role is assumed and checked against a pinned

@@ -5,7 +5,7 @@
  * test: a bump that lands in one place and not the others fails here instead
  * of leaving the image, CI and the shipped templates on different tools.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -56,6 +56,52 @@ describe("Dockerfile scanner pins match every other place they are written", () 
     const text = read("README.md");
     expect(/^\s+version: (v[\d.]+)/m.exec(text)?.[1]).toBe(TRIVY);
     expect(/checkov==([\d.]+)/.exec(text)?.[1]).toBe(CHECKOV);
+  });
+});
+
+describe("setup-terraform and setup-tflint in the shipped templates", () => {
+  // a SHA-pinned action still installs floating-latest unless the tool version is pinned too
+  const templates = [
+    "README.md",
+    ...["examples", "examples/workflows"].flatMap((dir) =>
+      readdirSync(join(repoRoot, dir))
+        .filter((name) => name.endsWith(".yml"))
+        .map((name) => `${dir}/${name}`),
+    ),
+  ];
+
+  /** The `with:` lines of each step that uses `action`, as one string per step. */
+  function stepInputs(text: string, action: string): string[] {
+    const lines = text.split("\n");
+    const inputs: string[] = [];
+    lines.forEach((line, i) => {
+      if (!line.includes(`uses: ${action}@`)) return;
+      const indent = /^\s*/.exec(line)?.[0].length ?? 0;
+      const step = [];
+      for (const next of lines.slice(i + 1)) {
+        if (next.trim() !== "" && (/^\s*/.exec(next)?.[0].length ?? 0) < indent) break;
+        if (/^\s*- /.test(next) && (/^\s*/.exec(next)?.[0].length ?? 0) <= indent) break;
+        step.push(next);
+      }
+      inputs.push(step.join("\n"));
+    });
+    return inputs;
+  }
+
+  it("pin the tool version to the Dockerfile's, not just the action SHA", () => {
+    let seen = 0;
+    for (const file of templates) {
+      const text = read(file);
+      for (const step of stepInputs(text, "hashicorp/setup-terraform")) {
+        seen++;
+        expect(/terraform_version: (\S+)/.exec(step)?.[1], file).toBe(TF);
+      }
+      for (const step of stepInputs(text, "terraform-linters/setup-tflint")) {
+        seen++;
+        expect(/tflint_version: (\S+)/.exec(step)?.[1], file).toBe(TFLINT);
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
   });
 });
 
