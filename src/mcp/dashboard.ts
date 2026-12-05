@@ -10,7 +10,7 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 
 /**
  * The per-repo "Remediation Dashboard" issue (Renovate's single pinned
- * Dependency Dashboard, mapped to Arkwarden). ONE issue per repo gives the
+ * Dependency Dashboard, mapped to ArkWarden). ONE issue per repo gives the
  * maintainer a stable, at-a-glance view of the Terraform remediation state:
  * which remediation PRs are open, which concern-groups are waiting (held back by
  * the per-run/concurrency caps), and which findings are suppressed. A waiting

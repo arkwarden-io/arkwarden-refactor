@@ -454,7 +454,7 @@ export function classifyRefusal(concern: Pick<Concern, "rule_id" | "evidence">):
 }
 
 /**
- * format a structured non-fix for a concern Arkwarden won't auto-fix. The
+ * format a structured non-fix for a concern ArkWarden won't auto-fix. The
  * output is a Markdown issue body: what's wrong, why it isn't auto-fixed, and
  * the concrete next step for a human. Pure (string in → string out).
  */

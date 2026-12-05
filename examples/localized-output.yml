@@ -1,11 +1,11 @@
-# Example: localized user-facing output — Arkwarden writes its PR bodies, review
+# Example: localized user-facing output — ArkWarden writes its PR bodies, review
 # comments, run summaries and dashboard headers in your team's language.
 #
-# The `language:` input sets the language of the PROSE Arkwarden authors for a
+# The `language:` input sets the language of the PROSE ArkWarden authors for a
 # human reader. It is glossary-aware and does NOT touch the infrastructure: every
 # Terraform identifier, resource address, code block, file path, rule id, severity
 # and compliance-control name stays verbatim in English, and the product names
-# Arkwarden / Remediate are never translated — so a German PR body never corrupts
+# ArkWarden / Remediate are never translated — so a German PR body never corrupts
 # the Terraform it describes. Supported: en (default) | de | es | pl | ro.
 #
 # The moat is untouched: the ✗→✓ proof, the scanners, and every guardrail run

@@ -1,4 +1,4 @@
-# Arkwarden Contributor License Agreement (CLA)
+# ArkWarden Contributor License Agreement (CLA)
 
 By submitting a contribution to this project (e.g. opening a pull request), You
 agree to the following terms for any past and future Contributions.
@@ -11,7 +11,7 @@ agree to the following terms for any past and future Contributions.
 - **"Contribution"** — any original work of authorship, including any
   modifications or additions to existing work, that You intentionally submit to
   the project for inclusion.
-- **"Project Owner"** — the maintainer(s) of Arkwarden (currently the Arkwarden
+- **"Project Owner"** — the maintainer(s) of ArkWarden (currently the ArkWarden
   organisation / Gabriel Ignat).
 
 ## 2. Copyright license

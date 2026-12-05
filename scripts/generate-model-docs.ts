@@ -56,7 +56,7 @@ export function renderModelDocs(): string {
   lines.push("<!-- Regenerate with `pnpm docs:models` after changing the model catalog. -->");
   lines.push("");
   lines.push(
-    "Arkwarden resolves models through the curated alias registry in",
+    "ArkWarden resolves models through the curated alias registry in",
     "`@arkwarden/models/catalog`. Users select a model by **alias slug**",
     "(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —",
     "so version bumps happen in the catalog, not in every workflow file.",

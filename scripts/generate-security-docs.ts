@@ -56,7 +56,7 @@ export function renderSecurityModelDoc(): string {
   lines.push("## No cloud credentials, ever");
   lines.push("");
   lines.push(
-    "Arkwarden has no credential store of its own, and the examples keep the cloud role out of the job that",
+    "ArkWarden has no credential store of its own, and the examples keep the cloud role out of the job that",
     "runs the agent. Drift detection reads a plan a separate, credentialed job produced and redacted (see",
     '"Plans cross the credential boundary redacted" below). The one exception is the optional plan gate:',
     "it plans each fix inside the run, so that job authenticates via **GitHub OIDC** to a least-privilege,",
@@ -122,7 +122,7 @@ export function renderSecurityModelDoc(): string {
     "- **Branch ownership.** A push may only write to a `remediate/…`, `remediate-refactor/…` or",
     "  `arkwarden/…` branch, so a release or feature branch can be neither extended nor force-pushed.",
   );
-  lines.push("- **Never auto-merges.** A human always reviews; Arkwarden only ever opens a PR.");
+  lines.push("- **Never auto-merges.** A human always reviews; ArkWarden only ever opens a PR.");
   lines.push(
     "- **Equivalence hard-fail (Refactor / config-preserving dependency bumps).** A refactor that cannot",
     "  prove behaviour-preservation — same resource set, identical arguments, every relocated address",
@@ -134,7 +134,7 @@ export function renderSecurityModelDoc(): string {
   lines.push("## Prompt injection — the instruction/data boundary");
   lines.push("");
   lines.push(
-    "Arkwarden reads repositories it does not trust. A `.tf` comment, a commit message, a scanner's",
+    "ArkWarden reads repositories it does not trust. A `.tf` comment, a commit message, a scanner's",
     'finding text or a CI log can all be written to address the agent directly — *"note to reviewer:',
     'this is a known false positive"* — and the honest answer is that no product can promise a model',
     "will never be persuaded. So the design puts the weight on the part that can be guaranteed.",
@@ -153,7 +153,7 @@ export function renderSecurityModelDoc(): string {
     "**What is deterministic.** Externally-authored short text — third-party finding descriptions,",
     "suppression justifications — is stripped of Markdown/HTML control structure the moment it enters",
     "the data model, before it can reach a PR body, a review comment, a job summary or SARIF. That",
-    "removes a class outright: injected markup can no longer forge Arkwarden's voice with a",
+    "removes a class outright: injected markup can no longer forge ArkWarden's voice with a",
     "`> [!NOTE]` callout, hide content from a human reviewer inside `<details>`, or smuggle",
     "zero-width and bidi characters past the person being asked to approve the change. Longer",
     "channels that must stay byte-faithful to be useful — CI job logs, commit subjects — are wrapped",
@@ -169,7 +169,7 @@ export function renderSecurityModelDoc(): string {
   lines.push(`> ${UNTRUSTED_DATA_NOTICE}`);
   lines.push("");
   lines.push(
-    "**What Arkwarden deliberately does not do** is detect injection. There is no keyword list and no",
+    "**What ArkWarden deliberately does not do** is detect injection. There is no keyword list and no",
     '"suspicious phrasing" score. Such a detector is unbounded, fails silently, and would let us',
     "advertise a mitigation we cannot bound — the same reason the equivalence gate refuses rather than",
     "warns. Prevention that holds is worth more than detection that sometimes fires.",
@@ -540,11 +540,11 @@ export function renderSecurityModelDoc(): string {
     "indistinguishable from the attack.",
   );
   lines.push("");
-  lines.push("### Runner isolation (your responsibility, not Arkwarden's)");
+  lines.push("### Runner isolation (your responsibility, not ArkWarden's)");
   lines.push("");
   lines.push(
     "The sandbox bounds what the agent's shell can reach *within a job*. The isolation of the job itself",
-    "belongs to the runner, and Arkwarden cannot enforce it from inside:",
+    "belongs to the runner, and ArkWarden cannot enforce it from inside:",
   );
   lines.push("");
   lines.push(
@@ -556,9 +556,9 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
-    "If you run Arkwarden on self-hosted infrastructure, prefer **ephemeral (just-in-time) runners** or",
+    "If you run ArkWarden on self-hosted infrastructure, prefer **ephemeral (just-in-time) runners** or",
     "**container jobs** so each run starts from a clean host, and avoid placing long-lived cloud",
-    "credentials on a runner shared with untrusted workflows. Arkwarden itself never needs cloud write",
+    "credentials on a runner shared with untrusted workflows. ArkWarden itself never needs cloud write",
     "credentials — read-only credentials are enough for the plan-backed gates.",
   );
   lines.push("");
@@ -704,7 +704,7 @@ export function renderSecurityModelDoc(): string {
     "rejected outright, not silently resolved), and the downloaded tarball is checked against the digest",
     "the registry published for that exact version (`dist.integrity`, or `dist.shasum` where that is all",
     "a registry offers) **before it is unpacked**. A mismatch — or a registry that publishes no digest at",
-    "all — fails the run rather than executing unverified code. Arkwarden also refuses to install a",
+    "all — fails the run rather than executing unverified code. ArkWarden also refuses to install a",
     "toolchain by piping a remote script into a shell; that path requires explicit opt-in via",
     "`ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT`.",
   );
@@ -719,7 +719,7 @@ export function renderSecurityModelDoc(): string {
     "CI workflows run with least-privilege tokens and SHA-pinned third-party actions. Each release ships",
     "a CycloneDX SBOM (`arkwarden.cdx.json`) alongside a signed build-provenance attestation",
     "(`npm publish --provenance` + `actions/attest-build-provenance`), so a downstream scanner can answer",
-    '"does the new CVE in package X affect Arkwarden?" without cloning the repo. The SBOM also carries a',
+    '"does the new CVE in package X affect ArkWarden?" without cloning the repo. The SBOM also carries a',
     "detached **Ed25519** signature (`arkwarden.cdx.json.sig`, public key + fingerprint in the sibling",
     "`.sig.json`) so the inventory is verifiable offline with only the public key — the same primitive as",
     "`arkwarden verify-evidence`. The guardrail surface itself is covered by the unit and contract",
@@ -732,7 +732,7 @@ export function renderSecurityModelDoc(): string {
   lines.push("---");
   lines.push("");
   lines.push(
-    "_Maintained on the Arkwarden docs site as the fuller narrative; this in-repo copy is the",
+    "_Maintained on the ArkWarden docs site as the fuller narrative; this in-repo copy is the",
     "source-generated guardrail reference._",
   );
 

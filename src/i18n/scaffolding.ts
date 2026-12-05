@@ -14,7 +14,7 @@
  *
  * Translation provenance: the non-English entries are machine translations pending
  * a native-speaker review pass (same posture as the website catalogs). The glossary
- * is honoured — the product names Arkwarden / Remediate and the `@arkwarden fix`
+ * is honoured — the product names ArkWarden / Remediate and the `@arkwarden fix`
  * command, plus Terraform / PR and model names, stay verbatim in every language.
  */
 

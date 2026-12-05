@@ -17,7 +17,7 @@
 #
 # Note: GitHub treats a commit made with the default GITHUB_TOKEN as the bot's:
 # the review of the fix commit may wait for approval in the Actions tab, or not
-# start — approve it, or push any change. With the Arkwarden GitHub App the
+# start — approve it, or push any change. With the ArkWarden GitHub App the
 # review re-runs as usual.
 #
 # Copy into .github/workflows/.

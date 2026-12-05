@@ -335,7 +335,7 @@ const SCANNER_SETTINGS =
  * `file()`, wherever it lives); every directory of a reached root's closure is kept.
  * A changed configuration file no root reaches keeps its own directory, as a
  * whole-tree scan would have scanned it. Null — scan everything — when a
- * scanner or Arkwarden settings file changed.
+ * scanner or ArkWarden settings file changed.
  */
 export function scopeFor(
   layouts: readonly TreeLayout[],

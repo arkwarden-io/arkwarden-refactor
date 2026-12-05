@@ -4,7 +4,7 @@ import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
 import { isWithheldFromCloud } from "#app/utils/cloud/withheldCredentials";
 
 /**
- * Thin typed seam over `apiFetch` for the Arkwarden Cloud routes.
+ * Thin typed seam over `apiFetch` for the ArkWarden Cloud routes.
  *
  * Consumers previously hand-built each request: the `Authorization: Bearer`
  * header (with `Authorization`/`authorization` casing drift), JSON serialization

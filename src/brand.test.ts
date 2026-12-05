@@ -34,7 +34,7 @@ const stripComments = (src: string): string =>
 
 describe("brand constants", () => {
   it("pins the brand values (a rebrand edits src/brand.ts, action.yml, and this pin)", () => {
-    expect(PRODUCT_NAME).toBe("Arkwarden");
+    expect(PRODUCT_NAME).toBe("ArkWarden");
     expect(PRODUCT_SLUG).toBe("arkwarden");
     expect(COMMENT_COMMAND).toBe("@arkwarden");
     // Emitted artifacts (SARIF `driver.name`, SBOM/VEX component, evidence
@@ -79,7 +79,7 @@ describe("brand constants", () => {
     // this bans is the display word appearing standalone (strings, prose) in
     // executable code outside brand.ts.
     const allowed = new Set<string>(["src/brand.ts"]);
-    const displayWord = /(?<![A-Za-z0-9_])Arkwarden(?![A-Za-z0-9_])/;
+    const displayWord = /(?<![A-Za-z0-9_])ArkWarden(?![A-Za-z0-9_])/;
     const offenders: string[] = [];
     for (const file of trackedFiles()) {
       if (!file.startsWith("src/") || !file.endsWith(".ts")) continue;

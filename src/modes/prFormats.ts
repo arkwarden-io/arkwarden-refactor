@@ -164,12 +164,12 @@ Inline comments use the same severity framing as body \`### \` sections, scaled 
 - **Pull file/commit counts from \`checkout_pr\` metadata** — never count manually.
 - **Legacy headings REMOVED.** Do not use \`### Key changes\`, \`### Issues found\`, \`<b>TL;DR</b>\`, or \`<sub><b>Summary</b>\`. The new structure subsumes them.`;
 
-// Canonical body format for an Arkwarden REMEDIATION pull request.
+// Canonical body format for an ArkWarden REMEDIATION pull request.
 // Distinct from PR_SUMMARY_FORMAT (which shapes a *review* body): this is the
-// body of a PR Arkwarden OPENS. Every field maps to a deterministic tool result
+// body of a PR ArkWarden OPENS. Every field maps to a deterministic tool result
 // (terraform_scan / _validate / _plan / _verify_remediation / infracost_diff),
 // so the body is evidence-built, never self-reported. Append this to the
-// Remediate + RefreshRemediation prompts so every Arkwarden fix PR looks
+// Remediate + RefreshRemediation prompts so every ArkWarden fix PR looks
 // identical and a reviewer can scan it top-to-bottom in seconds.
 export const REMEDIATION_PR_FORMAT = `### Remediation PR format
 
@@ -280,7 +280,7 @@ When \`terraform_compliance_crosswalk\` was called, add a short auditor-facing n
 - **No raw \`+N/-M\` diff stats, no horizontal rules (\`---\`), no changelog section.** The footer is appended automatically — don't add your own.
 - **One scoped group per PR.** The body describes this group's fix only.`;
 
-// Canonical body for an Arkwarden REFACTOR pull request. Distinct from
+// Canonical body for an ArkWarden REFACTOR pull request. Distinct from
 // REMEDIATION_PR_FORMAT: a refactor's deliverable is the EQUIVALENCE proof (or,
 // for a behaviour-altering b.4 adoption, an explicit `proposed — unproven`
 // marker), not a ✗→✓ re-scan. Every line maps to a tool result

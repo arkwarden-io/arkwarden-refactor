@@ -1,4 +1,4 @@
-# Configuring Arkwarden
+# Configuring ArkWarden
 
 How to shape a run: modes, scoping, cloud credentials & the plan-only OIDC role, BYOK, SARIF
 reporting, the `.arkwarden.yml`/`.arkwarden.json` repo config, scheduling & PR-flood control, and
@@ -6,7 +6,7 @@ modules.
 
 📖 **Full guide:** <https://arkwarden.io/docs/configuration>
 
-The configuration guide is maintained on the Arkwarden docs site (the single source of truth) so it
+The configuration guide is maintained on the ArkWarden docs site (the single source of truth) so it
 isn't kept in two places. This repo still ships the machine-generated references —
 [action inputs & outputs](action-inputs.md) and [supported models](models.md) — and the runnable
 [`examples/`](../examples/) workflows.
@@ -40,7 +40,7 @@ merged base.
 Direction is not inspected — a PR that *tightens* a gate also takes effect on merge, so that "which
 value applies" never depends on a per-key notion of stricter-or-looser.
 
-> **Shallow clones.** Reading the base ref needs it to be fetched, and Arkwarden fetches it
+> **Shallow clones.** Reading the base ref needs it to be fetched, and ArkWarden fetches it
 > itself (one commit, `origin/<base>`), so `fetch-depth: 2` is enough and no workflow needs
 > `fetch-depth: 0` for this. If the base cannot be fetched and is not already there, the run stops
 > with an error rather than falling back to the head values: a PR must not choose the policy that
@@ -123,7 +123,7 @@ one sets `shell_network: open`.
 ## Zero-credential ingestion paths
 
 Two zero-credential ingestion paths are pointed at a file via env var (both read-only, no cloud
-access — Arkwarden only consumes output another tool produced):
+access — ArkWarden only consumes output another tool produced):
 
 - `ARKWARDEN_EXTERNAL_FINDINGS_PATH` — a CSPM / external findings feed (Wiz / Orca / Prisma, or any
   tool). Remediate calls `ingest_external_findings` to map each cloud alert back to the offending
@@ -153,7 +153,7 @@ access — Arkwarden only consumes output another tool produced):
 Reporting to a Cloud instance authenticates the run with a GitHub OIDC token whose audience
 defaults to `arkwarden-api`. A self-hosted Cloud that validates a different audience can
 override it with the `GITHUB_OIDC_AUDIENCE` env var on the action step — the token is minted
-with, and the server must expect, the same value. Hosted Arkwarden Cloud needs no override.
+with, and the server must expect, the same value. Hosted ArkWarden Cloud needs no override.
 
 ## Pinned modes advertise fewer tools
 
@@ -298,7 +298,7 @@ Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless and Ansible, and OpenT
 scans every detected scannable language; `terraform` restores Terraform-only; or a comma list).
 A detected-but-unscannable language (e.g. Pulumi) is reported as an honest coverage gap, never
 silently dropped. **Remediate (the proven `✗→✓` fix loop) is always Terraform-first regardless of
-this setting** — Arkwarden never fakes a fix proof for a format the machinery can't verify. See the
+this setting** — ArkWarden never fakes a fix proof for a format the machinery can't verify. See the
 [multi-language guide](https://arkwarden.io/docs/configuration#multi-language-assess) and
 [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
 

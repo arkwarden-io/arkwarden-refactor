@@ -65,7 +65,7 @@ async function resolveCloudCredential(apiToken: string | undefined): Promise<str
 }
 
 /**
- * Ingest seam — POST a finished run's findings/posture to Arkwarden Cloud
+ * Ingest seam — POST a finished run's findings/posture to ArkWarden Cloud
  * so the dashboard reflects this repo. This is the explicit ORG-TOKEN path: the
  * caller passes the `akw_` token (the `api_token` input); the tokenless GitHub
  * App path reports differently and standalone OSS runs don't report at all.
@@ -574,7 +574,7 @@ export function buildReviewReportBody(review: ReviewBlock) {
 }
 
 /**
- * Best-effort report of this run to Arkwarden Cloud. No-ops (silently) when:
+ * Best-effort report of this run to ArkWarden Cloud. No-ops (silently) when:
  *   - `API_URL` unset — standalone BYOK; don't POST into the marketing host.
  *   - no scan ran (`lastScanConcerns` undefined) — nothing to report.
  *   - no credential — neither an `api_token` nor a mintable GitHub Actions OIDC
@@ -615,7 +615,7 @@ export async function reportToCloud(input: {
     // which is why it lives outside the retry callback.
     //
     // Deliberately not `external_run_id`: that is GITHUB_RUN_ID, which two
-    // Arkwarden steps in one workflow legitimately share, so it cannot tell a
+    // ArkWarden steps in one workflow legitimately share, so it cannot tell a
     // resend apart from a second, genuinely different report.
     const reportKey = randomUUID();
 

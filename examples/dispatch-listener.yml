@@ -1,8 +1,8 @@
-# Example: the Arkwarden Cloud control-plane listener.
+# Example: the ArkWarden Cloud control-plane listener.
 #
 # This is the mode-pinned workflow the Cloud dashboard's "Remediate" button (and,
 # later, the in-repo Remediation-Dashboard checkbox and the `@arkwarden remediate`
-# PR-comment command) dispatches to. Arkwarden Cloud holds your GitHub App
+# PR-comment command) dispatches to. ArkWarden Cloud holds your GitHub App
 # installation token and fires a `repository_dispatch` event of type
 # `arkwarden_dispatch_run`, carrying the scope to act on in `client_payload`.
 #
@@ -21,7 +21,7 @@
 #  2. Add the BYOK model secret (here ANTHROPIC_API_KEY; swap for your provider).
 #  3. Settings → Actions → General → Workflow permissions → enable
 #     "Allow GitHub Actions to create and approve pull requests".
-#  4. Install the Arkwarden GitHub App on the repo (the dashboard's connect flow)
+#  4. Install the ArkWarden GitHub App on the repo (the dashboard's connect flow)
 #     so Cloud can dispatch to it.
 
 name: arkwarden-dispatch
@@ -34,7 +34,7 @@ on:
 # The App token that CREATED the dispatch is separate from the run's job token.
 permissions: {}
 
-# The dashboard dispatches with NO api_token, so the run authenticates to Arkwarden
+# The dashboard dispatches with NO api_token, so the run authenticates to ArkWarden
 # Cloud the tokenless way: the `identity` job below proves the repository with a GitHub
 # Actions OIDC token and Cloud mints a short-lived run token back. Without it the run
 # can't reach Cloud (run-context 401, dashboard never updates). No secret needed.
@@ -48,7 +48,7 @@ permissions: {}
 # and keep `id-token: write` on the job below (the in-job form still works).
 
 jobs:
-  # Runs no checkout, no scanner and no model: it proves this repository to Arkwarden
+  # Runs no checkout, no scanner and no model: it proves this repository to ArkWarden
   # Cloud and hands only a one-time claim on (a job output cannot be masked, and the log
   # shows it, so the job that redeems the claim proves with its own OIDC token that it is
   # part of this run). The job that runs the model holds `id-token: write` only for that:
@@ -56,11 +56,11 @@ jobs:
   # anything that reaches the agent's environment cannot mint an OIDC token for any
   # audience (an AWS role that trusts this repository included).
   identity:
-    name: Arkwarden identity
+    name: ArkWarden identity
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      id-token: write # proves the repository to Arkwarden Cloud (no token secret)
+      id-token: write # proves the repository to ArkWarden Cloud (no token secret)
     outputs:
       claim: ${{ steps.session.outputs.claim }}
     steps:
@@ -119,7 +119,7 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden (Cloud-dispatched)
+      - name: ArkWarden (Cloud-dispatched)
         uses: arkwarden-io/arkwarden-refactor@v0.1 # pin a SHA in your own setup
         with:
           mode: ${{ github.event.client_payload.mode || 'remediate' }}
@@ -147,10 +147,10 @@ jobs:
           # A refactor variant may need a credential (a read-only PAT for an
           # `org-repo` b.1 module, or a token for a private `third-party` b.4
           # registry). Two ways to supply one — pick EITHER:
-          #   (1) Easiest — save it on the dashboard's API/PAT Tokens page. Arkwarden
+          #   (1) Easiest — save it on the dashboard's API/PAT Tokens page. ArkWarden
           #       seals it (AES-256-GCM) in its vault and delivers it to the run over
           #       the authenticated run-context call — never via this payload or a
-          #       log. (Needs RUNTIME_SECRETS_KEY set on your Arkwarden Cloud.)
+          #       log. (Needs RUNTIME_SECRETS_KEY set on your ArkWarden Cloud.)
           #   (2) Self-managed — set the repo Actions secrets below. When present,
           #       the action INPUT wins over the dashboard-managed credential.
           # Both are unset-safe: a same-repo/author/public refactor needs neither.

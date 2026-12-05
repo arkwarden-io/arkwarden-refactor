@@ -101,7 +101,7 @@ jobs:
           rm -f "$file" checksums.txt
 
       # Plan-only cloud credentials, federated via GitHub OIDC — no cloud
-      # credentials stored. Arkwarden never holds a cloud key: the runner assumes
+      # credentials stored. ArkWarden never holds a cloud key: the runner assumes
       # a short-lived, least-privilege role YOU control and discards it when the
       # job ends; nothing persists between runs. (Azure/GCP: use azure/login or
       # google-github-actions/auth with workload identity — same posture, no
@@ -113,7 +113,7 @@ jobs:
           role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
           aws-region: eu-west-2
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
@@ -129,7 +129,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens
 
-      # Publish the scan to the Security tab (Arkwarden wrote ./arkwarden.sarif).
+      # Publish the scan to the Security tab (ArkWarden wrote ./arkwarden.sarif).
       - name: Upload SARIF
         if: always() && hashFiles('arkwarden.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled

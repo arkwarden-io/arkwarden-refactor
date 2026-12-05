@@ -4,7 +4,7 @@
  *
  * Architecture, post v2-in-process migration:
  *
- *   1. Spawn ONE `opencode serve --port <p>` subprocess per Arkwarden run via
+ *   1. Spawn ONE `opencode serve --port <p>` subprocess per ArkWarden run via
  *      `node:child_process.spawn` directly (NOT our `spawn()` wrapper — see
  *      `bootOpencodeServer` for why: long-lived stdio streaming, manual
  *      activity gating against the SDK event loop, killGroup teardown).
@@ -35,7 +35,7 @@
  * What stays identical:
  *   - native bash blocked (listed as "ask", thrown on by the gate plugin)
  *   - OPENCODE_PERMISSION filesystem sandbox — deny-all + allow /tmp
- *   - MCP Arkwarden server injected via `mcp.<name> = { type: "remote", url }`
+ *   - MCP ArkWarden server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
  *   - codex auth materialization + post-hook writeback
  *   - loupe subagent config / model derivation
@@ -601,7 +601,7 @@ export interface RunnerContext {
    */
   loggedToolCallIDs: Set<string>;
   /**
-   * Count of orchestrator calls to an Arkwarden MCP tool. Every artifact a
+   * Count of orchestrator calls to an ArkWarden MCP tool. Every artifact a
    * run can leave behind — a review, a progress report, a push, a commit
    * through the shell — goes through one, whereas `read`/`grep`/`glob` leave
    * nothing. The salvage gate reads it to tell work from talk.
@@ -1869,7 +1869,7 @@ export const opencode = agent({
         // the workflow-run totals. the post-run loop merges across its own
         // resumes but sits above this, so the pair is merged here.
         const usage = mergeAgentUsage(result.usage, salvaged.usage);
-        // a salvage that reached no Arkwarden tool left nothing behind. Review
+        // a salvage that reached no ArkWarden tool left nothing behind. Review
         // gates itself on `create_pull_request_review`, but Remediate/Build/Plan
         // have no terminal gate — so letting prose alone stand as success would
         // post "sorry, I was cut off" as the run's answer and report green where

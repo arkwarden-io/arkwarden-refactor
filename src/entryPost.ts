@@ -3,7 +3,7 @@
 // GitHub Actions `post:` entry point. Runs after the main step regardless of
 // exit status (cancellation, timeout, unhandled error) — that's the contract
 // we need for credential persistence: if OpenCode refreshed the Codex
-// auth.json during the run, the refreshed token must land back in Arkwarden
+// auth.json during the run, the refreshed token must land back in ArkWarden
 // even when the main step died unexpectedly.
 //
 // Five jobs, all of which must survive the main step dying:

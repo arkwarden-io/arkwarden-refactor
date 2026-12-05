@@ -1,10 +1,10 @@
-name: Arkwarden Policy Gate
+name: ArkWarden Policy Gate
 
 # Runs the repository's OWN policy-as-code (OPA/conftest Rego), plus the org's
-# approved Arkwarden Cloud policy rules, as a read-only CI gate — the policy
-# counterpart to the Arkwarden PR Security Gate. conftest evaluates a Terraform
+# approved ArkWarden Cloud policy rules, as a read-only CI gate — the policy
+# counterpart to the ArkWarden PR Security Gate. conftest evaluates a Terraform
 # PLAN JSON, which a step of THIS workflow produces with its own cloud
-# credentials (Arkwarden never holds them); without one, the Rego is
+# credentials (ArkWarden never holds them); without one, the Rego is
 # INCONCLUSIVE rather than a false green.
 #
 # ── HOW THE GATE WORKS ───────────────────────────────────────────────────────
@@ -86,7 +86,7 @@ jobs:
       #     terraform plan -input=false -lock=false -out=tfplan
       #     terraform show -json tfplan > plan.json && rm -f tfplan
 
-      - name: Arkwarden policy gate
+      - name: ArkWarden policy gate
         id: policy
         uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
@@ -105,7 +105,7 @@ jobs:
           VIOLATIONS: ${{ steps.policy.outputs.policy-violations }}
         run: |
           if [ "$GATE" = "fail" ]; then
-            echo "::error::Arkwarden policy gate failed — $VIOLATIONS policy violation(s); see the annotations."
+            echo "::error::ArkWarden policy gate failed — $VIOLATIONS policy violation(s); see the annotations."
           else
             echo "::error::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
           fi

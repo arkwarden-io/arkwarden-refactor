@@ -1,7 +1,7 @@
 /**
  * Secret redaction for every log sink.
  *
- * Registering Arkwarden's own minted-token prefix is an import-time side effect
+ * Registering ArkWarden's own minted-token prefix is an import-time side effect
  * on purpose: this module is imported by `#app/utils/log`, which every sink call
  * goes through, so the prefix is always registered before the first line is
  * redacted. Do NOT add `"sideEffects": false` to package.json — esbuild would drop

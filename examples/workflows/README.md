@@ -1,6 +1,6 @@
-# Arkwarden workflow library
+# ArkWarden workflow library
 
-Copy-paste GitHub Actions workflows for running Arkwarden — the Terraform
+Copy-paste GitHub Actions workflows for running ArkWarden — the Terraform
 security **assessor + remediator** — in your CI. Drop one into `.github/workflows/`
 in your repo and adjust the inputs.
 
@@ -25,10 +25,10 @@ ingestion, localisation, …) plus an all-inputs reference.
 
 Generic async coding agents take a paragraph of English as the instruction
 (*"you are a security agent, find vulnerabilities and fix them"*). That is
-non-deterministic, prompt-injectable, and has no Terraform threat model. Arkwarden
+non-deterministic, prompt-injectable, and has no Terraform threat model. ArkWarden
 is built the other way around:
 
-| | Generic coding agent | **Arkwarden** |
+| | Generic coding agent | **ArkWarden** |
 | --- | --- | --- |
 | Security logic | A free-text prompt you write | A **vetted, Action-owned** Terraform standard you *can't* override from the workflow (the security boundary) |
 | What's flagged | Whatever the model decides | **Deterministic scanners** (terraform validate, trivy, checkov, …) decide; severity + dedup are stable |
@@ -45,7 +45,7 @@ workflow prompt for a vetted mode is ignored.
 - **Least privilege.** Each workflow grants only the `permissions:` it needs.
   Keep them scoped; don't widen to `write-all`.
 - **`workflow_run` (self-heal).** Runs on the default branch with write access, so
-  it only acts on Arkwarden's own `remediate/*` branches and only checks out the
+  it only acts on ArkWarden's own `remediate/*` branches and only checks out the
   base — it never executes untrusted PR-head code. See the header of
   [`arkwarden-self-heal.yml`](./arkwarden-self-heal.yml).
 - **Issue/comment triggers.** None of these use them, but if you add one, gate it
@@ -54,13 +54,13 @@ workflow prompt for a vetted mode is ignored.
 - **Enable PR creation.** The PR-opening workflows need Settings → Actions →
   General → "Allow GitHub Actions to create and approve pull requests".
 
-## Reporting to Arkwarden Cloud (optional)
+## Reporting to ArkWarden Cloud (optional)
 
 These run on the Action alone — results stay in CI (PR + SARIF). To also light up the
-Arkwarden Cloud dashboard, the run has to authenticate to Cloud one of two ways
+ArkWarden Cloud dashboard, the run has to authenticate to Cloud one of two ways
 (set `API_URL` / `API_ALLOWED_HOSTS` either way):
 
-- **Tokenless GitHub App (recommended).** If the Arkwarden GitHub App is installed
+- **Tokenless GitHub App (recommended).** If the ArkWarden GitHub App is installed
   on the repo, just add `id-token: write` to the workflow's `permissions:`. The run
   mints a GitHub Actions OIDC token proving the App's repo identity, and Cloud mints
   a short-lived run token back — **no secret, no `api_token`**. This is the path the
@@ -70,5 +70,5 @@ Arkwarden Cloud dashboard, the run has to authenticate to Cloud one of two ways
   `id-token: write` or aren't using the App.
 
 If you grant neither, the run can't reach Cloud and logs a one-line hint saying so
-(`run-context HTTP 401`); it still completes without Arkwarden Cloud. See the Cloud docs for the
+(`run-context HTTP 401`); it still completes without ArkWarden Cloud. See the Cloud docs for the
 full connect contract.

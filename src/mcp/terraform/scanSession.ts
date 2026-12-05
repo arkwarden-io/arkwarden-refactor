@@ -160,7 +160,7 @@ export interface ScanSession {
   // auditNativeSkips; read at end-of-run by cloudReport so the org can see them
   // in the dashboard rather than only the agent seeing them in a tool result.
   //
-  // These are the suppressions Arkwarden cannot see: the owning scanner drops
+  // These are the suppressions ArkWarden cannot see: the owning scanner drops
   // the finding before it ever reaches our gate, posture or evidence bundle, so
   // an orphan skip is a hole in the audit trail that is invisible everywhere
   // else. undefined until a scan ran; [] means every skip had a live concern.

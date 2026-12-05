@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with the Arkwarden action or CLI.
+description: Report a problem with the ArkWarden action or CLI.
 labels: ["bug"]
 body:
   - type: markdown
@@ -27,7 +27,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Arkwarden version
+      label: ArkWarden version
       description: The action ref or `arkwarden` CLI version (e.g. `@v0.1.1` or `main`).
     validations:
       required: true

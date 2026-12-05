@@ -5,9 +5,9 @@ import type { Severity } from "#app/mcp/terraform/types";
 /**
  * Prowler OCSF ingestion (CSPM phase 1).
  *
- * Prowler is an Apache-2.0 live-cloud CSPM scanner. Arkwarden CONSUMES its
+ * Prowler is an Apache-2.0 live-cloud CSPM scanner. ArkWarden CONSUMES its
  * findings and never runs it: the customer runs Prowler in their own CI with
- * their own cloud credentials and Arkwarden ingests the resulting JSON. The
+ * their own cloud credentials and ArkWarden ingests the resulting JSON. The
  * zero-credential invariant is unchanged — this module only parses a file.
  *
  * Prowler writes OCSF `DetectionFinding` objects (class_uid 2004) as a single

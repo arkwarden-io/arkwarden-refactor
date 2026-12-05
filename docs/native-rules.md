@@ -1,6 +1,6 @@
 # The native rule pack
 
-Almost everything Arkwarden reports is normalised out of somebody else's scanner — Trivy, Checkov,
+Almost everything ArkWarden reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
 Twenty-one findings are the exception, because no upstream scanner can produce them. They carry
@@ -352,7 +352,7 @@ nothing in the diff explains why.
 **Asserts:** the installed AWS provider marks this `aws_s3_bucket` argument deprecated — or no longer
 declares it at all — because the **provider v4 split** moved it to a standalone resource.
 
-**Does not assert:** that the configuration is broken today, or that Arkwarden will fix it. A
+**Does not assert:** that the configuration is broken today, or that ArkWarden will fix it. A
 deprecated argument still plans and applies.
 
 Provider v4 took thirteen arguments off `aws_s3_bucket` and gave each one its own resource. It is the

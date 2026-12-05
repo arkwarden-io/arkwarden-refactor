@@ -1,8 +1,8 @@
 /**
- * Generates a CycloneDX 1.7 SBOM (`arkwarden.cdx.json`) for Arkwarden's own
+ * Generates a CycloneDX 1.7 SBOM (`arkwarden.cdx.json`) for ArkWarden's own
  * supply chain, from `pnpm-lock.yaml` — the machine-readable list of every
  * locked dependency + version + integrity hash, so a downstream scanner can
- * answer "does the newly-announced CVE in package X affect Arkwarden?" without
+ * answer "does the newly-announced CVE in package X affect ArkWarden?" without
  * cloning and installing.
  *
  * Why hand-rolled: `npm sbom` cannot read a pnpm-installed tree (it reports

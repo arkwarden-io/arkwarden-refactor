@@ -41,7 +41,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Run Arkwarden (un-pinned, free-form)
+      - name: Run ArkWarden (un-pinned, free-form)
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           # NO `mode:` here — that's what makes the prompt effective. Pinning a

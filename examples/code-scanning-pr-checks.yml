@@ -1,4 +1,4 @@
-# Example: GitHub-native integration — surface Arkwarden's findings in the
+# Example: GitHub-native integration — surface ArkWarden's findings in the
 # Security tab (Code Scanning), as inline PR annotations, and as a PR gate that
 # fails ONLY on NEW high/critical findings (never the pre-existing backlog).
 #
@@ -12,7 +12,7 @@
 #     (the findings-count/SARIF make the backlog visible) and the gate then tracks
 #     only what's newly introduced.
 #
-# Arkwarden NEVER merges or deploys — this gate is for HUMAN review, and the
+# ArkWarden NEVER merges or deploys — this gate is for HUMAN review, and the
 # ✗→✓ re-scan proof is the evidence, not a trigger.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
@@ -97,7 +97,7 @@ jobs:
           NEW_COUNT: ${{ steps.arkwarden.outputs.findings-new-count }}
         run: |
           if [ "$GATE" = "fail" ]; then
-            echo "::error::Arkwarden gate failed — $NEW_COUNT new finding(s), high/critical present. See the Security tab + inline annotations."
+            echo "::error::ArkWarden gate failed — $NEW_COUNT new finding(s), high/critical present. See the Security tab + inline annotations."
           else
             echo "::error::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
           fi

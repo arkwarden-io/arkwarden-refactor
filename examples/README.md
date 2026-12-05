@@ -1,4 +1,4 @@
-# Arkwarden examples
+# ArkWarden examples
 
 Copy-pasteable GitHub Actions workflows. Drop one into `.github/workflows/` and set
 your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published action at `arkwarden-io/arkwarden-refactor@v0.1` — the **minor** float, which picks up patches (0.1.0 → 0.1.1) but never crosses a breaking change. See
@@ -24,9 +24,9 @@ weekly refresh, self-hosted runner), see [`workflows/`](workflows/README.md).
 | [`compliance-audit.yml`](compliance-audit.yml)               | **ComplianceAudit:** a read-only controls audit that maps the repo's findings to the frameworks your org must meet (NCSC Cloud Principles, Cyber Essentials, NHS DSPT, Secure by Design, CIS, SOC 2) and emits a machine-readable **OSCAL** assessment-results document for a GRC pipeline or auditor.                                         |
 | [`remediate-advanced.yml`](remediate-advanced.yml)           | The production shape: adds SARIF → Security tab, the plan gate via a plan-only OIDC role, and the `policy_check` (conftest/OPA) gate. The plan gate plans inside the run, so the agent shares its job with the cloud role: the header spells out that residual risk and how to shrink it. |
 | [`remediate-dispatch.yml`](remediate-dispatch.yml)           | On-demand run with `workflow_dispatch` inputs (severity / PR count) on the Action-owned `mode: remediate` standard. Full toolchain + SARIF + conftest; demonstrates non-Anthropic BYOK (Gemini) via the `ARKWARDEN_MODEL` passthrough.                                                                                                         |
-| [`dispatch-listener.yml`](dispatch-listener.yml)             | **Arkwarden Cloud control plane:** listens for the `repository_dispatch` (`arkwarden_dispatch_run`) the Cloud dashboard's **Remediate** button fires, reads the scope from `client_payload`, and opens a scoped ✗→✓ fix PR. Commit it on your **default branch**; one workflow powers every Cloud-triggered mode.                              |
+| [`dispatch-listener.yml`](dispatch-listener.yml)             | **ArkWarden Cloud control plane:** listens for the `repository_dispatch` (`arkwarden_dispatch_run`) the Cloud dashboard's **Remediate** button fires, reads the scope from `client_payload`, and opens a scoped ✗→✓ fix PR. Commit it on your **default branch**; one workflow powers every Cloud-triggered mode.                              |
 | [`drift-detect.yml`](drift-detect.yml)                       | **Zero-credential drift detection, in two jobs:** a credentialed `plan` job runs `terraform plan` and `arkwarden redact-plan` (every sensitive value removed) and uploads only the redacted plan; the `drift` job that runs the agent has no cloud credentials and no `id-token`, and `detect_plan_drift` reports drift from the redacted plan — read-only, opens no PR. |
-| [`ingest-cspm.yml`](ingest-cspm.yml)                         | **CSPM / external-findings ingestion, zero cloud creds:** feed a Wiz / Orca / Prisma (or any) findings file to Arkwarden; `ingest_external_findings` maps each cloud alert back to the offending Terraform resource and opens the normal scoped ✗→✓ fix PR. Your CSPM holds the creds and emits the JSON — Arkwarden only reads it.            |
+| [`ingest-cspm.yml`](ingest-cspm.yml)                         | **CSPM / external-findings ingestion, zero cloud creds:** feed a Wiz / Orca / Prisma (or any) findings file to ArkWarden; `ingest_external_findings` maps each cloud alert back to the offending Terraform resource and opens the normal scoped ✗→✓ fix PR. Your CSPM holds the creds and emits the JSON — ArkWarden only reads it.            |
 | [`cost-optimization.yml`](cost-optimization.yml)             | **CostOptimization:** infracost-quantified rightsizing — oversized instances, gp2 → gp3, idle/unattached resources, missing lifecycle & retention rules — one scoped PR per opportunity, each headlined by the **monthly saving**. Needs `INFRACOST_API_KEY`; without it the run reports that cost data is unavailable rather than guessing.   |
 | [`modernize-deprecated.yml`](modernize-deprecated.yml)       | **ModernizeDeprecated:** migrates one deprecated pattern class per PR (`aws_launch_configuration` → `aws_launch_template`, `aws_elb` → `aws_lb`, `template_file` → `templatefile()`, EOL provider pins). These alter the resource set, so equivalence is never claimed: `moved {}` blocks plus a reviewed plan, or `proposed — unproven`.      |
 | [`update-dependencies.yml`](update-dependencies.yml)         | **UpdateDependencies:** turns the version-currency advisory into action — bumps stale or unpinned provider/module versions, one scoped PR each. A constraint-only bump is proven by the keys-free equivalence check; a major that needs code changes is proven by a reviewed `terraform plan`, else ships `proposed — unproven`.               |
@@ -40,7 +40,7 @@ All install the scanner toolchain (terraform / tflint / trivy / checkov) — any
 _skipped_, never fatal. See the [main README](../README.md) for the full input reference, the guardrails,
 and the minimal plan-only OIDC role.
 
-**Registry knowledge.** Arkwarden reads published modules' real inputs/outputs from the registry
+**Registry knowledge.** ArkWarden reads published modules' real inputs/outputs from the registry
 out of the box (the `terraform_module_lookup` / `terraform_module_search` tools). For the deeper
 provider/resource **docs** surface we strongly recommend pairing HashiCorp's `terraform-mcp-server`
 via `terraform_mcp: "true"` (registry toolset, version-pinned Docker, MPL-2.0 — opt-in, we don't
@@ -49,7 +49,7 @@ Publishing your own vetted modules to a registry lets the agent discover and reu
 
 > **A note on the Node 20 deprecation warning.** If your run shows _"Node.js 20 actions are
 > deprecated … actions/checkout@v4, hashicorp/setup-terraform@v3, …"_, that's GitHub flagging the
-> **third-party setup actions**, not Arkwarden (the Arkwarden action itself already runs on Node 24).
+> **third-party setup actions**, not ArkWarden (the ArkWarden action itself already runs on Node 24).
 > It's an informational notice — nothing breaks, and there's nothing you must do. These examples pin
 > `actions/checkout@v7` (Node 24) to keep it quiet; the `setup-terraform` / `setup-tflint` / `setup-trivy`
 > actions are maintained by their own vendors and will move to Node 24 on their own schedule.

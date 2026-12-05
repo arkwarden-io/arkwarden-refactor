@@ -133,7 +133,7 @@ describe("addFooter", () => {
     const result = addFooter(ctx, "before<br/>\n\nafter");
     expect(result).toContain("before<br/>\n\nafter");
     expect(result).toContain(ARKWARDEN_DIVIDER);
-    expect(result).toContain("via Arkwarden");
+    expect(result).toContain("via ArkWarden");
   });
 
   // Redaction on the PUBLIC artifact. `redact.test.ts` proves the matcher works;

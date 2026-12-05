@@ -5,7 +5,7 @@
  * every way this can go wrong ends in one warning in the log and no diagram, never in a
  * failed review.
  *
- * WHERE THE PICTURE COMES FROM. A repository that imported its estate with Arkwarden Import
+ * WHERE THE PICTURE COMES FROM. A repository that imported its estate with ArkWarden Import
  * and signed the evidence keeps the graph of it in `_reports/evidence/graph.json`
  * (`arkwarden-import/graph/v1`). This module cuts that graph down to the changed resources and
  * the ones they refer to or are referred to by, lays the review's introduced findings over
@@ -42,7 +42,7 @@ import { runTreeToolSandboxed } from "#app/mcp/terraform/treeTools";
 import { log } from "#app/utils/cli";
 import { gitExecAsync } from "#app/utils/gitExec";
 
-/** Where an Arkwarden Import run with signed evidence keeps its graph, in the checkout. */
+/** Where an ArkWarden Import run with signed evidence keeps its graph, in the checkout. */
 export const DIAGRAM_GRAPH_PATH = "_reports/evidence/graph.json";
 
 /** The most characters of Mermaid the review carries; GitHub draws no more than about this. */

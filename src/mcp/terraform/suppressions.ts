@@ -140,8 +140,8 @@ interface NativePattern {
 }
 
 // Native scanner skip directives. The owning scanner already honours these (so the
-// finding never reaches Arkwarden), but we parse them too so a native skip is
-// VISIBLE in Arkwarden's unified audit trail — carrying the scanner provenance —
+// finding never reaches ArkWarden), but we parse them too so a native skip is
+// VISIBLE in ArkWarden's unified audit trail — carrying the scanner provenance —
 // instead of silently vanishing. `#arkwarden:ignore` (above) remains the portable,
 // reason-mandatory form; these stay honoured by their own scanners (pass-through).
 const NATIVE_PATTERNS: readonly NativePattern[] = [
@@ -233,7 +233,7 @@ export function parseNativeSuppressions(content: string, file: string): ParsedSu
 
 /**
  * Native skips that NO concern corresponds to — the owning scanner already dropped
- * the finding (or the rule never fired), so the skip is invisible to Arkwarden's
+ * the finding (or the rule never fired), so the skip is invisible to ArkWarden's
  * gate and posture. Surfacing these keeps scanner-native suppressions auditable
  * (a `#checkov:skip` can silently hide a real issue forever). A skip "matches" a
  * concern when its rule matches (exact / bare / `:suffix`) AND the file is the same.

@@ -757,7 +757,7 @@ export const PROPOSED_UNPROVEN_LABEL = "proposed-unproven";
 
 /**
  * The unmissable PR-body banner for a behaviour-ALTERING b.4 change that ran
- * WITHOUT opt-in read creds (the default): Arkwarden proposes the change but
+ * WITHOUT opt-in read creds (the default): ArkWarden proposes the change but
  * proves nothing about its runtime effect. It must never silently read as a
  * proven/equivalence change. Used verbatim at the top of such a PR's body and
  * mirrored as the `proposed_unproven` marker in the evidence bundle.

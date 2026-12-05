@@ -1,6 +1,6 @@
 # Telemetry — OpenTelemetry traces
 
-Arkwarden can export one OpenTelemetry trace per run: where the time went, which tools the agent
+ArkWarden can export one OpenTelemetry trace per run: where the time went, which tools the agent
 called, and what the run cost. It is **off** unless you point it at a collector, and it never leaves
 the runner when it is off.
 
@@ -8,7 +8,7 @@ Source of truth: [`src/utils/telemetry.ts`](../src/utils/telemetry.ts).
 
 ## Turn it on
 
-Set a collector endpoint in the `env:` block of the Arkwarden step. Nothing else is required.
+Set a collector endpoint in the `env:` block of the ArkWarden step. Nothing else is required.
 
 Put these variables on the **step**, not the job. Only this process reads them, and a collector
 credential in job-level `env:` is handed to every other step in the job — `actions/checkout`
@@ -48,7 +48,7 @@ All of it is standard OpenTelemetry environment configuration. There is no actio
 ### Only `http/json`
 
 The exporter speaks OTLP over HTTP with a JSON body, and nothing else. If you set
-`OTEL_EXPORTER_OTLP_PROTOCOL=grpc` or `http/protobuf`, Arkwarden **disables telemetry and says so in
+`OTEL_EXPORTER_OTLP_PROTOCOL=grpc` or `http/protobuf`, ArkWarden **disables telemetry and says so in
 the job log** rather than sending a payload your collector would reject:
 
 ```text
@@ -69,7 +69,7 @@ without its query string.
 
 ### Why there is no SDK
 
-The exporter is about two hundred lines and has **no dependencies**. Arkwarden ships as a bundled
+The exporter is about two hundred lines and has **no dependencies**. ArkWarden ships as a bundled
 action into other people's CI, so every runtime dependency is supply-chain surface a customer
 inherits — and a telemetry seam is off for almost everyone who installs it. The OTLP wire format is
 the stable, versioned part of OpenTelemetry; the SDK is not.

@@ -661,7 +661,7 @@ describe("proposed — unproven, verbatim", () => {
       "> [!CAUTION]\n" +
         "> **proposed — unproven.** This change adopts a third-party module: it ALTERS behaviour " +
         "(it can change defaults and add or remove resources), so equivalence is false and is NOT claimed. " +
-        "No `terraform plan` was run (no read-only state was supplied), so Arkwarden asserts nothing about " +
+        "No `terraform plan` was run (no read-only state was supplied), so ArkWarden asserts nothing about " +
         "its runtime effect — **review the plan yourself before merging.**",
     );
   });

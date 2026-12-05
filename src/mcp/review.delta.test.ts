@@ -598,7 +598,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
           dismissed: [{ finding_id: LOGS.id, reason: "module default" }],
         }),
       ).rejects.toThrow(
-        /cannot approve: 1 introduced finding\(s\) an earlier Arkwarden review listed in its body/,
+        /cannot approve: 1 introduced finding\(s\) an earlier ArkWarden review listed in its body/,
       );
       expect(posted()).toBeUndefined();
     });

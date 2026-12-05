@@ -258,7 +258,7 @@ export async function armToolPlane(params: {
   //
   // wrapped in best-effort try/catch: an unwrapped filesystem failure
   // (ENOSPC, EACCES, hostile sandbox) would unwind into the outer main()
-  // catch and flip an otherwise-successful run to "❌ Arkwarden failed".
+  // catch and flip an otherwise-successful run to "❌ ArkWarden failed".
   //
   // also off when the run's own event is untrusted (a fork's pull request, a
   // comment from a non-collaborator): persistLearnings would refuse to save what

@@ -1,12 +1,12 @@
 # Example: open infracost-quantified Terraform rightsizing PRs.
 #
-# Arkwarden finds cost waste — oversized instances, gp2 → gp3, idle/unattached
+# ArkWarden finds cost waste — oversized instances, gp2 → gp3, idle/unattached
 # resources, missing lifecycle/retention — and opens ONE scoped PR per
 # opportunity, each headlined by the infracost MONTHLY SAVING. It's the cost
 # counterpart to the security remediation flow: a minimal, reviewable change,
 # quantified, never auto-applied.
 #
-# ── REQUIRES INFRACOST (a tool Arkwarden does not bundle or pay for) ──────────
+# ── REQUIRES INFRACOST (a tool ArkWarden does not bundle or pay for) ──────────
 # Cost analysis needs infracost. The operator connects it by setting the
 # INFRACOST_API_KEY secret (its free tier covers pricing). Without the key the run
 # reports that cost data is unavailable and stops — it never guesses costs.
@@ -84,7 +84,7 @@ jobs:
       #     role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
       #     aws-region: eu-west-2
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: costoptimization

@@ -1,6 +1,6 @@
 # Example: on-demand (+ optional scheduled) Terraform modularisation — the Refactor verb.
 #
-# Arkwarden lifts a cluster of raw resources into a module call WITHOUT changing
+# ArkWarden lifts a cluster of raw resources into a module call WITHOUT changing
 # behaviour, authoring a `moved {}` block for every relocated address, and opens
 # ONE `arkwarden/refactor-*` PR — but only when the keys-free equivalence check
 # passes (same resource set + identical argument names + every move covered +
@@ -40,7 +40,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Runs no checkout, no scanner and no model: it proves this repository to Arkwarden
+  # Runs no checkout, no scanner and no model: it proves this repository to ArkWarden
   # Cloud and hands only a one-time claim on (a job output cannot be masked, and the log
   # shows it, so the job that redeems the claim proves with its own OIDC token that it is
   # part of this run). The job that runs the model holds `id-token: write` only for that:
@@ -49,11 +49,11 @@ jobs:
   # audience (an AWS role that trusts this repository included). Delete this job, the
   # `needs` below and the `api_token` input to run without reporting to Cloud.
   identity:
-    name: Arkwarden identity
+    name: ArkWarden identity
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      id-token: write # proves the repository to Arkwarden Cloud (no token secret)
+      id-token: write # proves the repository to ArkWarden Cloud (no token secret)
     outputs:
       claim: ${{ steps.session.outputs.claim }}
     steps:
@@ -107,7 +107,7 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           # mode: Refactor ships a vetted built-in prompt — no `prompt:` is needed.
@@ -120,7 +120,7 @@ jobs:
           # Strongly recommended for module-heavy refactors: pair HashiCorp's
           # terraform-mcp-server so adopting a third-party module uses its real
           # provider arguments. ubuntu-latest has docker; degrades green if absent.
-          # MPL-2.0, opt-in (we don't bundle it). Arkwarden's built-in
+          # MPL-2.0, opt-in (we don't bundle it). ArkWarden's built-in
           # terraform_module_lookup / terraform_module_search already read a published
           # module's inputs/outputs from the registry without it.
           # terraform_mcp: "true"

@@ -43,8 +43,8 @@ describe("parseReviewerFindings", () => {
     });
   });
 
-  it("reproduces the SAME content id Arkwarden's own checkov scan produces (✗→✓ verifiable)", () => {
-    // a reviewer checkov finding and Arkwarden's own checkov output for the same
+  it("reproduces the SAME content id ArkWarden's own checkov scan produces (✗→✓ verifiable)", () => {
+    // a reviewer checkov finding and ArkWarden's own checkov output for the same
     // rule/file/line must hash to the same id, or verify can never confirm it.
     const [reviewer] = parseReviewerFindings(report([finding()]));
     const [own] = parseCheckovOutput(
@@ -180,7 +180,7 @@ describe("SARIF ingestion (read_findings)", () => {
       location: { file: "main.tf", line: 5 },
       remediation_hint: "https://avd.aquasec.com/misconfig/avd-aws-0088",
     });
-    // same id Arkwarden's own trivy scan of the same rule/file/line produces.
+    // same id ArkWarden's own trivy scan of the same rule/file/line produces.
     const [own] = parseTrivyOutput(
       JSON.stringify({
         Results: [

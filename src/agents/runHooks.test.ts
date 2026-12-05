@@ -45,7 +45,7 @@ function loadCore(stubs: {
 }
 
 const CONFIG = {
-  productName: "Arkwarden",
+  productName: "ArkWarden",
   deniedTools: ["push_branch"],
   writePolicyPath: "/policy.json",
   webFetchHosts: ["registry.terraform.io"],
@@ -126,11 +126,11 @@ describe("the pre-tool gate's decisions", () => {
     const gate = loadCore({}).createGateHooks(CONFIG);
     expect(gate.beforeTool(event({ kind: "bash", tool: "bash" }))).toEqual({
       kind: "deny",
-      reason: "the native bash tool is disabled in Arkwarden runs.",
+      reason: "the native bash tool is disabled in ArkWarden runs.",
     });
     expect(gate.beforeTool(event({ kind: "websearch", tool: "codesearch" }))).toEqual({
       kind: "deny",
-      reason: "the native codesearch tool is disabled in Arkwarden runs.",
+      reason: "the native codesearch tool is disabled in ArkWarden runs.",
     });
   });
 
@@ -207,7 +207,7 @@ describe("the pre-tool gate's decisions", () => {
 
 function modelEvent(overrides: Partial<AfterModelEvent> = {}): AfterModelEvent {
   return {
-    label: "Arkwarden",
+    label: "ArkWarden",
     source: "spawn#1",
     usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 },
     costUsd: 0,

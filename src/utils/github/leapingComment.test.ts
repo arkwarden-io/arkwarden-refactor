@@ -19,7 +19,7 @@ describe("isLeapingIntoActionCommentBody", () => {
   });
 
   it("ignores the arkwarden footer when matching", () => {
-    const body = `Leaping into action...\n\n${ARKWARDEN_DIVIDER}\n<sup>via Arkwarden</sup>`;
+    const body = `Leaping into action...\n\n${ARKWARDEN_DIVIDER}\n<sup>via ArkWarden</sup>`;
     expect(isLeapingIntoActionCommentBody(body)).toBe(true);
   });
 

@@ -354,7 +354,7 @@ describe("acquireNewToken — no OIDC", () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
 
     await expect(acquireNewToken()).rejects.toThrow(
-      "missing `permissions: id-token: write` on the Arkwarden workflow job",
+      "missing `permissions: id-token: write` on the ArkWarden workflow job",
     );
   });
 

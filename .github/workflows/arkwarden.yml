@@ -1,12 +1,12 @@
 # ARKWARDEN ACTION — DO NOT EDIT EXCEPT WHERE INDICATED
-name: Arkwarden
+name: ArkWarden
 run-name: ${{ inputs.name || github.workflow }}
 on:
   workflow_dispatch:
     inputs:
       mode:
         type: choice
-        description: Arkwarden mode (the Action-owned vetted standard for that verb)
+        description: ArkWarden mode (the Action-owned vetted standard for that verb)
         default: remediate
         # GitHub caps a choice input at 10 options. This lists the atomic verbs;
         # the composite `remediateandrefactor` is still pinnable by setting the

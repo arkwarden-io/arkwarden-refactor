@@ -61,7 +61,7 @@ export interface GitToolContext {
 }
 
 /**
- * Cloud capability: the identity a tool presents to Arkwarden Cloud — the run's
+ * Cloud capability: the identity a tool presents to ArkWarden Cloud — the run's
  * `api_token` (a `akw_`/`tmpx_` bearer) and its `runId`. Consumed by the upload
  * tool and by `patchWorkflowRunFields`. See `utils/cloudClient.ts` (E3).
  */

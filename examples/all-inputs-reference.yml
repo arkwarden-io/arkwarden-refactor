@@ -1,4 +1,4 @@
-# REFERENCE: every Arkwarden action input + environment variable, in one place.
+# REFERENCE: every ArkWarden action input + environment variable, in one place.
 #
 # This is NOT a minimal starter (use remediate.yml for that) — it's the kitchen
 # sink, so you can see everything available and copy only the lines you need.
@@ -56,7 +56,7 @@ jobs:
       # - run: |   # optional: gitleaks for the deep secret-diff scan
       #     curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | sudo tar xz -C /usr/local/bin gitleaks
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           # ── core ─────────────────────────────────────────────────────────────
@@ -156,8 +156,8 @@ jobs:
           # ── hosted (open-core) backend — leave unset for standalone BYOK ──────
           # API_URL: ${{ secrets.API_URL }}   # enables learnings persistence
           # api_token (an INPUT, not env): set `api_token: ${{ secrets.ARKWARDEN_API_TOKEN }}` under `with:`
-          #   above — a akw_ org token (report:write) that POSTs this run's findings/posture to the Arkwarden
-          #   Cloud dashboard after a successful run. Omit to run without Arkwarden Cloud (results stay in CI). The GitHub App path
+          #   above — a akw_ org token (report:write) that POSTs this run's findings/posture to the ArkWarden
+          #   Cloud dashboard after a successful run. Omit to run without ArkWarden Cloud (results stay in CI). The GitHub App path
           #   is tokenless and reports separately.
 
       # Optional: publish the scan to the Security tab. The scan emits

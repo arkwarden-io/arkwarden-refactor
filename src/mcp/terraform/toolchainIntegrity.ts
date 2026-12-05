@@ -18,7 +18,7 @@ import { run } from "#app/mcp/terraform/subprocess";
  * runner memory and called home. Advisory: GHSA-69fq-xp46-6x23. Last clean
  * release before the incident: 0.69.3.
  *
- * WHY THIS LIVES HERE. Arkwarden does not download the toolchain — it executes
+ * WHY THIS LIVES HERE. ArkWarden does not download the toolchain — it executes
  * whatever `trivy`/`checkov`/`tflint` the customer's CI put on PATH, inside the
  * customer's runner, alongside their credentials. So the registry-side controls
  * that failed in this incident are not ours to fix; what we CAN do is refuse to

@@ -1,14 +1,14 @@
 <!-- ARKWARDEN_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
 
-# Arkwarden
+# ArkWarden
 
 > 🌐 **Języki:** [English (oryginał)](../../README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · **Polski** · [Română](README.ro.md)
 >
 > _To tłumaczenie jest skróconą wersją poglądową. Wiążąca i pełna jest [README po angielsku](../../README.md); pełna dokumentacja znajduje się pod adresem <https://arkwarden.io/docs>._
 
-**Arkwarden automatycznie doprowadza Twój Terraform do najlepszych praktyk — jako możliwe do przejrzenia pull requesty.**
+**ArkWarden automatycznie doprowadza Twój Terraform do najlepszych praktyk — jako możliwe do przejrzenia pull requesty.**
 
-Arkwarden to otwartoźródłowa ([AGPL-3.0](../../README.md#licence)) GitHub Action i środowisko uruchomieniowe agenta. Skieruj je na repozytorium, a przeskanuje Terraform standardowymi deterministycznymi narzędziami, po czym otworzy **jeden wąsko zakresowy, możliwy do przejrzenia pull request na każdy concern**, który naprawia problem i **dowodzi naprawy**, ponownie skanując gałąź (✗ → ✓). Nigdy nie scala automatycznie — zawsze sprawdza człowiek.
+ArkWarden to otwartoźródłowa ([AGPL-3.0](../../README.md#licence)) GitHub Action i środowisko uruchomieniowe agenta. Skieruj je na repozytorium, a przeskanuje Terraform standardowymi deterministycznymi narzędziami, po czym otworzy **jeden wąsko zakresowy, możliwy do przejrzenia pull request na każdy concern**, który naprawia problem i **dowodzi naprawy**, ponownie skanując gałąź (✗ → ✓). Nigdy nie scala automatycznie — zawsze sprawdza człowiek.
 
 - **Dowodzi własnych napraw.** Treść PR zapisuje `✗ → ✓ <rule> resolved`, wytworzone przez ponowne uruchomienie tych samych deterministycznych skanerów na gałęzi. Każdy może to odtworzyć — dowód, nie deklaracja.
 - **Narzędzia decydują, LLM asystuje.** Findings pochodzą z `terraform fmt`/`validate`, tflint, Trivy i Checkov — nie z opinii modelu. Agent stosuje tylko minimalną, ściśle ograniczoną naprawę.
@@ -20,7 +20,7 @@ Arkwarden to otwartoźródłowa ([AGPL-3.0](../../README.md#licence)) GitHub Act
 ## Szybki start
 
 ```yaml
-name: Arkwarden — Terraform remediation
+name: ArkWarden — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -45,7 +45,7 @@ jobs:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate
@@ -74,7 +74,7 @@ flowchart LR
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Skanery znajdują problem, agent stosuje minimalną naprawę, a skanery ją weryfikują** — zanim zostanie otwarty choćby jeden PR. Pokrycie jest dziedziczone, nie wymyślane od nowa: findings pochodzą ze skanerów, które uruchamia Arkwarden (1000+ policy Checkova, checki AVD Trivy, zestawy reguł providerów tflint, `fmt`/`validate`), więc nowe checki upstream pojawiają się tego samego dnia, w którym zaktualizujesz skaner. Sekcja **Validation (✗ → ✓)** w PR to część, której możesz zaufać bez ufania Arkwardenowi — uruchom te same skanery na gałęzi i odtwórz wynik. Naprawy wyższego ryzyka (regresja, destroy/replace zasobu ze stanem, duży blast radius, niedeterministyczny plan) dostają baner `> [!CAUTION]` i etykietę `needs-human`.
+**Skanery znajdują problem, agent stosuje minimalną naprawę, a skanery ją weryfikują** — zanim zostanie otwarty choćby jeden PR. Pokrycie jest dziedziczone, nie wymyślane od nowa: findings pochodzą ze skanerów, które uruchamia ArkWarden (1000+ policy Checkova, checki AVD Trivy, zestawy reguł providerów tflint, `fmt`/`validate`), więc nowe checki upstream pojawiają się tego samego dnia, w którym zaktualizujesz skaner. Sekcja **Validation (✗ → ✓)** w PR to część, której możesz zaufać bez ufania ArkWardenowi — uruchom te same skanery na gałęzi i odtwórz wynik. Naprawy wyższego ryzyka (regresja, destroy/replace zasobu ze stanem, duży blast radius, niedeterministyczny plan) dostają baner `> [!CAUTION]` i etykietę `needs-human`.
 
 ---
 

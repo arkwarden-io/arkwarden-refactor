@@ -1,5 +1,5 @@
 /**
- * The run's SIGNED EVIDENCE bundle — the one envelope the Arkwarden Cloud keeps for every
+ * The run's SIGNED EVIDENCE bundle — the one envelope the ArkWarden Cloud keeps for every
  * engine (see "Signed evidence upload" in the Cloud API docs):
  *
  *   - a FLAT directory of the compliance artefacts the emit tools wrote this run

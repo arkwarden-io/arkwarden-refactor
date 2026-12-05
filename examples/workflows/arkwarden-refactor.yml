@@ -1,6 +1,6 @@
-name: Arkwarden Refactor
+name: ArkWarden Refactor
 
-# Propose a behaviour-PRESERVING modularisation (the Refactor verb). Arkwarden lifts
+# Propose a behaviour-PRESERVING modularisation (the Refactor verb). ArkWarden lifts
 # a cluster of resources into a module (a house/catalogue module, a private cross-repo
 # module, or one it authors mechanically), rewrites the root to call it, and authors a
 # `moved {}` block for EVERY relocated address — then PROVES the change is a no-op with
@@ -12,7 +12,7 @@ name: Arkwarden Refactor
 # Adopting a THIRD-PARTY registry module is behaviour-ALTERING, so it is never wrapped
 # in an equivalence claim: it ships labelled `proposed — unproven` (review the plan
 # yourself) unless you supply read-only state for a reviewed plan-delta. Like every
-# Arkwarden verb, this OPENS A PR for a human — it never merges and never deploys.
+# ArkWarden verb, this OPENS A PR for a human — it never merges and never deploys.
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ on:
         type: string
         default: "1"
       refactor_source:
-        description: "Where the extracted module comes from (auto = let Arkwarden pick the lowest-risk behaviour-preserving source)."
+        description: "Where the extracted module comes from (auto = let ArkWarden pick the lowest-risk behaviour-preserving source)."
         type: choice
         default: "auto"
         options: ["auto", "same-repo", "org-repo", "author", "third-party"]
@@ -30,7 +30,7 @@ on:
 permissions:
   contents: write # push the arkwarden/refactor-* branch
   pull-requests: write # open the modularisation PR
-  # id-token: write # uncomment to report this run to Arkwarden Cloud via the GitHub
+  # id-token: write # uncomment to report this run to ArkWarden Cloud via the GitHub
   #                 # App (tokenless — mints an OIDC identity, no api_token/secret needed)
 
 concurrency:
@@ -75,7 +75,7 @@ jobs:
         if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
-      - name: Arkwarden refactor
+      - name: ArkWarden refactor
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: Refactor
@@ -88,7 +88,7 @@ jobs:
           model: opencode/big-pickle
           # Strongly recommended when adopting a third-party module: pair HashiCorp's
           # terraform-mcp-server for live provider/resource docs. ubuntu-latest has
-          # docker; degrades green if absent. MPL-2.0, opt-in (not bundled). Arkwarden's
+          # docker; degrades green if absent. MPL-2.0, opt-in (not bundled). ArkWarden's
           # built-in terraform_module_lookup / terraform_module_search already read a
           # published module's inputs/outputs from the registry without it.
           # terraform_mcp: "true"

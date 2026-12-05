@@ -5,7 +5,7 @@ using these tools from your IDE, see the [MCP server guide](https://arkwarden.io
 
 📖 **Full guide:** <https://arkwarden.io/docs/tools>
 
-Maintained on the Arkwarden docs site (the single source of truth). In-repo pointers for the
+Maintained on the ArkWarden docs site (the single source of truth). In-repo pointers for the
 compliance/documentation tool family (until the site page catches up):
 
 - `terraform_assess` — the read-only posture scorecard + markdown report. Terraform-first but
@@ -39,7 +39,7 @@ compliance/documentation tool family (until the site page catches up):
 - `create_pull_request_review` — the review submission. Three mechanical guards sit in front of
   GitHub: a comment whose line misses the diff is **re-anchored** from the verbatim `existing_code`
   snippet when that text occurs exactly once (ambiguous or absent, and it drops as before); a
-  comment whose span substantially overlaps (IoU ≥ 0.6, same file and side) an open Arkwarden
+  comment whose span substantially overlaps (IoU ≥ 0.6, same file and side) an open ArkWarden
   thread is **withheld as a duplicate** and listed in the review body rather than silently dropped
   — a check that stands down whenever the review is not anchored at the PR's current head, since
   the threads' line numbers would then mean different lines; and the submission records how much
@@ -110,7 +110,7 @@ compliance/documentation tool family (until the site page catches up):
 - `terraform_fold_for_each` — the Refactor verb’s fold: three or more same-type resources of one file
   that differ only in literal values become ONE resource with a `for_each` (keys = their old labels,
   what differs in a local, references rewritten, a `moved {}` block per resource). The rewriting is
-  done by the Arkwarden Import engine (`arkwarden-import fold`, which must be on `PATH`), deterministically;
+  done by the ArkWarden Import engine (`arkwarden-import fold`, which must be on `PATH`), deterministically;
   the agent only chooses which groups (`dry_run: true` lists them, `groups` picks). It is proven by a
   plan: the tool folds, runs `terraform_plan`, and keeps a group only when the plan shows nothing
   but moves — a group the plan blames is put back byte for byte and the plan read again (at most
@@ -162,8 +162,8 @@ compliance/documentation tool family (until the site page catches up):
   A check with no static rule gets a plan-only proof and says so; a check no Terraform fixes (a user's
   MFA device, a key's age) comes back `cloud_only_check` and never becomes a PR.
   No inventory, or one that cannot be used (the `iac_inventory` block of the result says why), leaves
-  the heuristic above as it was. Arkwarden never touches the cloud —
-  the CSPM already did, and Arkwarden never runs Prowler. Admission is capped (default 5 per rule,
+  the heuristic above as it was. ArkWarden never touches the cloud —
+  the CSPM already did, and ArkWarden never runs Prowler. Admission is capped (default 5 per rule,
   50 in total, most severe kept; `max_per_rule` / `max_total`, 0 lifts a cap) so one misfiring check
   cannot flood the fix loop — the rest are counted by rule under `capped`, never dropped silently.
   `read_findings` applies the same caps to a third-party SARIF or findings.json.
@@ -207,7 +207,7 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`arkwarden:` findings)
 
-Twenty-one findings Arkwarden produces itself, because no upstream scanner can. They appear as
+Twenty-one findings ArkWarden produces itself, because no upstream scanner can. They appear as
 ordinary concerns with `source: arkwarden`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 

@@ -203,8 +203,8 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
 
     it("is the only job named like the required check", () => {
       const names = Object.values(jobs).map((j) => (j as Job & { name?: string }).name);
-      expect(names.filter((n) => n === "Arkwarden review")).toHaveLength(1);
-      expect((gate as Job & { name?: string }).name).toBe("Arkwarden review");
+      expect(names.filter((n) => n === "ArkWarden review")).toHaveLength(1);
+      expect((gate as Job & { name?: string }).name).toBe("ArkWarden review");
     });
   });
 });

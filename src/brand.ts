@@ -12,7 +12,7 @@
  */
 
 /** Display name — PR bodies, review comments, run summaries, agent labels. */
-export const PRODUCT_NAME = "Arkwarden";
+export const PRODUCT_NAME = "ArkWarden";
 
 /** Lowercase wordmark — package/dir names, CLI usage strings, slugs. */
 export const PRODUCT_SLUG = "arkwarden";

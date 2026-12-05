@@ -53,7 +53,7 @@ export function prepareAgentHome(
 }
 
 /**
- * The two opt-in MCP servers a run may add beside the Arkwarden one:
+ * The two opt-in MCP servers a run may add beside the ArkWarden one:
  * HashiCorp's terraform-mcp-server (docker stdio) and the OpenTofu registry
  * server (hosted HTTP). Each harness renders them in its own config format.
  */

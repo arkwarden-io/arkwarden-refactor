@@ -161,7 +161,7 @@ export type OpenArkwardenThread = {
 
 /**
  * Every unresolved review thread on a PR whose ROOT comment was authored by
- * Arkwarden's bot — the full set of open Arkwarden findings on the PR.
+ * ArkWarden's bot — the full set of open ArkWarden findings on the PR.
  *
  * Human-reviewer threads are excluded: they belong to those reviewers to
  * resolve. Walks every page (bounded) so a long-lived PR with >100 threads

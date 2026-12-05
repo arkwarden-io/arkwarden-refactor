@@ -27,7 +27,7 @@
 //      `$HOME/.local/share/opencode/auth.json` locally (sandbox is no-op
 //      locally so the path is irrelevant to security)
 //   5. returns the path + the original refresh token so the post-run hook
-//      can detect a mid-run rotation and write back to Arkwarden
+//      can detect a mid-run rotation and write back to ArkWarden
 //
 // Why `/var/lib/arkwarden/` and not `$HOME` in CI: bash via MCP runs inside a
 // mount namespace that overlays tmpfs on `/var/lib/arkwarden/` (see FS_MOUNTS

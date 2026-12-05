@@ -1,18 +1,18 @@
 # Reusable proven-fix memory (§5.12) — "deterministic where safe, proven every time".
 #
-# When an Arkwarden remediation passes its ✗→✓ proof, the finding-TYPE it fixed
+# When an ArkWarden remediation passes its ✗→✓ proof, the finding-TYPE it fixed
 # (the scanner + rule, independent of the file) and the approach that cleared it
 # are captured as a reusable pattern. The next time the same finding-type appears
-# — in this repo, or anywhere in your org's fleet when Cloud-connected — Arkwarden
+# — in this repo, or anywhere in your org's fleet when Cloud-connected — ArkWarden
 # offers that proven approach as a STARTING POINT.
 #
-# The moat is untouched: a pattern is a PRIOR, never a patch. Arkwarden adapts it
+# The moat is untouched: a pattern is a PRIOR, never a patch. ArkWarden adapts it
 # to this repo's own resources and STILL re-scans ✗→✓ on every target before it
-# opens a PR — a pattern is never applied blind, and Arkwarden never auto-merges.
+# opens a PR — a pattern is never applied blind, and ArkWarden never auto-merges.
 #
 # Two scopes of reuse:
 #   - In-repo (no backend): a committed `.arkwarden.fix-library.json` lets a repo
-#     reuse its own proven fixes. Works without Arkwarden Cloud.
+#     reuse its own proven fixes. Works without ArkWarden Cloud.
 #   - Fleet-wide (Cloud-connected): a fix proven on one repo is offered across the
 #     whole org — a Team-plan capability. Manage the library on the dashboard's
 #     "Fix library" page (retire or delete a pattern you no longer trust).
@@ -61,7 +61,7 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      - name: Run Arkwarden (with proven-fix memory)
+      - name: Run ArkWarden (with proven-fix memory)
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: remediate

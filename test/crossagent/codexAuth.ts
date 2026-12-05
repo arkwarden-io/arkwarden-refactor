@@ -18,7 +18,7 @@ import { defineFixture } from "../utils.ts";
  *   - the refresh chain advances during the run (proving the refresh path
  *     works end-to-end against live Codex auth servers).
  *   - detectCodexRefresh() would surface the rotation to entryPost.ts for
- *     write-back to Arkwarden's secret store.
+ *     write-back to ArkWarden's secret store.
  *
  * the post-hook itself runs in a separate GHA `post:` step and is not
  * invoked by `pnpm runtest`. instead, this test asserts the on-disk auth.json

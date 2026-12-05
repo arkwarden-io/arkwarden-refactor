@@ -1,9 +1,9 @@
 # Example: migrate deprecated Terraform patterns to their modern equivalents.
 #
-# Arkwarden migrates one DEPRECATED pattern class per PR — aws_launch_configuration
+# ArkWarden migrates one DEPRECATED pattern class per PR — aws_launch_configuration
 # → aws_launch_template, aws_elb → aws_lb, the template_file data source → the
 # built-in templatefile() function, EOL provider pins. These swaps ALTER the
-# resource set, so Arkwarden NEVER claims equivalence: it authors a `moved {}`
+# resource set, so ArkWarden NEVER claims equivalence: it authors a `moved {}`
 # block wherever an address carries over and proves the change with a reviewed
 # `terraform plan` when cloud creds are present — otherwise it ships the PR
 # labelled `proposed — unproven` for you to review. It never auto-merges.
@@ -75,7 +75,7 @@ jobs:
       #     role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
       #     aws-region: eu-west-2
 
-      - name: Run Arkwarden
+      - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: modernizedeprecated

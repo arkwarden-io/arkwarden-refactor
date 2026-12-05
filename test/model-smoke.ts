@@ -1,5 +1,5 @@
 /**
- * model-smoke: per-alias resolution + auth check that bypasses the Arkwarden
+ * model-smoke: per-alias resolution + auth check that bypasses the ArkWarden
  * harness. resolves a model alias to its concrete provider/model + agent CLI,
  * invokes the CLI directly with a trivial "reply OK" prompt, and asserts the
  * provider replied. validates exactly the surface that changes when models.ts

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the network + env + logger so we can assert the auth hint the engine logs
-// when Arkwarden Cloud rejects a run-context call (the #1 setup mistake: a
+// when ArkWarden Cloud rejects a run-context call (the #1 setup mistake: a
 // Cloud-connected workflow that grants neither `id-token: write` nor `api_token`).
 const apiFetchMock = vi.fn();
 vi.mock("#app/utils/cloud/apiFetch", () => ({

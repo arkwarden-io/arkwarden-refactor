@@ -1,6 +1,6 @@
 /**
  * The GitHub Actions `post:` hook's only job: persist a rotated Codex refresh
- * chain back to the Arkwarden secret store.
+ * chain back to the ArkWarden secret store.
  *
  * It had no behavioural coverage at all — `entryPost.stdlibOnly.test.ts` asserts
  * the import graph and nothing else. That is the worst combination available: the

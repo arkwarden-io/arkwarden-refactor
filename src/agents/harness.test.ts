@@ -76,11 +76,11 @@ describe("tool and text logging", () => {
   });
 
   it("titles a subagent's text box with its label, the orchestrator's with the run label", () => {
-    logAssistantText("Arkwarden", "orchestrator", "hi");
-    logAssistantText("Arkwarden", "lens:iam", "hi");
+    logAssistantText("ArkWarden", "orchestrator", "hi");
+    logAssistantText("ArkWarden", "lens:iam", "hi");
     expect(vi.mocked(log.box).mock.calls.map((c) => c[1])).toEqual([
-      { title: "Arkwarden" },
-      { title: "Arkwarden [lens:iam]" },
+      { title: "ArkWarden" },
+      { title: "ArkWarden [lens:iam]" },
     ]);
   });
 });
