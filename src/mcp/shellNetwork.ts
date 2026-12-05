@@ -31,7 +31,7 @@
  * the shell refuses to run, unless the repo sets `shell_network: open`, which is
  * the one explicit opt-out and runs the shell with the host network.
  */
-import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_FILE } from "#app/brand";
@@ -128,6 +128,9 @@ let proxy: Promise<EgressProxy> | undefined;
 let started: EgressProxy | undefined;
 let proxyDir: string | undefined;
 let boundSocket: string | undefined;
+let boundIdentity: string | undefined;
+/** the file each proxy socket was when the run started it, by path (see {@link recordEgressSocket}). */
+const socketIdentities = new Map<string, string>();
 const scoped = new Map<string, Promise<EgressProxy>>();
 const scopedStarted = new Map<string, EgressProxy>();
 let unavailable: string | undefined;
@@ -141,16 +144,25 @@ function socketDir(): string {
   return mkdtempSync(join(tmpdir(), "iw-egress-"));
 }
 
+/** `device:inode`, the way `stat -c %d:%i` prints it. */
+function identityOf(st: { dev: bigint; ino: bigint }): string {
+  return `${st.dev}:${st.ino}`;
+}
+
 /**
  * Make the empty file the launcher binds a socket onto. Made exclusively (`wx`: it never opens
  * a file, or follows a link, that is already there), and a path someone else got to first is
  * removed and made again, so the file a command later finds is the one the run made.
  */
-function makeMountpoint(path: string): void {
+function makeMountpoint(path: string): string {
   for (let attempt = 0; ; attempt++) {
     try {
-      closeSync(openSync(path, "wx", 0o600));
-      return;
+      const fd = openSync(path, "wx", 0o600);
+      try {
+        return identityOf(fstatSync(fd, { bigint: true }));
+      } finally {
+        closeSync(fd);
+      }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) throw err;
       rmSync(path, { force: true });
@@ -174,7 +186,7 @@ export function egressSocketDir(): string {
   // an empty file for the launcher to bind a socket onto, next to the directory (not in
   // it: the directory is covered). Made here so it exists before any command starts.
   const bound = `${dir}-bound`;
-  makeMountpoint(bound);
+  boundIdentity = makeMountpoint(bound);
   boundSocket = bound;
   process.once("exit", () => {
     try {
@@ -196,6 +208,32 @@ export function egressSocketDir(): string {
 export function egressBoundSocketPath(): string {
   egressSocketDir();
   return boundSocket ?? "";
+}
+
+/**
+ * The file the mountpoint is, as the run made it (`device:inode`). The launcher opens the
+ * mountpoint as root and binds onto that handle only if it is this very file, so one swapped
+ * in by another process of the engine's user, whatever it is, is refused rather than trusted.
+ */
+export function egressBoundIdentity(): string {
+  egressSocketDir();
+  return boundIdentity ?? "";
+}
+
+/**
+ * Remember which file the proxy socket at `path` is, now that the engine has made it. The
+ * launcher checks the socket it binds against this, so a path another process of the engine's
+ * user swapped for a link, or for another proxy's socket, is never bound. Returns the identity.
+ */
+export function recordEgressSocket(path: string): string {
+  const identity = identityOf(lstatSync(path, { bigint: true }));
+  socketIdentities.set(path, identity);
+  return identity;
+}
+
+/** the identity {@link recordEgressSocket} noted for `path`, if the run made that socket. */
+export function egressSocketIdentity(path: string): string | undefined {
+  return socketIdentities.get(path);
 }
 
 /** one proxy's refusals, logged once per host and reason: a retrying installer would otherwise fill the log. */
@@ -222,6 +260,7 @@ export function ensureEgressProxy(): Promise<EgressProxy> {
       onRefused: refusalLogger(),
     });
     started = instance;
+    recordEgressSocket(instance.socketPath);
     log.info(
       `» shell network: the shell runs in its own network namespace; ${hosts.length} allow-listed hosts, everything else is refused`,
     );
@@ -259,6 +298,7 @@ export function ensureScopedEgressProxy(hosts: readonly string[]): Promise<Egres
         onRefused: refusalLogger(),
       });
       scopedStarted.set(key, instance);
+      recordEgressSocket(instance.socketPath);
       log.info(
         `» shell network: a command that runs the tree's own code gets ${list.length} allow-listed hosts (GitHub only where its modules and providers name it)`,
       );
@@ -304,6 +344,8 @@ export async function resetShellNetwork(): Promise<void> {
   if (boundSocket) rmSync(boundSocket, { force: true });
   proxyDir = undefined;
   boundSocket = undefined;
+  boundIdentity = undefined;
+  socketIdentities.clear();
 }
 
 // ─── the run summary ────────────────────────────────────────────────────────
