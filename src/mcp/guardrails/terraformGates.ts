@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
@@ -319,7 +319,7 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
     const unplanned = removedStatefulResources(
       ctx,
       allow,
-      (dir) => !dirCoveredByPlan(dir, session.lastPlanRoots, process.cwd()),
+      (dir) => !dirCoveredByPlan(dir, session.lastPlanRoots),
     );
     if (unplanned.length > 0) throw removalError(unplanned, "no plan of the roots they sit in");
     if (planned.stateful.length > 0) {
@@ -352,44 +352,24 @@ function removalError(removed: string[], missing: string): Error {
 
 /**
  * Did the last plan cover this directory? Only when the directory IS a root that
- * planned, or a local module directory a planned root reaches through its module
- * calls (`source` a relative path, followed transitively): a plan of root `.`
- * evaluates the modules `.` calls, not every directory beneath it. Anything else
- * (a sibling `modules/` tree nothing calls, a stack the plan never discovered, a
- * registry module whose files are not here) is uncovered, and so is everything
- * when the plan recorded no roots at all.
+ * planned, or a local module directory the plan recorded evaluating (from the
+ * planned roots' `.terraform/modules/modules.json`, not from re-reading the
+ * editable HCL). A directory that is itself a discovered root the plan did not
+ * run is never covered, however it is reached. Anything else (a sibling
+ * `modules/` tree nothing calls, a stack the plan never discovered, a registry
+ * module whose files are not here) is uncovered, and so is everything when the
+ * plan recorded no roots at all.
  */
 function dirCoveredByPlan(
   dir: string,
-  roots: { planned: string[]; all: string[] } | undefined,
-  cwd: string,
+  roots: { planned: string[]; all: string[]; moduleDirs?: string[] } | undefined,
 ): boolean {
   if (!roots) return false;
-  const rel = (abs: string) => relative(cwd, abs).split(sep).join("/") || ".";
-  const seen = new Set<string>();
-  const queue = roots.planned.map((r) => (r === "" ? "." : r));
-  while (queue.length > 0) {
-    const current = queue.pop() as string;
-    if (seen.has(current)) continue;
-    seen.add(current);
-    if (current === dir) return true;
-    const abs = resolve(cwd, current);
-    let files: string[];
-    try {
-      files = readdirSync(abs, { withFileTypes: true })
-        .filter((e) => e.isFile() && (e.name.endsWith(".tf") || e.name.endsWith(".tofu")))
-        .map((e) => readFileSync(join(abs, e.name), "utf-8"));
-    } catch {
-      continue;
-    }
-    for (const call of files.flatMap((hcl) => parseModuleBlocks(hcl))) {
-      if (call.kind !== "local") continue;
-      const target = rel(resolve(abs, call.source));
-      if (target === ".." || target.startsWith("../")) continue;
-      queue.push(target);
-    }
-  }
-  return false;
+  const norm = (d: string) => (d === "" ? "." : d);
+  const target = norm(dir);
+  if (roots.planned.some((r) => norm(r) === target)) return true;
+  if (roots.all.some((r) => norm(r) === target)) return false;
+  return (roots.moduleDirs ?? []).some((m) => norm(m) === target);
 }
 
 /**

@@ -312,9 +312,12 @@ export interface ScanSession {
   lastPlanFingerprint?: string;
   // the roots the last plan covered (`planned`) out of every root it tried
   // (`all`), as directories relative to the working directory (`.` for the
-  // top). Read by the push-time destroy gate, which derives the removed-resource
-  // answer from git for every directory the plan did not cover.
-  lastPlanRoots?: { planned: string[]; all: string[] };
+  // top). `moduleDirs` are the local module directories those planned roots
+  // evaluated, from each root's `.terraform/modules/modules.json` (written by
+  // the plan binary, not parsed from the editable HCL). Read by the push-time
+  // destroy gate, which derives the removed-resource answer from git for every
+  // directory the plan did not cover.
+  lastPlanRoots?: { planned: string[]; all: string[]; moduleDirs?: string[] };
   // the create/delete pairing the last plan implied, with a fingerprint of the
   // tree that plan SAW. Set by terraform_plan (per root, then concatenated);
   // read by terraform_equivalence_check, which folds it into the verdict only
