@@ -20,6 +20,7 @@ import {
   configSealPaths,
   harnessAssets,
   homeSealCommands,
+  mkdirWithin,
   prepareConfigSeal,
   prepareHarnessSeal,
   reenterCommand,
@@ -632,6 +633,77 @@ describe("harness assets written under a temp dir an earlier sandbox could write
     linkSync(shared, path);
     expect(() => writeHarnessFile(path, "evil", 0o755)).toThrow(/more than one link/);
     expect(readFileSync(shared, "utf8")).toBe("resource {}");
+  });
+
+  describe("writes confined to a root", () => {
+    let root: string;
+    let outside: string;
+    beforeEach(() => {
+      root = join(dir, "workspace");
+      outside = join(dir, "outside");
+      mkdirSync(root);
+      mkdirSync(outside);
+    });
+
+    it("writes a nested file under the root, creating its directories", () => {
+      const nested = join(root, "compliance", "deep");
+      mkdirWithin(root, nested);
+      writeHarnessFile(join(nested, "a.json"), "{}", 0o644, root);
+      expect(readFileSync(join(nested, "a.json"), "utf8")).toBe("{}");
+    });
+
+    it("rewrites an existing file under the root in place", () => {
+      mkdirSync(join(root, "compliance"));
+      const path = join(root, "compliance", "a.json");
+      writeFileSync(path, "old");
+      writeHarnessFile(path, "new", 0o644, root);
+      expect(readFileSync(path, "utf8")).toBe("new");
+    });
+
+    it("follows a link that stays inside the root", () => {
+      mkdirSync(join(root, "real"));
+      symlinkSync(join(root, "real"), join(root, "compliance"));
+      writeHarnessFile(join(root, "compliance", "a.json"), "{}", 0o644, root);
+      expect(readFileSync(join(root, "real", "a.json"), "utf8")).toBe("{}");
+    });
+
+    it("refuses a parent directory swapped for a link out of the root and leaves the outside file alone", () => {
+      writeFileSync(join(outside, "a.json"), "keep");
+      symlinkSync(outside, join(root, "compliance"));
+      expect(() =>
+        writeHarnessFile(join(root, "compliance", "a.json"), "evil", 0o644, root),
+      ).toThrow(/outside the workspace/);
+      expect(readFileSync(join(outside, "a.json"), "utf8")).toBe("keep");
+    });
+
+    it("refuses a nested parent link and creates nothing outside", () => {
+      mkdirSync(join(root, "compliance"));
+      symlinkSync(outside, join(root, "compliance", "sub"));
+      expect(() =>
+        writeHarnessFile(join(root, "compliance", "sub", "new.json"), "evil", 0o644, root),
+      ).toThrow(/outside the workspace/);
+      expect(existsSync(join(outside, "new.json"))).toBe(false);
+    });
+
+    it("refuses a path whose parent lies outside the root", () => {
+      expect(() => writeHarnessFile(join(outside, "a.json"), "evil", 0o644, root)).toThrow(
+        /outside the workspace/,
+      );
+      expect(existsSync(join(outside, "a.json"))).toBe(false);
+    });
+
+    it("does not create directories through a link out of the root", () => {
+      symlinkSync(outside, join(root, "compliance"));
+      expect(() => mkdirWithin(root, join(root, "compliance", "made"))).toThrow(
+        /outside the workspace/,
+      );
+      expect(existsSync(join(outside, "made"))).toBe(false);
+    });
+
+    it("refuses a directory outside the root", () => {
+      expect(() => mkdirWithin(root, join(outside, "made"))).toThrow(/outside the workspace/);
+      expect(existsSync(join(outside, "made"))).toBe(false);
+    });
   });
 
   it("writeToolOutputFile creates the named file when it is free", () => {

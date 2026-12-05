@@ -1,5 +1,4 @@
-import { mkdirSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -143,13 +142,12 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
       });
       const bytes = `${JSON.stringify(bundle, null, 2)}\n`;
-      // the default compliance/ dir may not exist yet on a first run.
-      mkdirSync(dirname(target), { recursive: true });
-      writeEmittedArtefact(ctx.toolState, target, bytes);
+      // (the default compliance/ dir may not exist yet on a first run; the writer creates it)
+      writeEmittedArtefact(ctx.toolState, cwd, target, bytes);
       // detached signature over the EXACT bytes written (builder is deterministic,
       // so no canonicaliser) — verify with `arkwarden verify-evidence`.
       if (signingKey)
-        writeEmittedArtefact(ctx.toolState, sigPath, `${signBytes(bytes, signingKey)}\n`);
+        writeEmittedArtefact(ctx.toolState, cwd, sigPath, `${signBytes(bytes, signingKey)}\n`);
 
       log.info(
         `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +

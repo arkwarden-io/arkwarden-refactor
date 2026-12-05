@@ -37,11 +37,23 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  readlinkSync,
   realpathSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import {
   EVIDENCE_FILE,
   LEARNINGS_FILE,
@@ -145,17 +157,33 @@ export function prepareHarnessSeal(tempDir: string, names: readonly string[]): v
  * existing file is rewritten in place, which keeps the read-only mount a sandbox holds on
  * it; a missing one is created exclusively. `mode` is applied to the descriptor, since
  * `open` leaves the mode of an existing file alone.
+ *
+ * `O_NOFOLLOW` guards only the last path component. When `root` names a directory the
+ * shell can write to (the workspace), a parent of `path` may have been swapped for a link
+ * that leaves it, so the write is also confined there: the parent must resolve inside
+ * `root` before the open, and the opened descriptor must be a file inside it before
+ * anything is truncated (see `assertFdWithin`). Anything else throws.
  */
-export function writeHarnessFile(path: string, content: string, mode: number): void {
+export function writeHarnessFile(path: string, content: string, mode: number, root?: string): void {
   const noFollow = constants.O_NOFOLLOW;
+  const realRoot = root === undefined ? null : realpathSync.native(root);
+  // open through the resolved parent, so a link in it is followed at most once, now
+  const target = realRoot === null ? path : join(realDirWithin(realRoot, path), basename(path));
   let fd: number;
+  let created = false;
   try {
-    fd = openSync(path, constants.O_WRONLY | noFollow);
+    fd = openSync(target, constants.O_WRONLY | noFollow);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-    fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, mode);
+    fd = openSync(
+      target,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow,
+      mode,
+    );
+    created = true;
   }
   try {
+    if (realRoot !== null) assertFdWithin(fd, realRoot, path, created);
     const info = fstatSync(fd);
     if (!info.isFile()) throw new Error(`${path} is not a regular file; refusing to write it`);
     if (info.nlink > 1) {
@@ -166,6 +194,85 @@ export function writeHarnessFile(path: string, content: string, mode: number): v
     writeFileSync(fd, content);
   } finally {
     closeSync(fd);
+  }
+}
+
+/** True when `path` is `root` or lies below it; both already resolved. */
+function isWithin(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/** The resolved parent directory of `path`, which must exist and lie inside `realRoot`. */
+function realDirWithin(realRoot: string, path: string): string {
+  const dir = realpathSync.native(dirname(path));
+  if (!isWithin(realRoot, dir)) {
+    throw new Error(`${path} resolves outside the workspace; refusing to write it`);
+  }
+  return dir;
+}
+
+/**
+ * Confirm the opened descriptor is a file inside `realRoot`, closing the window between
+ * resolving the parent and opening the file (the shell can swap a parent for a link in
+ * it). On Linux the kernel names the file behind the descriptor; elsewhere the descriptor
+ * must be the very inode the resolved parent holds under that name. A file this call
+ * created in the wrong place is removed again.
+ */
+function assertFdWithin(fd: number, realRoot: string, path: string, created: boolean): void {
+  const info = fstatSync(fd);
+  let actual: string | null = null;
+  try {
+    actual = readlinkSync(`/proc/self/fd/${fd}`);
+  } catch {
+    // no /proc here: fall back to comparing inodes
+  }
+  let inside: boolean;
+  if (actual !== null) {
+    inside = isWithin(realRoot, actual);
+  } else {
+    try {
+      const held = lstatSync(join(realDirWithin(realRoot, path), basename(path)));
+      inside = held.dev === info.dev && held.ino === info.ino;
+    } catch {
+      inside = false;
+    }
+  }
+  if (inside) return;
+  if (created && actual !== null) {
+    try {
+      const there = lstatSync(actual);
+      if (there.dev === info.dev && there.ino === info.ino) unlinkSync(actual);
+    } catch {
+      // already gone
+    }
+  }
+  throw new Error(`${path} resolves outside the workspace; refusing to write it`);
+}
+
+/**
+ * Create `dir` and any missing parents like `mkdir -p`, but never through a link that
+ * leaves `root`: each existing component must resolve inside it, and a missing one is
+ * created with a plain `mkdir` (which never follows a link at its own name).
+ */
+export function mkdirWithin(root: string, dir: string): void {
+  const realRoot = realpathSync.native(root);
+  const rel = relative(resolve(root), resolve(dir));
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new Error(`${dir} is outside the workspace; refusing to create it`);
+  }
+  let current = realRoot;
+  for (const part of rel.split(sep).filter(Boolean)) {
+    const next = join(current, part);
+    try {
+      mkdirSync(next);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    current = realpathSync.native(next);
+    if (!isWithin(realRoot, current)) {
+      throw new Error(`${dir} resolves outside the workspace; refusing to create it`);
+    }
   }
 }
 

@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { runAssessmentPipeline } from "#app/mcp/assess";
@@ -55,9 +53,8 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
         },
         generatedAt: new Date().toISOString(),
       });
-      // the default compliance/ dir may not exist yet on a first run.
-      mkdirSync(dirname(target), { recursive: true });
-      writeEmittedArtefact(ctx.toolState, target, `${JSON.stringify(doc, null, 2)}\n`);
+      // (the default compliance/ dir may not exist yet on a first run; the writer creates it)
+      writeEmittedArtefact(ctx.toolState, cwd, target, `${JSON.stringify(doc, null, 2)}\n`);
       const result = doc["assessment-results"].results[0];
       const findings = result?.findings.length ?? 0;
       log.info(
