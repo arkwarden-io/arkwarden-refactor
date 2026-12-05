@@ -38,6 +38,30 @@ describe("parseTriggerText", () => {
     });
   });
 
+  it.each([
+    ["pull_request", { number: 3, pull_request: { number: 3 } }],
+    ["pull_request_target", { pull_request: { number: 3 } }],
+    ["pull_request_review", { pull_request: { number: 3 }, review: {} }],
+    ["pull_request_review_comment", { pull_request: { number: 3 }, comment: {} }],
+    ["pull_request_review_thread", { pull_request: { number: 3 }, thread: {} }],
+    ["issue_comment", { action: "edited", issue: { number: 3, pull_request: {} }, comment: {} }],
+  ])("names the pull request a %s event is about", (eventName, raw) => {
+    expect(parseTriggerText(eventName, raw)?.pullNumber).toBe(3);
+  });
+
+  it("names no pull request for a plain issue, an issue's comment or a malformed number", () => {
+    expect(parseTriggerText("issues", { issue: { number: 3 } })?.pullNumber).toBeUndefined();
+    expect(
+      parseTriggerText("issue_comment", { issue: { number: 3 }, comment: {} })?.pullNumber,
+    ).toBeUndefined();
+    expect(
+      parseTriggerText("pull_request_review", { pull_request: { number: "3" } })?.pullNumber,
+    ).toBeUndefined();
+    expect(
+      parseTriggerText("pull_request_review", { pull_request: { number: 0 } })?.pullNumber,
+    ).toBeUndefined();
+  });
+
   it("returns the event name alone when the payload does not say", () => {
     expect(parseTriggerText("issues", {})).toEqual({ eventName: "issues" });
     expect(parseTriggerText("issues", { issue: { author_association: "" } })).toEqual({

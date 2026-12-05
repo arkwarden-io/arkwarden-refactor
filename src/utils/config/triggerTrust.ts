@@ -53,6 +53,8 @@ export type TriggerText = {
   /** GitHub's `author_association` of the text's author; absent when the event does not carry it */
   association?: string | undefined;
   author?: string | undefined;
+  /** the pull request the event is about, when it is about one (see `parseTriggerText`) */
+  pullNumber?: number | undefined;
 };
 
 export type TriggererInput = {

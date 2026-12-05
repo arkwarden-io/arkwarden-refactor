@@ -2,6 +2,7 @@ import { resolveGit } from "@arkwarden/ci/gitAuth";
 import { Timer } from "@arkwarden/core/timer";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
+import { bindTriggeringPull } from "#app/mcp/scope";
 import { configureShellNetwork } from "#app/mcp/shellNetwork";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { markAgentMayWriteTree } from "#app/mcp/terraform/treeTools";
@@ -139,6 +140,8 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   if (untrusted) markTreeUntrusted(untrusted);
   // a trigger written by somebody below write access is outsider text the run already holds
   markRunStartedByOutsider(toolState, payload);
+  // and the pull request the event is about is the one a marked run may write to, not the first one it checks out
+  bindTriggeringPull({ payload, toolState });
   // user-facing language for the fixed comment/footer chrome — mirrored onto the
   // tool state so surfaces that only hold a ToolState (errorReport) localize too.
   toolState.language = payload.language;

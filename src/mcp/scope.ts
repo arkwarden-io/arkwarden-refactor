@@ -72,20 +72,34 @@ export function isRunBound(ctx: ScopeContext): boolean {
 }
 
 /**
- * The PR/issue a bound run writes to: the triggering one, or, on a standalone run
- * that read outsider text, the first pull request it checked out (`checkout_pr` is where
- * such a run reads that PR's text; a later checkout does not move it). undefined = nothing to write to.
+ * The PR/issue a bound run writes to: the triggering one, or, on a run whose event named
+ * no number, the pull request the event is about (see {@link bindTriggeringPull}) or else
+ * the first pull request it checked out (`checkout_pr` is where such a run reads that PR's
+ * text; a later checkout does not move it). undefined = nothing to write to.
  */
 function boundTarget(ctx: ScopeContext): number | undefined {
   return scopedTarget(ctx) ?? ctx.toolState.boundPullNumber;
 }
 
 /**
- * Note a pull request the run checked out. Only the first is kept: a later `checkout_pr`
- * is still allowed but cannot move the pull request a marked run may write to.
+ * Note a pull request the run checked out. Only the first is kept, and none when the
+ * triggering event already bound the run: a later `checkout_pr` is still allowed but
+ * cannot move the pull request a marked run may write to.
  */
 export function recordCheckedOutPull(ctx: ScopeContext, pullNumber: number): void {
   ctx.toolState.boundPullNumber ??= pullNumber;
+}
+
+/**
+ * Bind the run, up front, to the pull request its triggering event is about when the
+ * event names one but carries no scoped number (a review, a review comment or a review
+ * thread; a comment on a pull request's conversation that was edited or deleted). The first
+ * pull request wins for good: without this, the first `checkout_pr` would, and the model
+ * would pick the pull request a run that already holds outsider text may write to.
+ */
+export function bindTriggeringPull(ctx: ScopeContext): void {
+  const pullNumber = ctx.payload?.trigger?.pullNumber;
+  if (pullNumber !== undefined) ctx.toolState.boundPullNumber ??= pullNumber;
 }
 
 /** true when `target` is the run's triggering issue/PR (or, once marked, its checked-out PR) or one it created. */
