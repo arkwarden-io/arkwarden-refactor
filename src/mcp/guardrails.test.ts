@@ -549,6 +549,39 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         withTrees({ "db.tf": DB }, { "db.tf": MOVED });
         expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
       });
+
+      describe("a same-type block added beside the removal is not a cover", () => {
+        const RENAMED = DB.replace('"main"', '"primary"');
+        const MOVED_LOCAL =
+          "moved {\n  from = aws_db_instance.main\n  to   = aws_db_instance.primary\n}";
+
+        it("refuses a remove-and-add rename that declares no `moved {}` block", () => {
+          onDisk({ "db.tf": RENAMED });
+          withTrees({ "db.tf": DB }, { "db.tf": RENAMED });
+          expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+        });
+
+        it("accepts the rename when this run's `moved {}` block lands on the new block", () => {
+          onDisk({ "db.tf": `${RENAMED}\n${MOVED_LOCAL}` });
+          withTrees({ "db.tf": DB }, { "db.tf": `${RENAMED}\n${MOVED_LOCAL}` });
+          expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+        });
+
+        it("refuses a `moved {}` block whose target does not exist", () => {
+          onDisk({ "db.tf": RENAMED });
+          withTrees(
+            { "db.tf": DB },
+            { "db.tf": `${RENAMED}\n${MOVED_LOCAL.replace("primary", "ghost")}` },
+          );
+          expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+        });
+
+        it("accepts the rename when allow_replace names it", () => {
+          onDisk({ "db.tf": RENAMED });
+          withTrees({ "db.tf": DB }, { "db.tf": RENAMED });
+          expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
+        });
+      });
     });
 
     describe("a plan that covered only some roots", () => {
@@ -792,6 +825,25 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
 });
 
 describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mode)", () => {
+  // a `moved {}` block only covers a rename when its target resolves in the
+  // pushed tree, which is read from the working directory.
+  let renameRoot: string;
+  let renameCwd: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    renameRoot = mkdtempSync(join(tmpdir(), "rename-target-"));
+    renameCwd = vi.spyOn(process, "cwd").mockReturnValue(renameRoot);
+  });
+  afterEach(() => {
+    renameCwd.mockRestore();
+    rmSync(renameRoot, { recursive: true, force: true });
+  });
+  const pushedTree = (files: Record<string, string>) => {
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(join(renameRoot, rel, ".."), { recursive: true });
+      writeFileSync(join(renameRoot, rel), text);
+    }
+  };
+
   // both trees come from `git show <ref>:<path>`; the mock answers rev-parse,
   // the changed-file list, and each ref's content separately.
   const withTrees = (
@@ -829,13 +881,19 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
   });
 
   it("accepts the rename when a `moved {}` block declares it", () => {
-    withTrees(
-      { "main.tf": SG("open") },
-      {
-        "main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`,
-      },
-    );
+    const head = `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`;
+    pushedTree({ "main.tf": head });
+    withTrees({ "main.tf": SG("open") }, { "main.tf": head });
     expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("refuses a `moved {}` block whose target does not resolve in the pushed tree", () => {
+    const head = `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.ghost\n}`;
+    pushedTree({ "main.tf": head });
+    withTrees({ "main.tf": SG("open") }, { "main.tf": head });
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+      /aws_security_group\.open disappeared/,
+    );
   });
 
   it("does not credit a `moved {}` block that was already there", () => {
@@ -850,12 +908,9 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
   });
 
   it("accepts an instance-keyed `moved {}` block — one block per key, one relocation", () => {
-    withTrees(
-      { "main.tf": SG("open") },
-      {
-        "main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open["a"]\n  to   = aws_security_group.locked["a"]\n}`,
-      },
-    );
+    const head = `${SG("locked")}\nmoved {\n  from = aws_security_group.open["a"]\n  to   = aws_security_group.locked["a"]\n}`;
+    pushedTree({ "main.tf": head });
+    withTrees({ "main.tf": SG("open") }, { "main.tf": head });
     expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
   });
 
@@ -883,12 +938,11 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
   it("does not let a `moved {}` in one directory license another's rename", () => {
     // a moved block is read by the configuration that CONTAINS it, so one in
     // env/dev says nothing about a disappearance in env/prod.
+    const dev = `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`;
+    pushedTree({ "env/dev/main.tf": dev, "env/prod/main.tf": SG("locked") });
     withTrees(
       { "env/dev/main.tf": SG("open"), "env/prod/main.tf": SG("open") },
-      {
-        "env/dev/main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`,
-        "env/prod/main.tf": SG("locked"),
-      },
+      { "env/dev/main.tf": dev, "env/prod/main.tf": SG("locked") },
     );
     const run = () => assertNoUncoveredRename(ctx(REMEDIATE_MODE));
     expect(run).toThrow(/env\/prod/);

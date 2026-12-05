@@ -402,14 +402,39 @@ function movedTargetResolves(root: string, dir: string, to: string): boolean {
 }
 
 /**
+ * The `from` addresses (instance keys stripped) of the `moved {}` blocks this run
+ * ADDED in `dir` whose target resolves in the pushed tree. A block the base
+ * already carried is an earlier refactor's relocation, not this run's, and one
+ * pointing at a module or resource that does not exist moves nothing: the
+ * resource is destroyed all the same.
+ */
+function coveringMovedFrom(
+  before: Map<string, MovedBlock[]>,
+  after: Map<string, MovedBlock[]>,
+  dir: string,
+): Set<string> {
+  const had = new Set(
+    (before.get(dir) ?? []).map((m) => `${addressKey(stripIndices(m.from))}=>${m.to}`),
+  );
+  const root = process.cwd();
+  const out = new Set<string>();
+  for (const m of after.get(dir) ?? []) {
+    const from = addressKey(stripIndices(m.from));
+    if (had.has(`${from}=>${m.to}`)) continue;
+    if (movedTargetResolves(root, dir, m.to)) out.add(from);
+  }
+  return out;
+}
+
+/**
  * Stateful resource blocks this run REMOVED from a directory without an
- * `allow_replace` entry, a same-type block appearing beside it (that is a rename,
- * which {@link assertNoUncoveredRename} owns and words better), or a `moved {}`
- * block that covers it. A covering block must be one THIS run added (a repo
- * carrying moves from an earlier refactor is not relocating now) and its target
- * must resolve in the pushed tree ({@link movedTargetResolves}): a block pointing
- * at a module that does not exist moves nothing, and the resource is destroyed
- * all the same. Read from git at both refs, so it cannot be skipped by not
+ * `allow_replace` entry or a `moved {}` block that covers it. A same-type block
+ * appearing beside the removal covers nothing: that is a rename, and a rename
+ * without a relocation is a destroy and a create. A covering block must be one
+ * THIS run added (a repo carrying moves from an earlier refactor is not
+ * relocating now) and its target must resolve in the pushed tree
+ * ({@link movedTargetResolves}): a block pointing at a module that does not
+ * exist moves nothing, and the resource is destroyed all the same. Read from git at both refs, so it cannot be skipped by not
  * calling a tool.
  *
  * `inScope` limits the answer to some directories: with a plan on record, only
@@ -446,34 +471,17 @@ function removedStatefulResources(
   };
   const before = treeAt(base);
   const after = treeAt("HEAD");
-  const root = process.cwd();
-
-  // `from` addresses of the blocks this run added in a directory whose target
-  // resolves in the pushed tree
-  const coveringFrom = (dir: string): Set<string> => {
-    const had = new Set(
-      (before.moved.get(dir) ?? []).map((m) => `${addressKey(stripIndices(m.from))}=>${m.to}`),
-    );
-    const out = new Set<string>();
-    for (const m of after.moved.get(dir) ?? []) {
-      const from = addressKey(stripIndices(m.from));
-      if (had.has(`${from}=>${m.to}`)) continue;
-      if (movedTargetResolves(root, dir, m.to)) out.add(from);
-    }
-    return out;
-  };
 
   const out: string[] = [];
   for (const [dir, beforeTypes] of before.byDir) {
     if (!inScope(dir)) continue;
     const afterTypes = after.byDir.get(dir);
-    const declared = coveringFrom(dir);
+    const declared = coveringMovedFrom(before.moved, after.moved, dir);
     for (const [type, beforeNames] of beforeTypes) {
       if (!STATEFUL_RESOURCE_TYPES.has(type)) continue;
       const afterNames = afterTypes?.get(type) ?? new Set<string>();
-      const added = [...afterNames].some((n) => !beforeNames.has(n));
       for (const name of [...beforeNames].sort()) {
-        if (afterNames.has(name) || added) continue;
+        if (afterNames.has(name)) continue;
         const address = `${type}.${name}`;
         const qualified = dir === "." ? address : `${dir}/${address}`;
         if (declared.has(address)) continue;
@@ -577,7 +585,7 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   // of the same directory must not read as removed-and-added.
   const treeAt = (ref: string) => {
     const byDir = new Map<string, Map<string, Set<string>>>();
-    const moved = new Map<string, Set<string>>();
+    const moved = new Map<string, MovedBlock[]>();
     for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
       // null = absent at this ref (added or deleted here): no resources, no moves.
       // Any other git failure throws, so the gate fails closed.
@@ -590,27 +598,20 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
         byType.set(r.type, names);
       }
       byDir.set(dir, byType);
-      // instance suffixes stripped: a `for_each` migration writes one block per
-      // key and every one describes the same relocation of the same block.
-      //
       // Kept PER DIRECTORY for the same reason the resources are: a `moved {}`
       // block is read by the configuration that contains it, so one written in
       // `env/dev` says nothing about a disappearance in `env/prod`.
-      const declaredHere = moved.get(dir) ?? new Set<string>();
-      for (const mv of parseMovedBlocks(hcl)) declaredHere.add(addressKey(stripIndices(mv.from)));
-      moved.set(dir, declaredHere);
+      moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
     }
     return { byDir, moved };
   };
 
   const before = treeAt(base);
   const after = treeAt("HEAD");
-  // only blocks this RUN added declare this run's relocations — a repo carrying
-  // moves from an earlier refactor is not relocating now.
-  const declaredIn = (dir: string) => {
-    const had = before.moved.get(dir);
-    return new Set([...(after.moved.get(dir) ?? [])].filter((m) => !had?.has(m)));
-  };
+  // only blocks this RUN added declare this run's relocations, and only ones whose
+  // target resolves in the pushed tree — instance suffixes stripped, since a
+  // `for_each` migration writes one block per key for the same relocation.
+  const declaredIn = (dir: string) => coveringMovedFrom(before.moved, after.moved, dir);
   const allow = resolveAllowReplace(ctx);
 
   const suspected: { dir: string; from: string; to: string[] }[] = [];
