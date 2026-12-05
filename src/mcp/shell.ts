@@ -32,6 +32,7 @@ import {
   toolInstallDirs,
   within,
   writablePathDirs,
+  writeToolOutputFile,
 } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
@@ -1004,8 +1005,11 @@ export const MAX_OUTPUT_CHARS = 5000;
  * otherwise return as-is. */
 export function capOutput(output: string): string {
   if (output.length <= MAX_OUTPUT_CHARS) return output;
-  const fullPath = join(getTempDir(), `shell-${randomUUID().slice(0, 8)}.log`);
-  writeFileSync(fullPath, output);
+  const fullPath = writeToolOutputFile(
+    getTempDir(),
+    `shell-${randomUUID().slice(0, 8)}.log`,
+    output,
+  );
   const elided = output.length - MAX_OUTPUT_CHARS;
   return `... [${elided} chars truncated; output saved to ${fullPath}] ...\n${output.slice(-MAX_OUTPUT_CHARS)}`;
 }
@@ -1147,7 +1151,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         const handle = `bg-${randomUUID().slice(0, 8)}`;
         const outputPath = join(tempDir, `${handle}.log`);
         const pidPath = join(tempDir, `${handle}.pid`);
-        const logFd = openSync(outputPath, "a");
+        const logFd = openSync(outputPath, "ax", 0o644);
         let proc: ChildProcess;
         try {
           proc = spawnShell({
@@ -1163,7 +1167,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
           throw new Error("failed to start background process");
         }
         proc.unref();
-        writeFileSync(pidPath, `${proc.pid}\n`);
+        writeFileSync(pidPath, `${proc.pid}\n`, { flag: "wx" });
         ctx.toolState.backgroundProcesses.set(handle, {
           pid: proc.pid,
           outputPath,

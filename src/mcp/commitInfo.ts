@@ -1,9 +1,8 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { formatFilesWithLineNumbers } from "#app/mcp/checkout";
 import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -40,8 +39,11 @@ export function CommitInfoTool(ctx: GitHubToolContext) {
       // format diff with line numbers and write to file
       const formatResult = formatFilesWithLineNumbers(files);
       const tempDir = getTempDir("get_commit_info");
-      const diffFile = join(tempDir, `commit-${sha.slice(0, 7)}.diff`);
-      writeFileSync(diffFile, formatResult.content);
+      const diffFile = writeToolOutputFile(
+        tempDir,
+        `commit-${sha.slice(0, 7)}.diff`,
+        formatResult.content,
+      );
       log.debug(`wrote commit diff to ${diffFile} (${formatResult.content.length} bytes)`);
 
       return {

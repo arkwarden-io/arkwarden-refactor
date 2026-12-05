@@ -1041,9 +1041,11 @@ describe("TerraformEmitSarifTool", () => {
     const cwd = makeDir({ "main.tf": "x\n" });
     dispatch = fmtOnly();
 
-    const result = await runTool(TerraformEmitSarifTool(makeCtx(cwd)), {
-      severity_threshold: "high",
-    });
+    // the operator's threshold; one the model passes is not an input of the emit tools
+    const result = await runTool(
+      TerraformEmitSarifTool(makeCtx(cwd, { payload: { severityThreshold: "high" } })),
+      { severity_threshold: "low" },
+    );
 
     expect(result).toMatchObject({ ok: true, result_count: 0, rule_count: 0 });
   });

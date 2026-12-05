@@ -20,7 +20,12 @@ import { SCANNER_EGRESS_ALLOWLIST } from "#app/mcp/terraform/scannerEgress";
 import { type EgressIsolation, egressIsolationOf } from "#app/mcp/terraform/scannerNetns";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
 import type { UpgradeEvidenceStatement } from "#app/mcp/terraform/transformPacks";
-import { type Concern, concernKeyOf, type ScannerOutcome } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  concernKeyOf,
+  type ScannerOutcome,
+  type Severity,
+} from "#app/mcp/terraform/types";
 import {
   VERIFICATION_STATUS_LABEL,
   type VerificationStatus,
@@ -115,11 +120,19 @@ import packageJson from "#package.json" with { type: "json" };
 //     identically to one produced by scanners that could not. Always present,
 //     with `open` spelled out rather than implied by absence.
 //
+// v0.12 is ADDITIVE over v0.11, one always-present block:
+//   - `scope` — what the posture above was computed OVER: the severity threshold
+//     the run applied, how many in-scope findings it dropped before the posture,
+//     summary and control statements were built, and a hash of the scanned
+//     files. Without it a `clean` posture produced under a `critical` threshold
+//     signed identically to one that had seen every finding, and the subject's
+//     commit (the CI checkout) did not say what tree the agent had edited it into.
+//
 // The id is bumped rather than reused because the block is REQUIRED: two
 // structurally different bundles carrying the same schema id is the failure a
 // version exists to prevent, and a consumer keying off `schema` to decide which
 // fields it may rely on would otherwise be wrong about half the bundles it sees.
-export const EVIDENCE_SCHEMA = "arkwarden-evidence/v0.11" as const;
+export const EVIDENCE_SCHEMA = "arkwarden-evidence/v0.12" as const;
 export const DEFAULT_EVIDENCE_PATH = `compliance/${EVIDENCE_FILE}`;
 
 interface EvidenceControlStatement {
@@ -472,6 +485,16 @@ export function buildEgressStatement(
 // The WHY-IN-THE-SIGNED-BYTES rationale for suppressions — a repo with thirty
 // active waivers must not sign identically to a clean one — travelled with them.
 
+/** The view of the findings a bundle's posture was computed over. */
+export interface EvidenceScope {
+  /** the operator's severity threshold the run applied (never chosen by the model). */
+  severity_threshold: Severity;
+  /** in-scope findings below the threshold, left out of the posture, summary and statements. */
+  omitted_below_threshold: number;
+  /** sha256 of the scanned files (the working tree at scan time, which may differ from the CI checkout). */
+  scanned_tree_sha256: string;
+}
+
 /**
  * The product bundle: the shared envelope (schema id, timestamp, tool,
  * provenance, subject, suppressions, signature, disclaimer — see
@@ -505,6 +528,8 @@ export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA>
    * scanner gaps exist to prevent, one level up.
    */
   languages: AssessmentLanguages;
+  /** what the posture, summary and statements were computed over. Always present. */
+  scope: EvidenceScope;
   /** the network-egress bound each third-party scanner ran under. Always
    * present — `open` is stated, not implied by an omitted block. */
   egress: EvidenceEgressStatement;
@@ -599,6 +624,9 @@ export function buildEvidenceBundle(args: {
    * doesn't name its actor is the gap this block exists to close. Callers pass
    * real values (the builder stays pure; no ambient reads here). */
   provenance: EvidenceProvenance;
+  /** the severity view the posture was computed over. REQUIRED: a bundle that does not say
+   * what it filtered would read as a posture over everything. */
+  scope: EvidenceScope;
   /** the egress statement (see `buildEgressStatement`). REQUIRED for the same
    * reason as `provenance`: a caller that forgot it must not sign "open". */
   egress: EvidenceEgressStatement;
@@ -644,6 +672,7 @@ export function buildEvidenceBundle(args: {
       file_counts: sortedCounts(scorecard.languages.file_counts),
       by_language: sortedCounts(scorecard.languages.by_language),
     },
+    scope: args.scope,
     egress: args.egress,
     // Derived from the scorecard the report already renders, so the signed
     // bundle and the human-readable report can never disagree about what was

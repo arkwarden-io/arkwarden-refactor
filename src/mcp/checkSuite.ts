@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { fenceUntrusted } from "#app/mcp/untrustedContent";
 import { mapWithConcurrency, mapWithConcurrencySettled } from "#app/utils/concurrency";
@@ -164,8 +165,8 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
 
       // setup logs directory
       const tempDir = getTempDir();
-      const logsDir = join(tempDir, "ci-logs");
-      mkdirSync(logsDir, { recursive: true });
+      // a fresh directory: the shell can write to the temp dir, so a fixed name could be a planted link
+      const logsDir = mkdtempSync(join(tempDir, "ci-logs-"));
 
       // List each failed run's jobs concurrently, then flatten to ONE list of
       // failed jobs before fetching any logs. The nesting used to be two serial
@@ -204,8 +205,7 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
             typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8");
 
           // write full log to disk
-          const logPath = join(logsDir, `job-${job.id}.log`);
-          writeFileSync(logPath, logsText);
+          const logPath = writeToolOutputFile(logsDir, `job-${job.id}.log`, logsText);
 
           // analyze log
           const analysis = analyzeLog(logsText, 80);

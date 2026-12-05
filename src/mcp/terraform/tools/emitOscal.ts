@@ -11,16 +11,13 @@ import {
   DEFAULT_OSCAL_PATH,
   OSCAL_VERSION,
 } from "#app/mcp/terraform/oscal";
-import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
+import type { Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 
 const TerraformEmitOscalParams = type({
   "output_path?": type.string.describe(
     `where to write the OSCAL Assessment Results (default: ./${DEFAULT_OSCAL_PATH}). Commit it so the compliance/ path is the auditable, GRC-importable trail.`,
-  ),
-  "severity_threshold?": SEVERITY_SCHEMA.describe(
-    "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
 
@@ -37,9 +34,10 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
       "no formal assessment plan) — never an audit verdict and never a satisfied it can't code-verify. Use " +
       "this only when a buyer's GRC tooling actually consumes OSCAL; otherwise `terraform_emit_evidence` is lighter.",
     parameters: TerraformEmitOscalParams,
-    execute: execute(async ({ output_path, severity_threshold }) => {
-      const configured = ctx.payload.severityThreshold as Severity | undefined;
-      const threshold: Severity = severity_threshold ?? configured ?? "low";
+    execute: execute(async ({ output_path }) => {
+      // the operator's threshold only: a threshold the model picks could drop real findings from an
+      // artefact that is signed or committed as evidence
+      const threshold: Severity = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
       const { cwd, scorecard, crosswalk } = await runAssessmentPipeline(ctx, threshold);
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as

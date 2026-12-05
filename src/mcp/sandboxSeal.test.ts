@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -29,6 +30,7 @@ import {
   within,
   writablePathDirs,
   writeHarnessFile,
+  writeToolOutputFile,
 } from "#app/mcp/sandboxSeal";
 
 const MOUNT = "/usr/bin/mount";
@@ -630,5 +632,33 @@ describe("harness assets written under a temp dir an earlier sandbox could write
     linkSync(shared, path);
     expect(() => writeHarnessFile(path, "evil", 0o755)).toThrow(/more than one link/);
     expect(readFileSync(shared, "utf8")).toBe("resource {}");
+  });
+
+  it("writeToolOutputFile creates the named file when it is free", () => {
+    const path = writeToolOutputFile(dir, "commit-abc1234.diff", "diff");
+    expect(path).toBe(join(dir, "commit-abc1234.diff"));
+    expect(readFileSync(path, "utf8")).toBe("diff");
+  });
+
+  it("writeToolOutputFile never writes through a symlink planted at the name", () => {
+    const outside = join(dir, "arkwarden-gate.mjs");
+    writeFileSync(outside, "keep");
+    symlinkSync(outside, join(dir, "commit-abc1234.diff"));
+    const path = writeToolOutputFile(dir, "commit-abc1234.diff", "## Files (1)");
+    expect(readFileSync(outside, "utf8")).toBe("keep");
+    expect(path).not.toBe(join(dir, "commit-abc1234.diff"));
+    expect(path).toMatch(/commit-abc1234-[0-9a-f]{12}\.diff$/);
+    expect(readFileSync(path, "utf8")).toBe("## Files (1)");
+  });
+
+  it("writeToolOutputFile does not follow a dangling link or reuse an existing file", () => {
+    symlinkSync(join(dir, "not-there"), join(dir, "a.md"));
+    const first = writeToolOutputFile(dir, "a.md", "one");
+    expect(existsSync(join(dir, "not-there"))).toBe(false);
+    writeFileSync(join(dir, "b.md"), "taken");
+    const second = writeToolOutputFile(dir, "b.md", "two");
+    expect(readFileSync(join(dir, "b.md"), "utf8")).toBe("taken");
+    expect(readFileSync(first, "utf8")).toBe("one");
+    expect(readFileSync(second, "utf8")).toBe("two");
   });
 });

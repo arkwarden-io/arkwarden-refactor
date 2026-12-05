@@ -14,8 +14,8 @@
  * is still refused.
  */
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 
 /** the directory every emit tool writes to by default, repo-relative. */
@@ -33,7 +33,8 @@ export function writeEmittedArtefact(
   path: string,
   bytes: string,
 ): void {
-  writeFileSync(path, bytes);
+  // in place, never through a link the shell planted at the path (the workspace is shell-writable)
+  writeHarnessFile(path, bytes, 0o644);
   const session = scanSessionOf(toolState);
   session.emittedArtefacts ??= {};
   const written = session.emittedArtefacts;

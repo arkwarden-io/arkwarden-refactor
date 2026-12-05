@@ -10,15 +10,12 @@ import { loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { SEVERITY_SCHEMA, type Severity, skipResult } from "#app/mcp/terraform/types";
+import { type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
 const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(
     `where to write the SARIF file (default: ./${SARIF_FILE} in the workspace). Upload it with github/codeql-action/upload-sarif to populate the repo's Security tab.`,
-  ),
-  "severity_threshold?": SEVERITY_SCHEMA.describe(
-    "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
 
@@ -33,9 +30,10 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       "it when the goal is to REPORT findings to code-scanning rather than open a remediation PR. Degrades " +
       "green: writes an empty-result report when the tree is clean.",
     parameters: TerraformEmitSarifParams,
-    execute: execute(async ({ output_path, severity_threshold }) => {
-      const configured = ctx.payload.severityThreshold as Severity | undefined;
-      const threshold: Severity = severity_threshold ?? configured ?? "low";
+    execute: execute(async ({ output_path }) => {
+      // the operator's threshold only: a threshold the model picks could drop real findings from an
+      // artefact that is signed or committed as evidence
+      const threshold: Severity = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
       // The assessment pipeline itself, not a second copy of its front half.
       // This block used to re-implement detect → scope → scan → filter → suppress,
       // and had already drifted: it omitted `applyScannerAvailability`, so when a

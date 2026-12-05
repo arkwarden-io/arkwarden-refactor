@@ -8,7 +8,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
-import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
+import type { Severity } from "#app/mcp/terraform/types";
 import {
   buildVexDocument,
   CYCLONEDX_COMPATIBLE_SPEC_VERSION,
@@ -21,9 +21,6 @@ import { githubContext } from "#app/utils/env";
 const TerraformEmitVexParams = type({
   "output_path?": type.string.describe(
     `where to write the CycloneDX VEX (default: ./${DEFAULT_VEX_PATH}). Commit it so the compliance/ path is the auditable trail.`,
-  ),
-  "severity_threshold?": SEVERITY_SCHEMA.describe(
-    "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
 
@@ -43,9 +40,10 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       "properties so it verifies offline). It NEVER modifies Terraform or opens a PR. Pairs with " +
       `\`terraform_emit_evidence\` (${PRODUCT_NAME}'s own schema) and \`terraform_emit_oscal\` (GRC import).`,
     parameters: TerraformEmitVexParams,
-    execute: execute(async ({ output_path, severity_threshold }) => {
-      const configured = ctx.payload.severityThreshold as Severity | undefined;
-      const threshold: Severity = severity_threshold ?? configured ?? "low";
+    execute: execute(async ({ output_path }) => {
+      // the operator's threshold only: a threshold the model picks could drop real findings from an
+      // artefact that is signed or committed as evidence
+      const threshold: Severity = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
       const { cwd, open } = await runAssessmentPipeline(ctx, threshold);
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard

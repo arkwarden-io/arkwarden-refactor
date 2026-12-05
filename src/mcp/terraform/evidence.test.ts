@@ -42,6 +42,13 @@ const PROVENANCE = {
 // Likewise a fixed egress statement: one scanner, open — the default posture.
 const EGRESS = buildEgressStatement([{ source: "trivy", ran: true }]);
 
+// and a fixed scope: the lowest threshold, nothing dropped
+const SCOPE = {
+  severity_threshold: "low",
+  omitted_below_threshold: 0,
+  scanned_tree_sha256: "0".repeat(64),
+} as const;
+
 function bundleFor(
   concerns: Concern[],
   extra: Partial<Parameters<typeof buildEvidenceBundle>[0]> = {},
@@ -58,6 +65,7 @@ function bundleFor(
     version: "0.2.0",
     provenance: PROVENANCE,
     egress: EGRESS,
+    scope: SCOPE,
     ...extra,
   });
 }
@@ -105,6 +113,7 @@ describe("buildEvidenceBundle", () => {
       generatedAt: "2026-06-13T00:00:00.000Z",
       provenance: PROVENANCE,
       egress: EGRESS,
+      scope: SCOPE,
     });
     const s = b.control_statements.find((x) => x.concern_id === "enc");
     expect(s?.severity).toBe("critical");
@@ -140,7 +149,7 @@ describe("buildEvidenceBundle", () => {
 
   it("records an explicit signature: null when no signing key is configured — never fake", () => {
     const b = bundleFor([concern()]);
-    expect(b.schema).toBe("arkwarden-evidence/v0.11");
+    expect(b.schema).toBe("arkwarden-evidence/v0.12");
     expect(b.signature).toBeNull();
     // the field must be PRESENT (explicit null), not merely absent.
     expect(Object.hasOwn(b, "signature")).toBe(true);
@@ -211,6 +220,7 @@ describe("buildEvidenceBundle", () => {
       generatedAt: "2026-06-13T00:00:00.000Z",
       provenance: PROVENANCE,
       egress: EGRESS,
+      scope: SCOPE,
       drift,
     });
     expect(b.drift).toEqual(drift);
@@ -245,6 +255,7 @@ describe("buildEvidenceBundle signature embedding", () => {
       generatedAt: "2026-06-13T00:00:00.000Z",
       provenance: PROVENANCE,
       egress: EGRESS,
+      scope: SCOPE,
       signature: {
         algorithm: "Ed25519",
         public_key: "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
@@ -436,6 +447,7 @@ describe("language coverage in the signed bundle", () => {
       version: "0.2.0",
       provenance: PROVENANCE,
       egress: EGRESS,
+      scope: SCOPE,
     });
   }
 

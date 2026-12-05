@@ -54,7 +54,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const sigPath = `${bundlePath}.sig`;
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
-    expect(bundle.schema).toBe("arkwarden-evidence/v0.11");
+    expect(bundle.schema).toBe("arkwarden-evidence/v0.12");
     expect(bundle.signature.algorithm).toBe("Ed25519");
     expect(bundle.signature.public_key).toBe(key.publicPem);
     expect(bundle.signature.detached_signature).toBe("arkwarden-evidence.json.sig");
@@ -104,6 +104,36 @@ describe("terraform_emit_evidence (signing integration)", () => {
     // only tools the integrity gate actually probed appear; each entry is
     // {tool, version|null} — nothing fabricated for a tool that never ran.
     expect(Array.isArray(bundle.provenance.scanners)).toBe(true);
+  });
+
+  it("records the operator's severity threshold and the scanned tree in the bundle's scope", async () => {
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
+    const cwd = workspace();
+    writeFileSync(join(cwd, "main.tf"), 'resource "null_resource" "a" {}\n');
+    const tool = TerraformEmitEvidenceTool(
+      buildLocalContext({ cwd, severityThreshold: "medium" }),
+    ) as unknown as ExecutableTool;
+    await tool.execute({});
+    const bundle = JSON.parse(
+      readFileSync(join(cwd, "compliance", "arkwarden-evidence.json"), "utf8"),
+    );
+    expect(bundle.scope.severity_threshold).toBe("medium");
+    expect(bundle.scope.omitted_below_threshold).toBe(0);
+    expect(bundle.scope.scanned_tree_sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("ignores a severity threshold the model passes: the emit tools do not accept one", async () => {
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
+    const cwd = workspace();
+    const tool = TerraformEmitEvidenceTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+    await tool.execute({ severity_threshold: "critical" });
+    const bundle = JSON.parse(
+      readFileSync(join(cwd, "compliance", "arkwarden-evidence.json"), "utf8"),
+    );
+    expect(bundle.scope.severity_threshold).toBe("low");
+    // and the parameter is gone from the tool's schema, so the model is never offered it
+    const { parameters } = tool as unknown as { parameters: { json?: unknown } };
+    expect(JSON.stringify(parameters.json ?? parameters)).not.toContain("severity_threshold");
   });
 
   it("carries the drift statement into the signed bundle after detect_plan_drift ran", async () => {

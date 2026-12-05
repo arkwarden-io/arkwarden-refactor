@@ -127,6 +127,19 @@ export const CLAUDE_WRITE_TOOL_NAMES = ["Write", "Edit", "MultiEdit", "NotebookE
 const CLAUDE_WEB_FETCH_TOOL_NAME = "WebFetch" as const;
 
 /**
+ * The `-e` program every gate hook runs: it loads the gate script (argv[1]) and maps a
+ * load failure (a syntax error, a missing or replaced file) or an uncaught fault to exit 2.
+ * Any other exit code is a non-blocking error per the hook contract, so a gate that
+ * failed to load would otherwise let every tool call through. Plain double-quoted text:
+ * it goes into a shell command line.
+ */
+const GATE_LAUNCHER =
+  'process.on("uncaughtException",()=>process.exit(2));' +
+  'process.on("unhandledRejection",()=>process.exit(2));' +
+  'import(require("node:url").pathToFileURL(process.argv[1]).href).catch((e)=>{' +
+  'process.stderr.write("gate failed to load: "+String(e&&e.message)+"\\n");process.exit(2)})';
+
+/**
  * Claude Code's native web search. A search has no host to check, so it is denied
  * outright (see `webFetchPolicy.ts`).
  */
@@ -154,7 +167,7 @@ export function buildClaudePretoolGateSource(
 // The rules are the shared gate (src/agents/gateCore.ts); this script only turns
 // Claude Code's hook payload into a tool-call event and the decision into an exit code.
 // See src/agents/claudePretoolGate.ts.
-import { appendFileSync as appendWebFetchRefusal } from "node:fs";
+import * as refusalFs from "node:fs";
 
 const SUBAGENT_DENIED_TOOLS = new Set(${JSON.stringify(deniedTools)});
 const WRITE_TOOLS = new Set(${JSON.stringify(CLAUDE_WRITE_TOOL_NAMES)});
@@ -173,7 +186,19 @@ const gate = createGateHooks({
   onWebFetchRefusal(host) {
     if (!WEB_FETCH_REFUSAL_LOG) return;
     try {
-      appendWebFetchRefusal(WEB_FETCH_REFUSAL_LOG, (host || "(unparsable URL)") + "\\n");
+      // the log sits in a directory the shell can write to: never write through a link or a
+      // shared inode planted at its name
+      const fd = refusalFs.openSync(
+        WEB_FETCH_REFUSAL_LOG,
+        refusalFs.constants.O_WRONLY | refusalFs.constants.O_APPEND | refusalFs.constants.O_CREAT | refusalFs.constants.O_NOFOLLOW,
+        0o644,
+      );
+      try {
+        const info = refusalFs.fstatSync(fd);
+        if (info.isFile() && info.nlink === 1) refusalFs.writeSync(fd, (host || "(unparsable URL)") + "\\n");
+      } finally {
+        refusalFs.closeSync(fd);
+      }
     } catch {
       // the record is for the job log; failing to write it must not allow the fetch
     }
@@ -304,7 +329,7 @@ export function buildClaudePretoolGateSettings(
   const invoke = [
     {
       type: "command" as const,
-      command: `${JSON.stringify(process.execPath)} ${JSON.stringify(scriptAbsolutePath)}`,
+      command: `${JSON.stringify(process.execPath)} -e ${JSON.stringify(GATE_LAUNCHER)} ${JSON.stringify(scriptAbsolutePath)}`,
       // a hook that times out is a non-blocking error: the tool call goes ahead. The
       // gate is a cold `node` start, so a loaded runner must not turn a slow start
       // into an allow; 30s is far above any normal start and still bounded.

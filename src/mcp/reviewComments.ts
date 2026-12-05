@@ -1,5 +1,3 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { isTransientServerError, retry } from "@arkwarden/core/retry";
 import type { Octokit } from "@octokit/rest";
@@ -8,6 +6,7 @@ import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
 import type { ThreadSpan } from "#app/mcp/reviewDedup";
 import { type CommentMarker, isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
+import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { ToolState } from "#app/toolState";
@@ -938,8 +937,7 @@ export function GetReviewCommentsTool(ctx: GitHubToolContext) {
 
       const tempDir = getTempDir();
       const filename = `review-${params.review_id}-threads.md`;
-      const commentsPath = join(tempDir, filename);
-      writeFileSync(commentsPath, formatted.content);
+      const commentsPath = writeToolOutputFile(tempDir, filename, formatted.content);
       log.debug(`wrote ${threadBlocks.length} threads to ${commentsPath}`);
 
       const truncationNote = truncated

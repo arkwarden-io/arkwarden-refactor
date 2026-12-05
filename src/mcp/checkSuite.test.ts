@@ -1,18 +1,16 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analyzeLog, GetCheckSuiteLogsTool } from "#app/mcp/checkSuite";
 import type { ToolContext } from "#app/mcp/server";
 
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return {
-    ...actual,
-    default: actual,
-    mkdirSync: vi.fn(),
-    writeFileSync: vi.fn(),
-  };
-});
+let tempDir = "";
+
+/** the per-call logs directory the tool created under the temp dir. */
+function logsDirs(): string[] {
+  return readdirSync(tempDir).filter((n) => n.startsWith("ci-logs-"));
+}
 
 type ToolResultShape = {
   content: [{ type: "text"; text: string }];
@@ -61,12 +59,14 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("ARKWARDEN_TEMP_DIR", join("/tmp", "arkwarden-test"));
+  tempDir = mkdtempSync(join(tmpdir(), "arkwarden-checksuite-"));
+  vi.stubEnv("ARKWARDEN_TEMP_DIR", tempDir);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  rmSync(tempDir, { recursive: true, force: true });
 });
 
 describe("analyzeLog", () => {
@@ -167,7 +167,7 @@ describe("GetCheckSuiteLogsTool", () => {
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("no failed workflow runs found");
     expect(octokit.paginate).toHaveBeenCalledTimes(1);
-    expect(mkdirSync).not.toHaveBeenCalled();
+    expect(logsDirs()).toEqual([]);
   });
 
   it("errors when ARKWARDEN_TEMP_DIR is not set", async () => {
@@ -210,11 +210,11 @@ describe("GetCheckSuiteLogsTool", () => {
     expect(octokit.rest.actions.downloadJobLogsForWorkflowRun).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "octo", repo: "repo", job_id: 11 }),
     );
-    const logPath = join(join("/tmp", "arkwarden-test"), "ci-logs", "job-11.log");
-    expect(mkdirSync).toHaveBeenCalledWith(join(join("/tmp", "arkwarden-test"), "ci-logs"), {
-      recursive: true,
-    });
-    expect(writeFileSync).toHaveBeenCalledWith(logPath, "##[error] boom");
+    const [logsDir] = logsDirs();
+    expect(logsDirs()).toHaveLength(1);
+    expect(readFileSync(join(tempDir, logsDir as string, "job-11.log"), "utf8")).toBe(
+      "##[error] boom",
+    );
     const text = result.content[0].text;
     expect(text).toContain("build");
     expect(text).toContain("Step 2: test");
@@ -273,8 +273,8 @@ describe("GetCheckSuiteLogsTool", () => {
     });
     await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
 
-    expect(writeFileSync).toHaveBeenCalledWith(
-      join(join("/tmp", "arkwarden-test"), "ci-logs", "job-11.log"),
+    const [logsDir] = logsDirs();
+    expect(readFileSync(join(tempDir, logsDir as string, "job-11.log"), "utf8")).toBe(
       "##[error] binary",
     );
   });
