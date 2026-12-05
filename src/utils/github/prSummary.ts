@@ -1,7 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { SUMMARY_FILE } from "#app/brand";
+import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
@@ -48,6 +49,8 @@ export const SUMMARY_SCAFFOLD = `# PR summary
 const MIN_SNAPSHOT_LENGTH = 60;
 /** PG TEXT can hold ~1GB but a sane cap protects the DB / API payloads. */
 const MAX_SNAPSHOT_LENGTH = 32_768;
+/** What is read off disk at most, before the length cap applies: the file is the agent's. */
+const MAX_SNAPSHOT_FILE_BYTES = 1024 * 1024;
 
 export function summaryFilePath(tmpdir: string): string {
   return join(tmpdir, SUMMARY_FILE_NAME);
@@ -69,15 +72,14 @@ export async function seedSummaryFile(params: {
 }
 
 /** read + validate the summary file written by the agent.
- * returns null when the file is missing or fails sanity checks. */
+ * returns null when the file is missing or fails sanity checks. The file sits in a
+ * directory the sandboxed shell can write, so it is read through a descriptor opened
+ * without following a link: a symlink the shell planted at the name (to the engine's own
+ * environment, the run's saved state, a credential file) is refused, not uploaded. */
 export async function readSummaryFile(path: string): Promise<string | null> {
-  let raw: string;
-  try {
-    raw = await readFile(path, "utf8");
-  } catch {
-    return null;
-  }
-  const trimmed = raw.trim();
+  const read = readRegularFileBounded(path, MAX_SNAPSHOT_FILE_BYTES, { followSymlinks: false });
+  if (read.kind !== "text") return null;
+  const trimmed = read.text.trim();
   if (trimmed.length < MIN_SNAPSHOT_LENGTH) return null;
   if (trimmed.length > MAX_SNAPSHOT_LENGTH) return trimmed.slice(0, MAX_SNAPSHOT_LENGTH);
   return trimmed;

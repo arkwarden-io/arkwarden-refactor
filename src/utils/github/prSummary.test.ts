@@ -249,3 +249,23 @@ describe("persistSummary", () => {
     await expect(persistSummary(ctxWith({ summaryFilePath: path }))).resolves.toBeUndefined();
   });
 });
+
+describe("readSummaryFile — a link planted at the agent-owned file", () => {
+  it("does not follow a symlink to a file only the engine can read", async () => {
+    const dir = freshDir();
+    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: null });
+    const { rm, symlink, writeFile } = await import("node:fs/promises");
+    const secret = join(TEMP, "engine-only.env");
+    await writeFile(secret, `RUN_TOKEN=${"s3cret-".repeat(20)}`, "utf8");
+    await rm(path);
+    await symlink(secret, path);
+    await expect(readSummaryFile(path)).resolves.toBeNull();
+  });
+
+  it("returns null for a directory or a FIFO rather than reading it", async () => {
+    const dir = freshDir();
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(join(dir, "as-dir"), { recursive: true });
+    await expect(readSummaryFile(join(dir, "as-dir"))).resolves.toBeNull();
+  });
+});

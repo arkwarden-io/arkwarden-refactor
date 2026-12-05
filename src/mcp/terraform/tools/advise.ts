@@ -28,11 +28,11 @@
  * `loadSuppressionPolicyForRun` applies. Off a pull request there is no base to
  * compare against and the checkout is what applies, as it is for the gate.
  */
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import { LEARNINGS_FILE } from "#app/brand";
+import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -132,13 +132,11 @@ function inlineWaivers(content: string, file: string): Suppression[] {
 }
 
 function readLearnings(tmpdir: string): string[] {
-  const path = join(tmpdir, LEARNINGS_FILE);
-  if (!existsSync(path)) return [];
-  try {
-    return readFileSync(path, "utf-8").split("\n");
-  } catch {
-    return [];
-  }
+  // an agent-owned file: a link the shell planted at it must not make the engine read its own files
+  const read = readRegularFileBounded(join(tmpdir, LEARNINGS_FILE), 4 * 1024 * 1024, {
+    followSymlinks: false,
+  });
+  return read.kind === "text" ? read.text.split("\n") : [];
 }
 
 export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdviseParams.infer) {
