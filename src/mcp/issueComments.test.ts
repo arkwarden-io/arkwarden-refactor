@@ -161,10 +161,8 @@ describe("GetIssueCommentsTool", () => {
       { login: "mallory", type: "User" },
     );
     await runTool(GetIssueCommentsTool(ctx), { issue_number: 7 });
-    expect(toolState.untrustedTextReason).toMatch(
-      new RegExp(
-        `a comment on #7 posted by @${bot.replace("[", "\\[").replace("]", "\\]")} on a thread`,
-      ),
+    expect(toolState.untrustedTextReason).toContain(
+      `a comment on #7 posted by @${bot} on a thread`,
     );
   });
 
