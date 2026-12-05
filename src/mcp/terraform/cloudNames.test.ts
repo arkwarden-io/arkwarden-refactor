@@ -133,6 +133,31 @@ resource "azurerm_key_vault" "b" {
     });
   });
 
+  describe("a hostile name", () => {
+    const open = policy({ pattern: "{abbr}-{workload}-{env}-{region}-{instance}" });
+    const time = (hcl: string) => {
+      const start = performance.now();
+      const found = rules(hcl, open);
+      return { found, ms: performance.now() - start };
+    };
+
+    it("is not matched against the convention when it is far longer than any name", () => {
+      const { found, ms } = time(
+        `resource "azurerm_key_vault" "a" { name = "${"a".repeat(50000)}!" }`,
+      );
+      expect(ms).toBeLessThan(200);
+      expect(found).not.toContainEqual(["arkwarden:name-off-convention", 1]);
+    });
+
+    it("returns quickly for a near-miss of four open slots with the separators dropped", () => {
+      const { found, ms } = time(
+        `resource "azurerm_storage_account" "a" { name = "st${"a".repeat(100)}!" }`,
+      );
+      expect(ms).toBeLessThan(200);
+      expect(found).toContainEqual(["arkwarden:name-off-convention", 1]);
+    });
+  });
+
   it("reports both rules on one name when both apply", () => {
     const hcl = `resource "azurerm_storage_account" "a" { name = "Logs" }`;
     expect(rules(hcl, policy({ preset: "azure-caf" }))).toEqual([

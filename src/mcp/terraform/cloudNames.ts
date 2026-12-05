@@ -71,6 +71,10 @@ function argsOf(entries: readonly HclEntry[], depth = 0): Args {
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const SEPARATORS = /[-_.]/;
+/** A free-text slot, bounded so adjacent slots cannot backtrack without limit. */
+const WORD = "[a-z0-9]{1,64}";
+/** The longest name the convention check reads: it is matched against text from the reviewed pull request, and a longer name is already beyond what a team convention describes. */
+const MAX_CONVENTION_NAME = 128;
 
 /**
  * What the convention expects of this name, or null when it holds or this
@@ -82,6 +86,8 @@ export function conventionProblem(
   args: Args,
   policy: NamingPolicy,
 ): string | null {
+  // The name is attacker-controlled text; skip rather than risk a slow match.
+  if (name.length > MAX_CONVENTION_NAME) return null;
   const abbr = abbreviationFor(entry, args);
   if (policy.pattern !== null) {
     if (policy.pattern.includes("{abbr}") && abbr === null) return null;
@@ -94,15 +100,15 @@ export function conventionProblem(
     const codes = Object.values(policy.regions);
     const slot: Record<string, string> = {
       abbr: escapeRegExp(abbr ?? ""),
-      workload: "[a-z0-9]+",
-      env: policy.env.length > 0 ? `(?:${policy.env.map(escapeRegExp).join("|")})` : "[a-z0-9]+",
+      workload: WORD,
+      env: policy.env.length > 0 ? `(?:${policy.env.map(escapeRegExp).join("|")})` : WORD,
       region:
         regionCode !== undefined
           ? escapeRegExp(regionCode)
           : codes.length > 0
             ? `(?:${codes.map(escapeRegExp).join("|")})`
-            : "[a-z0-9]+",
-      instance: "[0-9]+",
+            : WORD,
+      instance: "[0-9]{1,8}",
     };
     const build = (dropSeparators: boolean): RegExp =>
       new RegExp(
