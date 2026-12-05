@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { COST_FILE } from "#app/brand";
 
 // the guardrails read git through `$` (@arkwarden/sandbox/shell) and run
 // gitleaks via `spawnSync` — both are mocked so no real subprocess executes.
@@ -2222,5 +2223,48 @@ describe("runStartSha (the baseline every push-time gate diffs against)", () => 
   it("falls back to the branch name when no commit was recorded", () => {
     shellMock.mockImplementation((_bin: string, args: string[]) => args[1] ?? "");
     expect(runStartSha(ctx({ initialHead: { kind: "branch", name: "main" } }))).toBe("main");
+  });
+});
+
+describe("a pinned mode binds the guardrails without a select_mode call", () => {
+  // the workflow pins the mode in the payload; the agent is only ASKED to call
+  // select_mode first, so the gates must not wait for it
+  const pinned = (mode: string, payload: Record<string, unknown> = {}) =>
+    ({
+      toolState: { initialHead: { kind: "branch", name: "main" } },
+      payload: { mode, ...payload },
+      tmpdir: "",
+    }) as unknown as ToolContext;
+
+  it("applies the Terraform-only path allow-list to a pinned Remediate run", () => {
+    gitStub({ diffNames: ".github/workflows/x.yml\n" });
+    expect(() => enforceRemediationPaths(pinned(REMEDIATE_MODE))).toThrow(
+      /push blocked.*\.github\/workflows\/x\.yml/s,
+    );
+  });
+
+  it("applies the PR caps to a pinned run", () => {
+    const ctx = pinned(REFACTOR_MODE, { maxPrs: 1 });
+    ctx.toolState.remediationPrsOpened = 1;
+    expect(() => assertUnderPrCap(ctx)).toThrow(/PR limit reached/);
+    recordRemediationPrOpened(ctx);
+    expect(ctx.toolState.remediationPrsOpened).toBe(2);
+  });
+
+  it("keeps a pinned read-only mode unguarded", () => {
+    gitStub({ diffNames: "README.md\n" });
+    expect(() => enforceRemediationPaths(pinned("Assess"))).not.toThrow();
+  });
+
+  it("adds the cost artifact path for a pinned CostOptimization run", () => {
+    expect(resolveAllowedPaths(pinned(COST_OPTIMIZATION_MODE))).toContain(COST_FILE);
+    expect(resolveAllowedPaths(pinned(REMEDIATE_MODE))).toEqual([...DEFAULT_ALLOWED_PATHS]);
+  });
+
+  it("lets the selected mode win over the pin (they are the same by construction)", () => {
+    const ctx = pinned(REMEDIATE_MODE);
+    ctx.toolState.selectedMode = "Assess";
+    gitStub({ diffNames: "README.md\n" });
+    expect(() => enforceRemediationPaths(ctx)).not.toThrow();
   });
 });

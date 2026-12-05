@@ -153,8 +153,23 @@ export function isGuardedModeName(mode: string | undefined): boolean {
   return mode !== undefined && GUARDED_MODES.has(mode);
 }
 
-export function isGuardedMode(ctx: GuardrailContext): boolean {
-  return isGuardedModeName(ctx.toolState.selectedMode);
+/**
+ * The mode this run is in: the one `select_mode` recorded, else the one the
+ * workflow pinned. The pin is the workflow author's decision and arrives in the
+ * payload before the agent runs, so no guardrail may wait for the agent to
+ * volunteer a `select_mode` call — a pinned run that skipped it would otherwise
+ * push through every gate switched off. `select_mode` refuses any mode but the
+ * pinned one, so the two never disagree.
+ */
+export function runMode(ctx: {
+  toolState: Pick<ToolState, "selectedMode">;
+  payload?: { mode?: string | undefined } | undefined;
+}): string | undefined {
+  return ctx.toolState.selectedMode ?? ctx.payload?.mode;
+}
+
+export function isGuardedMode(ctx: Pick<GuardrailContext, "toolState" | "payload">): boolean {
+  return isGuardedModeName(runMode(ctx));
 }
 
 export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
@@ -170,7 +185,7 @@ export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
   if (ctx.payload.docs) base.push(...DOCS_ALLOWED_PATHS);
   // the cost artifact is only ever written by the cost verb, so the carve-out is
   // scoped to that mode rather than opened for every guarded mode.
-  if (ctx.toolState.selectedMode === COST_OPTIMIZATION_MODE) base.push(...COST_ALLOWED_PATHS);
+  if (runMode(ctx) === COST_OPTIMIZATION_MODE) base.push(...COST_ALLOWED_PATHS);
   return base;
 }
 

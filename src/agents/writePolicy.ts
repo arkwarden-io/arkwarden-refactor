@@ -47,6 +47,7 @@ import {
   isGuardedModeName,
   resolveAllowedPaths,
   resolveProtectedPaths,
+  runMode,
   VENDORED_MODULE_PATHS,
 } from "#app/mcp/guardrails";
 import { resolveRepoRoot } from "#app/mcp/shell";
@@ -55,12 +56,12 @@ const WRITE_POLICY_FILENAME = "arkwarden-write-policy.json" as const;
 
 /**
  * Derive the policy for the current run, or `null` when no restriction applies
- * (no mode selected yet, or a mode outside the guarded set — Review, Plan,
+ * (no mode selected or pinned yet, or a mode outside the guarded set — Review, Plan,
  * Assess and friends legitimately write files the Terraform-only allow-list
  * would reject, so gating them would break them).
  */
 function buildWritePolicy(ctx: GuardrailContext): WritePolicy | null {
-  const mode = ctx.toolState.selectedMode;
+  const mode = runMode(ctx);
   if (!mode || !isGuardedModeName(mode)) return null;
   return {
     mode,

@@ -21,11 +21,12 @@ import {
   enforceRemediationPaths,
   isBranchPerChangeMode,
   isGuardedModeName,
+  runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
-import type { StoredPushDest } from "#app/toolState";
+import type { StoredPushDest, ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { gitExec, gitExecAsync } from "#app/utils/gitExec";
@@ -385,11 +386,12 @@ async function pushWithRetry(
  *
  * The behavioural mode is chosen at RUNTIME via `select_mode`, after the tool
  * set has already been registered, so the git-write tools enforce this at call
- * time rather than being withheld at build time. An undefined mode
- * (`select_mode` not yet called) is allowed: the block only fires once a
- * review/plan mode is actually committed to. A PINNED review mode is not
- * offered these tools at all (`REVIEW_WITHHELD_TOOLS`); this is the backstop
- * for the run whose mode was chosen late.
+ * time rather than being withheld at build time. A run with no mode yet
+ * (neither pinned nor `select_mode` called) is refused too: every push
+ * guardrail is keyed on the mode, so a write before one is chosen would pass
+ * none of them. A PINNED review mode is not offered these tools at all
+ * (`REVIEW_WITHHELD_TOOLS`); this is the backstop for the run whose mode was
+ * chosen late.
  *
  * This is the only reachable authenticated write path — git credentials are
  * ASKPASS-ephemeral per `$git()` call, so a raw shell `git push` has no
@@ -401,11 +403,27 @@ async function pushWithRetry(
  * finished — too late to stop the push it is describing. Upstream #1061, where
  * an IncrementalReview run pushed an unprompted fix to a contributor's branch.
  */
-export function assertWritableMode(ctx: Pick<GitToolContext, "toolState">, toolName: string): void {
+export function assertWritableMode(
+  ctx: {
+    toolState?: Pick<ToolState, "selectedMode"> | undefined;
+    payload?: { mode?: string | undefined } | undefined;
+  },
+  toolName: string,
+): void {
   // optional-chained: a few call paths (and tests) build a ToolContext
-  // without a toolState, and a missing mode is the permissive case anyway.
-  const mode = ctx.toolState?.selectedMode;
-  if (mode && NON_COMMITTING_MODES.has(mode)) {
+  // without a toolState; with none there is no run to hold a mode.
+  if (!ctx.toolState) return;
+  // the pinned mode counts as chosen: a pinned run need not call select_mode
+  // for the gates (and this refusal) to know which mode it is in.
+  const mode = runMode({ toolState: ctx.toolState, payload: ctx.payload });
+  if (!mode) {
+    // every guardrail is keyed on the mode, so a write before one is chosen
+    // would go through none of them.
+    throw new Error(
+      `${toolName} is blocked until a mode is selected — call select_mode first. The push and PR guardrails are bound to the selected mode, so nothing may be written to the remote before it.`,
+    );
+  }
+  if (NON_COMMITTING_MODES.has(mode)) {
     throw new Error(
       `${toolName} is blocked in ${mode} mode — review and plan runs must not push or commit code. ` +
         `Finish by submitting your review or plan. ` +
@@ -446,7 +464,7 @@ export function PushBranchTool(ctx: GitToolContext) {
 
       // every guardrail below judges HEAD, so a write mode pushes the branch it
       // checked: naming another one would push commits nothing here inspected.
-      if (branchName && isGuardedModeName(ctx.toolState.selectedMode)) {
+      if (branchName && isGuardedModeName(runMode(ctx))) {
         const current = gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
         if (current !== branchName) {
           throw new Error(
@@ -618,7 +636,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       // did not push.
       if (
         force &&
-        isBranchPerChangeMode(ctx.toolState.selectedMode) &&
+        isBranchPerChangeMode(runMode(ctx)) &&
         !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
       ) {
         throw new Error(
@@ -695,7 +713,7 @@ export function PushBranchTool(ctx: GitToolContext) {
           // adopting it would propose work this run never checked. Remediate
           // names its branch after the concern group, and a re-run updates it.
           if (
-            isBranchPerChangeMode(ctx.toolState.selectedMode) &&
+            isBranchPerChangeMode(runMode(ctx)) &&
             !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
           ) {
             throw new Error(

@@ -71,6 +71,8 @@ vi.mock("#app/mcp/guardrails", () => ({
   enforceRemediationPaths: vi.fn(),
   isGuardedModeName: (mode: string | undefined) => mode === "Refactor" || mode === "Remediate",
   isBranchPerChangeMode: (mode: string | undefined) => mode === "Refactor",
+  runMode: (ctx: { toolState: { selectedMode?: string }; payload?: { mode?: string } }) =>
+    ctx.toolState.selectedMode ?? ctx.payload?.mode,
   // Runs the body — the memo scope is transparent to what the gates DO, and
   // these tests are about the gates. Its own behaviour is proved in
   // guardrails.test.ts, at the shell boundary where the saving is visible.
@@ -117,7 +119,8 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
       originUrl: "originUrl" in over ? over.originUrl : "https://github.com/o/r.git",
       pushDest: over.pushDest,
       prepushFailureCount: over.prepushFailureCount ?? 0,
-      selectedMode: over.selectedMode,
+      // a write tool is refused before any mode is chosen; "Build" is the plain unguarded mode
+      selectedMode: "selectedMode" in over ? over.selectedMode : "Build",
     },
   } as unknown as ToolContext;
 }
@@ -1031,6 +1034,32 @@ describe("push_branch tool", () => {
       ...over,
     });
   }
+
+  it("refuses to push before any mode is selected or pinned", async () => {
+    const t = PushBranchTool(featureCtx({ selectedMode: undefined }));
+    const result = await runTool(t, { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("call select_mode first");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("refuses to push in a pinned read-only mode that never called select_mode", async () => {
+    const ctx = featureCtx({ selectedMode: undefined });
+    (ctx.payload as { mode?: string }).mode = "Assess";
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("blocked in Assess mode");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("holds a pinned write mode to its guardrails without a select_mode call", async () => {
+    const ctx = featureCtx({ selectedMode: undefined });
+    (ctx.payload as { mode?: string }).mode = "Remediate";
+    dispatch({ "git rev-parse --abbrev-ref HEAD": "other" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("is not the checked-out branch");
+  });
 
   it("refuses to push when push is disabled", async () => {
     const t = PushBranchTool(makeCtx({ push: "disabled" }));

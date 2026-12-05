@@ -29,6 +29,7 @@ export {
   REMEDIATE_MODE,
   resolveAllowedPaths,
   resolveProtectedPaths,
+  runMode,
   runStartSha,
   TERRATEST_ALLOWED_PATHS,
   UPDATE_DEPENDENCIES_MODE,

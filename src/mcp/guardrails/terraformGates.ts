@@ -9,6 +9,7 @@ import {
   PLAIN_PATHS_CONFIG,
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
+  runMode,
   runStartSha,
 } from "#app/mcp/guardrails/paths";
 import { walkFilesBySuffixDetailed } from "#app/mcp/modules";
@@ -581,7 +582,7 @@ function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boo
  * not reach them — refusing there would block the proof those playbooks ask for.
  */
 export function assertThirdPartyAdoptionOptIn(ctx: GuardrailContext): void {
-  const mode = ctx.toolState.selectedMode;
+  const mode = runMode(ctx);
   if (mode !== REFACTOR_MODE && mode !== REMEDIATE_AND_REFACTOR_MODE) return;
   const selected = ctx.payload.refactorSource;
   if (selected === "third-party") return;
@@ -599,7 +600,7 @@ export function assertThirdPartyAdoptionOptIn(ctx: GuardrailContext): void {
 }
 
 export function assertRefactorProofExists(ctx: GuardrailContext): void {
-  const mode = ctx.toolState.selectedMode;
+  const mode = runMode(ctx);
   const combined = mode === REMEDIATE_AND_REFACTOR_MODE;
   if (mode !== REFACTOR_MODE && !combined) return;
   const session = scanSessionOf(ctx.toolState);

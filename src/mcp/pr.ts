@@ -12,6 +12,7 @@ import {
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
   recordRemediationPrOpened,
+  runMode,
   runStartSha,
 } from "#app/mcp/guardrails";
 import { parseModuleBlocks } from "#app/mcp/modules";
@@ -72,7 +73,7 @@ export function appendSelectionReasons(
  * exactly as the agent wrote it.
  */
 function withSelectionReasons(ctx: GitHubWriteToolContext, body: string): string {
-  const mode = ctx.toolState.selectedMode;
+  const mode = runMode(ctx);
   if (mode !== REFACTOR_MODE && mode !== REMEDIATE_AND_REFACTOR_MODE) return body;
   const reasons = scanSessionOf(ctx.toolState).extractionSelectionReasons;
   if (!reasons) return body;

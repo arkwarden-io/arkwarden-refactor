@@ -8,6 +8,7 @@ import {
   type OpenPrCapContext,
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
+  runMode,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
@@ -190,7 +191,7 @@ export async function assertNotAlreadyProposed(
   ctx: OpenPrCapContext,
   opts: { branch: string; base: string; changed: readonly string[] },
 ): Promise<void> {
-  if (!isBranchPerChangeMode(ctx.toolState.selectedMode)) return;
+  if (!isBranchPerChangeMode(runMode(ctx))) return;
   const changed = new Set(opts.changed);
   if (changed.size === 0) return;
   const owner = ctx.repo.owner;

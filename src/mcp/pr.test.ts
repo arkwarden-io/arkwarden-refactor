@@ -46,6 +46,8 @@ vi.mock("#app/mcp/guardrails", () => ({
   // real strings so a toolState.selectedMode comparison behaves as in prod.
   REFACTOR_MODE: "Refactor",
   REMEDIATE_AND_REFACTOR_MODE: "RemediateAndRefactor",
+  runMode: (ctx: { toolState: { selectedMode?: string }; payload?: { mode?: string } }) =>
+    ctx.toolState.selectedMode ?? ctx.payload?.mode,
   runStartSha: vi.fn(() => null),
   changedFilesSinceRunStart: vi.fn(() => []),
 }));
@@ -237,6 +239,8 @@ function makeToolCtx(overrides?: {
   const octokit = makeOctokit();
   const toolState = {
     createdTargets: new Set<number>(),
+    // a write tool is refused before any mode is chosen; "Build" is the plain unguarded mode
+    selectedMode: "Build",
     ...overrides?.toolState,
   } as ToolState;
   const event =
