@@ -17,6 +17,7 @@ import {
   findDialectMarkers,
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
+import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
 import { addressKey, stripIndices } from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
@@ -278,24 +279,113 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
  */
 export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
-  const planned = scanSessionOf(ctx.toolState).plannedDestroy;
-  if (!planned || planned.stateful.length === 0) return;
-
+  const session = scanSessionOf(ctx.toolState);
+  const planned = session.plannedDestroy;
   const allow = resolveAllowReplace(ctx);
-  const { blocked } = partitionStatefulDestroy(planned.stateful, allow);
-  if (blocked.length === 0) {
-    log.info(
-      `» destroy-block guardrail ok (${planned.stateful.length} stateful destroy/replace allowed via allow_replace)`,
-    );
+
+  if (planned && planned.stateful.length > 0) {
+    const { blocked } = partitionStatefulDestroy(planned.stateful, allow);
+    if (blocked.length > 0) {
+      throw new Error(
+        `push blocked (Terraform-only guardrail): terraform plan shows this change would DESTROY or REPLACE ` +
+          `${blocked.length} stateful resource(s), which would likely cause data loss — a best-practice ` +
+          `remediation should not. Abandon this change, or, ONLY if the replacement is genuinely intended, ` +
+          `set the \`allow_replace\` input to include the resource address(es):\n` +
+          blocked.map((r) => `  - ${r.address} (${r.action}, ${r.type})`).join("\n"),
+      );
+    }
+  }
+
+  if (planned) {
+    // A plan is evidence about the tree it read, and the agent keeps editing
+    // afterwards: a clean verdict about an earlier tree says nothing about the one
+    // being pushed. Same binding the refactor proof gate applies, and the same
+    // fail-closed reading of a plan that recorded no fingerprint.
+    if (!planDescribesPushedTree(session)) {
+      throw new Error(
+        "push blocked (Terraform-only guardrail): the last terraform_plan was taken of an earlier " +
+          "tree than the one being pushed, so its stateful destroy/replace verdict does not describe " +
+          "this change. Re-run terraform_plan on the final tree (after your last edit) and push again.",
+      );
+    }
+    if (planned.stateful.length > 0) {
+      log.info(
+        `» destroy-block guardrail ok (${planned.stateful.length} stateful destroy/replace allowed via allow_replace)`,
+      );
+    }
     return;
   }
+
+  // No plan ran (no cloud credentials): derive the answer from git instead of
+  // staying silent. Deleting a stateful resource's block destroys it on the next
+  // apply, and that is visible in the diff without any plan.
+  const removed = removedStatefulResources(ctx, allow);
+  if (removed.length === 0) return;
   throw new Error(
-    `push blocked (Terraform-only guardrail): terraform plan shows this change would DESTROY or REPLACE ` +
-      `${blocked.length} stateful resource(s), which would likely cause data loss — a best-practice ` +
-      `remediation should not. Abandon this change, or, ONLY if the replacement is genuinely intended, ` +
-      `set the \`allow_replace\` input to include the resource address(es):\n` +
-      blocked.map((r) => `  - ${r.address} (${r.action}, ${r.type})`).join("\n"),
+    `push blocked (Terraform-only guardrail): this change REMOVES ${removed.length} stateful ` +
+      `(data-bearing) resource block(s) with no plan of the pushed tree to show otherwise, so the next ` +
+      `apply would DESTROY them and likely cause data loss. Restore the block, declare the relocation ` +
+      `with a \`moved {}\` block, or, ONLY if the deletion is genuinely intended, set the ` +
+      `\`allow_replace\` input to include the resource address(es):\n` +
+      removed.map((r) => `  - ${r}`).join("\n"),
   );
+}
+
+/**
+ * Stateful resource blocks this run REMOVED from a directory without a `moved {}`
+ * block, an `allow_replace` entry, or a same-type block appearing beside it
+ * (that is a rename, which {@link assertNoUncoveredRename} owns and words better).
+ * Read from git at both refs, so it cannot be skipped by not calling a tool.
+ */
+function removedStatefulResources(ctx: GuardrailContext, allow: string[]): string[] {
+  const base = runStartSha(ctx);
+  if (!base) return [];
+  const changed = changedFilesSinceRunStart(ctx).filter(
+    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
+  );
+  if (changed.length === 0) return [];
+
+  const treeAt = (ref: string) => {
+    const byDir = new Map<string, Map<string, Set<string>>>();
+    const moved = new Map<string, Set<string>>();
+    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
+      if (!hcl) continue;
+      const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+      const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
+      for (const r of parseResourcesWithArgs(hcl)) {
+        const names = byType.get(r.type) ?? new Set<string>();
+        names.add(r.name);
+        byType.set(r.type, names);
+      }
+      byDir.set(dir, byType);
+      const declared = moved.get(dir) ?? new Set<string>();
+      for (const mv of parseMovedBlocks(hcl)) declared.add(addressKey(stripIndices(mv.from)));
+      moved.set(dir, declared);
+    }
+    return { byDir, moved };
+  };
+  const before = treeAt(base);
+  const after = treeAt("HEAD");
+
+  const out: string[] = [];
+  for (const [dir, beforeTypes] of before.byDir) {
+    const afterTypes = after.byDir.get(dir);
+    const declared = after.moved.get(dir) ?? new Set<string>();
+    for (const [type, beforeNames] of beforeTypes) {
+      if (!STATEFUL_RESOURCE_TYPES.has(type)) continue;
+      const afterNames = afterTypes?.get(type) ?? new Set<string>();
+      const added = [...afterNames].some((n) => !beforeNames.has(n));
+      for (const name of [...beforeNames].sort()) {
+        if (afterNames.has(name) || added) continue;
+        const address = `${type}.${name}`;
+        const qualified = dir === "." ? address : `${dir}/${address}`;
+        if (declared.has(address)) continue;
+        if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
+        out.push(qualified);
+      }
+    }
+  }
+  return out;
 }
 
 /**

@@ -387,9 +387,10 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
     selectedMode: string | undefined,
     plannedDestroy: ScanSession["plannedDestroy"],
     allowReplace?: string[],
+    lastPlanFingerprint: string | undefined = undefined,
   ) =>
     ({
-      toolState: { selectedMode, scanSession: { plannedDestroy } },
+      toolState: { selectedMode, scanSession: { plannedDestroy, lastPlanFingerprint } },
       payload: { allowReplace },
     }) as unknown as ToolContext;
 
@@ -415,15 +416,21 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
 
   it("allows the destroy when the operator opted in via allow_replace (address, glob, or *)", () => {
     expect(() =>
-      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.main"])),
+      assertNoBlockedDestroy(
+        ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.main"], CURRENT_TREE),
+      ),
     ).not.toThrow();
     expect(() =>
-      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.*"])),
+      assertNoBlockedDestroy(
+        ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.*"], CURRENT_TREE),
+      ),
     ).not.toThrow();
-    expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["*"]))).not.toThrow();
+    expect(() =>
+      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["*"], CURRENT_TREE)),
+    ).not.toThrow();
   });
 
-  it("never engages for ephemeral-only destroys (recreatable resources)", () => {
+  it("never engages for ephemeral-only destroys (recreatable resources) of the pushed tree", () => {
     const ephemeralOnly = {
       stateful: [],
       ephemeral: [
@@ -434,7 +441,67 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         },
       ],
     };
-    expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, ephemeralOnly))).not.toThrow();
+    expect(() =>
+      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, ephemeralOnly, undefined, CURRENT_TREE)),
+    ).not.toThrow();
+  });
+
+  it("refuses a plan verdict taken of an earlier tree than the one being pushed", () => {
+    const clean = { stateful: [], ephemeral: [] };
+    // plan a benign edit, keep editing, push: the clean verdict is about the old tree.
+    expect(() =>
+      assertNoBlockedDestroy(
+        ctx(REMEDIATE_MODE, clean, undefined, "fingerprint-of-an-earlier-tree"),
+      ),
+    ).toThrow(/earlier tree than the one being pushed/);
+    // no recorded fingerprint fails closed, like the refactor proof gate.
+    expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, clean))).toThrow(/earlier tree/);
+    expect(() =>
+      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, clean, undefined, CURRENT_TREE)),
+    ).not.toThrow();
+  });
+
+  describe("with no plan, the diff itself is the evidence", () => {
+    const withTrees = (base: Record<string, string>, head: Record<string, string>) =>
+      shellMock.mockImplementation((_bin: string, args: string[]) => {
+        if (args[0] === "rev-parse") return "basesha";
+        if (args[0] === "diff") return `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+        const spec = args[1] ?? "";
+        const ref = spec.slice(0, spec.indexOf(":"));
+        const path = spec.slice(spec.indexOf(":") + 1);
+        return (ref === "basesha" ? base : head)[path] ?? "";
+      });
+    const gitCtx = (allowReplace?: string[]) =>
+      ({
+        toolState: {
+          selectedMode: REMEDIATE_MODE,
+          initialHead: { kind: "branch", name: "main" },
+          scanSession: {},
+        },
+        payload: { allowReplace },
+      }) as unknown as ToolContext;
+    const DB = 'resource "aws_db_instance" "main" {\n  engine = "postgres"\n}';
+    const SG = 'resource "aws_security_group" "web" {\n  name = "x"\n}';
+
+    it("refuses deleting a stateful resource block", () => {
+      withTrees({ "db.tf": DB, "sg.tf": SG }, { "db.tf": "", "sg.tf": SG });
+      expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+    });
+
+    it("allows it with allow_replace, or a moved block, and ignores non-stateful removals", () => {
+      withTrees({ "db.tf": DB }, { "db.tf": "" });
+      expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
+      withTrees(
+        { "db.tf": DB },
+        {
+          "db.tf":
+            "moved {\n  from = aws_db_instance.main\n  to   = module.db.aws_db_instance.main\n}",
+        },
+      );
+      expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      withTrees({ "sg.tf": SG }, { "sg.tf": "" });
+      expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+    });
   });
 
   it("no-ops when no plan ran, or outside a guarded mode", () => {
@@ -1680,7 +1747,7 @@ describe("destroy-block allowlist arms", () => {
     ({
       toolState: {
         selectedMode: REMEDIATE_MODE,
-        scanSession: { plannedDestroy },
+        scanSession: { plannedDestroy, lastPlanFingerprint: CURRENT_TREE },
       },
       payload: { allowReplace: allow },
     }) as unknown as ToolContext;

@@ -103,8 +103,11 @@ export function renderSecurityModelDoc(): string {
     "- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.",
   );
   lines.push(
-    "- **No stateful destroy.** A change that would destroy/replace stateful data is blocked (the plan",
-    "  gate, when creds are present, backs this with a real plan).",
+    "- **No stateful destroy.** A change that would destroy/replace stateful data is blocked. With creds",
+    "  present the gate reads a real plan, which must describe the tree being pushed (a plan taken",
+    "  before a later edit is refused); without a plan it refuses a diff that deletes a stateful",
+    "  resource block with no `moved {}` block or `allow_replace` entry. A force-new argument change",
+    "  is only caught by a plan.",
   );
   lines.push(
     "- **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository",
