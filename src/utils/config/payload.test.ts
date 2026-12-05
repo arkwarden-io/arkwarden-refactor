@@ -220,6 +220,12 @@ describe("JsonPayload schema", () => {
 });
 
 describe("resolvePromptInput", () => {
+  // a dispatch envelope is only believed off the outsider-steerable events, so these
+  // cases must not inherit the runner's own event (a pull_request in CI)
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_EVENT_NAME", "workflow_dispatch");
+  });
+
   it("returns a plain-text prompt verbatim", () => {
     setInputs({ prompt: "fix the lint errors" });
     expect(resolvePromptInput()).toBe("fix the lint errors");
