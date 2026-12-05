@@ -31,8 +31,11 @@ jobs:
       # (version in the trailing comment); bump the SHA when you bump the version.
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
+          terraform_version: 1.17.3
           terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
       - uses: terraform-linters/setup-tflint@1cf010d3c7aef302051ccdb68c14c5dc2efa34ef # v6.3.1
+        with:
+          tflint_version: v0.66.0
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
@@ -128,7 +131,7 @@ jobs:
           # AWS_*, ARM_*, GOOGLE_* (or an OIDC role) — unlock the terraform plan gate (plan-only, least-privilege)
           # ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}  # sign evidence/VEX artefacts (detached Ed25519 .sig;
           #   base64-encoded PKCS#8 private-key PEM). Unset ⇒ artefacts record "signature": null. Verify offline with
-          #   `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+          #   `arkwarden-refactor verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 
           # ── zero-credential ingestion (read a file another tool produced) ─────
           # ARKWARDEN_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json  # a CSPM / external

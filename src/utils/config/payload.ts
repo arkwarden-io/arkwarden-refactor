@@ -8,6 +8,8 @@ import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
+import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
+import { type NamingPolicy, parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { SEVERITIES } from "#app/mcp/terraform/severities";
 import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
@@ -132,6 +134,7 @@ export const Inputs = type({
   "protected_paths?": type.string.or("undefined"),
   "autonomy_threshold?": type.string.or("undefined"),
   "repeated_literal_threshold?": type.string.or("undefined"),
+  "identifier_style?": type.string.or("undefined"),
   "var_files?": type.string.or("undefined"),
   "review_comment_limit?": type.string.or("undefined"),
   "required_controls?": type.string.or("undefined"),
@@ -262,6 +265,7 @@ function resolveNonPromptInputs() {
     protected_paths: core.getInput("protected_paths") || undefined,
     autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
     repeated_literal_threshold: core.getInput("repeated_literal_threshold") || undefined,
+    identifier_style: core.getInput("identifier_style") || undefined,
     var_files: core.getInput("var_files") || undefined,
     review_comment_limit: core.getInput("review_comment_limit") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
@@ -326,6 +330,31 @@ function parseRepeatThreshold(raw: string | undefined): number | undefined {
   const n = Number(text);
   if (!Number.isInteger(n) || n < 2) return undefined;
   return n;
+}
+
+/**
+ * The `identifier_style` setting: `snake_case` turns the opt-in
+ * `identifier-style` rule on, and unset or `off` leaves it off. An unknown
+ * value leaves it off and says so, rather than failing the run over a style knob.
+ */
+function parseIdentifierStyle(raw: string | undefined): IdentifierStyle {
+  const v = raw?.trim().toLowerCase();
+  if (!v || v === "off") return "off";
+  if (v === "snake_case") return "snake_case";
+  log.warning(
+    `identifier_style: unknown value "${raw}" (expected snake_case or off); the rule stays off`,
+  );
+  return "off";
+}
+
+/**
+ * The `naming:` block, from the file only (it has no action input). A block that
+ * cannot be read leaves the cloud-name rules off and says why.
+ */
+function parseNaming(raw: string | undefined): NamingPolicy | null {
+  const { policy, warnings } = parseNamingPolicy(raw);
+  for (const w of warnings) log.warning(`» ${w}`);
+  return policy;
 }
 
 /** Inline comments one review posts when `review_comment_limit` is unset. */
@@ -782,6 +811,9 @@ export function resolvePayload(
     repeatedLiteralThreshold: parseRepeatThreshold(
       inputs.repeated_literal_threshold ?? fileConfig.repeated_literal_threshold,
     ),
+    // the opt-in naming rule for resource, data and module labels.
+    identifierStyle: parseIdentifierStyle(inputs.identifier_style ?? fileConfig.identifier_style),
+    naming: parseNaming(fileConfig.naming),
     // `-var-file` files and the root each belongs to, for the files no
     // matching can place (`treeLayout.ts`).
     varFiles: parseVarFiles(inputs.var_files ?? fileConfig.var_files),

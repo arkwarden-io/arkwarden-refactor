@@ -1051,11 +1051,12 @@ describe("TerraformEmitSarifTool", () => {
   });
 
   it("degrades to a structured skip when the SARIF file cannot be written", async () => {
-    const cwd = makeDir({ "main.tf": "x\n" });
+    // the emitter creates a missing directory itself, so the unwritable case is a parent that is a file
+    const cwd = makeDir({ "main.tf": "x\n", blocker: "a file, not a directory\n" });
     dispatch = fmtOnly();
 
     const result = await runTool(TerraformEmitSarifTool(makeCtx(cwd)), {
-      output_path: join("no-such-dir", "report.sarif"),
+      output_path: join("blocker", "report.sarif"),
     });
 
     expect(result).toMatchObject({ ok: false, code: "sarif_write_failed" });

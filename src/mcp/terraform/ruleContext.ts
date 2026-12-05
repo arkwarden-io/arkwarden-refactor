@@ -31,6 +31,8 @@
  * behind a method that looked as though it had solved it.
  */
 
+import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
+import type { NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import type { SourceFile, TreeTruncation } from "#app/mcp/terraform/tree";
 import type { Concern, CoverageGap } from "#app/mcp/terraform/types";
 
@@ -52,6 +54,10 @@ export interface RuleContext {
   readonly truncated: TreeTruncation;
   /** how many times a literal must repeat in one directory before it is reported. */
   readonly repeatedLiteralThreshold: number;
+  /** the `identifier_style` setting; `off` unless the repository opted in. */
+  readonly identifierStyle: IdentifierStyle;
+  /** the `naming:` block; null unless the repository opted in to the cloud-name rules. */
+  readonly naming: NamingPolicy | null;
 }
 
 /** what a rule scanner returns: its findings, and anything it could not see. */
@@ -85,6 +91,8 @@ export interface RuleContextInput {
   tfvarsFiles?: readonly SourceFile[];
   truncated?: TreeTruncation;
   repeatedLiteralThreshold: number;
+  identifierStyle?: IdentifierStyle | undefined;
+  naming?: NamingPolicy | null | undefined;
 }
 
 export function createRuleContext(input: RuleContextInput): RuleContext {
@@ -95,5 +103,7 @@ export function createRuleContext(input: RuleContextInput): RuleContext {
     tfvarsFiles: input.tfvarsFiles ?? [],
     truncated: input.truncated ?? null,
     repeatedLiteralThreshold: input.repeatedLiteralThreshold,
+    identifierStyle: input.identifierStyle ?? "off",
+    naming: input.naming ?? null,
   };
 }

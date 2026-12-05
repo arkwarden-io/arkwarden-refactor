@@ -58,6 +58,10 @@ export const ARKWARDEN_CONFIG_KEYS = [
   "autonomy_threshold",
   "module_catalogue",
   "repeated_literal_threshold",
+  "identifier_style",
+  // the `naming:` block, carried as JSON text and parsed by `namingPolicy.ts`;
+  // file-only, like the `shell_network*` keys
+  "naming",
   "required_controls",
   "block_on_inconclusive",
   "var_files",
@@ -101,6 +105,12 @@ function normalizeValue(value: unknown): string | null {
     return items.length > 0 ? items.join("\n") : null;
   }
   return null; // a nested mapping isn't a valid value for any of these keys.
+}
+
+/** A mapping value (the `naming:` block) as JSON text; null for anything else. */
+function normalizeMapping(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return JSON.stringify(value);
 }
 
 /**
@@ -159,9 +169,10 @@ export function parseArkwardenConfig(
       warnings.push(`${label}: ignoring unrecognised key "${key}"`);
       continue;
     }
-    const normalized = normalizeValue(value);
+    const normalized = key === "naming" ? normalizeMapping(value) : normalizeValue(value);
     if (normalized === null) {
-      warnings.push(`${label}: ignoring "${key}" — expected a string or a list of strings`);
+      const expected = key === "naming" ? "a mapping" : "a string or a list of strings";
+      warnings.push(`${label}: ignoring "${key}" — expected ${expected}`);
       continue;
     }
     values[key as ArkwardenConfigKey] = normalized;

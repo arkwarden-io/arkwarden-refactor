@@ -42,15 +42,21 @@
 
 import { parseModuleInterfaceSites } from "#app/mcp/modules";
 import { classifyRootDirs, groupFilesByDir } from "#app/mcp/roots";
+import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
+import { hasConvention, type NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
 import {
   BAND_SEVERITY,
   COMMITTED_STATE_FILE,
+  IDENTIFIER_STYLE,
+  NAME_INVALID,
+  NAME_OFF_CONVENTION,
   NATIVE_RULES,
   NATIVE_SOURCE,
   type NativeBand,
   type NativeRule,
   nativeRuleOf,
+  OPT_IN_RULES,
   SCHEMA_BACKED_RULES,
 } from "#app/mcp/terraform/nativeRules";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
@@ -328,7 +334,7 @@ export function conformingRules(
    *  once and passes it here rather than paying for it twice. */
   applicableSet?: ReadonlySet<string>,
 ): { rule: string; title: string }[] {
-  const applicable = applicableSet ?? applicableRules(files);
+  const applicable = applicableSet ?? applicableRules(files, new Set());
   return NATIVE_RULES.filter(
     (r) => applicable.has(r.id) && !found.has(r.id) && !blind.has(r.id),
   ).map((r) => ({ rule: r.id, title: r.title }));
@@ -349,6 +355,8 @@ export function conformingRules(
  * nobody has decided proves nothing, and adding a rule to `NATIVE_RULES`
  * without deciding this should under-claim, not over-claim.
  */
+/** an `azurerm` resource: the cloud-name rules have something to judge. */
+const AZURE_RESOURCE = /(?:^|\n)\s*resource\s+"?azurerm_/;
 const ANY_BLOCK = /(?:^|\n)\s*(?:resource|module|data|variable|output|locals|provider)\s*[">{]/;
 
 const SUBJECT: Record<string, RegExp> = {
@@ -383,6 +391,10 @@ const SUBJECT: Record<string, RegExp> = {
   "undocumented-variable": /(?:^|\n)\s*variable\s+(?:"|[A-Za-z_])/,
   "undocumented-output": /(?:^|\n)\s*output\s+(?:"|[A-Za-z_])/,
   "repeated-literal": ANY_BLOCK,
+  // the subject when the rule is on; off, it is not applicable at all (below).
+  "identifier-style": /(?:^|\n)\s*(?:resource|data|module)\s+(?:"|[A-Za-z_])/,
+  "name-invalid": AZURE_RESOURCE,
+  "name-off-convention": AZURE_RESOURCE,
 };
 
 /** the rules whose applicability has been decided. Asserted total against
@@ -390,10 +402,13 @@ const SUBJECT: Record<string, RegExp> = {
  *  quietly become one this report never speaks about. */
 export const RULES_WITH_SUBJECT: ReadonlySet<string> = new Set(Object.keys(SUBJECT));
 
-function applicableRules(files: SourceFile[]): Set<string> {
+/** An opt-in rule the repository has not turned on looked at nothing, so it is
+ *  never applicable: its silence must not be counted as conforming. */
+function applicableRules(files: SourceFile[], optedIn: ReadonlySet<string>): Set<string> {
   const all = files.map((f) => f.hcl).join("\n");
   const out = new Set<string>();
   for (const rule of NATIVE_RULES) {
+    if (OPT_IN_RULES.includes(rule.id) && !optedIn.has(rule.id)) continue;
     if (SUBJECT[rule.id]?.test(all)) out.add(rule.id);
   }
   return out;
@@ -469,6 +484,11 @@ export interface StandardsReportInput {
    * never ran fmt has not established even that it could not run.
    */
   formatting?: Pick<ScannerOutcome, "ran" | "concerns" | "skipped_reason"> | undefined;
+  /**
+   * The opt-in rules (`OPT_IN_RULES`) the scan ran with. Any other opt-in rule
+   * did not run, so it is left out of every list rather than called conforming.
+   */
+  optedIn?: readonly string[] | undefined;
 }
 
 /** the formatting row's id and title. The id is the `rule_id` the fmt scanner
@@ -484,7 +504,7 @@ export function buildStandardsReport(
   const violations = rollup(concerns, (r) => r.category !== "style");
   const departures = rollup(concerns, (r) => r.category === "style");
   const found = new Set([...violations, ...departures].map((r) => r.rule));
-  const applicable = applicableRules(files);
+  const applicable = applicableRules(files, new Set(input.optedIn ?? []));
   const blindEntries = input.blind ?? [];
   const blindSet = new Set(blindEntries.flatMap((e) => [...e.rules]));
   const conforming = conformingRules(files, found, blindSet, applicable);
@@ -571,14 +591,25 @@ export function buildStandardsReport(
  * offered — `buildStandardsReport` is the pure seam for a caller that already
  * holds both.
  */
-export async function standardsReport(cwd: string): Promise<StandardsReport> {
+export async function standardsReport(
+  cwd: string,
+  /** the repository's opt-in settings, so a rule it turned on is reported and one it did not is left out. */
+  opts: {
+    identifierStyle?: IdentifierStyle | undefined;
+    naming?: NamingPolicy | null | undefined;
+  } = {},
+): Promise<StandardsReport> {
   const tree = readTfTree(cwd);
   // The scan re-derives its findings from the SAME tree this report counts its
   // conventions off, so it is handed the one already in memory. Reading it
   // twice was not a correctness problem — both reads see the same disk — it
   // just doubled the I/O of the report on exactly the large estates it is meant
   // for. `cwd` still drives the provider schema and the `.tofu` half.
-  const outcome = scanNative(cwd, { tree });
+  const outcome = scanNative(cwd, {
+    tree,
+    identifierStyle: opts.identifierStyle,
+    naming: opts.naming,
+  });
   const gaps = outcome.partial ?? [];
   const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);
   const stateGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${COMMITTED_STATE_FILE}`);
@@ -598,6 +629,11 @@ export async function standardsReport(cwd: string): Promise<StandardsReport> {
     // so if it was cut short BOTH halves of this report describe a fraction of
     // the estate. Saying so is the whole point of the file's discipline.
     truncated: tree.truncated,
+    optedIn: [
+      ...(opts.identifierStyle && opts.identifierStyle !== "off" ? [IDENTIFIER_STYLE] : []),
+      ...(opts.naming ? [NAME_INVALID] : []),
+      ...(opts.naming && hasConvention(opts.naming) ? [NAME_OFF_CONVENTION] : []),
+    ],
   });
 }
 

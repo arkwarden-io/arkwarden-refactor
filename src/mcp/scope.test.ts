@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ScopeContext } from "#app/mcp/scope";
-import { assertTargetInScope, isTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
+import {
+  assertTargetInScope,
+  bindTriggeringPull,
+  isTargetInScope,
+  recordCheckedOutPull,
+  recordCreatedTarget,
+} from "#app/mcp/scope";
 
 // the double is cast to ScopeContext (payload + toolState) — the guard's actual
 // surface — not the 28-field ToolContext. A reader sees at a glance the only
@@ -73,5 +79,94 @@ describe("scope guard", () => {
   it("degrades to a no-op when payload/event is missing (defensive)", () => {
     const ctx = { toolState: {} } as unknown as ScopeContext;
     expect(isTargetInScope(ctx, 123)).toBe(true);
+  });
+});
+
+describe("scope guard once the run has read outsider text", () => {
+  function markedCtx(opts: { checkedOut?: number; created?: number[] } = {}): ScopeContext {
+    const ctx = makeCtx(opts.created ? { created: opts.created } : {});
+    ctx.toolState.untrustedTextReason = "this run read a comment written by @mallory";
+    if (opts.checkedOut !== undefined) recordCheckedOutPull(ctx, opts.checkedOut);
+    return ctx;
+  }
+
+  it("binds a standalone run to the pull request it checked out", () => {
+    const ctx = markedCtx({ checkedOut: 7 });
+    expect(isTargetInScope(ctx, 7)).toBe(true);
+    expect(isTargetInScope(ctx, 8)).toBe(false);
+    expect(() => assertTargetInScope(ctx, 8, "comment on")).toThrow(/scoped to #7/);
+  });
+
+  it("keeps the first pull request: a later checkout cannot rebind the run", () => {
+    const ctx = markedCtx({ checkedOut: 7 });
+    recordCheckedOutPull(ctx, 8);
+    expect(isTargetInScope(ctx, 7)).toBe(true);
+    expect(isTargetInScope(ctx, 8)).toBe(false);
+  });
+
+  describe("bound by the triggering event", () => {
+    // a review, review comment or review thread event: no scoped number, but a pull request
+    const reviewCtx = () => {
+      const ctx = {
+        payload: {
+          event: { trigger: "unknown" },
+          trigger: { eventName: "pull_request_review", pullNumber: 7 },
+        },
+        toolState: { untrustedTextReason: "this run was started by text from someone" },
+      } as unknown as ScopeContext;
+      bindTriggeringPull(ctx);
+      return ctx;
+    };
+
+    it("is bound to the event's pull request before any checkout", () => {
+      const ctx = reviewCtx();
+      expect(isTargetInScope(ctx, 7)).toBe(true);
+      expect(isTargetInScope(ctx, 8)).toBe(false);
+    });
+
+    it("cannot be moved by a first checkout of another pull request", () => {
+      const ctx = reviewCtx();
+      recordCheckedOutPull(ctx, 8);
+      expect(isTargetInScope(ctx, 7)).toBe(true);
+      expect(isTargetInScope(ctx, 8)).toBe(false);
+      expect(() => assertTargetInScope(ctx, 8, "comment on")).toThrow(/scoped to #7/);
+    });
+
+    it("leaves the first checkout to decide when the event is about no pull request", () => {
+      const ctx = {
+        payload: { event: { trigger: "unknown" }, trigger: { eventName: "issues" } },
+        toolState: { untrustedTextReason: "x" },
+      } as unknown as ScopeContext;
+      bindTriggeringPull(ctx);
+      expect(ctx.toolState.boundPullNumber).toBeUndefined();
+      recordCheckedOutPull(ctx, 8);
+      expect(isTargetInScope(ctx, 8)).toBe(true);
+    });
+
+    it("binds a run no read has marked yet, so a later mark finds it bound", () => {
+      const ctx = reviewCtx();
+      delete ctx.toolState.untrustedTextReason;
+      expect(isTargetInScope(ctx, 9)).toBe(true);
+      ctx.toolState.untrustedTextReason = "this run read a comment written by @mallory";
+      expect(isTargetInScope(ctx, 9)).toBe(false);
+      expect(isTargetInScope(ctx, 7)).toBe(true);
+    });
+  });
+
+  it("still lets it write to a pull request it opened itself", () => {
+    expect(isTargetInScope(markedCtx({ checkedOut: 7, created: [50] }), 50)).toBe(true);
+  });
+
+  it("refuses everything when there is no pull request to bind to", () => {
+    expect(isTargetInScope(markedCtx(), 7)).toBe(false);
+  });
+
+  it("binds a run started by a pull-request comment to that pull request", () => {
+    const ctx = {
+      payload: { event: { trigger: "unknown" }, prComment: { number: 4 } },
+      toolState: { createdTargets: new Set<number>() },
+    } as unknown as ScopeContext;
+    expect(isTargetInScope(ctx, 4)).toBe(true);
+    expect(isTargetInScope(ctx, 5)).toBe(false);
   });
 });

@@ -15,13 +15,27 @@
  * under it. Each combination is asserted rather than described.
  */
 
-import { writeFile } from "node:fs/promises";
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as core from "@actions/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
+import { SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { evaluateGate } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
@@ -66,7 +80,7 @@ vi.mock("#app/mcp/terraform/findings", () => ({
   buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
-vi.mock("node:fs/promises", () => ({ writeFile: vi.fn(async () => {}) }));
+vi.mock("#app/mcp/sandboxSeal", () => ({ writeHarnessFile: vi.fn() }));
 vi.mock("@actions/core", () => ({ setOutput: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 
 const REPO = { owner: "acme", name: "infra" };
@@ -357,7 +371,16 @@ describe("finalizeSuccessRun — findings outputs", () => {
     await finalizeSuccessRun(finalizeInput(scanned([])));
     expect(outputValue("findings-count")).toBe("0");
     expect(outputValue("findings-gate")).toBe("pass");
-    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(writeHarnessFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the SARIF through the contained no-follow helper, rooted at the workspace", async () => {
+    await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+    const [path, , mode, root] = vi.mocked(writeHarnessFile).mock.calls[0] ?? [];
+    expect(mode).toBe(0o644);
+    expect(typeof root).toBe("string");
+    expect(String(path).startsWith(String(root))).toBe(true);
+    expect(String(path)).toMatch(/\.sarif$/);
   });
 
   it("excludes suppressed concerns from the count", async () => {
@@ -490,7 +513,7 @@ describe("finalizeSuccessRun — findings outputs", () => {
     await finalizeSuccessRun(
       finalizeInput(scanned([concern("a")], { emittedSarifPath: "/w/custom.sarif" })),
     );
-    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(writeHarnessFile).toHaveBeenCalledTimes(1);
     expect(outputValue("findings-sarif-path")).not.toBe("/w/custom.sarif");
     expect(outputValue("findings-sarif-path")).toMatch(/\.sarif$/);
   });
@@ -511,12 +534,100 @@ describe("finalizeSuccessRun — findings outputs", () => {
     );
   });
 
-  it("survives a SARIF write failure without flipping the run", async () => {
-    vi.mocked(writeFile).mockRejectedValueOnce(new Error("EACCES"));
-    await expect(
-      finalizeSuccessRun(finalizeInput(scanned([concern("a")]))),
-    ).resolves.toBeUndefined();
+  it("survives a SARIF write failure without flipping the run, sets no output and warns", async () => {
+    vi.mocked(writeHarnessFile).mockImplementation(() => {
+      throw new Error("EACCES");
+    });
+    try {
+      await expect(
+        finalizeSuccessRun(finalizeInput(scanned([concern("a")]))),
+      ).resolves.toBeUndefined();
+    } finally {
+      vi.mocked(writeHarnessFile).mockReset();
+    }
     expect(reportToCloud).toHaveBeenCalledTimes(1);
+    expect(outputValue("findings-sarif-path")).toBeUndefined();
+    expect(vi.mocked(core.warning)).toHaveBeenCalledWith(
+      expect.stringContaining("could not write the gate's SARIF"),
+      expect.objectContaining({ title: "findings SARIF not written" }),
+    );
+  });
+
+  describe("with a file or link planted at the SARIF path", () => {
+    let workspace: string;
+    let outside: string;
+
+    beforeEach(async () => {
+      workspace = mkdtempSync(join(tmpdir(), "arkwarden-gate-sarif-"));
+      outside = mkdtempSync(join(tmpdir(), "arkwarden-gate-outside-"));
+      vi.stubEnv("GITHUB_WORKSPACE", workspace);
+      const actual =
+        await vi.importActual<typeof import("#app/mcp/sandboxSeal")>("#app/mcp/sandboxSeal");
+      vi.mocked(writeHarnessFile).mockImplementation(actual.writeHarnessFile);
+    });
+
+    afterEach(() => {
+      vi.mocked(writeHarnessFile).mockReset();
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    });
+
+    const sarif = () => join(workspace, SARIF_FILE);
+    const gateContent = () => `${JSON.stringify({ version: "2.1.0", runs: [] }, null, 2)}\n`;
+
+    it("replaces a planted link with the gate's own file and leaves its target alone", async () => {
+      const victim = join(outside, "victim.txt");
+      writeFileSync(victim, "keep me");
+      symlinkSync(victim, sarif());
+
+      await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+
+      expect(readFileSync(victim, "utf8")).toBe("keep me");
+      expect(lstatSync(sarif()).isSymbolicLink()).toBe(false);
+      expect(readFileSync(sarif(), "utf8")).toBe(gateContent());
+      expect(outputValue("findings-sarif-path")).toBe(sarif());
+    });
+
+    it("replaces a dangling planted link without creating its target", async () => {
+      const missing = join(outside, "not-yet.txt");
+      symlinkSync(missing, sarif());
+
+      await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+
+      expect(existsSync(missing)).toBe(false);
+      expect(readFileSync(sarif(), "utf8")).toBe(gateContent());
+      expect(outputValue("findings-sarif-path")).toBe(sarif());
+    });
+
+    it("replaces a stale agent-written file, hardlinked ones included, with the gate's", async () => {
+      const shared = join(outside, "shared.txt");
+      writeFileSync(shared, "agent sarif");
+      linkSync(shared, sarif());
+
+      await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+
+      expect(readFileSync(shared, "utf8")).toBe("agent sarif");
+      expect(readFileSync(sarif(), "utf8")).toBe(gateContent());
+      expect(outputValue("findings-sarif-path")).toBe(sarif());
+
+      // and a plain stale file is simply rewritten
+      writeFileSync(sarif(), "stale agent sarif");
+      await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+      expect(readFileSync(sarif(), "utf8")).toBe(gateContent());
+    });
+
+    it("sets no output and warns when the path cannot be made the gate's", async () => {
+      // a directory at the path: not unlinkable, not a file the harness can write
+      mkdirSync(join(sarif(), "sub"), { recursive: true });
+
+      await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+
+      expect(outputValue("findings-sarif-path")).toBeUndefined();
+      expect(vi.mocked(core.warning)).toHaveBeenCalledWith(
+        expect.stringContaining("could not write the gate's SARIF"),
+        expect.objectContaining({ title: "findings SARIF not written" }),
+      );
+    });
   });
 
   it("survives the gate evaluator throwing", async () => {

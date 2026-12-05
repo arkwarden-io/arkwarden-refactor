@@ -82,4 +82,56 @@ describe("noteReadFrom", () => {
     await noteReadFrom(run, { login: "dependabot[bot]", type: "Bot" }, "x");
     expect(toolState.untrustedTextReason).toBeDefined();
   });
+
+  describe("an engine bot's comment on a thread", () => {
+    const botComment = { login: "arkwarden[bot]", type: "Bot" };
+
+    it("is judged by the thread's author: an outsider's thread marks the run", async () => {
+      const { run, toolState } = makeRun({ rita: "read" });
+      await noteReadFrom(run, botComment, "a comment", async () => ({
+        login: "rita",
+        type: "User",
+      }));
+      expect(toolState.untrustedTextReason).toMatch(/posted by @arkwarden\[bot\] on a thread/);
+    });
+
+    it("stays trusted on a thread a writer started", async () => {
+      const { run, toolState } = makeRun({ wes: "write" });
+      await noteReadFrom(run, botComment, "a comment", async () => ({
+        login: "wes",
+        type: "User",
+      }));
+      expect(toolState.untrustedTextReason).toBeUndefined();
+    });
+
+    it("stays trusted on a thread an engine bot started", async () => {
+      const { run, toolState } = makeRun({});
+      await noteReadFrom(run, botComment, "a comment", async () => ({
+        login: "github-actions[bot]",
+        type: "Bot",
+      }));
+      expect(toolState.untrustedTextReason).toBeUndefined();
+    });
+
+    it("marks the run when the thread has no known author or cannot be looked up", async () => {
+      const a = makeRun({});
+      await noteReadFrom(a.run, botComment, "a comment", async () => undefined);
+      expect(a.toolState.untrustedTextReason).toBeDefined();
+      const b = makeRun({});
+      await noteReadFrom(b.run, botComment, "a comment", async () => {
+        throw new Error("boom");
+      });
+      expect(b.toolState.untrustedTextReason).toBeDefined();
+    });
+
+    it("does not look the thread up for a comment by a person, or when the run is already marked", async () => {
+      const { run, toolState } = makeRun({ wes: "write" });
+      const thread = vi.fn(async () => ({ login: "wes", type: "User" }));
+      await noteReadFrom(run, { login: "wes", type: "User" }, "a comment", thread);
+      toolState.untrustedTextReason = "earlier";
+      await noteReadFrom(run, botComment, "a comment", thread);
+      expect(thread).not.toHaveBeenCalled();
+      expect(toolState.untrustedTextReason).toBe("earlier");
+    });
+  });
 });

@@ -6,6 +6,7 @@ import { EventEmitter } from "node:events";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -340,6 +341,12 @@ describe("the commands that need no network", () => {
   });
 });
 
+/** the `device:inode` of a path, as the launcher's `stat -c %d:%i` prints it. */
+const statId = (path: string) => {
+  const st = lstatSync(path, { bigint: true });
+  return `${st.dev}:${st.ino}`;
+};
+
 describe("the egress proxy's socket", () => {
   it("is covered with an empty filesystem for a command that has no route, which a unix socket would cross", async () => {
     probes({ unshare: 0, netns: 0 });
@@ -399,6 +406,17 @@ describe("the egress proxy's socket", () => {
     expect(script.indexOf(pre)).toBeLessThan(script.indexOf(open));
     expect(script.indexOf(open)).toBeLessThan(script.indexOf(guard));
     expect(script.indexOf(guard)).toBeLessThan(script.indexOf(bind));
+    // and the handle must be the very file the run made, the socket the one the run's proxy
+    // listens on, before the bind; and the mountpoint must serve that socket after it
+    const mountpointId = `[ "$('/usr/bin/stat' -L -c %d:%i /dev/fd/9)" = '${statId(bound)}' ] || exit 125;`;
+    const socketId = `[ ! -L '${socket}' ] && [ -S '${socket}' ] && [ "$('/usr/bin/stat' -c %d:%i '${socket}')" = '${statId(socket)}' ] || exit 125;`;
+    const served = `[ "$('/usr/bin/stat' -L -c %d:%i '${bound}')" = '${statId(socket)}' ] || exit 125;`;
+    for (const line of [mountpointId, socketId, served]) expect(script).toContain(line);
+    expect(script.indexOf(guard)).toBeLessThan(script.indexOf(mountpointId));
+    expect(script.indexOf(mountpointId)).toBeLessThan(script.indexOf(socketId));
+    expect(script.indexOf(socketId)).toBeLessThan(script.indexOf(bind));
+    expect(script.indexOf(bind)).toBeLessThan(script.indexOf(served));
+    expect(script.indexOf(served)).toBeLessThan(script.indexOf(cover));
     expect(script).not.toContain(`' '${bound}' || exit 125;`);
     // the relay connects to the bound path, never to the socket in the covered directory
     expect(script).toContain(` 3128 '${bound}' `);
@@ -479,7 +497,15 @@ describe("the egress proxy's socket", () => {
     expect(statSync(bound).mode & 0o777).toBe(0o600);
     expect(network.egressBoundSocketPath()).toBe(bound);
     expect(network.egressSocketDir()).toBe(dir);
+    // the identity the launcher holds the opened handle to is the file the run made
+    expect(network.egressBoundIdentity()).toBe(statId(bound));
     expect(dirname(bound)).toBe(dirname(dir));
+    // the run holds the mountpoint open, so its inode is not freed (and handed to another file) when the path is unlinked
+    rmSync(bound);
+    const other = join(dirname(bound), "other-file");
+    writeFileSync(other, "");
+    expect(statId(other)).not.toBe(network.egressBoundIdentity());
+    rmSync(other);
     await network.resetShellNetwork();
     expect(existsSync(bound)).toBe(false);
   });

@@ -53,6 +53,8 @@ export type TriggerText = {
   /** GitHub's `author_association` of the text's author; absent when the event does not carry it */
   association?: string | undefined;
   author?: string | undefined;
+  /** the pull request the event is about, when it is about one (see `parseTriggerText`) */
+  pullNumber?: number | undefined;
 };
 
 export type TriggererInput = {
@@ -138,4 +140,24 @@ export function triggererBelowWriteReason(input: TriggererInput): string | undef
     }
   }
   return undefined;
+}
+
+/**
+ * Mark the run as one that read outsider text when its trigger is itself text from
+ * somebody below write access (a comment, an issue, a pull request, a review). The
+ * run's task and event instructions carry that text before any read tool runs, so
+ * waiting for a read tool to mark the run would leave the one case that needs the mark
+ * unmarked: from here the GitHub-writing tools and learnings refuse for the whole run,
+ * as they do after any read of outsider text (see `mcp/outsiderText.ts`). It keeps an
+ * earlier reason, and does nothing for a trusted trigger.
+ */
+export function markRunStartedByOutsider(
+  toolState: { untrustedTextReason?: string | undefined },
+  input: TriggererInput,
+): void {
+  if (toolState.untrustedTextReason !== undefined) return;
+  const why = triggererBelowWriteReason(input);
+  if (why) {
+    toolState.untrustedTextReason = `this run was started by text from someone without write access to the repository (${why})`;
+  }
 }

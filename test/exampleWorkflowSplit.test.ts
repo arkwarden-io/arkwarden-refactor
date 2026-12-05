@@ -6,7 +6,7 @@
  * environment, and one with `id-token: write` lets anything that reaches the
  * engine mint an OIDC token for any audience. So an example that needs a cloud
  * role splits it out: a credentialed job plans and hands the agent job a
- * REDACTED plan (`arkwarden redact-plan`); the raw plan never leaves the
+ * REDACTED plan (`arkwarden-refactor redact-plan`); the raw plan never leaves the
  * credentialed job. The one example that cannot split (the plan gate plans each
  * fix inside the run) says so in its header.
  */

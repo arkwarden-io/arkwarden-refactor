@@ -711,6 +711,21 @@ describe("shell tool sandbox command construction", () => {
     return ((cp.spawn.mock.calls[0]?.[1] ?? []) as string[])[5] ?? "";
   }
 
+  it("hides a credential file a step left in the workspace, and the one the environment points at", async () => {
+    vi.stubEnv("CI", "true");
+    const creds = join(tempDir, "gha-creds-abc.json");
+    const pointed = join(tempDir, "aws-credentials");
+    for (const file of [creds, pointed]) writeFileSync(file, "x");
+    vi.stubEnv("AWS_SHARED_CREDENTIALS_FILE", pointed);
+    const script = await sandboxScript();
+
+    for (const file of [creds, pointed]) {
+      expect(script).toContain(`'/usr/bin/mount' --bind /dev/null '${file}'`);
+    }
+    // on top of the home's mounts, and before the command is reached
+    expect(script.indexOf(`--bind /dev/null '${creds}'`)).toBeLessThan(script.indexOf(" ls"));
+  });
+
   it("seals each agent config tree whole, empty ones included, so nothing can be created in them", async () => {
     vi.stubEnv("CI", "true");
     const learnings = join(tempDir, "arkwarden-learnings.md");

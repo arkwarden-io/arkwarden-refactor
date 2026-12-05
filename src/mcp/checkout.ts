@@ -9,8 +9,10 @@ import { type } from "arktype";
 import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
 import { settleDependencyInstallation } from "#app/mcp/dependencySettle";
 import { rejectIfLeadingDash } from "#app/mcp/git";
+import { noteReadFrom } from "#app/mcp/outsiderText";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
+import { recordCheckedOutPull } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -683,6 +685,19 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
       throw new Error(`PR #${pull_number} source repository was deleted`);
     }
 
+    // the title, body and commit subjects returned below are the PR author's text:
+    // mark the run exactly as get_pull_request does, so a review run that starts here
+    // cannot write outward after reading an outsider's PR
+    await noteReadFrom(
+      ctx,
+      {
+        login: prResponse.data.user?.login,
+        association: prResponse.data.author_association,
+        type: prResponse.data.user?.type,
+      },
+      `pull request #${pull_number}`,
+    );
+
     const pr: PrData = {
       number: pull_number,
       headSha: prResponse.data.head.sha,
@@ -785,6 +800,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     }
     ctx.toolState.commentableLinesByFile = cached;
     ctx.toolState.commentableLinesPullNumber = pull_number;
+    recordCheckedOutPull(ctx, pull_number);
     ctx.toolState.commentableLinesCheckoutSha = ctx.toolState.checkoutSha;
 
     const incrementalInstructions = incrementalDiffPath

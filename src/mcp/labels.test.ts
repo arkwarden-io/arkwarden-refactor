@@ -16,6 +16,7 @@ function makeCtx() {
   const ctx = {
     octokit: { rest: { issues: { addLabels } } },
     repo: { owner: "octo", name: "repo" },
+    toolState: {},
   } as unknown as ToolContext;
   return { ctx, addLabels };
 }

@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { keylessOidcAvailable } from "@arkwarden/attest/keylessOidc";
 import { errorMessage } from "@arkwarden/core/errors";
+import { PUSH_CONFIRMATIONS_FILE } from "#app/brand";
+import { PUSH_CONFIRMATIONS_SCHEMA } from "#app/mcp/pushConfirmation";
 import { KEYLESS_SIGNING_ENV, keylessSigningEnabled } from "#app/mcp/terraform/keyless";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
@@ -46,7 +48,10 @@ export async function publishSignedEvidence(input: {
   deadlineMs?: number;
 }): Promise<EvidenceUploadOutcome | undefined> {
   const emitted = scanSessionOf(input.toolState).emittedArtefacts;
-  if (!emitted || Object.keys(emitted).length === 0) return undefined;
+  const confirmations = input.toolState.pushConfirmations ?? [];
+  if ((!emitted || Object.keys(emitted).length === 0) && confirmations.length === 0) {
+    return undefined;
+  }
   if (!isBackendConfigured() || !input.apiToken) {
     log.debug("signed evidence skipped: no Cloud backend or no run token");
     return undefined;
@@ -68,6 +73,17 @@ export async function publishSignedEvidence(input: {
   try {
     const { files, skipped } = selectEvidenceFiles(emitted);
     for (const note of skipped) log.warning(`signed evidence: left out ${note}`);
+    // what each push was confirmed with is written by the engine, not by an emit tool, so it
+    // is built here from the run's record rather than read from a file the agent could touch
+    if (confirmations.length > 0) {
+      files.push({
+        name: PUSH_CONFIRMATIONS_FILE,
+        role: "document",
+        content: Buffer.from(
+          `${JSON.stringify({ schema: PUSH_CONFIRMATIONS_SCHEMA, confirmations }, null, 2)}\n`,
+        ),
+      });
+    }
     if (files.length === 0) return undefined;
 
     dir = mkdtempSync(join(runnerEnv.RUNNER_TEMP || tmpdir(), "arkwarden-evidence-"));

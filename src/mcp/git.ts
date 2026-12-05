@@ -25,11 +25,18 @@ import {
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
+import { PLAIN_PATHS_CONFIG, runStartSha } from "#app/mcp/guardrails/paths";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
+import {
+  confirmPush,
+  confirmsPushIn,
+  type PushConfirmation,
+  type PushPlan,
+} from "#app/mcp/pushConfirmation";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
-import type { StoredPushDest, ToolState } from "#app/toolState";
+import { pushedHeadKey, type StoredPushDest, type ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { gitExec, gitExecAsync } from "#app/utils/gitExec";
@@ -544,7 +551,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       "Never force push unless explicitly requested. Pushes to the default branch are blocked in restricted mode. " +
       "If the response reports a timeout, the underlying push may have actually succeeded — verify with `git log origin/<branch>` (or this tool with command 'log') before retrying, otherwise you'll push a duplicate.",
     parameters: PushBranch,
-    execute: execute(async ({ branchName, force }) => {
+    execute: execute(async ({ branchName, force }, context) => {
       // permission check
       if (pushPermission === "disabled") {
         throw new Error("Push is disabled. This repository is configured for read-only access.");
@@ -727,6 +734,13 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
+      // where this run's pushes of this branch are recorded: a fork's branch of the same
+      // name is not origin's
+      const pushedKey = pushedHeadKey(
+        pushDest.remoteBranch,
+        pushesToBase ? undefined : normalizeUrl(pushDest.url),
+      );
+
       // a write mode proposes its change on a branch of this engine's own
       // naming, so it can neither extend nor (with force) overwrite a branch
       // that belongs to a person, such as a release branch. The default-branch
@@ -740,7 +754,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       if (
         force &&
         isBranchPerChangeMode(runMode(ctx)) &&
-        !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
+        !ctx.toolState.pushedHeads?.has(pushedKey)
       ) {
         throw new Error(
           `push blocked: force-pushing '${pushDest.remoteBranch}' would overwrite a branch this run did not push — if it exists, it belongs to another change. Push this change to a NEW branch name, without force.`,
@@ -791,6 +805,42 @@ export function PushBranchTool(ctx: GitToolContext) {
         assertTipUnmoved("while the prepush hook ran");
       }
 
+      // Remediation modes: ask the person behind the client whether THIS change may be
+      // pushed, bound to a digest of the patch and the destination. Last thing before the
+      // push, so nothing that follows can change what was confirmed.
+      let confirmation: PushConfirmation | undefined;
+      if (confirmsPushIn(runMode(ctx))) {
+        const planOf = (sha: string, withFiles: boolean, dest: PushDestination): PushPlan => {
+          const base = runStartSha(ctx);
+          const diff = (from: string, extra: string[]) =>
+            gitExec(["diff", "--no-renames", ...extra, from, sha], {
+              log: false,
+              config: PLAIN_PATHS_CONFIG,
+            });
+          return {
+            target: `${dest.remoteName} ${normalizeUrl(dest.url)} ${dest.remoteBranch}`,
+            targetLabel: `${dest.remoteName}/${dest.remoteBranch}`,
+            base,
+            commit: sha,
+            // no run-start commit to diff from: the digest then covers the commit alone
+            patch: base
+              ? diff(base, ["--binary", "--no-color", "--no-ext-diff", "--no-textconv"])
+              : null,
+            files: base && withFiles ? diff(base, ["--name-only"]).split("\n").filter(Boolean) : [],
+          };
+        };
+        confirmation = await confirmPush({
+          toolState: ctx.toolState,
+          host: context,
+          plan: planOf(gatedSha, true, pushDest),
+          // the branch AND the destination as they are after the answer, not what was asked
+          // about: the remote, its URL and the remote branch are part of the digest, so a
+          // remote repointed while the question was open is refused
+          recompute: () => planOf(resolveTip(), false, validatePushDestination(ctx, branch)),
+        });
+        assertTipUnmoved("while the confirmation was pending");
+      }
+
       log.debug(`pushing ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch}`);
       if (force) {
         log.warning(`force pushing - this will overwrite remote history`);
@@ -815,10 +865,7 @@ export function PushBranchTool(ctx: GitToolContext) {
           // of this one: integrating it would fold two changes into one PR, and
           // adopting it would propose work this run never checked. Remediate
           // names its branch after the concern group, and a re-run updates it.
-          if (
-            isBranchPerChangeMode(runMode(ctx)) &&
-            !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
-          ) {
+          if (isBranchPerChangeMode(runMode(ctx)) && !ctx.toolState.pushedHeads?.has(pushedKey)) {
             throw new Error(
               `push rejected: a branch named '${pushDest.remoteBranch}' already exists on the remote, and this run did not push it — it belongs to another change (an earlier run's, or a person's).\n\n` +
                 `do not fetch, merge, rebase onto or check out that branch. create a NEW branch name for this change from your current commit (git({ command: "checkout", args: ["-b", "${pushDest.remoteBranch}-2"] })) and push_branch again.`,
@@ -856,7 +903,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       // record the commit that was pushed, not whatever HEAD is by now
       const pushedSha = gatedSha;
       ctx.toolState.pushedHeads ??= new Map();
-      ctx.toolState.pushedHeads.set(pushDest.remoteBranch, pushedSha);
+      ctx.toolState.pushedHeads.set(pushedKey, pushedSha);
       log.info(
         `» pushed branch ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch} (sha ${pushedSha})`,
       );
@@ -874,6 +921,9 @@ export function PushBranchTool(ctx: GitToolContext) {
         force,
         prepushSkipped,
         message,
+        ...(confirmation
+          ? { confirmation: confirmation.outcome, plan_digest: confirmation.digest }
+          : {}),
       };
     }),
   });
@@ -1760,7 +1810,7 @@ export function DeleteBranchTool(ctx: GitToolContext) {
       assertRemoteWriteAllowed(ctx, "delete_branch", {
         kind: "branch",
         name: params.branchName,
-        pushedByRun: ctx.toolState?.pushedHeads?.has(params.branchName) ?? false,
+        pushedByRun: ctx.toolState?.pushedHeads?.has(pushedHeadKey(params.branchName)) ?? false,
       });
 
       // defense-in-depth: deleting the default branch is catastrophic and

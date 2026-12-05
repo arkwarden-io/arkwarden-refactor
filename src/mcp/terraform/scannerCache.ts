@@ -198,6 +198,10 @@ function toolchainSignature(opts: RunScannersOptions): string {
     // the native repeated-literal rule keys its findings on this threshold, so
     // two scans differing only here produce different finding sets.
     repeatedLiteralThreshold: opts.repeatedLiteralThreshold ?? null,
+    // and the opt-in identifier-style rule produces findings only when it is on
+    identifierStyle: opts.identifierStyle ?? "off",
+    // and the cloud-name rules on the `naming:` block
+    naming: opts.naming ?? null,
     // a scoped scan holds only some directories' findings, and the variable
     // files decide which values trivy and checkov evaluate
     scope: opts.scope ?? null,

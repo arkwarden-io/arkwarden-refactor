@@ -1,6 +1,6 @@
 # ArkWarden MCP server (IDE integration)
 
-`arkwarden mcp` runs a **local, read-only MCP server over stdio** that exposes ArkWarden's Terraform
+`arkwarden-refactor mcp` runs a **local, read-only MCP server over stdio** that exposes ArkWarden's Terraform
 intelligence to any MCP client (Claude Code, Cursor, Windsurf). It holds no cloud or GitHub
 credentials — it can't push, comment, or open PRs.
 

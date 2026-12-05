@@ -14,6 +14,9 @@
  * in the registry and in the rule modules respectively; adding a rule does not
  * touch this file.
  */
+
+import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
+import type { NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import {
   NATIVE_RULE_SCANNERS,
   WORKSPACE_OVERSIZE_GAP,
@@ -38,6 +41,10 @@ export interface NativeScanOptions {
   /** how many times a string must repeat in one directory before
    *  `repeated-literal` reports it. See [[DEFAULT_REPEAT_THRESHOLD]]. */
   repeatedLiteralThreshold?: number | undefined;
+  /** the `identifier_style` setting. Undefined is `off`: the rule is opt-in. */
+  identifierStyle?: IdentifierStyle | undefined;
+  /** the `naming:` block. Undefined or null: the cloud-name rules are off. */
+  naming?: NamingPolicy | null | undefined;
   /**
    * The `.tf` tree, already read.
    *
@@ -90,6 +97,8 @@ export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOu
     tfvarsFiles: [...sideTrees[".tfvars"].files, ...sideTrees[".tfvars.json"].files],
     truncated: tree.truncated,
     repeatedLiteralThreshold: opts.repeatedLiteralThreshold ?? DEFAULT_REPEAT_THRESHOLD,
+    identifierStyle: opts.identifierStyle,
+    naming: opts.naming,
   });
 
   const concerns: Concern[] = [];

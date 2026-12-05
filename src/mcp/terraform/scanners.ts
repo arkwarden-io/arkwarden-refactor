@@ -28,6 +28,7 @@ import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
 import { relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { matchBraceBody, RESOURCE_HEADER, skipNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
+import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import {
   dropAllStashedInit,
   dropStashedInit,
@@ -43,6 +44,7 @@ import {
   relocateToCalls,
   topModuleName,
 } from "#app/mcp/terraform/moduleFindings";
+import type { NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import {
   type ResolvedRoot,
@@ -2206,6 +2208,10 @@ export interface RunScannersOptions {
   /** how many times a string must repeat in one directory before the native
    *  `repeated-literal` rule reports it. Undefined uses the pack default. */
   repeatedLiteralThreshold?: number | undefined;
+  /** the `identifier_style` setting for the native `identifier-style` rule. Undefined is `off`. */
+  identifierStyle?: IdentifierStyle | undefined;
+  /** the `naming:` block for the native cloud-name rules. Undefined or null is off. */
+  naming?: NamingPolicy | null | undefined;
   /** the resolved tool selection. A scanner whose tool is gated/disabled
    * is reported as a `skipped` outcome (with the licence/disable reason) instead
    * of running, so `terraform_scan` and the ✗→✓ verifier see the SAME toolchain. */
@@ -2336,7 +2342,12 @@ export async function runScanners(
   // It reads the provider schema that PHASE 1's init produced.
   const outcomes = [
     ...upstream,
-    scanNative(cwd, { repeatedLiteralThreshold: opts.repeatedLiteralThreshold, snap }),
+    scanNative(cwd, {
+      repeatedLiteralThreshold: opts.repeatedLiteralThreshold,
+      identifierStyle: opts.identifierStyle,
+      naming: opts.naming,
+      snap,
+    }),
   ];
   if (!scope) return outcomes;
   const kept = new Set(scope);

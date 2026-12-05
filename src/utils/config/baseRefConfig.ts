@@ -100,6 +100,10 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   // silence it from the PR that set it, which is the shape this module exists
   // to refuse. Read from the base ref; a PR cannot retune it for its own run.
   "repeated_literal_threshold",
+  // turning the opt-in naming rule off from the PR would hide its own findings.
+  "identifier_style",
+  // and removing the `naming:` block would switch off the cloud-name rules
+  "naming",
   // which variable files the scanners load: a PR that unmaps its own var file
   // would hide what that file sets.
   "var_files",

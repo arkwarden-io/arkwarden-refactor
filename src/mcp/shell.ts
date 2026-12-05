@@ -40,16 +40,20 @@ import { shellEnv } from "#app/mcp/shellEnv";
 import { shellHomeEnv } from "#app/mcp/shellHome";
 import {
   announceOpenShellNetwork,
+  egressBoundIdentity,
   egressBoundSocketPath,
   egressSocketDir,
+  egressSocketIdentity,
   egressSocketPath,
   ensureEgressProxy,
   ensureScopedEgressProxy,
   netnsStartupScript,
   noteShellNetworkUnavailable,
+  recordEgressSocket,
   shellNetworkPolicy,
   shellProxyEnv,
 } from "#app/mcp/shellNetwork";
+import { credentialHideCommands } from "#app/mcp/workspaceCredentials";
 import { getTempDir, readTempDir } from "#app/utils/env";
 import { isolatedGitEnv } from "#app/utils/gitExec";
 import { log } from "#app/utils/log";
@@ -193,7 +197,7 @@ function detectSandboxMethod(): SandboxMethod {
 }
 
 /** the programs each sandbox method is made of. */
-const UNSHARE_PROGRAMS = ["unshare", "bash", "mount", "umount"] as const;
+const UNSHARE_PROGRAMS = ["unshare", "bash", "mount", "umount", "stat"] as const;
 const SUDO_UNSHARE_PROGRAMS = [
   "sudo",
   "env",
@@ -202,6 +206,7 @@ const SUDO_UNSHARE_PROGRAMS = [
   "setpriv",
   "mount",
   "umount",
+  "stat",
 ] as const;
 
 /**
@@ -266,39 +271,83 @@ const CONTAINER_SOCKETS = [
  * user the commands run as, so a command with a narrow allow-list could otherwise connect
  * to the socket of a proxy with a wider one. Inside the command's mount namespace this
  * binds `socketPath` (the one proxy it was given, if any) onto the mountpoint the relay
- * connects to (through a handle opened on it, so the path cannot be swapped between the
- * check and the bind), then covers the whole directory with an empty tmpfs. The bind comes
+ * connects to, then covers the whole directory with an empty tmpfs. The bind comes
  * first, while the socket is still visible, and survives the cover. A proxy started later is in a
  * directory the command no longer sees. The launch fails (status 125, as a seal that did not
- * take does) when either mount could not be made.
+ * take does) when a check or either mount could not be made.
  */
-export function proxySocketCover(mountBin: string, socketPath?: string): string {
+export function proxySocketCover(
+  bins: { mount: string; stat: string },
+  socketPath?: string,
+): string {
   const dir = shSingleQuote(egressSocketDir());
-  const mount = shSingleQuote(mountBin);
-  // The mountpoint sits where the sandboxed command's own user can write, and no directory
-  // is out of that user's reach: the command runs as the engine's uid under both launch
-  // methods, so the file cannot be made safe by where it is, only by when it is used. The
-  // command itself does not exist yet (bash runs this setup, then execs it), so the only
-  // processes that can touch the path are others of the same user outside this namespace.
-  // The path is therefore looked up exactly once: checked first (a regular file, not a link),
-  // opened read-only (`<` never creates or truncates, so a link swapped in before the open
-  // cannot make root create or change a file; a FIFO swapped in can only stall this one
-  // command until its step times out, which its own user could do anyway), checked
-  // again through the handle (not a link, the very file the handle is on, regular), and the
-  // bind is made onto the handle (`-c`: mount must not resolve it back to a path). Nothing
-  // looks the path up again, so no later swap can move the bind. The run made the file
-  // exclusively (see `makeMountpoint`), so one that was not made by it is never trusted.
-  const bound = shSingleQuote(egressBoundSocketPath());
-  const bind =
-    socketPath === undefined
-      ? ""
-      : [
-          `[ -f ${bound} ] && [ ! -L ${bound} ] || exit 125;`,
-          `exec 9<${bound} || exit 125;`,
-          `[ ! -L ${bound} ] && [ ${bound} -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] || exit 125;`,
-          `${mount} -c --bind ${shSingleQuote(socketPath)} /dev/fd/9 || exit 125; exec 9<&-; `,
-        ].join(" ");
-  return `${bind}${mount} -t tmpfs tmpfs ${dir} || exit 125;`;
+  const mount = shSingleQuote(bins.mount);
+  const cover = `${mount} -t tmpfs tmpfs ${dir} || exit 125;`;
+  if (socketPath === undefined) return cover;
+  return `${egressBindScript(bins, egressBoundSocketPath(), egressBoundIdentity(), socketPath)}${cover}`;
+}
+
+/**
+ * The root-side steps that bind `socketPath` onto `bound`.
+ *
+ * Both paths sit where the sandboxed command's own user can write, and no directory is out
+ * of that user's reach: the command runs as the engine's uid under both launch methods, so
+ * a file cannot be made safe by where it is, only by being checked as the very file the
+ * engine made. Any process of that user outside this namespace (one an earlier command or
+ * step left behind) can swap either path at any moment, so nothing is trusted by name:
+ *
+ *  - The mountpoint is looked up exactly once. It is opened read-only (`<` never creates or
+ *    truncates, so a link swapped in before the open cannot make root create or change a
+ *    file; a FIFO swapped in can only stall this one command until its step times out, which
+ *    its own user could do anyway), and the handle is then checked: it is a regular file,
+ *    the path is not a link and still names it, and it is `mountpointId`, the file the run
+ *    made. A path swapped before the open, or one swapped for any other file at all (even a
+ *    regular one the swapper owns), leaves the handle on a file that is not the run's, and
+ *    the launch fails. The bind is made onto the handle (`-c`: mount must not resolve it
+ *    back to a path), so a swap after the open moves nothing.
+ *  - The socket is a source that `mount` can only resolve by name, so it is checked on both
+ *    sides of the mount: it is not a link and is the file the engine recorded for it (see
+ *    `recordEgressSocket`) before, and what the mountpoint serves afterwards is that same
+ *    file. A swap that lands in between binds the wrong socket, and the second check fails
+ *    the launch rather than leaving it there.
+ *
+ * "The file the run made" is `device:inode` (`stat -c %d:%i`) and the type the engine saw (a
+ * socket for a proxy; a regular file for the capability probe's stand-in). A freed inode
+ * number can be handed to the next file made, so the engine keeps each recorded inode from
+ * being freed for the run: it holds the mountpoint open, and a proxy's listening socket pins
+ * its own, so a path unlinked and made again is a new inode, never the recorded one. (Neither
+ * file sits where the engine's user cannot change it; the open files are what protect them.)
+ * Where `stat` cannot print it, nothing matches and the launch fails.
+ */
+export function egressBindScript(
+  bins: { mount: string; stat: string },
+  boundPath: string,
+  mountpointId: string,
+  socketPath: string,
+): string {
+  const recorded = egressSocketIdentity(socketPath);
+  if (!mountpointId || recorded === undefined) {
+    throw new Error(
+      "the shell's network proxy socket was not made by this run; refusing to bind it",
+    );
+  }
+  const socketId = recorded.identity;
+  const typeTest = recorded.socket ? "-S" : "-f";
+  const mount = shSingleQuote(bins.mount);
+  const idOf = (path: string, follow: boolean) =>
+    `"$(${shSingleQuote(bins.stat)} ${follow ? "-L " : ""}-c %d:%i ${path})"`;
+  const bound = shSingleQuote(boundPath);
+  const socket = shSingleQuote(socketPath);
+  return [
+    `[ -f ${bound} ] && [ ! -L ${bound} ] || exit 125;`,
+    `exec 9<${bound} || exit 125;`,
+    `[ ! -L ${bound} ] && [ ${bound} -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] || exit 125;`,
+    `[ ${idOf("/dev/fd/9", true)} = ${shSingleQuote(mountpointId)} ] || exit 125;`,
+    `[ ! -L ${socket} ] && [ ${typeTest} ${socket} ] && [ ${idOf(socket, false)} = ${shSingleQuote(socketId)} ] || exit 125;`,
+    `${mount} -c --bind ${socket} /dev/fd/9 || exit 125;`,
+    `[ ${idOf(bound, true)} = ${shSingleQuote(socketId)} ] || exit 125;`,
+    "exec 9<&-; ",
+  ].join(" ");
 }
 
 function socketCleanup(bins: { mount: string }): string {
@@ -450,6 +499,8 @@ function buildFsMounts(repoDir: string, bins: { mount: string }): string {
     sealCommands(sealed, bins.mount),
     // after the seals, so the read-only mounts below the home survive in its copy
     homeSealCommands(runnerEnv.HOME, workspaces, bins.mount),
+    // after the home, so the covers sit on top of its mounts (workspaceCredentials.ts)
+    credentialHideCommands(liveEnv(), workspaces, bins.mount),
   ]
     .filter(Boolean)
     .join(" ");
@@ -709,7 +760,7 @@ function sandboxInvocation(
   // directory and an empty filesystem hides the directory (it exists before any command
   // starts, see `egressSocketDir`). A command with no route gets the cover and no socket.
   // Every launch method shares this `setup`, which runs as root before the privilege drop.
-  const proxyCover = net || offline ? proxySocketCover(root.mount, params.socketPath) : "";
+  const proxyCover = net || offline ? proxySocketCover(root, params.socketPath) : "";
   const relaySocket = net ? egressBoundSocketPath() : "";
   const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts} ${proxyCover} ${reenter}`;
   // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
@@ -811,6 +862,7 @@ function canIsolateNetwork(method: SandboxedMethod): boolean {
   // also proves that the runner can make the mounts that keep each command to its own proxy
   const stand = join(egressSocketDir(), "probe.sock");
   writeFileSync(stand, "");
+  recordEgressSocket(stand);
   const probe = sandboxInvocation(method, {
     command: "true",
     env: { PATH: runnerEnv.PATH },

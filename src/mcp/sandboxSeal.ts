@@ -257,8 +257,14 @@ function assertFdWithin(fd: number, realRoot: string, path: string, created: boo
  */
 export function mkdirWithin(root: string, dir: string): void {
   const realRoot = realpathSync.native(root);
-  const rel = relative(resolve(root), resolve(dir));
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+  // `dir` may name the tree by the root as given or by its resolved path (the root can itself
+  // be reached through a link, as a runner workspace under a linked parent is); the root is
+  // trusted, so only a link planted INSIDE it is refused, by the per-component check below
+  const leavesRoot = (r: string): boolean =>
+    r === ".." || r.startsWith(`..${sep}`) || isAbsolute(r);
+  let rel = relative(resolve(root), resolve(dir));
+  if (leavesRoot(rel)) rel = relative(realRoot, resolve(dir));
+  if (leavesRoot(rel)) {
     throw new Error(`${dir} is outside the workspace; refusing to create it`);
   }
   let current = realRoot;
@@ -554,7 +560,7 @@ export function within(child: string, parent: string): boolean {
 }
 
 /** `/a/b/c` → [`/a`, `/a/b`]: every directory above it, shallowest first, never `/` itself. */
-function ancestorsOf(path: string): string[] {
+export function ancestorsOf(path: string): string[] {
   const out: string[] = [];
   for (let dir = dirname(normalize(path)); dir !== "/" && dir !== "."; dir = dirname(dir)) {
     out.unshift(dir);
@@ -566,7 +572,7 @@ function ancestorsOf(path: string): string[] {
  * The exit status of a launch whose seal did not take: the command never runs. 125 is what
  * `env`, `timeout` and friends use for "the wrapper itself failed".
  */
-const SEAL_FAILED_STATUS = 125;
+export const SEAL_FAILED_STATUS = 125;
 
 /**
  * The shell commands, run as root inside the namespace before the privilege drop, that seal

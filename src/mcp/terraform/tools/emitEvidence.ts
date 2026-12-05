@@ -145,7 +145,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       // (the default compliance/ dir may not exist yet on a first run; the writer creates it)
       writeEmittedArtefact(ctx.toolState, cwd, target, bytes);
       // detached signature over the EXACT bytes written (builder is deterministic,
-      // so no canonicaliser) — verify with `arkwarden verify-evidence`.
+      // so no canonicaliser) — verify with `arkwarden-refactor verify-evidence`.
       if (signingKey)
         writeEmittedArtefact(ctx.toolState, cwd, sigPath, `${signBytes(bytes, signingKey)}\n`);
 

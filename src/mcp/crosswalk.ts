@@ -401,6 +401,9 @@ const CROSSWALK: CrosswalkRule[] = [
       // tokens again; "dialect" or "shadowed" as prose must not match.
       "cross-dialect-syntax",
       "shadowed-configuration-file",
+      // a resource name the vendor refuses is the same fact again: the declared
+      // baseline cannot be deployed as written.
+      "name-invalid",
     ],
     controls: [
       {

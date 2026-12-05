@@ -184,6 +184,35 @@ afterEach(() => {
 });
 
 describe("publishSignedEvidence", () => {
+  it("signs what each push was confirmed with, even when no emit tool wrote a file", async () => {
+    const confirmation = {
+      outcome: "accepted",
+      digest: `sha256:${"a".repeat(64)}`,
+      client: "claude-code",
+      at: "2026-12-05T10:00:00.000Z",
+      target: "origin/fix/s3",
+      commit: COMMIT,
+      action: "accept",
+    };
+    const state = { pushConfirmations: [confirmation] } as unknown as ToolState;
+    expect(await publish(state)).toBe("complete");
+
+    const body = JSON.parse(gunzipSync(posts()[0]?.body ?? Buffer.alloc(0)).toString("utf8"));
+    expect(JSON.parse(body.manifest).files).toEqual([
+      expect.objectContaining({ name: "arkwarden-push-confirmations.json", role: "document" }),
+    ]);
+    expect(body.sums).toContain("  arkwarden-push-confirmations.json\n");
+    const stored = JSON.parse(
+      puts()
+        .find((p) => p.path === "/storage/arkwarden-push-confirmations.json")
+        ?.body.toString("utf8") ?? "null",
+    );
+    expect(stored).toEqual({
+      schema: "arkwarden/push-confirmations/v1",
+      confirmations: [confirmation],
+    });
+  });
+
   it("signs the emitted files and uploads the bundle: POST, a PUT per file, complete", async () => {
     const outcome = await publish(
       toolState({ "arkwarden-evidence.json": REPORT, "notes.md": NOTES }),

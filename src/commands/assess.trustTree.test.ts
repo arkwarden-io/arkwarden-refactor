@@ -31,12 +31,12 @@ describe("arkwarden assess — the directory is untrusted unless the operator sa
   });
 
   it("marks the tree untrusted by default, so init/validate and tree-owned scanner config are not used", async () => {
-    await runAssessCli({ args: [dir, "--quiet"], prog: "arkwarden" });
+    await runAssessCli({ args: [dir, "--quiet"], prog: "arkwarden-refactor" });
     expect(untrustedTreeReason()).toMatch(/--trust-tree/);
   });
 
   it("leaves the tree trusted when --trust-tree is passed", async () => {
-    await runAssessCli({ args: [dir, "--quiet", "--trust-tree"], prog: "arkwarden" });
+    await runAssessCli({ args: [dir, "--quiet", "--trust-tree"], prog: "arkwarden-refactor" });
     expect(untrustedTreeReason()).toBeUndefined();
   });
 });

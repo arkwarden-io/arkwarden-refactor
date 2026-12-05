@@ -40,6 +40,9 @@ jobs:
       # "true" for a pull request whose head is in another repository (a fork).
       # A deleted fork has no head repo, which also reads as a fork here.
       FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      # "true" when the cross-repo App key is readable. Dependabot-triggered runs get no Actions
+      # secrets, so the key reads empty there and the sibling steps skip instead of failing.
+      HAS_CROSS_REPO_KEY: ${{ secrets.CROSS_REPO_APP_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,10 +145,13 @@ jobs:
       # mints a short-lived contents:read token for that repo alone, checks it out beside this
       # one (after lint and knip, so no scan sees it) and sets CROSS_REPO_REQUIRED, so a
       # missing sibling fails the comparison instead of skipping it. A fork run has none of
-      # this: it is gated on the trusted-run condition the other private steps use.
+      # this: it is gated on the trusted-run condition the other private steps use. A
+      # Dependabot run has the variable but no secrets, so it is also gated on the key being
+      # present: without it the sibling is not checked out, CROSS_REPO_REQUIRED stays empty and
+      # the contract tests skip, as they do on a fork.
       - name: Token for the sibling repo
         id: siblings
-        if: env.FORK_PR != 'true' && vars.CROSS_REPO_APP_CLIENT_ID != ''
+        if: env.FORK_PR != 'true' && vars.CROSS_REPO_APP_CLIENT_ID != '' && env.HAS_CROSS_REPO_KEY == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}

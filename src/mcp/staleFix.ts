@@ -5,6 +5,7 @@ import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { addFooter } from "#app/mcp/comment";
 import { runMode } from "#app/mcp/guardrails/paths";
+import { noteReadFrom } from "#app/mcp/outsiderText";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -553,6 +554,20 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
           // a human commit whose email isn't linked to a GitHub account (null
           // login) must NOT be mistaken for ArkWarden's bot and force-overwritten.
           const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
+          // the author names above are free text of whoever wrote a commit that is not the engine's:
+          // as with get_commit_info, only a signature GitHub verified ties a commit to an account
+          for (const c of cmp.data.commits ?? []) {
+            if (isBotCommit(c)) continue;
+            const signer =
+              c.commit?.verification?.verified === true && c.committer?.login !== "web-flow"
+                ? c.committer
+                : null;
+            await noteReadFrom(
+              ctx,
+              { login: signer?.login, type: signer?.type },
+              `the commits of pull request #${pr.number}`,
+            );
+          }
           const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
           const checks = await readChecksState(ctx, owner, repo, pr.head.sha);
           const checksState = checks.state;

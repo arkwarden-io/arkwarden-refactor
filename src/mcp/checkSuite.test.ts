@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analyzeLog, GetCheckSuiteLogsTool } from "#app/mcp/checkSuite";
 import type { ToolContext } from "#app/mcp/server";
+import { initToolState } from "#app/toolState";
 
 let tempDir = "";
 
@@ -22,7 +23,14 @@ async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolR
   return exec(params, {});
 }
 
-type WorkflowRun = { id: number; conclusion: string };
+type WorkflowRun = {
+  id: number;
+  conclusion: string;
+  actor?: { login: string; type: string } | null;
+  triggering_actor?: { login: string; type: string } | null;
+  head_repository?: { full_name: string } | null;
+  pull_requests?: { number: number }[] | null;
+};
 type Job = {
   id: number;
   name: string;
@@ -32,7 +40,21 @@ type Job = {
 };
 
 function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
+  const toolState = initToolState({ progressComment: undefined });
   const rest = {
+    pulls: {
+      get: vi.fn(async ({ pull_number }: { pull_number: number }) => ({
+        data: {
+          user: { login: pull_number === 9 ? "mallory" : "wes", type: "User" },
+          author_association: "NONE",
+        },
+      })),
+    },
+    repos: {
+      getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
+        data: { permission: username === "mallory" ? "read" : "write" },
+      })),
+    },
     actions: {
       listWorkflowRunsForRepo: { endpoint: "runs" },
       listJobsForWorkflowRun: { endpoint: "jobs" },
@@ -45,7 +67,9 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
     },
   };
   const paginate = vi.fn(async (endpoint: unknown) => {
-    if (endpoint === rest.actions.listWorkflowRunsForRepo) return runs;
+    if (endpoint === rest.actions.listWorkflowRunsForRepo) {
+      return runs.map((run) => ({ head_repository: { full_name: "octo/repo" }, ...run }));
+    }
     if (endpoint === rest.actions.listJobsForWorkflowRun) return jobs;
     throw new Error("unexpected paginate endpoint");
   });
@@ -53,8 +77,9 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
   const ctx = {
     octokit,
     repo: { owner: "octo", name: "repo" },
+    toolState,
   } as unknown as ToolContext;
-  return { ctx, octokit };
+  return { ctx, octokit, toolState };
 }
 
 beforeEach(() => {
@@ -295,6 +320,26 @@ describe("GetCheckSuiteLogsTool", () => {
     );
   });
 
+  it("keeps the tail of an oversized log behind a truncation marker, and a normal log whole", async () => {
+    const { ctx, octokit } = makeCtx(
+      [{ id: 1, conclusion: "failure" }],
+      [{ id: 11, name: "build", conclusion: "failure" }],
+    );
+    const head = "start-of-log\n";
+    const filler = `${"x".repeat(99)}\n`.repeat(100_000); // ~10 MB, over the cap
+    octokit.rest.actions.downloadJobLogsForWorkflowRun.mockResolvedValueOnce({
+      data: `${head}${filler}##[error] the real failure\n`,
+    });
+    await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+
+    const [logsDir] = logsDirs();
+    const written = readFileSync(join(tempDir, logsDir as string, "job-11.log"), "utf8");
+    expect(written.startsWith("[log truncated: the first ")).toBe(true);
+    expect(written).not.toContain("start-of-log");
+    expect(written.endsWith("##[error] the real failure\n")).toBe(true);
+    expect(written.length).toBeLessThan(8 * 1024 * 1024 + 300);
+  });
+
   it("skips a job whose log-URL request rejects", async () => {
     const { ctx, octokit } = makeCtx(
       [{ id: 1, conclusion: "failure" }],
@@ -309,5 +354,72 @@ describe("GetCheckSuiteLogsTool", () => {
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("failed_jobs: []");
+  });
+  it("marks the run when a failed run was pushed by somebody without write access", async () => {
+    const { ctx, toolState } = makeCtx(
+      [{ id: 1, conclusion: "failure", actor: { login: "mallory", type: "User" } }],
+      [{ id: 11, name: "build", conclusion: "failure" }],
+    );
+    await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    expect(toolState.untrustedTextReason).toMatch(
+      /CI logs of workflow run 1 written by @mallory.*no write access/,
+    );
+  });
+
+  it("leaves the run unmarked when the failed runs were pushed by a writer", async () => {
+    const { ctx, toolState } = makeCtx(
+      [{ id: 1, conclusion: "failure", actor: { login: "wes", type: "User" } }],
+      [{ id: 11, name: "build", conclusion: "failure" }],
+    );
+    await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    expect(toolState.untrustedTextReason).toBeUndefined();
+  });
+  describe("judges the source of the commit, not who started or re-ran the run", () => {
+    const failedJob = [{ id: 11, name: "build", conclusion: "failure" }];
+    const maintainer = { login: "wes", type: "User" };
+    const read = async (run: Omit<WorkflowRun, "id" | "conclusion">) => {
+      const { ctx, toolState, octokit } = makeCtx(
+        [{ id: 1, conclusion: "failure", ...run }],
+        failedJob,
+      );
+      await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+      return { toolState, octokit };
+    };
+
+    it("marks a fork's run that a maintainer re-ran", async () => {
+      const { toolState } = await read({
+        actor: maintainer,
+        triggering_actor: maintainer,
+        head_repository: { full_name: "mallory/repo" },
+      });
+      expect(toolState.untrustedTextReason).toMatch(
+        /CI logs of workflow run 1 \(from fork mallory\/repo\)/,
+      );
+    });
+
+    it("marks a run whose head repository is not known", async () => {
+      const { toolState } = await read({ actor: maintainer, head_repository: null });
+      expect(toolState.untrustedTextReason).toMatch(/head repository unknown/);
+    });
+
+    it("marks a same-repository run of a pull request an outsider wrote", async () => {
+      const { toolState } = await read({ actor: maintainer, pull_requests: [{ number: 9 }] });
+      expect(toolState.untrustedTextReason).toMatch(/of pull request #9 written by @mallory/);
+    });
+
+    it("leaves a same-repository run of a writer's pull request unmarked", async () => {
+      const { toolState } = await read({ actor: maintainer, pull_requests: [{ number: 3 }] });
+      expect(toolState.untrustedTextReason).toBeUndefined();
+    });
+
+    it("marks when the pull request's author cannot be read", async () => {
+      const { ctx, toolState, octokit } = makeCtx(
+        [{ id: 1, conclusion: "failure", actor: maintainer, pull_requests: [{ number: 3 }] }],
+        failedJob,
+      );
+      octokit.rest.pulls.get.mockRejectedValueOnce(new Error("404"));
+      await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+      expect(toolState.untrustedTextReason).toMatch(/author unknown/);
+    });
   });
 });

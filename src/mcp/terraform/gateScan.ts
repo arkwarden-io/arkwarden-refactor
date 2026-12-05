@@ -122,6 +122,8 @@ async function scanTree(
     downloadExternalModules: undefined,
     toolsNetwork: ctx.payload.toolsNetwork,
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
+    identifierStyle: ctx.payload.identifierStyle,
+    naming: ctx.payload.naming,
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
   });

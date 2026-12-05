@@ -11,7 +11,7 @@
  * check. Lower-severity findings are still reported (and counted) — just not
  * gated — matching the Checkov/tfsec "baseline + severity gate" convention.
  *
- * `arkwarden assess --write-baseline` writes the file. Each write also keeps a
+ * `arkwarden-refactor assess --write-baseline` writes the file. Each write also keeps a
  * resolved ledger: keys an earlier baseline accepted and a later scan no longer
  * found, so a finding the team fixed is named as reintroduced if it returns.
  *

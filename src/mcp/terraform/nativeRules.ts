@@ -78,6 +78,9 @@ export const UNTYPED_VARIABLE = "untyped-variable";
 export const UNDOCUMENTED_VARIABLE = "undocumented-variable";
 export const UNDOCUMENTED_OUTPUT = "undocumented-output";
 export const REPEATED_LITERAL = "repeated-literal";
+export const IDENTIFIER_STYLE = "identifier-style";
+export const NAME_INVALID = "name-invalid";
+export const NAME_OFF_CONVENTION = "name-off-convention";
 
 export const NATIVE_RULES: readonly NativeRule[] = [
   {
@@ -380,6 +383,60 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "directory's scope, and the same value in twelve environment roots is twelve one-shot " +
       "values, not a repetition",
   },
+  {
+    id: IDENTIFIER_STYLE,
+    title: "Block label is not snake_case or repeats its type",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "the label of this `resource`, `data` or `module` block is not lower-case words joined by " +
+      'underscores, or contains its own type (`aws_instance` "aws_instance_web"), against the ' +
+      "naming style HashiCorp, Google Cloud and AWS all publish. Reported only when the repository " +
+      "sets `identifier_style: snake_case`",
+    doesNotAssert:
+      "that the configuration is wrong or that a rename is safe without its `moved {}` block — a " +
+      "label is the state address, so the rename is proven by a plan that shows no change. Variable " +
+      "and output names are not judged: they are a module's interface, and renaming one breaks " +
+      "callers this scan cannot see. Cloud resource names are a different question",
+  },
+  {
+    id: NAME_INVALID,
+    title: "Cloud resource name breaks the vendor's length or character rule",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "the literal `name` of this Azure resource breaks the length or character rule Microsoft " +
+      "publishes for its resource type, so Azure refuses it and the apply fails. Reported only when " +
+      "the repository has a `naming:` block in .arkwarden.yml",
+    doesNotAssert:
+      "anything about a name built from variables or functions, which this scan cannot know, or " +
+      "about a resource type for which Microsoft publishes no rule; whether the name is also " +
+      "unique where it must be is for the apply to say",
+  },
+  {
+    id: NAME_OFF_CONVENTION,
+    title: "Cloud resource name departs from the repository's naming convention",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "the literal `name` of this Azure resource does not contain Microsoft's abbreviation for its " +
+      "type, or does not match the pattern the repository's `naming:` block sets. Reported only " +
+      "when that block names a preset or a pattern",
+    doesNotAssert:
+      "that the name is wrong or that renaming is safe: a convention is the team's choice, and " +
+      "renaming an existing cloud resource usually replaces it, so the finding is a fix only for a " +
+      "resource the plan shows as new",
+  },
+];
+
+/**
+ * The rules that run only when the repository turns them on. Off, they report
+ * nothing, and [[standardsReport]] must not read that silence as conforming.
+ */
+export const OPT_IN_RULES: readonly string[] = [
+  IDENTIFIER_STYLE,
+  NAME_INVALID,
+  NAME_OFF_CONVENTION,
 ];
 
 /**

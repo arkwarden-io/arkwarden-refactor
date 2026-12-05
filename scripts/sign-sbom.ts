@@ -5,7 +5,7 @@
  * bind the SBOM to *this build*; this adds an offline, key-based signature verifiable
  * with nothing but the public key, mirroring Cloud's `EVIDENCE_SIGNING_KEY` story and
  * reusing the exact same primitive as the action's runtime evidence signing
- * (`src/mcp/terraform/signing.ts`, verified by `arkwarden verify-evidence`).
+ * (`src/mcp/terraform/signing.ts`, verified by `arkwarden-refactor verify-evidence`).
  *
  * Produces two sibling files next to the SBOM:
  *   - `arkwarden.cdx.json.sig`      — the base64 detached Ed25519 signature over the

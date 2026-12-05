@@ -3,7 +3,7 @@
 Almost everything ArkWarden reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Twenty-one findings are the exception, because no upstream scanner can produce them. They carry
+Twenty-four findings are the exception, because no upstream scanner can produce them. They carry
 `source: arkwarden` and a `rule_id` of `arkwarden:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -675,17 +675,116 @@ The key is classified **gate-relevant**, so on a pull request it is read from th
 than the PR's own head. Raising it hides findings, and "can hide a finding" — not "can hide a
 *gating* finding" — is the test that classification has to pass.
 
+## `identifier-style` — band `advisory`, off by default
+
+A `resource`, `data` or `module` label that is not lower-case words joined by underscores, or that
+contains its own type (`resource "aws_instance" "aws_instance_web"`). HashiCorp's style guide,
+Google Cloud's Terraform best practices and AWS Prescriptive Guidance all publish the same style.
+
+### Off until the repository opts in
+
+Set `identifier_style: snake_case` (the action input or `.arkwarden.yml`). A first scan of an
+inherited estate would otherwise report most of its resources, and a team with a house style of its
+own has done nothing wrong. While it is off the rule reports nothing, and the standards report leaves
+it out of every list rather than counting its silence as conforming. The key is **gate-relevant**: a
+pull request cannot turn it off for its own run.
+
+### The fix is a rename the plan proves
+
+A label is the state address, so renaming it alone would plan a destroy and a create. Each finding
+names the new label and the `moved {}` block that carries the state across (Terraform 1.1+,
+OpenTofu 1.6+):
+
+```hcl
+resource "aws_instance" "web_server" { … }
+
+moved {
+  from = aws_instance.WebServer
+  to   = aws_instance.web_server
+}
+```
+
+The plan must show no change; the destroy/replace guardrail refuses one that does. A data source
+holds no state to move, so its rename needs no `moved {}` block. A suggestion is withheld when it
+would collide with a label already used in the directory, or with another suggestion.
+
+### What it does not judge
+
+Variable and output names: they are a module's interface, and callers, `.tfvars` files and
+`terraform_remote_state` readers use them, so a rename breaks code this scan cannot see. Nor cloud
+resource names (the `name` argument), which are a different question: renaming those usually
+replaces the resource.
+
+---
+
+## `name-invalid` (band `verified`) and `name-off-convention` (band `advisory`), off by default
+
+Both read the cloud name a resource is given, its `name` argument, which is a different thing from
+the Terraform label `identifier-style` judges. They cover Azure today, from
+[`@arkwarden/nomenclature`](https://github.com/arkwarden-io/arkwarden-nomenclature): the lengths,
+characters and abbreviations Microsoft publishes, one entry per `azurerm` resource type.
+
+### Off until the repository opts in
+
+Both run only when `.arkwarden.yml` has a `naming:` block:
+
+```yaml
+naming:
+  preset: azure-caf                                       # Microsoft's abbreviations
+  pattern: "{abbr}-{workload}-{env}-{region}-{instance}"  # or the team's own convention
+  env: [dev, test, prod]
+  regions: { uksouth: uks, westeurope: weu }
+  exempt: ["azurerm_resource_group.legacy_*"]
+```
+
+`naming: {}` turns on `name-invalid` alone. `name-off-convention` also needs a `preset` or a
+`pattern`. A pattern takes `{abbr}` (Microsoft's abbreviation for the type), `{workload}` (any
+word), `{env}` (one of `env`, or any word), `{region}` (the code `regions` gives the resource's
+`location`, or any code listed) and `{instance}` (digits). Where the vendor allows no dashes, as for
+a storage account, the same words run together also match. `exempt` takes resource addresses, exact
+or ending in `*`.
+
+The block has no action input. On a pull request it is read from the base ref, like the other keys
+that can hide a finding, so a change cannot switch the rules off for its own review.
+
+### `name-invalid`: a name Azure refuses
+
+A literal name that breaks the length or character rule Microsoft publishes for its type. Azure
+refuses it, so the apply fails. It is `verified` because nothing about it is a judgement, and the
+fix is safe for the same reason: no resource can exist under a name Azure never accepted, so changing
+it replaces nothing. It cites `change-control` for the reason the dialect rules do: the declared
+baseline cannot be deployed as written.
+
+### `name-off-convention`: a name the team's convention does not allow
+
+With `preset: azure-caf`, the name must contain Microsoft's abbreviation for the type as one of its
+dash-separated words (`kv-app-prod`, `app-prod-kv`), or start with it when it has no separators
+(`stappprod001`). The order of the other words is not judged. Where the abbreviation depends on the
+resource's arguments (`kind = "OpenAI"` makes a cognitive account `oai`), the arguments decide.
+
+It is `advisory` and `style`: a convention is the team's choice. Renaming an existing cloud resource
+usually destroys and recreates it, so the finding is a fix only while the plan shows the resource as
+new; a plan that shows a replacement must not go ahead. For a resource that already exists, add its
+address to `exempt`.
+
+### What neither judges
+
+A name built from variables, locals or functions: this scan reads source, and the value is only known
+at plan time. Resource types for which Microsoft publishes no rule or no abbreviation: an unknown is
+never reported as a pass or a failure. Whether a name is unique where it must be (globally, for a
+storage account): only the apply can say.
+
 ---
 
 ## Compliance mapping
 
-Fifteen of the twenty-one map through the crosswalk like any other finding; the six `style` rules
+Sixteen of the twenty-four map through the crosswalk like any other finding; the eight `style` rules
 deliberately map to nothing, for the reason their own section gives. `hardcoded-secret-argument`,
 `secret-persisted-to-state` and `committed-state-file` all land on the existing `secrets-management`
 theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`) — the credential is in git, the value reaches state, the
 state reaches git; the two governance rules
-land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules — a tree no
-binary can apply, and a file the runner never loads, are both cases where the declared baseline is
+land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules and `name-invalid` — a tree no
+binary can apply, a file the runner never loads and a name the cloud refuses are all cases where the declared baseline is
 not what gets deployed; `deprecated-state-locking`, `deprecated-s3-bucket-argument`, `superseded-resource-type` and the
 four version-requirement rules all land on `patch-currency` (`SI-2`, `SA-22`) — a mechanism with an
 announced end date is exactly what `SA-22` (unsupported components) is for, and a dependency whose
@@ -694,7 +793,7 @@ theme rather than matched into it, for the two opposite reasons their own sectio
 out to CSF 2.0, the DORA RTS and the NCSC CAF automatically through the 800-53 spine.
 
 `legacy-interpolation`, `legacy-block-assignment`, `untyped-variable`, `undocumented-variable`,
-`undocumented-output` and `repeated-literal` cite no control, and the registry test asserts that
+`undocumented-output`, `repeated-literal`, `identifier-style` and `name-off-convention` cite no control, and the registry test asserts that
 they cite none.
 
 `change-control` maps to **no** UK starter-pack control: Cyber Essentials and the NCSC Cloud Security

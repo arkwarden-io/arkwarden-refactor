@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: ArkWarden version
-      description: The action ref or `arkwarden` CLI version (e.g. `@v0.1.1` or `main`).
+      description: The action ref or `arkwarden-refactor` CLI version (e.g. `@v0.1.1` or `main`).
     validations:
       required: true
   - type: dropdown

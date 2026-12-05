@@ -1,3 +1,4 @@
+import { existsSync, symlinkSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,41 @@ describe("learnings tmpfile round-trip", () => {
 
     expect(await readFile(path, "utf8")).toBe(current);
     expect(await readLearningsFile(path)).toBe(current);
+  });
+
+  it("does not write the seed through a link planted at the learnings path", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "arkwarden-learnings-outside-"));
+    try {
+      const victim = join(outside, "victim.txt");
+      await writeFile(victim, "keep me");
+      symlinkSync(victim, learningsFilePath(dir));
+
+      await expect(seedLearningsFile({ tmpdir: dir, current: "## Facts" })).rejects.toThrow();
+
+      expect(await readFile(victim, "utf8")).toBe("keep me");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("does not create a file through a dangling link at the learnings path", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "arkwarden-learnings-outside-"));
+    try {
+      const missing = join(outside, "not-yet.txt");
+      symlinkSync(missing, learningsFilePath(dir));
+
+      await expect(seedLearningsFile({ tmpdir: dir, current: "## Facts" })).rejects.toThrow();
+
+      expect(existsSync(missing)).toBe(false);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("rewrites an existing regular learnings file in place", async () => {
+    await writeFile(learningsFilePath(dir), "old");
+    const path = await seedLearningsFile({ tmpdir: dir, current: "new" });
+    expect(await readFile(path, "utf8")).toBe("new");
   });
 
   it("seeds an empty file when the repo has no learnings yet, round-trip is empty string", async () => {

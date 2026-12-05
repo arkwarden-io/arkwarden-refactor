@@ -10,8 +10,9 @@ import {
   type PrData,
 } from "#app/mcp/checkout";
 import type { ToolContext } from "#app/mcp/server";
-import type { ToolResult } from "#app/mcp/shared";
+import { type ArkwardenTool, guardOutwardWrite, type ToolResult } from "#app/mcp/shared";
 import { resetTreeTrust, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import type { ToolState } from "#app/toolState";
 
 const mocks = vi.hoisted(() => ({
   $: vi.fn<(cmd: string, args: string[], opts?: unknown) => string>(),
@@ -200,7 +201,10 @@ type FakeOctokit = {
   paginate: ReturnType<typeof vi.fn>;
   rest: {
     pulls: { get: ReturnType<typeof vi.fn>; listFiles: Record<string, never> };
-    repos: { compareCommits: ReturnType<typeof vi.fn> };
+    repos: {
+      compareCommits: ReturnType<typeof vi.fn>;
+      getCollaboratorPermissionLevel: ReturnType<typeof vi.fn>;
+    };
     git: {
       createRef: ReturnType<typeof vi.fn>;
       deleteRef: ReturnType<typeof vi.fn>;
@@ -213,7 +217,12 @@ function makeOctokit(): FakeOctokit {
     paginate: vi.fn(async () => []),
     rest: {
       pulls: { get: vi.fn(), listFiles: {} },
-      repos: { compareCommits: vi.fn() },
+      repos: {
+        compareCommits: vi.fn(),
+        getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
+          data: { permission: username === "mallory" ? "read" : "write" },
+        })),
+      },
       git: {
         createRef: vi.fn(async () => ({ data: {} })),
         deleteRef: vi.fn(async () => ({ data: {} })),
@@ -665,6 +674,9 @@ describe("checkout_pr tool", () => {
         maintainer_can_modify: true,
         head: { sha: HEAD_SHA, ref: "feature", repo: { full_name: "o/r" } },
         base: { ref: "main", repo: { full_name: "o/r" } },
+        ...(over.prAuthor
+          ? { user: { login: over.prAuthor, type: "User" }, author_association: "NONE" }
+          : {}),
       },
     });
     octokit.paginate.mockResolvedValue(PR_FILES);
@@ -785,6 +797,43 @@ describe("checkout_pr tool", () => {
     });
     const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
     expect(result.isError).toBe(true);
+  });
+
+  it("marks the run when the PR it returns was written by somebody without write access", async () => {
+    toolDispatch({ "git symbolic-ref --short HEAD": "main" });
+    const { ctx, toolState } = makeToolCtx({
+      initialHead: { kind: "branch", name: "main" },
+      prAuthor: "mallory",
+    });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBeUndefined();
+    expect(toolState.untrustedTextReason).toMatch(
+      /pull request #5 written by @mallory \(none\), who has no write access/,
+    );
+    // the checkout itself still works, and the GitHub-writing tools now refuse
+    const guarded = guardOutwardWrite(
+      toolState as unknown as ToolState,
+      {
+        name: "add_labels",
+        mutates: true,
+        reach: "github",
+        execute: vi.fn(),
+      } as unknown as ArkwardenTool,
+    );
+    const refused = await runTool(guarded, {});
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain("add_labels blocked: this run read pull request #5");
+  });
+
+  it("leaves the run unmarked when the PR was written by somebody with write access", async () => {
+    toolDispatch({ "git symbolic-ref --short HEAD": "main" });
+    const { ctx, toolState } = makeToolCtx({
+      initialHead: { kind: "branch", name: "main" },
+      prAuthor: "wes",
+    });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBeUndefined();
+    expect(toolState.untrustedTextReason).toBeUndefined();
   });
 
   it("checks out a PR end to end and writes the formatted diff", async () => {

@@ -35,7 +35,7 @@ compliance/documentation tool family (until the site page catches up):
   session, the bundle also carries its
   `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
   statement. Signed with a detached Ed25519 `.sig` when `ARKWARDEN_SIGNING_KEY`
-  is set, verifiable offline with `arkwarden verify-evidence <bundle> <sig> <pubkey>`.
+  is set, verifiable offline with `arkwarden-refactor verify-evidence <bundle> <sig> <pubkey>`.
 - `create_pull_request_review` — the review submission. Three mechanical guards sit in front of
   GitHub: a comment whose line misses the diff is **re-anchored** from the verbatim `existing_code`
   snippet when that text occurs exactly once (ambiguous or absent, and it drops as before); a
@@ -64,7 +64,7 @@ compliance/documentation tool family (until the site page catches up):
   resources in one file stay distinct alerts across edits. When `.arkwarden.baseline.json` has a
   resolved ledger, a finding it records as fixed comes back under `reintroduced` (and a SARIF
   `reintroduced` property) — still an ordinary finding that gates as any new one. Create and
-  refresh the baseline with `arkwarden assess --write-baseline`; each write records the accepted
+  refresh the baseline with `arkwarden-refactor assess --write-baseline`; each write records the accepted
   keys that are now gone. Among groups of equal severity, `groups` are ordered reintroduced →
   new in a changed file → new → changed → already accepted, with the band on each group's
   `priority`.
@@ -207,7 +207,7 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`arkwarden:` findings)
 
-Twenty-one findings ArkWarden produces itself, because no upstream scanner can. They appear as
+Twenty-four findings ArkWarden produces itself, because no upstream scanner can. They appear as
 ordinary concerns with `source: arkwarden`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
@@ -232,14 +232,17 @@ asserts and what it deliberately does not.
 | `unpinned-required-version` | verified | `fail` | A root's `required_version` admits more than one CLI **major** (`>= 0.12`, an unbounded `>= 1.5`), so state written by a newer major cannot be read by an older one. `~> 1.9` floats within one major and is not reported. |
 | `unpinned-module-version` | verified | `fail` | A registry `module {}` call admits more than one major (or carries no `version`), so a later `init` can adopt a new major of the module with no commit in the repo. Git modules pin by `?ref=` and are not judged here. The push guardrail covers constraints a run CHANGES; this covers the ones a codebase arrived with. |
 | `superseded-resource-type` | advisory | `not-code-verifiable` | The configuration declares a type its ecosystem has moved past — `aws_launch_configuration`, `aws_elb`, or `data "template_file"`. Never an equivalence-proven relocation: each migration alters the resource set. |
+| `name-invalid` | verified | `fail` | Off unless `.arkwarden.yml` has a `naming:` block. The literal `name` of an Azure resource breaks the length or character rule Microsoft publishes for its type, so Azure refuses it and the apply fails. No resource can exist under that name, so the fix replaces nothing. Names built from variables are skipped. |
 | `legacy-interpolation` | advisory | `not-code-verifiable` | A whole string is one interpolation (`"${expr}"`), the HCL 0.11 form, **in a position `terraform fmt` does not reach** — inside a map literal, list, call or conditional. Positions fmt rewrites itself are deliberately silent. |
 | `legacy-block-assignment` | advisory | `not-code-verifiable` | A known map argument (`config`, `vars`) is written with 0.11 block syntax instead of `= {`. |
 | `untyped-variable` | advisory | `not-code-verifiable` | A `variable` declares no `type`. Applies to roots as well as modules — a type is a validation contract, not documentation. |
 | `undocumented-variable` | advisory | `not-code-verifiable` | A **module's** `variable` carries no `description`. Roots are out of scope: nothing consumes their interface. |
 | `undocumented-output` | advisory | `not-code-verifiable` | A **module's** `output` carries no `description`. |
 | `repeated-literal` | advisory | `not-code-verifiable` | The same string appears as a VALUE ≥ `repeated_literal_threshold` times (default 3) in ONE directory, so the copies can drift apart. Block labels, map keys, `terraform{}` contents and interpolated strings never count. |
+| `identifier-style` | advisory | `not-code-verifiable` | Off unless `identifier_style: snake_case`. A `resource`, `data` or `module` label is not snake_case or repeats its type; the finding names the new label and the `moved {}` block, so the rename plans as no change. |
+| `name-off-convention` | advisory | `not-code-verifiable` | Off unless the `naming:` block sets a `preset` (`azure-caf`: Microsoft's abbreviation, such as `kv` or `st`, appears in the name) or a `pattern` (`{abbr}-{workload}-{env}-{region}-{instance}`). Renaming an existing cloud resource usually replaces it, so the finding is a fix only for a resource the plan shows as new. |
 
-The six `style` rules at the bottom are the one group that cites **no** compliance control, and the
+The eight `style` rules at the bottom (all but `name-invalid`, which is placed with its kind) are the one group that cites **no** compliance control, and the
 registry test asserts they cite none — a missing `description` is not a control question, and forcing
 a citation would be worse than an empty one.
 

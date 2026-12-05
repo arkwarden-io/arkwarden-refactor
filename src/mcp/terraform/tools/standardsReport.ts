@@ -55,7 +55,10 @@ export function TerraformStandardsReportTool(ctx: LocalToolContext) {
           note: "no `.tf` files found in the workspace — nothing to report on",
         });
       }
-      const report = await standardsReport(cwd);
+      const report = await standardsReport(cwd, {
+        identifierStyle: ctx.payload.identifierStyle,
+        naming: ctx.payload.naming,
+      });
       scanSessionOf(ctx.toolState).standardsReport = report;
       log.info(
         `» terraform_standards_report: ${report.summary.violations} violation(s), ` +

@@ -205,7 +205,7 @@ makes that visible in the artefact. Inside the namespace the scanner's own conne
 route, but it can still leave something behind for a process outside it to act on later.
 
 **Supply chain of our own release.** Each release ships a CycloneDX SBOM with a detached Ed25519
-signature, verifiable offline with `arkwarden verify-evidence`. `npm publish --provenance` and
+signature, verifiable offline with `arkwarden-refactor verify-evidence`. `npm publish --provenance` and
 build-provenance attestation are wired and gate on repository visibility. A CI job diffs Trivy
 scans of the merge base against the branch to block a newly-vulnerable dependency
 ([`scripts/dep-cve-gate.ts`](scripts/dep-cve-gate.ts)).
@@ -348,7 +348,7 @@ against. It is not a benchmark, and it does not predict recall or precision on r
 
 - **Run.** The `Eval scan` workflow, run `37512518505`, 2026-10-06, on pull request #75 (merged the
   same day).
-- **Toolchain.** Terraform 1.16.4 (`fmt` and `validate`), TFLint 0.64.0, Trivy 0.74.0, Checkov
+- **Toolchain.** Terraform 1.17.3 (`fmt` and `validate`), TFLint 0.66.0, Trivy 0.74.0, Checkov
   3.3.22 — the pins the shipped image uses — plus the Action's own native rules at that commit.
 - **What is counted.** Recall is declared defects detected at or above their declared minimum
   severity, over the declared defects a covering scanner ran for. Precision is matched findings over
