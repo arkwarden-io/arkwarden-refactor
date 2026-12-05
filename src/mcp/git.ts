@@ -25,7 +25,7 @@ import {
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
-import { assertNoOutsiderText } from "#app/mcp/outsiderText";
+import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";

@@ -2,7 +2,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { FastMCP, Tool } from "fastmcp";
 import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer";
-import { assertNoOutsiderText } from "#app/mcp/outsiderText";
+import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
 import { formatJsonValue, log } from "#app/utils/cli";
