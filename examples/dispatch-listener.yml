@@ -101,7 +101,7 @@ jobs:
         with:
           terraform_version: 1.17.3
           terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
-      - uses: terraform-linters/setup-tflint@1cf010d3c7aef302051ccdb68c14c5dc2efa34ef # v6.3.1
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
           tflint_version: v0.66.0
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
@@ -171,6 +171,6 @@ jobs:
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('arkwarden.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
-        uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: arkwarden.sarif
