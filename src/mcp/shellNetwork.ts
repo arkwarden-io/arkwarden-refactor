@@ -130,7 +130,9 @@ let proxyDir: string | undefined;
 let boundSocket: string | undefined;
 let boundIdentity: string | undefined;
 /** the file each proxy socket was when the run started it, by path (see {@link recordEgressSocket}). */
-const socketIdentities = new Map<string, string>();
+const socketIdentities = new Map<string, EgressFile>();
+/** the mountpoint, held open for the run so its inode cannot be freed and handed to another file. */
+let boundFd: number | undefined;
 const scoped = new Map<string, Promise<EgressProxy>>();
 const scopedStarted = new Map<string, EgressProxy>();
 let unavailable: string | undefined;
@@ -144,17 +146,23 @@ function socketDir(): string {
   return mkdtempSync(join(tmpdir(), "iw-egress-"));
 }
 
+/** a file the run made: `device:inode` (as `stat -c %d:%i` prints it) and whether it is a socket. */
+export interface EgressFile {
+  identity: string;
+  socket: boolean;
+}
+
 /**
- * `device:inode:change time`, the way `stat -c %d:%i:%.9Z` prints it. An inode number alone is
- * not an identity: the filesystem hands a freed number to the next file made, so a path
- * unlinked and made again can come back with the same one. The change time (to the
- * nanosecond) cannot be set backwards by the engine's user, so a file made after this one
- * never carries this one's.
+ * `device:inode`. An inode number alone is not an identity if a freed one can be handed to the
+ * next file made, so each file named is kept from being freed for the run: the mountpoint by
+ * a descriptor the engine holds open (see {@link makeMountpoint}), each proxy socket by the
+ * proxy listening on it (a bound unix socket pins its inode even once the path is unlinked).
+ * The launcher also requires the type the engine saw. No timestamp is part of it: the engine's
+ * own user can change them on files it owns, and a runner's `stat` may not print them the way
+ * Node reads them.
  */
-function identityOf(st: { dev: bigint; ino: bigint; ctimeNs: bigint }): string {
-  const seconds = st.ctimeNs / 1_000_000_000n;
-  const nanos = (st.ctimeNs % 1_000_000_000n).toString().padStart(9, "0");
-  return `${st.dev}:${st.ino}:${seconds}.${nanos}`;
+function identityOf(st: { dev: bigint; ino: bigint }): string {
+  return `${st.dev}:${st.ino}`;
 }
 
 /**
@@ -165,11 +173,16 @@ function identityOf(st: { dev: bigint; ino: bigint; ctimeNs: bigint }): string {
 function makeMountpoint(path: string): string {
   for (let attempt = 0; ; attempt++) {
     try {
+      // the descriptor stays open for the run (close-on-exec, so no child has it): a file that
+      // is unlinked while a descriptor is open keeps its inode number, so no other file gets it
       const fd = openSync(path, "wx", 0o600);
       try {
-        return identityOf(fstatSync(fd, { bigint: true }));
-      } finally {
+        const identity = identityOf(fstatSync(fd, { bigint: true }));
+        boundFd = fd;
+        return identity;
+      } catch (err) {
         closeSync(fd);
+        throw err;
       }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) throw err;
@@ -234,13 +247,14 @@ export function egressBoundIdentity(): string {
  * user swapped for a link, or for another proxy's socket, is never bound. Returns the identity.
  */
 export function recordEgressSocket(path: string): string {
-  const identity = identityOf(lstatSync(path, { bigint: true }));
-  socketIdentities.set(path, identity);
-  return identity;
+  const st = lstatSync(path, { bigint: true });
+  const file = { identity: identityOf(st), socket: st.isSocket() };
+  socketIdentities.set(path, file);
+  return file.identity;
 }
 
 /** the identity {@link recordEgressSocket} noted for `path`, if the run made that socket. */
-export function egressSocketIdentity(path: string): string | undefined {
+export function egressSocketIdentity(path: string): EgressFile | undefined {
   return socketIdentities.get(path);
 }
 
@@ -353,6 +367,8 @@ export async function resetShellNetwork(): Promise<void> {
   proxyDir = undefined;
   boundSocket = undefined;
   boundIdentity = undefined;
+  if (boundFd !== undefined) closeSync(boundFd);
+  boundFd = undefined;
   socketIdentities.clear();
 }
 

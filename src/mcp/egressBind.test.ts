@@ -28,7 +28,6 @@ let bound: string;
 let socket: string;
 let wider: string;
 let mountpointId: string;
-let recorded: string;
 let bins: { mount: string; stat: string };
 let log: string;
 let servers: Server[] = [];
@@ -40,10 +39,7 @@ const listen = (path: string) =>
     server.listen(path, resolve);
   });
 
-const pause = () => new Promise((resolve) => setTimeout(resolve, 25));
-
-const idOf = (path: string) =>
-  execFileSync(STAT, ["-L", "-c", "%d:%i:%.9Z", path]).toString().trim();
+const idOf = (path: string) => execFileSync(STAT, ["-L", "-c", "%d:%i", path]).toString().trim();
 
 /**
  * A stand-in for `mount -c --bind <source> /dev/fd/9`: writes down which file the handle is on
@@ -57,7 +53,7 @@ function fakeMount(): string {
     path,
     [
       "#!/bin/bash",
-      `echo "$(${STAT} -L -c %d:%i:%.9Z /dev/fd/9) $3" >> ${log}`,
+      `echo "$(${STAT} -L -c %d:%i /dev/fd/9) $3" >> ${log}`,
       'if [ -n "$BEFORE_BIND" ]; then eval "$BEFORE_BIND"; fi',
       'ln -sf "$3" "$BOUND"',
       "",
@@ -91,7 +87,7 @@ describe.skipIf(process.platform !== "linux")("binding the egress proxy socket",
     await listen(socket);
     await listen(wider);
     mountpointId = idOf(bound);
-    recorded = recordEgressSocket(socket);
+    recordEgressSocket(socket);
     recordEgressSocket(wider);
     bins = { mount: fakeMount(), stat: STAT };
   });
@@ -160,34 +156,31 @@ describe.skipIf(process.platform !== "linux")("binding the egress proxy socket",
   });
 
   it("refuses a socket path swapped for a new socket, and never mounts", async () => {
-    await pause();
     rmSync(socket);
     await listen(socket);
     expect(await run()).toBe(125);
     expect(bindings()).toEqual([]);
   });
 
-  it("refuses a socket path that names the recorded inode again, which a freed inode number can do", async () => {
-    // the same inode, the same type, put back after it was unlinked: only the change time differs
-    const kept = join(dir, "kept");
-    linkSync(socket, kept);
-    rmSync(socket);
-    await pause();
-    linkSync(kept, socket);
-    expect(idOf(socket).split(":").slice(0, 2)).toEqual(recorded.split(":").slice(0, 2));
-    expect(await run()).toBe(125);
-    expect(bindings()).toEqual([]);
-  });
-
-  it("refuses a mountpoint that is the run's inode again but not the file the run made", async () => {
-    const kept = join(dir, "kept");
-    linkSync(bound, kept);
+  it("binds the capability probe's stand-in, a regular file, and refuses a socket put in its place", async () => {
+    const stand = join(dir, "probe.sock");
+    writeFileSync(stand, "");
+    recordEgressSocket(stand);
+    const script = egressBindScript(bins, bound, mountpointId, stand);
+    const launch = () =>
+      new Promise<number | null>((resolve) => {
+        spawn(BASH, ["-c", `${script} exit 0`], {
+          env: { PATH: "/usr/bin:/bin", BOUND: bound },
+          stdio: "ignore",
+        }).on("close", resolve);
+      });
+    expect(await launch()).toBe(0);
     rmSync(bound);
-    await pause();
-    linkSync(kept, bound);
-    expect(idOf(bound).split(":").slice(0, 2)).toEqual(mountpointId.split(":").slice(0, 2));
-    expect(await run()).toBe(125);
-    expect(bindings()).toEqual([]);
+    writeFileSync(bound, "");
+    mountpointId = idOf(bound);
+    rmSync(stand);
+    await listen(stand);
+    expect(await launch()).toBe(125);
   });
 
   it("fails the launch when the socket is swapped between the checks and the mount", async () => {

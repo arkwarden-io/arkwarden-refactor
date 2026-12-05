@@ -310,11 +310,13 @@ export function proxySocketCover(
  *    file. A swap that lands in between binds the wrong socket, and the second check fails
  *    the launch rather than leaving it there.
  *
- * "The file the run made" is `device:inode:change time` (`stat -c %d:%i:%.9Z`), and the socket
- * must be a socket: a filesystem hands a freed inode number to the next file made, so a path
- * unlinked and made again can match on the inode alone, but not on the change time, which
- * the engine's user cannot set backwards. Where `stat` cannot print it, nothing matches and
- * the launch fails.
+ * "The file the run made" is `device:inode` (`stat -c %d:%i`) and the type the engine saw (a
+ * socket for a proxy; a regular file for the capability probe's stand-in). A freed inode
+ * number can be handed to the next file made, so the engine keeps each recorded inode from
+ * being freed for the run: it holds the mountpoint open, and a proxy's listening socket pins
+ * its own, so a path unlinked and made again is a new inode, never the recorded one. (Neither
+ * file sits where the engine's user cannot change it; the open files are what protect them.)
+ * Where `stat` cannot print it, nothing matches and the launch fails.
  */
 export function egressBindScript(
   bins: { mount: string; stat: string },
@@ -322,15 +324,17 @@ export function egressBindScript(
   mountpointId: string,
   socketPath: string,
 ): string {
-  const socketId = egressSocketIdentity(socketPath);
-  if (!mountpointId || socketId === undefined) {
+  const recorded = egressSocketIdentity(socketPath);
+  if (!mountpointId || recorded === undefined) {
     throw new Error(
       "the shell's network proxy socket was not made by this run; refusing to bind it",
     );
   }
+  const socketId = recorded.identity;
+  const typeTest = recorded.socket ? "-S" : "-f";
   const mount = shSingleQuote(bins.mount);
   const idOf = (path: string, follow: boolean) =>
-    `"$(${shSingleQuote(bins.stat)} ${follow ? "-L " : ""}-c %d:%i:%.9Z ${path})"`;
+    `"$(${shSingleQuote(bins.stat)} ${follow ? "-L " : ""}-c %d:%i ${path})"`;
   const bound = shSingleQuote(boundPath);
   const socket = shSingleQuote(socketPath);
   return [
@@ -338,7 +342,7 @@ export function egressBindScript(
     `exec 9<${bound} || exit 125;`,
     `[ ! -L ${bound} ] && [ ${bound} -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] || exit 125;`,
     `[ ${idOf("/dev/fd/9", true)} = ${shSingleQuote(mountpointId)} ] || exit 125;`,
-    `[ ! -L ${socket} ] && [ -S ${socket} ] && [ ${idOf(socket, false)} = ${shSingleQuote(socketId)} ] || exit 125;`,
+    `[ ! -L ${socket} ] && [ ${typeTest} ${socket} ] && [ ${idOf(socket, false)} = ${shSingleQuote(socketId)} ] || exit 125;`,
     `${mount} -c --bind ${socket} /dev/fd/9 || exit 125;`,
     `[ ${idOf(bound, true)} = ${shSingleQuote(socketId)} ] || exit 125;`,
     "exec 9<&-; ",
