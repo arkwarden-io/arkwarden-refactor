@@ -104,6 +104,8 @@ export function rejectIfLeadingDash(value: string, kind: string): void {
   }
 }
 
+const OBJECT_ID = /^[0-9a-f]{7,64}$/i;
+
 /**
  * SECURITY: a pull-request ref (`pull/N/head`, `refs/pull/N/merge`) resolves on
  * the base repository for a FORK's PR too, so fetching one puts a fork's code one
@@ -111,14 +113,25 @@ export function rejectIfLeadingDash(value: string, kind: string): void {
  * ever seeing it — and `checkout_pr` is where a fork tree is marked untrusted, so
  * that terraform is never run on it. A PR is brought in through `checkout_pr`;
  * a refspec with a wildcard is refused too, because it would fetch those refs
- * along with the rest.
+ * along with the rest, and so is an object ID (a fork's PR commit is reachable by
+ * its SHA on the base repository) or any ref outside heads/ and tags/.
  */
 export function rejectPullRefFetch(ref: string): void {
   for (const part of ref.split(":")) {
-    const name = part.replace(/^\+/, "").replace(/^refs\//, "");
-    if (name.startsWith("pull/") || name.includes("*")) {
+    const unplussed = part.replace(/^\+/, "");
+    const name = unplussed.replace(/^refs\//, "");
+    // GitHub serves a fork PR's commits through the base repository, so a bare
+    // object ID fetches one just as pull/N/head does; only branches and tags are
+    // fetched here. A ref under refs/ must sit in heads/ or tags/.
+    const outsideBranchesAndTags = unplussed.startsWith("refs/") && !/^(heads|tags)\//.test(name);
+    if (
+      name.startsWith("pull/") ||
+      name.includes("*") ||
+      OBJECT_ID.test(unplussed) ||
+      outsideBranchesAndTags
+    ) {
       throw new Error(
-        `Blocked: git_fetch of '${ref}' — pull-request refs and wildcard refspecs are not fetched here, because they can carry a fork's code into the working tree. Use checkout_pr to bring a pull request in.`,
+        `Blocked: git_fetch of '${ref}' — pull-request refs, object IDs, wildcard refspecs and refs outside heads/ and tags/ are not fetched here, because they can carry a fork's code into the working tree. Use checkout_pr to bring a pull request in.`,
       );
     }
   }

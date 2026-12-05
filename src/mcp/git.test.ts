@@ -649,6 +649,36 @@ describe("git_fetch tool", () => {
     expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "0123456789abcdef0123456789abcdef01234567",
+    "0123456789abcdef0123456789abcdef01234567:refs/heads/x",
+    "+0123456789ABCDEF0123456789abcdef01234567:refs/heads/x",
+    "abc1234",
+    "refs/remotes/origin/main",
+    "refs/changes/12/3",
+  ])("refuses an object ID or a ref outside heads/ and tags/: %s", async (ref) => {
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
+    const result = await runTool(GitFetchTool(makeCtx()), { ref });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Blocked: git_fetch");
+    expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "main",
+    "refs/tags/v1",
+    "refs/heads/main",
+    "release/1.x",
+    "tags/v1",
+    "main:refs/heads/x",
+  ])("still fetches a branch or tag: %s", async (ref) => {
+    mocks.$gitFetchWithDeepen.mockResolvedValue({ stdout: "", stderr: "" });
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
+    const result = await runTool(GitFetchTool(makeCtx()), { ref });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$gitFetchWithDeepen).toHaveBeenCalled();
+  });
+
   it("refuses to fetch once origin points anywhere but the repository setup named", async () => {
     // the askpass answers any host with the run's token, so a repointed origin
     // would receive it on the fetch
