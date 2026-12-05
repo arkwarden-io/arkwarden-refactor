@@ -29,8 +29,8 @@ export function GetIssueCommentsTool(ctx: GitHubToolContext) {
       const processedComments = await Promise.all(
         comments.map(async (comment) => {
           // anyone who can comment can write here: fence it, and note who wrote it
-          noteReadFrom(
-            ctx.toolState,
+          await noteReadFrom(
+            ctx,
             {
               login: comment.user?.login,
               association: comment.author_association,

@@ -822,17 +822,22 @@ async function getReviewData(input: GetReviewDataInput): Promise<
   const { threads, truncated } = threadsResult;
 
   if (input.toolState) {
+    const run = {
+      toolState: input.toolState,
+      octokit: input.octokit,
+      repo: { owner: input.owner, name: input.name },
+    };
     const rev = review.data;
-    noteReadFrom(
-      input.toolState,
+    await noteReadFrom(
+      run,
       { login: rev.user?.login, association: rev.author_association, type: rev.user?.type },
       `review ${input.reviewId}`,
     );
     for (const thread of threads) {
       for (const c of thread.comments?.nodes ?? []) {
         if (!c) continue;
-        noteReadFrom(
-          input.toolState,
+        await noteReadFrom(
+          run,
           { login: c.author?.login, association: c.authorAssociation, type: c.author?.__typename },
           `a review comment on PR #${input.pullNumber}`,
         );
@@ -986,8 +991,8 @@ export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
       for (const review of reviews) {
         // an empty review is a thread reply wrapper: no text of the author's own
         if (!review.body) continue;
-        noteReadFrom(
-          ctx.toolState,
+        await noteReadFrom(
+          ctx,
           {
             login: review.user?.login,
             association: review.author_association,

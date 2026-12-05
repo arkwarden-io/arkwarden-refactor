@@ -324,6 +324,11 @@ describe("GetReviewCommentsTool", () => {
     for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
+  // everybody can write except the named outsiders
+  const getCollaboratorPermissionLevel = vi.fn(async ({ username }: { username: string }) => ({
+    data: { permission: ["mallory", "eve", "rita"].includes(username) ? "read" : "write" },
+  }));
+
   const graphqlResponse = (threads: ReviewThread[]) => ({
     repository: { pullRequest: { reviewThreads: { nodes: threads } } },
   });
@@ -338,6 +343,7 @@ describe("GetReviewCommentsTool", () => {
         }),
         listFiles: vi.fn(),
       },
+      repos: { getCollaboratorPermissionLevel },
     },
   });
 
@@ -593,7 +599,16 @@ describe("ListPullRequestReviewsTool", () => {
       const ctx = makeCtx({
         octokit: {
           paginate: vi.fn().mockResolvedValue([r]),
-          rest: { pulls: { listReviews: vi.fn() } },
+          rest: {
+            pulls: { listReviews: vi.fn() },
+            repos: {
+              getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
+                data: {
+                  permission: username === "rita" || username === "mallory" ? "read" : "write",
+                },
+              })),
+            },
+          },
         },
         tmpdir: "/tmp",
         toolState,
@@ -604,6 +619,9 @@ describe("ListPullRequestReviewsTool", () => {
     expect(await listWith(review("alice", "MEMBER"))).toBeUndefined();
     expect(await listWith(review("mallory", "NONE"))).toMatch(
       /review of PR #9 written by @mallory/,
+    );
+    expect(await listWith(review("rita", "COLLABORATOR"))).toMatch(
+      /review of PR #9 written by @rita \(collaborator\)/,
     );
   });
 });

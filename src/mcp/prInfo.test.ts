@@ -29,6 +29,8 @@ function makePullData(overrides?: Record<string, unknown>) {
   };
 }
 
+const NON_WRITERS = new Set(["mallory", "rita"]);
+
 function makeCtx(pullData: Record<string, unknown>) {
   const pullsGet = vi.fn(async (_p: unknown) => ({ data: pullData }));
   const issuesGet = vi.fn(async (_p: unknown) => ({
@@ -43,7 +45,18 @@ function makeCtx(pullData: Record<string, unknown>) {
   }));
   const toolState: ToolState = initToolState({ progressComment: undefined });
   const ctx = {
-    octokit: { rest: { pulls: { get: pullsGet }, issues: { get: issuesGet } }, graphql },
+    octokit: {
+      rest: {
+        pulls: { get: pullsGet },
+        issues: { get: issuesGet },
+        repos: {
+          getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
+            data: { permission: NON_WRITERS.has(username) ? "read" : "write" },
+          })),
+        },
+      },
+      graphql,
+    },
     repo: { owner: "octo", name: "repo" },
     tmpdir: "/tmp",
     toolState,
@@ -105,8 +118,18 @@ describe("PullRequestInfoTool", () => {
     expect(toolState.untrustedTextReason).toMatch(/pull request #7 written by @mallory \(none\)/);
   });
 
-  it("does not mark the run for a collaborator's PR", async () => {
-    const { ctx, toolState } = makeCtx(makePullData({ author_association: "COLLABORATOR" }));
+  it("marks the run for a COLLABORATOR whose repository permission is only read", async () => {
+    const { ctx, toolState } = makeCtx(
+      makePullData({ user: { login: "rita" }, author_association: "COLLABORATOR" }),
+    );
+    await runTool(PullRequestInfoTool(ctx), { pull_number: 7 });
+    expect(toolState.untrustedTextReason).toMatch(/written by @rita \(collaborator\)/);
+  });
+
+  it("does not mark the run for a collaborator with write access", async () => {
+    const { ctx, toolState } = makeCtx(
+      makePullData({ user: { login: "wes" }, author_association: "COLLABORATOR" }),
+    );
     await runTool(PullRequestInfoTool(ctx), { pull_number: 7 });
     expect(toolState.untrustedTextReason).toBeUndefined();
   });

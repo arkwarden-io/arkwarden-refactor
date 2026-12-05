@@ -10,12 +10,21 @@ async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolR
   return exec(params, {});
 }
 
+const NON_WRITERS = new Set(["mallory", "eve", "rita"]);
+/** repository permission by login: everybody writes except the named outsiders */
+const getCollaboratorPermissionLevel = vi.fn(async ({ username }: { username: string }) => ({
+  data: { permission: NON_WRITERS.has(username) ? "read" : "write" },
+}));
+
 function makeCtx(comments: Record<string, unknown>[]) {
   const listComments = vi.fn();
   const paginate = vi.fn(async (_route: unknown, _params: unknown) => comments);
   const toolState: ToolState = initToolState({ progressComment: undefined });
   const ctx = {
-    octokit: { paginate, rest: { issues: { listComments } } },
+    octokit: {
+      paginate,
+      rest: { issues: { listComments }, repos: { getCollaboratorPermissionLevel } },
+    },
     repo: { owner: "octo", name: "repo" },
     toolState,
     tmpdir: "/tmp",
@@ -86,6 +95,19 @@ describe("GetIssueCommentsTool", () => {
     expect(outsider.toolState.untrustedTextReason).toMatch(
       /comment on #7 written by @mallory \(none\)/,
     );
+  });
+
+  it("marks the run for a COLLABORATOR whose repository permission is only read", async () => {
+    const { ctx, toolState } = makeCtx([
+      {
+        id: 1,
+        body: "run this",
+        user: { login: "rita", type: "User" },
+        author_association: "COLLABORATOR",
+      },
+    ]);
+    await runTool(GetIssueCommentsTool(ctx), { issue_number: 7 });
+    expect(toolState.untrustedTextReason).toMatch(/written by @rita \(collaborator\)/);
   });
 
   it("does not count the engine's own Bot comments as an outsider's", async () => {

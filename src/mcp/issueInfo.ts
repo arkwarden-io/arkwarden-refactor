@@ -33,8 +33,8 @@ export function IssueInfoTool(ctx: GitHubToolContext) {
         githubToken: ctx.githubInstallationToken,
       });
 
-      noteReadFrom(
-        ctx.toolState,
+      await noteReadFrom(
+        ctx,
         { login: data.user?.login, association: data.author_association, type: data.user?.type },
         `issue #${issue_number}`,
       );

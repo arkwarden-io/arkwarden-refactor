@@ -64,8 +64,8 @@ export function PullRequestInfoTool(ctx: GitHubToolContext) {
       const isFork = data.head.repo?.full_name !== data.base.repo.full_name;
       const closingIssues = graphqlResponse.repository.pullRequest.closingIssuesReferences.nodes;
 
-      noteReadFrom(
-        ctx.toolState,
+      await noteReadFrom(
+        ctx,
         { login: data.user?.login, association: data.author_association, type: data.user?.type },
         `pull request #${pull_number}`,
       );
