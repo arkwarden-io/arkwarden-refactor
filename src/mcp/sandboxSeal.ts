@@ -257,8 +257,14 @@ function assertFdWithin(fd: number, realRoot: string, path: string, created: boo
  */
 export function mkdirWithin(root: string, dir: string): void {
   const realRoot = realpathSync.native(root);
-  const rel = relative(resolve(root), resolve(dir));
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+  // `dir` may name the tree by the root as given or by its resolved path (the root can itself
+  // be reached through a link, as a runner workspace under a linked parent is); the root is
+  // trusted, so only a link planted INSIDE it is refused, by the per-component check below
+  const leavesRoot = (r: string): boolean =>
+    r === ".." || r.startsWith(`..${sep}`) || isAbsolute(r);
+  let rel = relative(resolve(root), resolve(dir));
+  if (leavesRoot(rel)) rel = relative(realRoot, resolve(dir));
+  if (leavesRoot(rel)) {
     throw new Error(`${dir} is outside the workspace; refusing to create it`);
   }
   let current = realRoot;
