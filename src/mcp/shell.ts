@@ -309,6 +309,12 @@ export function proxySocketCover(
  *    `recordEgressSocket`) before, and what the mountpoint serves afterwards is that same
  *    file. A swap that lands in between binds the wrong socket, and the second check fails
  *    the launch rather than leaving it there.
+ *
+ * "The file the run made" is `device:inode:change time` (`stat -c %d:%i:%.9Z`), and the socket
+ * must be a socket: a filesystem hands a freed inode number to the next file made, so a path
+ * unlinked and made again can match on the inode alone, but not on the change time, which
+ * the engine's user cannot set backwards. Where `stat` cannot print it, nothing matches and
+ * the launch fails.
  */
 export function egressBindScript(
   bins: { mount: string; stat: string },
@@ -324,7 +330,7 @@ export function egressBindScript(
   }
   const mount = shSingleQuote(bins.mount);
   const idOf = (path: string, follow: boolean) =>
-    `"$(${shSingleQuote(bins.stat)} ${follow ? "-L " : ""}-c %d:%i ${path})"`;
+    `"$(${shSingleQuote(bins.stat)} ${follow ? "-L " : ""}-c %d:%i:%.9Z ${path})"`;
   const bound = shSingleQuote(boundPath);
   const socket = shSingleQuote(socketPath);
   return [
@@ -332,7 +338,7 @@ export function egressBindScript(
     `exec 9<${bound} || exit 125;`,
     `[ ! -L ${bound} ] && [ ${bound} -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] || exit 125;`,
     `[ ${idOf("/dev/fd/9", true)} = ${shSingleQuote(mountpointId)} ] || exit 125;`,
-    `[ ! -L ${socket} ] && [ ${idOf(socket, false)} = ${shSingleQuote(socketId)} ] || exit 125;`,
+    `[ ! -L ${socket} ] && [ -S ${socket} ] && [ ${idOf(socket, false)} = ${shSingleQuote(socketId)} ] || exit 125;`,
     `${mount} -c --bind ${socket} /dev/fd/9 || exit 125;`,
     `[ ${idOf(bound, true)} = ${shSingleQuote(socketId)} ] || exit 125;`,
     "exec 9<&-; ",

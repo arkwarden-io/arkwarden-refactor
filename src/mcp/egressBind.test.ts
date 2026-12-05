@@ -13,6 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -27,10 +28,22 @@ let bound: string;
 let socket: string;
 let wider: string;
 let mountpointId: string;
+let recorded: string;
 let bins: { mount: string; stat: string };
 let log: string;
+let servers: Server[] = [];
 
-const idOf = (path: string) => execFileSync(STAT, ["-L", "-c", "%d:%i", path]).toString().trim();
+const listen = (path: string) =>
+  new Promise<void>((resolve) => {
+    const server = createServer();
+    servers.push(server);
+    server.listen(path, resolve);
+  });
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 25));
+
+const idOf = (path: string) =>
+  execFileSync(STAT, ["-L", "-c", "%d:%i:%.9Z", path]).toString().trim();
 
 /**
  * A stand-in for `mount -c --bind <source> /dev/fd/9`: writes down which file the handle is on
@@ -44,9 +57,9 @@ function fakeMount(): string {
     path,
     [
       "#!/bin/bash",
-      `echo "$(${STAT} -L -c %d:%i /dev/fd/9) $3" >> ${log}`,
+      `echo "$(${STAT} -L -c %d:%i:%.9Z /dev/fd/9) $3" >> ${log}`,
       'if [ -n "$BEFORE_BIND" ]; then eval "$BEFORE_BIND"; fi',
-      'ln -f "$3" "$BOUND"',
+      'ln -sf "$3" "$BOUND"',
       "",
     ].join("\n"),
   );
@@ -68,20 +81,24 @@ function run(env: Record<string, string> = {}): Promise<number | null> {
 const bindings = () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
 
 describe.skipIf(process.platform !== "linux")("binding the egress proxy socket", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), "bind-"));
     bound = join(dir, "bound");
     socket = join(dir, "proxy-0.sock");
     wider = join(dir, "proxy-1.sock");
     log = join(dir, "log");
-    for (const path of [bound, socket, wider, log]) writeFileSync(path, "");
+    for (const path of [bound, log]) writeFileSync(path, "");
+    await listen(socket);
+    await listen(wider);
     mountpointId = idOf(bound);
-    recordEgressSocket(socket);
+    recorded = recordEgressSocket(socket);
     recordEgressSocket(wider);
     bins = { mount: fakeMount(), stat: STAT };
   });
 
   afterEach(async () => {
+    await Promise.all(servers.map((server) => new Promise((done) => server.close(done))));
+    servers = [];
     await resetShellNetwork();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -142,6 +159,37 @@ describe.skipIf(process.platform !== "linux")("binding the egress proxy socket",
     expect(bindings()).toEqual([]);
   });
 
+  it("refuses a socket path swapped for a new socket, and never mounts", async () => {
+    await pause();
+    rmSync(socket);
+    await listen(socket);
+    expect(await run()).toBe(125);
+    expect(bindings()).toEqual([]);
+  });
+
+  it("refuses a socket path that names the recorded inode again, which a freed inode number can do", async () => {
+    // the same inode, the same type, put back after it was unlinked: only the change time differs
+    const kept = join(dir, "kept");
+    linkSync(socket, kept);
+    rmSync(socket);
+    await pause();
+    linkSync(kept, socket);
+    expect(idOf(socket).split(":").slice(0, 2)).toEqual(recorded.split(":").slice(0, 2));
+    expect(await run()).toBe(125);
+    expect(bindings()).toEqual([]);
+  });
+
+  it("refuses a mountpoint that is the run's inode again but not the file the run made", async () => {
+    const kept = join(dir, "kept");
+    linkSync(bound, kept);
+    rmSync(bound);
+    await pause();
+    linkSync(kept, bound);
+    expect(idOf(bound).split(":").slice(0, 2)).toEqual(mountpointId.split(":").slice(0, 2));
+    expect(await run()).toBe(125);
+    expect(bindings()).toEqual([]);
+  });
+
   it("fails the launch when the socket is swapped between the checks and the mount", async () => {
     const swap = `rm -f '${socket}'; ln '${wider}' '${socket}'`;
     expect(await run({ BEFORE_BIND: swap })).toBe(125);
@@ -185,6 +233,10 @@ describe.skipIf(process.platform !== "linux")("binding the egress proxy socket",
     } finally {
       flipper.kill("SIGKILL");
     }
-    for (const line of bindings()) expect(line.split(" ")[0]).toBe(mountpointId);
+    // the flipper's links and renames move the run's file's change time, so most runs fail on that
+    // alone; what may never happen is a mount onto any other file (compared by device:inode)
+    const inode = (id: string) => id.split(":").slice(0, 2).join(":");
+    for (const line of bindings())
+      expect(inode(line.split(" ")[0] ?? "")).toBe(inode(mountpointId));
   });
 });

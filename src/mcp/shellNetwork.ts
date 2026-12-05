@@ -144,9 +144,17 @@ function socketDir(): string {
   return mkdtempSync(join(tmpdir(), "iw-egress-"));
 }
 
-/** `device:inode`, the way `stat -c %d:%i` prints it. */
-function identityOf(st: { dev: bigint; ino: bigint }): string {
-  return `${st.dev}:${st.ino}`;
+/**
+ * `device:inode:change time`, the way `stat -c %d:%i:%.9Z` prints it. An inode number alone is
+ * not an identity: the filesystem hands a freed number to the next file made, so a path
+ * unlinked and made again can come back with the same one. The change time (to the
+ * nanosecond) cannot be set backwards by the engine's user, so a file made after this one
+ * never carries this one's.
+ */
+function identityOf(st: { dev: bigint; ino: bigint; ctimeNs: bigint }): string {
+  const seconds = st.ctimeNs / 1_000_000_000n;
+  const nanos = (st.ctimeNs % 1_000_000_000n).toString().padStart(9, "0");
+  return `${st.dev}:${st.ino}:${seconds}.${nanos}`;
 }
 
 /**

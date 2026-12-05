@@ -343,8 +343,9 @@ describe("the commands that need no network", () => {
 
 /** the `device:inode` of a path, as the launcher's `stat -c %d:%i` prints it. */
 const statId = (path: string) => {
-  const st = lstatSync(path);
-  return `${st.dev}:${st.ino}`;
+  const st = lstatSync(path, { bigint: true });
+  const nanos = String(st.ctimeNs % 1_000_000_000n).padStart(9, "0");
+  return `${st.dev}:${st.ino}:${st.ctimeNs / 1_000_000_000n}.${nanos}`;
 };
 
 describe("the egress proxy's socket", () => {
@@ -408,9 +409,9 @@ describe("the egress proxy's socket", () => {
     expect(script.indexOf(guard)).toBeLessThan(script.indexOf(bind));
     // and the handle must be the very file the run made, the socket the one the run's proxy
     // listens on, before the bind; and the mountpoint must serve that socket after it
-    const mountpointId = `[ "$('/usr/bin/stat' -L -c %d:%i /dev/fd/9)" = '${statId(bound)}' ] || exit 125;`;
-    const socketId = `[ ! -L '${socket}' ] && [ "$('/usr/bin/stat' -c %d:%i '${socket}')" = '${statId(socket)}' ] || exit 125;`;
-    const served = `[ "$('/usr/bin/stat' -L -c %d:%i '${bound}')" = '${statId(socket)}' ] || exit 125;`;
+    const mountpointId = `[ "$('/usr/bin/stat' -L -c %d:%i:%.9Z /dev/fd/9)" = '${statId(bound)}' ] || exit 125;`;
+    const socketId = `[ ! -L '${socket}' ] && [ -S '${socket}' ] && [ "$('/usr/bin/stat' -c %d:%i:%.9Z '${socket}')" = '${statId(socket)}' ] || exit 125;`;
+    const served = `[ "$('/usr/bin/stat' -L -c %d:%i:%.9Z '${bound}')" = '${statId(socket)}' ] || exit 125;`;
     for (const line of [mountpointId, socketId, served]) expect(script).toContain(line);
     expect(script.indexOf(guard)).toBeLessThan(script.indexOf(mountpointId));
     expect(script.indexOf(mountpointId)).toBeLessThan(script.indexOf(socketId));
