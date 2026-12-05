@@ -26,6 +26,7 @@
   },
   "files": [
     "dist/",
+    "THIRD_PARTY_NOTICES.md",
     "src/",
     "!src/**/*.test.ts",
     "!src/**/*.test-d.ts"
@@ -82,6 +83,7 @@
     "lint:fix": "biome check --write .",
     "lint:rules": "biome lint .",
     "lock": "pnpm install --no-frozen-lockfile",
+    "notices": "node scripts/third-party-notices.mjs",
     "runtest": "node test/run.ts",
     "sbom": "node scripts/generate-sbom.ts",
     "sign:sbom": "node scripts/sign-sbom.ts",
