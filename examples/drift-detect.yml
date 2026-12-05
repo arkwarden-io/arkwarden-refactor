@@ -8,7 +8,7 @@
 #
 # TWO JOBS, so the agent never sits next to a cloud credential:
 #   plan   holds the cloud role (`id-token: write`). It runs `terraform plan`, then
-#          `arkwarden redact-plan` strips every sensitive value from the plan
+#          `arkwarden-refactor redact-plan` strips every sensitive value from the plan
 #          JSON, and ONLY that redacted file leaves the job. The raw plan never
 #          does.
 #   drift  runs the agent. It has no cloud credentials and no `id-token`, so even a

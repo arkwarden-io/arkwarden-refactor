@@ -17,6 +17,9 @@ export const PRODUCT_NAME = "ArkWarden";
 /** Lowercase wordmark — package/dir names, CLI usage strings, slugs. */
 export const PRODUCT_SLUG = "arkwarden";
 
+/** Installed command name (package.json `bin`) — usage text, help, and the npx bootstrap. */
+export const CLI_BIN = `${PRODUCT_SLUG}-refactor`;
+
 /** PR comment trigger, e.g. `@arkwarden fix`. */
 export const COMMENT_COMMAND = `@${PRODUCT_SLUG}`;
 

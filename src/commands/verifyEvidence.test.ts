@@ -23,9 +23,9 @@ afterEach(() => {
 
 describe("runVerifyEvidenceCli (product binding)", () => {
   it("binds the verify-evidence subcommand, product name and example artefact", async () => {
-    await runVerifyEvidenceCli({ args: ["--help"], prog: "arkwarden" });
+    await runVerifyEvidenceCli({ args: ["--help"], prog: "arkwarden-refactor" });
     const out = logSpy.mock.calls.join("\n");
-    expect(out).toContain("usage: arkwarden verify-evidence");
+    expect(out).toContain("usage: arkwarden-refactor verify-evidence");
     expect(out).toContain(`verify a ${PRODUCT_NAME} compliance artefact`);
     expect(out).toContain(`compliance/${EVIDENCE_FILE}`);
     expect(exitSpy).not.toHaveBeenCalled();

@@ -193,7 +193,7 @@ export function renderSecurityModelDoc(): string {
   lines.push(
     "The compliance artefacts (`terraform_emit_evidence`, `terraform_emit_vex`) are signed with a detached",
     "**Ed25519** signature when `ARKWARDEN_SIGNING_KEY` is configured, and verifiable offline with",
-    "`arkwarden verify-evidence <bundle> <sig> <pubkey>`. No key ⇒ the artefact records an explicit",
+    "`arkwarden-refactor verify-evidence <bundle> <sig> <pubkey>`. No key ⇒ the artefact records an explicit",
     '`"signature": null` — honesty over theatre. The key never appears in logs or subprocess',
     "environments (it matches the sensitive-name redaction and the default-deny env filter).",
   );
@@ -662,7 +662,7 @@ export function renderSecurityModelDoc(): string {
   lines.push(
     "The same split applies to cloud credentials. A plan needs them and the agent must not hold them, so",
     "`examples/drift-detect.yml` runs `terraform plan` in a job that alone holds the cloud role and",
-    "`id-token: write`, redacts the plan there with `arkwarden redact-plan`, and uploads only the redacted",
+    "`id-token: write`, redacts the plan there with `arkwarden-refactor redact-plan`, and uploads only the redacted",
     "file. The raw plan never leaves that job, and the job that runs the agent has no cloud credentials and",
     "no `id-token`.",
   );
@@ -735,7 +735,7 @@ export function renderSecurityModelDoc(): string {
     '"does the new CVE in package X affect ArkWarden?" without cloning the repo. The SBOM also carries a',
     "detached **Ed25519** signature (`arkwarden.cdx.json.sig`, public key + fingerprint in the sibling",
     "`.sig.json`) so the inventory is verifiable offline with only the public key — the same primitive as",
-    "`arkwarden verify-evidence`. The guardrail surface itself is covered by the unit and contract",
+    "`arkwarden-refactor verify-evidence`. The guardrail surface itself is covered by the unit and contract",
     "suites, gated on every PR. A Stryker mutation-testing workflow that would prove those tests",
     "actually CATCH a broken guardrail exists but is **not currently running** — Stryker does not yet",
     "support TypeScript 7 (see `.github/workflows/mutation.yml`), so it is parked rather than pinned to",

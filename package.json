@@ -22,7 +22,7 @@
   },
   "bin": {
     "akw": "dist/cli.mjs",
-    "arkwarden": "dist/cli.mjs"
+    "arkwarden-refactor": "dist/cli.mjs"
   },
   "files": [
     "dist/",

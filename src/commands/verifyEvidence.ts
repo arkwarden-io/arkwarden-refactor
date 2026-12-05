@@ -1,5 +1,5 @@
 /**
- * `arkwarden verify-evidence <bundle> <sig> <pubkey>` — offline verification of
+ * `arkwarden-refactor verify-evidence <bundle> <sig> <pubkey>` — offline verification of
  * a signed compliance artefact (the evidence bundle or the CycloneDX VEX).
  *
  * Checks the detached Ed25519 signature over the bundle's EXACT bytes against

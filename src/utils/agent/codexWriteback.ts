@@ -15,7 +15,7 @@
 // BEST-EFFORT, BY DESIGN. Every failure path logs and returns; none throws. The
 // workflow has already finished by the time this runs, so failing it would turn
 // a missed credential refresh into a red build — and the user's fallback is
-// simply to re-run `arkwarden auth codex`. The cost of that choice is that a
+// simply to re-run `arkwarden-refactor auth codex`. The cost of that choice is that a
 // bug here is SILENT, which is why the outcome is returned rather than only
 // logged: it gives the behaviour a surface a test can hold.
 //

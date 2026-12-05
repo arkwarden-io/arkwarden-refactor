@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import {
+  CLI_BIN,
   COMMENT_COMMAND,
   CONFIG_FILE,
   CONFIG_FILE_JSON,
@@ -37,6 +38,7 @@ describe("brand constants", () => {
     expect(PRODUCT_NAME).toBe("ArkWarden");
     expect(PRODUCT_SLUG).toBe("arkwarden");
     expect(COMMENT_COMMAND).toBe("@arkwarden");
+    expect(CLI_BIN).toBe("arkwarden-refactor");
     // Emitted artifacts (SARIF `driver.name`, SBOM/VEX component, evidence
     // `tool.name`) carry the lowercase wordmark, not the display name.
     expect(TOOL_NAME).toBe(PRODUCT_SLUG);

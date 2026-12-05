@@ -13,7 +13,7 @@
  * SENSITIVE_PATTERNS, so it is redacted from logs and stripped from every
  * subprocess env by the default-deny filter.
  *
- * Verify side: `arkwarden verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
+ * Verify side: `arkwarden-refactor verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
  * commands/verifyEvidence.ts) re-checks a bundle offline with only the public key.
  */
 import { loadSigningKey as loadSharedSigningKey, type SigningKey } from "@arkwarden/attest/signing";
