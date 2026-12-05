@@ -401,8 +401,8 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
  * to close — this closes the file-shaped version of it. A PR that adds a waiver
  * still sees the finding; the waiver applies from the next run on the merged base.
  *
- * Everything degrades to the head value with a warning when the base ref can't
- * be read (shallow clone) or the run isn't a PR — stated, never silent.
+ * A run that is not a PR reads the checkout. A PR run whose base ref can't be read
+ * (shallow clone) applies no waiver at all, with a warning — never the head's copy.
  */
 export function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
@@ -423,15 +423,17 @@ export function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSupp
 
   const source = readConfigAtBaseRef(root, baseRef);
   if (source.kind === "unavailable") {
-    const head = loadSuppressionPolicy(root);
-    if (head.suppressions.length > 0) {
-      head.warnings.push(
-        `could not read the base ref (${baseRef}) to resolve the suppression policy — applying ` +
-          `this ref's ${head.suppressions.length} suppression(s). A shallow clone causes this; ` +
-          "`fetch-depth: 0` (or fetching the base branch) restores the check.",
-      );
-    }
-    return head;
+    // the head's file is the PR's own: with no base to vouch for it, no waiver applies
+    const headCount = loadSuppressionPolicy(root).suppressions.length;
+    return {
+      suppressions: [],
+      warnings: [
+        `could not read the base ref (${baseRef}) to resolve the suppression policy, so none ` +
+          `applies${headCount > 0 ? ` (ignoring this ref's ${headCount} suppression(s))` : ""} — a ` +
+          "waiver the change wrote cannot silence the findings reviewing it. A shallow clone causes " +
+          "this; `fetch-depth: 0` (or fetching the base branch) restores the check.",
+      ],
+    };
   }
 
   const base =

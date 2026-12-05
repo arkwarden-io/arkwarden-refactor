@@ -211,7 +211,7 @@ export function loadBaseline(cwd: string | undefined): Set<string> | null {
  * The baseline that APPLIES to this run's gate. On a pull-request run it is read
  * from the BASE ref: the baseline decides which findings count as "new", so a PR
  * that adds its own findings to it would pass the gate reviewing it. Same rule,
- * same honest degrade, as the suppression policy — see `baseRefConfig.ts`.
+ * same fail-closed rule, as the suppression policy — see `baseRefConfig.ts`.
  */
 export function loadBaselineForRun(
   cwd: string,
@@ -232,14 +232,14 @@ export function loadBaselineForRun(
   const baseRef = resolved.ref;
   const source = readFileAtBaseRef(cwd, baseRef, BASELINE_FILENAME);
   if (source.kind === "unavailable") {
-    return head
-      ? {
-          keys: head,
-          note:
-            `could not read the base ref (${baseRef}) to resolve ${BASELINE_FILENAME} — using this ` +
-            "ref's copy. A shallow clone causes this; `fetch-depth: 0` restores the check.",
-        }
-      : { keys: null };
+    // the head's file is the PR's own: with no base to vouch for it, no baseline applies
+    return {
+      keys: null,
+      note:
+        `could not read the base ref (${baseRef}) to resolve ${BASELINE_FILENAME}, so no baseline ` +
+        "applies — a change cannot accept its own findings. A shallow clone causes this; " +
+        "`fetch-depth: 0` restores the check.",
+    };
   }
   const base = source.kind === "file" ? parseBaseline(source.raw) : null;
   const differs =

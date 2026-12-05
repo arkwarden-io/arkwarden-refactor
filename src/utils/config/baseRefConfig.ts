@@ -115,8 +115,6 @@ export const PRESENTATIONAL_CONFIG_KEYS = [
   "module_catalogue",
 ] as const satisfies readonly ArkwardenConfigKey[];
 
-const GATE_KEY_SET: ReadonlySet<string> = new Set<string>(GATE_RELEVANT_CONFIG_KEYS);
-
 /** What the base ref had to say about `.arkwarden.*`. */
 export type BaseConfigSource =
   /** the base ref itself could not be resolved (shallow clone, no git, non-PR). */
@@ -303,26 +301,24 @@ export function resolveConfigAcrossRefs(args: {
   }
 
   const source = (args.readBase ?? readConfigAtBaseRef)(cwd, baseRef);
-  const headGateKeys = Object.keys(headValues).filter((k) => GATE_KEY_SET.has(k));
 
   if (source.kind === "unavailable") {
-    // The shell network keys fail closed; every other gate key keeps the head
-    // value and says so.
-    const closed = failClosedShellNetwork(
-      headValues,
-      `could not read the base ref (${baseRef}) to resolve gate-relevant config`,
-    );
-    const kept = headGateKeys.filter((k) => !(SHELL_NETWORK_KEYS as readonly string[]).includes(k));
+    // Every gate key fails closed, as with no base to name: the head's values are the
+    // change's own, so the defaults apply and the change cannot choose the gates that judge it.
+    const values: ArkwardenFileValues = { ...headValues };
+    const dropped = GATE_RELEVANT_CONFIG_KEYS.filter((k) => values[k] !== undefined);
+    for (const key of dropped) delete values[key];
     // Only worth a note when the head actually sets a gate key — otherwise
     // there was nothing the base could have overridden.
-    if (kept.length > 0) {
+    if (dropped.length > 0) {
       notes.push(
-        `could not read the base ref (${baseRef}) to resolve gate-relevant config — using this ` +
-          `ref's values for [${kept.join(", ")}]. A shallow clone causes this; ` +
+        `could not read the base ref (${baseRef}) to resolve gate-relevant config — ignoring this ` +
+          `ref's [${dropped.join(", ")}] and using the defaults, so the change under review cannot ` +
+          "choose the gates that judge it. A shallow clone causes this; " +
           "`fetch-depth: 0` (or fetching the base branch) restores the check.",
       );
     }
-    return { values: closed.values, notes: [...notes, ...closed.notes] };
+    return { values, notes };
   }
 
   const baseValues =

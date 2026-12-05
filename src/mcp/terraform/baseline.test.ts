@@ -269,19 +269,22 @@ describe("loadBaselineForRun — the baseline the gate applies", () => {
     `${BASELINE_FILENAME} differs from the base ref (origin/main) — gating against the BASE ` +
     "baseline so this change cannot accept its own findings. It takes effect once merged.";
 
-  it("uses this ref's copy, with the full note, when the base cannot be read", () => {
+  const UNREAD =
+    `could not read the base ref (main) to resolve ${BASELINE_FILENAME}, so no baseline ` +
+    "applies — a change cannot accept its own findings. A shallow clone causes this; " +
+    "`fetch-depth: 0` restores the check.";
+
+  it("applies NO baseline, never this ref's copy, when the base cannot be read", () => {
     baseRef.readFileAtBaseRef.mockReturnValue({ kind: "unavailable" });
     expect(loadBaselineForRun(checkout(doc("k1")), "main")).toStrictEqual({
-      keys: new Set(["k1"]),
-      note:
-        `could not read the base ref (main) to resolve ${BASELINE_FILENAME} — using this ` +
-        "ref's copy. A shallow clone causes this; `fetch-depth: 0` restores the check.",
+      keys: null,
+      note: UNREAD,
     });
   });
 
   it("applies no baseline when neither side can supply one", () => {
     baseRef.readFileAtBaseRef.mockReturnValue({ kind: "unavailable" });
-    expect(loadBaselineForRun(checkout(), "main")).toStrictEqual({ keys: null });
+    expect(loadBaselineForRun(checkout(), "main")).toStrictEqual({ keys: null, note: UNREAD });
     onBase();
     expect(loadBaselineForRun(checkout(), "main")).toStrictEqual({ keys: null });
   });

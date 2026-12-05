@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
@@ -26,7 +26,7 @@ import {
   stripIndices,
 } from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
-import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
+import { type Multiplicity, parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import { planTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
@@ -320,7 +320,7 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
     const unplanned = removedStatefulResources(
       ctx,
       allow,
-      (dir) => !dirCoveredByPlan(dir, session.lastPlanRoots),
+      (dir, place) => !dirCoveredByPlan(dir, session.lastPlanRoots, place.prefix),
     );
     if (unplanned.length > 0) throw removalError(unplanned, "no plan of the roots they sit in");
     if (planned.stateful.length > 0) {
@@ -352,8 +352,34 @@ function removalError(removed: string[], missing: string): Error {
 }
 
 /**
+ * Where the working directory sits in its repository. The engine runs from
+ * `payload.cwd`, which may be a subdirectory (`infra/`), but git reports a changed
+ * path from the repository root: `prefix` is the working directory's offset from
+ * that root (`""` at the root, else `infra`) and `top` is the root itself. The plan
+ * records its roots relative to the working directory, and a `moved {}` target is
+ * walked on disk, so each must be placed against the root before it meets a git path.
+ *
+ * Throws when git cannot say, so the gate that asked fails closed.
+ */
+function repoPlacement(): { top: string; prefix: string } {
+  const [top, prefix = ""] = gitExec(["rev-parse", "--show-toplevel", "--show-prefix"], {
+    log: false,
+  }).split("\n");
+  if (!top) throw new Error("git could not say where the repository root is");
+  return { top, prefix: prefix.trim().replace(/\/+$/, "") };
+}
+
+/** a directory the plan recorded (relative to the working directory), as a repository-relative path. */
+function repoRelativeDir(prefix: string, dir: string): string {
+  const joined = posix.normalize(posix.join(prefix, dir.replace(/\\/g, "/") || "."));
+  return joined === "" ? "." : joined.replace(/\/+$/, "") || ".";
+}
+
+/**
  * Did the last plan cover this directory? Only when the directory IS a root that
- * planned. A module directory is never inferred as covered: neither the editable
+ * planned. `dir` is repository-relative (it comes from git) and the plan's roots
+ * are relative to the working directory, so they are compared once `prefix`, the
+ * working directory's offset from the repository root, is applied to them. A module directory is never inferred as covered: neither the editable
  * HCL nor `.terraform/modules/modules.json` (both agent-writable) is trusted
  * evidence, and a module an unplanned root also calls would be suppressed wrongly.
  * So module dirs, a sibling `modules/` tree, a stack the plan never discovered, a
@@ -363,11 +389,11 @@ function removalError(removed: string[], missing: string): Error {
 function dirCoveredByPlan(
   dir: string,
   roots: { planned: string[]; all: string[] } | undefined,
+  prefix: string,
 ): boolean {
   if (!roots) return false;
-  const norm = (d: string) => (d === "" ? "." : d);
-  const target = norm(dir);
-  return roots.planned.some((r) => norm(r) === target);
+  const target = repoRelativeDir("", dir);
+  return roots.planned.some((r) => repoRelativeDir(prefix, r) === target);
 }
 
 /**
@@ -378,6 +404,7 @@ function dirCoveredByPlan(
  * registry or git module cannot be read from here, so it does not resolve.
  */
 function movedTargetResolves(root: string, dir: string, to: string): boolean {
+  // `root` is the repository root and `dir` the repository-relative directory holding the block
   if (isModuleAddress(to)) return false;
   const filesIn = (d: string): string[] => {
     try {
@@ -413,6 +440,7 @@ function coveringMovedFrom(
   before: Map<string, MovedBlock[]>,
   after: Map<string, MovedBlock[]>,
   dir: string,
+  repoRoot: string,
 ): Set<string> {
   // a block credits a removal only when its `from` is the plain `<type>.<name>`
   // at THIS directory's own level: `module.x.aws_db.a` relocates a resource inside
@@ -427,13 +455,12 @@ function coveringMovedFrom(
       return from === undefined ? [] : [`${from}=>${m.to}`];
     }),
   );
-  const root = process.cwd();
   const out = new Set<string>();
   for (const m of after.get(dir) ?? []) {
     const from = fromOf(m);
     if (from === undefined) continue;
     if (had.has(`${from}=>${m.to}`)) continue;
-    if (movedTargetResolves(root, dir, m.to)) out.add(from);
+    if (movedTargetResolves(repoRoot, dir, m.to)) out.add(from);
   }
   return out;
 }
@@ -455,7 +482,7 @@ function coveringMovedFrom(
 function removedStatefulResources(
   ctx: GuardrailContext,
   allow: string[],
-  inScope: (dir: string) => boolean = () => true,
+  inScope: (dir: string, place: { top: string; prefix: string }) => boolean = () => true,
 ): string[] {
   const base = runStartSha(ctx);
   if (!base) return [];
@@ -463,9 +490,12 @@ function removedStatefulResources(
     (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
   );
   if (changed.length === 0) return [];
+  const place = repoPlacement();
 
   const treeAt = (ref: string) => {
     const byDir = new Map<string, Map<string, Set<string>>>();
+    // `<type>.<name>` of the blocks a literal `count = 0` / `for_each = {}` leaves with no instance
+    const emptied = new Map<string, Set<string>>();
     const moved = new Map<string, MovedBlock[]>();
     for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
       if (!hcl) continue;
@@ -475,34 +505,54 @@ function removedStatefulResources(
         const names = byType.get(r.type) ?? new Set<string>();
         names.add(r.name);
         byType.set(r.type, names);
+        if (hasNoInstances(r.multiplicity)) {
+          const set = emptied.get(dir) ?? new Set<string>();
+          set.add(`${r.type}.${r.name}`);
+          emptied.set(dir, set);
+        }
       }
       byDir.set(dir, byType);
       moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
     }
-    return { byDir, moved };
+    return { byDir, moved, emptied };
   };
   const before = treeAt(base);
   const after = treeAt("HEAD");
 
   const out: string[] = [];
   for (const [dir, beforeTypes] of before.byDir) {
-    if (!inScope(dir)) continue;
+    if (!inScope(dir, place)) continue;
     const afterTypes = after.byDir.get(dir);
-    const declared = coveringMovedFrom(before.moved, after.moved, dir);
+    const declared = coveringMovedFrom(before.moved, after.moved, dir, place.top);
     for (const [type, beforeNames] of beforeTypes) {
       if (!STATEFUL_RESOURCE_TYPES.has(type)) continue;
       const afterNames = afterTypes?.get(type) ?? new Set<string>();
       for (const name of [...beforeNames].sort()) {
-        if (afterNames.has(name)) continue;
         const address = `${type}.${name}`;
+        // the block is still there but this run made it make nothing: the next apply
+        // destroys its instances as surely as deleting it would
+        const disabled =
+          afterNames.has(name) &&
+          after.emptied.get(dir)?.has(address) === true &&
+          before.emptied.get(dir)?.has(address) !== true;
+        if (afterNames.has(name) && !disabled) continue;
         const qualified = dir === "." ? address : `${dir}/${address}`;
         if (declared.has(address)) continue;
         if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
-        out.push(qualified);
+        out.push(disabled ? `${qualified} (count / for_each set to no instances)` : qualified);
       }
     }
   }
   return out;
+}
+
+/** a literal `count = 0` or an empty literal `for_each`: the block stays, its instances go. */
+function hasNoInstances(m: Multiplicity | null): boolean {
+  if (m === null) return false;
+  const expr = m.expression.trim();
+  return m.kind === "count"
+    ? /^0+$/.test(expr)
+    : /^(?:toset\s*\(\s*)?(?:\[\s*\]|\{\s*\})\s*\)?$/.test(expr);
 }
 
 /**
@@ -623,7 +673,8 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   // only blocks this RUN added declare this run's relocations, and only ones whose
   // target resolves in the pushed tree — instance suffixes stripped, since a
   // `for_each` migration writes one block per key for the same relocation.
-  const declaredIn = (dir: string) => coveringMovedFrom(before.moved, after.moved, dir);
+  const repoRoot = repoPlacement().top;
+  const declaredIn = (dir: string) => coveringMovedFrom(before.moved, after.moved, dir, repoRoot);
   const allow = resolveAllowReplace(ctx);
 
   const suspected: { dir: string; from: string; to: string[] }[] = [];
