@@ -34,6 +34,9 @@ import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { BASELINE_FILE, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { type GateVerdict, reportGateToAzureDevOps } from "#app/host/azureDevOps/gateReport";
+import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
+import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
+import { detectHost } from "#app/host/detect";
 import {
   type AssessSeverityBand,
   renderAssessmentMarkdown,
@@ -216,6 +219,14 @@ function postureLine(posture: AssessSeverityBand, total: number): string {
 }
 
 export async function runAssessCli(params: AssessCliParams): Promise<void> {
+  const guard: { current?: StdioGuard } = {};
+  // No `finally`: an error thrown out of the run is printed by the caller, and its text can come
+  // from the tree too, so the guard stays on until the process exits (it flushes then).
+  await runAssess(params, guard);
+  guard.current?.restore();
+}
+
+async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard }): Promise<void> {
   if (params.showHelp) {
     printAssessUsage({ stream: console.log, prog: params.prog });
     return;
@@ -292,6 +303,15 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
       process.exit(ASSESS_EXIT.USAGE);
     }
   }
+
+  // Azure Pipelines acts on a `##vso[` or `##[` anywhere in a line of the step's output, and a pull
+  // request controls much of what this command prints (finding paths and evidence, scanner output,
+  // error text). So on that agent every write to stdout and stderr is neutralised, and only the
+  // logging commands built below are let through.
+  if (reportTo !== undefined || detectHost(liveEnv()) === "azure-devops") {
+    guard.current = guardStdio();
+  }
+  const trusted = guard.current;
 
   // A baseline write is a full snapshot: every earlier key this scan does not
   // see moves into the resolved ledger. So the scan behind it must be able to
@@ -400,7 +420,10 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
           line: postureLine(scorecard.posture, scorecard.total),
           markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta }),
         },
-        { env: liveEnv() },
+        {
+          env: liveEnv(),
+          log: new AzureDevOpsLog(trusted ? (line) => trusted.trusted(line) : undefined),
+        },
       );
     } catch (error) {
       // A passing gate whose status never reached the pull request has not passed. A failed
