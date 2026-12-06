@@ -19,6 +19,7 @@ import { findReviewOfHead, runReviewWithoutAgent } from "#app/phases/reviewEntry
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
 import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
+import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
 import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
@@ -201,11 +202,6 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     await using gitAuthServer = await startGitAuthServer(tmpdir, { userAgent: PRODUCT_SLUG });
     setGitAuthServer(gitAuthServer);
 
-    // Keyless Anthropic (workload identity federation): mint the job's OIDC token into a private
-    // file and keep it fresh until the run ends. Before the model is routed, so a missing
-    // `id-token` permission or a stray API key fails here, in words, rather than at a 401.
-    await using _anthropicFederation = await startAnthropicFederation({ creds: federationOidc });
-
     // Phase 2 — model + auth routing, and the Vertex secret when the route
     // needs one. `vertexCredentials` (cleaned in the finally) is assigned off
     // the RETURN value: the phase materializes the secret as its last fallible
@@ -218,6 +214,20 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     });
     vertexCredentials = routed.vertexCredentials;
     const { agent, resolvedModel } = routed;
+
+    // Keyless Anthropic (workload identity federation): mint the job's OIDC token into a private
+    // file and keep it fresh until the run ends. After the model is routed, because only the route
+    // knows whether Claude Code will call Anthropic with it (not on opencode, another provider's
+    // model, or the managed proxy's own `ANTHROPIC_AUTH_TOKEN`). Still before any model call, so a
+    // missing `id-token` permission or a stray API key fails here, in words, rather than at a 401.
+    await using _anthropicFederation = await startAnthropicFederation({
+      creds: federationOidc,
+      route: {
+        agent: agent.name,
+        model: resolvedModel,
+        managedProxy: hasManagedProxySession(),
+      },
+    });
 
     // Phase 3, first half — git, package-manager pin, setup hook, and the
     // ToolContext with its server fields still blank. The context reaches the

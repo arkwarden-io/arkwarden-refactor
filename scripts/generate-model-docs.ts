@@ -215,9 +215,17 @@ export function renderModelDocs(): string {
     "- GitHub's token lasts about five minutes, so it replaces the file every two minutes and",
   );
   lines.push("  before each process it starts, for the whole run, then deletes it.");
-  lines.push("- It stops the run, before any model call, if `ANTHROPIC_API_KEY` or");
-  lines.push("  `ANTHROPIC_AUTH_TOKEN` is also set (Claude Code would use that first and ignore");
-  lines.push("  federation) or if the job lacks `id-token: write`.");
+  lines.push(
+    "- It stops the run, before any model call, if `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or",
+  );
+  lines.push(
+    "  `CLAUDE_CODE_OAUTH_TOKEN` is also set (Claude Code ranks each of them above federation and",
+  );
+  lines.push("  would ignore it) or if the job lacks `id-token: write`.");
+  lines.push(
+    "- It does this only for a run that calls Anthropic through Claude Code: not on a model from",
+  );
+  lines.push("  another provider, and not on the managed model proxy, which brings its own token.");
   lines.push(
     "- The shell and `terraform plan` never see the file or the two variables, and the agent's",
   );

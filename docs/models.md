@@ -275,9 +275,11 @@ What the action does when both variables are set:
   to it. Claude Code reads that file and does the exchange itself.
 - GitHub's token lasts about five minutes, so it replaces the file every two minutes and
   before each process it starts, for the whole run, then deletes it.
-- It stops the run, before any model call, if `ANTHROPIC_API_KEY` or
-  `ANTHROPIC_AUTH_TOKEN` is also set (Claude Code would use that first and ignore
-  federation) or if the job lacks `id-token: write`.
+- It stops the run, before any model call, if `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or
+  `CLAUDE_CODE_OAUTH_TOKEN` is also set (Claude Code ranks each of them above federation and
+  would ignore it) or if the job lacks `id-token: write`.
+- It does this only for a run that calls Anthropic through Claude Code: not on a model from
+  another provider, and not on the managed model proxy, which brings its own token.
 - The shell and `terraform plan` never see the file or the two variables, and the agent's
   file tools cannot read the file.
 

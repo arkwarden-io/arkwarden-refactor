@@ -14,7 +14,9 @@ import { isAbsolute, join } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import { retry } from "@arkwarden/core/retry";
+import { getModelProvider } from "@arkwarden/models/catalog";
 import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
+import type { AgentId } from "#app/external";
 import {
   FEDERATION_ORGANIZATION_ID_ENV,
   FEDERATION_RULE_ID_ENV,
@@ -154,6 +156,31 @@ export function stopAnthropicFederation(): void {
   }
 }
 
+/** How the run was routed: what `resolveModelAndAuth` decided, which decides whether federation can matter. */
+export interface FederationRoute {
+  agent: AgentId;
+  /** The concrete model, or undefined when the harness auto-selects. */
+  model: string | undefined;
+  /** The managed proxy engaged: the run authenticates with the `ANTHROPIC_AUTH_TOKEN` it minted. */
+  managedProxy: boolean;
+}
+
+/**
+ * Will this run send a request to Anthropic through Claude Code, the one client that exchanges
+ * the token? Not on another harness (opencode cannot exchange it), not on a model that is not
+ * Anthropic's own (OpenAI, Bedrock, Vertex use their own credentials), and not through the
+ * managed proxy, which authenticates with its own `ANTHROPIC_AUTH_TOKEN`.
+ */
+function usesAnthropicThroughClaudeCode(route: FederationRoute): boolean {
+  if (route.agent !== "claude" || route.managedProxy) return false;
+  if (route.model === undefined) return true; // Claude Code auto-selects an Anthropic model
+  try {
+    return getModelProvider(route.model) === "anthropic";
+  } catch {
+    return true; // not a catalogue slug: Claude Code takes it to Anthropic, so keep federation
+  }
+}
+
 export interface AnthropicFederationHandle extends AsyncDisposable {
   /** The file `ANTHROPIC_IDENTITY_TOKEN_FILE` now names. */
   readonly tokenFile: string;
@@ -187,10 +214,14 @@ function missingPermissionMessage(): string {
  * it fresh for the whole run, and point `ANTHROPIC_IDENTITY_TOKEN_FILE` at it. Claude Code
  * and the SDK then exchange it for an Anthropic access token themselves.
  *
- * Returns undefined when there is nothing to do: federation is not configured, or the
- * workflow supplied its own token file. Throws, before any model call, when federation could
- * not work: an API key or gateway token is also set (Claude Code uses those first and would
- * ignore federation without a word), or the job lacks `id-token: write`.
+ * Returns undefined when there is nothing to do: federation is not configured, the run does
+ * not use Anthropic through Claude Code (see {@link FederationRoute}), or the workflow supplied
+ * its own token file. Throws, before any model call, when federation could not work: an API
+ * key, gateway token or Claude Code OAuth token is also set (Claude Code uses those first and
+ * would ignore federation without a word), or the job lacks `id-token: write`.
+ *
+ * Call it AFTER model routing: the route says whether federation applies at all, and the
+ * managed proxy sets its own `ANTHROPIC_AUTH_TOKEN` there, which is not the user's conflict.
  *
  * `creds` are the job's OIDC request credentials, read BEFORE the engine drops them from the
  * environment. They stay in this process's memory only, as for keyless evidence signing.
@@ -199,6 +230,7 @@ function missingPermissionMessage(): string {
  */
 export async function startAnthropicFederation(opts: {
   creds: OidcCreds | undefined;
+  route: FederationRoute;
   refreshMs?: number;
 }): Promise<AnthropicFederationHandle | undefined> {
   if (hasPartialFederation()) {
@@ -207,8 +239,18 @@ export async function startAnthropicFederation(opts: {
     );
   }
   if (!hasAnthropicFederation()) return undefined;
+  if (!usesAnthropicThroughClaudeCode(opts.route)) {
+    log.info(
+      `» Anthropic federation: not used, this run does not call Anthropic through Claude Code (${opts.route.managedProxy ? "managed model proxy" : `${opts.route.agent}, ${opts.route.model ?? "auto-selected model"}`})`,
+    );
+    return undefined;
+  }
 
-  for (const winner of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]) {
+  // every credential Claude Code ranks above federation, per its published precedence:
+  // https://code.claude.com/docs/en/authentication#authentication-precedence lists
+  // ANTHROPIC_AUTH_TOKEN (2), ANTHROPIC_API_KEY (3), apiKeyHelper (4) and
+  // CLAUDE_CODE_OAUTH_TOKEN (5) ahead of "Anthropic profile and federation credentials" (6)
+  for (const winner of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]) {
     if ((readRawEnv(winner)?.trim() ?? "") !== "") {
       throw setupError(
         `${winner} is set together with ${FEDERATION_RULE_ID_ENV}. Claude Code uses ${winner} first and would ignore federation, so the run would not be keyless. ` +

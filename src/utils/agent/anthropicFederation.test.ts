@@ -40,6 +40,13 @@ const CREDS = {
   requestToken: "req-1",
 };
 
+/** the run federation is for: Claude Code on a model it sends to Anthropic */
+const CLAUDE_ON_ANTHROPIC = {
+  agent: "claude",
+  model: "anthropic/claude-sonnet-4-5",
+  managedProxy: false,
+} as const;
+
 let runnerTemp: string;
 let minted = 0;
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -64,6 +71,7 @@ beforeEach(() => {
   for (const name of [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_IDENTITY_TOKEN_FILE",
   ]) {
     vi.stubEnv(name, "");
@@ -82,7 +90,10 @@ afterEach(() => {
 
 describe("startAnthropicFederation: minting", () => {
   it("writes the job's OIDC token for Anthropic into a private file and names it for Claude Code", async () => {
-    await using handle = await startAnthropicFederation({ creds: CREDS });
+    await using handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: CLAUDE_ON_ANTHROPIC,
+    });
 
     expect(handle).toBeDefined();
     const file = handle?.tokenFile ?? "";
@@ -104,7 +115,7 @@ describe("startAnthropicFederation: minting", () => {
   });
 
   it("deletes the file and unsets the variable when the run ends", async () => {
-    const handle = await startAnthropicFederation({ creds: CREDS });
+    const handle = await startAnthropicFederation({ creds: CREDS, route: CLAUDE_ON_ANTHROPIC });
     const file = handle?.tokenFile ?? "";
     expect(existsSync(file)).toBe(true);
 
@@ -119,20 +130,26 @@ describe("startAnthropicFederation: minting", () => {
   it("does nothing when federation is not configured", async () => {
     vi.stubEnv("ANTHROPIC_FEDERATION_RULE_ID", "");
     vi.stubEnv("ANTHROPIC_ORGANIZATION_ID", "");
-    await expect(startAnthropicFederation({ creds: CREDS })).resolves.toBeUndefined();
+    await expect(
+      startAnthropicFederation({ creds: CREDS, route: CLAUDE_ON_ANTHROPIC }),
+    ).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(process.env.ANTHROPIC_IDENTITY_TOKEN_FILE).toBeUndefined();
   });
 
   it("does nothing when only one of the rule and the organisation is set", async () => {
     vi.stubEnv("ANTHROPIC_ORGANIZATION_ID", "");
-    await expect(startAnthropicFederation({ creds: CREDS })).resolves.toBeUndefined();
+    await expect(
+      startAnthropicFederation({ creds: CREDS, route: CLAUDE_ON_ANTHROPIC }),
+    ).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("leaves a token file the workflow named alone", async () => {
     vi.stubEnv("ANTHROPIC_IDENTITY_TOKEN_FILE", "/run/secrets/anthropic-token");
-    await expect(startAnthropicFederation({ creds: CREDS })).resolves.toBeUndefined();
+    await expect(
+      startAnthropicFederation({ creds: CREDS, route: CLAUDE_ON_ANTHROPIC }),
+    ).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(process.env.ANTHROPIC_IDENTITY_TOKEN_FILE).toBe("/run/secrets/anthropic-token");
   });
@@ -142,7 +159,10 @@ describe("startAnthropicFederation: refresh", () => {
   it("replaces the token on a timer well inside the token's five minutes", async () => {
     expect(FEDERATION_REFRESH_MS).toBeLessThanOrEqual(150_000);
     vi.useFakeTimers();
-    await using handle = await startAnthropicFederation({ creds: CREDS });
+    await using handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: CLAUDE_ON_ANTHROPIC,
+    });
     const file = handle?.tokenFile ?? "";
 
     await vi.advanceTimersByTimeAsync(FEDERATION_REFRESH_MS);
@@ -152,7 +172,10 @@ describe("startAnthropicFederation: refresh", () => {
   });
 
   it("rewrites the same file in place, so the sandbox's pinned inode still names it", async () => {
-    await using handle = await startAnthropicFederation({ creds: CREDS });
+    await using handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: CLAUDE_ON_ANTHROPIC,
+    });
     const file = handle?.tokenFile ?? "";
     const before = statSync(file).ino;
 
@@ -168,7 +191,10 @@ describe("startAnthropicFederation: refresh", () => {
     let n = 0;
     fetchMock = vi.fn(async () => new Response(JSON.stringify({ value: tokens[n++] })));
     vi.stubGlobal("fetch", fetchMock);
-    await using handle = await startAnthropicFederation({ creds: CREDS });
+    await using handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: CLAUDE_ON_ANTHROPIC,
+    });
     const file = handle?.tokenFile ?? "";
     fsSpy.file = file;
     fsSpy.beforeTruncate = [];
@@ -194,7 +220,7 @@ describe("startAnthropicFederation: refresh", () => {
 
   it("stops refreshing once the run ends", async () => {
     vi.useFakeTimers();
-    const handle = await startAnthropicFederation({ creds: CREDS });
+    const handle = await startAnthropicFederation({ creds: CREDS, route: CLAUDE_ON_ANTHROPIC });
     await handle?.[Symbol.asyncDispose]();
     fetchMock.mockClear();
 
@@ -206,7 +232,10 @@ describe("startAnthropicFederation: refresh", () => {
 
   it("keeps the last token when a refresh fails, and recovers on the next", async () => {
     vi.useFakeTimers();
-    await using handle = await startAnthropicFederation({ creds: CREDS });
+    await using handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: CLAUDE_ON_ANTHROPIC,
+    });
     const file = handle?.tokenFile ?? "";
 
     stubTokenService(403);
@@ -219,7 +248,10 @@ describe("startAnthropicFederation: refresh", () => {
   });
 
   it("shares one mint between concurrent callers", async () => {
-    await using _handle = await startAnthropicFederation({ creds: CREDS });
+    await using _handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: CLAUDE_ON_ANTHROPIC,
+    });
     fetchMock.mockClear();
 
     const [a, b] = await Promise.all([
@@ -238,11 +270,14 @@ describe("startAnthropicFederation: refresh", () => {
 });
 
 describe("startAnthropicFederation: refusing a run that cannot be keyless", () => {
-  it.each(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"])(
+  it.each(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"])(
     "fails early when %s is also set, because it would silently win",
     async (name) => {
       vi.stubEnv(name, "sk-ant-leftover");
-      const error = await startAnthropicFederation({ creds: CREDS }).catch((e: Error) => e);
+      const error = await startAnthropicFederation({
+        creds: CREDS,
+        route: CLAUDE_ON_ANTHROPIC,
+      }).catch((e: Error) => e);
 
       expect(error).toBeInstanceOf(Error);
       const message = (error as Error).message;
@@ -256,7 +291,10 @@ describe("startAnthropicFederation: refusing a run that cannot be keyless", () =
   );
 
   it("fails early, naming the permission, when the job has no OIDC request credentials", async () => {
-    const error = await startAnthropicFederation({ creds: undefined }).catch((e: Error) => e);
+    const error = await startAnthropicFederation({
+      creds: undefined,
+      route: CLAUDE_ON_ANTHROPIC,
+    }).catch((e: Error) => e);
 
     expect((error as Error).message).toContain("id-token: write");
     expect(isByokSetupError((error as Error).message)).toBe(true);
@@ -266,7 +304,10 @@ describe("startAnthropicFederation: refusing a run that cannot be keyless", () =
 
   it("outside GitHub Actions says to bring a token file instead", async () => {
     vi.stubEnv("GITHUB_ACTIONS", "");
-    const error = await startAnthropicFederation({ creds: undefined }).catch((e: Error) => e);
+    const error = await startAnthropicFederation({
+      creds: undefined,
+      route: CLAUDE_ON_ANTHROPIC,
+    }).catch((e: Error) => e);
     expect((error as Error).message).toContain("ANTHROPIC_IDENTITY_TOKEN_FILE");
   });
 
@@ -285,7 +326,10 @@ describe("startAnthropicFederation: refusing a run that cannot be keyless", () =
       );
       vi.stubGlobal("fetch", fetchMock);
 
-      await using handle = await startAnthropicFederation({ creds: CREDS });
+      await using handle = await startAnthropicFederation({
+        creds: CREDS,
+        route: CLAUDE_ON_ANTHROPIC,
+      });
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(readFileSync(handle?.tokenFile ?? "", "utf8")).toBe("jwt-after-retry");
@@ -294,11 +338,71 @@ describe("startAnthropicFederation: refusing a run that cannot be keyless", () =
 
   it("fails with the token service's refusal and leaves no file behind", async () => {
     stubTokenService(403);
-    const error = await startAnthropicFederation({ creds: CREDS }).catch((e: Error) => e);
+    const error = await startAnthropicFederation({
+      creds: CREDS,
+      route: CLAUDE_ON_ANTHROPIC,
+    }).catch((e: Error) => e);
 
     expect((error as Error).message).toMatch(/could not mint the job's OIDC token.*403/);
     expect(fetchMock).toHaveBeenCalledTimes(1); // a refusal is not retried
     expect(process.env.ANTHROPIC_IDENTITY_TOKEN_FILE).toBeUndefined();
     expect(readdirSync(runnerTemp)).toEqual([]);
+  });
+});
+
+describe("startAnthropicFederation: only for a run that uses Anthropic through Claude Code", () => {
+  it.each([
+    ["opencode", "anthropic/claude-sonnet-4-5"],
+    ["opencode", undefined],
+    ["claude", "openai/gpt-5"],
+    ["claude", "amazon-bedrock/anthropic.claude-3"],
+    ["claude", "google-vertex-anthropic/claude-x"],
+  ] as const)("does not start for the %s harness on model %s", async (agent, model) => {
+    const handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: { agent, model, managedProxy: false },
+    });
+
+    expect(handle).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(process.env.ANTHROPIC_IDENTITY_TOKEN_FILE).toBeUndefined();
+    expect(hasAnthropicFederationSession()).toBe(false);
+  });
+
+  it.each(["anthropic/claude-sonnet-4-5", undefined])(
+    "starts for Claude Code on %s",
+    async (model) => {
+      await using handle = await startAnthropicFederation({
+        creds: CREDS,
+        route: { agent: "claude", model, managedProxy: false },
+      });
+
+      expect(handle).toBeDefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("leaves a run on the managed proxy alone: its ANTHROPIC_AUTH_TOKEN wins, so no token is minted and it is not a conflict", async () => {
+    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "tmpx_minted_by_the_router");
+
+    const handle = await startAnthropicFederation({
+      creds: CREDS,
+      route: { agent: "claude", model: "anthropic/claude-sonnet-4-5", managedProxy: true },
+    });
+
+    expect(handle).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(process.env.ANTHROPIC_IDENTITY_TOKEN_FILE).toBeUndefined();
+  });
+
+  it("does not call a key the run will not use a conflict", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-for-another-harness");
+
+    await expect(
+      startAnthropicFederation({
+        creds: CREDS,
+        route: { agent: "opencode", model: "openai/gpt-5", managedProxy: false },
+      }),
+    ).resolves.toBeUndefined();
   });
 });

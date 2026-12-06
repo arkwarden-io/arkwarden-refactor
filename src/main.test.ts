@@ -18,6 +18,7 @@ import type { ToolState } from "#app/toolState";
 import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
 import { ARKWARDEN_DATA_DIR } from "#app/utils/agent/codexHome";
 import { captureModelAuthority, resolveRunModel } from "#app/utils/agent/modelResolver";
+import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
 import {
   cleanupVertexCredentials,
   materializeVertexCredentials,
@@ -109,6 +110,7 @@ vi.mock("#app/utils/agent/anthropicFederation", () => ({
   startAnthropicFederation: vi.fn(async () => ({ async [Symbol.asyncDispose]() {} })),
 }));
 vi.mock("#app/utils/agent/apiKeys", () => ({ validateAgentApiKey: vi.fn() }));
+vi.mock("#app/utils/agent/proxyModel", () => ({ hasManagedProxySession: vi.fn(() => false) }));
 vi.mock("#app/utils/cloud/apiUrl", () => ({
   isBackendConfigured: vi.fn(() => false),
 }));
@@ -564,15 +566,46 @@ describe("main – happy path", () => {
 });
 
 describe("main – Anthropic federation", () => {
-  it("starts it with the OIDC credentials read before they are dropped, ahead of model routing", async () => {
+  it("starts it with the OIDC credentials read before they are dropped, after model routing, for the route it chose", async () => {
+    vi.mocked(resolveRunModel).mockImplementation(async () => ({
+      model: "anthropic/claude-sonnet-4-5",
+      effectiveSlug: "anthropic/claude-sonnet-4-5",
+      agent,
+      warnings: [],
+    }));
+
     await main();
 
     expect(startAnthropicFederation).toHaveBeenCalledWith({
       creds: { requestUrl: "https://oidc/?v=1", requestToken: "req-tok" },
+      route: { agent: "opencode", model: "anthropic/claude-sonnet-4-5", managedProxy: false },
     });
-    const startedAt = vi.mocked(startAnthropicFederation).mock.invocationCallOrder[0] ?? Infinity;
+    const startedAt = vi.mocked(startAnthropicFederation).mock.invocationCallOrder[0] ?? -Infinity;
+    expect(startedAt).toBeGreaterThan(
+      vi.mocked(resolveRunModel).mock.invocationCallOrder[0] ?? Infinity,
+    );
+    // and before the tool plane the agent runs against is built
     expect(startedAt).toBeLessThan(
-      vi.mocked(resolveRunModel).mock.invocationCallOrder[0] ?? -Infinity,
+      vi.mocked(startMcpHttpServer).mock.invocationCallOrder[0] ?? -Infinity,
+    );
+  });
+
+  it("tells it when the managed proxy engaged, so it leaves the proxy's own token alone", async () => {
+    vi.mocked(resolveRunModel).mockImplementation(async () => {
+      // what the managed route does when it engages
+      vi.mocked(hasManagedProxySession).mockReturnValueOnce(true);
+      return {
+        model: "anthropic/claude-sonnet-4-5",
+        effectiveSlug: undefined,
+        agent,
+        warnings: [],
+      };
+    });
+
+    await main();
+
+    expect(startAnthropicFederation).toHaveBeenCalledWith(
+      expect.objectContaining({ route: expect.objectContaining({ managedProxy: true }) }),
     );
   });
 
@@ -587,7 +620,7 @@ describe("main – Anthropic federation", () => {
     expect(result).toMatchObject({
       error: expect.stringContaining("Anthropic federation is not set up"),
     });
-    expect(resolveRunModel).not.toHaveBeenCalled();
+    expect(agent.run).not.toHaveBeenCalled();
   });
 });
 
