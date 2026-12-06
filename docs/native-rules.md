@@ -734,8 +734,9 @@ per `azurerm`, `google` and `aws` resource type:
 The cloud name is usually the `name` argument. Some Google types hold it elsewhere: `project_id` for
 a project, `account_id` for a service account, `role_id` for a custom role. So do some AWS types:
 `bucket` for an S3 bucket, `function_name` for a Lambda function. The data says which argument to
-read for each type. An AWS resource named only by its `Name` tag, such as an EC2 instance or a VPC,
-has no published rule, so neither check reads it.
+read for each type. An AWS resource named only by its `Name` tag, such as an EC2 instance, a VPC or a
+subnet, has no published rule, so `name-invalid` never reads it. `name-off-convention` reads its
+`Name` tag instead: see below.
 
 ### Off until the repository opts in
 
@@ -787,6 +788,14 @@ resource's arguments (`kind = "OpenAI"` makes a cognitive account `oai`), the ar
 resource, such as a Cloud Router NAT, carries no abbreviation, so it is not judged. AWS publishes no
 abbreviations, so no preset applies to AWS types, and a pattern with `{abbr}` skips them; a pattern
 without it (`{workload}-{env}-{region}`) applies to them like any other.
+
+An AWS type named only by its `Name` tag (`aws_instance`, `aws_vpc`, `aws_subnet`: 287 types) is
+judged by a `pattern` alone, and only when the pattern has no `{abbr}`. The rule reads the `Name` key
+of a `tags = { ... }` map written out in the resource, quoted (`"Name"`) or not, and reports at that
+key's line. It skips a `tags` value that is `merge()`, a local or a variable, a `Name` that is not a
+literal string (a variable, or a string with `${...}` in it), and a `Name` given twice. A `preset` does
+not apply. Changing a `Name` tag usually updates the resource in place, so the finding's hint says
+what else may look the resource up by that name rather than warning of a replacement.
 
 It is `advisory` and `style`: a convention is the team's choice. Renaming an existing cloud resource
 usually destroys and recreates it, so the finding is a fix only while the plan shows the resource as
