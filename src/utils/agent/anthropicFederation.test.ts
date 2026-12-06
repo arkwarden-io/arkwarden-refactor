@@ -218,6 +218,28 @@ describe("startAnthropicFederation: refusing a run that cannot be keyless", () =
     expect((error as Error).message).toContain("ANTHROPIC_IDENTITY_TOKEN_FILE");
   });
 
+  it.each([408, 429, 503])(
+    "starts after the token service answers %i once, instead of aborting the run",
+    async (status) => {
+      let calls = 0;
+      fetchMock = vi.fn(async () =>
+        ++calls === 1
+          ? new Response("later", {
+              status,
+              statusText: "Try again",
+              headers: { "retry-after": "0" },
+            })
+          : new Response(JSON.stringify({ value: "jwt-after-retry" })),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      await using handle = await startAnthropicFederation({ creds: CREDS });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(readFileSync(handle?.tokenFile ?? "", "utf8")).toBe("jwt-after-retry");
+    },
+  );
+
   it("fails with the token service's refusal and leaves no file behind", async () => {
     stubTokenService(403);
     const error = await startAnthropicFederation({ creds: CREDS }).catch((e: Error) => e);

@@ -2,7 +2,7 @@ import { rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
-import { retry } from "@arkwarden/core/retry";
+import { parseRetryAfter, retry } from "@arkwarden/core/retry";
 import { createAppAuth } from "@octokit/auth-app";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
@@ -72,9 +72,7 @@ export async function mintOidcToken(audience: string): Promise<string> {
   }
   const token = await retry(() => fetchOidcIdToken(creds, audience), {
     delaysMs: [500, 2000, 5000],
-    // a 4xx is the token service refusing this job: asking again will not change that
-    shouldRetry: (error) =>
-      !(error instanceof Error && /OIDC token request failed: 4\d\d/.test(error.message)),
+    shouldRetry: isRetryableOidcFailure,
     label: "OIDC token request",
   });
   core.setSecret(token);
@@ -87,6 +85,30 @@ export async function mintOidcToken(audience: string): Promise<string> {
  * `${url}&audience=` shape + bearer request token). Lets a re-mint succeed after
  * the ACTIONS_ID_TOKEN_REQUEST_* env vars `core.getIDToken` reads are scrubbed.
  */
+/** The token service's refusal: the status, and the `Retry-After` it asked us to wait, which `retry` honours. */
+class OidcTokenRequestError extends Error {
+  readonly status: number;
+  readonly retryAfterMs: number | undefined;
+
+  constructor(status: number, statusText: string, retryAfterMs: number | undefined) {
+    super(`OIDC token request failed: ${status} ${statusText}`);
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/**
+ * Is a failed OIDC token request worth asking again? A 4xx is the token service refusing this
+ * job, and asking again will not change that, except 408 (request timeout) and 429 (rate
+ * limited), which say "not now". 5xx and a request that never got an answer are transient too.
+ */
+export function isRetryableOidcFailure(error: unknown): boolean {
+  if (error instanceof OidcTokenRequestError) {
+    return error.status === 408 || error.status === 429 || error.status >= 500;
+  }
+  return !(error instanceof Error && /OIDC token request failed: 4\d\d/.test(error.message));
+}
+
 export async function fetchOidcIdToken(creds: OidcCreds, audience: string): Promise<string> {
   const res = await fetch(`${creds.requestUrl}&audience=${encodeURIComponent(audience)}`, {
     headers: {
@@ -96,7 +118,11 @@ export async function fetchOidcIdToken(creds: OidcCreds, audience: string): Prom
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
-    throw new Error(`OIDC token request failed: ${res.status} ${res.statusText}`);
+    throw new OidcTokenRequestError(
+      res.status,
+      res.statusText,
+      parseRetryAfter(res.headers.get("retry-after")),
+    );
   }
   const body = (await res.json()) as { value?: unknown };
   if (typeof body.value !== "string" || !body.value) {

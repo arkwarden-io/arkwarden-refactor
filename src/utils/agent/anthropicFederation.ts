@@ -15,7 +15,7 @@ import {
   hasPartialFederation,
 } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
-import { fetchOidcIdToken, type OidcCreds } from "#app/utils/github/github";
+import { fetchOidcIdToken, isRetryableOidcFailure, type OidcCreds } from "#app/utils/github/github";
 import { readRawEnv, runnerEnv, setEnvVar, unsetEnvVar } from "#app/utils/processEnv";
 import { registerSecret } from "#app/utils/redact";
 
@@ -67,9 +67,7 @@ function setupError(problem: string): Error {
 async function mintFederationToken(creds: OidcCreds): Promise<string> {
   const token = await retry(() => fetchOidcIdToken(creds, ANTHROPIC_FEDERATION_AUDIENCE), {
     delaysMs: [500, 2000],
-    // a 4xx is the token service refusing this job: asking again will not change that
-    shouldRetry: (error) =>
-      !(error instanceof Error && /OIDC token request failed: 4\d\d/.test(error.message)),
+    shouldRetry: isRetryableOidcFailure,
     label: "Anthropic federation OIDC token",
   });
   core.setSecret(token);
