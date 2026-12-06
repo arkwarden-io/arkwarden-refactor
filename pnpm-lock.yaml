@@ -30,32 +30,32 @@ importers:
         specifier: 2.1.332
         version: 2.1.332
       '@arkwarden/attest':
-        specifier: ^0.2.0
-        version: 0.2.0(supports-color@7.2.0)
+        specifier: ^0.2.1
+        version: 0.2.1
       '@arkwarden/ci':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@arkwarden/core':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@arkwarden/crosswalk':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@arkwarden/models':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.2
+        version: 0.2.2
       '@arkwarden/nomenclature':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.1.1
+        version: 0.1.1
       '@arkwarden/policy-spec':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@arkwarden/report-contract':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@arkwarden/sandbox':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       '@biomejs/biome':
         specifier: 2.6.9
         version: 2.6.9
@@ -265,40 +265,40 @@ packages:
   '@ark/util@0.56.9':
     resolution: {integrity: sha512-/yA1me+AMmI75VaQ5owz1A1owopAJ0ZZFXy9SI1Q69kErJfxuglQBYjGeOTFyygJjZ9Rf4UjCtD5XTuEiNiGHw==}
 
-  '@arkwarden/attest@0.2.0':
-    resolution: {integrity: sha512-AxLpZRK00ET3lqiE7tIxloKbNXBhbb3l7GCXprSzjE3zZZC5vdbLNbjBcQ7GcP1t9GhLVnnvOgOBFgx018b5cg==}
+  '@arkwarden/attest@0.2.1':
+    resolution: {integrity: sha512-XxTjnwEZtxNKJIx3ilIW8GCN0Nb83QxaP4BBPhAgXctKiQl8o5m3UPJSYFvrGjAJKvCMTqGYryjOCC1sJOQixA==}
     engines: {node: '>=24'}
 
-  '@arkwarden/ci@0.2.0':
-    resolution: {integrity: sha512-pv+q7cdyA5PxoOtpj61tDy6qn9meW0+glRrDG5tD0kVtjCb+JTihvj/WGVTKANmior3LvmQrtU8ioYbkI5ufeg==}
+  '@arkwarden/ci@0.2.1':
+    resolution: {integrity: sha512-2WpWVIwC06VIuUxDu54uk2HsHpxbCRsPDFv+52GIIsZsgPuaSqBA92BixtnbwKp9fQblHjzQ8IycIAqIGjcsiQ==}
     engines: {node: '>=24'}
 
-  '@arkwarden/core@0.2.0':
-    resolution: {integrity: sha512-/TM12mLtDTL6KV5cQrdXdajHiaAaPUNv9gkCkemOPdHm7zCluPfytjVzfd9UA77SlYZ0xtY0pkRDTFbeBntFTw==}
+  '@arkwarden/core@0.2.1':
+    resolution: {integrity: sha512-1On2nkv7sfD1joihrgc/TlyH5DMx+RyShaApTfSUIjssoIX/Fk5iFqP0tKpO1sTMRhnkaJhclSZZ4A0QEG+8vw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/crosswalk@0.2.0':
-    resolution: {integrity: sha512-HdJWXpQcRss2Ju6uKRgSlwt0DUypIsnkdaXlgQZT2R4wVOB9yZkpRPbnX1ZqvV1stunWo8pp03xPRpFd/dU4dw==}
+  '@arkwarden/crosswalk@0.2.1':
+    resolution: {integrity: sha512-bswJCuFilIKZ4EkiSZU/+iWRHjdbExQfCg0bDV3ZjRBsdBtZ/SRAP9Jgs8P20TfsW5ORFGmP4l/c5ORWzdfDXw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/models@0.2.0':
-    resolution: {integrity: sha512-FLaSU0Yn6e/YhAdvIehKHjvCeNSQiczSfh60lhWHtHAxE2/DqSvAhHYnrSWhXScbdOH80AAXQXAg95JVwxhPjw==}
+  '@arkwarden/models@0.2.2':
+    resolution: {integrity: sha512-59yD6RytAIc9LkJ1V7itix3OKxR5zH8AmiZSB2x9Oxz44aO1LuitknK4FX7s+11+nETGqU3OaoDDDUVp1OA+Jw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/nomenclature@0.1.0':
-    resolution: {integrity: sha512-axm8RYNXfFA2ph5MfCjn1+5eWF0jvx3iuxcfpew/U7dDlNpcAjS4MMzEi7NXDRbevd7TvVuWLtjb7+1WQaT+Lg==}
+  '@arkwarden/nomenclature@0.1.1':
+    resolution: {integrity: sha512-Q7D2CRdtzbRANvGw8we9Oc6cihNN9VKxaGfTfs6q6zxvOML3hjFBhKghLCBsm06z3PL/gTIvYeW6clGVjyjv7g==}
     engines: {node: '>=24'}
 
-  '@arkwarden/policy-spec@0.2.0':
-    resolution: {integrity: sha512-Y05DfKORv2Vo9uThpTArw7c0mUdsV5sUZRaxi077QZJG0LzqvxX47w3zUfxdNCHyEDdJGidZ1vv1YxPKMAlzKw==}
+  '@arkwarden/policy-spec@0.2.1':
+    resolution: {integrity: sha512-/m8NGj9kfcFoyOeFEJmFhPoTXdw6pCjvAXs4kNawpCO8XWV+JoguonPVX9RBSC9UxyIp3DwIq6lQDKjjDiR/Zw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/report-contract@0.2.0':
-    resolution: {integrity: sha512-9vUbj6Tpt+iarUGW6p3YHM6XWNpNWC8lLtj8XuiJnDwZ6FWIYuXFRvbXaQhVI84QGbKmMB7vz0Lg27EmzDvkvg==}
+  '@arkwarden/report-contract@0.2.1':
+    resolution: {integrity: sha512-8a8xgp4wdwTjf5vmI9CCvBy6lGECclE+KfmfwFJT8GNrJ9PsQdlU+hkdVf2Sz2p5YNEvSz7ZCi1mstGgr7o4qw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.2.0':
-    resolution: {integrity: sha512-9gbdjI2AYgatL1d7EqIg/FkxFzclVxY/yWZrgHLuDV2isJc30j5Oyi/by7NPUq9xFI+y4hguAvTzkYZzQ4WM1w==}
+  '@arkwarden/sandbox@0.2.1':
+    resolution: {integrity: sha512-zco1UBLiQoghYybBqt0qhLC3VDyk6CtAgh27nsCLGRM0ApGU77BhxuDKslqLgfj4x4VR7iy21LKj3j2bo7/+pA==}
     engines: {node: '>=24'}
 
   '@babel/code-frame@8.0.6':
@@ -3180,40 +3180,35 @@ snapshots:
 
   '@ark/util@0.56.9': {}
 
-  '@arkwarden/attest@0.2.0(supports-color@7.2.0)':
+  '@arkwarden/attest@0.2.1':
     dependencies:
-      '@arkwarden/core': 0.2.0
-      '@sigstore/bundle': 5.0.1
-      '@sigstore/sign': 5.1.0(supports-color@7.2.0)
-    transitivePeerDependencies:
-      - kerberos
-      - supports-color
+      '@arkwarden/core': 0.2.1
 
-  '@arkwarden/ci@0.2.0':
+  '@arkwarden/ci@0.2.1':
     dependencies:
-      '@arkwarden/core': 0.2.0
-      '@arkwarden/sandbox': 0.2.0
+      '@arkwarden/core': 0.2.1
+      '@arkwarden/sandbox': 0.2.1
 
-  '@arkwarden/core@0.2.0':
+  '@arkwarden/core@0.2.1':
     dependencies:
       semver: 7.8.6
 
-  '@arkwarden/crosswalk@0.2.0': {}
+  '@arkwarden/crosswalk@0.2.1': {}
 
-  '@arkwarden/models@0.2.0': {}
+  '@arkwarden/models@0.2.2': {}
 
-  '@arkwarden/nomenclature@0.1.0': {}
+  '@arkwarden/nomenclature@0.1.1': {}
 
-  '@arkwarden/policy-spec@0.2.0':
+  '@arkwarden/policy-spec@0.2.1':
     dependencies:
-      '@arkwarden/crosswalk': 0.2.0
-      '@arkwarden/report-contract': 0.2.0
+      '@arkwarden/crosswalk': 0.2.1
+      '@arkwarden/report-contract': 0.2.1
 
-  '@arkwarden/report-contract@0.2.0': {}
+  '@arkwarden/report-contract@0.2.1': {}
 
-  '@arkwarden/sandbox@0.2.0':
+  '@arkwarden/sandbox@0.2.1':
     dependencies:
-      '@arkwarden/core': 0.2.0
+      '@arkwarden/core': 0.2.1
 
   '@babel/code-frame@8.0.6':
     dependencies:
