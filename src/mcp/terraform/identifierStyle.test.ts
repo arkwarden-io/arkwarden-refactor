@@ -144,4 +144,15 @@ resource "aws_s3_bucket" "logs" {}
     );
     expect(concerns).toEqual([]);
   });
+  describe("scanIdentifierStyle with a hostile label", () => {
+    it("quotes the label as a code span in the evidence and the hint", () => {
+      const [c] = scanIdentifierStyle(
+        [file("main.tf", `resource "aws_instance" "Web\`@octocat [a](http://e.example)" {\n}\n`)],
+        "snake_case",
+      );
+      expect(c?.evidence).toContain("`aws_instance.Web @octocat [a](http://e.example)`");
+      expect(c?.remediation_hint).toContain("`aws_instance.Web @octocat [a](http://e.example)`");
+      expect(`${c?.evidence}${c?.remediation_hint}`).not.toContain("Web`@");
+    });
+  });
 });

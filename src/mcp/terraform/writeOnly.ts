@@ -52,6 +52,7 @@ import {
 import { NATIVE_SOURCE, SECRET_PERSISTED_TO_STATE } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { codeSpan } from "#app/mcp/untrustedContent";
 
 /** Look up a resource type's attribute names in the installed provider schema.
  *  Returns null when the type is unknown — the caller must then make NO claim. */
@@ -205,7 +206,7 @@ export function persistedSecretsToConcerns(sites: WriteOnlySite[], file: string)
       severity: site.literal ? "high" : "medium",
       category: "security",
       evidence:
-        `${site.resourceType}.${site.resourceName}: \`${site.argument}\` is written to Terraform state in ` +
+        `${codeSpan(`${site.resourceType}.${site.resourceName}`)}: \`${site.argument}\` is written to Terraform state in ` +
         `plain text — the installed provider declares \`${site.writeOnlyArgument}\`, which is not persisted` +
         (site.literal ? ", and the value here is a hardcoded literal" : ""),
       remediation_hint: writeOnlyHint(site),

@@ -61,7 +61,7 @@ import {
 } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
-import { neutralizeCapped } from "#app/mcp/untrustedContent";
+import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
 
 type Args = Record<string, unknown>;
 
@@ -385,7 +385,7 @@ export function scanCloudNames(
       if (found === null) continue;
       const { name } = found;
       const line = block.bodyLine + found.bodyLine - 1;
-      const at = `\`${type}.${label}\``;
+      const at = codeSpan(`${type}.${label}`);
 
       const violations = byTag ? null : checkName(boundedEntry(entry, name), name);
       if (violations !== null && violations.length > 0) {

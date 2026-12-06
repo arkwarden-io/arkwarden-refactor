@@ -200,4 +200,13 @@ describe("persistedSecretsToConcerns", () => {
     expect(c.remediation_hint).toMatch(/rotate/i);
     expect(c.remediation_hint).toMatch(/renaming the argument alone/i);
   });
+  it("quotes a hostile resource label as a code span in the evidence", () => {
+    const sites = findPersistedSecrets(
+      `resource "aws_db_instance" "m\`@octocat [a](http://e.example)" {\n  password = var.p\n}\n`,
+      RDS,
+    );
+    const [c] = persistedSecretsToConcerns(sites, "main.tf");
+    expect(c?.evidence).toContain("`aws_db_instance.m @octocat [a](http://e.example)`");
+    expect(c?.evidence).not.toContain("m`@");
+  });
 });

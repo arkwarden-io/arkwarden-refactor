@@ -62,7 +62,7 @@ import { REDACTED, REDACTED_CHANGED } from "#app/mcp/terraform/planRedact";
 import { stripIndices } from "#app/mcp/terraform/refactor/addresses";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
-import { neutralizeCapped } from "#app/mcp/untrustedContent";
+import { codeSpan as code, neutralizeCapped } from "#app/mcp/untrustedContent";
 
 /** The longest name or address quoted in a finding: both come from a plan built from the reviewed pull request. */
 const MAX_QUOTED = 128;
@@ -71,8 +71,6 @@ const MAX_LISTED = 3;
 
 /** Text from the plan, quoted so it cannot break out of the finding's markdown, add a link or mention anyone. */
 const quoted = (s: string): string => `"${neutralizeCapped(s, MAX_QUOTED)}"`;
-const code = (address: string): string =>
-  `\`${(address.length > MAX_QUOTED ? `${address.slice(0, MAX_QUOTED)}…` : address).replace(/[`\r\n]/g, " ")}\``;
 
 /** The planned value of the cloud name, or null when the plan does not state one. */
 function plannedName(rc: PlanResourceChange, attribute: string): string | null {

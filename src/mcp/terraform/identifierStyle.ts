@@ -27,6 +27,7 @@ import { parseBlocks } from "#app/mcp/terraform/hcl";
 import { BAND_SEVERITY, IDENTIFIER_STYLE, NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { codeSpan, inertSpanText } from "#app/mcp/untrustedContent";
 
 /** The `identifier_style` setting. `off` is the default. */
 export type IdentifierStyle = "off" | "snake_case";
@@ -98,7 +99,8 @@ function sitesOf(file: SourceFile): Site[] {
 }
 
 function hint(site: Site, to: string | null): string {
-  const from = address(site.kind, site.type, site.name);
+  // the label comes from the pull request and is written into code spans below
+  const from = inertSpanText(address(site.kind, site.type, site.name));
   if (to === null) {
     return (
       `Rename \`${from}\` to a snake_case label that does not repeat its type and is not already ` +
@@ -153,7 +155,7 @@ export function scanIdentifierStyle(
           line: site.line,
           severity: BAND_SEVERITY.advisory,
           category: "style",
-          evidence: `The label of \`${from}\` ${problem}.`,
+          evidence: `The label of ${codeSpan(from)} ${problem}.`,
           remediation_hint: hint(site, to),
         }),
       );

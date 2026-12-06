@@ -49,6 +49,7 @@ import {
 } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { codeSpan, inertSpanText } from "#app/mcp/untrustedContent";
 
 /** The resource the split moved each argument to. Sourced from tfedit's
  *  `awsv4upgrade` filter set and its import-ID dictionary
@@ -190,12 +191,14 @@ export function findS3SplitSites(hcl: string, schemaFor: S3SchemaLookup): S3Spli
  * assume a fix is coming.
  */
 export function s3SplitHint(site: S3SplitSite): string {
+  // the label comes from the pull request and is written into code spans below
+  const bucket = inertSpanText(`${S3_BUCKET}.${site.resourceName}`);
   const move =
     site.kind === "block"
-      ? `Move the \`${site.argument} {}\` block out of \`${S3_BUCKET}.${site.resourceName}\` into a ` +
-        `\`${site.replacement}\` resource with \`bucket = ${S3_BUCKET}.${site.resourceName}.id\``
-      : `Move \`${site.argument}\` out of \`${S3_BUCKET}.${site.resourceName}\` into a ` +
-        `\`${site.replacement}\` resource with \`bucket = ${S3_BUCKET}.${site.resourceName}.id\``;
+      ? `Move the \`${site.argument} {}\` block out of \`${bucket}\` into a ` +
+        `\`${site.replacement}\` resource with \`bucket = ${bucket}.id\``
+      : `Move \`${site.argument}\` out of \`${bucket}\` into a ` +
+        `\`${site.replacement}\` resource with \`bucket = ${bucket}.id\``;
 
   const objectLock =
     site.argument === "object_lock_configuration"
@@ -235,7 +238,7 @@ export function s3SplitToConcerns(sites: S3SplitSite[], file: string): Concern[]
       severity: site.status === "removed" ? "high" : BAND_SEVERITY.verified,
       category: "correctness",
       evidence:
-        `${S3_BUCKET}.${site.resourceName}: \`${site.argument}\` ` +
+        `${codeSpan(`${S3_BUCKET}.${site.resourceName}`)}: \`${site.argument}\` ` +
         (site.status === "removed"
           ? "is not declared by the INSTALLED AWS provider — it was removed by the v4 " +
             `\`${S3_BUCKET}\` split and this configuration cannot plan against this provider version`

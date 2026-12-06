@@ -179,3 +179,23 @@ export function neutralizeCappedOptional(
   const safe = neutralizeCapped(text, max);
   return safe === "" ? null : safe;
 }
+
+/** The longest text a {@link codeSpan} holds before it is cut. */
+const MAX_CODE_SPAN = 128;
+
+/**
+ * Text from the reviewed pull request or a plan (an address, a block label) made safe
+ * to sit inside a markdown code span that the caller writes: the span's own delimiter,
+ * line breaks, control and invisible format characters become a space, and long text is
+ * cut. Inside a span GitHub renders no link, mention or markup, so the delimiter is the
+ * only way out.
+ */
+export function inertSpanText(text: string, max: number = MAX_CODE_SPAN): string {
+  const clipped = text.length > max ? `${text.slice(0, max)}…` : text;
+  return clipped.replace(/[`\p{Cc}\p{Cf}]/gu, " ");
+}
+
+/** {@link inertSpanText} wrapped in the code span it is made safe for. */
+export function codeSpan(text: string, max: number = MAX_CODE_SPAN): string {
+  return `\`${inertSpanText(text, max)}\``;
+}

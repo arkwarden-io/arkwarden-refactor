@@ -54,6 +54,7 @@ import {
 import { count, where } from "#app/mcp/terraform/prose";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { codeSpan } from "#app/mcp/untrustedContent";
 
 /** a declaration this file reports on: enough to name it and to point at it. */
 interface InterfaceSite {
@@ -132,7 +133,7 @@ const MAX_NAMES_LISTED = 8;
 function nameList(sites: InterfaceSite[]): string {
   const shown = sites
     .slice(0, MAX_NAMES_LISTED)
-    .map((s) => `\`${s.name}\``)
+    .map((s) => codeSpan(s.name))
     .join(", ");
   const rest = sites.length - MAX_NAMES_LISTED;
   return rest > 0 ? `${shown} and ${rest} more` : shown;

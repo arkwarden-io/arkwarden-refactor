@@ -398,4 +398,19 @@ resource "aws_sqs_queue" "b" {
       ["arkwarden:name-off-convention", 1],
     ]);
   });
+  it("quotes a resource label from the pull request as a code span, whatever it holds", () => {
+    const hcl = `resource "azurerm_storage_account" "x\`@octocat [a](http://e.example) y" {
+  name = "Bad-Name"
+}`;
+    const found = scanCloudNames(file(hcl), policy({ preset: "azure-caf" }));
+    expect(found.map((c) => c.rule_id).sort()).toEqual([
+      "arkwarden:name-invalid",
+      "arkwarden:name-off-convention",
+    ]);
+    for (const c of found) {
+      // the span's own delimiter cannot be written into it, so the rest stays inside the span
+      expect(c.evidence).toContain("`azurerm_storage_account.x @octocat [a](http://e.example) y`");
+      expect(c.evidence).not.toContain("x`@");
+    }
+  });
 });
