@@ -1,0 +1,77 @@
+# ArkWarden findings gate for Azure Pipelines (Azure Repos).
+#
+# Runs the read-only `assess` scorecard on every pull request and on main. On a pull request it
+# posts the `arkwarden/findings-gate` status and one summary thread; everywhere it sets the
+# `findings_gate` output and attaches the report to the run's summary page. No model, no API key,
+# no writes to the repository.
+#
+# Set up: see docs/azure-devops.md. In short:
+#   1. Add this file to the repository and create a pipeline from it.
+#   2. Branch policy on main: add this pipeline as a Build validation policy, and add a
+#      Status check policy for `arkwarden/findings-gate` with "Apply by default" and the
+#      project Build Service as the authorized identity.
+#   3. Give the project Build Service "Contribute to pull requests" on the repository.
+#
+# Not yet run against a live Azure DevOps organisation: treat this as a first version.
+
+trigger:
+  branches:
+    include: [main]
+
+# Pull request builds come from the Build validation policy, not from a `pr:` trigger
+# (Azure Repos ignores `pr:`).
+
+pool:
+  vmImage: ubuntu-24.04
+
+variables:
+  # Exact versions: the same pins as the GitHub examples.
+  ARKWARDEN_VERSION: "0.1.4" # the first release with `assess --report-to`
+  TERRAFORM_VERSION: "1.17.3"
+  TERRAFORM_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
+  TRIVY_VERSION: "0.76.2"
+  TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+  CHECKOV_VERSION: "3.3.22"
+
+steps:
+  - checkout: self
+    persistCredentials: false
+    fetchDepth: 1
+
+  - task: NodeTool@0
+    inputs:
+      versionSpec: "24.x"
+
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: "3.12"
+
+  - script: |
+      set -euo pipefail
+      bin="$(Agent.TempDirectory)/bin"
+      mkdir -p "$bin"
+      cd "$(Agent.TempDirectory)"
+      curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+      echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
+      unzip -q terraform.zip terraform -d "$bin"
+      curl -sSfLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+      echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
+      tar -xzf trivy.tar.gz -C "$bin" trivy
+      pip install --quiet "checkov==${CHECKOV_VERSION}"
+      npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+      echo "##vso[task.prependpath]$bin"
+    displayName: Install the scanners and ArkWarden
+
+  - script: >
+      akw assess "$(Build.SourcesDirectory)"
+      --tools-enabled none,trivy,checkov
+      --report-to azure-devops
+    displayName: ArkWarden findings gate
+    name: arkwarden
+    env:
+      # The job token, mapped explicitly so it is visible here. Used only to post the status and
+      # the summary thread; a fork's pull request gets nothing posted.
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  # A later job can read the verdict as $[ dependencies.<job>.outputs['arkwarden.findings_gate'] ]
+  # (pass, fail or inconclusive).

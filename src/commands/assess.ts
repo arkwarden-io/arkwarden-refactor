@@ -33,6 +33,7 @@ import { isAbsolute, resolve } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { BASELINE_FILE, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
+import { type GateVerdict, reportGateToAzureDevOps } from "#app/host/azureDevOps/gateReport";
 import {
   type AssessSeverityBand,
   renderAssessmentMarkdown,
@@ -45,6 +46,7 @@ import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
+import { liveEnv } from "#app/utils/processEnv";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 /** the posture at (or above) which the command exits non-zero. */
@@ -53,6 +55,13 @@ type FailOnFlag = (typeof FAIL_ON)[number];
 
 const OUTPUT_FORMATS = ["markdown", "json"] as const;
 type OutputFormat = (typeof OUTPUT_FORMATS)[number];
+
+/** Hosts `--report-to` can post the verdict to. GitHub has the Action for this. */
+const REPORT_TARGETS = ["azure-devops"] as const;
+type ReportTarget = (typeof REPORT_TARGETS)[number];
+function isReportTarget(value: string): value is ReportTarget {
+  return (REPORT_TARGETS as readonly string[]).includes(value);
+}
 
 /** Exit codes. `USAGE` is deliberately distinct from `GATE_FAILED`. */
 export const ASSESS_EXIT = { OK: 0, GATE_FAILED: 1, USAGE: 2 } as const;
@@ -103,6 +112,19 @@ export function gateFails(posture: AssessSeverityBand, failOn: FailOnFlag): bool
   return posture === "action-required";
 }
 
+/**
+ * The verdict `--report-to` posts, in step with the exit code: 1 is `fail`, 2 (an enabled scanner
+ * did not run) is `inconclusive`, 0 is `pass`.
+ */
+export function gateVerdict(
+  failed: boolean,
+  missingScannerCount: number,
+  allowMissingScanners: boolean,
+): GateVerdict {
+  if (failed) return "fail";
+  return missingScannerCount > 0 && !allowMissingScanners ? "inconclusive" : "pass";
+}
+
 interface AssessCliParams {
   args: string[];
   prog: string;
@@ -143,6 +165,12 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
     "                                (loads the providers it names) and use its scanner config.",
   );
   stream("                                Without it only static scanners run and exit 2 applies");
+  stream(
+    "  --report-to azure-devops      in Azure Pipelines: set the findings_gate output, attach the",
+  );
+  stream("                                report to the run, and on a pull request post the");
+  stream("                                arkwarden/findings-gate status and a summary thread");
+  stream("                                (needs SYSTEM_ACCESSTOKEN mapped on the step)");
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
@@ -173,6 +201,7 @@ function parseAssessArgs(args: string[]) {
       "--write-baseline": Boolean,
       "--allow-missing-scanners": Boolean,
       "--trust-tree": Boolean,
+      "--report-to": String,
       "-h": "--help",
       "-q": "--quiet",
     },
@@ -246,6 +275,22 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   if (!isFormat(formatRaw)) {
     console.error(`invalid --format: ${formatRaw} (expected ${OUTPUT_FORMATS.join("|")})`);
     process.exit(ASSESS_EXIT.USAGE);
+  }
+
+  const reportTo = parsed["--report-to"];
+  if (reportTo !== undefined) {
+    if (!isReportTarget(reportTo)) {
+      console.error(`invalid --report-to: ${reportTo} (expected ${REPORT_TARGETS.join("|")})`);
+      process.exit(ASSESS_EXIT.USAGE);
+    }
+    // The pipeline reads logging commands from stdout, which would break a JSON report there;
+    // and a baseline write is not a verdict.
+    if (formatRaw === "json" || parsed["--write-baseline"]) {
+      console.error(
+        "assess: --report-to cannot be combined with --format json or --write-baseline",
+      );
+      process.exit(ASSESS_EXIT.USAGE);
+    }
   }
 
   // A baseline write is a full snapshot: every earlier key this scan does not
@@ -339,7 +384,33 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
     console.log(renderAssessmentMarkdown(scorecard, { delta: result.delta }));
   }
 
-  if (gateFails(scorecard.posture, failOnRaw)) {
+  const failed = gateFails(scorecard.posture, failOnRaw);
+  if (reportTo !== undefined) {
+    const verdict = gateVerdict(
+      failed,
+      missingScanners(result.outcomes, result.selection).length,
+      parsed["--allow-missing-scanners"] === true,
+    );
+    try {
+      await reportGateToAzureDevOps(
+        {
+          verdict,
+          posture: scorecard.posture,
+          concerns: scorecard.total,
+          line: postureLine(scorecard.posture, scorecard.total),
+          markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta }),
+        },
+        { env: liveEnv() },
+      );
+    } catch (error) {
+      // A passing gate whose status never reached the pull request has not passed. A failed
+      // gate still exits 1: that is the stronger signal.
+      console.error(`assess: could not report to Azure DevOps: ${errorMessage(error)}`);
+      if (!failed) process.exit(ASSESS_EXIT.USAGE);
+    }
+  }
+
+  if (failed) {
     // the reason goes to stderr so `--format json`'s stdout stays parseable
     console.error(
       `\n${postureLine(scorecard.posture, scorecard.total)} — failing the gate (--fail-on ${failOnRaw})`,

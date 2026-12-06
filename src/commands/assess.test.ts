@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSESS_EXIT, gateFails } from "#app/commands/assess";
+import { ASSESS_EXIT, gateFails, gateVerdict } from "#app/commands/assess";
 
 /**
  * The exit-code mapping IS this command's product: a CI gate that exits 0 on a
@@ -35,5 +35,14 @@ describe("assess gate — posture → exit code", () => {
     expect(ASSESS_EXIT.OK).toBe(0);
     expect(ASSESS_EXIT.GATE_FAILED).toBe(1);
     expect(ASSESS_EXIT.USAGE).toBe(2);
+  });
+});
+
+describe("assess --report-to — the verdict posted to the pull request", () => {
+  it("matches the exit code: fail beats a missing scanner, which is inconclusive unless allowed", () => {
+    expect(gateVerdict(true, 1, false)).toBe("fail");
+    expect(gateVerdict(false, 1, false)).toBe("inconclusive");
+    expect(gateVerdict(false, 1, true)).toBe("pass");
+    expect(gateVerdict(false, 0, false)).toBe("pass");
   });
 });

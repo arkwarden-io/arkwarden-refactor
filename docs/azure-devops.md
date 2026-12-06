@@ -1,0 +1,80 @@
+# ArkWarden in Azure Pipelines
+
+ArkWarden can gate pull requests in Azure Repos with the read-only `assess` scorecard. It is the
+same scan the GitHub Action runs in `mode: assess`, run by the `akw` command from npm, with no
+model and no API key. It never writes to the repository.
+
+This is the first Azure DevOps release. It has not yet run against a live organisation, so expect
+rough edges, and tell us what you find. The agent modes (remediate, review, refactor and the
+rest) still run on GitHub only.
+
+## What it does
+
+`akw assess --report-to azure-devops` runs the scan, then:
+
+- sets three output variables on its step: `findings_gate` (`pass`, `fail` or `inconclusive`),
+  `posture` and `concerns`;
+- attaches the Markdown report to the run's summary page;
+- on a pull request build, posts the status `arkwarden/findings-gate` and one summary thread.
+  The previous run's summary thread is resolved, so only the latest stays active.
+
+| Scan result | Exit code | Status |
+| --- | --- | --- |
+| No open concern at or above the gate (`--fail-on`, default `action-required`) | 0 | `succeeded` |
+| The gate fails | 1 | `failed` |
+| An enabled scanner did not run (not installed, unreadable output) | 2 | `error` |
+
+Pass `--allow-missing-scanners` to accept a missing scanner. It then counts as a pass and is named
+in the log.
+
+If the status cannot be posted, a passing scan exits 2, so the build fails rather than leaving a
+pull request that looks checked. A failing scan still exits 1.
+
+A pull request from a fork is scanned, but nothing is posted to it. The build result still gates
+it.
+
+## Set it up
+
+1. Copy [`examples/azure-pipelines/findings-gate.yml`](../examples/azure-pipelines/findings-gate.yml)
+   into the repository and create a pipeline from it. It pins exact versions of Terraform, Trivy,
+   Checkov and `@arkwarden/refactor`, and checks the downloads' SHA-256.
+2. In **Project settings → Repositories → your repository → Security**, give the project's
+   **Build Service** identity **Contribute to pull requests**. That is what posting the status and
+   the thread needs.
+3. In the branch policies for `main`:
+   - Add the pipeline as a **Build validation** policy. Azure Repos starts pull request builds
+     from this policy; the `pr:` trigger in YAML is ignored for Azure Repos.
+   - Add a **Status check** policy for `arkwarden/findings-gate`. Set it to **Required** and
+     **Apply by default**, so a pull request whose build never ran stays blocked. Set the
+     **Authorized identity** to the project Build Service, so no one else can post a passing
+     status. Keep **Reset status whenever there are new changes** on.
+
+The step needs the job token, mapped explicitly:
+
+```yaml
+env:
+  SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+```
+
+The scanners never see it: they run with an allow-listed environment that drops every token.
+
+## Reading the verdict in a later job
+
+```yaml
+- job: after
+  dependsOn: gate
+  condition: always()
+  variables:
+    verdict: $[ dependencies.gate.outputs['arkwarden.findings_gate'] ]
+```
+
+`arkwarden` is the `name:` of the gate step in the example.
+
+## Limits
+
+- Findings appear in the summary thread, not as threads on each line.
+- Keyless (Sigstore) signing is not available on Azure DevOps: the pipeline's OIDC token cannot be
+  issued for the `sigstore` audience. Use key-based signing.
+- Azure DevOps Server (on-premises) is not supported. Only Azure DevOps Services is.
+- Requests that Azure DevOps throttles (HTTP 429) are retried up to three times, waiting as long
+  as `Retry-After` asks, up to one minute per wait.
