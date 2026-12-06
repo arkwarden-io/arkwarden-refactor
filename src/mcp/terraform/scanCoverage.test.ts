@@ -54,6 +54,21 @@ describe("a scanner that could not read part of the tree", () => {
   });
 });
 
+describe("planned names that could not be placed in source", () => {
+  const unplaced = ran("native" as ScannerOutcome["source"], {
+    partial: [
+      { check: "plan-names-unplaced", reason: "the supplied plan gives 1 resource a bad name" },
+    ],
+  });
+
+  it("is a coverage gap, and the native source cannot vouch for a finding that is absent", () => {
+    expect(coverageGaps([unplaced])).toEqual([
+      "native the supplied plan gives 1 resource a bad name",
+    ]);
+    expect(unverifiableSources([unplaced]).get("native")).toContain("bad name");
+  });
+});
+
 describe("unverifiableSources", () => {
   it("maps a scanner that did not run, and a validate that was partial, to a reason", () => {
     const map = unverifiableSources([

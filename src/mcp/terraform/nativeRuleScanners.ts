@@ -226,11 +226,12 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
     name: "cloud-names",
     rules: [NAME_INVALID, NAME_OFF_CONVENTION],
     // Literal names from the source; a name a variable builds from the supplied plan, if any.
-    scan: (ctx) => ({
-      concerns: [
-        ...scanCloudNames(ctx.files, ctx.naming),
-        ...scanPlanCloudNames(ctx.files, ctx.naming, ctx.plan),
-      ],
-    }),
+    scan: (ctx) => {
+      const planned = scanPlanCloudNames(ctx.files, ctx.naming, ctx.plan);
+      return {
+        concerns: [...scanCloudNames(ctx.files, ctx.naming), ...planned.concerns],
+        ...(planned.gaps.length > 0 ? { gaps: planned.gaps } : {}),
+      };
+    },
   },
 ];

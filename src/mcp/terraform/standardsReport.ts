@@ -62,6 +62,7 @@ import { scanNative } from "#app/mcp/terraform/nativeScan";
 import type { PlanFile } from "#app/mcp/terraform/plan";
 import { count, verb } from "#app/mcp/terraform/prose";
 import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
+import { PLAN_NAMES_UNPLACED_CHECK } from "#app/mcp/terraform/scanCoverage";
 import { parseRequiredProviders, scanFmt } from "#app/mcp/terraform/scanners";
 import {
   describeTruncation,
@@ -616,12 +617,16 @@ export async function standardsReport(
   const gaps = outcome.partial ?? [];
   const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);
   const stateGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${COMMITTED_STATE_FILE}`);
+  const planGap = gaps.find((g) => g.check === PLAN_NAMES_UNPLACED_CHECK);
   return buildStandardsReport(tree.files, outcome.concerns, {
     blind: [
       ...(schemaGap ? [{ rules: SCHEMA_BACKED_RULES, reason: schemaGap.reason }] : []),
       // Its own cause, its own entry: git being unavailable says nothing about
       // the provider schema, and vice versa.
       ...(stateGap ? [{ rules: [COMMITTED_STATE_FILE], reason: stateGap.reason }] : []),
+      // a planned name that breaks a rule and maps to no block was judged and not reported: the
+      // two cloud-name rules' silence is not conformance
+      ...(planGap ? [{ rules: [NAME_INVALID, NAME_OFF_CONVENTION], reason: planGap.reason }] : []),
     ],
     // `terraform fmt -check` is the only scanner this report runs, because it is
     // the only convention here the CLI adjudicates rather than the native pack.

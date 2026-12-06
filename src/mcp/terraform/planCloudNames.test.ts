@@ -5,6 +5,10 @@ import { type PlanFile, parseTerraformPlanFile } from "#app/mcp/terraform/plan";
 import { scanPlanCloudNames } from "#app/mcp/terraform/planCloudNames";
 import { REDACTED } from "#app/mcp/terraform/planRedact";
 
+/** the findings of a plan scan, for the tests that do not look at its gaps */
+const scanConcerns = (...args: Parameters<typeof scanPlanCloudNames>) =>
+  scanPlanCloudNames(...args).concerns;
+
 const policy = (block: Record<string, unknown>): NamingPolicy =>
   parseNamingPolicy(JSON.stringify(block)).policy!;
 
@@ -50,7 +54,7 @@ const STORAGE = `resource "azurerm_storage_account" "logs" {
 `;
 const files = (hcl: string, path = "main.tf") => [{ path, hcl }];
 const summary = (hcl: string, p: PlanFile | null, pol: NamingPolicy | null = policy({})) =>
-  scanPlanCloudNames(files(hcl), pol, p).map((c) => [c.rule_id, c.location.file, c.location.line]);
+  scanConcerns(files(hcl), pol, p).map((c) => [c.rule_id, c.location.file, c.location.line]);
 
 const badStorage = (extra: Partial<Change> = {}): Change => ({
   address: "azurerm_storage_account.logs",
@@ -62,7 +66,7 @@ const badStorage = (extra: Partial<Change> = {}): Change => ({
 
 describe("scanPlanCloudNames", () => {
   it("reports a created resource whose name a variable builds and Azure would refuse, at the name argument", () => {
-    const [c, ...rest] = scanPlanCloudNames(files(STORAGE), policy({}), plan(badStorage()));
+    const [c, ...rest] = scanConcerns(files(STORAGE), policy({}), plan(badStorage()));
     expect(rest).toEqual([]);
     expect([c?.rule_id, c?.location.file, c?.location.line, c?.severity, c?.category]).toEqual([
       "arkwarden:name-invalid",
@@ -149,7 +153,7 @@ resource "azurerm_storage_account" "sa" {
 `,
       },
     ];
-    const found = scanPlanCloudNames(
+    const found = scanConcerns(
       tree,
       policy({}),
       plan({
@@ -173,11 +177,43 @@ resource "azurerm_storage_account" "sa" {
       { path: "a/main.tf", hcl: STORAGE },
       { path: "b/main.tf", hcl: STORAGE },
     ];
-    expect(scanPlanCloudNames(two, policy({}), plan(badStorage()))).toEqual([]);
-    // and a block the plan contradicts on a literal argument is another resource's
+    expect(scanConcerns(two, policy({}), plan(badStorage()))).toEqual([]);
+    // the same address in the root and in another directory: the plan is of one of them, and it
+    // is the root's only where it agrees with the root's literal arguments
+    const rival = [
+      { path: "main.tf", hcl: STORAGE },
+      { path: "envs/b/main.tf", hcl: STORAGE.replace("uksouth", "westeurope") },
+    ];
+    expect(scanConcerns(rival, policy({}), plan(badStorage())).map((c) => c.location.file)).toEqual(
+      ["main.tf"],
+    );
     expect(
-      summary(STORAGE, plan(badStorage({ after: { name: "st-Prod", location: "westeurope" } }))),
+      scanConcerns(
+        rival,
+        policy({}),
+        plan(badStorage({ after: { name: "st-Prod", location: "westeurope" } })),
+      ),
     ).toEqual([]);
+  });
+
+  it("says what it could not place, so a re-scan never reads a missing finding as a fix", () => {
+    const gaps = (hcl: string, change: Change) =>
+      scanPlanCloudNames(files(hcl), policy({}), plan(change)).gaps.map((g) => [g.check, g.reason]);
+    // a renamed label: the plan still shows the bad name, but no block is named `logs`
+    const [[check, reason]] = gaps(STORAGE.replace('"logs"', '"audit"'), badStorage()) as [
+      [string, string],
+    ];
+    expect(check).toBe("plan-names-unplaced");
+    expect(reason).toContain("`azurerm_storage_account.logs`");
+    expect(reason).toContain("could not be placed");
+    // placed, or not a name that breaks a rule: nothing to say
+    expect(gaps(STORAGE, badStorage())).toEqual([]);
+    expect(
+      gaps(STORAGE.replace('"logs"', '"audit"'), badStorage({ after: { name: "stprod" } })),
+    ).toEqual([]);
+    // and a hostile address is a code span in the gap
+    const hostile = badStorage({ address: "azurerm_storage_account.x`@octocat" });
+    expect(gaps(STORAGE, hostile)[0]?.[1]).toContain("`azurerm_storage_account.x @octocat`");
   });
 
   it("leaves a literal name to the source scan, so no name is reported twice", () => {
@@ -187,7 +223,7 @@ resource "azurerm_storage_account" "sa" {
 }
 `;
     const p = plan(badStorage());
-    expect(scanPlanCloudNames(files(hcl), policy({}), p)).toEqual([]);
+    expect(scanConcerns(files(hcl), policy({}), p)).toEqual([]);
     expect(scanCloudNames(files(hcl), policy({}))).toHaveLength(1);
   });
 
@@ -204,15 +240,14 @@ resource "azurerm_storage_account" "sa" {
       name: "logs",
       after: { name: `st-${key}`, location: "uksouth" },
     });
-    const found = scanPlanCloudNames(
-      files(hcl),
-      policy({}),
-      plan(change("a"), change("b"), change("c")),
-    );
+    const found = scanConcerns(files(hcl), policy({}), plan(change("a"), change("b"), change("c")));
     expect(found).toHaveLength(1);
     expect(found[0]?.location.line).toBe(4);
     expect(found[0]?.evidence).toContain('azurerm_storage_account.logs["a"]');
     expect(found[0]?.evidence).toContain("2 other instances");
+    expect(found[0]?.evidence).toContain(
+      '`azurerm_storage_account.logs["b"]`, `azurerm_storage_account.logs["c"]`',
+    );
   });
 
   it("applies the convention to the planned name, with the plan's own arguments", () => {
@@ -226,11 +261,7 @@ resource "azurerm_storage_account" "sa" {
       name: "v",
       after: { name: "secrets-prod" },
     };
-    const [c, ...rest] = scanPlanCloudNames(
-      files(hcl),
-      policy({ preset: "azure-caf" }),
-      plan(change),
-    );
+    const [c, ...rest] = scanConcerns(files(hcl), policy({ preset: "azure-caf" }), plan(change));
     expect(rest).toEqual([]);
     expect([c?.rule_id, c?.severity, c?.location.line]).toEqual([
       "arkwarden:name-off-convention",
@@ -241,14 +272,14 @@ resource "azurerm_storage_account" "sa" {
     expect(c?.evidence).toContain("supplied plan");
     // a name that follows the convention is quiet
     expect(
-      scanPlanCloudNames(
+      scanConcerns(
         files(hcl),
         policy({ preset: "azure-caf" }),
         plan({ ...change, after: { name: "kv-app-prod" } }),
       ),
     ).toEqual([]);
     // and the convention check stays off without a preset or pattern
-    expect(scanPlanCloudNames(files(hcl), policy({}), plan(change))).toEqual([]);
+    expect(scanConcerns(files(hcl), policy({}), plan(change))).toEqual([]);
   });
 
   it("reports both rules, separately, for a name that breaks both", () => {
@@ -256,7 +287,7 @@ resource "azurerm_storage_account" "sa" {
   name = "\${var.app}"
 }
 `;
-    const found = scanPlanCloudNames(
+    const found = scanConcerns(
       files(hcl),
       policy({ preset: "azure-caf" }),
       plan({
@@ -280,7 +311,7 @@ resource "azurerm_storage_account" "sa" {
 
   it("quotes a hostile name and address as data", () => {
     const hostile = `x\`\n# heading ${"y".repeat(500)}`;
-    const [c] = scanPlanCloudNames(
+    const [c] = scanConcerns(
       files(STORAGE),
       policy({}),
       plan(badStorage({ after: { name: hostile, location: "uksouth" } })),
@@ -313,7 +344,7 @@ resource "azurerm_storage_account" "sa" {
     );
     const p = plan(...changes);
     const started = Date.now();
-    const found = scanPlanCloudNames(files(hcl), policy({}), p);
+    const found = scanConcerns(files(hcl), policy({}), p);
     // quadratic work took 7 s here; linear takes well under one
     expect(Date.now() - started).toBeLessThan(2000);
     expect(found).toHaveLength(1);
@@ -336,8 +367,24 @@ resource "azurerm_storage_account" "sa" {
   });
 
   it("says a rename replaces nothing only because the plan creates the resource", () => {
-    const [c] = scanPlanCloudNames(files(STORAGE), policy({}), plan(badStorage()));
+    const [c] = scanConcerns(files(STORAGE), policy({}), plan(badStorage()));
     expect(c?.remediation_hint).toContain("the plan creates it");
     expect(c?.remediation_hint).not.toContain("already exists");
+  });
+  it("keeps a finding when the block's other literal arguments were edited after the plan was made", () => {
+    // the plan says account_tier = Standard, the source now says Premium: the name argument is
+    // still built from a variable and the plan still shows the bad name, so the finding stands
+    const edited = `resource "azurerm_storage_account" "logs" {
+  location     = "uksouth"
+  account_tier = "Premium"
+  name         = "st\${var.env}"
+}
+`;
+    const stale = plan(
+      badStorage({ after: { name: "st-Prod", location: "uksouth", account_tier: "Standard" } }),
+    );
+    expect(summary(edited, stale)).toEqual([["arkwarden:name-invalid", "main.tf", 4]]);
+    // a fix that writes the name as a literal that passes moves it to the source scan: gone
+    expect(summary(edited.replace(/name\s+=.*/, 'name = "stprod"'), stale)).toEqual([]);
   });
 });

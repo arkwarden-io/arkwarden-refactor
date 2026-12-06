@@ -20,16 +20,21 @@
  *   - The finding sits at the name argument of the resource BLOCK the address maps
  *     to, through its module calls and with the `count` / `for_each` key dropped. An
  *     address that maps to no block, or to more than one (the same address in two
- *     root modules), is skipped, never guessed.
+ *     root modules), is never guessed: it is reported as a coverage gap instead of
+ *     placed at a file that may be the wrong one.
  *
  * ONE FINDING PER NAME ARGUMENT. A `for_each` that plans ten buckets from one block
  * has one name argument to fix; the finding names the first instance and counts the
  * rest.
  *
  * WHAT THE RE-SCAN CAN SHOW. The plan is the one the workflow produced before any
- * edit, and the re-scan reads that same plan. A fix that writes the name as a literal
- * moves the block out of this scan and into [[cloudNames]], which judges it. A fix
- * that changes what feeds the name is shown only by a plan made after it.
+ * edit, and the re-scan reads that same plan. So a finding clears only when the name
+ * argument really changed: a fix that writes the name as a literal moves the block out
+ * of this scan and into [[cloudNames]], which judges it; a fix that changes what feeds
+ * the name is shown only by a plan made after it. An edit to anything else does NOT
+ * clear it: another argument of the block changing leaves the finding where it was, and a
+ * renamed label (the plan no longer maps to one block) is reported as a gap,
+ * `plan-names-unplaced`, which makes the re-scan unable to call the finding fixed.
  */
 
 import { checkName } from "@arkwarden/nomenclature/check";
@@ -59,9 +64,11 @@ import {
 } from "#app/mcp/terraform/nativeRules";
 import type { PlanFile, PlanResourceChange } from "#app/mcp/terraform/plan";
 import { REDACTED, REDACTED_CHANGED } from "#app/mcp/terraform/planRedact";
+import { count } from "#app/mcp/terraform/prose";
 import { stripIndices } from "#app/mcp/terraform/refactor/addresses";
+import { PLAN_NAMES_UNPLACED_CHECK } from "#app/mcp/terraform/scanCoverage";
 import type { SourceFile } from "#app/mcp/terraform/tree";
-import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { buildConcern, type Concern, type CoverageGap } from "#app/mcp/terraform/types";
 import { codeSpan as code, neutralizeCapped } from "#app/mcp/untrustedContent";
 
 /** The longest name or address quoted in a finding: both come from a plan built from the reviewed pull request. */
@@ -93,7 +100,7 @@ function isMarked(mirror: unknown, attribute: string): boolean {
   );
 }
 
-/** The name argument a plan entry maps to: where to report, and what the source says about it. */
+/** The name argument a plan entry maps to: where to report. */
 interface Site {
   file: string;
   /** line of the name argument */
@@ -101,12 +108,31 @@ interface Site {
 }
 
 /**
+ * Where the name a plan gives a resource sits in source.
+ *
+ *   - `site`: the name argument of the one block the address maps to, and it is built from
+ *     something other than a literal.
+ *   - `elsewhere`: the block is found but is not this scan's: the provider defaults the name
+ *     (no argument), or the argument is a literal, which [[cloudNames]] judges. A plan made
+ *     before a fix wrote the name as a literal lands here, which is how that fix clears it.
+ *   - `unplaced`: no single block can be named, so nothing can be reported: the address maps to
+ *     no block (a renamed or removed label, a module outside the repository), to several (the
+ *     same address in two root modules), or the block is one of several of the same type and
+ *     label that the plan contradicts.
+ */
+type Placement = { kind: "site"; site: Site } | { kind: "elsewhere" } | { kind: "unplaced" };
+
+const UNPLACED: Placement = { kind: "unplaced" };
+const ELSEWHERE: Placement = { kind: "elsewhere" };
+
+/**
  * Maps plan addresses to the resource blocks of the tree. Built once per scan, and
- * only when some planned name is worth reporting.
+ * only when some planned name is worth reporting. A placement is the same for every
+ * instance of one block, so it is worked out once per address without its keys.
  */
 function siteFinder(
   files: readonly SourceFile[],
-): (rc: PlanResourceChange, attribute: string) => Site | null {
+): (rc: PlanResourceChange, attribute: string) => Placement {
   const sources = files.map((f) => ({ file: f.path, hcl: f.hcl }));
   const index: TfResourceEntry[] = indexTfResources(sources);
   const modules: TfModuleCall[] = indexTfModuleCalls(sources);
@@ -120,28 +146,48 @@ function siteFinder(
     }
     return found;
   };
-  return (rc, attribute) => {
+  // how many blocks of the tree share each `type.label`: more than one means the plan's root
+  // module could be any of them
+  const copies = new Map<string, number>();
+  for (const e of index) copies.set(e.address, (copies.get(e.address) ?? 0) + 1);
+  const placed = new Map<string, Placement>();
+
+  const place = (rc: PlanResourceChange, attribute: string): Placement => {
     // Every directory is a candidate root (the plan does not say which one it is of): the
     // repository root first, then any other, and only exactly one block is a match.
     const found = locateResource(rc.address, ".", index, modules);
-    if (found.kind !== "found") return null;
+    if (found.kind !== "found") return UNPLACED;
     const { file, name } = found.entry;
     const block = blocksOf(file).find((b) => b.labels[0] === rc.type && b.labels[1] === name);
-    if (!block) return null;
+    if (!block) return UNPLACED;
     const entries = topLevelEntries(block.body);
     const nameEntry = entries.find((e) => e.kind === "attr" && e.name === attribute);
-    // No name argument in source (the provider defaults it), or a literal one, which
-    // [[cloudNames]] has already judged: not this scan's.
-    if (nameEntry === undefined || literal(nameEntry.value) !== null) return null;
-    // The block must be the one the plan was made from: a literal argument that the plan
-    // contradicts means the address names another resource of the same type and label.
-    for (const e of entries) {
-      if (e.kind !== "attr") continue;
-      const written = literal(e.value);
-      const planned = rc.after?.[e.name];
-      if (written !== null && typeof planned === "string" && planned !== written) return null;
+    if (nameEntry === undefined || literal(nameEntry.value) !== null) return ELSEWHERE;
+    // A plan can be stale: an argument edited after it was made is no reason to drop the
+    // finding, or the fix loop would count it as fixed when the name never changed. Where
+    // this is the only block of its type and label there is no other place the plan could
+    // be about, so it stands. Where others exist (the same resource in another root module),
+    // the plan is about the one it agrees with on every literal argument; if this is not
+    // that one, nothing can be said, and no file is guessed.
+    if ((copies.get(found.entry.address) ?? 0) > 1) {
+      for (const e of entries) {
+        if (e.kind !== "attr") continue;
+        const written = literal(e.value);
+        const planned = rc.after?.[e.name];
+        if (written !== null && typeof planned === "string" && planned !== written) return UNPLACED;
+      }
     }
-    return { file, line: block.bodyLine + nameEntry.bodyLine - 1 };
+    return { kind: "site", site: { file, line: block.bodyLine + nameEntry.bodyLine - 1 } };
+  };
+
+  return (rc, attribute) => {
+    const key = `${stripIndices(rc.address)}\0${attribute}`;
+    let found = placed.get(key);
+    if (found === undefined) {
+      found = place(rc, attribute);
+      placed.set(key, found);
+    }
+    return found;
   };
 }
 
@@ -165,11 +211,13 @@ export function scanPlanCloudNames(
   files: readonly SourceFile[],
   policy: NamingPolicy | null,
   plan: PlanFile | null,
-): Concern[] {
-  if (policy === null || plan === null) return [];
+): PlanNameScan {
+  if (policy === null || plan === null) return { concerns: [], gaps: [] };
   const convention = hasConvention(policy);
   let find: ReturnType<typeof siteFinder> | undefined;
   const groups = new Map<string, Group>();
+  // addresses (no instance key) the plan gives a bad name that no single block could be named for
+  const unplaced = new Set<string>();
 
   /** Record that `address` breaks `rule` at `site`; the first to do so builds the finding. */
   const add = (rule: string, site: Site, address: string, concern: Group["concern"]): void => {
@@ -208,8 +256,10 @@ export function scanPlanCloudNames(
     if (invalid === null && problem === null) continue;
 
     find ??= siteFinder(files);
-    const site = find(rc, entry.name_attribute);
-    if (site === null) continue;
+    const placement = find(rc, entry.name_attribute);
+    if (placement.kind === "unplaced") unplaced.add(stripIndices(rc.address));
+    if (placement.kind !== "site") continue;
+    const { site } = placement;
     const at = code(rc.address);
 
     if (invalid !== null) {
@@ -255,13 +305,42 @@ export function scanPlanCloudNames(
       );
     }
   }
-  return [...groups.values()].map((g) => g.concern(g.listed, g.others.size));
+  return {
+    concerns: [...groups.values()].map((g) => g.concern(g.listed, g.others.size)),
+    gaps: unplaced.size > 0 ? [unplacedGap(unplaced)] : [],
+  };
+}
+
+/** What a plan scan found, and what it could not place. */
+export interface PlanNameScan {
+  concerns: Concern[];
+  gaps: CoverageGap[];
+}
+
+/**
+ * The gap for names the plan gives that break a rule but map to no single block. Silence there
+ * would be read as clean, and a finding placed before an edit that stopped the plan mapping
+ * would read as fixed; as a gap, the re-scan reports the source as unable to vouch for it.
+ */
+function unplacedGap(addresses: ReadonlySet<string>): CoverageGap {
+  const listed = [...addresses]
+    .slice(0, MAX_LISTED)
+    .map((a) => code(a))
+    .join(", ");
+  const more = addresses.size > MAX_LISTED ? ` and ${addresses.size - MAX_LISTED} more` : "";
+  return {
+    check: PLAN_NAMES_UNPLACED_CHECK,
+    reason:
+      `the supplied plan gives ${count(addresses.size, "resource")} a name that breaks a naming rule, ` +
+      `but it could not be placed in source (${listed}${more}): no single resource block matches the ` +
+      "address, so nothing was reported or cleared for it",
+  };
 }
 
 /** The sentence saying how many other instances of the same name argument break the same rule. */
 function othersNote(listed: readonly string[], count: number): string {
   if (count === 0) return "";
-  const names = listed.map(code).join(", ");
+  const names = listed.map((a) => code(a)).join(", ");
   const more = count > listed.length ? ` and ${count - listed.length} more` : "";
   return ` ${count} other instance${count === 1 ? "" : "s"} of the same name argument break it too: ${names}${more}.`;
 }
