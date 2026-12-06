@@ -15,6 +15,7 @@ interface Change {
   actions?: string[];
   after?: Record<string, unknown> | null;
   unknown?: Record<string, unknown>;
+  sensitive?: Record<string, unknown>;
   mode?: string;
 }
 
@@ -34,6 +35,7 @@ function plan(...changes: Change[]): PlanFile {
           before: null,
           after: c.after === undefined ? {} : c.after,
           after_unknown: c.unknown ?? {},
+          after_sensitive: c.sensitive ?? {},
         },
       })),
     }),
@@ -284,5 +286,12 @@ resource "azurerm_storage_account" "sa" {
     );
     expect(c?.evidence).not.toContain("\n");
     expect(c?.evidence.length).toBeLessThan(1500);
+  });
+  it("does not quote a name the plan marks sensitive", () => {
+    const sensitive = badStorage({ after: { name: "st-Prod" }, sensitive: { name: true } });
+    expect(summary(STORAGE, plan(sensitive))).toEqual([]);
+    // an unredacted plan holds the value; a sensitive marker on another attribute is not this one's
+    const other = badStorage({ after: { name: "st-Prod" }, sensitive: { admin_password: true } });
+    expect(summary(STORAGE, plan(other))).toEqual([["arkwarden:name-invalid", "main.tf", 3]]);
   });
 });

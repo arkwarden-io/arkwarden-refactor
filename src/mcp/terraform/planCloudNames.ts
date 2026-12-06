@@ -13,7 +13,8 @@
  *   - Only a type the nomenclature data covers, whose name argument in source is NOT
  *     a literal. A literal name is [[cloudNames]]'s, so no name is reported twice.
  *   - A value the plan marks unknown (`after_unknown`), or that a redacted plan hides
- *     behind a marker, is skipped: it is not a name.
+ *     behind a marker, is skipped: it is not a name. So is one it marks sensitive
+ *     (`after_sensitive`): an unredacted plan still holds it, and it is never quoted.
  *   - The finding sits at the name argument of the resource BLOCK the address maps
  *     to, through its module calls and with the `count` / `for_each` key dropped. An
  *     address that maps to no block, or to more than one (the same address in two
@@ -76,15 +77,20 @@ function plannedName(rc: PlanResourceChange, attribute: string): string | null {
   const value = rc.after?.[attribute];
   if (typeof value !== "string" || value === "") return null;
   if (value === REDACTED || value === REDACTED_CHANGED) return null;
-  const unknown = rc.afterUnknown;
-  if (
-    typeof unknown === "object" &&
-    unknown !== null &&
-    (unknown as Record<string, unknown>)[attribute] === true
-  ) {
-    return null;
-  }
+  // an unredacted plan still holds a value Terraform marks sensitive (a name from a sensitive variable): never quoted
+  if (isMarked(rc.afterSensitive, attribute)) return null;
+  if (isMarked(rc.afterUnknown, attribute)) return null;
   return value;
+}
+
+/** True when a plan's `after_unknown` / `after_sensitive` mirror marks `attribute` (or, as `true`, everything). */
+function isMarked(mirror: unknown, attribute: string): boolean {
+  if (mirror === true) return true;
+  return (
+    typeof mirror === "object" &&
+    mirror !== null &&
+    (mirror as Record<string, unknown>)[attribute] === true
+  );
 }
 
 /** The name argument a plan entry maps to: where to report, and what the source says about it. */
