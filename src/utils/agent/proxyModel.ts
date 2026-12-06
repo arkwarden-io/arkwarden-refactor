@@ -54,6 +54,11 @@ export type ProxyMintResult =
         | "unconfigured"
         | "model_unavailable"
         | "transient";
+      /** The Cloud's own `code` and `message` on a 402/403, when it sent them. They say which
+       *  billing stop this is (balance empty, cap reached, card needed, plan), so they are
+       *  carried to the user instead of one fixed sentence per status. */
+      cloudCode?: string;
+      cloudMessage?: string;
     };
 
 /**
@@ -91,6 +96,17 @@ function parseCostScale(raw: unknown): number | undefined {
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
 }
 
+/** The Cloud's `code` and `message` from a 402/403 body, each only when it is a non-empty string. */
+function cloudBillingFields(body: { code?: unknown; message?: unknown } | null): {
+  cloudCode?: string;
+  cloudMessage?: string;
+} {
+  const out: { cloudCode?: string; cloudMessage?: string } = {};
+  if (typeof body?.code === "string" && body.code) out.cloudCode = body.code;
+  if (typeof body?.message === "string" && body.message.trim()) out.cloudMessage = body.message;
+  return out;
+}
+
 /** Classify a `/api/proxy-token` response. Pure given the status + parsed body
  *  (aside from the optional `ARKWARDEN_MODEL_PROXY_ALLOWED_HOSTS` host pin). */
 export function classifyProxyMint(
@@ -99,6 +115,7 @@ export function classifyProxyMint(
     token?: unknown;
     endpoint?: unknown;
     code?: unknown;
+    message?: unknown;
     expires_at?: unknown;
     cost_scale?: unknown;
   } | null,
@@ -121,13 +138,14 @@ export function classifyProxyMint(
       ...(costScale === undefined ? {} : { costScale }),
     };
   }
-  // 402 = router_requires_card (no payment method); 403 = the requested managed
-  // model needs a higher plan. 501 covers two different things, and they read
+  // 402 = a billing stop (no payment method, prepaid balance empty, spend cap reached,
+  // managed models paused); 403 = the requested managed model needs a higher plan. The body's
+  // `code` and `message` say which, and are kept. 501 covers two different things, and they read
   // very differently in a job log, so split them on the body's `code`: the
   // managed proxy not being deployed at all, versus it being deployed and simply
   // not serving the model that was asked for.
-  if (status === 402) return { ok: false, reason: "requires_card" };
-  if (status === 403) return { ok: false, reason: "requires_upgrade" };
+  if (status === 402) return { ok: false, reason: "requires_card", ...cloudBillingFields(body) };
+  if (status === 403) return { ok: false, reason: "requires_upgrade", ...cloudBillingFields(body) };
   if (status === 501) {
     return body?.code === "managed_model_unavailable"
       ? { ok: false, reason: "model_unavailable" }
@@ -309,7 +327,7 @@ export function managedProxyModel(slug: string | undefined): string | undefined 
  * Overlay the managed proxy onto a model gate. A no-op (returns the gate unchanged)
  * unless the free fallback engaged (no BYO key) AND the org is on PAYG. On a
  * successful mint it routes the originally-requested model through the proxy and sets
- * `envToApply`; a `requires_card` mint surfaces a `BillingError`;
+ * `envToApply`; a `requires_card` or `requires_upgrade` mint surfaces a `BillingError` carrying the Cloud's message;
  * `unconfigured`/`transient` keep the free fallback the gate already chose.
  */
 export async function applyManagedProxy(input: {
@@ -355,16 +373,23 @@ export async function applyManagedProxy(input: {
   }
 
   if (result.reason === "requires_card") {
-    throw new BillingError("Managed models require a payment method on this organisation.", {
-      code: "router_requires_card",
-    });
+    throw new BillingError(
+      result.cloudMessage ?? "Managed models require a payment method on this organisation.",
+      {
+        code: result.cloudCode ?? "router_requires_card",
+        fromCloud: result.cloudMessage !== undefined,
+      },
+    );
   }
 
   if (result.reason === "requires_upgrade") {
     throw new BillingError(
-      `The managed model ${requested} needs a higher plan. Upgrade, or pick a managed model ` +
-        `your plan includes.`,
-      { code: "router_requires_upgrade" },
+      result.cloudMessage ??
+        `The managed model ${requested} is not included in this organisation's plan.`,
+      {
+        code: result.cloudCode ?? "router_requires_upgrade",
+        fromCloud: result.cloudMessage !== undefined,
+      },
     );
   }
 

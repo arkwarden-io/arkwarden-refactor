@@ -29,41 +29,112 @@ describe("BillingError", () => {
 });
 
 describe("formatBillingErrorSummary", () => {
-  it("renders the add-a-card CTA for router_requires_card", () => {
+  const BILLING = "https://arkwarden.io/o/acme/billing";
+
+  it("shows the Cloud's own message and its billing page for a prepaid balance that is empty", () => {
     const msg = formatBillingErrorSummary(
-      new BillingError("x", { code: "router_requires_card" }),
+      new BillingError(
+        "This organisation's prepaid AI balance is used up, or all of it is held for runs in progress. Top up on the Billing page, or set your own model key (BYO).",
+        { code: "prepaid_balance_empty", fromCloud: true },
+      ),
       "acme",
     );
-    expect(msg).toContain("**Add a card to start using ArkWarden Router.**");
-    expect(msg).toContain("https://arkwarden.io/console/acme#model-access");
+    expect(msg).toContain("prepaid AI balance is not available");
+    expect(msg).toContain("prepaid AI balance is used up");
+    expect(msg).toContain(BILLING);
+    expect(msg).not.toContain("Add a card");
   });
 
-  it("renders the exhausted-balance CTA for router_balance_exhausted", () => {
+  it("says the cap was reached, not that a card is missing, for router_over_cap", () => {
     const msg = formatBillingErrorSummary(
-      new BillingError("x", { code: "router_balance_exhausted" }),
+      new BillingError("This organisation's monthly managed-model spend cap has been reached.", {
+        code: "router_over_cap",
+        fromCloud: true,
+      }),
       "acme",
     );
-    expect(msg).toContain("balance is exhausted");
-    expect(msg).toContain("https://arkwarden.io/console/acme#billing");
-    expect(msg).toContain("https://arkwarden.io/console/acme#model-access");
+    expect(msg).toContain("monthly managed-model spend cap has been reached.**");
+    expect(msg).toContain("spend cap has been reached.");
+    expect(msg).not.toContain("card");
+    expect(msg).toContain(BILLING);
+  });
+
+  it("shows the Cloud's message when a card or prepaid balance is needed", () => {
+    const msg = formatBillingErrorSummary(
+      new BillingError("Add a payment method or top up a prepaid balance.", {
+        code: "router_requires_card",
+        fromCloud: true,
+      }),
+      "acme",
+    );
+    expect(msg).toContain("payment method or a prepaid balance");
+    expect(msg).toContain("Add a payment method or top up a prepaid balance.");
+    expect(msg).not.toContain("ArkWarden Router");
+  });
+
+  it("explains a paused account from the Cloud's message", () => {
+    const msg = formatBillingErrorSummary(
+      new BillingError("Managed models are paused while a payment dispute is open.", {
+        code: "managed_models_frozen",
+        fromCloud: true,
+      }),
+      "acme",
+    );
+    expect(msg).toContain("paused for this organisation");
+    expect(msg).toContain("payment dispute is open");
+  });
+
+  it("repeats the Cloud's plan message and makes no model or plan claims of its own", () => {
+    const msg = formatBillingErrorSummary(
+      new BillingError('The managed model "x" is on the Team plan. Upgrade to Team.', {
+        code: "router_requires_upgrade",
+        fromCloud: true,
+      }),
+      "acme",
+    );
+    expect(msg).toContain('The managed model "x" is on the Team plan.');
+    expect(msg).not.toMatch(/Opus|Sonnet|Fable|OSS|Enterprise/);
+    expect(msg).toContain(BILLING);
+  });
+
+  it("falls back to a neutral headline for a Cloud code it does not know", () => {
+    const msg = formatBillingErrorSummary(
+      new BillingError("Something new happened.", { code: "brand_new_code", fromCloud: true }),
+      "acme",
+    );
+    expect(msg).toContain("**ArkWarden could not start this run.**");
+    expect(msg).toContain("Something new happened.");
+  });
+
+  it("collapses whitespace and bounds the length of a Cloud message", () => {
+    const msg = formatBillingErrorSummary(
+      new BillingError(`line one\n\nline two ${"x".repeat(2000)}`, {
+        code: "router_over_cap",
+        fromCloud: true,
+      }),
+      "acme",
+    );
+    expect(msg).toContain("line one line two");
+    expect(msg.length).toBeLessThan(1000);
+  });
+
+  it("does not echo an error message that did not come from the Cloud", () => {
+    const msg = formatBillingErrorSummary(
+      new BillingError("internal detail", { code: "router_over_cap" }),
+      "acme",
+    );
+    expect(msg).not.toContain("internal detail");
+    expect(msg).toContain("**Your ArkWarden balance is empty.**");
   });
 
   it("renders the cut-short framing for router_keylimit_exhausted", () => {
     const msg = formatBillingErrorSummary(
-      new BillingError("x", { code: "router_keylimit_exhausted" }),
+      new BillingError("key budget exhausted", { code: "router_keylimit_exhausted" }),
       "acme",
     );
     expect(msg).toContain("cut short");
-    expect(msg).toContain("#billing");
-  });
-
-  it("renders the monthly-cap framing for router_monthly_limit", () => {
-    const msg = formatBillingErrorSummary(
-      new BillingError("x", { code: "router_monthly_limit" }),
-      "acme",
-    );
-    expect(msg).toContain("monthly spend limit");
-    expect(msg).toContain("#model-access");
+    expect(msg).not.toContain("key budget exhausted");
+    expect(msg).toContain(BILLING);
   });
 
   it("renders the 3DS branch with the specific decline code when present", () => {
@@ -92,18 +163,26 @@ describe("formatBillingErrorSummary", () => {
       "acme",
     );
     expect(msg).toContain("**Your card was declined** (`lost_card`).");
-    expect(msg).toContain("#billing");
+    expect(msg).toContain(BILLING);
   });
 
   it("renders the empty-balance default branch", () => {
     const msg = formatBillingErrorSummary(new BillingError("x"), "acme");
     expect(msg).toContain("**Your ArkWarden balance is empty.**");
-    expect(msg).toContain("https://arkwarden.io/console/acme#billing");
+    expect(msg).toContain(BILLING);
   });
 
-  it("URL-encodes the owner in the console deep link", () => {
+  it("never links to the console route, which the Cloud does not have", () => {
+    for (const code of [null, "router_over_cap", "router_keylimit_exhausted"]) {
+      expect(formatBillingErrorSummary(new BillingError("x", { code }), "acme")).not.toContain(
+        "/console/",
+      );
+    }
+  });
+
+  it("URL-encodes the owner in the billing link", () => {
     const msg = formatBillingErrorSummary(new BillingError("x"), "weird org");
-    expect(msg).toContain("https://arkwarden.io/console/weird%20org#billing");
+    expect(msg).toContain("https://arkwarden.io/o/weird%20org/billing");
   });
 });
 
@@ -119,6 +198,6 @@ describe("TransientError / formatTransientErrorSummary", () => {
     expect(msg).toContain("temporarily unavailable");
     expect(msg).toContain("usage sync incomplete");
     expect(msg).toContain("status.arkwarden.io");
-    expect(msg).toContain("https://arkwarden.io/console/acme#billing");
+    expect(msg).toContain("https://arkwarden.io/o/acme/billing");
   });
 });

@@ -373,6 +373,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       errorMessage: message,
       repo: runContext.repo,
       agentDiagnostic: toolState.agentDiagnostic,
+      thrown: error,
     });
     await writeRunErrorOutputs({
       rendered,

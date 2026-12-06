@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
+import { BillingError } from "#app/utils/cloud/billingErrors";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 
 const repo = { owner: "acme", name: "widget" };
@@ -225,5 +226,34 @@ describe("renderRunError hang explanation (upstream #1183, #1258)", () => {
     expect(result.summary).toContain("stopped emitting events for 302s");
     expect(result.comment).toContain("Run failed.");
     expect(result.comment).not.toContain("stopped emitting events");
+  });
+});
+
+describe("renderRunError billing stops from the managed-model mint", () => {
+  it("shows the Cloud's message and the billing page, not a card prompt, for an empty prepaid balance", () => {
+    const thrown = new BillingError("Prepaid balance used up. Top up on the Billing page.", {
+      code: "prepaid_balance_empty",
+      fromCloud: true,
+    });
+    const result = renderRunError({
+      errorMessage: thrown.message,
+      repo: { owner: "acme", name: "widget" },
+      agentDiagnostic: undefined,
+      thrown,
+    });
+    for (const body of [result.summary, result.comment]) {
+      expect(body).toContain("Prepaid balance used up.");
+      expect(body).toContain("https://arkwarden.io/o/acme/billing");
+      expect(body).not.toContain("Add a card");
+    }
+  });
+
+  it("still classifies a mid-run key-budget message without a thrown BillingError", () => {
+    const result = renderRunError({
+      errorMessage: "This request requires more credits, or fewer max_tokens",
+      repo: { owner: "acme", name: "widget" },
+      agentDiagnostic: undefined,
+    });
+    expect(result.comment).toContain("cut short");
   });
 });

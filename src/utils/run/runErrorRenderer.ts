@@ -258,14 +258,20 @@ export function renderRunError(input: {
   errorMessage: string;
   repo: { owner: string; name: string };
   agentDiagnostic: AgentDiagnostic | undefined;
+  /** The error itself, when the run threw a `BillingError` (a 402/403 from the proxy-token mint).
+   *  The message string alone cannot say which billing stop it was. */
+  thrown?: unknown;
 }): RenderedRunError {
   // reclassify mid-run OpenRouter "key budget exhausted" as BillingError so
   // the user gets the same actionable copy as a /api/proxy-token 402.
-  const billingError = isRouterKeylimitExhaustedError(input.errorMessage)
-    ? new BillingError(input.errorMessage, {
-        code: "router_keylimit_exhausted",
-      })
-    : null;
+  const billingError =
+    input.thrown instanceof BillingError
+      ? input.thrown
+      : isRouterKeylimitExhaustedError(input.errorMessage)
+        ? new BillingError(input.errorMessage, {
+            code: "router_keylimit_exhausted",
+          })
+        : null;
 
   if (billingError) {
     const body = formatBillingErrorSummary(billingError, input.repo.owner);
