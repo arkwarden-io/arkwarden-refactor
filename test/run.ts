@@ -321,8 +321,8 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
       env.ARKWARDEN_MODEL = process.env.ARKWARDEN_MODEL;
     } else {
       const defaultModels: Record<string, string> = {
-        claude: "anthropic/claude-sonnet-4-6",
-        opencode: "anthropic/claude-sonnet-4-6",
+        claude: "anthropic/claude-sonnet-5-5",
+        opencode: "anthropic/claude-sonnet-5-5",
       };
       const model = defaultModels[ctx.agent];
       if (model) {

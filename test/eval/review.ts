@@ -7,7 +7,7 @@
  *
  *   pnpm eval:review -- --pr 7                       # review test-repo PR #7
  *   pnpm eval:review -- --pr 7 --repo owner/repo     # another sandbox repo
- *   pnpm eval:review -- --pr 7 --model anthropic/claude-sonnet-4-6
+ *   pnpm eval:review -- --pr 7 --model anthropic/claude-sonnet-5-5
  *   pnpm eval:review -- --pr 9 --mode TerraformCodeReview --case open-ssh-ingress
  *
  * With `--case`, the PR must have been opened from that case in
