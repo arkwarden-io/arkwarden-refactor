@@ -25,8 +25,7 @@
     "terraform",
     "tfautomv",
     "gitleaks",
-    "conftest",
-    "mkfifo"
+    "conftest"
   ],
   "exclude": [
     "exports",

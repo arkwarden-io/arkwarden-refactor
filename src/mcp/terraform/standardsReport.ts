@@ -46,7 +46,6 @@ import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import { hasConvention, type NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
 import {
-  BAND_SEVERITY,
   COMMITTED_STATE_FILE,
   IDENTIFIER_STYLE,
   NAME_INVALID,
@@ -748,7 +747,3 @@ export function renderStandardsReportMarkdown(report: StandardsReport): string {
 
   return lines.join("\n");
 }
-
-/** the severity floor a band implies — re-exported so a UI can colour rows
- *  without importing the rule registry itself. */
-export { BAND_SEVERITY };

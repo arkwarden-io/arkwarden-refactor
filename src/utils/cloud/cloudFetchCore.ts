@@ -11,8 +11,6 @@
 import { DEFAULT_API_URL, PRIMARY_DOMAIN } from "#app/brand";
 import { cloudEnv } from "#app/utils/processEnv";
 
-export { DEFAULT_API_URL };
-
 /**
  * Ceiling for Cloud API calls that don't bring their own AbortSignal — a
  * stalled backend must never hang the action (or its post hook) indefinitely.

@@ -80,7 +80,7 @@ const MAX_CONVENTION_NAME = 128;
  * What the convention expects of this name, or null when it holds or this
  * scan cannot say (no abbreviation for the type, so `{abbr}` has nothing to match).
  */
-export function conventionProblem(
+function conventionProblem(
   entry: ResourceEntry,
   name: string,
   args: Args,

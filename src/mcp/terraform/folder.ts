@@ -55,7 +55,7 @@ export type FoldGroup = typeof FoldGroup.infer;
 export type FoldMove = typeof FoldMove.infer;
 export type FoldReport = typeof FoldReport.infer;
 
-export type FoldOutcome =
+type FoldOutcome =
   | { ok: true; report: FoldReport }
   | { ok: false; code: "arkwarden_import_not_installed" | "fold_failed"; detail: string };
 

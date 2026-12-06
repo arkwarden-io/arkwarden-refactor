@@ -25,7 +25,7 @@
 import { errorMessage } from "@arkwarden/core/errors";
 
 /** The presets a team can name. `azure-caf`: Microsoft's abbreviation must appear in the name. */
-export type NamingPreset = "azure-caf";
+type NamingPreset = "azure-caf";
 
 export interface NamingPolicy {
   preset: NamingPreset | null;
@@ -39,7 +39,7 @@ export interface NamingPolicy {
   exempt: string[];
 }
 
-export const PLACEHOLDERS = ["abbr", "workload", "env", "region", "instance"] as const;
+const PLACEHOLDERS = ["abbr", "workload", "env", "region", "instance"] as const;
 
 const PRESETS: ReadonlySet<string> = new Set<NamingPreset>(["azure-caf"]);
 const KEYS: ReadonlySet<string> = new Set(["preset", "pattern", "env", "regions", "exempt"]);

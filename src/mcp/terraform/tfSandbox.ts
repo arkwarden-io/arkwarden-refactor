@@ -72,6 +72,8 @@ const ONLINE_SUBCOMMANDS = new Set([
  * The network a Terraform argv needs in the sandbox: `shell` (the shell's allow-list), `none`
  * (a namespace with no route), or undefined for a subcommand that never executes the tree
  * (`fmt`, `version`), which runs on the host as before.
+ *
+ * @public Reached by tfSandbox.test.ts through a dynamic import, which knip cannot follow.
  */
 export function sandboxNetworkFor(args: readonly string[]): "shell" | "none" | undefined {
   if (!executesTree(args)) return undefined;

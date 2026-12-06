@@ -39,11 +39,6 @@ import {
 import { mintOidcToken } from "#app/utils/github/github";
 import { runnerEnv } from "#app/utils/processEnv";
 
-// The OIDC audience the tokenless path requests; resolved via `cloudOidcAudience()` so it
-// matches the Cloud's `expectedOidcAudience()` and stays operator-overridable from a
-// single place. Re-exported to preserve this module's public surface.
-export { cloudOidcAudience };
-
 /**
  * Resolve the credential to authenticate the Cloud report with, in order of
  * preference:

@@ -113,6 +113,6 @@ export function foldSummary(input: FoldSummaryInput): string {
 }
 
 /** whether a move is one of the group's: it ends at one of the group's instances. */
-export function moveInGroup(move: FoldMove, group: FoldGroup): boolean {
+function moveInGroup(move: FoldMove, group: FoldGroup): boolean {
   return move.to.startsWith(`${group.address}[`);
 }
