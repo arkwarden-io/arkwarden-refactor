@@ -11,6 +11,7 @@ const secretScan = vi.hoisted(() => ({
 vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
 
 import { captureGateScan, runGateScan } from "#app/mcp/terraform/gateScan";
+import { parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
@@ -31,6 +32,7 @@ function makeDir(files: Record<string, string> = {}): string {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -363,6 +365,27 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
       ).toEqual([2]);
       expect(session.gateCoverage?.gaps.join("\n")).not.toMatch(/inline suppression/);
     });
+  });
+
+  it("hands the supplied plan to the head scan only: the base checkout is another tree", async () => {
+    const { cwd, baseSha, headSha } = prRepo();
+    const planPath = join(makeDir(), "plan.json");
+    writeFileSync(planPath, JSON.stringify({ format_version: "1.2", resource_changes: [] }));
+    vi.stubEnv("ARKWARDEN_PLAN_JSON_PATH", planPath);
+    const seen = new Map<string, unknown>();
+    const scanners = bucketScanner();
+    const spy: ScanScanners = {
+      ...scanners,
+      runScannersCached: async (dir, opts) => {
+        seen.set(dir, opts?.plan);
+        return scanners.runScannersCached(dir, opts);
+      },
+    };
+    const ctx = makeCtx(cwd, { naming: parseNamingPolicy("{}").policy });
+    await captureGateScan(ctx, spy, { baseSha, headSha });
+    expect(seen.size).toBe(2);
+    expect(seen.get(cwd)).toBeDefined();
+    expect([...seen].filter(([dir, plan]) => dir !== cwd && plan !== undefined)).toEqual([]);
   });
 
   it("judges a JSON-syntax finding on a review, and keeps the fix loop's .tf scope otherwise", async () => {

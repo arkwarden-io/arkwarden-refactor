@@ -59,6 +59,7 @@ import {
   SCHEMA_BACKED_RULES,
 } from "#app/mcp/terraform/nativeRules";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
+import type { PlanFile } from "#app/mcp/terraform/plan";
 import { count, verb } from "#app/mcp/terraform/prose";
 import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import { parseRequiredProviders, scanFmt } from "#app/mcp/terraform/scanners";
@@ -596,6 +597,8 @@ export async function standardsReport(
   opts: {
     identifierStyle?: IdentifierStyle | undefined;
     naming?: NamingPolicy | null | undefined;
+    /** the plan the workflow supplied, so a name a variable builds is judged too. */
+    plan?: PlanFile | undefined;
   } = {},
 ): Promise<StandardsReport> {
   const tree = readTfTree(cwd);
@@ -608,6 +611,7 @@ export async function standardsReport(
     tree,
     identifierStyle: opts.identifierStyle,
     naming: opts.naming,
+    plan: opts.plan,
   });
   const gaps = outcome.partial ?? [];
   const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);

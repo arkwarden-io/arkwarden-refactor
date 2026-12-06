@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const { runScannersMock } = vi.hoisted(() => ({ runScannersMock: vi.fn(async () => []) }));
 vi.mock("#app/mcp/terraform/scanners", () => ({ runScanners: runScannersMock }));
 
+import { parseTerraformPlanFile } from "#app/mcp/terraform/plan";
 import { clearScannerCache, runScannersCached, treeHash } from "#app/mcp/terraform/scannerCache";
 
 const dirs: string[] = [];
@@ -197,5 +198,42 @@ describe("runScannersCached — the git index is part of the key", () => {
     // back to the untracked index: its own scan, never the tracked one
     git("rm", "-q", "--cached", "terraform.tfstate");
     expect(await runScannersCached(d)).toBe(untracked);
+  });
+});
+
+describe("runScannersCached — the supplied plan is part of the key", () => {
+  const planWith = (name: string) =>
+    parseTerraformPlanFile(
+      JSON.stringify({
+        format_version: "1.2",
+        resource_changes: [
+          {
+            address: "azurerm_storage_account.logs",
+            type: "azurerm_storage_account",
+            name: "logs",
+            change: { actions: ["create"], before: null, after: { name }, after_unknown: {} },
+          },
+        ],
+      }),
+    );
+
+  it("re-scans for a different plan or for none, and serves the same plan from the cache", async () => {
+    const d = tmp();
+    writeFileSync(join(d, "main.tf"), 'resource "azurerm_storage_account" "logs" {}\n');
+    runScannersMock.mockReset();
+    runScannersMock.mockImplementation(async () => [] as never);
+
+    const first = await runScannersCached(d, { plan: planWith("st-One") });
+    // an equal plan parsed again is the same plan: served from the cache
+    expect(await runScannersCached(d, { plan: planWith("st-One") })).toBe(first);
+    expect(runScannersMock).toHaveBeenCalledTimes(1);
+
+    // a plan that differs in one planned name is another scan
+    await runScannersCached(d, { plan: planWith("st-Two") });
+    expect(runScannersMock).toHaveBeenCalledTimes(2);
+
+    // and so is the same tree with no plan: never served a plan's findings
+    await runScannersCached(d);
+    expect(runScannersMock).toHaveBeenCalledTimes(3);
   });
 });

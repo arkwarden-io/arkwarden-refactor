@@ -405,13 +405,14 @@ export const NATIVE_RULES: readonly NativeRule[] = [
     band: "verified",
     category: "correctness",
     asserts:
-      "the literal `name` of this Azure resource breaks the length or character rule Microsoft " +
+      "the literal `name` of this Azure resource, or the name a supplied plan gives a resource it " +
+      "creates, breaks the length or character rule Microsoft " +
       "publishes for its resource type, so Azure refuses it and the apply fails. Reported only when " +
       "the repository has a `naming:` block in .arkwarden.yml",
     doesNotAssert:
-      "anything about a name built from variables or functions, which this scan cannot know, or " +
-      "about a resource type for which Microsoft publishes no rule; whether the name is also " +
-      "unique where it must be is for the apply to say",
+      "anything about a name built from variables or functions when no plan is supplied, which " +
+      "source cannot show, or about a resource type for which Microsoft publishes no rule; whether " +
+      "the name is also unique where it must be is for the apply to say",
   },
   {
     id: NAME_OFF_CONVENTION,
@@ -419,7 +420,8 @@ export const NATIVE_RULES: readonly NativeRule[] = [
     band: "advisory",
     category: "style",
     asserts:
-      "the literal `name` of this Azure resource does not contain Microsoft's abbreviation for its " +
+      "the literal `name` of this Azure resource, or the name a supplied plan gives a resource it " +
+      "creates, does not contain Microsoft's abbreviation for its " +
       "type, or does not match the pattern the repository's `naming:` block sets. Reported only " +
       "when that block names a preset or a pattern",
     doesNotAssert:
