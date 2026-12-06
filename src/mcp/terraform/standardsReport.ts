@@ -356,8 +356,8 @@ export function conformingRules(
  * nobody has decided proves nothing, and adding a rule to `NATIVE_RULES`
  * without deciding this should under-claim, not over-claim.
  */
-/** an `azurerm` resource: the cloud-name rules have something to judge. */
-const AZURE_RESOURCE = /(?:^|\n)\s*resource\s+"?azurerm_/;
+/** an `azurerm_`, `google_` or `aws_` resource: the cloud-name rules have something to judge. */
+const CLOUD_RESOURCE = /(?:^|\n)\s*resource\s+"?(?:azurerm|google|aws)_/;
 const ANY_BLOCK = /(?:^|\n)\s*(?:resource|module|data|variable|output|locals|provider)\s*[">{]/;
 
 const SUBJECT: Record<string, RegExp> = {
@@ -394,8 +394,8 @@ const SUBJECT: Record<string, RegExp> = {
   "repeated-literal": ANY_BLOCK,
   // the subject when the rule is on; off, it is not applicable at all (below).
   "identifier-style": /(?:^|\n)\s*(?:resource|data|module)\s+(?:"|[A-Za-z_])/,
-  "name-invalid": AZURE_RESOURCE,
-  "name-off-convention": AZURE_RESOURCE,
+  "name-invalid": CLOUD_RESOURCE,
+  "name-off-convention": CLOUD_RESOURCE,
 };
 
 /** the rules whose applicability has been decided. Asserted total against

@@ -587,3 +587,22 @@ describe("the cloud-name rules and a supplied plan", () => {
     expect(lost.inconclusive.map((c) => c.rule)).toContain("name-invalid");
   });
 });
+
+describe("when the cloud-name rules have something to judge", () => {
+  const applicable = (hcl: string) =>
+    buildStandardsReport([f("main.tf", hcl)], [], {
+      optedIn: ["name-invalid", "name-off-convention"],
+    })
+      .conforming.map((c) => c.rule)
+      .filter((rule) => rule.startsWith("name-"));
+
+  it("treats a Google Cloud or AWS resource as a subject, not only an azurerm one", () => {
+    for (const type of ["azurerm_storage_account", "google_storage_bucket", "aws_s3_bucket"]) {
+      expect(applicable(`resource "${type}" "a" {}`), type).toEqual([
+        "name-invalid",
+        "name-off-convention",
+      ]);
+    }
+    expect(applicable(`resource "kubernetes_namespace" "a" {}`)).toEqual([]);
+  });
+});
