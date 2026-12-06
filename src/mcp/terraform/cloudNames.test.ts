@@ -158,6 +158,72 @@ resource "azurerm_key_vault" "b" {
     });
   });
 
+  describe("Google Cloud", () => {
+    it("reports a name Google would refuse, in Google's words", () => {
+      const hcl = `resource "google_storage_bucket" "logs" {
+  location = "EU"
+  name     = "Logs_Bucket"
+}`;
+      const [c, ...rest] = scanCloudNames(file(hcl), policy({}));
+      expect(rest).toEqual([]);
+      expect([c?.rule_id, c?.location.line]).toEqual(["arkwarden:name-invalid", 3]);
+      expect(c?.evidence).toContain("breaks Google's naming rule, so Google Cloud refuses it");
+      expect(c?.remediation_hint).toContain("unique across all of Google Cloud");
+      expect(c?.remediation_hint).not.toContain("Azure");
+    });
+
+    it("reads the argument that holds the cloud name, not always `name`", () => {
+      const hcl = `resource "google_service_account" "a" {
+  display_name = "Fine Display Name"
+  account_id   = "sa"
+}
+resource "google_project" "p" {
+  name       = "Any Display Name"
+  project_id = "My-Project"
+}`;
+      expect(rules(hcl, policy({}))).toEqual([
+        ["arkwarden:name-invalid", 3],
+        ["arkwarden:name-invalid", 7],
+      ]);
+    });
+
+    it("gives a part of another resource neither its rules nor its abbreviation", () => {
+      const hcl = `resource "google_compute_router_nat" "n" { name = "Not_A_Router_Name" }`;
+      expect(rules(hcl, policy({ preset: "google-blueprint" }))).toEqual([]);
+    });
+
+    it("asks for the blueprint abbreviation only under google-blueprint", () => {
+      const hcl = `resource "google_storage_bucket" "a" { name = "bkt-logs-prod" }
+resource "google_storage_bucket" "b" { name = "logs-prod" }`;
+      expect(rules(hcl, policy({ preset: "azure-caf" }))).toEqual([]);
+      const [c, ...rest] = scanCloudNames(
+        file(hcl),
+        policy({ preset: ["azure-caf", "google-blueprint"] }),
+      );
+      expect(rest).toEqual([]);
+      expect([c?.rule_id, c?.location.line]).toEqual(["arkwarden:name-off-convention", 2]);
+      expect(c?.evidence).toContain("`bkt`, Google's abbreviation");
+      expect(c?.evidence).toContain("enterprise foundations blueprint");
+      expect(c?.remediation_hint).toContain("existing Google Cloud resource");
+    });
+
+    it("fills {region} from a Google resource's region", () => {
+      const team = policy({
+        pattern: "{abbr}-{workload}-{env}-{region}",
+        regions: { "europe-west2": "ew2", "us-central1": "usc1" },
+      });
+      const hcl = `resource "google_compute_subnetwork" "a" {
+  region = "europe-west2"
+  name   = "sn-app-prod-ew2"
+}
+resource "google_compute_subnetwork" "b" {
+  region = "us-central1"
+  name   = "sn-app-prod-ew2"
+}`;
+      expect(rules(hcl, team)).toEqual([["arkwarden:name-off-convention", 7]]);
+    });
+  });
+
   it("reports both rules on one name when both apply", () => {
     const hcl = `resource "azurerm_storage_account" "a" { name = "Logs" }`;
     expect(rules(hcl, policy({ preset: "azure-caf" }))).toEqual([

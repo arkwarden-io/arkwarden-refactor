@@ -1,8 +1,10 @@
 /**
  * `name-invalid` and `name-off-convention`: the cloud name a resource is given
  * (its `name` argument), checked against the vendor's rules and the team's
- * convention. Azure only for now; the data is `@arkwarden/nomenclature`, read
- * from Microsoft's own pages.
+ * convention. Azure and Google Cloud; the data is `@arkwarden/nomenclature`,
+ * read from Microsoft's naming pages and Google's API reference. The argument
+ * that holds the cloud name is the entry's `name_attribute` (`name`, or
+ * `project_id`, `account_id`, `role_id` for some Google types).
  *
  * OFF UNLESS THE REPOSITORY HAS A `naming:` BLOCK ([[namingPolicy]]).
  *
@@ -12,9 +14,9 @@
  *
  * WHY THE TWO RULES ARE BANDED DIFFERENTLY.
  *
- *   - `name-invalid` is `verified`: Microsoft publishes the length and character
- *     rule, and Azure refuses a name that breaks it, so the apply fails. Nothing
- *     about the fix is a judgement, and because Azure never accepted the name, no
+ *   - `name-invalid` is `verified`: the vendor publishes the length and character
+ *     rule, and the cloud refuses a name that breaks it, so the apply fails. Nothing
+ *     about the fix is a judgement, and because the cloud never accepted the name, no
  *     resource exists under it: changing it cannot replace anything.
  *   - `name-off-convention` is `advisory`: a convention is a team's choice, and
  *     renaming an existing resource to meet it usually destroys and recreates
@@ -24,7 +26,8 @@
 
 import { azureResource } from "@arkwarden/nomenclature/azure";
 import { abbreviationFor, checkName } from "@arkwarden/nomenclature/check";
-import type { ResourceEntry } from "@arkwarden/nomenclature/types";
+import { googleResource } from "@arkwarden/nomenclature/google";
+import type { NameRules, ResourceEntry } from "@arkwarden/nomenclature/types";
 import {
   type HclEntry,
   isStringLiteral,
@@ -32,7 +35,12 @@ import {
   stripTrailingComment,
   topLevelEntries,
 } from "#app/mcp/terraform/hcl";
-import { hasConvention, isExempt, type NamingPolicy } from "#app/mcp/terraform/namingPolicy";
+import {
+  hasConvention,
+  isExempt,
+  type NamingPolicy,
+  type NamingPreset,
+} from "#app/mcp/terraform/namingPolicy";
 import {
   BAND_SEVERITY,
   NAME_INVALID,
@@ -43,6 +51,53 @@ import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
 type Args = Record<string, unknown>;
+
+/** What the scan needs to know about the cloud a resource type belongs to. */
+interface Cloud {
+  lookup: (type: string) => ResourceEntry | undefined;
+  /** who publishes the rules and abbreviations */
+  vendor: string;
+  /** the cloud that refuses a bad name */
+  name: string;
+  /** the preset that asks for this vendor's abbreviations, and where they come from */
+  preset: NamingPreset;
+  framework: string;
+  /** the vendor's rule in one line, for the remediation hint */
+  ruleText: (rules: NameRules) => string;
+}
+
+const sentence = (s: string): string => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
+const AZURE: Cloud = {
+  lookup: azureResource,
+  vendor: "Microsoft",
+  name: "Azure",
+  preset: "azure-caf",
+  framework: "Cloud Adoption Framework",
+  // Microsoft states the length as a range ("3-24") beside a phrase for the characters.
+  ruleText: (rules) => sentence(`length ${rules.length_text}; ${rules.allowed_characters}`),
+};
+
+const GOOGLE: Cloud = {
+  lookup: googleResource,
+  vendor: "Google",
+  name: "Google Cloud",
+  preset: "google-blueprint",
+  framework: "enterprise foundations blueprint",
+  // Google states both in whole sentences, often the same ones: say each once.
+  ruleText: ({ length_text: length, allowed_characters: chars }) => {
+    if (length === "" || chars.includes(length)) return sentence(chars);
+    if (length.includes(chars)) return sentence(length);
+    return `${sentence(length)} ${sentence(chars)}`;
+  },
+};
+
+/** The cloud a Terraform resource type belongs to, or null for one the scan does not cover. */
+function cloudOf(type: string): Cloud | null {
+  if (type.startsWith("azurerm_")) return AZURE;
+  if (type.startsWith("google_")) return GOOGLE;
+  return null;
+}
 
 /** The literal string a right-hand side holds, or null when it is not one. */
 function literal(value: string | null): string | null {
@@ -81,6 +136,7 @@ const MAX_CONVENTION_NAME = 128;
  * scan cannot say (no abbreviation for the type, so `{abbr}` has nothing to match).
  */
 function conventionProblem(
+  cloud: Cloud,
   entry: ResourceEntry,
   name: string,
   args: Args,
@@ -91,8 +147,9 @@ function conventionProblem(
   const abbr = abbreviationFor(entry, args);
   if (policy.pattern !== null) {
     if (policy.pattern.includes("{abbr}") && abbr === null) return null;
-    const location =
-      typeof args.location === "string" ? args.location.toLowerCase().replace(/\s+/g, "") : null;
+    // Azure resources carry `location`; Google resources `location` or `region`.
+    const where = typeof args.location === "string" ? args.location : args.region;
+    const location = typeof where === "string" ? where.toLowerCase().replace(/\s+/g, "") : null;
     const regionCode =
       location !== null && Object.hasOwn(policy.regions, location)
         ? policy.regions[location]
@@ -133,35 +190,35 @@ function conventionProblem(
     const envs = policy.env.length > 0 ? `; {env} is one of ${policy.env.join(", ")}` : "";
     return `does not follow the convention \`${shown}\`${envs}`;
   }
-  if (policy.preset === "azure-caf") {
+  if (policy.presets.includes(cloud.preset)) {
     if (abbr === null) return null;
     const lower = name.toLowerCase();
     if (lower.split(/[-_.]+/).includes(abbr)) return null;
     if (!SEPARATORS.test(name) && lower.startsWith(abbr)) return null;
     return (
-      `does not contain \`${abbr}\`, Microsoft's abbreviation for ` +
-      `${entry.vendor_type ?? "this resource type"} (Cloud Adoption Framework)`
+      `does not contain \`${abbr}\`, ${cloud.vendor}'s abbreviation for ` +
+      `${entry.vendor_type ?? "this resource type"} (${cloud.framework})`
     );
   }
   return null;
 }
 
-function invalidHint(entry: ResourceEntry): string {
+function invalidHint(cloud: Cloud, entry: ResourceEntry): string {
   const rules = entry.rules!;
   const unique =
     rules.scope === "global"
-      ? " The name is global: it must also be unique across all of Azure."
+      ? ` The name is global: it must also be unique across all of ${cloud.name}.`
       : "";
   return (
-    `Choose a name that meets Microsoft's rule for ${entry.vendor_type ?? "this resource type"}: ` +
-    `length ${rules.length_text}; ${rules.allowed_characters}.${unique} Azure refuses the current ` +
+    `Choose a name that meets ${cloud.vendor}'s rule for ${entry.vendor_type ?? "this resource type"}: ` +
+    `${cloud.ruleText(rules)}${unique} ${cloud.name} refuses the current ` +
     "name, so no resource exists under it and changing it replaces nothing."
   );
 }
 
-const OFF_CONVENTION_HINT =
+const offConventionHint = (cloud: Cloud): string =>
   "Rename it only while the plan shows the resource as new: changing the name of an existing " +
-  "Azure resource usually destroys and recreates it, so a plan that shows a replacement must " +
+  `${cloud.name} resource usually destroys and recreates it, so a plan that shows a replacement must ` +
   "not go ahead. For a resource that already exists, add its address to `naming.exempt` in " +
   ".arkwarden.yml, or keep the finding as a record.";
 
@@ -179,8 +236,9 @@ export function scanCloudNames(
   for (const file of files) {
     for (const block of parseBlocks(file.hcl, ["resource"])) {
       const [type = "", label = ""] = block.labels;
-      const entry = azureResource(type);
-      if (entry === undefined || isExempt(policy, `${type}.${label}`)) continue;
+      const cloud = cloudOf(type);
+      const entry = cloud?.lookup(type);
+      if (cloud === null || entry === undefined || isExempt(policy, `${type}.${label}`)) continue;
       const entries = topLevelEntries(block.body);
       const nameEntry = entries.find((e) => e.kind === "attr" && e.name === entry.name_attribute);
       const name = literal(nameEntry?.value ?? null);
@@ -198,16 +256,16 @@ export function scanCloudNames(
             line,
             severity: BAND_SEVERITY.verified,
             category: "correctness",
-            evidence: `The name of ${at} breaks Microsoft's naming rule, so Azure refuses it: ${violations
+            evidence: `The name of ${at} breaks ${cloud.vendor}'s naming rule, so ${cloud.name} refuses it: ${violations
               .map((v) => v.message)
               .join(" ")}`,
-            remediation_hint: invalidHint(entry),
+            remediation_hint: invalidHint(cloud, entry),
           }),
         );
       }
 
       if (!convention) continue;
-      const problem = conventionProblem(entry, name, argsOf(entries), policy);
+      const problem = conventionProblem(cloud, entry, name, argsOf(entries), policy);
       if (problem === null) continue;
       concerns.push(
         buildConcern({
@@ -218,7 +276,7 @@ export function scanCloudNames(
           severity: BAND_SEVERITY.advisory,
           category: "style",
           evidence: `The name "${name}" of ${at} ${problem}.`,
-          remediation_hint: OFF_CONVENTION_HINT,
+          remediation_hint: offConventionHint(cloud),
         }),
       );
     }
