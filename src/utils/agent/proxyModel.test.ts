@@ -191,8 +191,8 @@ describe("applyManagedProxy", () => {
     });
     // The BYOK gate collapsed Fable → Opus, but the managed proxy CAN serve Fable,
     // so we mint (and route) for the user's actual choice.
-    expect(seen).toEqual(["anthropic/claude-fable-5-1"]);
-    expect(out.model).toBe("anthropic/claude-fable-5-1");
+    expect(seen).toEqual(["anthropic/claude-fable-5-2"]);
+    expect(out.model).toBe("anthropic/claude-fable-5-2");
   });
 
   it("throws a BillingError upsell when the managed model needs a higher plan (403)", async () => {
@@ -293,7 +293,7 @@ describe("applyManagedProxy", () => {
 
 describe("managedProxyModel", () => {
   it("returns the undeprecated resolve for an Anthropic slug (Fable stays Fable)", () => {
-    expect(managedProxyModel("anthropic/claude-fable")).toBe("anthropic/claude-fable-5-1");
+    expect(managedProxyModel("anthropic/claude-fable")).toBe("anthropic/claude-fable-5-2");
     expect(managedProxyModel("anthropic/claude-opus")).toBe("anthropic/claude-opus-5-5");
   });
 

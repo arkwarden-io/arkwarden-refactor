@@ -8,7 +8,7 @@
 
 **ArkWarden bringt Ihr Terraform automatisch auf Best Practice — als überprüfbare Pull Requests.**
 
-ArkWarden ist eine quelloffene ([AGPL-3.0](../../README.md#licence)) GitHub Action und Agent-Laufzeit. Richten Sie sie auf ein Repository, scannt sie das Terraform mit deterministischen Standard-Werkzeugen und öffnet dann **einen einzigen, überprüfbaren Pull Request pro Concern**, der das Problem behebt und den Fix **beweist**, indem der Branch erneut gescannt wird (✗ → ✓). Es merged niemals automatisch — ein Mensch prüft immer.
+ArkWarden ist eine quelloffene ([AGPL-3.0-or-later](../../README.md#licence)) GitHub Action und Agent-Laufzeit. Richten Sie sie auf ein Repository, scannt sie das Terraform mit deterministischen Standard-Werkzeugen und öffnet dann **einen einzigen, überprüfbaren Pull Request pro Concern**, der das Problem behebt und den Fix **beweist**, indem der Branch erneut gescannt wird (✗ → ✓). Es merged niemals automatisch — ein Mensch prüft immer.
 
 - **Es beweist seine eigenen Fixes.** Der PR-Text hält `✗ → ✓ <rule> resolved` fest, erzeugt durch erneutes Ausführen derselben deterministischen Scanner auf dem Branch. Jeder kann es reproduzieren — Nachweis, keine Behauptung.
 - **Werkzeuge entscheiden, das LLM assistiert.** Findings stammen aus `terraform fmt`/`validate`, tflint, Trivy und Checkov — nicht aus der Meinung des Modells. Der Agent wendet nur den minimalen, eng begrenzten Fix an.

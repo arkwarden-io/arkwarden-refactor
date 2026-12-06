@@ -8,7 +8,7 @@
 
 **ArkWarden îți aduce Terraform-ul la cele mai bune practici automat — sub formă de pull request-uri care pot fi revizuite.**
 
-ArkWarden este o GitHub Action și un runtime de agent open-source ([AGPL-3.0](../../README.md#licence)). Îndreaptă-l către un repository și scanează Terraform-ul cu unelte deterministe standard, apoi deschide **un singur pull request delimitat și revizuibil pentru fiecare concern**, care rezolvă problema și **dovedește rezolvarea** rescanând ramura (✗ → ✓). Nu face niciodată auto-merge — întotdeauna revizuiește un om.
+ArkWarden este o GitHub Action și un runtime de agent open-source ([AGPL-3.0-or-later](../../README.md#licence)). Îndreaptă-l către un repository și scanează Terraform-ul cu unelte deterministe standard, apoi deschide **un singur pull request delimitat și revizuibil pentru fiecare concern**, care rezolvă problema și **dovedește rezolvarea** rescanând ramura (✗ → ✓). Nu face niciodată auto-merge — întotdeauna revizuiește un om.
 
 - **Își dovedește propriile rezolvări.** Corpul PR-ului consemnează `✗ → ✓ <rule> resolved`, produs prin rerularea acelorași scanere deterministe pe ramură. Oricine îl poate reproduce — dovadă, nu o afirmație.
 - **Uneltele decid, LLM-ul asistă.** Findings-urile provin din `terraform fmt`/`validate`, tflint, Trivy și Checkov — nu din opinia modelului. Agentul aplică doar rezolvarea minimă și strict delimitată.

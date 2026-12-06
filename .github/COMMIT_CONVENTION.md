@@ -150,7 +150,7 @@ strongest reason to get the type right here.
 Never hand-edit `version` in `package.json`, `CHANGELOG.md` or
 `.release-please-manifest.json` — release-please owns all three.
 
-**This repository is public (AGPL-3.0).** Never describe, quote or reference
+**This repository is public (AGPL-3.0-or-later).** Never describe, quote or reference
 anything from the private sibling repos in a commit message here.
 
 **Scopes in use:** `agents`, `assessment`, `crosswalk`, `deps`, `docs`,

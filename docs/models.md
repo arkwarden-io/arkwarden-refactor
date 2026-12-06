@@ -45,7 +45,7 @@ Env vars: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`.
 
 | Slug | Display name | Resolves to | Notes |
 | ---- | ------------ | ----------- | ----- |
-| `anthropic/claude-fable` | Claude Fable | `anthropic/claude-fable-5-1` | hidden — left out of auto-select and the pickers; an explicit request still resolves; review subagents run on `anthropic/claude-sonnet` |
+| `anthropic/claude-fable` | Claude Fable | `anthropic/claude-fable-5-2` | hidden — left out of auto-select and the pickers; an explicit request still resolves; review subagents run on `anthropic/claude-sonnet` |
 | `anthropic/claude-opus` | Claude Opus | `anthropic/claude-opus-5-5` | **preferred** (auto-select pick); review subagents run on `anthropic/claude-sonnet` |
 | `anthropic/claude-sonnet` | Claude Sonnet | `anthropic/claude-sonnet-5-5` | — |
 | `anthropic/claude-haiku` | Claude Haiku | `anthropic/claude-haiku-5-5` | — |
@@ -108,7 +108,7 @@ Env vars: `OPENCODE_API_KEY`.
 | Slug | Display name | Resolves to | Notes |
 | ---- | ------------ | ----------- | ----- |
 | `opencode/big-pickle` | Big Pickle | `opencode/big-pickle` | **preferred** (auto-select pick); free — no API key required |
-| `opencode/claude-fable` | Claude Fable | `opencode/claude-fable-5-1` | review subagents run on `opencode/claude-sonnet` |
+| `opencode/claude-fable` | Claude Fable | `opencode/claude-fable-5-2` | review subagents run on `opencode/claude-sonnet` |
 | `opencode/claude-opus` | Claude Opus | `opencode/claude-opus-5-5` | deprecated — resolves via `opencode/claude-sonnet`; review subagents run on `opencode/claude-sonnet` |
 | `opencode/claude-sonnet` | Claude Sonnet | `opencode/claude-sonnet-5-5` | — |
 | `opencode/claude-haiku` | Claude Haiku | `opencode/claude-haiku-5-5` | — |

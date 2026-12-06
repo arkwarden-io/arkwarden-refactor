@@ -8,7 +8,7 @@
 
 **ArkWarden lleva tu Terraform a las buenas prácticas automáticamente — como pull requests revisables.**
 
-ArkWarden es una GitHub Action y un runtime de agente de código abierto ([AGPL-3.0](../../README.md#licence)). Apúntalo a un repositorio y escanea el Terraform con herramientas deterministas estándar; después abre **un único pull request acotado y revisable por cada concern** que corrige el problema y **demuestra la corrección** volviendo a escanear la rama (✗ → ✓). Nunca hace auto-merge — siempre revisa una persona.
+ArkWarden es una GitHub Action y un runtime de agente de código abierto ([AGPL-3.0-or-later](../../README.md#licence)). Apúntalo a un repositorio y escanea el Terraform con herramientas deterministas estándar; después abre **un único pull request acotado y revisable por cada concern** que corrige el problema y **demuestra la corrección** volviendo a escanear la rama (✗ → ✓). Nunca hace auto-merge — siempre revisa una persona.
 
 - **Demuestra sus propias correcciones.** El cuerpo del PR registra `✗ → ✓ <rule> resolved`, producido al reejecutar los mismos scanners deterministas sobre la rama. Cualquiera puede reproducirlo — evidencia, no una afirmación.
 - **Las herramientas deciden, el LLM asiste.** Los findings vienen de `terraform fmt`/`validate`, tflint, Trivy y Checkov — no de la opinión del modelo. El agente solo aplica la corrección mínima y acotada.
