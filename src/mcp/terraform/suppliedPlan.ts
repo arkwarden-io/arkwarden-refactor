@@ -52,10 +52,10 @@ function readPlan(path: string): PlanFile | undefined {
     }
     return plan;
   } catch (error) {
+    // Only the kind of error: a parser message can quote the plan, and a plan can hold secrets.
+    const kind = error instanceof SyntaxError ? "not valid JSON" : "unreadable";
     log.warning(
-      `» ${path} could not be read as a Terraform plan JSON — the supplied plan is ignored: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `» ${path} could not be read as a Terraform plan JSON (${kind}) — the supplied plan is ignored`,
     );
     return undefined;
   }
