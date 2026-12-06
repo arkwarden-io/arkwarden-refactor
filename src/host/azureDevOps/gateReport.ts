@@ -41,7 +41,7 @@ export interface GateReportDeps {
 }
 
 /** The status name; a branch policy refers to it as `arkwarden/findings-gate`. */
-export const FINDINGS_GATE_STATUS = "findings-gate";
+const FINDINGS_GATE_STATUS = "findings-gate";
 /** Thread property that marks our summary thread, so a re-run finds it. */
 export const SUMMARY_PROPERTY = "arkwarden.findingsGate";
 
