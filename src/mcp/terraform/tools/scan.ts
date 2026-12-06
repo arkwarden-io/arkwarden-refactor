@@ -21,6 +21,7 @@ import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
@@ -118,6 +119,8 @@ export async function runScan(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
     naming: ctx.payload.naming,
+    // the plan the workflow supplied, for names a variable builds; the verifier gets the same one
+    plan: suppliedPlanFor(ctx),
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
   });

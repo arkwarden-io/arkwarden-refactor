@@ -15,7 +15,7 @@
  *
  * ONLY LITERAL NAMES. A name built from variables or `format()` is a value this
  * scan cannot know, so it is skipped, never guessed. The plan knows it; this
- * rule reads source.
+ * rule reads source, and [[planCloudNames]] reads a supplied plan.
  *
  * WHY THE TWO RULES ARE BANDED DIFFERENTLY.
  *
@@ -117,7 +117,7 @@ const AWS: Cloud = {
 };
 
 /** The cloud a Terraform resource type belongs to, or null for one the scan does not cover. */
-function cloudOf(type: string): Cloud | null {
+export function cloudOf(type: string): Cloud | null {
   if (type.startsWith("azurerm_")) return AZURE;
   if (type.startsWith("google_")) return GOOGLE;
   if (type.startsWith("aws_")) return AWS;
@@ -125,7 +125,7 @@ function cloudOf(type: string): Cloud | null {
 }
 
 /** The literal string a right-hand side holds, or null when it is not one. */
-function literal(value: string | null): string | null {
+export function literal(value: string | null): string | null {
   if (value === null || !isStringLiteral(value)) return null;
   const v = stripTrailingComment(value);
   // An escape or a template directive means the text is not the name as written.
@@ -226,7 +226,7 @@ const MAX_PATTERN_NAME = 1024;
  * (or than any cloud name) is reported for its length alone: the pattern, from a
  * vendor's model, never runs on unbounded text from the reviewed pull request.
  */
-function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
+export function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
   const rules = entry.rules;
   if (!rules || rules.pattern === null) return entry;
   if ([...name].length <= Math.min(rules.max_length ?? MAX_PATTERN_NAME, MAX_PATTERN_NAME))
@@ -238,7 +238,7 @@ function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
  * What the convention expects of this name, or null when it holds or this
  * scan cannot say (no abbreviation for the type, so `{abbr}` has nothing to match).
  */
-function conventionProblem(
+export function conventionProblem(
   cloud: Cloud,
   entry: ResourceEntry,
   name: string,
@@ -307,14 +307,14 @@ function conventionProblem(
 }
 
 /** The vendor messages, which quote the name: shortened there first so the reason survives the cap, then made inert. */
-function quotedReasons(violations: readonly { message: string }[], name: string): string {
+export function quotedReasons(violations: readonly { message: string }[], name: string): string {
   const short = name.length > 64 ? `${name.slice(0, 64)}…` : name;
   return neutralizeCapped(
     violations.map((v) => v.message.split(`"${name}"`).join(`"${short}"`)).join(" "),
   );
 }
 
-function invalidHint(cloud: Cloud, entry: ResourceEntry): string {
+export function invalidHint(cloud: Cloud, entry: ResourceEntry): string {
   const rules = entry.rules!;
   const unique =
     rules.scope === "global"

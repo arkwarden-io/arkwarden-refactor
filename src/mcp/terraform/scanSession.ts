@@ -3,6 +3,7 @@ import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
 import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
+import type { PlanFile } from "#app/mcp/terraform/plan";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
 import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
@@ -168,6 +169,11 @@ export interface ScanSession {
   // the standards report terraform_standards_report built this run, sent to the
   // Cloud's repository standards page. undefined when the tool did not run.
   standardsReport?: StandardsReport;
+  // the plan JSON the workflow supplied, read ONCE per run (see suppliedPlan.ts):
+  // the scan, the standards report and the ✗→✓ re-scan all judge this one plan,
+  // so a plan-derived finding cannot vanish from the re-scan because the file
+  // changed or went missing in between. `plan` is undefined when none was usable.
+  suppliedPlan?: { plan: PlanFile | undefined };
   // destructive resources the most recent terraform_plan reported, partitioned
   // into stateful (data-bearing, high-risk) and ephemeral. set by
   // terraform_plan; read by the destroy-block guardrail (mcp/guardrails.ts) at

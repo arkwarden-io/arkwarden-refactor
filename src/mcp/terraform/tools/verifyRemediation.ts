@@ -16,6 +16,7 @@ import {
   runScanners,
 } from "#app/mcp/terraform/scanners";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
@@ -80,6 +81,9 @@ export async function runVerifyRemediation(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
     naming: ctx.payload.naming,
+    // the SAME plan the scan judged (read once per run): a plan-derived finding can neither
+    // vanish from the re-scan for want of the plan nor be judged against another
+    plan: suppliedPlanFor(ctx),
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
     // an ingested cloud finding is cleared only if no skip silenced its rules: checkov says so

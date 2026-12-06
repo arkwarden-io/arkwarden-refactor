@@ -4,6 +4,7 @@ import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { renderStandardsReportMarkdown, standardsReport } from "#app/mcp/terraform/standardsReport";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import { log } from "#app/utils/cli";
 
 const TerraformStandardsReportParams = type({
@@ -58,6 +59,7 @@ export function TerraformStandardsReportTool(ctx: LocalToolContext) {
       const report = await standardsReport(cwd, {
         identifierStyle: ctx.payload.identifierStyle,
         naming: ctx.payload.naming,
+        plan: suppliedPlanFor(ctx),
       });
       scanSessionOf(ctx.toolState).standardsReport = report;
       log.info(

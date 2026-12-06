@@ -33,6 +33,7 @@
 
 import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import type { NamingPolicy } from "#app/mcp/terraform/namingPolicy";
+import type { PlanFile } from "#app/mcp/terraform/plan";
 import type { SourceFile, TreeTruncation } from "#app/mcp/terraform/tree";
 import type { Concern, CoverageGap } from "#app/mcp/terraform/types";
 
@@ -58,6 +59,11 @@ export interface RuleContext {
   readonly identifierStyle: IdentifierStyle;
   /** the `naming:` block; null unless the repository opted in to the cloud-name rules. */
   readonly naming: NamingPolicy | null;
+  /**
+   * The plan JSON the workflow supplied, parsed; null when it supplied none. Only
+   * the cloud-name rules read it, for names a variable builds. See [[suppliedPlan]].
+   */
+  readonly plan: PlanFile | null;
 }
 
 /** what a rule scanner returns: its findings, and anything it could not see. */
@@ -93,6 +99,7 @@ export interface RuleContextInput {
   repeatedLiteralThreshold: number;
   identifierStyle?: IdentifierStyle | undefined;
   naming?: NamingPolicy | null | undefined;
+  plan?: PlanFile | null | undefined;
 }
 
 export function createRuleContext(input: RuleContextInput): RuleContext {
@@ -105,5 +112,6 @@ export function createRuleContext(input: RuleContextInput): RuleContext {
     repeatedLiteralThreshold: input.repeatedLiteralThreshold,
     identifierStyle: input.identifierStyle ?? "off",
     naming: input.naming ?? null,
+    plan: input.plan ?? null,
   };
 }

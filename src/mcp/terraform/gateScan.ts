@@ -22,6 +22,7 @@ import { changedTerraformFiles, initFailures } from "#app/mcp/terraform/scanners
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import {
   inlineDirectiveKey,
   inlineDirectivesOf,
@@ -124,6 +125,9 @@ async function scanTree(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
     naming: ctx.payload.naming,
+    // the supplied plan describes the HEAD: the base checkout is scanned without it, so a
+    // name a variable builds is judged on the head side alone
+    plan: cwd === (ctx.payload.cwd ?? process.cwd()) ? suppliedPlanFor(ctx) : undefined,
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
   });

@@ -767,9 +767,34 @@ or ending in `*`.
 The block has no action input. On a pull request it is read from the base ref, like the other keys
 that can hide a finding, so a change cannot switch the rules off for its own review.
 
+### A name a variable builds: read from the supplied plan
+
+Source holds only the literal names. A name built from `var.env` or `format()` is a value only a plan
+knows, so when the workflow supplies a `terraform show -json` plan, both rules judge the planned name too.
+The plan is an input the workflow provides, the way the policy gate and `detect_plan_drift` take theirs:
+ArkWarden never runs a plan for this, and `terraform_plan` stores none.
+
+- **Where it is read from.** `$ARKWARDEN_PLAN_JSON_PATH` (the same variable `detect_plan_drift` reads; hand it a
+  [redacted plan](configuration.md)), or else a `plan.json` / `tfplan.json` in the workspace that git does not
+  track. A plan committed to the repository is ignored, because a pull request could otherwise supply a plan
+  whose names all pass. Nothing is read without a `naming:` block.
+- **What it judges.** Every resource the plan creates (a create, or the create half of a replacement), whose type
+  the data covers and whose name argument in source is not a literal: the planned value is checked by the same
+  rules and the same convention. An update, a delete, a data source, a value the plan marks unknown and a
+  redacted value are not judged. A literal name stays the source scan's, so no name is reported twice.
+- **Where it reports.** At the name argument of the resource block the plan address maps to, through its module
+  calls and without the `count` / `for_each` key. An address that maps to no block, to more than one (the same
+  address in two root modules), or to a block that contradicts the plan on a literal argument, is skipped rather
+  than guessed. The plan does not say which root module it is of, so keep the plan's root the one that declares
+  its addresses. A `for_each` that plans many instances from one block gets one finding, naming the first
+  instance and counting the rest; the evidence names the instance address and says the value comes from the plan.
+- **How it clears.** The verification re-scan judges the same plan the scan read, not a fresh read. A fix that
+  writes the name as a literal that meets the rule clears it, because the block then belongs to the source scan.
+  A fix that changes what feeds the name, such as a variable default, is shown only by a plan made after it.
+
 ### `name-invalid`: a name the cloud refuses
 
-A literal name that breaks the length or character rule the vendor publishes for its type. The cloud
+A literal name (or, from a supplied plan, a planned one) that breaks the length or character rule the vendor publishes for its type. The cloud
 refuses it, so the apply fails. It is `verified` because nothing about it is a judgement, and the
 fix is safe for the same reason: no resource can exist under a name the cloud never accepted, so
 changing it replaces nothing. Where Google states a rule only in words that do not reduce to a
@@ -804,8 +829,9 @@ address to `exempt`.
 
 ### What neither judges
 
-A name built from variables, locals or functions: this scan reads source, and the value is only known
-at plan time. Resource types for which the vendor publishes no rule or no abbreviation: an unknown is
+A name built from variables, locals or functions, when no plan is supplied: the source scan reads literals
+only, and the value is known at plan time ([above](#a-name-a-variable-builds-read-from-the-supplied-plan)).
+A resource the supplied plan updates rather than creates, and a value the plan leaves unknown. Resource types for which the vendor publishes no rule or no abbreviation: an unknown is
 never reported as a pass or a failure. Whether a name is unique where it must be (globally, for a
 storage account): only the apply can say.
 

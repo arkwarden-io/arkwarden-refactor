@@ -1,0 +1,288 @@
+import { describe, expect, it } from "vitest";
+import { scanCloudNames } from "#app/mcp/terraform/cloudNames";
+import { type NamingPolicy, parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
+import { type PlanFile, parseTerraformPlanFile } from "#app/mcp/terraform/plan";
+import { scanPlanCloudNames } from "#app/mcp/terraform/planCloudNames";
+import { REDACTED } from "#app/mcp/terraform/planRedact";
+
+const policy = (block: Record<string, unknown>): NamingPolicy =>
+  parseNamingPolicy(JSON.stringify(block)).policy!;
+
+interface Change {
+  address: string;
+  type: string;
+  name: string;
+  actions?: string[];
+  after?: Record<string, unknown> | null;
+  unknown?: Record<string, unknown>;
+  mode?: string;
+}
+
+/** a `terraform show -json` document, parsed the way the scan reads a supplied plan. */
+function plan(...changes: Change[]): PlanFile {
+  return parseTerraformPlanFile(
+    JSON.stringify({
+      format_version: "1.2",
+      terraform_version: "1.14.0",
+      resource_changes: changes.map((c) => ({
+        address: c.address,
+        mode: c.mode ?? "managed",
+        type: c.type,
+        name: c.name,
+        change: {
+          actions: c.actions ?? ["create"],
+          before: null,
+          after: c.after === undefined ? {} : c.after,
+          after_unknown: c.unknown ?? {},
+        },
+      })),
+    }),
+  );
+}
+
+const STORAGE = `resource "azurerm_storage_account" "logs" {
+  location = "uksouth"
+  name     = "st\${var.env}"
+}
+`;
+const files = (hcl: string, path = "main.tf") => [{ path, hcl }];
+const summary = (hcl: string, p: PlanFile | null, pol: NamingPolicy | null = policy({})) =>
+  scanPlanCloudNames(files(hcl), pol, p).map((c) => [c.rule_id, c.location.file, c.location.line]);
+
+const badStorage = (extra: Partial<Change> = {}): Change => ({
+  address: "azurerm_storage_account.logs",
+  type: "azurerm_storage_account",
+  name: "logs",
+  after: { name: "st-Prod", location: "uksouth" },
+  ...extra,
+});
+
+describe("scanPlanCloudNames", () => {
+  it("reports a created resource whose name a variable builds and Azure would refuse, at the name argument", () => {
+    const [c, ...rest] = scanPlanCloudNames(files(STORAGE), policy({}), plan(badStorage()));
+    expect(rest).toEqual([]);
+    expect([c?.rule_id, c?.location.file, c?.location.line, c?.severity, c?.category]).toEqual([
+      "arkwarden:name-invalid",
+      "main.tf",
+      3,
+      "medium",
+      "correctness",
+    ]);
+    // names the instance and says where the value comes from
+    expect(c?.evidence).toContain("`azurerm_storage_account.logs`");
+    expect(c?.evidence).toContain("supplied plan");
+    expect(c?.evidence).toContain('"st-Prod"');
+    expect(c?.remediation_hint).toContain("supplied plan");
+  });
+
+  it("reads a replacement as a create, in either action order", () => {
+    for (const actions of [
+      ["delete", "create"],
+      ["create", "delete"],
+    ]) {
+      expect(summary(STORAGE, plan(badStorage({ actions })))).toEqual([
+        ["arkwarden:name-invalid", "main.tf", 3],
+      ]);
+    }
+  });
+
+  it("does not report an update, a delete, a no-op or a data source", () => {
+    for (const change of [
+      badStorage({ actions: ["update"] }),
+      badStorage({ actions: ["delete"] }),
+      badStorage({ actions: ["no-op"] }),
+      badStorage({ mode: "data" }),
+      badStorage({ after: null }),
+    ]) {
+      expect(summary(STORAGE, plan(change))).toEqual([]);
+    }
+  });
+
+  it("skips a value the plan marks unknown, or hides behind a redaction marker", () => {
+    expect(
+      summary(STORAGE, plan(badStorage({ after: { name: "st-Prod" }, unknown: { name: true } }))),
+    ).toEqual([]);
+    expect(summary(STORAGE, plan(badStorage({ after: { name: REDACTED } })))).toEqual([]);
+    expect(summary(STORAGE, plan(badStorage({ after: { location: "uksouth" } })))).toEqual([]);
+  });
+
+  it("reports nothing without a plan or without a naming block", () => {
+    expect(summary(STORAGE, null)).toEqual([]);
+    expect(summary(STORAGE, plan(badStorage()), null)).toEqual([]);
+  });
+
+  it("skips a name that is valid, and a type the data does not cover", () => {
+    expect(summary(STORAGE, plan(badStorage({ after: { name: "stprod" } })))).toEqual([]);
+    expect(
+      summary(
+        `resource "kubernetes_namespace" "logs" { metadata { name = "x\${var.a}" } }`,
+        plan({
+          address: "kubernetes_namespace.logs",
+          type: "kubernetes_namespace",
+          name: "logs",
+          after: { name: "Not_Valid" },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("maps a module instance to the block in the module, through the call and its key", () => {
+    const tree = [
+      {
+        path: "main.tf",
+        hcl: `module "net" {
+  source   = "./modules/net"
+  for_each = toset(["a"])
+}
+`,
+      },
+      {
+        path: "modules/net/main.tf",
+        hcl: `variable "n" {}
+
+resource "azurerm_storage_account" "sa" {
+  name = "st\${var.n}"
+}
+`,
+      },
+    ];
+    const found = scanPlanCloudNames(
+      tree,
+      policy({}),
+      plan({
+        address: 'module.net["a"].azurerm_storage_account.sa',
+        type: "azurerm_storage_account",
+        name: "sa",
+        after: { name: "st-a" },
+      }),
+    );
+    expect(found.map((c) => [c.location.file, c.location.line])).toEqual([
+      ["modules/net/main.tf", 4],
+    ]);
+    expect(found[0]?.evidence).toContain('module.net["a"].azurerm_storage_account.sa');
+  });
+
+  it("skips an address it cannot map to exactly one block, rather than guess a file", () => {
+    const change = badStorage({ address: "module.gone.azurerm_storage_account.logs" });
+    expect(summary(STORAGE, plan(change))).toEqual([]);
+    // the same address declared in two root-level places is ambiguous
+    const two = [
+      { path: "a/main.tf", hcl: STORAGE },
+      { path: "b/main.tf", hcl: STORAGE },
+    ];
+    expect(scanPlanCloudNames(two, policy({}), plan(badStorage()))).toEqual([]);
+    // and a block the plan contradicts on a literal argument is another resource's
+    expect(
+      summary(STORAGE, plan(badStorage({ after: { name: "st-Prod", location: "westeurope" } }))),
+    ).toEqual([]);
+  });
+
+  it("leaves a literal name to the source scan, so no name is reported twice", () => {
+    const hcl = `resource "azurerm_storage_account" "logs" {
+  location = "uksouth"
+  name     = "st-Prod"
+}
+`;
+    const p = plan(badStorage());
+    expect(scanPlanCloudNames(files(hcl), policy({}), p)).toEqual([]);
+    expect(scanCloudNames(files(hcl), policy({}))).toHaveLength(1);
+  });
+
+  it("reports one finding for the name argument of a for_each, counting the other instances", () => {
+    const hcl = `resource "azurerm_storage_account" "logs" {
+  for_each = toset(["a", "b", "c"])
+  location = "uksouth"
+  name     = "st\${each.key}"
+}
+`;
+    const change = (key: string): Change => ({
+      address: `azurerm_storage_account.logs["${key}"]`,
+      type: "azurerm_storage_account",
+      name: "logs",
+      after: { name: `st-${key}`, location: "uksouth" },
+    });
+    const found = scanPlanCloudNames(
+      files(hcl),
+      policy({}),
+      plan(change("a"), change("b"), change("c")),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]?.location.line).toBe(4);
+    expect(found[0]?.evidence).toContain('azurerm_storage_account.logs["a"]');
+    expect(found[0]?.evidence).toContain("2 other instances");
+  });
+
+  it("applies the convention to the planned name, with the plan's own arguments", () => {
+    const hcl = `resource "azurerm_key_vault" "v" {
+  name = "\${var.app}-\${var.env}"
+}
+`;
+    const change: Change = {
+      address: "azurerm_key_vault.v",
+      type: "azurerm_key_vault",
+      name: "v",
+      after: { name: "secrets-prod" },
+    };
+    const [c, ...rest] = scanPlanCloudNames(
+      files(hcl),
+      policy({ preset: "azure-caf" }),
+      plan(change),
+    );
+    expect(rest).toEqual([]);
+    expect([c?.rule_id, c?.severity, c?.location.line]).toEqual([
+      "arkwarden:name-off-convention",
+      "low",
+      2,
+    ]);
+    expect(c?.evidence).toContain("`kv`");
+    expect(c?.evidence).toContain("supplied plan");
+    // a name that follows the convention is quiet
+    expect(
+      scanPlanCloudNames(
+        files(hcl),
+        policy({ preset: "azure-caf" }),
+        plan({ ...change, after: { name: "kv-app-prod" } }),
+      ),
+    ).toEqual([]);
+    // and the convention check stays off without a preset or pattern
+    expect(scanPlanCloudNames(files(hcl), policy({}), plan(change))).toEqual([]);
+  });
+
+  it("reports both rules, separately, for a name that breaks both", () => {
+    const hcl = `resource "azurerm_key_vault" "v" {
+  name = "\${var.app}"
+}
+`;
+    const found = scanPlanCloudNames(
+      files(hcl),
+      policy({ preset: "azure-caf" }),
+      plan({
+        address: "azurerm_key_vault.v",
+        type: "azurerm_key_vault",
+        name: "v",
+        after: { name: "x".repeat(30) },
+      }),
+    );
+    expect(found.map((c) => c.rule_id).sort()).toEqual([
+      "arkwarden:name-invalid",
+      "arkwarden:name-off-convention",
+    ]);
+  });
+
+  it("skips an exempt address", () => {
+    const p = plan(badStorage());
+    expect(summary(STORAGE, p, policy({ exempt: ["azurerm_storage_account.logs"] }))).toEqual([]);
+    expect(summary(STORAGE, p, policy({ exempt: ["azurerm_storage_account.*"] }))).toEqual([]);
+  });
+
+  it("quotes a hostile name and address as data", () => {
+    const hostile = `x\`\n# heading ${"y".repeat(500)}`;
+    const [c] = scanPlanCloudNames(
+      files(STORAGE),
+      policy({}),
+      plan(badStorage({ after: { name: hostile, location: "uksouth" } })),
+    );
+    expect(c?.evidence).not.toContain("\n");
+    expect(c?.evidence.length).toBeLessThan(1500);
+  });
+});

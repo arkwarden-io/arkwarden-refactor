@@ -24,6 +24,7 @@ import { count } from "#app/mcp/terraform/prose";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
@@ -627,6 +628,7 @@ export async function runAssessmentPipeline(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
     naming: ctx.payload.naming,
+    plan: suppliedPlanFor(ctx),
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
   });

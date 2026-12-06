@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BlastTier } from "#app/mcp/terraform/types";
 
 // --- terraform plan (the safety gate) -------------------------------------
@@ -463,6 +464,22 @@ export function parseTerraformPlanFile(stdout: string): PlanFile {
     terraformVersion: typeof doc?.terraform_version === "string" ? doc.terraform_version : "",
     resourceChanges,
   };
+}
+
+const planDigests = new WeakMap<PlanFile, string>();
+
+/**
+ * A digest of everything read from a parsed plan, for a cache key that must change
+ * with it: two plans that differ in any change entry never share one. Computed once
+ * per parsed plan.
+ */
+export function planDigest(plan: PlanFile): string {
+  let digest = planDigests.get(plan);
+  if (digest === undefined) {
+    digest = createHash("sha256").update(JSON.stringify(plan.resourceChanges)).digest("hex");
+    planDigests.set(plan, digest);
+  }
+  return digest;
 }
 
 /**
