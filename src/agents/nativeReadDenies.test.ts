@@ -30,6 +30,16 @@ describe("runnerDenyPaths", () => {
     );
   });
 
+  it("names the Anthropic federation token file, wherever it sits", () => {
+    const file = "/somewhere/else/identity-token";
+    const { files } = runnerDenyPaths({ ...RUNNER_ENV, ANTHROPIC_IDENTITY_TOKEN_FILE: file });
+    expect(files).toContain(file);
+    // a relative value would name the cwd's file: not a rule
+    expect(
+      runnerDenyPaths({ ...RUNNER_ENV, ANTHROPIC_IDENTITY_TOKEN_FILE: "token" }).files,
+    ).not.toContain("token");
+  });
+
   it("denies $RUNNER_TEMP whole when the agent's own temp dir is elsewhere", () => {
     const { dirs } = runnerDenyPaths(RUNNER_ENV, "/tmp/arkwarden-abc");
     expect(dirs).toContain("/home/runner/work/_temp");

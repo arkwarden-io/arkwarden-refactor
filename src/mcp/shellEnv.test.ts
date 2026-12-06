@@ -60,6 +60,25 @@ describe("shellEnv", () => {
     expect(env.CI).toBe("true");
   });
 
+  it("carries no Anthropic federation variable in either mode, allow-listed or not", () => {
+    const names = [
+      "ANTHROPIC_FEDERATION_RULE_ID",
+      "ANTHROPIC_ORGANIZATION_ID",
+      "ANTHROPIC_IDENTITY_TOKEN_FILE",
+      "ANTHROPIC_SERVICE_ACCOUNT_ID",
+      "ANTHROPIC_WORKSPACE_ID",
+    ];
+    for (const name of names) vi.stubEnv(name, "canary-federation-value");
+    vi.stubEnv("TF_IN_AUTOMATION", "1");
+    setEnvAllowlist(names.join("\n"));
+    for (const mode of ["restricted", "inherit"] as const) {
+      const env = shellEnv(mode);
+      for (const name of names) expect(env, `${mode} ${name}`).not.toHaveProperty(name);
+      expect(JSON.stringify(env)).not.toContain("canary-federation-value");
+    }
+    expect(shellEnv("inherit").TF_IN_AUTOMATION).toBe("1");
+  });
+
   it("is not undone by the workflow's env allow-list", () => {
     stubAll();
     setEnvAllowlist(CREDENTIALS.join("\n"));
