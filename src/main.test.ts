@@ -1028,6 +1028,7 @@ describe("main – error path", () => {
       errorMessage: "agent exploded",
       repo: { owner: "octo", name: "repo", data: {} },
       agentDiagnostic: undefined,
+      thrown: new Error("agent exploded"),
     });
     expect(writeRunErrorOutputs).toHaveBeenCalledWith({
       rendered: { summary: "rendered-summary", comment: "rendered-comment" },

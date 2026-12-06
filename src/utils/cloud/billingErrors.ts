@@ -22,8 +22,8 @@ import { PRIMARY_DOMAIN, PRODUCT_NAME, STATUS_URL } from "#app/brand";
  * the ambiguous "billing error" label that makes transient outages look like
  * the user's fault.
  *
- * `code` is a server-side discriminator: `router_requires_card` (no card + no
- * wallet balance on Router), or null for unclassified. `declineCode` is
+ * `code` is the Cloud's discriminator (`router_requires_card`,
+ * `prepaid_balance_empty`, `router_over_cap`, ...), or null for unclassified. `declineCode` is
  * Stripe's more specific sub-reason on `card_declined` (e.g.
  * `insufficient_funds`, `lost_card`). `needsReauthentication` is the 3DS case
  * broken out for convenience.
@@ -32,6 +32,8 @@ export class BillingError extends Error {
   code: string | null;
   declineCode: string | null;
   needsReauthentication: boolean;
+  /** True when `message` is the Cloud's own text for this failure, so it can be shown to the user as is. */
+  fromCloud: boolean;
 
   constructor(
     message: string,
@@ -39,6 +41,7 @@ export class BillingError extends Error {
       code?: string | null;
       declineCode?: string | null;
       needsReauthentication?: boolean;
+      fromCloud?: boolean;
     } = {},
   ) {
     super(message);
@@ -46,6 +49,7 @@ export class BillingError extends Error {
     this.code = opts.code ?? null;
     this.declineCode = opts.declineCode ?? null;
     this.needsReauthentication = opts.needsReauthentication ?? false;
+    this.fromCloud = opts.fromCloud ?? false;
   }
 }
 
@@ -63,95 +67,85 @@ export class TransientError extends Error {
 }
 
 /**
- * Deep link into the right console section for the failing account. Anchors
- * are defined in `app/console/[owner]/page.tsx` (`#billing`, `#model-access`).
- * `owner` is the GitHub login of the repo's account — i.e. the org or user
- * that pays for this repo's runs, which is the right scope for billing.
+ * Link to the organisation's Billing page in the Cloud (`/o/<org>/billing`).
+ * `owner` is the GitHub login of the repo's account, which is the Cloud's
+ * organisation slug and the right scope for billing.
  */
-function billingConsoleUrl(owner: string, anchor: "billing" | "model-access"): string {
-  return `https://arkwarden.io/console/${encodeURIComponent(owner)}#${anchor}`;
+function billingUrl(owner: string): string {
+  return `https://${PRIMARY_DOMAIN}/o/${encodeURIComponent(owner)}/billing`;
 }
+
+/** Longest Cloud message shown verbatim, so an odd response cannot flood a PR comment. */
+const MAX_CLOUD_MESSAGE_LENGTH = 600;
+
+/** A Cloud-supplied message reduced to one trimmed line of bounded length, or null when blank. */
+function cleanCloudMessage(raw: string): string | null {
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return text.length > MAX_CLOUD_MESSAGE_LENGTH
+    ? `${text.slice(0, MAX_CLOUD_MESSAGE_LENGTH)}…`
+    : text;
+}
+
+/**
+ * Headlines for the codes the Cloud's `/api/proxy-token` returns on a 402/403. The sentence
+ * under the headline is the Cloud's own message, which says what to do for that case. Plans,
+ * models and prices are deliberately not named here: the Cloud owns them.
+ */
+const CLOUD_CODE_HEADLINES: Record<string, string> = {
+  router_requires_card: "**Managed models need a payment method or a prepaid balance.**",
+  prepaid_balance_empty: "**Your prepaid AI balance is not available for this run.**",
+  router_over_cap: "**The monthly managed-model spend cap has been reached.**",
+  managed_models_frozen: "**Managed models are paused for this organisation.**",
+  router_requires_upgrade: "**Your plan does not include this managed model.**",
+};
 
 /**
  * Render a BillingError as user-facing markdown (shared between GH job summary
  * and the PR progress comment). Goals:
  *
- *   - quiet, not alarmist — bold first line instead of an `### ❌` H3, since
+ *   - quiet, not alarmist: bold first line instead of an `### ❌` H3, since
  *     the comment already has ArkWarden branding in the footer
- *   - actionable — every branch ends in a single CTA deep-linked to the
- *     correct section of the owner's console
- *   - honest — say what actually went wrong (card declined vs. balance
- *     empty vs. 3DS required), don't lump them under "billing error"
+ *   - actionable: every branch ends in a single link to the organisation's
+ *     Billing page in the Cloud
+ *   - honest: say what actually went wrong (balance empty, cap reached, card
+ *     needed, plan), using the Cloud's own message when it sent one, rather
+ *     than lumping every 402 under one instruction
  *
  * Branches:
- *   - `router_requires_card`: user is on Router mode with no card AND no
- *     wallet balance (signup credit exhausted or not granted). Frame as
- *     "add a card to continue", link to `#model-access` where the Add
- *     Card flow lives.
- *   - `router_balance_exhausted`: user has a card on file but auto-reload is
- *     disabled and they've spent past their $5 overdraft buffer. Frame as
- *     "balance ran out" and surface both remediation paths (top up, or flip
- *     on auto-reload).
+ *   - a Cloud code from the proxy-token mint (`router_requires_card`,
+ *     `prepaid_balance_empty`, `router_over_cap`, `managed_models_frozen`,
+ *     `router_requires_upgrade`, or one we do not know yet) with a message:
+ *     the code's headline (or a neutral one) and the Cloud's message verbatim.
  *   - `router_keylimit_exhausted`: OpenRouter rejected mid-run because the
- *     per-run key budget was exhausted while the agent was working. The
- *     wallet is now negative; same remediation as `router_balance_exhausted`
- *     but framed for the after-the-fact case ("this run was cut short").
+ *     per-run key budget was exhausted while the agent was working.
  *   - `needsReauthentication`: issuer requires 3DS on every off-session
- *     charge. Re-adding the card won't help — the only escape is a manual
- *     top-up where 3DS runs interactively in Stripe Checkout.
- *   - `declineCode` set: Stripe declined a real charge. Show the sub-code
- *     so support can act on it; tell the user we'll retry on next dispatch.
- *   - default: balance hit zero with no in-flight charge (auto-reload off
- *     or amount below threshold). Direct them to top up or enable auto-reload.
+ *     charge, so the only escape is a manual top-up.
+ *   - `declineCode` set: Stripe declined a real charge.
+ *   - default: balance hit zero with no in-flight charge.
  */
 export function formatBillingErrorSummary(error: BillingError, owner: string): string {
-  if (error.code === "router_requires_card") {
-    return [
-      `**Add a card to start using ${PRODUCT_NAME} Router.**`,
-      "",
-      "Add a card and we'll auto-reload your wallet so runs keep flowing.",
-      "",
-      `[Add a card →](${billingConsoleUrl(owner, "model-access")})`,
-    ].join("\n");
-  }
-
-  if (error.code === "router_balance_exhausted") {
-    return [
-      `**Your ${PRODUCT_NAME} Router balance is exhausted.**`,
-      "",
-      "You have a card on file but auto-reload is disabled, so runs paused once your balance went past the overdraft buffer.",
-      "",
-      `[Top up balance →](${billingConsoleUrl(owner, "billing")}) · [Enable auto-reload →](${billingConsoleUrl(owner, "model-access")})`,
-    ].join("\n");
-  }
+  const link = billingUrl(owner);
 
   if (error.code === "router_keylimit_exhausted") {
     return [
-      `**This run was cut short — your ${PRODUCT_NAME} Router balance ran out mid-run.**`,
+      `**This run was cut short: your ${PRODUCT_NAME} balance ran out mid-run.**`,
       "",
-      "OpenRouter stopped the agent because the per-run budget was exhausted. Your wallet is now negative; top up or enable auto-reload to keep runs flowing.",
+      "The model provider stopped the agent because the per-run budget was exhausted. Top up your balance or enable auto-reload to keep runs flowing.",
       "",
-      `[Top up balance →](${billingConsoleUrl(owner, "billing")}) · [Enable auto-reload →](${billingConsoleUrl(owner, "model-access")})`,
+      `[Manage billing →](${link})`,
     ].join("\n");
   }
 
-  if (error.code === "router_requires_upgrade") {
+  const cloudMessage = error.fromCloud ? cleanCloudMessage(error.message) : null;
+  if (cloudMessage) {
     return [
-      "**This managed model needs a higher plan.**",
+      (error.code && CLOUD_CODE_HEADLINES[error.code]) ??
+        `**${PRODUCT_NAME} could not start this run.**`,
       "",
-      "Managed models run through our AWS Bedrock proxy (UK & EU): **Claude Opus 4.8** and **Claude Sonnet 5** run on OSS + Team, and **Claude Fable 5** is on Enterprise. Upgrade to run this model, or pick one your plan includes.",
+      cloudMessage,
       "",
-      `[Upgrade your plan →](${billingConsoleUrl(owner, "billing")})`,
-    ].join("\n");
-  }
-
-  if (error.code === "router_monthly_limit") {
-    return [
-      `**${PRODUCT_NAME} Router hit its monthly spend limit.**`,
-      "",
-      "Auto-reloads are paused for the rest of this UTC month. Ask your admin to raise the cap, or wait for it to reset at 00:00 UTC on the 1st.",
-      "",
-      `[Adjust limit →](${billingConsoleUrl(owner, "model-access")})`,
+      `[Manage billing →](${link})`,
     ].join("\n");
   }
 
@@ -160,9 +154,9 @@ export function formatBillingErrorSummary(error: BillingError, owner: string): s
     return [
       `**Your card issuer requires 3D Secure on every charge** (\`${code}\`).`,
       "",
-      `${PRODUCT_NAME} can't complete a 3DS challenge from inside a workflow. Top up your Router balance once in Stripe Checkout — subsequent runs draw from the prepaid balance without re-triggering 3DS.`,
+      `${PRODUCT_NAME} can't complete a 3DS challenge from inside a workflow. Top up your balance once in Stripe Checkout; later runs draw from the prepaid balance without re-triggering 3DS.`,
       "",
-      `[Top up balance →](${billingConsoleUrl(owner, "billing")})`,
+      `[Top up balance →](${link})`,
     ].join("\n");
   }
 
@@ -172,7 +166,7 @@ export function formatBillingErrorSummary(error: BillingError, owner: string): s
       "",
       `Update your payment method and ${PRODUCT_NAME} will retry on the next run.`,
       "",
-      `[Update payment method →](${billingConsoleUrl(owner, "billing")})`,
+      `[Update payment method →](${link})`,
     ].join("\n");
   }
 
@@ -181,7 +175,7 @@ export function formatBillingErrorSummary(error: BillingError, owner: string): s
     "",
     "Top up your balance or enable auto-reload to keep runs flowing.",
     "",
-    `[Manage billing →](${billingConsoleUrl(owner, "billing")})`,
+    `[Manage billing →](${link})`,
   ].join("\n");
 }
 
@@ -196,6 +190,6 @@ export function formatTransientErrorSummary(error: TransientError, owner: string
     "",
     error.message,
     "",
-    `Usually transient — the next dispatch should succeed. If it persists, check [status.${PRIMARY_DOMAIN}](${STATUS_URL}) or [your console](${billingConsoleUrl(owner, "billing")}).`,
+    `Usually transient — the next dispatch should succeed. If it persists, check [status.${PRIMARY_DOMAIN}](${STATUS_URL}) or [your billing page](${billingUrl(owner)}).`,
   ].join("\n");
 }

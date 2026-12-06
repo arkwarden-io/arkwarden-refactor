@@ -14,6 +14,7 @@ import {
   resetManagedProxySession,
   usageCostScale,
 } from "#app/utils/agent/proxyModel";
+import { BillingError } from "#app/utils/cloud/billingErrors";
 
 const fakeAgent = { name: "claude" } as unknown as Agent;
 const resolveAgent = () => fakeAgent;
@@ -42,6 +43,32 @@ describe("classifyProxyMint", () => {
     expect(classifyProxyMint(403, null)).toEqual({ ok: false, reason: "requires_upgrade" });
     expect(classifyProxyMint(501, null)).toEqual({ ok: false, reason: "unconfigured" });
     expect(classifyProxyMint(503, null)).toEqual({ ok: false, reason: "transient" });
+  });
+
+  it("keeps the Cloud's code and message on a 402 or 403 and ignores non-string ones", () => {
+    expect(
+      classifyProxyMint(402, {
+        code: "prepaid_balance_empty",
+        message: "Top up on the Billing page.",
+      }),
+    ).toEqual({
+      ok: false,
+      reason: "requires_card",
+      cloudCode: "prepaid_balance_empty",
+      cloudMessage: "Top up on the Billing page.",
+    });
+    expect(
+      classifyProxyMint(403, { code: "router_requires_upgrade", message: "Upgrade." }),
+    ).toEqual({
+      ok: false,
+      reason: "requires_upgrade",
+      cloudCode: "router_requires_upgrade",
+      cloudMessage: "Upgrade.",
+    });
+    expect(classifyProxyMint(402, { code: 7, message: "  " })).toEqual({
+      ok: false,
+      reason: "requires_card",
+    });
   });
 
   it("reads the token's expiry when the Cloud sends one, and ignores an unreadable one", () => {
@@ -178,7 +205,7 @@ describe("applyManagedProxy", () => {
         slug: "anthropic/claude-fable",
         mint: mintWith({ ok: false, reason: "requires_upgrade" }),
       }),
-    ).rejects.toThrow(/higher plan/i);
+    ).rejects.toThrow(/not included/i);
   });
 
   it("throws a BillingError when the org has no payment method (402)", async () => {
@@ -191,6 +218,51 @@ describe("applyManagedProxy", () => {
         mint: mintWith({ ok: false, reason: "requires_card" }),
       }),
     ).rejects.toThrow(/payment method/i);
+  });
+
+  it("carries the Cloud's own code and message into the BillingError on a 402 or 403", async () => {
+    const run = (mint: ProxyMint) =>
+      applyManagedProxy({
+        gate: fallbackGate(),
+        plan: "payg",
+        credential: "akw_x",
+        resolveAgent,
+        mint,
+      });
+
+    const empty = await run(
+      mintWith({
+        ok: false,
+        reason: "requires_card",
+        cloudCode: "prepaid_balance_empty",
+        cloudMessage: "Your prepaid balance is used up.",
+      }),
+    ).catch((e: unknown) => e);
+    expect(empty).toBeInstanceOf(BillingError);
+    expect(empty).toMatchObject({
+      code: "prepaid_balance_empty",
+      message: "Your prepaid balance is used up.",
+      fromCloud: true,
+    });
+
+    const upgrade = await run(
+      mintWith({
+        ok: false,
+        reason: "requires_upgrade",
+        cloudCode: "router_requires_upgrade",
+        cloudMessage: "On the Team plan.",
+      }),
+    ).catch((e: unknown) => e);
+    expect(upgrade).toMatchObject({
+      code: "router_requires_upgrade",
+      message: "On the Team plan.",
+      fromCloud: true,
+    });
+
+    const bare = await run(mintWith({ ok: false, reason: "requires_card" })).catch(
+      (e: unknown) => e,
+    );
+    expect(bare).toMatchObject({ code: "router_requires_card", fromCloud: false });
   });
 
   it("keeps the free fallback when the proxy is unconfigured, unavailable or transient", async () => {

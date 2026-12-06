@@ -227,12 +227,12 @@ the verification above is the artefact set.
 
 <!-- -->
 
-> **Build provenance is not available yet.** GitHub artifact attestations and npm `--provenance`
-> both require a **public** source repository; this one is private today, so the release workflow
-> skips them deliberately rather than failing every release, and switches them on automatically if
-> the repo goes public. Until then the Ed25519 signature above is the verification path — it needs
-> no sigstore, no transparency log, and no trust in npm. npm **trusted publishing** (OIDC) is in
-> force regardless: this repo holds no long-lived npm token.
+> **Build provenance.** Every release carries SLSA build provenance: GitHub artifact attestations
+> cover the bundled action files and the SBOM, and npm attaches a provenance statement to the
+> published `@arkwarden/refactor` package. Verify the package with `npm audit signatures`, or check
+> the attestations on the release. The Ed25519 signature above is the offline path: it needs no
+> sigstore, no transparency log, and no trust in npm. npm **trusted publishing** (OIDC) is in force,
+> so this repo holds no long-lived npm token.
 
 ## Documentation
 
