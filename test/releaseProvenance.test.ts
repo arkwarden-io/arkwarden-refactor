@@ -13,13 +13,11 @@
  * and some are not, which looks fine and is worse than not attesting at all,
  * because nobody re-checks a chain they believe is complete.
  *
- * ⚠️ Two links are gated on `repository.visibility == 'public'` and are INERT
- * today, because this repo is private: GitHub artifact attestations need
- * Enterprise Cloud on a private repo, and npm has refused `--provenance` from a
- * private source repo since 2023-07-25. The workflow skips them rather than
- * failing every release, and switches them on by itself if the repo goes public.
- * That is exactly why they need a test — an inert step is the one nobody notices
- * has rotted, and it must be correct on the day the visibility flips.
+ * Two links are gated on `repository.visibility == 'public'`. They were inert while
+ * this repo was private (GitHub artifact attestations need Enterprise Cloud on a
+ * private repo, and npm has refused `--provenance` from a private source repo since
+ * 2023-07-25) and run now that it is public. An inert step is the one nobody notices
+ * has rotted, which is why they need a test: they must be correct if visibility flips.
  *
  * This reads the workflow as text rather than parsing YAML: the assertions are
  * about which strings appear in which step, and a parser would add a dependency
@@ -189,11 +187,13 @@ describe("README documents how to verify a release", () => {
     expect(readme).toMatch(/does not prove|do not prove|Neither asserts/i);
   });
 
-  it("does not promise build provenance the private repo cannot produce", () => {
-    // The trap: copying the public-repo verification story would hand users a
-    // `gh attestation verify` that always fails, and claim an assurance this
-    // release does not carry. Say so instead.
-    expect(readme).not.toMatch(/gh attestation verify/);
-    expect(readme).toMatch(/provenance is not available yet/i);
+  it("documents SLSA provenance, npm audit signatures and the offline Ed25519 path", () => {
+    // The repo is public, so attestations and `npm publish --provenance` run (release.yml
+    // gates them on visibility). The README must say how to check them, and keep the
+    // offline signature as the path that needs no sigstore or npm.
+    expect(readme).toMatch(/SLSA build provenance/);
+    expect(readme).toContain("npm audit signatures");
+    expect(readme).toMatch(/Ed25519 signature[^\n]*\n?[^\n]*offline path/);
+    expect(readme).not.toMatch(/provenance is not available yet/i);
   });
 });
