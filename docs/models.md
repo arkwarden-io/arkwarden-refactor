@@ -34,8 +34,9 @@ value.
 
 ### Agent harness routing
 
-- `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY` or
-  `CLAUDE_CODE_OAUTH_TOKEN`) run on the **Claude Code** harness.
+- `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY`,
+  `CLAUDE_CODE_OAUTH_TOKEN`, or [workload identity federation](#keyless-anthropic-workload-identity-federation))
+  run on the **Claude Code** harness.
 - Everything else runs on the **OpenCode** harness.
 - `ARKWARDEN_AGENT=claude|opencode` overrides the routing.
 
@@ -210,4 +211,79 @@ model id, they read the concrete id from a per-run env var —
 `eu.anthropic.claude-opus-4-8`) or `VERTEX_MODEL_ID` (a Vertex Model Garden
 id). Anthropic ids route to the Claude Code harness; everything else goes
 through OpenCode's `amazon-bedrock` / `google-vertex` provider.
+
+### Amazon Bedrock without a stored key
+
+Prefer short-lived AWS credentials from GitHub's OIDC token over a long-lived
+`AWS_BEARER_TOKEN_BEDROCK`. [`aws-actions/configure-aws-credentials`](https://github.com/aws-actions/configure-aws-credentials)
+assumes an IAM role that trusts your repository and exports
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, which the harness
+reads as they are. Nothing is stored in GitHub, and the keys lapse with the job. The
+bearer token is the fallback for when you cannot assume a role.
+
+```yaml
+permissions:
+  contents: read
+  id-token: write # lets the job assume the AWS role
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+    with:
+      role-to-assume: arn:aws:iam::123456789012:role/arkwarden-bedrock
+      aws-region: eu-west-2
+  - uses: arkwarden-io/arkwarden-refactor@v0.1
+    env:
+      AWS_REGION: eu-west-2
+      BEDROCK_MODEL_ID: eu.anthropic.claude-opus-4-8
+```
+
+The role needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the
+model's inference profile and its underlying foundation models.
+
+## Keyless Anthropic (workload identity federation)
+
+To use Anthropic's API without a stored `ANTHROPIC_API_KEY`, register GitHub Actions as an
+identity provider in your Anthropic organization and add a federation rule for your
+repository. The job's OIDC token is then exchanged for a short-lived Anthropic access
+token. [`examples/anthropic-federation`](https://github.com/arkwarden-io/arkwarden-refactor/tree/main/examples/anthropic-federation)
+sets the organization side up with Terraform (the `anthropics/anthropic` provider); it outputs
+the two ids below.
+
+Set `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID` as repository
+**variables** (they are identifiers, not secrets), give the job `id-token: write`, and
+leave `ANTHROPIC_API_KEY` out:
+
+```yaml
+jobs:
+  arkwarden:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the job's OIDC token is what Anthropic exchanges
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: arkwarden-io/arkwarden-refactor@v0.1
+        env:
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+```
+
+What the action does when both variables are set:
+
+- It mints the job's GitHub OIDC token (audience `https://api.anthropic.com`) into a
+  private file in the runner's temp directory and sets `ANTHROPIC_IDENTITY_TOKEN_FILE`
+  to it. Claude Code reads that file and does the exchange itself.
+- GitHub's token lasts about five minutes, so it replaces the file every two minutes and
+  before each process it starts, for the whole run, then deletes it.
+- It stops the run, before any model call, if `ANTHROPIC_API_KEY` or
+  `ANTHROPIC_AUTH_TOKEN` is also set (Claude Code would use that first and ignore
+  federation) or if the job lacks `id-token: write`.
+- The shell and `terraform plan` never see the file or the two variables, and the agent's
+  file tools cannot read the file.
+
+`ANTHROPIC_WORKSPACE_ID` (which workspace to use when a rule is enabled in several) and
+`ANTHROPIC_SERVICE_ACCOUNT_ID` are optional and pass straight through to Claude Code.
+To mint the token yourself, set
+`ANTHROPIC_IDENTITY_TOKEN_FILE`; the action then leaves the file alone. See Anthropic's
+[GitHub Actions federation guide](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions).
 
