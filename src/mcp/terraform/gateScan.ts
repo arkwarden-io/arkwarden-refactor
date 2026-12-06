@@ -125,9 +125,13 @@ async function scanTree(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
     naming: ctx.payload.naming,
-    // the supplied plan describes the HEAD: the base checkout is scanned without it, so a
-    // name a variable builds is judged on the head side alone
-    plan: cwd === (ctx.payload.cwd ?? process.cwd()) ? suppliedPlanFor(ctx) : undefined,
+    // The supplied plan describes the HEAD, and the base is scanned with the same one: a plan
+    // finding is placed on the block its address maps to, so on the base it is found wherever
+    // that resource already had a name built from variables, and reads as unchanged. Scanned
+    // without it, the base would have no plan findings and every create in the plan would count
+    // as introduced by the PR, pre-existing advisory convention misses included. A resource the
+    // base lacks, or whose name it wrote as a literal, maps to nothing there: introduced.
+    plan: suppliedPlanFor(ctx),
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
   });

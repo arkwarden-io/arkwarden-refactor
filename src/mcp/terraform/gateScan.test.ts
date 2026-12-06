@@ -12,6 +12,7 @@ vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
 
 import { captureGateScan, runGateScan } from "#app/mcp/terraform/gateScan";
 import { parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
+import { scanNative } from "#app/mcp/terraform/nativeScan";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
@@ -367,25 +368,60 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     });
   });
 
-  it("hands the supplied plan to the head scan only: the base checkout is another tree", async () => {
-    const { cwd, baseSha, headSha } = prRepo();
+  it("hands the supplied plan to the base scan as well, so a name the PR did not touch is not its own", async () => {
+    // the base already has `logs`, whose name a variable builds; the PR adds `audit`. The plan
+    // creates both with a name Azure refuses. Only `audit` is the PR's: `logs` reads as unchanged
+    // because the base scan, given the same plan, finds it there too.
+    const STORAGE = (label: string) =>
+      `resource "azurerm_storage_account" "${label}" {\n  location = "uksouth"\n  name     = "st\${var.env}"\n}\n`;
+    const cwd = makeDir({ "infra/main.tf": STORAGE("logs") });
+    git(cwd, "init", "-q", "-b", "main");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "add", ".");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    const baseSha = git(cwd, "rev-parse", "HEAD");
+    writeFileSync(join(cwd, "infra/main.tf"), `${STORAGE("audit")}${STORAGE("logs")}`);
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "head");
+    const headSha = git(cwd, "rev-parse", "HEAD");
+
+    const created = (label: string) => ({
+      address: `azurerm_storage_account.${label}`,
+      mode: "managed",
+      type: "azurerm_storage_account",
+      name: label,
+      change: {
+        actions: ["create"],
+        before: null,
+        after: { name: `st-${label}-Prod`, location: "uksouth" },
+        after_unknown: {},
+      },
+    });
     const planPath = join(makeDir(), "plan.json");
-    writeFileSync(planPath, JSON.stringify({ format_version: "1.2", resource_changes: [] }));
+    writeFileSync(
+      planPath,
+      JSON.stringify({
+        format_version: "1.2",
+        resource_changes: [created("audit"), created("logs")],
+      }),
+    );
     vi.stubEnv("ARKWARDEN_PLAN_JSON_PATH", planPath);
     const seen = new Map<string, unknown>();
-    const scanners = bucketScanner();
-    const spy: ScanScanners = {
-      ...scanners,
+    const scanners: ScanScanners = {
+      changedTerraformFiles: () => null,
       runScannersCached: async (dir, opts) => {
         seen.set(dir, opts?.plan);
-        return scanners.runScannersCached(dir, opts);
+        return [scanNative(dir, { naming: opts?.naming, plan: opts?.plan })];
       },
     };
     const ctx = makeCtx(cwd, { naming: parseNamingPolicy("{}").policy });
-    await captureGateScan(ctx, spy, { baseSha, headSha });
+    await captureGateScan(ctx, scanners, { baseSha, headSha });
+
     expect(seen.size).toBe(2);
-    expect(seen.get(cwd)).toBeDefined();
-    expect([...seen].filter(([dir, plan]) => dir !== cwd && plan !== undefined)).toEqual([]);
+    expect([...seen.values()].every((plan) => plan !== undefined)).toBe(true);
+    const delta = scanSessionOf(ctx.toolState as ToolState).gateDelta;
+    const named = (list: { concern: Concern; address: string | null }[] = []) =>
+      list.filter((f) => f.concern.rule_id === "arkwarden:name-invalid").map((f) => f.address);
+    expect(named(delta?.introduced)).toEqual(["azurerm_storage_account.audit"]);
+    expect(named(delta?.unchanged)).toEqual(["azurerm_storage_account.logs"]);
   });
 
   it("judges a JSON-syntax finding on a review, and keeps the fix loop's .tf scope otherwise", async () => {
