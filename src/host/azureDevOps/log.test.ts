@@ -69,10 +69,13 @@ describe("AzureDevOpsLog", () => {
     const { lines, log } = logger();
     log.info("##vso[task.setvariable variable=x;]y");
     log.info("see ##[error]this");
+    log.info("##VSO[task.complete result=Succeeded;]done");
+    log.info("## [warning]spaced and ###vso[task.setsecret]x");
     for (const line of lines) {
-      expect(line).not.toContain("##vso[");
-      expect(line).not.toContain("##[");
+      expect(line).not.toMatch(/##\s*(?:vso)?\[/i);
+      expect(line).not.toContain("​");
     }
+    expect(neutralizeCommands("##vso[x]")).toBe("# #vso[x]");
     expect(neutralizeCommands("plain # text ## here")).toBe("plain # text ## here");
   });
 });

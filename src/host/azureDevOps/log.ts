@@ -23,11 +23,12 @@ function escapeProperty(value: string): string {
 /**
  * Text from a pull request, a finding or a tool is printed into the log. If it carried a
  * `##vso[` or `##[` sequence the agent would run it as a command (set a variable, mask or
- * unmask, complete the task as succeeded). A zero-width space after the first `#` stops the
- * agent matching it and leaves the line readable.
+ * unmask, complete the task as succeeded). A plain space after every `#` that starts such a
+ * marker stops the agent matching it: a visible character, not a zero-width one the agent might
+ * strip, and matched without regard to case or to spaces before the bracket.
  */
 export function neutralizeCommands(text: string): string {
-  return text.replace(/##(vso\[|\[)/g, "#​#$1");
+  return text.replace(/#(?=#\s*(?:vso)?\[)/gi, "# ");
 }
 
 export function vsoCommand(
