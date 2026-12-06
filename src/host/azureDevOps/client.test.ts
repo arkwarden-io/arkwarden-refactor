@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { AzureDevOpsClient, type AzureDevOpsClientOptions } from "#app/host/azureDevOps/client";
+import {
+  AzureDevOpsClient,
+  type AzureDevOpsClientOptions,
+  retryWaitMs,
+} from "#app/host/azureDevOps/client";
 import { AnchorNotInDiffError, HostApiError } from "#app/host/types";
 
 /**
@@ -25,7 +29,7 @@ interface Call {
   init: RequestInit;
 }
 
-type Reply = unknown | { status: number; body: string };
+type Reply = unknown | { status: number; body: string; headers?: Record<string, string> };
 
 function fake(routes: Record<string, Reply | Reply[]>) {
   const calls: Call[] = [];
@@ -46,8 +50,8 @@ function fake(routes: Record<string, Reply | Reply[]>) {
     if (route === undefined) return new Response(`no route ${key}`, { status: 599 });
     const reply = Array.isArray(route) ? route.shift() : route;
     if (typeof reply === "object" && reply !== null && "status" in reply && "body" in reply) {
-      const r = reply as { status: number; body: string };
-      return new Response(r.body, { status: r.status });
+      const r = reply as { status: number; body: string; headers?: Record<string, string> };
+      return new Response(r.body, { status: r.status, headers: r.headers ?? {} });
     }
     return new Response(JSON.stringify(reply), { status: 200 });
   }) as typeof fetch;
@@ -506,5 +510,63 @@ describe("replies, resolution and status", () => {
       "error",
     ]);
     expect(calls[1]?.body).not.toHaveProperty("targetUrl");
+  });
+});
+
+describe("throttling", () => {
+  const throttled = (headers: Record<string, string> = {}, status = 429) => ({
+    status,
+    body: "slow down",
+    headers,
+  });
+
+  it("waits for Retry-After and tries again", async () => {
+    const waits: number[] = [];
+    const { client: c, calls } = client(
+      {
+        [`GET ${REPO_PATH}`]: [
+          throttled({ "Retry-After": "2" }),
+          { defaultBranch: "refs/heads/main" },
+        ],
+      },
+      { sleep: async (ms) => void waits.push(ms) },
+    );
+    expect((await c.getRepository()).defaultBranch).toBe("main");
+    expect(waits).toEqual([2000]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("gives up after three retries with the last error", async () => {
+    const waits: number[] = [];
+    const { client: c, calls } = client(
+      { [`GET ${REPO_PATH}`]: [throttled(), throttled(), throttled(), throttled()] },
+      { sleep: async (ms) => void waits.push(ms) },
+    );
+    await expect(c.getRepository()).rejects.toMatchObject({ status: 429 });
+    expect(waits).toEqual([5000, 5000, 5000]);
+    expect(calls).toHaveLength(4);
+  });
+
+  it("does not retry a wait longer than a minute, or a 503 that names no wait", async () => {
+    const sleep = async () => {
+      throw new Error("must not wait");
+    };
+    const long = client({ [`GET ${REPO_PATH}`]: [throttled({ "Retry-After": "600" })] }, { sleep });
+    await expect(long.client.getRepository()).rejects.toMatchObject({ status: 429 });
+    const busy = client({ [`GET ${REPO_PATH}`]: [throttled({}, 503)] }, { sleep });
+    await expect(busy.client.getRepository()).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("reads Retry-After as seconds or as an HTTP date", () => {
+    const now = Date.parse("2026-12-06T12:00:00Z");
+    const at = (headers: Record<string, string>, status = 429) =>
+      retryWaitMs(new Response("", { status, headers }), now);
+    expect(at({ "Retry-After": "3" })).toBe(3000);
+    expect(at({ "Retry-After": "Sun, 06 Dec 2026 12:00:10 GMT" })).toBe(10_000);
+    expect(at({ "Retry-After": "Sun, 06 Dec 2026 11:00:00 GMT" })).toBe(0);
+    expect(at({ "Retry-After": "soon" })).toBe(5000);
+    expect(at({ "Retry-After": "4" }, 503)).toBe(4000);
+    expect(at({}, 503)).toBeUndefined();
+    expect(at({ "Retry-After": "1" }, 500)).toBeUndefined();
   });
 });
