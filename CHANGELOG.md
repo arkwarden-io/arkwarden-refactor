@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.1.1](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.0...v0.1.1) (2026-12-05)
+
+
+### Features
+
+* **brand:** write the product name as ArkWarden in all text ([#25](https://github.com/arkwarden-io/arkwarden-refactor/issues/25)) ([f620684](https://github.com/arkwarden-io/arkwarden-refactor/commit/f620684f4d54a10a6159fa209816d01c2725d50d21e6cd12e517021cb8453dd0))
+* **cli:** rename the command to arkwarden-refactor ([#40](https://github.com/arkwarden-io/arkwarden-refactor/issues/40)) ([2dd7bf7](https://github.com/arkwarden-io/arkwarden-refactor/commit/2dd7bf75dad9b45c1ebf2bf6b22a1c8f5734faac094ab746330eeb1474c1884f))
+* **drift:** point drifted arkwarden-import roots to the Action that fixes them behind a zero-change plan ([#22](https://github.com/arkwarden-io/arkwarden-refactor/issues/22)) ([a28f854](https://github.com/arkwarden-io/arkwarden-refactor/commit/a28f854baaa6950185d25d5bead21bf917943e02afb162ec6245c7d75df9d757))
+* **mcp:** ask the person to confirm a remediation push, bound to a digest of the change ([#34](https://github.com/arkwarden-io/arkwarden-refactor/issues/34)) ([84db151](https://github.com/arkwarden-io/arkwarden-refactor/commit/84db1517eabf48093b513960e23734bc689cc48623cf1ca7cecd21d4f0757841))
+* **rules:** report Azure resource names that Azure refuses or that break the repository's naming convention ([#39](https://github.com/arkwarden-io/arkwarden-refactor/issues/39)) ([6bcb46b](https://github.com/arkwarden-io/arkwarden-refactor/commit/6bcb46bd37b47ff3a2bc88da29255b6253a9366f27b9e313837ff141f42c8efb))
+* **terraform:** report resource, data and module labels that are not snake_case, behind an identifier_style opt-in ([#33](https://github.com/arkwarden-io/arkwarden-refactor/issues/33)) ([4749e01](https://github.com/arkwarden-io/arkwarden-refactor/commit/4749e0153b03642b2ed673bab149c029345706391262a890609b7f2562869e3f))
+
+
+### Bug Fixes
+
+* **cloud:** never send the workflow's GitHub token to Cloud and report a missing org policy as not applied ([#9](https://github.com/arkwarden-io/arkwarden-refactor/issues/9)) ([a8f7b5e](https://github.com/arkwarden-io/arkwarden-refactor/commit/a8f7b5e97935c2ea53a557233966d68b49ec5eac10c4c1709b001e0460347b1a))
+* **deps:** resolve glob 14.0.7 and minimatch 11.0.10 to close Dependabot alerts ([#37](https://github.com/arkwarden-io/arkwarden-refactor/issues/37)) ([0309508](https://github.com/arkwarden-io/arkwarden-refactor/commit/03095082e967feaf7fc80f86c86213d58835617e0635ea4a760aba05dc3ac439))
+* **examples:** pin the drift-detect plan redactor to the published release ([#24](https://github.com/arkwarden-io/arkwarden-refactor/issues/24)) ([34a5f0c](https://github.com/arkwarden-io/arkwarden-refactor/commit/34a5f0ccd7ca739c9b31cfe7ffece3a014fc24bfa465422d29631b3f50aef6b0))
+* **gate:** report the findings gate inconclusive when its settings were not read from a reviewed base, and mask heredoc and shell-style secrets in egress snippets ([#29](https://github.com/arkwarden-io/arkwarden-refactor/issues/29)) ([88436cb](https://github.com/arkwarden-io/arkwarden-refactor/commit/88436cb684075e901c6eefd8533788e095a469db8f7f1a08c62a382a5fad57cf))
+* **gates:** fail closed when the org policy or the base ref is unreadable, and read plan roots and moved targets from the repository root ([#18](https://github.com/arkwarden-io/arkwarden-refactor/issues/18)) ([dad2d17](https://github.com/arkwarden-io/arkwarden-refactor/commit/dad2d1764dda2d9a6b44c417761915b4ae4bbcfa111c8f037ac4951657ff0aa3))
+* **git:** confine pushes to the engine's namespace, refuse fork-commit fetches, and verify commenter write permission ([#14](https://github.com/arkwarden-io/arkwarden-refactor/issues/14)) ([edb9b2f](https://github.com/arkwarden-io/arkwarden-refactor/commit/edb9b2fda889c2e469f50b7b9a955738c3b975975dcfdbadc5300e12c73bd7b9))
+* **git:** create the oversized git output file exclusively so a planted link is never written through ([#20](https://github.com/arkwarden-io/arkwarden-refactor/issues/20)) ([d7414a1](https://github.com/arkwarden-io/arkwarden-refactor/commit/d7414a1b8df88daf72d16a90d0ec4de27742336bf3ffba01026489cb021f3c9f))
+* **git:** refuse push_tags and delete_branch after outsider text and outside the engine's namespace ([#16](https://github.com/arkwarden-io/arkwarden-refactor/issues/16)) ([250b0b9](https://github.com/arkwarden-io/arkwarden-refactor/commit/250b0b91a4b30372a381e107fd73fb8299c5b207eb3c9848ac75497922732e70))
+* **guardrails:** excuse a stateful removal only by an exact resolving moved block, cover only planned roots, and treat a missing untrusted policy as inconclusive ([#15](https://github.com/arkwarden-io/arkwarden-refactor/issues/15)) ([555d4c6](https://github.com/arkwarden-io/arkwarden-refactor/commit/555d4c630cb51258ce3433015a2b9a18df91181d7d1f49bf17c0cf0681c0c3d1))
+* **guardrails:** take gate config from the PR base, bind the destroy gate to the pushed tree, and run plan only on trusted trees ([#13](https://github.com/arkwarden-io/arkwarden-refactor/issues/13)) ([9ff7e85](https://github.com/arkwarden-io/arkwarden-refactor/commit/9ff7e85587e255c689c10d174eacf764f576c910b9b6398c1b44636b19a78d6e))
+* **mcp:** judge an engine bot's comment by its thread and bind a run to its event's pull request up front ([#43](https://github.com/arkwarden-io/arkwarden-refactor/issues/43)) ([b6b0b1e](https://github.com/arkwarden-io/arkwarden-refactor/commit/b6b0b1e2f6b664fe5d6892abf37683230a8d3c75f51acae9db8ee37a3c5948a2))
+* **mcp:** mark the run as holding outsider text on every entry and bind review tools to its pull request ([#31](https://github.com/arkwarden-io/arkwarden-refactor/issues/31)) ([73f2585](https://github.com/arkwarden-io/arkwarden-refactor/commit/73f25859261070b2d8b378501aa523a94cb0dc57f14df9fce7db5b8fee15e2ba))
+* **mcp:** quote outsider GitHub text as data and only edit comments the run wrote ([#11](https://github.com/arkwarden-io/arkwarden-refactor/issues/11)) ([529d3cd](https://github.com/arkwarden-io/arkwarden-refactor/commit/529d3cd61b73ae0f6077750ebd7c08cecc7aa6e078099daff16c899b9cbc9f94))
+* **mcp:** refuse every GitHub-writing tool once the run has read outsider text ([#23](https://github.com/arkwarden-io/arkwarden-refactor/issues/23)) ([1f681ac](https://github.com/arkwarden-io/arkwarden-refactor/commit/1f681ac0acda41ceee2222ab4617c8f2b8e8b9b4321f726ce73e64a9317a7c7a))
+* **mcp:** treat unsigned commit authors, cross-reference titles and fork PR titles as outsider text, and mask credentials in egress snippets ([#17](https://github.com/arkwarden-io/arkwarden-refactor/issues/17)) ([94b3904](https://github.com/arkwarden-io/arkwarden-refactor/commit/94b3904aba04c32452ab02138371f927523cc618cc87b9c878e5244d4bc381e0))
+* **mcp:** write module docs, SARIF, cost and learnings files without following planted links ([#30](https://github.com/arkwarden-io/arkwarden-refactor/issues/30)) ([43910f3](https://github.com/arkwarden-io/arkwarden-refactor/commit/43910f366f47670f496e0a3b6e016b840a08816985ff303dcf648f85b04a3564))
+* **naming:** bound the naming-convention match so a crafted resource name cannot stall a review ([#46](https://github.com/arkwarden-io/arkwarden-refactor/issues/46)) ([e106ca6](https://github.com/arkwarden-io/arkwarden-refactor/commit/e106ca6c62bdee89699ea8c4b004301bc4b16839c605658d0afba1ffc7ff7e63))
+* **release:** bind dispatch recovery to a released tag on main and drop unsafe start-up overrides ([#10](https://github.com/arkwarden-io/arkwarden-refactor/issues/10)) ([eec57d7](https://github.com/arkwarden-io/arkwarden-refactor/commit/eec57d72ab8dcdacfee0cad83b3c05f45d9122135b27e87f07153d4fb0f04d71))
+* **sandbox:** accept a workspace root reached through a symlink when creating directories inside it ([#42](https://github.com/arkwarden-io/arkwarden-refactor/issues/42)) ([5d5ad56](https://github.com/arkwarden-io/arkwarden-refactor/commit/5d5ad5685f38cf8759ff3dc671665925f38fd730f252e5d206562af572227c7b))
+* **sandbox:** bind the egress socket only onto the file the run made, and refuse a socket path swapped before the mount ([#28](https://github.com/arkwarden-io/arkwarden-refactor/issues/28)) ([9b0320c](https://github.com/arkwarden-io/arkwarden-refactor/commit/9b0320c06252b297e0bb87016d6b9b0b4c9343a47260eb451c1324f95ff8ff8a))
+* **sandbox:** create tool output files exclusively, fail the pretool gate closed and record the evidence severity scope ([#19](https://github.com/arkwarden-io/arkwarden-refactor/issues/19)) ([835cf9f](https://github.com/arkwarden-io/arkwarden-refactor/commit/835cf9f7c5d589971c9488b0080f78569638f5bbf38298421a5613728868f7f4))
+* **sandbox:** hide workspace credential files from the shell and drop the variables that point at them ([#35](https://github.com/arkwarden-io/arkwarden-refactor/issues/35)) ([8dea331](https://github.com/arkwarden-io/arkwarden-refactor/commit/8dea331147f83509d6e68030f95ea8f0b62e6090c31473b8a7fd81fd97636a4c))
+* **sandbox:** refuse emitted artefact writes through a parent directory linked out of the workspace ([#21](https://github.com/arkwarden-io/arkwarden-refactor/issues/21)) ([467d374](https://github.com/arkwarden-io/arkwarden-refactor/commit/467d37498d8e988f26dee4cc7a3f1a44247322cd9e54be4a66cc7e8d9395b553))
+* **sandbox:** seal git dirs, runner credentials and harness scripts, and drop the GitHub API and npm registry from the shell's default egress ([#12](https://github.com/arkwarden-io/arkwarden-refactor/issues/12)) ([6011ebf](https://github.com/arkwarden-io/arkwarden-refactor/commit/6011ebfd0bc652c9255a7d245d2e735c432616ba6981715cca7b6685b63ed72f))
+
+
+### Build & Dependencies
+
+* bump pinned Terraform to 1.17.3 and tflint to v0.66.0 ([#36](https://github.com/arkwarden-io/arkwarden-refactor/issues/36)) ([dc94056](https://github.com/arkwarden-io/arkwarden-refactor/commit/dc9405601cf4a4122d80dc6cafa14e6621b4c8da1cf1c89ac2b618fabd4a95c5))
+* **deps:** refresh dev dependencies, Trivy and the pinned actions ([#38](https://github.com/arkwarden-io/arkwarden-refactor/issues/38)) ([368e781](https://github.com/arkwarden-io/arkwarden-refactor/commit/368e78191dc4c7ca85894704abc8b28a6f050d0dd352748c3844531e420f0c93))
+* ship third-party licence notices with the bundle ([#7](https://github.com/arkwarden-io/arkwarden-refactor/issues/7)) ([64af3df](https://github.com/arkwarden-io/arkwarden-refactor/commit/64af3df8faab2be2843453d1a06640fd9f8089bb0d1d6ad1fa6e957a18767b7b))
+
 ## [0.1.0](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.0...v0.1.0) (2026-12-04)
 
 

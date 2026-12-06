@@ -1,6 +1,6 @@
 {
   "name": "@arkwarden/refactor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "GitHub Action that remediates Terraform to best practices and opens one scoped pull request per concern.",
   "keywords": [
     "ai-coding-agent",

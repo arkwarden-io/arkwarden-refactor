@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
-[![Version](https://img.shields.io/badge/version-0.1.0)](package.json) <!-- x-release-please-version -->
+[![Version](https://img.shields.io/badge/version-0.1.1)](package.json) <!-- x-release-please-version -->
 
 **ArkWarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
