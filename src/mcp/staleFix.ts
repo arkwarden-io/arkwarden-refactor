@@ -556,15 +556,20 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
           const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
           // the author names above are free text of whoever wrote a commit that is not the engine's:
           // as with get_commit_info, only a signature GitHub verified ties a commit to an account
+          // A commit's author is only an email anyone can claim, the engine's included, and the
+          // engine's own commits are unsigned. So a commit that claims the bot is vouched for by
+          // a verified signature, else by the bot that opened this pull request, whose in-repo
+          // branch only somebody with write access can push to; otherwise it counts as outsider text.
+          const openedByBot = pr.user?.type === "Bot" ? pr.user : null;
           for (const c of cmp.data.commits ?? []) {
-            if (isBotCommit(c)) continue;
             const signer =
               c.commit?.verification?.verified === true && c.committer?.login !== "web-flow"
                 ? c.committer
                 : null;
+            const voucher = signer ?? (isBotCommit(c) ? openedByBot : null);
             await noteReadFrom(
               ctx,
-              { login: signer?.login, type: signer?.type },
+              { login: voucher?.login, type: voucher?.type },
               `the commits of pull request #${pr.number}`,
             );
           }
