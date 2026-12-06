@@ -21,8 +21,10 @@
  *     and so is a repeat of the same change; a different change asks again.
  *   - `refused`: nobody said no, but the push was stopped all the same: the confirmation
  *     request failed, or the change differed from the one confirmed. The reason says which.
- *   - `not_confirmed_by_elicitation`: the client cannot be asked. The push proceeds as
- *     it did before this existed, and the record says it was not confirmed.
+ *   - `not_confirmed_by_elicitation`: the client cannot be asked (it did not advertise elicitation,
+ *     or the run is unattended). The push proceeds as it did before this existed, and the record
+ *     says it was not confirmed. A caller that cannot be told apart from other connected sessions
+ *     (`sessionAmbiguous`) is not that case: it is `refused`.
  *
  * Whether a client can be asked is read from the capabilities it advertised when it
  * connected. A client that advertises elicitation and then fails the request, for whatever
@@ -122,6 +124,11 @@ export type ElicitationHost = Pick<Context<any>, "client" | "elicit"> & {
    * to the context by `addTools`. Absent or without `elicitation.form`: the client cannot be asked.
    */
   clientCapabilities?: { elicitation?: { form?: unknown } | undefined } | null | undefined;
+  /**
+   * Several sessions are connected and the call does not say which one made it, so what
+   * this client advertised is unknown, which is not the same as "it cannot be asked".
+   */
+  sessionAmbiguous?: boolean | undefined;
 };
 
 /** Whether the client said, when it connected, that it answers form elicitation. */
@@ -209,6 +216,16 @@ export async function confirmPush(input: {
     });
   };
   if (input.unattended ?? isUnattendedRun()) return notAsked("unattended");
+  // Nothing is known about this caller, so it cannot be treated as one that opted out of being
+  // asked (that would let the push through unconfirmed): refuse, and the next attempt, on a
+  // call that names its session, asks.
+  if (host?.sessionAmbiguous) {
+    const reason = "several clients are connected and the call does not say which one made it";
+    record(toolState, { ...base, outcome: "refused", at: now().toISOString(), reason });
+    throw new Error(
+      `push blocked: ${reason}, so this change could not be confirmed with the person who made it. Nothing was pushed.`,
+    );
+  }
   // asked only if the client advertised form elicitation when it connected: the capabilities,
   // not the wording of an error, decide whether it can be asked
   if (!host?.elicit || !clientCanBeAsked(host)) {

@@ -311,7 +311,8 @@ export function withProgressHeartbeat(tool: ArkwardenTool): ArkwardenTool {
  * tool context does not carry. A tool that asks the client something (`push_branch`
  * confirming a push) needs them to know whether it can be asked at all. The session is the
  * one the call came in on (HTTP), else the only one there is (stdio); with several sessions
- * and no way to tell which, nothing is advertised and nothing is asked.
+ * and no way to tell which, nothing is advertised and the context says `sessionAmbiguous`, so
+ * a push is refused rather than sent as if the client could not be asked.
  */
 export function withClientCapabilities(server: FastMCP<any>, tool: ArkwardenTool): ArkwardenTool {
   if (typeof tool.execute !== "function") return tool;
@@ -328,6 +329,7 @@ export function withClientCapabilities(server: FastMCP<any>, tool: ArkwardenTool
       return await inner(params, {
         ...context,
         clientCapabilities: session?.clientCapabilities ?? null,
+        sessionAmbiguous: session === undefined && sessions.length > 1,
       } as typeof context);
     },
   } as ArkwardenTool;

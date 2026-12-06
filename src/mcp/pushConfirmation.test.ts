@@ -110,6 +110,32 @@ describe("isUnattendedRun", () => {
 });
 
 describe("confirmPush", () => {
+  it("refuses, and does not ask, when the session that is pushing cannot be told from others", async () => {
+    // several HTTP sessions and a call that names none of them: a client that can be asked
+    // must not be treated as one that cannot, or the push would go out unconfirmed
+    const toolState = state();
+    const h = { ...host({ action: "accept", content: { confirm: true } }), sessionAmbiguous: true };
+    await expect(ask(toolState, h)).rejects.toThrow(/push blocked.*does not say which one/s);
+    expect(h.elicit).not.toHaveBeenCalled();
+    expect(toolState.pushConfirmations).toEqual([
+      expect.objectContaining({ outcome: "refused", reason: expect.stringContaining("which") }),
+    ]);
+  });
+
+  it("an unattended run is not affected by an ambiguous session", async () => {
+    const toolState = state();
+    const h = { ...host({ action: "decline" }), sessionAmbiguous: true };
+    const result = await confirmPush({
+      toolState,
+      host: h,
+      plan: PLAN,
+      recompute: () => PLAN,
+      now: () => AT,
+      unattended: true,
+    });
+    expect(result).toMatchObject({ outcome: "not_confirmed_by_elicitation", reason: "unattended" });
+  });
+
   it("unattended: an Action or CI run is not asked, even by a client that could answer", async () => {
     const toolState = state();
     const h = host({ action: "decline" });

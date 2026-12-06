@@ -78,4 +78,11 @@ describe("AzureDevOpsLog", () => {
     expect(neutralizeCommands("##vso[x]")).toBe("# #vso[x]");
     expect(neutralizeCommands("plain # text ## here")).toBe("plain # text ## here");
   });
+
+  it("neutralises a command on any line of multi-line text and in the middle of a line", () => {
+    const text =
+      "first\n##vso[task.prependpath]/tmp/x\nmid `##vso[task.complete result=Succeeded;]` end\r##[group]x";
+    expect(neutralizeCommands(text)).not.toMatch(/##\s*(?:vso)?\[/i);
+    expect(neutralizeCommands(text)).toContain("task.prependpath");
+  });
 });
