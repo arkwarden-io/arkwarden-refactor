@@ -775,22 +775,48 @@ The plan is an input the workflow provides, the way the policy gate and `detect_
 ArkWarden never runs a plan for this, and `terraform_plan` stores none.
 
 - **Where it is read from.** `$ARKWARDEN_PLAN_JSON_PATH` (the same variable `detect_plan_drift` reads; hand it a
-  [redacted plan](configuration.md)), or else a `plan.json` / `tfplan.json` in the workspace that git does not
-  track. A plan committed to the repository is ignored, because a pull request could otherwise supply a plan
-  whose names all pass. Nothing is read without a `naming:` block.
-- **What it judges.** Every resource the plan creates (a create, or the create half of a replacement), whose type
-  the data covers and whose name argument in source is not a literal: the planned value is checked by the same
-  rules and the same convention. An update, a delete, a data source, a value the plan marks unknown and a
-  redacted value are not judged. A literal name stays the source scan's, so no name is reported twice.
+  [redacted plan](configuration.md#zero-credential-ingestion-paths)), or else a `plan.json` / `tfplan.json` in the workspace
+  that git does not track. A plan committed to the repository is ignored, because a pull request could otherwise
+  supply a plan whose names all pass. A file over 64 MiB, or one that is not a plan, is ignored with a warning.
+  Nothing is read without a `naming:` block. The plan is read once per run: the scan, the standards report and the
+  verification re-scan all judge that same plan.
+- **What it judges.** Only the resources the plan creates (a create, or the create half of a replacement), whose
+  type the data covers and whose name argument in source is not a literal: the planned value is checked by the
+  same rules and the same convention. An update, a delete, a no-op and a data source are not judged. Nor is a
+  value the plan marks unknown, hides behind a redaction marker, or marks sensitive (`after_sensitive`): an
+  unredacted plan still holds a name taken from a sensitive variable, and it is never quoted into a finding. Nor
+  is a replacement whose existing resource already holds the same name: it exists under that name, and the name is
+  not what replaces it. A literal name stays the source scan's, so no name is reported twice. The source scan
+  alone cannot judge a name built from variables, locals or functions; with a plan it is judged, and without one
+  it is skipped.
 - **Where it reports.** At the name argument of the resource block the plan address maps to, through its module
-  calls and without the `count` / `for_each` key. An address that maps to no block, to more than one (the same
-  address in two root modules), or to a block that contradicts the plan on a literal argument, is skipped rather
-  than guessed. The plan does not say which root module it is of, so keep the plan's root the one that declares
-  its addresses. A `for_each` that plans many instances from one block gets one finding, naming the first
-  instance and counting the rest; the evidence names the instance address and says the value comes from the plan.
-- **How it clears.** The verification re-scan judges the same plan the scan read, not a fresh read. A fix that
-  writes the name as a literal that meets the rule clears it, because the block then belongs to the source scan.
-  A fix that changes what feeds the name, such as a variable default, is shown only by a plan made after it.
+  calls and without the `count` / `for_each` key. A `for_each` or `count` that plans many instances from one block
+  gets one finding, naming the first instance, listing a few more and counting the rest; the evidence names the
+  instance address and says the value comes from the plan. The plan does not say which root module it is of, so an
+  address is placed only when exactly one block fits. Where the same `type.label` is declared in more than one
+  place, the block must also agree with the plan on every literal argument it writes; where it is the only one, an
+  argument edited since the plan was made does not matter.
+- **What it will not guess.** An address that maps to no block (a label renamed or removed since the plan was
+  made, a module outside the repository), to more than one (the same address in two root modules), or to a block
+  that disagrees with the plan where others share its `type.label`, is never reported at a file that may be wrong.
+  It is reported as a coverage gap, `plan-names-unplaced`: the scan lists the addresses it could not place, the
+  standards report marks the two cloud-name rules inconclusive rather than conforming, and a re-scan cannot call a
+  finding fixed on the strength of its absence.
+- **How it clears.** A finding clears only when the name changed. Writing the name as a literal that meets the
+  rule moves the block to the source scan, which judges it. A change to what feeds the name, such as a variable
+  default, is shown only by a plan made after it: handing the verification the same plan again keeps the finding.
+  Editing another argument of the block leaves it where it was. Renaming the block's label leaves it unplaced, as
+  above, never fixed.
+- **On a pull request.** The base is scanned with the same plan, so a name the pull request did not touch (the
+  resource already exists in the base with a name its variables build) is unchanged, and only a resource the base
+  lacks, or whose name it wrote as a literal, is introduced by the pull request. This holds on a full-scope review
+  as on a diff-scope one.
+- **`exempt`.** The source scan matches an entry against the resource's `type.label`, with no module path and no
+  index. The plan pass tries three forms of the same resource: `type.label` (so `azurerm_storage_account.legacy_*`
+  also exempts a resource of that label inside a module), the full plan address with its instance key and module
+  path (`module.net["a"].azurerm_storage_account.sa[0]`), and that address without the instance keys
+  (`module.net.azurerm_storage_account.sa`). An entry is an exact address, or a prefix ending in `*`. Exempt the
+  module path to exempt one module's resource only.
 
 ### `name-invalid`: a name the cloud refuses
 
@@ -836,7 +862,7 @@ address to `exempt`.
 
 A name built from variables, locals or functions, when no plan is supplied: the source scan reads literals
 only, and the value is known at plan time ([above](#a-name-a-variable-builds-read-from-the-supplied-plan)).
-A resource the supplied plan updates rather than creates, and a value the plan leaves unknown. Resource types for which the vendor publishes no rule or no abbreviation: an unknown is
+A resource the supplied plan updates rather than creates, a replacement that keeps the name its resource already has, and a value the plan leaves unknown or marks sensitive. A planned name whose address maps to no single block in source: it is a coverage gap, not a pass. Resource types for which the vendor publishes no rule or no abbreviation: an unknown is
 never reported as a pass or a failure. Whether a name is unique where it must be (globally, for a
 storage account): only the apply can say.
 

@@ -145,7 +145,10 @@ access — ArkWarden only consumes output another tool produced):
   Hand it a **redacted** plan: produce it in the job that holds the cloud role, run
   `arkwarden-refactor redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
   that runs the agent (the raw plan never leaves the credentialed job). With a `naming:` block, the cloud-name
-  rules also read it for the names variables build ([native rules](native-rules.md#a-name-a-variable-builds-read-from-the-supplied-plan)).
+  rules also read it for the names variables build, and judge only the resources it creates; with the variable
+  unset they read an untracked `plan.json` / `tfplan.json` in the workspace, and never one git tracks. A name the
+  plan marks unknown or sensitive is skipped, and `naming.exempt` matches the plan's addresses as well as source
+  `type.label`s ([native rules](native-rules.md#a-name-a-variable-builds-read-from-the-supplied-plan)).
   See
   [`examples/drift-detect.yml`](../examples/drift-detect.yml) and the
   [security model](security-model.md).
