@@ -412,7 +412,9 @@ export const NATIVE_RULES: readonly NativeRule[] = [
     doesNotAssert:
       "anything about a name built from variables or functions when no plan is supplied, which " +
       "source cannot show, or about a resource type for which Microsoft publishes no rule; whether " +
-      "the name is also unique where it must be is for the apply to say",
+      "the name is also unique where it must be is for the apply to say; nor that no resource " +
+      "exists under the name: one that predates the vendor's rule (a legacy S3 bucket) was " +
+      "accepted when it was created, and renaming it replaces it",
   },
   {
     id: NAME_OFF_CONVENTION,

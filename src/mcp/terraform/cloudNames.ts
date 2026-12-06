@@ -20,9 +20,13 @@
  * WHY THE TWO RULES ARE BANDED DIFFERENTLY.
  *
  *   - `name-invalid` is `verified`: the vendor publishes the length and character
- *     rule, and the cloud refuses a name that breaks it, so the apply fails. Nothing
- *     about the fix is a judgement, and because the cloud never accepted the name, no
- *     resource exists under it: changing it cannot replace anything.
+ *     rule, and the cloud refuses a name that breaks it when the resource is created,
+ *     so that apply fails. What the fix is is no judgement: a name that meets the rule.
+ *     Whether it is free depends on whether the resource exists. Source cannot say, and
+ *     a name that predates the rule (a legacy S3 bucket) was accepted then, so renaming
+ *     it replaces the resource: the hint says so, and the plan pass, which knows the
+ *     resource is being created, skips one whose existing name it keeps. The band stays:
+ *     the claim is that the cloud refuses the name, which holds either way.
  *   - `name-off-convention` is `advisory`: a convention is a team's choice, and
  *     renaming an existing resource to meet it usually destroys and recreates
  *     it. The finding says what the name should look like; it is a fix only for a
@@ -314,16 +318,34 @@ export function quotedReasons(violations: readonly { message: string }[], name: 
   );
 }
 
-export function invalidHint(cloud: Cloud, entry: ResourceEntry): string {
+/**
+ * What to do about a name the cloud refuses. Whether anything exists under it is
+ * what the caller knows: a plan that creates the resource says nothing does; source
+ * cannot say, and a name that predates the vendor's rule (a legacy S3 bucket) was
+ * accepted when the resource was made, so renaming it replaces it.
+ */
+export function invalidHint(
+  cloud: Cloud,
+  entry: ResourceEntry,
+  existence: "new" | "unknown",
+): string {
   const rules = entry.rules!;
   const unique =
     rules.scope === "global"
       ? ` The name is global: it must also be unique across all of ${cloud.name}.`
       : "";
+  const consequence =
+    existence === "new"
+      ? `${cloud.name} refuses the name when it creates the resource, and the plan creates it, so ` +
+        "nothing exists under the name and changing it replaces nothing."
+      : `${cloud.name} refuses the name when it creates a resource. If this resource already ` +
+        `exists under this name, ${cloud.name} accepted it under older rules and renaming it replaces ` +
+        "it (destroy, then create): check the plan before you rename, or add its address to " +
+        "`naming.exempt` in .arkwarden.yml. For a resource not yet created, nothing exists under the " +
+        "name and changing it replaces nothing.";
   return (
     `Choose a name that meets ${cloud.vendor}'s rule for ${entry.vendor_type ?? "this resource type"}: ` +
-    `${cloud.ruleText(rules)}${unique} ${cloud.name} refuses the current ` +
-    "name, so no resource exists under it and changing it replaces nothing."
+    `${cloud.ruleText(rules)}${unique} ${consequence}`
   );
 }
 
@@ -376,7 +398,7 @@ export function scanCloudNames(
             severity: BAND_SEVERITY.verified,
             category: "correctness",
             evidence: `The name of ${at} breaks ${cloud.vendor}'s naming rule, so ${cloud.name} refuses it: ${quotedReasons(violations, name)}`,
-            remediation_hint: invalidHint(cloud, entry),
+            remediation_hint: invalidHint(cloud, entry, "unknown"),
           }),
         );
       }

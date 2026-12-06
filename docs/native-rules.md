@@ -795,9 +795,14 @@ ArkWarden never runs a plan for this, and `terraform_plan` stores none.
 ### `name-invalid`: a name the cloud refuses
 
 A literal name (or, from a supplied plan, a planned one) that breaks the length or character rule the vendor publishes for its type. The cloud
-refuses it, so the apply fails. It is `verified` because nothing about it is a judgement, and the
-fix is safe for the same reason: no resource can exist under a name the cloud never accepted, so
-changing it replaces nothing. Where Google states a rule only in words that do not reduce to a
+refuses it when the resource is created, so that apply fails. It is `verified` because the claim
+is not a judgement: the vendor publishes the rule and the cloud enforces it. Whether renaming is
+free depends on whether the resource exists, which source cannot say. A name that predates the
+vendor's rule (a legacy S3 bucket such as `My_Legacy_Bucket`) was accepted when the resource was
+made, and renaming it replaces the resource; the hint says so and points at `naming.exempt`. The
+band stays `verified` because the cloud refuses the name either way. A supplied plan does know: it
+skips a replacement whose existing resource already holds the same name, and for a resource it
+creates, a rename replaces nothing. Where Google states a rule only in words that do not reduce to a
 pattern, only the length is checked. So it is for an AWS pattern that cannot run the same way in
 every regular-expression engine; the data's report lists them. It cites `change-control` for the reason the dialect rules do: the declared
 baseline cannot be deployed as written.

@@ -44,6 +44,19 @@ resource "kubernetes_namespace" "c" { metadata { name = "Not_A_Cloud_Name" } }`;
     expect(rules(hcl, policy({ preset: "azure-caf" }))).toEqual([]);
   });
 
+  it("does not claim a name that breaks the rule has no resource under it", () => {
+    // a bucket that predates the vendor's rule exists, and renaming it recreates it
+    const hcl = `resource "aws_s3_bucket" "legacy" {
+  bucket = "My_Legacy_Bucket"
+}`;
+    const [c] = scanCloudNames(file(hcl), policy({}));
+    expect(c?.rule_id).toBe("arkwarden:name-invalid");
+    expect(c?.remediation_hint).not.toContain("no resource exists under it");
+    expect(c?.remediation_hint).toContain("already exists under this name");
+    expect(c?.remediation_hint).toContain("renaming it replaces it");
+    expect(c?.remediation_hint).toContain("naming.exempt");
+  });
+
   it("skips an exempt address", () => {
     const hcl = `resource "azurerm_storage_account" "legacy_logs" { name = "Legacy-Logs" }`;
     expect(

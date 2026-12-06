@@ -9,7 +9,9 @@
  *
  *   - Only a resource the plan CREATES (a create, or the create half of a
  *     replacement): a name that is not being set is not judged, and an in-place
- *     update cannot rename anything.
+ *     update cannot rename anything. A replacement whose existing resource already
+ *     holds the same name is skipped too: it exists under that name (one that predates
+ *     the vendor's rule, say), and the name is not what replaces it.
  *   - Only a type the nomenclature data covers, whose name argument in source is NOT
  *     a literal. A literal name is [[cloudNames]]'s, so no name is reported twice.
  *   - A value the plan marks unknown (`after_unknown`), or that a redacted plan hides
@@ -197,6 +199,10 @@ export function scanPlanCloudNames(
     }
     const name = plannedName(rc, entry.name_attribute);
     if (name === null) continue;
+    // A replacement that keeps the name its resource already has is not caused by the name:
+    // the resource exists under it (a name that predates the vendor's rule), so a rename here
+    // would replace something that is not being replaced for it.
+    if (rc.before?.[entry.name_attribute] === name) continue;
 
     const violations = checkName(boundedEntry(entry, name), name);
     const invalid = violations !== null && violations.length > 0 ? violations : null;
@@ -224,7 +230,7 @@ export function scanPlanCloudNames(
             `${cloud.vendor}'s naming rule, so ${cloud.name} refuses it: ${reason}` +
             othersNote(listed, count),
           remediation_hint:
-            `${invalidHint(cloud, entry)} The name is built from other values, so change what feeds ` +
+            `${invalidHint(cloud, entry, "new")} The name is built from other values, so change what feeds ` +
             "it or write it as a literal; this finding is read from the supplied plan, which a " +
             "literal name that meets the rule clears, and any other change clears only in a new plan.",
         }),

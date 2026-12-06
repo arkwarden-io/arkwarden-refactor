@@ -13,6 +13,7 @@ interface Change {
   type: string;
   name: string;
   actions?: string[];
+  before?: Record<string, unknown> | null;
   after?: Record<string, unknown> | null;
   unknown?: Record<string, unknown>;
   sensitive?: Record<string, unknown>;
@@ -32,7 +33,7 @@ function plan(...changes: Change[]): PlanFile {
         name: c.name,
         change: {
           actions: c.actions ?? ["create"],
-          before: null,
+          before: c.before === undefined ? null : c.before,
           after: c.after === undefined ? {} : c.after,
           after_unknown: c.unknown ?? {},
           after_sensitive: c.sensitive ?? {},
@@ -318,5 +319,25 @@ resource "azurerm_storage_account" "sa" {
     expect(found).toHaveLength(1);
     expect(found[0]?.evidence).toContain("39999 other instances");
     expect(found[0]?.evidence).toContain("and 39996 more");
+  });
+  it("does not judge a replacement whose existing resource already holds the same name", () => {
+    const legacy = { name: "st-Prod", location: "uksouth" };
+    // the resource exists under that name, so a replacement is not caused by it
+    expect(
+      summary(STORAGE, plan(badStorage({ actions: ["delete", "create"], before: legacy }))),
+    ).toEqual([]);
+    // a replacement that gives the resource a NEW bad name is judged
+    expect(
+      summary(
+        STORAGE,
+        plan(badStorage({ actions: ["delete", "create"], before: { ...legacy, name: "stprod" } })),
+      ),
+    ).toEqual([["arkwarden:name-invalid", "main.tf", 3]]);
+  });
+
+  it("says a rename replaces nothing only because the plan creates the resource", () => {
+    const [c] = scanPlanCloudNames(files(STORAGE), policy({}), plan(badStorage()));
+    expect(c?.remediation_hint).toContain("the plan creates it");
+    expect(c?.remediation_hint).not.toContain("already exists");
   });
 });
