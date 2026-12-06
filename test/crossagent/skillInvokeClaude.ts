@@ -42,7 +42,7 @@ export const test: TestRunnerOptions = {
   repoSetup,
   env: {
     ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1",
-    ARKWARDEN_MODEL: "anthropic/claude-sonnet-4-6",
+    ARKWARDEN_MODEL: "anthropic/claude-sonnet-5-5",
   },
   coverage: ["src/agents/claude.ts"],
 };

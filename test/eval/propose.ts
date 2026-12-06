@@ -9,7 +9,7 @@
  *
  *   pnpm eval:propose                                   # run the whole suite
  *   pnpm eval:propose -- --scenario missing-tags        # one scenario
- *   pnpm eval:propose -- --repo owner/sandbox --model anthropic/claude-sonnet-4-6
+ *   pnpm eval:propose -- --repo owner/sandbox --model anthropic/claude-sonnet-5-5
  *
  * Sandbox requirement: the target repo must carry one branch per scenario `ref`
  * (see PROPOSE_SCENARIOS in proposeScoring.ts) whose HIGHEST-severity Terraform

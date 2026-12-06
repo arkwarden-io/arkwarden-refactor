@@ -17,7 +17,7 @@ name: Security tests
 # A free model is weaker at the strict set_output JSON protocol these tests use;
 # run.ts retries a missing set_output as a transient cascade (up to 2x), but if
 # you see flaky non-security reds, switch ARKWARDEN_MODEL to a cheap paid model
-# (e.g. anthropic/claude-haiku-4-5 + ANTHROPIC_API_KEY) for reliability.
+# (e.g. anthropic/claude-haiku + ANTHROPIC_API_KEY) for reliability.
 #
 # They run only:
 #   • on pull requests that touch what they guard — the agent harnesses, the
