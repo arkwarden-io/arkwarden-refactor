@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.2](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.1...v0.1.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **mcp:** follow the issues a bot-authored pull request refers to and stop trusting a claimed bot commit identity ([#48](https://github.com/arkwarden-io/arkwarden-refactor/issues/48)) ([c6a743b](https://github.com/arkwarden-io/arkwarden-refactor/commit/c6a743bf12766a5393281e75266d87d3f2235b19b7fb4bde7dbb083d72022ef7))
+
+
+### Build & Dependencies
+
+* **deps:** bump knip to 6.51.1 and drop the exports it now reports as unused ([#47](https://github.com/arkwarden-io/arkwarden-refactor/issues/47)) ([d25ae93](https://github.com/arkwarden-io/arkwarden-refactor/commit/d25ae937ce68a34da0b37dee51c093065235bcba4dbb9cf1e73cb3c58dd8dd54))
+
 ## [0.1.1](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.0...v0.1.1) (2026-12-05)
 
 
