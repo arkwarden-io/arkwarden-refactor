@@ -9,7 +9,7 @@ import { type } from "arktype";
 import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
 import { settleDependencyInstallation } from "#app/mcp/dependencySettle";
 import { rejectIfLeadingDash } from "#app/mcp/git";
-import { noteReadFrom } from "#app/mcp/outsiderText";
+import { noteReadRoot } from "#app/mcp/outsiderText";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { recordCheckedOutPull } from "#app/mcp/scope";
@@ -688,7 +688,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     // the title, body and commit subjects returned below are the PR author's text:
     // mark the run exactly as get_pull_request does, so a review run that starts here
     // cannot write outward after reading an outsider's PR
-    await noteReadFrom(
+    await noteReadRoot(
       ctx,
       {
         login: prResponse.data.user?.login,
@@ -696,6 +696,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
         type: prResponse.data.user?.type,
       },
       `pull request #${pull_number}`,
+      { number: pull_number, body: prResponse.data.body },
     );
 
     const pr: PrData = {

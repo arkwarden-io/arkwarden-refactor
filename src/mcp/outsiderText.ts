@@ -175,3 +175,128 @@ export function fenceThirdParty<T extends string | null | undefined>(
   if (!text) return text;
   return fenceUntrusted(`${what}${login ? ` by ${login}` : ""}`, text);
 }
+
+/** What {@link noteReadRoot} also needs: to read the issues and pull requests a body points at. */
+export interface RootRun extends OutsiderRun {
+  octokit: OutsiderRun["octokit"] & {
+    rest: {
+      issues: {
+        get: (params: { owner: string; repo: string; issue_number: number }) => Promise<{
+          data: {
+            user?: { login?: string | null; type?: string | null } | null;
+            author_association?: string | null;
+          };
+        }>;
+      };
+    };
+  };
+}
+
+/** the most issues or pull requests of one body whose authors are looked up */
+const MAX_REFERENCES = 10;
+
+/**
+ * What a body points at: the issues and pull requests of this repository, by number, and
+ * whether it points at any this cannot resolve (another repository's, or past the cap).
+ * Every form GitHub links: `#N`, `GH-N`, `owner/repo#N` and issue or pull request URLs,
+ * with any path or fragment after the number.
+ */
+function bodyReferences(
+  run: OutsiderRun,
+  body: string,
+  self: number,
+): { numbers: number[]; unresolved: boolean } {
+  const slug = `${run.repo.owner}/${run.repo.name}`.toLowerCase();
+  const found = new Set<number>();
+  let unresolved = false;
+  const add = (repo: string | undefined, n: string | undefined) => {
+    if (repo !== undefined && repo.toLowerCase() !== slug) unresolved = true;
+    else found.add(Number(n));
+  };
+  for (const m of body.matchAll(/(?<![\w/&])#(\d{1,9})(?!\d)/g)) add(undefined, m[1]);
+  for (const m of body.matchAll(/(?<![\w-])GH-(\d{1,9})(?!\d)/gi)) add(undefined, m[1]);
+  for (const m of body.matchAll(/(?<![\w./-])([\w.-]+\/[\w.-]+)#(\d{1,9})(?!\d)/g)) add(m[1], m[2]);
+  for (const m of body.matchAll(
+    /github\.com\/(?:repos\/)?([\w.-]+\/[\w.-]+)\/(?:issues|pulls?)\/(\d{1,9})(?!\d)/gi,
+  )) {
+    add(m[1], m[2]);
+  }
+  found.delete(self);
+  found.delete(0);
+  const numbers = [...found];
+  return {
+    numbers: numbers.slice(0, MAX_REFERENCES),
+    unresolved: unresolved || numbers.length > MAX_REFERENCES,
+  };
+}
+
+/** number -> author of that issue or pull request, per run, so each is looked up once */
+const referenceAuthorsByRun = new WeakMap<object, Map<number, Promise<Authored>>>();
+
+function referenceAuthor(run: RootRun, number: number): Promise<Authored> {
+  let known = referenceAuthorsByRun.get(run.toolState);
+  if (!known) {
+    known = new Map();
+    referenceAuthorsByRun.set(run.toolState, known);
+  }
+  let author = known.get(number);
+  if (!author) {
+    author = (async (): Promise<Authored> => {
+      try {
+        const { data } = await run.octokit.rest.issues.get({
+          owner: run.repo.owner,
+          repo: run.repo.name,
+          issue_number: number,
+        });
+        return {
+          login: data.user?.login,
+          association: data.author_association,
+          type: data.user?.type,
+        };
+      } catch {
+        return {};
+      }
+    })();
+    known.set(number, author);
+  }
+  return author;
+}
+
+/**
+ * {@link noteReadFrom} for the root of an issue or pull request (its title and `body`).
+ *
+ * The engine's own bot account passes there without a thread, but a bot's pull request
+ * can quote or link an outsider's issue (a workflow that echoes one, a remediation that
+ * cites it), so its body can repeat what the outsider wrote. When the root is a
+ * bot's, the issues and pull requests it points at in this repository (the first few)
+ * are read for their authors, and the run is marked if one is not trusted or cannot
+ * be looked up. A reference that cannot be checked (another repository, or past the first
+ * few) marks the run too. A bot body that points at nothing marks nothing.
+ */
+export async function noteReadRoot(
+  run: RootRun,
+  author: Authored,
+  what: string,
+  root: { number: number; body: string | null | undefined },
+): Promise<void> {
+  await noteReadFrom(run, author, what);
+  if (author.type !== "Bot" || run.toolState.untrustedTextReason !== undefined) return;
+  const { numbers, unresolved } = root.body
+    ? bodyReferences(run, root.body, root.number)
+    : { numbers: [], unresolved: false };
+  for (const number of numbers) {
+    await noteReadFrom(
+      run,
+      await referenceAuthor(run, number),
+      `#${number}, which ${what} refers to`,
+    );
+  }
+  // an issue of another repository, or one past the cap, cannot be told from an outsider's
+  if (unresolved) {
+    await noteReadFrom(
+      run,
+      {},
+      `an issue or pull request that ${what} refers to but cannot be checked`,
+    );
+  }
+}

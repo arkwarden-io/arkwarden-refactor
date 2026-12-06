@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { noteReadFrom } from "#app/mcp/outsiderText";
+import { noteReadFrom, noteReadRoot } from "#app/mcp/outsiderText";
 
 type State = { untrustedTextReason?: string };
 
@@ -133,5 +133,128 @@ describe("noteReadFrom", () => {
       expect(thread).not.toHaveBeenCalled();
       expect(toolState.untrustedTextReason).toBe("earlier");
     });
+  });
+});
+
+describe("noteReadRoot", () => {
+  const bot = { login: "arkwarden[bot]", type: "Bot" };
+
+  function makeRootRun(
+    permissions: Record<string, string>,
+    issues: Record<number, { login: string; type: string } | Error>,
+  ) {
+    const base = makeRun(permissions);
+    const get = vi.fn(async ({ issue_number }: { issue_number: number }) => {
+      const found = issues[issue_number];
+      if (found === undefined || found instanceof Error) throw found ?? new Error("Not Found");
+      return { data: { user: found, author_association: "NONE" } };
+    });
+    const run = {
+      ...base.run,
+      octokit: { rest: { ...base.run.octokit.rest, issues: { get } } },
+    };
+    return { run, toolState: base.toolState, get };
+  }
+
+  it("marks the run when a bot's body links an outsider's issue without closing it", async () => {
+    const { run, toolState } = makeRootRun(
+      { rita: "read" },
+      { 7: { login: "rita", type: "User" } },
+    );
+    await noteReadRoot(run, bot, "pull request #9", { number: 9, body: "Follow-up to #7." });
+    expect(toolState.untrustedTextReason).toMatch(/written by @rita/);
+  });
+
+  it.each([
+    "see Octo/Repo#7",
+    "see GH-7",
+    "see gh-7",
+    "see https://github.com/Octo/Repo/issues/7",
+    "see https://github.com/octo/repo/issues/7#issuecomment-1",
+    "see https://github.com/octo/repo/pull/7/files",
+    "see https://github.com/octo/repo/pulls/7?x=1",
+  ])("follows the reference form in %s", async (body) => {
+    const { run, toolState, get } = makeRootRun(
+      { rita: "read" },
+      { 7: { login: "rita", type: "User" } },
+    );
+    await noteReadRoot(run, bot, "issue #9", { number: 9, body });
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ issue_number: 7 }));
+    expect(toolState.untrustedTextReason).toMatch(/written by @rita/);
+  });
+
+  it.each([
+    "see other/repo#7",
+    "see https://github.com/other/repo/pull/7",
+    "see https://github.com/other/repo/issues/7#issuecomment-1",
+  ])("marks the run for a reference it cannot check: %s", async (body) => {
+    const { run, toolState, get } = makeRootRun({}, {});
+    await noteReadRoot(run, bot, "issue #9", { number: 9, body });
+    expect(get).not.toHaveBeenCalled();
+    expect(toolState.untrustedTextReason).toMatch(/cannot be checked/);
+  });
+
+  it("marks the run when a referenced item cannot be looked up", async () => {
+    const { run, toolState } = makeRootRun({}, {});
+    await noteReadRoot(run, bot, "pull request #9", { number: 9, body: "re #4" });
+    expect(toolState.untrustedTextReason).toMatch(/unknown author/);
+  });
+
+  it("trusts references authored by a writer or an engine bot", async () => {
+    const { run, toolState } = makeRootRun(
+      { wes: "write" },
+      {
+        3: { login: "wes", type: "User" },
+        4: { login: "github-actions[bot]", type: "Bot" },
+      },
+    );
+    await noteReadRoot(run, bot, "pull request #9", { number: 9, body: "#3 #4" });
+    expect(toolState.untrustedTextReason).toBeUndefined();
+  });
+
+  it("marks nothing, and looks nothing up, for a bot body with no references", async () => {
+    const { run, toolState, get } = makeRootRun({}, {});
+    await noteReadRoot(run, bot, "pull request #9", {
+      number: 9,
+      body: "Bumps a#b, colour #fff, and mentions itself as #9.",
+    });
+    await noteReadRoot(run, bot, "issue #10", { number: 10, body: null });
+    expect(get).not.toHaveBeenCalled();
+    expect(toolState.untrustedTextReason).toBeUndefined();
+  });
+
+  it("does not follow references in a person's body or once the run is marked", async () => {
+    const a = makeRootRun({ wes: "write" }, {});
+    await noteReadRoot(a.run, { login: "wes", type: "User" }, "issue #9", {
+      number: 9,
+      body: "#4",
+    });
+    expect(a.get).not.toHaveBeenCalled();
+    const b = makeRootRun({}, {});
+    b.toolState.untrustedTextReason = "earlier";
+    await noteReadRoot(b.run, bot, "issue #9", { number: 9, body: "#4" });
+    expect(b.get).not.toHaveBeenCalled();
+  });
+
+  it("looks at most the first ten references up, each once per run, and marks the run for more", async () => {
+    const issues = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [i + 1, { login: "arkwarden[bot]", type: "Bot" }]),
+    );
+    const { run, toolState, get } = makeRootRun({}, issues);
+    const body = Array.from({ length: 12 }, (_, i) => `#${i + 1}`).join(" ");
+    await noteReadRoot(run, bot, "pull request #99", { number: 99, body });
+    await noteReadRoot(run, bot, "pull request #99", { number: 99, body });
+    expect(get).toHaveBeenCalledTimes(10);
+    expect(toolState.untrustedTextReason).toMatch(/cannot be checked/);
+  });
+
+  it("does not mark ten trusted references", async () => {
+    const issues = Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [i + 1, { login: "arkwarden[bot]", type: "Bot" }]),
+    );
+    const { run, toolState } = makeRootRun({}, issues);
+    const body = Array.from({ length: 10 }, (_, i) => `#${i + 1}`).join(" ");
+    await noteReadRoot(run, bot, "pull request #99", { number: 99, body });
+    expect(toolState.untrustedTextReason).toBeUndefined();
   });
 });

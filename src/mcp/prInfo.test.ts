@@ -167,6 +167,36 @@ describe("PullRequestInfoTool", () => {
     );
   });
 
+  it("marks the run when a bot's pull request links an outsider's issue without closing it", async () => {
+    const { ctx, issuesGet, toolState } = makeCtx(
+      makePullData({
+        user: { login: "arkwarden[bot]", type: "Bot" },
+        body: "Related to #12, which asked for this.",
+      }),
+    );
+    issuesGet.mockImplementation(async (p: unknown) =>
+      (p as { issue_number: number }).issue_number === 12
+        ? {
+            data: {
+              body_html: "<p>pr body</p>",
+              user: { login: "mallory", type: "User" },
+              author_association: "NONE",
+            },
+          }
+        : { data: { body_html: "<p>pr body</p>" } },
+    );
+    await runTool(PullRequestInfoTool(ctx), { pull_number: 7 });
+    expect(toolState.untrustedTextReason).toMatch(/written by @mallory/);
+  });
+
+  it("leaves a bot's pull request with no references trusted", async () => {
+    const { ctx, toolState } = makeCtx(
+      makePullData({ user: { login: "arkwarden[bot]", type: "Bot" }, body: "Pins a provider." }),
+    );
+    await runTool(PullRequestInfoTool(ctx), { pull_number: 7 });
+    expect(toolState.untrustedTextReason).toBeUndefined();
+  });
+
   it("surfaces API failures as tool errors", async () => {
     const { ctx, graphql } = makeCtx(makePullData());
     graphql.mockRejectedValueOnce(new Error("GraphQL exploded"));
