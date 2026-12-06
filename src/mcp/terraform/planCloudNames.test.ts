@@ -294,4 +294,29 @@ resource "azurerm_storage_account" "sa" {
     const other = badStorage({ after: { name: "st-Prod" }, sensitive: { admin_password: true } });
     expect(summary(STORAGE, plan(other))).toEqual([["arkwarden:name-invalid", "main.tf", 3]]);
   });
+  it("is linear in the number of instances of one name argument", () => {
+    const hcl = `resource "azurerm_storage_account" "logs" {
+  count    = 40000
+  location = "uksouth"
+  name     = "st\${count.index}"
+}
+`;
+    const changes = Array.from(
+      { length: 40_000 },
+      (_, i): Change => ({
+        address: `azurerm_storage_account.logs[${i}]`,
+        type: "azurerm_storage_account",
+        name: "logs",
+        after: { name: `st-${i}`, location: "uksouth" },
+      }),
+    );
+    const p = plan(...changes);
+    const started = Date.now();
+    const found = scanPlanCloudNames(files(hcl), policy({}), p);
+    // quadratic work took 7 s here; linear takes well under one
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.evidence).toContain("39999 other instances");
+    expect(found[0]?.evidence).toContain("and 39996 more");
+  });
 });
