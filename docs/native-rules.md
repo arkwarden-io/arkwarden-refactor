@@ -719,10 +719,18 @@ replaces the resource.
 
 ## `name-invalid` (band `verified`) and `name-off-convention` (band `advisory`), off by default
 
-Both read the cloud name a resource is given, its `name` argument, which is a different thing from
-the Terraform label `identifier-style` judges. They cover Azure today, from
-[`@arkwarden/nomenclature`](https://github.com/arkwarden-io/arkwarden-nomenclature): the lengths,
-characters and abbreviations Microsoft publishes, one entry per `azurerm` resource type.
+Both read the cloud name a resource is given, which is a different thing from the Terraform label
+`identifier-style` judges. They cover Azure and Google Cloud, from
+[`@arkwarden/nomenclature`](https://github.com/arkwarden-io/arkwarden-nomenclature), with one entry
+per `azurerm` and `google` resource type:
+
+- for Azure, the lengths, characters and abbreviations Microsoft publishes;
+- for Google Cloud, the rules Google's API reference states and the abbreviations in Google's
+  enterprise foundations blueprint.
+
+The cloud name is usually the `name` argument. Some Google types hold it elsewhere: `project_id` for
+a project, `account_id` for a service account, `role_id` for a custom role. The data says which
+argument to read for each type.
 
 ### Off until the repository opts in
 
@@ -730,29 +738,36 @@ Both run only when `.arkwarden.yml` has a `naming:` block:
 
 ```yaml
 naming:
-  preset: azure-caf                                       # Microsoft's abbreviations
+  preset: [azure-caf, google-blueprint]                   # each vendor's abbreviations
   pattern: "{abbr}-{workload}-{env}-{region}-{instance}"  # or the team's own convention
   env: [dev, test, prod]
-  regions: { uksouth: uks, westeurope: weu }
+  regions: { uksouth: uks, westeurope: weu, europe-west2: ew2 }
   exempt: ["azurerm_resource_group.legacy_*"]
 ```
 
 `naming: {}` turns on `name-invalid` alone. `name-off-convention` also needs a `preset` or a
-`pattern`. A pattern takes `{abbr}` (Microsoft's abbreviation for the type), `{workload}` (any
-word), `{env}` (one of `env`, or any word), `{region}` (the code `regions` gives the resource's
-`location`, or any code listed) and `{instance}` (digits). Where the vendor allows no dashes, as for
+`pattern`. `preset` takes one preset or a list, and each applies only to its own cloud's resources.
+A pattern takes:
+
+- `{abbr}`: the vendor's abbreviation for the type;
+- `{workload}`: any word;
+- `{env}`: one of `env`, or any word;
+- `{region}`: the code `regions` gives the resource's `location` (or, for Google, `region`), or any
+  code listed;
+- `{instance}`: digits. Where the vendor allows no dashes, as for
 a storage account, the same words run together also match. `exempt` takes resource addresses, exact
 or ending in `*`.
 
 The block has no action input. On a pull request it is read from the base ref, like the other keys
 that can hide a finding, so a change cannot switch the rules off for its own review.
 
-### `name-invalid`: a name Azure refuses
+### `name-invalid`: a name the cloud refuses
 
-A literal name that breaks the length or character rule Microsoft publishes for its type. Azure
+A literal name that breaks the length or character rule the vendor publishes for its type. The cloud
 refuses it, so the apply fails. It is `verified` because nothing about it is a judgement, and the
-fix is safe for the same reason: no resource can exist under a name Azure never accepted, so changing
-it replaces nothing. It cites `change-control` for the reason the dialect rules do: the declared
+fix is safe for the same reason: no resource can exist under a name the cloud never accepted, so
+changing it replaces nothing. Where Google states a rule only in words that do not reduce to a
+pattern, only the length is checked. It cites `change-control` for the reason the dialect rules do: the declared
 baseline cannot be deployed as written.
 
 ### `name-off-convention`: a name the team's convention does not allow
@@ -761,6 +776,9 @@ With `preset: azure-caf`, the name must contain Microsoft's abbreviation for the
 dash-separated words (`kv-app-prod`, `app-prod-kv`), or start with it when it has no separators
 (`stappprod001`). The order of the other words is not judged. Where the abbreviation depends on the
 resource's arguments (`kind = "OpenAI"` makes a cognitive account `oai`), the arguments decide.
+`preset: google-blueprint` does the same for Google types with the blueprint's abbreviations
+(`bkt-logs-prod`, `vpc-shared-prod`, `sa-deployer`). A type that only edits part of another
+resource, such as a Cloud Router NAT, carries no abbreviation, so it is not judged.
 
 It is `advisory` and `style`: a convention is the team's choice. Renaming an existing cloud resource
 usually destroys and recreates it, so the finding is a fix only while the plan shows the resource as
@@ -770,7 +788,7 @@ address to `exempt`.
 ### What neither judges
 
 A name built from variables, locals or functions: this scan reads source, and the value is only known
-at plan time. Resource types for which Microsoft publishes no rule or no abbreviation: an unknown is
+at plan time. Resource types for which the vendor publishes no rule or no abbreviation: an unknown is
 never reported as a pass or a failure. Whether a name is unique where it must be (globally, for a
 storage account): only the apply can say.
 
