@@ -1,4 +1,14 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  ftruncateSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import * as core from "@actions/core";
@@ -75,9 +85,31 @@ async function mintFederationToken(creds: OidcCreds): Promise<string> {
   return token;
 }
 
-/** Replace the token in the file, in place: the sandbox pins the file by inode, so a rename would break it. */
+/**
+ * Replace the token in the file, in place: the sandbox pins the file by inode, so a rename
+ * would break it. Claude Code may read the file at any moment, so it must never hold less than
+ * a whole token: the new bytes are laid over the old ones from offset 0 and the file is cut to
+ * the new length afterwards, never emptied first (`writeFileSync` with `w` truncates, then
+ * writes, and a read in between sees an empty or half-written token).
+ *
+ * One window remains, because an in-place update cannot be atomic. A read that lands between
+ * the write and the cut sees the new token followed by the tail of the old one, when the new
+ * one is shorter. Two OIDC tokens for one job normally have the same length (the same claims,
+ * fixed-width timestamps and ids), so this is rare, and the file is never empty or truncated.
+ * A write that fails partway (a full disk) leaves the same mixture until the next refresh.
+ */
 function writeToken(file: string, token: string): void {
-  writeFileSync(file, token, { mode: 0o600 });
+  const bytes = Buffer.from(token, "utf8");
+  const fd = openSync(file, "r+");
+  try {
+    for (let written = 0; written < bytes.length; ) {
+      written += writeSync(fd, bytes, written, bytes.length - written, written);
+    }
+    ftruncateSync(fd, bytes.length);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**

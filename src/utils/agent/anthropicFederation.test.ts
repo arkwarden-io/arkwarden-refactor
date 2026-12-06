@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +19,21 @@ import {
   stopAnthropicFederation,
 } from "#app/utils/agent/anthropicFederation";
 import { isByokSetupError } from "#app/utils/agent/apiKeys";
+
+// writes pass through to the real filesystem; the wrappers let a test look at the token file at
+// the moments a reader could
+const fsSpy = vi.hoisted(() => ({ file: "", beforeTruncate: [] as string[] }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    writeFileSync: vi.fn(actual.writeFileSync),
+    ftruncateSync: vi.fn((fd: number, length?: number) => {
+      if (fsSpy.file) fsSpy.beforeTruncate.push(actual.readFileSync(fsSpy.file, "utf8"));
+      actual.ftruncateSync(fd, length);
+    }),
+  };
+});
 
 const CREDS = {
   requestUrl: "https://actions.example/token?api-version=2.0",
@@ -138,6 +161,35 @@ describe("startAnthropicFederation: refresh", () => {
     expect(statSync(file).ino).toBe(before);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readFileSync(file, "utf8")).toBe("jwt-2");
+  });
+
+  it("never shows a reader an empty or shorter-than-valid file while it swaps the token", async () => {
+    const tokens = ["a".repeat(300), "b".repeat(40), "c".repeat(500), "d".repeat(500)];
+    let n = 0;
+    fetchMock = vi.fn(async () => new Response(JSON.stringify({ value: tokens[n++] })));
+    vi.stubGlobal("fetch", fetchMock);
+    await using handle = await startAnthropicFederation({ creds: CREDS });
+    const file = handle?.tokenFile ?? "";
+    fsSpy.file = file;
+    fsSpy.beforeTruncate = [];
+    vi.mocked(writeFileSync).mockClear();
+
+    for (const next of tokens.slice(1)) {
+      await expect(refreshAnthropicFederationToken()).resolves.toBe(true);
+      expect(readFileSync(file, "utf8")).toBe(next);
+    }
+
+    // the new bytes were laid over the old ones and the file cut to length afterwards: before the cut
+    // it already begins with the whole new token (and is as long as it, or the old one if longer)
+    expect(fsSpy.beforeTruncate).toHaveLength(3);
+    fsSpy.beforeTruncate.forEach((seen, i) => {
+      const next = tokens[i + 1] ?? "";
+      expect(seen.startsWith(next)).toBe(true);
+      expect(seen.length).toBeGreaterThanOrEqual(next.length);
+    });
+    // a truncating open of the live file is the empty window itself
+    expect(vi.mocked(writeFileSync).mock.calls.filter(([path]) => path === file)).toEqual([]);
+    fsSpy.file = "";
   });
 
   it("stops refreshing once the run ends", async () => {
