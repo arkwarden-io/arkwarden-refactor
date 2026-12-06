@@ -257,11 +257,93 @@ resource "aws_iam_role" "r" { name = "deployer" }`;
       expect(c?.remediation_hint).toContain("Length 1-64. Must match the regular expression");
     });
 
-    it("skips a type named only by its Name tag", () => {
-      const hcl = `resource "aws_instance" "web" {
+    describe("a type named only by its Name tag", () => {
+      const team = policy({ pattern: "{workload}-{env}", env: ["dev", "prod"] });
+
+      it("reports no rule violation, only the convention", () => {
+        const hcl = `resource "aws_instance" "web" {
   tags = { Name = "Not A Valid Anything!" }
 }`;
-      expect(rules(hcl, policy({ pattern: "{workload}-{env}" }))).toEqual([]);
+        expect(rules(hcl, policy({}))).toEqual([]);
+        expect(rules(hcl, team)).toEqual([["arkwarden:name-off-convention", 2]]);
+      });
+
+      it("accepts a Name that follows the pattern", () => {
+        const hcl = `resource "aws_instance" "web" {
+  tags = {
+    Env  = "prod"
+    Name = "web-prod"
+  }
+}`;
+        expect(rules(hcl, team)).toEqual([]);
+      });
+
+      it("reports a Name that does not, at the Name key's line", () => {
+        const hcl = `resource "aws_vpc" "main" {
+  cidr_block = "10.0.0.0/16"
+  tags = {
+    # the name people search for
+    Env  = "prod"
+    Name = "main-qa"
+  }
+}`;
+        const [c, ...rest] = scanCloudNames(file(hcl), team);
+        expect(rest).toEqual([]);
+        expect([c?.rule_id, c?.location.line, c?.severity, c?.category]).toEqual([
+          "arkwarden:name-off-convention",
+          6,
+          "low",
+          "style",
+        ]);
+        expect(c?.evidence).toContain('The Name tag "main-qa" of `aws_vpc.main`');
+        expect(c?.evidence).toContain("{env} is one of dev, prod");
+        expect(c?.remediation_hint).toContain("updates in place");
+      });
+
+      it("reads a quoted key, and a map written on one line", () => {
+        const hcl = `resource "aws_subnet" "a" { tags = { "Name" = "a-qa", Env = "prod" } }
+resource "aws_subnet" "b" { tags = { Env = "prod", Name = "b-prod" } }
+resource "aws_subnet" "c" { tags = { name = "c-qa" } }`;
+        expect(rules(hcl, team)).toEqual([["arkwarden:name-off-convention", 1]]);
+      });
+
+      it("skips a tags value that is not a map written out, and a Name that is not a literal", () => {
+        const hcl = `resource "aws_instance" "a" { tags = merge(local.tags, { Name = "a-qa" }) }
+resource "aws_instance" "b" { tags = local.tags }
+resource "aws_instance" "c" { tags = var.tags }
+resource "aws_instance" "d" { tags = { Name = var.name } }
+resource "aws_instance" "e" { tags = { Name = "web-\${var.env}" } }
+resource "aws_instance" "f" { tags = { Name = "f-qa", Name = "f-prod" } }
+resource "aws_instance" "g" { tags = { for k, v in var.t : k => v } }
+resource "aws_instance" "h" {}`;
+        expect(rules(hcl, team)).toEqual([]);
+      });
+
+      it("is skipped for a pattern with {abbr}, and without a pattern", () => {
+        const hcl = `resource "aws_instance" "web" { tags = { Name = "web-qa" } }`;
+        expect(rules(hcl, policy({ pattern: "{abbr}-{workload}-{env}", env: ["dev"] }))).toEqual(
+          [],
+        );
+        expect(rules(hcl, policy({ preset: ["azure-caf", "google-blueprint"] }))).toEqual([]);
+        expect(rules(hcl, policy({}))).toEqual([]);
+      });
+
+      it("skips an exempt address", () => {
+        const hcl = `resource "aws_instance" "legacy_web" { tags = { Name = "Legacy" } }`;
+        expect(
+          rules(hcl, policy({ pattern: "{workload}-{env}", exempt: ["aws_instance.legacy_*"] })),
+        ).toEqual([]);
+      });
+
+      it("is not matched against the pattern when the name is far longer than any name", () => {
+        const start = performance.now();
+        const found = rules(
+          `resource "aws_instance" "a" { tags = { Name = "${"a".repeat(50000)}!" } }`,
+          policy({ pattern: "{workload}-{workload}-{workload}-{env}" }),
+        );
+        expect(performance.now() - start).toBeLessThan(200);
+        expect(found).toEqual([]);
+      });
     });
 
     it("has no abbreviations, so a preset or an {abbr} pattern says nothing", () => {

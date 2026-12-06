@@ -7,7 +7,9 @@
  * `name_attribute` (`name`, or `project_id`, `account_id`, `role_id` for
  * some Google types, `bucket` or `function_name` for some AWS types). An AWS
  * type named only by its `Name` tag (`tags.Name`, as for `aws_instance`)
- * has no rules and no argument to read, so it is not checked.
+ * has no rules, so `name-invalid` never applies to it; its `Name` key, read
+ * from a literal `tags = { ... }` map, is checked against a team `pattern`
+ * that has no `{abbr}` (AWS publishes no abbreviations).
  *
  * OFF UNLESS THE REPOSITORY HAS A `naming:` BLOCK ([[namingPolicy]]).
  *
@@ -35,7 +37,9 @@ import type { NameRules, ResourceEntry } from "@arkwarden/nomenclature/types";
 import {
   type HclEntry,
   isStringLiteral,
+  matchBraceBody,
   parseBlocks,
+  skipNonCode,
   stripTrailingComment,
   topLevelEntries,
 } from "#app/mcp/terraform/hcl";
@@ -143,6 +147,69 @@ function argsOf(entries: readonly HclEntry[], depth = 0): Args {
     }
   }
   return args;
+}
+
+/** The `name_attribute` of an AWS type named only by its `Name` tag. */
+const NAME_TAG = "tags.Name";
+/** `Name = ` or `"Name" = ` at the start of one map item, then the raw value. */
+const NAME_KEY = /^(\s*)(?:"Name"|Name)[ \t]*=(?!=)([\s\S]*)$/;
+
+/** The items of a `{ ... }` map body, split on top-level commas and newlines, with their offsets. */
+function mapItems(text: string): { text: string; at: number }[] {
+  const items: { text: string; at: number }[] = [];
+  let depth = 0;
+  let from = 0;
+  const cut = (to: number, next: number): void => {
+    items.push({ text: text.slice(from, to), at: from });
+    from = next;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const span = skipNonCode(text, i);
+    if (span) {
+      // A line comment ends the item before it; a string or heredoc is part of the item.
+      if (text[i] === "#" || (text[i] === "/" && text[i + 1] === "/")) cut(i, span.end + 1);
+      i = span.end;
+      continue;
+    }
+    const ch = text[i];
+    if (ch === "{" || ch === "[" || ch === "(") depth++;
+    else if (ch === "}" || ch === "]" || ch === ")") depth--;
+    else if (depth === 0 && (ch === "," || ch === "\n")) cut(i, i + 1);
+  }
+  cut(text.length, text.length);
+  return items;
+}
+
+/** The literal value of the argument that holds the cloud name, and its line relative to the body. */
+function cloudName(
+  entries: readonly HclEntry[],
+  attribute: string,
+): { name: string; bodyLine: number } | null {
+  const e = entries.find((x) => x.kind === "attr" && x.name === attribute);
+  const name = literal(e?.value ?? null);
+  return e === undefined || name === null ? null : { name, bodyLine: e.bodyLine };
+}
+
+/**
+ * The literal `Name` key of a literal `tags = { ... }` map: its text, and its
+ * 1-based line relative to the block body. Null for a tags value that is not a
+ * map written out (`merge()`, a local, a variable), a `Name` that is not a
+ * literal string, or a `Name` given twice: it is skipped, never guessed.
+ */
+function nameTag(entries: readonly HclEntry[]): { name: string; bodyLine: number } | null {
+  const tags = entries.find((e) => e.kind === "attr" && e.name === "tags");
+  const value = tags?.value ?? null;
+  if (tags === undefined || value === null || !tags.complete || !value.startsWith("{")) return null;
+  const map = matchBraceBody(value, 0);
+  if (map === null || map.end !== value.length - 1) return null;
+  const found = mapItems(map.text).flatMap((item) => {
+    const m = NAME_KEY.exec(item.text);
+    return m ? [{ at: item.at + 1 + m[1]!.length, value: literal(m[2]!.trim()) }] : [];
+  });
+  const [one, ...more] = found;
+  if (one === undefined || more.length > 0 || one.value === null) return null;
+  const before = value.slice(0, one.at);
+  return { name: one.value, bodyLine: tags.bodyLine + before.split("\n").length - 1 };
 }
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -260,6 +327,11 @@ function invalidHint(cloud: Cloud, entry: ResourceEntry): string {
   );
 }
 
+const nameTagHint =
+  "A Name tag usually updates in place, with no replacement, but whatever finds the resource by that " +
+  "name (a data source, a script, a dashboard) must change with it. For a resource the team keeps as " +
+  "it is, add its address to `naming.exempt` in .arkwarden.yml, or keep the finding as a record.";
+
 const offConventionHint = (cloud: Cloud): string =>
   "Rename it only while the plan shows the resource as new: changing the name of an existing " +
   `${cloud.name} resource usually destroys and recreates it, so a plan that shows a replacement must ` +
@@ -284,13 +356,16 @@ export function scanCloudNames(
       const entry = cloud?.lookup(type);
       if (cloud === null || entry === undefined || isExempt(policy, `${type}.${label}`)) continue;
       const entries = topLevelEntries(block.body);
-      const nameEntry = entries.find((e) => e.kind === "attr" && e.name === entry.name_attribute);
-      const name = literal(nameEntry?.value ?? null);
-      if (nameEntry === undefined || name === null) continue;
-      const line = block.bodyLine + nameEntry.bodyLine - 1;
+      const byTag = entry.name_attribute === NAME_TAG;
+      // A Name tag has no vendor rule, and AWS gives no abbreviation for `{abbr}` to fill.
+      if (byTag && (policy.pattern === null || policy.pattern.includes("{abbr}"))) continue;
+      const found = byTag ? nameTag(entries) : cloudName(entries, entry.name_attribute);
+      if (found === null) continue;
+      const { name } = found;
+      const line = block.bodyLine + found.bodyLine - 1;
       const at = `\`${type}.${label}\``;
 
-      const violations = checkName(boundedEntry(entry, name), name);
+      const violations = byTag ? null : checkName(boundedEntry(entry, name), name);
       if (violations !== null && violations.length > 0) {
         concerns.push(
           buildConcern({
@@ -317,8 +392,8 @@ export function scanCloudNames(
           line,
           severity: BAND_SEVERITY.advisory,
           category: "style",
-          evidence: `The name "${neutralizeCapped(name, MAX_CONVENTION_NAME)}" of ${at} ${problem}.`,
-          remediation_hint: offConventionHint(cloud),
+          evidence: `The ${byTag ? "Name tag" : "name"} "${neutralizeCapped(name, MAX_CONVENTION_NAME)}" of ${at} ${problem}.`,
+          remediation_hint: byTag ? nameTagHint : offConventionHint(cloud),
         }),
       );
     }
