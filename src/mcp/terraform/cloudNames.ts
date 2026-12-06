@@ -1,10 +1,13 @@
 /**
  * `name-invalid` and `name-off-convention`: the cloud name a resource is given
  * (its `name` argument), checked against the vendor's rules and the team's
- * convention. Azure and Google Cloud; the data is `@arkwarden/nomenclature`,
- * read from Microsoft's naming pages and Google's API reference. The argument
- * that holds the cloud name is the entry's `name_attribute` (`name`, or
- * `project_id`, `account_id`, `role_id` for some Google types).
+ * convention. Azure, Google Cloud and AWS; the data is `@arkwarden/nomenclature`,
+ * read from Microsoft's naming pages, Google's API reference and AWS's API
+ * models. The argument that holds the cloud name is the entry's
+ * `name_attribute` (`name`, or `project_id`, `account_id`, `role_id` for
+ * some Google types, `bucket` or `function_name` for some AWS types). An AWS
+ * type named only by its `Name` tag (`tags.Name`, as for `aws_instance`)
+ * has no rules and no argument to read, so it is not checked.
  *
  * OFF UNLESS THE REPOSITORY HAS A `naming:` BLOCK ([[namingPolicy]]).
  *
@@ -24,6 +27,7 @@
  *     resource the plan shows as new.
  */
 
+import { awsResource } from "@arkwarden/nomenclature/aws";
 import { azureResource } from "@arkwarden/nomenclature/azure";
 import { abbreviationFor, checkName } from "@arkwarden/nomenclature/check";
 import { googleResource } from "@arkwarden/nomenclature/google";
@@ -59,14 +63,21 @@ interface Cloud {
   vendor: string;
   /** the cloud that refuses a bad name */
   name: string;
-  /** the preset that asks for this vendor's abbreviations, and where they come from */
-  preset: NamingPreset;
+  /** the preset that asks for this vendor's abbreviations, and where they come from; null when it publishes none */
+  preset: NamingPreset | null;
   framework: string;
   /** the vendor's rule in one line, for the remediation hint */
   ruleText: (rules: NameRules) => string;
 }
 
 const sentence = (s: string): string => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
+/** A length and a character rule stated in whole sentences, often the same ones: say each once. */
+function statedRule(length: string, chars: string): string {
+  if (length === "" || chars.includes(length)) return sentence(chars);
+  if (length.includes(chars)) return sentence(length);
+  return `${sentence(length)} ${sentence(chars)}`;
+}
 
 const AZURE: Cloud = {
   lookup: azureResource,
@@ -84,18 +95,27 @@ const GOOGLE: Cloud = {
   name: "Google Cloud",
   preset: "google-blueprint",
   framework: "enterprise foundations blueprint",
-  // Google states both in whole sentences, often the same ones: say each once.
-  ruleText: ({ length_text: length, allowed_characters: chars }) => {
-    if (length === "" || chars.includes(length)) return sentence(chars);
-    if (length.includes(chars)) return sentence(length);
-    return `${sentence(length)} ${sentence(chars)}`;
-  },
+  ruleText: ({ length_text: length, allowed_characters: chars }) => statedRule(length, chars),
+};
+
+const AWS: Cloud = {
+  lookup: awsResource,
+  vendor: "AWS",
+  name: "AWS",
+  preset: null,
+  framework: "",
+  // The models give a bare range ("1-64", "up to 256"); a curated entry quotes AWS's sentences.
+  ruleText: ({ length_text: length, allowed_characters: chars }) =>
+    /^(?:\d+-\d+|at least \d+|up to \d+)$/.test(length)
+      ? `Length ${length}.${chars === "" ? "" : ` ${sentence(chars)}`}`
+      : statedRule(length, chars),
 };
 
 /** The cloud a Terraform resource type belongs to, or null for one the scan does not cover. */
 function cloudOf(type: string): Cloud | null {
   if (type.startsWith("azurerm_")) return AZURE;
   if (type.startsWith("google_")) return GOOGLE;
+  if (type.startsWith("aws_")) return AWS;
   return null;
 }
 
@@ -130,6 +150,20 @@ const SEPARATORS = /[-_.]/;
 const WORD = "[a-z0-9]{1,64}";
 /** The longest name the convention check reads: it is matched against text from the reviewed pull request, and a longer name is already beyond what a team convention describes. */
 const MAX_CONVENTION_NAME = 128;
+/** The longest name the vendor's pattern is run against when its rule states no maximum. */
+const MAX_PATTERN_NAME = 1024;
+
+/**
+ * The entry to check a name against. A name already longer than the rule allows
+ * (or than any cloud name) is reported for its length alone: the pattern, from a
+ * vendor's model, never runs on unbounded text from the reviewed pull request.
+ */
+function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
+  const rules = entry.rules;
+  if (!rules || rules.pattern === null) return entry;
+  if ([...name].length <= (rules.max_length ?? MAX_PATTERN_NAME)) return entry;
+  return { ...entry, rules: { ...rules, pattern: null } };
+}
 
 /**
  * What the convention expects of this name, or null when it holds or this
@@ -147,7 +181,7 @@ function conventionProblem(
   const abbr = abbreviationFor(entry, args);
   if (policy.pattern !== null) {
     if (policy.pattern.includes("{abbr}") && abbr === null) return null;
-    // Azure resources carry `location`; Google resources `location` or `region`.
+    // Azure resources carry `location`; Google and AWS resources `location` or `region`.
     const where = typeof args.location === "string" ? args.location : args.region;
     const location = typeof where === "string" ? where.toLowerCase().replace(/\s+/g, "") : null;
     const regionCode =
@@ -190,7 +224,7 @@ function conventionProblem(
     const envs = policy.env.length > 0 ? `; {env} is one of ${policy.env.join(", ")}` : "";
     return `does not follow the convention \`${shown}\`${envs}`;
   }
-  if (policy.presets.includes(cloud.preset)) {
+  if (cloud.preset !== null && policy.presets.includes(cloud.preset)) {
     if (abbr === null) return null;
     const lower = name.toLowerCase();
     if (lower.split(/[-_.]+/).includes(abbr)) return null;
@@ -246,7 +280,7 @@ export function scanCloudNames(
       const line = block.bodyLine + nameEntry.bodyLine - 1;
       const at = `\`${type}.${label}\``;
 
-      const violations = checkName(entry, name);
+      const violations = checkName(boundedEntry(entry, name), name);
       if (violations !== null && violations.length > 0) {
         concerns.push(
           buildConcern({
