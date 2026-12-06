@@ -150,7 +150,7 @@ const SEPARATORS = /[-_.]/;
 const WORD = "[a-z0-9]{1,64}";
 /** The longest name the convention check reads: it is matched against text from the reviewed pull request, and a longer name is already beyond what a team convention describes. */
 const MAX_CONVENTION_NAME = 128;
-/** The longest name the vendor's pattern is run against when its rule states no maximum. */
+/** The longest name a vendor's pattern is ever run against, whatever maximum its rule states. */
 const MAX_PATTERN_NAME = 1024;
 
 /**
@@ -161,7 +161,8 @@ const MAX_PATTERN_NAME = 1024;
 function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
   const rules = entry.rules;
   if (!rules || rules.pattern === null) return entry;
-  if ([...name].length <= (rules.max_length ?? MAX_PATTERN_NAME)) return entry;
+  if ([...name].length <= Math.min(rules.max_length ?? MAX_PATTERN_NAME, MAX_PATTERN_NAME))
+    return entry;
   return { ...entry, rules: { ...rules, pattern: null } };
 }
 
