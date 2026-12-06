@@ -58,6 +58,11 @@ describe("collectCloudCredentials", () => {
     "OPENAI_API_KEY",
     "AWS_BEARER_TOKEN_BEDROCK",
     "AWS_REGION",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "ANTHROPIC_SERVICE_ACCOUNT_ID",
+    "ANTHROPIC_WORKSPACE_ID",
   ];
   const saved: Record<string, string | undefined> = {};
   for (const k of touched) saved[k] = process.env[k];
@@ -90,5 +95,19 @@ describe("collectCloudCredentials", () => {
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.AWS_BEARER_TOKEN_BEDROCK).toBeUndefined();
+  });
+
+  it("drops the Anthropic federation settings and the token file path", () => {
+    process.env.AWS_ACCESS_KEY_ID = "akia";
+    process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+    process.env.ANTHROPIC_ORGANIZATION_ID = "org-456";
+    process.env.ANTHROPIC_IDENTITY_TOKEN_FILE = "/tmp/runner/identity-token";
+    process.env.ANTHROPIC_SERVICE_ACCOUNT_ID = "svac_1";
+    process.env.ANTHROPIC_WORKSPACE_ID = "wrkspc_1";
+
+    const env = collectCloudCredentials();
+    expect(env.AWS_ACCESS_KEY_ID).toBe("akia");
+    expect(Object.keys(env).filter((k) => k.startsWith("ANTHROPIC_"))).toEqual([]);
+    expect(JSON.stringify(env)).not.toContain("identity-token");
   });
 });

@@ -24,6 +24,8 @@ const ENV_KEYS_TO_STRIP = [
   /^VERTEX_SERVICE_ACCOUNT_JSON$/,
   /^VERTEX_LOCATION$/,
   /^VERTEX_MODEL_ID$/,
+  /^ANTHROPIC_FEDERATION_RULE_ID$/,
+  /^ANTHROPIC_ORGANIZATION_ID$/,
 ];
 
 beforeEach(() => {
@@ -118,6 +120,36 @@ describe("validateAgentApiKey — claude (static Anthropic check)", () => {
     ).not.toThrow();
   });
 
+  it("passes on workload identity federation alone, with no key", () => {
+    process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+    process.env.ANTHROPIC_ORGANIZATION_ID = "org-456";
+    expect(() =>
+      validateAgentApiKey({
+        agent: claude,
+        model: "anthropic/claude-opus-4-7",
+        authorized: new Set(),
+        owner,
+        name,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateAgentApiKey({ agent: claude, model: undefined, authorized: new Set(), owner, name }),
+    ).not.toThrow();
+  });
+
+  it("does not count half a federation config as a credential", () => {
+    process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+    expect(() =>
+      validateAgentApiKey({
+        agent: claude,
+        model: "anthropic/claude-opus-4-7",
+        authorized: new Set(),
+        owner,
+        name,
+      }),
+    ).toThrow("no API key found");
+  });
+
   it("throws when neither Anthropic credential is set", () => {
     expect(() =>
       validateAgentApiKey({
@@ -210,6 +242,15 @@ describe("isByokSetupError", () => {
   const slugRefusal =
     'VERTEX_MODEL_ID env var is required when the model is set to "vertex/byok". set it…';
   const validator = "Bedrock model selected but required configuration is missing: AWS_REGION.";
+
+  it("matches the federation setup errors, so a PR comment carries them", () => {
+    expect(
+      isByokSetupError(
+        "Anthropic federation is not set up: the job has no OIDC request credentials.",
+      ),
+    ).toBe(true);
+    expect(isByokSetupError("see: Anthropic federation is not set up: quoted")).toBe(false);
+  });
 
   it("matches both setup layers from character zero", () => {
     expect(isByokSetupError(slugRefusal)).toBe(true);
@@ -429,6 +470,21 @@ describe("isApiKeyAuthError", () => {
     // generic auth chatter (e.g. a customer test suite in agent stderr) must not
     // match — only the anchored "Failed to authenticate. API Error:" shape does
     expect(isApiKeyAuthError("Failed to authenticate with internal-service")).toBe(false);
+  });
+});
+
+describe("formatApiKeyErrorSummary — keyless", () => {
+  it("does not tell a federation run to rotate a key it does not have", () => {
+    process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+    process.env.ANTHROPIC_ORGANIZATION_ID = "org-456";
+    const msg = formatApiKeyErrorSummary({
+      owner: "acme",
+      name: "repo",
+      raw: "Failed to authenticate. API Error: 401 authentication_error",
+    });
+    expect(msg).toContain("workload identity federation");
+    expect(msg).toContain("no API key to rotate");
+    expect(msg).not.toContain("Rotate the key");
   });
 });
 

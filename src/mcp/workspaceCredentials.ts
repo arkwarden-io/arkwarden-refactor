@@ -35,6 +35,7 @@
 import { type Dirent, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 import { ancestorsOf, SEAL_FAILED_STATUS, shSingleQuote, within } from "#app/mcp/sandboxSeal";
+import { FEDERATION_TOKEN_FILE_ENV } from "#app/utils/agent/federationEnv";
 
 /** Environment variables that hold the path of a credential file or directory. */
 export const CREDENTIAL_POINTER_VARS: readonly string[] = [
@@ -51,6 +52,8 @@ export const CREDENTIAL_POINTER_VARS: readonly string[] = [
   "AZURE_CONFIG_DIR",
   "AZURE_FEDERATED_TOKEN_FILE",
   "ARM_OIDC_TOKEN_FILE_PATH",
+  // Anthropic workload identity federation: the job's OIDC token the action keeps fresh
+  FEDERATION_TOKEN_FILE_ENV,
   // cluster, container, GitHub CLI, npm and Terraform client configs
   "KUBECONFIG",
   "DOCKER_CONFIG",

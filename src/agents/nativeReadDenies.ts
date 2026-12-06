@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
+import { FEDERATION_TOKEN_FILE_ENV } from "#app/utils/agent/federationEnv";
 
 /**
  * Paths the agent's NATIVE file tools (Read, Grep, Glob, Edit, Write) must not
@@ -70,6 +71,10 @@ export function runnerDenyPaths(env: NodeJS.ProcessEnv, agentTmp?: string): Runn
     const value = env[name];
     if (value && isAbsolute(value)) files.add(value);
   }
+
+  // the job's OIDC token for Anthropic, wherever the workflow or the action put it
+  const federationToken = env[FEDERATION_TOKEN_FILE_ENV];
+  if (federationToken && isAbsolute(federationToken)) files.add(federationToken);
 
   const runnerTemp = env.RUNNER_TEMP;
   if (runnerTemp && isAbsolute(runnerTemp)) {

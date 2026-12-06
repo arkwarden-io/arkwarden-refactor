@@ -29,7 +29,8 @@ const retryState = vi.hoisted(() => ({
     | undefined,
 }));
 
-vi.mock("@arkwarden/core/retry", () => ({
+vi.mock("@arkwarden/core/retry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/core/retry")>()),
   retry: vi.fn(
     async (
       fn: () => Promise<unknown>,

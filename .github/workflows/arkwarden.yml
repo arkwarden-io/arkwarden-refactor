@@ -42,9 +42,12 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      # id-token: write   # uncomment ONLY if you use the cloud plan gate
-      #                    # (OIDC role assumption). Off by default so a run
-      #                    # can't mint OIDC tokens it doesn't need.
+      # The job's OIDC token is what Anthropic exchanges for a short-lived access
+      # token (workload identity federation), so no model key is stored. The
+      # action keeps the OIDC request variables out of the agent's environment.
+      # This is also the permission the cloud plan gate's OIDC role assumption
+      # needs. Granted to this job only.
+      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,21 +63,30 @@ jobs:
         # Pin to a release tag (auto-updates within the major) or, for stricter
         # supply-chain control, a full commit SHA. NEVER use @main: it is a
         # mutable ref, so a compromise of the branch would run arbitrary code
-        # here with the secret(s) below.
+        # here with the credential(s) below.
         uses: arkwarden-io/arkwarden-refactor@main
         with:
           mode: ${{ inputs.mode }}
         env:
-          # Model provider key — set the ONE for the provider you use and delete
-          # the rest. Add any other secrets your run needs here (e.g. cloud
-          # credentials for terraform_plan; prefer OIDC role assumption over
-          # static keys). Supplying keys you don't use only widens exposure.
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Model credential — keyless Anthropic through workload identity
+          # federation. These two are identifiers, not secrets, so they are
+          # repository VARIABLES, set after applying the Anthropic organization
+          # stack that creates the federation rule (limited to this repository
+          # on main). Do NOT also set ANTHROPIC_API_KEY: the action refuses to
+          # run with both, because the key would silently win. To use a stored
+          # key or another provider instead, replace these two lines with ONE
+          # of the secrets below and delete the rest. Add any other secrets your
+          # run needs here (e.g. cloud credentials for terraform_plan; prefer
+          # OIDC role assumption over static keys). Supplying keys you don't use
+          # only widens exposure.
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           # No evidence-signing key here, on purpose. This job runs an agent with a
           # shell from an unreleased ref, and anything in its environment can be
           # read back by code running as the runner user. The release signing key
           # stays in the `release` workflow; this job's artefacts record
           # "signature": null.
+          # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           # GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

@@ -1,5 +1,6 @@
 import { resolveEnv } from "@arkwarden/core/secrets";
 import { isCredentialPointerName } from "#app/mcp/workspaceCredentials";
+import { isFederationEnvName } from "#app/utils/agent/federationEnv";
 
 /**
  * The environment of the sandboxed shell and of the lifecycle hooks that run in it.
@@ -19,6 +20,8 @@ import { isCredentialPointerName } from "#app/mcp/workspaceCredentials";
  * helper), which the sandbox's mounts and the file-tool denies are for. The variables that
  * point at such a file (`GOOGLE_APPLICATION_CREDENTIALS`, `AWS_SHARED_CREDENTIALS_FILE`, ...)
  * are dropped here too, and the files themselves are hidden (`workspaceCredentials.ts`).
+ * The Anthropic federation variables go the same way: the token file's path, and the rule and
+ * organisation ids that name what the file's token can be exchanged for.
  */
 const PUBLISH_CREDENTIAL_NAME = new RegExp(
   `^(?:${[
@@ -59,7 +62,10 @@ export function isPublishCredentialName(name: string): boolean {
 export function shellEnv(mode: "inherit" | "restricted"): Record<string, string | undefined> {
   return Object.fromEntries(
     Object.entries(resolveEnv(mode)).filter(
-      ([name]) => !isPublishCredentialName(name) && !isCredentialPointerName(name),
+      ([name]) =>
+        !isPublishCredentialName(name) &&
+        !isCredentialPointerName(name) &&
+        !isFederationEnvName(name),
     ),
   );
 }

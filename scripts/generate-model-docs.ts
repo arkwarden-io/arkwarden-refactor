@@ -88,8 +88,11 @@ export function renderModelDocs(): string {
   lines.push("");
   lines.push("### Agent harness routing");
   lines.push("");
-  lines.push("- `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY` or");
-  lines.push("  `CLAUDE_CODE_OAUTH_TOKEN`) run on the **Claude Code** harness.");
+  lines.push("- `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY`,");
+  lines.push(
+    "  `CLAUDE_CODE_OAUTH_TOKEN`, or [workload identity federation](#keyless-anthropic-workload-identity-federation))",
+  );
+  lines.push("  run on the **Claude Code** harness.");
   lines.push("- Everything else runs on the **OpenCode** harness.");
   lines.push("- `ARKWARDEN_AGENT=claude|opencode` overrides the routing.");
   lines.push("");
@@ -121,6 +124,126 @@ export function renderModelDocs(): string {
   lines.push("`eu.anthropic.claude-opus-4-8`) or `VERTEX_MODEL_ID` (a Vertex Model Garden");
   lines.push("id). Anthropic ids route to the Claude Code harness; everything else goes");
   lines.push("through OpenCode's `amazon-bedrock` / `google-vertex` provider.");
+  lines.push("");
+
+  lines.push("### Amazon Bedrock without a stored key");
+  lines.push("");
+  lines.push("Prefer short-lived AWS credentials from GitHub's OIDC token over a long-lived");
+  lines.push(
+    "`AWS_BEARER_TOKEN_BEDROCK`. [`aws-actions/configure-aws-credentials`](https://github.com/aws-actions/configure-aws-credentials)",
+  );
+  lines.push("assumes an IAM role that trusts your repository and exports");
+  lines.push(
+    "`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, which the harness",
+  );
+  lines.push(
+    "reads as they are. Nothing is stored in GitHub, and the keys lapse with the job. The",
+  );
+  lines.push("bearer token is the fallback for when you cannot assume a role.");
+  lines.push("");
+  lines.push("```yaml");
+  lines.push("permissions:");
+  lines.push("  contents: read");
+  lines.push("  id-token: write # lets the job assume the AWS role");
+  lines.push("steps:");
+  lines.push("  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1");
+  lines.push(
+    "  - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4",
+  );
+  lines.push("    with:");
+  lines.push("      role-to-assume: arn:aws:iam::123456789012:role/arkwarden-bedrock");
+  lines.push("      aws-region: eu-west-2");
+  lines.push("  - uses: arkwarden-io/arkwarden-refactor@v0.1");
+  lines.push("    env:");
+  lines.push("      AWS_REGION: eu-west-2");
+  lines.push("      BEDROCK_MODEL_ID: eu.anthropic.claude-opus-4-8");
+  lines.push("```");
+  lines.push("");
+  lines.push(
+    "The role needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the",
+  );
+  lines.push("model's inference profile and its underlying foundation models.");
+  lines.push("");
+  lines.push("## Keyless Anthropic (workload identity federation)");
+  lines.push("");
+  lines.push(
+    "To use Anthropic's API without a stored `ANTHROPIC_API_KEY`, register GitHub Actions as an",
+  );
+  lines.push("identity provider in your Anthropic organization and add a federation rule for your");
+  lines.push(
+    "repository. The job's OIDC token is then exchanged for a short-lived Anthropic access",
+  );
+  lines.push(
+    "token. [`examples/anthropic-federation`](https://github.com/arkwarden-io/arkwarden-refactor/tree/main/examples/anthropic-federation)",
+  );
+  lines.push(
+    "sets the organization side up with Terraform (the `anthropics/anthropic` provider); it outputs",
+  );
+  lines.push("the two ids below.");
+  lines.push("");
+  lines.push("Set `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID` as repository");
+  lines.push(
+    "**variables** (they are identifiers, not secrets), give the job `id-token: write`, and",
+  );
+  lines.push("leave `ANTHROPIC_API_KEY` out:");
+  lines.push("");
+  lines.push("```yaml");
+  lines.push("jobs:");
+  lines.push("  arkwarden:");
+  lines.push("    runs-on: ubuntu-latest");
+  lines.push("    permissions:");
+  lines.push("      contents: read");
+  lines.push("      id-token: write # the job's OIDC token is what Anthropic exchanges");
+  lines.push("    steps:");
+  lines.push("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1");
+  lines.push("      - uses: arkwarden-io/arkwarden-refactor@v0.1");
+  lines.push("        env:");
+  lines.push(`          ANTHROPIC_FEDERATION_RULE_ID: \${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}`);
+  lines.push(`          ANTHROPIC_ORGANIZATION_ID: \${{ vars.ANTHROPIC_ORGANIZATION_ID }}`);
+  lines.push("```");
+  lines.push("");
+  lines.push("What the action does when both variables are set:");
+  lines.push("");
+  lines.push(
+    "- It mints the job's GitHub OIDC token (audience `https://api.anthropic.com`) into a",
+  );
+  lines.push(
+    "  private file in the runner's temp directory and sets `ANTHROPIC_IDENTITY_TOKEN_FILE`",
+  );
+  lines.push("  to it. Claude Code reads that file and does the exchange itself.");
+  lines.push(
+    "- GitHub's token lasts about five minutes, so it replaces the file every two minutes and",
+  );
+  lines.push("  before each process it starts, for the whole run, then deletes it.");
+  lines.push(
+    "- It stops the run, before any model call, if `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or",
+  );
+  lines.push(
+    "  `CLAUDE_CODE_OAUTH_TOKEN` is also set (Claude Code ranks each of them above federation and",
+  );
+  lines.push("  would ignore it) or if the job lacks `id-token: write`.");
+  lines.push(
+    "- It does this only for a run that calls Anthropic through Claude Code: not on a model from",
+  );
+  lines.push("  another provider, and not on the managed model proxy, which brings its own token.");
+  lines.push(
+    "- The shell and `terraform plan` never see the file or the two variables, and the agent's",
+  );
+  lines.push("  file tools cannot read the file.");
+  lines.push("");
+  lines.push(
+    "`ANTHROPIC_WORKSPACE_ID` (which workspace to use when a rule is enabled in several) and",
+  );
+  lines.push(
+    "`ANTHROPIC_SERVICE_ACCOUNT_ID` are optional and pass straight through to Claude Code.",
+  );
+  lines.push("To mint the token yourself, set");
+  lines.push(
+    "`ANTHROPIC_IDENTITY_TOKEN_FILE`; the action then leaves the file alone. See Anthropic's",
+  );
+  lines.push(
+    "[GitHub Actions federation guide](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions).",
+  );
   lines.push("");
 
   return `${lines.join("\n")}\n`;

@@ -98,6 +98,13 @@ describe("credentialPointerPaths", () => {
     ]);
   });
 
+  it("hides the Anthropic federation token file the action keeps fresh", () => {
+    expect(
+      credentialPointerPaths({ ANTHROPIC_IDENTITY_TOKEN_FILE: "/runner/temp/wif/identity-token" }),
+    ).toEqual(["/runner/temp/wif/identity-token"]);
+    expect(isCredentialPointerName("ANTHROPIC_IDENTITY_TOKEN_FILE")).toBe(true);
+  });
+
   it("names every variable it reads as one the shell's environment drops", () => {
     for (const name of CREDENTIAL_POINTER_VARS) expect(isCredentialPointerName(name)).toBe(true);
     expect(isCredentialPointerName("google_application_credentials")).toBe(true);

@@ -104,6 +104,10 @@ import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
+import {
+  hasAnthropicFederationSession,
+  refreshAnthropicFederationToken,
+} from "#app/utils/agent/anthropicFederation";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import {
   hasManagedProxySession,
@@ -1137,10 +1141,14 @@ function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
   const sessionId = state.sessionId;
   const retryableTransient =
     state.syntheticStopFailure && isRetryableApiStatus(state.lastApiErrorStatus);
-  // A 401 is only worth a retry on the managed route, where it means the one-hour proxy
-  // token ran out mid-run. On a BYO key it is a bad key and resuming would replay it.
+  // A 401 is only worth a retry where the token is one the engine can mint again: on the managed
+  // route it means the one-hour proxy token ran out mid-run, and under Anthropic federation the
+  // job's OIDC token in the file had lapsed when it was exchanged. On a BYO key it is a bad key
+  // and resuming would replay it.
   const authFailure =
-    state.syntheticStopFailure && state.lastApiErrorStatus === 401 && hasManagedProxySession();
+    state.syntheticStopFailure &&
+    state.lastApiErrorStatus === 401 &&
+    (hasManagedProxySession() || hasAnthropicFederationSession());
 
   if (exitCode !== 0) {
     const errorContext = state.lastProviderError ? ` (${state.lastProviderError})` : "";
@@ -1715,6 +1723,9 @@ export const claude = agent({
 
     // A token minted before a long prep stage may be close to its hour; spawn on a fresh one.
     await refreshManagedProxyToken();
+    // Keyless Anthropic: the file holds a GitHub OIDC token that lives about five minutes, and a
+    // token that carries a `jti` is exchanged once, so every process gets a freshly minted one.
+    await refreshAnthropicFederationToken();
     // PWD is pinned to the repo dir — see baseAgentEnv for why.
     const env: NodeJS.ProcessEnv = baseAgentEnv(homeEnv, repoDir);
     // Claude Code auto-compacts the session at its detected model window: 200K
@@ -1865,14 +1876,17 @@ export const claude = agent({
       }
       if (authRetry) {
         authRetried = true;
-        if (!(await refreshManagedProxyToken({ force: true }))) {
-          log.info(
-            "» the managed-model token was refused and could not be re-minted; not resuming",
-          );
+        const keyless = hasAnthropicFederationSession();
+        const credential = keyless ? "Anthropic federation token" : "managed-model token";
+        const reminted = keyless
+          ? await refreshAnthropicFederationToken()
+          : await refreshManagedProxyToken({ force: true });
+        if (!reminted) {
+          log.info(`» the ${credential} was refused and could not be re-minted; not resuming`);
           break;
         }
         log.info(
-          `» the managed-model token was refused (401) — re-minted it, resuming session ${resumeSessionId}`,
+          `» the ${credential} was refused (401) — re-minted it, resuming session ${resumeSessionId}`,
         );
       } else {
         log.info(
@@ -1880,6 +1894,7 @@ export const claude = agent({
         );
         await sleep(delayMs);
         await refreshManagedProxyToken();
+        await refreshAnthropicFederationToken();
       }
       const attempt = await runClaude({
         ...runParams,
@@ -1938,6 +1953,7 @@ export const claude = agent({
       if (ctx.toolState.diffCoverage) ctx.toolState.diffCoverage.coveragePreflightRan = true;
       ctx.toolState.findingAuditNudged = true;
       await refreshManagedProxyToken();
+      await refreshAnthropicFederationToken();
       const graceResult = await runClaude({
         ...runParams,
         env: withCurrentToken(),

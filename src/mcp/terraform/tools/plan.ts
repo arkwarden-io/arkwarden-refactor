@@ -26,6 +26,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { skipResult } from "#app/mcp/terraform/types";
+import { FEDERATION_ENV_NAMES } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
 import { readRawEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -218,10 +219,14 @@ const CLOUD_CRED_NAMES = new Set([
 // `AZURE_OPENAI_*` matches `AZURE_`. NB `AWS_REGION` (also a Bedrock env var) is
 // a legitimate cloud/terraform setting and is intentionally NOT denied. Keep in
 // sync with the provider `envVars` in @arkwarden/models/catalog.
+// The Anthropic federation variables (the token file and the rule/organisation it is
+// exchanged under) match no prefix today; they are named so a prefix added later cannot
+// carry the job's Anthropic identity into a terraform child.
 const LLM_CRED_DENY = new Set([
   "AWS_BEARER_TOKEN_BEDROCK",
   "AZURE_OPENAI_API_KEY",
   "AZURE_OPENAI_ENDPOINT",
+  ...FEDERATION_ENV_NAMES,
 ]);
 
 export function collectCloudCredentials(): Record<string, string> {

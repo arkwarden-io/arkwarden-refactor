@@ -18,13 +18,19 @@ import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
 import { findReviewOfHead, runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
+import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
+import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
 import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { markRunTerminalReported } from "#app/utils/cloud/runTerminalStatus";
 import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { resolveBody } from "#app/utils/github/body";
-import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
+import {
+  createOctokit,
+  readOidcCreds,
+  writeGitHubUsageSummaryToFile,
+} from "#app/utils/github/github";
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { getMcpTokenRefresh, resolveTokens } from "#app/utils/github/token";
 import { resolveRun } from "#app/utils/github/workflow";
@@ -127,6 +133,9 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // /proc/<pid>/environ; this drops the in-memory copy and unsets them where a run was not
   // started that way (Windows, `arkwarden-refactor gha` invoked directly). inheritEnv() also denies
   // the pair, so this is defence in depth.
+  // keyless Anthropic mints its token from the same request credentials, and re-mints it every
+  // couple of minutes, so it takes its copy now (in memory only, like keyless signing does).
+  const federationOidc = readOidcCreds();
   dropOidcCreds();
 
   // create octokit with MCP token for GitHub API calls. the refresh fn lets it
@@ -205,6 +214,20 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     });
     vertexCredentials = routed.vertexCredentials;
     const { agent, resolvedModel } = routed;
+
+    // Keyless Anthropic (workload identity federation): mint the job's OIDC token into a private
+    // file and keep it fresh until the run ends. After the model is routed, because only the route
+    // knows whether Claude Code will call Anthropic with it (not on opencode, another provider's
+    // model, or the managed proxy's own `ANTHROPIC_AUTH_TOKEN`). Still before any model call, so a
+    // missing `id-token` permission or a stray API key fails here, in words, rather than at a 401.
+    await using _anthropicFederation = await startAnthropicFederation({
+      creds: federationOidc,
+      route: {
+        agent: agent.name,
+        model: resolvedModel,
+        managedProxy: hasManagedProxySession(),
+      },
+    });
 
     // Phase 3, first half — git, package-manager pin, setup hook, and the
     // ToolContext with its server fields still blank. The context reaches the

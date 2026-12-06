@@ -5,6 +5,7 @@ import {
   VERTEX_MODEL_ID_ENV,
 } from "@arkwarden/models/catalog";
 import { DOC_LINKS, PRODUCT_NAME } from "#app/brand";
+import { FEDERATION_SETUP_MARKER, hasAnthropicFederation } from "#app/utils/agent/federationEnv";
 import {
   isOpenAiCompatibleRoute,
   OPENAI_COMPATIBLE_API_KEY_ENV,
@@ -35,7 +36,7 @@ const BYOK_CONFIG_MARKER = "selected but required configuration is missing:";
  * a regex metacharacter, so both interpolate literally.
  */
 const BYOK_SETUP_PATTERN = new RegExp(
-  `^(?:[A-Z][A-Z0-9_]+ ${BYOK_SLUG_MARKER}|[A-Z][\\w-]*(?: [\\w-]+){0,3} ${BYOK_CONFIG_MARKER})`,
+  `^(?:[A-Z][A-Z0-9_]+ ${BYOK_SLUG_MARKER}|[A-Z][\\w-]*(?: [\\w-]+){0,3} ${BYOK_CONFIG_MARKER}|${FEDERATION_SETUP_MARKER})`,
 );
 
 /**
@@ -169,7 +170,8 @@ function hasClaudeProviderAuth(): boolean {
   return (
     hasEnvVar("ANTHROPIC_API_KEY") ||
     hasEnvVar("ANTHROPIC_AUTH_TOKEN") ||
-    hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN")
+    hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN") ||
+    hasAnthropicFederation()
   );
 }
 
@@ -398,6 +400,15 @@ export function formatApiKeyErrorSummary(params: {
       `- Bedrock \`AWS_BEARER_TOKEN_BEDROCK\` — re-issue the bearer, or switch to \`AWS_ACCESS_KEY_ID\`/\`AWS_SECRET_ACCESS_KEY\`.`,
       "",
       `[Update repo secret →](${githubSecretsUrl}) · [Setup docs →](${DOC_LINKS.providerKeys}) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
+    ].join("\n");
+  }
+
+  // keyless: there is no key to rotate. Anthropic refused the token exchange or the token.
+  if (hasAnthropicFederation()) {
+    return [
+      `**Anthropic rejected the workload identity federation credential (401/403).** There is no API key to rotate: check that the federation rule matches this repository and ref, that \`ANTHROPIC_FEDERATION_RULE_ID\` and \`ANTHROPIC_ORGANIZATION_ID\` are the rule's own ids, and that the rule is attached to a workspace.`,
+      "",
+      `[Setup docs →](${DOC_LINKS.providerKeys}) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
     ].join("\n");
   }
 
