@@ -663,7 +663,7 @@ describe("ListRemediationPrsTool", () => {
   });
 
   describe("outsider-written commit text", () => {
-    const remediationPr = [
+    const remediationPr = (user?: { login: string; type: string }) => [
       {
         number: 5,
         html_url: "u5",
@@ -671,10 +671,11 @@ describe("ListRemediationPrsTool", () => {
         head: { ref: "remediate/ccc", repo: { id: 1 } },
         base: { ref: "main", repo: { id: 1 } },
         labels: [],
+        user: user ?? { login: "arkwarden[bot]", type: "Bot" },
       },
     ];
-    const listWith = async (commits: unknown[]) => {
-      const ctx = makeCtx(remediationPr, {
+    const listWith = async (commits: unknown[], opener?: { login: string; type: string }) => {
+      const ctx = makeCtx(remediationPr(opener), {
         "remediate/ccc": { ahead_by: commits.length, behind_by: 0, commits },
       });
       await execText(ListRemediationPrsTool(ctx))({}, {});
@@ -712,6 +713,43 @@ describe("ListRemediationPrsTool", () => {
       ]);
       expect(toolState.untrustedTextReason).toBeUndefined();
     });
+
+    it("marks the run for a commit that claims the bot on a pull request the bot did not open", async () => {
+      const claimsBot = [
+        {
+          author: null,
+          commit: {
+            author: { name: "arkwarden[bot]", email: "arkwarden[bot]@users.noreply.github.com" },
+          },
+        },
+      ];
+      const byPerson = await listWith(claimsBot, { login: "mallory", type: "User" });
+      expect(byPerson.untrustedTextReason).toMatch(
+        /commits of pull request #5 written by an unknown author/,
+      );
+      const byOtherBot = await listWith(claimsBot, { login: "dependabot[bot]", type: "Bot" });
+      expect(byOtherBot.untrustedTextReason).toBeDefined();
+    });
+
+    it("leaves the run unmarked for the engine's unsigned commits on a pull request it opened", async () => {
+      const toolState = await listWith([
+        {
+          author: null,
+          commit: {
+            author: { name: "arkwarden[bot]", email: "arkwarden[bot]@users.noreply.github.com" },
+          },
+        },
+        { author: { login: "arkwarden[bot]" } },
+      ]);
+      expect(toolState.untrustedTextReason).toBeUndefined();
+    });
+
+    it("does not let the bot's pull request vouch for a commit that claims somebody else", async () => {
+      const toolState = await listWith([
+        { author: { login: "alice" }, commit: { author: { name: "alice" } } },
+      ]);
+      expect(toolState.untrustedTextReason).toMatch(/unknown author/);
+    });
   });
 
   it("reads the head SHA's checks and refreshes a base-current PR whose CI is red", async () => {
@@ -733,6 +771,7 @@ describe("ListRemediationPrsTool", () => {
     const ctx = {
       repo: { owner: "o", name: "r" },
       payload: {},
+      toolState: initToolState({ progressComment: undefined }),
       octokit: {
         paginate: vi.fn(async () => openPrs),
         rest: {
@@ -785,6 +824,7 @@ describe("ListRemediationPrsTool", () => {
     const ctx = {
       repo: { owner: "o", name: "r" },
       payload: {},
+      toolState: initToolState({ progressComment: undefined }),
       octokit: {
         paginate: vi.fn(async () => openPrs),
         rest: {
@@ -816,6 +856,7 @@ describe("ListRemediationPrsTool", () => {
       const ctx = {
         repo: { owner: "o", name: "r" },
         payload: {},
+        toolState: initToolState({ progressComment: undefined }),
         octokit: {
           paginate: vi.fn(async () => [
             {
@@ -878,6 +919,7 @@ describe("ListRemediationPrsTool", () => {
     const ctx = {
       repo: { owner: "o", name: "r" },
       payload: {},
+      toolState: initToolState({ progressComment: undefined }),
       octokit: {
         paginate: vi.fn(async () => openPrs),
         rest: {

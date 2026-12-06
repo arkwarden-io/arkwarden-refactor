@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
-import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
+import { fenceThirdParty, noteReadRoot } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { resolveBodyAssets } from "#app/utils/github/body";
@@ -33,10 +33,11 @@ export function IssueInfoTool(ctx: GitHubToolContext) {
         githubToken: ctx.githubInstallationToken,
       });
 
-      await noteReadFrom(
+      await noteReadRoot(
         ctx,
         { login: data.user?.login, association: data.author_association, type: data.user?.type },
         `issue #${issue_number}`,
+        { number: issue_number, body: data.body },
       );
 
       // set issue context

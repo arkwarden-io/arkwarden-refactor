@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
-import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
+import { fenceThirdParty, noteReadFrom, noteReadRoot } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { resolveBodyAssets } from "#app/utils/github/body";
@@ -71,10 +71,11 @@ export function PullRequestInfoTool(ctx: GitHubToolContext) {
       const isFork = data.head.repo?.full_name !== data.base.repo.full_name;
       const closingIssues = graphqlResponse.repository.pullRequest.closingIssuesReferences.nodes;
 
-      await noteReadFrom(
+      await noteReadRoot(
         ctx,
         { login: data.user?.login, association: data.author_association, type: data.user?.type },
         `pull request #${pull_number}`,
+        { number: pull_number, body: data.body },
       );
 
       // the titles of the issues this PR closes are written by whoever opened those issues
