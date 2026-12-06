@@ -129,7 +129,7 @@ const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
  * along with the rest, and so is an object ID (a fork's PR commit is reachable by
  * its SHA on the base repository) or any ref outside heads/ and tags/.
  */
-export function rejectPullRefFetch(ref: string): void {
+function rejectPullRefFetch(ref: string): void {
   for (const part of ref.split(":")) {
     const unplussed = part.replace(/^\+/, "");
     const name = unplussed.replace(/^refs\//, "");
@@ -496,7 +496,7 @@ export function assertWritableMode(
  * resolves its remote branch later and applies {@link assertEngineBranchOnly}
  * itself.
  */
-export function assertRemoteWriteAllowed(
+function assertRemoteWriteAllowed(
   ctx: GitToolContext,
   toolName: string,
   target?: { kind: "branch" | "tag"; name: string; pushedByRun?: boolean },

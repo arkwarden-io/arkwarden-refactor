@@ -268,7 +268,7 @@ export function parseModel(
  * and `OPENCODE_PASSWORD` in v2), the username is always `opencode`, and the client sends
  * the matching header. Neither name reaches the shell: `*_PASSWORD` is dropped from its env.
  */
-export function opencodeServerAuth(password: string = randomBytes(24).toString("hex")): {
+function opencodeServerAuth(password: string = randomBytes(24).toString("hex")): {
   env: Record<string, string>;
   headers: Record<string, string>;
 } {

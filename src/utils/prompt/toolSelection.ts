@@ -23,12 +23,7 @@
  * and count as an opt-in, so existing workflows keep running unchanged. Pure.
  */
 
-import {
-  isLicenseGated,
-  isPermissive,
-  TOOL_LICENSES,
-  type ToolId,
-} from "#app/utils/setup/toolLicensing";
+import { isLicenseGated, TOOL_LICENSES, type ToolId } from "#app/utils/setup/toolLicensing";
 
 /** the parsed `tools_enabled` input: a base posture + per-tool overrides. */
 export interface ToolDirective {
@@ -250,5 +245,3 @@ export function scannerToolId(source: string): ToolId | null {
 }
 
 export type { ToolId };
-// re-exported so callers need only this module for the common path.
-export { isPermissive, TOOL_LICENSES };

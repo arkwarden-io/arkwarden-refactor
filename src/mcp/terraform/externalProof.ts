@@ -60,14 +60,6 @@ type StaticRuleStatus =
   /** the scanner that reads it did not run */
   | "unverifiable";
 
-export interface StaticProof {
-  concern_id: string;
-  file: string;
-  address: string | null;
-  rules: { rule: string; status: StaticRuleStatus }[];
-  verdict: "cleared" | "still_firing" | "suppressed" | "unverifiable" | "unproven";
-}
-
 /** A fix whose proof is the plan alone: no static rule reads what it changes. */
 interface PlanOnlyProof {
   concern_id: string;
@@ -75,7 +67,13 @@ interface PlanOnlyProof {
 }
 
 export interface ExternalProofs {
-  static: StaticProof[];
+  static: {
+    concern_id: string;
+    file: string;
+    address: string | null;
+    rules: { rule: string; status: StaticRuleStatus }[];
+    verdict: "cleared" | "still_firing" | "suppressed" | "unverifiable" | "unproven";
+  }[];
   planOnly: PlanOnlyProof[];
 }
 

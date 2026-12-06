@@ -41,7 +41,7 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { runnerEnv } from "#app/utils/processEnv";
 
-export const PUSH_DIGEST_SCHEMA = "arkwarden/push-plan/v1";
+const PUSH_DIGEST_SCHEMA = "arkwarden/push-plan/v1";
 /** the schema of the file the confirmations are written to in the signed evidence bundle */
 export const PUSH_CONFIRMATIONS_SCHEMA = "arkwarden/push-confirmations/v1";
 
@@ -56,7 +56,7 @@ export function confirmsPushIn(mode: string | undefined): boolean {
 }
 
 /** How long a person has to answer. The SDK's own default is 60 seconds. */
-export const ELICIT_TIMEOUT_MS = 5 * 60 * 1000;
+const ELICIT_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
  * Whether nobody can be asking: the GitHub Action or any CI. There the agent CLI may
@@ -68,11 +68,7 @@ export function isUnattendedRun(): boolean {
   return on(runnerEnv.GITHUB_ACTIONS) || on(runnerEnv.CI);
 }
 
-export type PushConfirmationOutcome =
-  | "accepted"
-  | "declined"
-  | "refused"
-  | "not_confirmed_by_elicitation";
+type PushConfirmationOutcome = "accepted" | "declined" | "refused" | "not_confirmed_by_elicitation";
 
 export interface PushConfirmation {
   outcome: PushConfirmationOutcome;
@@ -129,7 +125,7 @@ export type ElicitationHost = Pick<Context<any>, "client" | "elicit"> & {
 };
 
 /** Whether the client said, when it connected, that it answers form elicitation. */
-export function clientCanBeAsked(host: ElicitationHost | undefined): boolean {
+function clientCanBeAsked(host: ElicitationHost | undefined): boolean {
   return host?.clientCapabilities?.elicitation?.form !== undefined;
 }
 
