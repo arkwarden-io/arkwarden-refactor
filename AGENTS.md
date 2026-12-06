@@ -41,13 +41,12 @@ A `#app/*` module is warranted only when it BINDS something the package delibera
 a brand constant or an injected seam. Those that exist: `utils/{env,normalizeEnv,redact,version,
 packageManager,rangeDiff,keylessOidc,activity}`, `mcp/terraform/{signing,keyless,toolchainIntegrity,
 eidas}`, `agents/writePolicy` and `commands/verifyEvidence`. **Fix shared behaviour in the package, not in the
-binding** — adding logic to an adapter re-forks the code the packages exist to de-duplicate. Full
-seam list: `../docs/SHARED-PACKAGES.md` §6.1 (workspace-level, not in this repo).
+binding** — adding logic to an adapter re-forks the code the packages exist to de-duplicate.
 
 **Not everything moves, and that is deliberate.** `utils/github.ts`, `agents/{gateServer,
 claudePretoolGate}`, `buildWritePolicy`, the BYOK/managed model resolution path, the comment
 composers and `billingErrors` all stay here on purpose — harness-bound, product copy, or blocked by
-the entrypoint rule below. `../docs/SHARED-PACKAGES.md` §0 records the reason per module. Extract
+the entrypoint rule below. Each stays for one of those reasons. Extract
 where it is specifically useful; don't add a stub or a re-export to make the set look complete.
 
 **The guardrail boundary is security-critical.** `globToRegex` has ONE definition, in
