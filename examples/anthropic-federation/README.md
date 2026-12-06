@@ -1,0 +1,45 @@
+# Keyless Anthropic with workload identity federation
+
+Lets ArkWarden Refactor run against Anthropic's API from GitHub Actions with no stored
+`ANTHROPIC_API_KEY`. The job's OIDC token is exchanged for a short-lived Anthropic access
+token, and only a job on the repository and ref you name can get one.
+
+`main.tf` creates, with the [`anthropics/anthropic`](https://registry.terraform.io/providers/anthropics/anthropic/latest/docs)
+provider (`~> 0.1`, public beta):
+
+- a service account, the identity the job acts as;
+- a federation issuer for `https://token.actions.githubusercontent.com`;
+- a federation rule that matches the `repository` and `ref` claims and mints tokens that last 3600 s;
+- optionally the same rule in further workspaces.
+
+## Use it
+
+1. Authenticate the provider with an organization admin credential (a profile with the `org:admin`
+   scope; see the provider's *Authentication* page), then:
+
+   ```sh
+   terraform init
+   terraform apply \
+     -var organization_id=<your-organization-uuid> \
+     -var workspace_id=<wrkspc_...> \
+     -var repository=<owner/name>
+   ```
+
+2. In the repository, under *Settings > Secrets and variables > Actions > Variables*, set
+   `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID` to the two outputs. They are
+   identifiers, not secrets.
+3. Use the workflow in [docs/models.md](../../docs/models.md#keyless-anthropic-workload-identity-federation):
+   `id-token: write` on the job, the two variables in `env:`, and no `ANTHROPIC_API_KEY`.
+
+## Things to know
+
+- The rule matches the repository by name. To stop a renamed or re-created repository from
+  inheriting it, match `repository_id` (and `repository_owner_id`) instead of, or as well as, `repository`.
+- A rule can be enabled in the default workspace without more setup. For any other workspace, the
+  service account must be a member of it (`anthropic_workspace_service_account`).
+- The issuer, rule and service account have `deletion_protection` on by default, so
+  `terraform destroy` refuses until you set it to `false` and apply that change.
+- If your organization already trusts GitHub Actions as an issuer, import it
+  (`terraform import anthropic_federation_issuer.github_actions <issuer id>`) instead of creating another.
+- Claude Code ignores federation when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, so the
+  action refuses to start a run that has both.
