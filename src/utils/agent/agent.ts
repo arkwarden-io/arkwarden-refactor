@@ -17,6 +17,7 @@ import {
   hasProviderKeyForModel,
   selectFallbackModelIfNeeded,
 } from "#app/utils/agent/byokFallback";
+import { hasAnthropicFederation } from "#app/utils/agent/federationEnv";
 import {
   isOpenAiCompatibleRoute,
   OPENAI_COMPATIBLE_BASE_URL_ENV,
@@ -38,12 +39,17 @@ import { actionEnv, readRawEnv } from "#app/utils/processEnv";
  * through to step 5 below, handed the run to opencode, and died on the
  * "no API key found" CTA — bypassing the user's gateway entirely rather than
  * merely failing to see it (upstream #1245).
+ *
+ * Workload identity federation (a rule and an organisation named, see
+ * `federationEnv.ts`) is the keyless form of the same thing and belongs here for
+ * the same reason: only claude-code can exchange the token.
  */
 function hasClaudeCodeAuth(): boolean {
   return (
     hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN") ||
     hasEnvVar("ANTHROPIC_API_KEY") ||
-    hasEnvVar("ANTHROPIC_AUTH_TOKEN")
+    hasEnvVar("ANTHROPIC_AUTH_TOKEN") ||
+    hasAnthropicFederation()
   );
 }
 
@@ -191,7 +197,7 @@ export function resolveAgent(ctx: { model?: string | undefined }): Agent {
   if (
     !ctx.model &&
     !hasEnvVar("ANTHROPIC_API_KEY") &&
-    CLAUDE_CODE_ONLY_CREDENTIALS.some(hasEnvVar)
+    (CLAUDE_CODE_ONLY_CREDENTIALS.some(hasEnvVar) || hasAnthropicFederation())
   ) {
     return agents.claude;
   }

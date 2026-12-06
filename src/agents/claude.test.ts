@@ -72,6 +72,15 @@ vi.mock("#app/utils/setup/install", () => ({
 }));
 // gate server binds a real HTTP port — replace with an inert handle.
 vi.mock("#app/agents/gateServer", () => ({ startGateServer: vi.fn() }));
+// the federation session mints from GitHub's token service — scripted per test.
+const federationMock = vi.hoisted(() => ({
+  active: false,
+  refresh: vi.fn(async () => true),
+}));
+vi.mock("#app/utils/agent/anthropicFederation", () => ({
+  hasAnthropicFederationSession: () => federationMock.active,
+  refreshAnthropicFederationToken: federationMock.refresh,
+}));
 // subscription preflight makes a live Anthropic API call.
 vi.mock("#app/utils/agent/claudeSubscription", () => ({
   preflightClaudeSubscription: vi.fn(),
@@ -1397,6 +1406,59 @@ describe("claude.run", () => {
     expect(retryArgs[retryArgs.indexOf("--resume") + 1]).toBe("ses_fail");
     expect(retryArgs.at(-2)).toBe("-p");
     expect(retryArgs.at(-1)).toBe(TRANSIENT_RESUME_PROMPT);
+  });
+
+  describe("keyless Anthropic (workload identity federation)", () => {
+    const unauthorizedEvent = {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      api_error_status: 401,
+      result: "Failed to authenticate. API Error: 401",
+      session_id: "ses_401",
+    };
+
+    beforeEach(() => {
+      federationMock.active = true;
+      federationMock.refresh.mockClear();
+      federationMock.refresh.mockResolvedValue(true);
+    });
+    afterEach(() => {
+      federationMock.active = false;
+    });
+
+    it("mints a fresh token for the process it spawns", async () => {
+      await claude.run(makeRunCtx());
+      expect(federationMock.refresh).toHaveBeenCalledTimes(1);
+      const refreshedAt = federationMock.refresh.mock.invocationCallOrder[0] ?? Infinity;
+      expect(refreshedAt).toBeLessThan(spawnMock.mock.invocationCallOrder[0] ?? -Infinity);
+    });
+
+    it("re-mints and resumes once when the token was refused (401)", async () => {
+      spawnMock.mockReset();
+      scriptSpawnOnce({ stdout: [line(unauthorizedEvent)] });
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+
+      const result = await claude.run(makeRunCtx());
+
+      expect(result.success).toBe(true);
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      const retryArgs = (spawnMock.mock.calls[1]![0] as SpawnOptions).args;
+      expect(retryArgs[retryArgs.indexOf("--resume") + 1]).toBe("ses_401");
+      // once for the first spawn, once for the 401
+      expect(federationMock.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not resume when the token could not be re-minted", async () => {
+      spawnMock.mockReset();
+      scriptSpawnOnce({ stdout: [line(unauthorizedEvent)] });
+      federationMock.refresh.mockResolvedValueOnce(true).mockResolvedValue(false);
+
+      const result = await claude.run(makeRunCtx());
+
+      expect(result.success).toBe(false);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("does not resume a session once the model-call cap is reached", async () => {

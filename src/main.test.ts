@@ -15,6 +15,7 @@ import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import type { ToolState } from "#app/toolState";
+import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
 import { ARKWARDEN_DATA_DIR } from "#app/utils/agent/codexHome";
 import { captureModelAuthority, resolveRunModel } from "#app/utils/agent/modelResolver";
 import {
@@ -104,6 +105,9 @@ vi.mock("#app/utils/cloud/activity", () => ({
   })),
 }));
 vi.mock("#app/utils/agent/agent", () => ({ resolveAgent: vi.fn() }));
+vi.mock("#app/utils/agent/anthropicFederation", () => ({
+  startAnthropicFederation: vi.fn(async () => ({ async [Symbol.asyncDispose]() {} })),
+}));
 vi.mock("#app/utils/agent/apiKeys", () => ({ validateAgentApiKey: vi.fn() }));
 vi.mock("#app/utils/cloud/apiUrl", () => ({
   isBackendConfigured: vi.fn(() => false),
@@ -149,6 +153,7 @@ vi.mock("@arkwarden/ci/gitAuthServer", () => ({
 }));
 vi.mock("#app/utils/github/github", () => ({
   createOctokit: vi.fn(() => ({})),
+  readOidcCreds: vi.fn(() => ({ requestUrl: "https://oidc/?v=1", requestToken: "req-tok" })),
   writeGitHubUsageSummaryToFile: vi.fn(async () => {}),
 }));
 vi.mock("#app/utils/prompt/instructions", () => ({
@@ -555,6 +560,34 @@ describe("main – happy path", () => {
 
     expect(process.env.ACTIONS_ID_TOKEN_REQUEST_URL).toBeUndefined();
     expect(process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
+  });
+});
+
+describe("main – Anthropic federation", () => {
+  it("starts it with the OIDC credentials read before they are dropped, ahead of model routing", async () => {
+    await main();
+
+    expect(startAnthropicFederation).toHaveBeenCalledWith({
+      creds: { requestUrl: "https://oidc/?v=1", requestToken: "req-tok" },
+    });
+    const startedAt = vi.mocked(startAnthropicFederation).mock.invocationCallOrder[0] ?? Infinity;
+    expect(startedAt).toBeLessThan(
+      vi.mocked(resolveRunModel).mock.invocationCallOrder[0] ?? -Infinity,
+    );
+  });
+
+  it("fails the run, with its words, when federation cannot start", async () => {
+    vi.mocked(startAnthropicFederation).mockRejectedValueOnce(
+      new Error("Anthropic federation is not set up: the job has no OIDC request credentials."),
+    );
+
+    const result = await main();
+
+    expect(result.success).toBe(false);
+    expect(result).toMatchObject({
+      error: expect.stringContaining("Anthropic federation is not set up"),
+    });
+    expect(resolveRunModel).not.toHaveBeenCalled();
   });
 });
 

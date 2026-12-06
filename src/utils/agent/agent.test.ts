@@ -12,6 +12,8 @@ const STRIPPED = [
   /_API_KEY$/,
   /^CLAUDE_CODE_OAUTH_TOKEN$/,
   /^ANTHROPIC_AUTH_TOKEN$/,
+  /^ANTHROPIC_FEDERATION_RULE_ID$/,
+  /^ANTHROPIC_ORGANIZATION_ID$/,
   /^AWS_BEARER_TOKEN_BEDROCK$/,
   /^AWS_ACCESS_KEY_ID$/,
   /^AWS_SECRET_ACCESS_KEY$/,
@@ -48,6 +50,32 @@ describe("resolveAgent", () => {
   it("routes anthropic/* to claude when ANTHROPIC_API_KEY is set", () => {
     process.env.ANTHROPIC_API_KEY = "sk-test";
     expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("claude");
+  });
+
+  describe("anthropic workload identity federation", () => {
+    it("routes anthropic/* to claude with a rule and an organisation and no key", () => {
+      process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+      process.env.ANTHROPIC_ORGANIZATION_ID = "org-456";
+      expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("claude");
+    });
+
+    it("takes claude-code for an auto-selected model too: opencode cannot exchange the token", () => {
+      process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+      process.env.ANTHROPIC_ORGANIZATION_ID = "org-456";
+      expect(resolveAgent({}).name).toBe("claude");
+    });
+
+    it("needs both ids: a rule alone is not a credential", () => {
+      process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+      expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("opencode");
+      expect(resolveAgent({}).name).toBe("opencode");
+    });
+
+    it("does not move a non-Anthropic model off opencode", () => {
+      process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
+      process.env.ANTHROPIC_ORGANIZATION_ID = "org-456";
+      expect(resolveAgent({ model: "openai/gpt-6-sol" }).name).toBe("opencode");
+    });
   });
 
   it("falls back to opencode for anthropic/* without claude-code creds", () => {
