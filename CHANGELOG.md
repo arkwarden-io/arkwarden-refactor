@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.2](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.1...v0.1.2) (2026-12-06)
+
+
+### Features
+
+* **models:** point examples and live-run helpers at the Claude 5.5 models ([#53](https://github.com/arkwarden-io/arkwarden-refactor/issues/53)) ([8d6c756](https://github.com/arkwarden-io/arkwarden-refactor/commit/8d6c7565f63e46c11cacf6e277245a5c5ab5f1639c237542ac4b5a3acbd480b1))
+
+
+### Bug Fixes
+
+* **billing:** show the Cloud's own message and the real billing page when it declines a managed-model run ([#52](https://github.com/arkwarden-io/arkwarden-refactor/issues/52)) ([92d6ce0](https://github.com/arkwarden-io/arkwarden-refactor/commit/92d6ce028df55447fc711f6f0d3ce4ad564806c75b19c3fd2250f2b4bc9345c1))
+* **mcp:** follow the issues a bot-authored pull request refers to and stop trusting a claimed bot commit identity ([#48](https://github.com/arkwarden-io/arkwarden-refactor/issues/48)) ([c6a743b](https://github.com/arkwarden-io/arkwarden-refactor/commit/c6a743bf12766a5393281e75266d87d3f2235b19b7fb4bde7dbb083d72022ef7))
+
+
+### Build & Dependencies
+
+* **deps:** bump knip to 6.51.1 and drop the exports it now reports as unused ([#47](https://github.com/arkwarden-io/arkwarden-refactor/issues/47)) ([d25ae93](https://github.com/arkwarden-io/arkwarden-refactor/commit/d25ae937ce68a34da0b37dee51c093065235bcba4dbb9cf1e73cb3c58dd8dd54))
+
 ## [0.1.1](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.0...v0.1.1) (2026-12-05)
 
 
