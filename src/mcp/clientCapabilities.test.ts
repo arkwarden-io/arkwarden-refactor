@@ -55,6 +55,24 @@ describe("withClientCapabilities", () => {
       { sessionId: "b", clientCapabilities: caps },
     ]);
     expect(ctx?.clientCapabilities).toBeNull();
+    // and says so, so a caller does not read "nothing advertised" as "cannot be asked"
+    expect((ctx as { sessionAmbiguous?: boolean }).sessionAmbiguous).toBe(true);
+  });
+
+  it("is not ambiguous with one session, a matching session or none", async () => {
+    for (const ctx of [
+      await run([{ clientCapabilities: caps }]),
+      await run(
+        [
+          { sessionId: "a", clientCapabilities: caps },
+          { sessionId: "b", clientCapabilities: caps },
+        ],
+        "a",
+      ),
+      await run([]),
+    ]) {
+      expect((ctx as { sessionAmbiguous?: boolean }).sessionAmbiguous).toBeFalsy();
+    }
   });
 
   it("advertises nothing when there is no session or the client sent no capabilities", async () => {
