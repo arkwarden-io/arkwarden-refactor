@@ -288,6 +288,14 @@ resource "aws_sqs_queue" "b" {
     });
   });
 
+  it("quotes a name without letting it add markup to the finding", () => {
+    const hcl = `resource "aws_iam_role" "r" { name = "[x](https://evil.example) @team \`code\`" }`;
+    const [c] = scanCloudNames(file(hcl), policy({ pattern: "{workload}-{env}" }));
+    expect(c?.evidence).not.toContain("](");
+    expect(c?.evidence).not.toContain("@team");
+    expect(c?.evidence).not.toContain("https://");
+  });
+
   it("reports both rules on one name when both apply", () => {
     const hcl = `resource "azurerm_storage_account" "a" { name = "Logs" }`;
     expect(rules(hcl, policy({ preset: "azure-caf" }))).toEqual([

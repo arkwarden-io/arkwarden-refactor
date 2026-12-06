@@ -53,6 +53,7 @@ import {
 } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { neutralizeCapped } from "#app/mcp/untrustedContent";
 
 type Args = Record<string, unknown>;
 
@@ -238,6 +239,14 @@ function conventionProblem(
   return null;
 }
 
+/** The vendor messages, which quote the name: shortened there first so the reason survives the cap, then made inert. */
+function quotedReasons(violations: readonly { message: string }[], name: string): string {
+  const short = name.length > 64 ? `${name.slice(0, 64)}…` : name;
+  return neutralizeCapped(
+    violations.map((v) => v.message.split(`"${name}"`).join(`"${short}"`)).join(" "),
+  );
+}
+
 function invalidHint(cloud: Cloud, entry: ResourceEntry): string {
   const rules = entry.rules!;
   const unique =
@@ -291,9 +300,7 @@ export function scanCloudNames(
             line,
             severity: BAND_SEVERITY.verified,
             category: "correctness",
-            evidence: `The name of ${at} breaks ${cloud.vendor}'s naming rule, so ${cloud.name} refuses it: ${violations
-              .map((v) => v.message)
-              .join(" ")}`,
+            evidence: `The name of ${at} breaks ${cloud.vendor}'s naming rule, so ${cloud.name} refuses it: ${quotedReasons(violations, name)}`,
             remediation_hint: invalidHint(cloud, entry),
           }),
         );
@@ -310,7 +317,7 @@ export function scanCloudNames(
           line,
           severity: BAND_SEVERITY.advisory,
           category: "style",
-          evidence: `The name "${name}" of ${at} ${problem}.`,
+          evidence: `The name "${neutralizeCapped(name, MAX_CONVENTION_NAME)}" of ${at} ${problem}.`,
           remediation_hint: offConventionHint(cloud),
         }),
       );
