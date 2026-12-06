@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.2...v0.1.3) (2026-12-06)
+
+
+### Documentation
+
+* drop the references to a private workspace document from AGENTS.md ([#51](https://github.com/arkwarden-io/arkwarden-refactor/issues/51)) ([a6e38e5](https://github.com/arkwarden-io/arkwarden-refactor/commit/a6e38e500a6c3eda98721b3cabe2263f1a42f84aae03ca0b1c620e84f5a5f4f6))
+
 ## [0.1.2](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.1...v0.1.2) (2026-12-06)
 
 
