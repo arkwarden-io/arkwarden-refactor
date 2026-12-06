@@ -40,7 +40,7 @@ describe("scanCloudNames", () => {
   it("skips names it cannot know, and types with no published rule", () => {
     const hcl = `resource "azurerm_storage_account" "a" { name = "st\${var.env}" }
 resource "azurerm_storage_account" "b" { name = var.name }
-resource "aws_s3_bucket" "c" { bucket = "Not_Azure" }`;
+resource "kubernetes_namespace" "c" { metadata { name = "Not_A_Cloud_Name" } }`;
     expect(rules(hcl, policy({ preset: "azure-caf" }))).toEqual([]);
   });
 
@@ -149,6 +149,18 @@ resource "azurerm_key_vault" "b" {
       expect(found).not.toContainEqual(["arkwarden:name-off-convention", 1]);
     });
 
+    it("is reported for its length alone, without running the vendor's pattern", () => {
+      const start = performance.now();
+      const [c, ...rest] = scanCloudNames(
+        file(`resource "aws_s3_bucket" "a" { bucket = "${"a-".repeat(50000)}!" }`),
+        policy({}),
+      );
+      expect(performance.now() - start).toBeLessThan(200);
+      expect(rest).toEqual([]);
+      expect(c?.evidence).toContain("the maximum is 63");
+      expect(c?.evidence).not.toContain("character rule");
+    });
+
     it("returns quickly for a near-miss of four open slots with the separators dropped", () => {
       const { found, ms } = time(
         `resource "azurerm_storage_account" "a" { name = "st${"a".repeat(100)}!" }`,
@@ -222,6 +234,66 @@ resource "google_compute_subnetwork" "b" {
 }`;
       expect(rules(hcl, team)).toEqual([["arkwarden:name-off-convention", 7]]);
     });
+  });
+
+  describe("AWS", () => {
+    it("reports a name AWS would refuse, reading the argument that holds it", () => {
+      const hcl = `resource "aws_s3_bucket" "logs" { bucket = "Logs_Bucket" }
+resource "aws_lambda_function" "f" { function_name = "${"f".repeat(65)}" }
+resource "aws_iam_role" "r" { name = "deployer" }`;
+      const concerns = scanCloudNames(file(hcl), policy({}));
+      expect(concerns.map((c) => [c.rule_id, c.location.line])).toEqual([
+        ["arkwarden:name-invalid", 1],
+        ["arkwarden:name-invalid", 2],
+      ]);
+      expect(concerns[0]?.evidence).toContain("breaks AWS's naming rule, so AWS refuses it");
+      expect(concerns[0]?.remediation_hint).toContain("Bucket names can consist only of lowercase");
+      expect(concerns[1]?.evidence).toContain("the maximum is 64");
+    });
+
+    it("states a bare range from the API model as a length", () => {
+      const hcl = `resource "aws_iam_role" "r" { name = "${"r".repeat(65)}" }`;
+      const [c] = scanCloudNames(file(hcl), policy({}));
+      expect(c?.remediation_hint).toContain("Length 1-64. Must match the regular expression");
+    });
+
+    it("skips a type named only by its Name tag", () => {
+      const hcl = `resource "aws_instance" "web" {
+  tags = { Name = "Not A Valid Anything!" }
+}`;
+      expect(rules(hcl, policy({ pattern: "{workload}-{env}" }))).toEqual([]);
+    });
+
+    it("has no abbreviations, so a preset or an {abbr} pattern says nothing", () => {
+      const hcl = `resource "aws_iam_role" "r" { name = "deployer" }`;
+      expect(rules(hcl, policy({ preset: ["azure-caf", "google-blueprint"] }))).toEqual([]);
+      expect(rules(hcl, policy({ pattern: "{abbr}-{workload}" }))).toEqual([]);
+    });
+
+    it("applies a pattern without {abbr}, with {region} from the resource's region", () => {
+      const team = policy({
+        pattern: "{workload}-{env}-{region}",
+        regions: { "eu-west-2": "euw2" },
+      });
+      const hcl = `resource "aws_iam_role" "a" { name = "deployer-prod-euw2" }
+resource "aws_sqs_queue" "b" {
+  region = "eu-west-2"
+  name   = "orders-prod-use1"
+}`;
+      const concerns = scanCloudNames(file(hcl), team);
+      expect(concerns.map((c) => [c.rule_id, c.location.line])).toEqual([
+        ["arkwarden:name-off-convention", 4],
+      ]);
+      expect(concerns[0]?.remediation_hint).toContain("existing AWS resource");
+    });
+  });
+
+  it("quotes a name without letting it add markup to the finding", () => {
+    const hcl = `resource "aws_iam_role" "r" { name = "[x](https://evil.example) @team \`code\`" }`;
+    const [c] = scanCloudNames(file(hcl), policy({ pattern: "{workload}-{env}" }));
+    expect(c?.evidence).not.toContain("](");
+    expect(c?.evidence).not.toContain("@team");
+    expect(c?.evidence).not.toContain("https://");
   });
 
   it("reports both rules on one name when both apply", () => {

@@ -720,17 +720,22 @@ replaces the resource.
 ## `name-invalid` (band `verified`) and `name-off-convention` (band `advisory`), off by default
 
 Both read the cloud name a resource is given, which is a different thing from the Terraform label
-`identifier-style` judges. They cover Azure and Google Cloud, from
+`identifier-style` judges. They cover Azure, Google Cloud and AWS, from
 [`@arkwarden/nomenclature`](https://github.com/arkwarden-io/arkwarden-nomenclature), with one entry
-per `azurerm` and `google` resource type:
+per `azurerm`, `google` and `aws` resource type:
 
 - for Azure, the lengths, characters and abbreviations Microsoft publishes;
 - for Google Cloud, the rules Google's API reference states and the abbreviations in Google's
-  enterprise foundations blueprint.
+  enterprise foundations blueprint;
+- for AWS, the lengths and patterns AWS's API models state, with a few corrected from AWS's
+  documentation where the model is wrong or silent (an S3 bucket name, a load balancer name). AWS
+  publishes no abbreviations.
 
 The cloud name is usually the `name` argument. Some Google types hold it elsewhere: `project_id` for
-a project, `account_id` for a service account, `role_id` for a custom role. The data says which
-argument to read for each type.
+a project, `account_id` for a service account, `role_id` for a custom role. So do some AWS types:
+`bucket` for an S3 bucket, `function_name` for a Lambda function. The data says which argument to
+read for each type. An AWS resource named only by its `Name` tag, such as an EC2 instance or a VPC,
+has no published rule, so neither check reads it.
 
 ### Off until the repository opts in
 
@@ -752,7 +757,7 @@ A pattern takes:
 - `{abbr}`: the vendor's abbreviation for the type;
 - `{workload}`: any word;
 - `{env}`: one of `env`, or any word;
-- `{region}`: the code `regions` gives the resource's `location` (or, for Google, `region`), or any
+- `{region}`: the code `regions` gives the resource's `location` (or, for Google and AWS, `region`), or any
   code listed;
 - `{instance}`: digits. Where the vendor allows no dashes, as for
 a storage account, the same words run together also match. `exempt` takes resource addresses, exact
@@ -767,7 +772,8 @@ A literal name that breaks the length or character rule the vendor publishes for
 refuses it, so the apply fails. It is `verified` because nothing about it is a judgement, and the
 fix is safe for the same reason: no resource can exist under a name the cloud never accepted, so
 changing it replaces nothing. Where Google states a rule only in words that do not reduce to a
-pattern, only the length is checked. It cites `change-control` for the reason the dialect rules do: the declared
+pattern, only the length is checked. So it is for an AWS pattern that cannot run the same way in
+every regular-expression engine; the data's report lists them. It cites `change-control` for the reason the dialect rules do: the declared
 baseline cannot be deployed as written.
 
 ### `name-off-convention`: a name the team's convention does not allow
@@ -778,7 +784,9 @@ dash-separated words (`kv-app-prod`, `app-prod-kv`), or start with it when it ha
 resource's arguments (`kind = "OpenAI"` makes a cognitive account `oai`), the arguments decide.
 `preset: google-blueprint` does the same for Google types with the blueprint's abbreviations
 (`bkt-logs-prod`, `vpc-shared-prod`, `sa-deployer`). A type that only edits part of another
-resource, such as a Cloud Router NAT, carries no abbreviation, so it is not judged.
+resource, such as a Cloud Router NAT, carries no abbreviation, so it is not judged. AWS publishes no
+abbreviations, so no preset applies to AWS types, and a pattern with `{abbr}` skips them; a pattern
+without it (`{workload}-{env}-{region}`) applies to them like any other.
 
 It is `advisory` and `style`: a convention is the team's choice. Renaming an existing cloud resource
 usually destroys and recreates it, so the finding is a fix only while the plan shows the resource as
