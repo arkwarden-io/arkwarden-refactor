@@ -44,6 +44,12 @@ variable "ref" {
   default     = "refs/heads/main"
 }
 
+variable "workflow_file" {
+  description = "Path of the workflow that runs ArkWarden, inside the repository. Only jobs of this file can get a token."
+  type        = string
+  default     = ".github/workflows/arkwarden.yml"
+}
+
 provider "anthropic" {
   organization_id = var.organization_id
 }
@@ -55,22 +61,37 @@ resource "anthropic_service_account" "arkwarden_ci" {
   description = "ArkWarden Refactor running in GitHub Actions"
 }
 
+# The service account must be a member of every workspace the rule is enabled in.
+resource "anthropic_workspace_service_account" "arkwarden_ci" {
+  for_each = setunion([var.workspace_id], var.additional_workspace_ids)
+
+  workspace_id       = each.value
+  service_account_id = anthropic_service_account.arkwarden_ci.id
+  workspace_role     = "workspace_developer"
+}
+
 # Trust GitHub Actions' token issuer. Its `iss` claim is this URL.
 resource "anthropic_federation_issuer" "github_actions" {
   name       = "github-actions"
   issuer_url = "https://token.actions.githubusercontent.com"
 }
 
-# A job gets a token only when its OIDC claims match, exactly: this repository, on this ref.
+# A job gets a token only when its OIDC claims match, exactly: this repository, on this ref, in
+# this workflow file. The workflow file matters: a `pull_request_target` job runs on the default
+# branch with the repository's own claims, even for a fork's pull request, so repository and ref
+# alone would let any such workflow get a token. Never trigger the ArkWarden workflow itself on
+# pull_request_target.
 resource "anthropic_federation_rule" "arkwarden_ci" {
   name        = "arkwarden-ci"
   description = "${var.repository} on ${var.ref}"
   issuer_id   = anthropic_federation_issuer.github_actions.id
 
   match = {
+    audience = "https://api.anthropic.com"
     claims = {
-      repository = var.repository
-      ref        = var.ref
+      repository   = var.repository
+      ref          = var.ref
+      workflow_ref = "${var.repository}/${var.workflow_file}@${var.ref}"
     }
   }
 
@@ -84,6 +105,8 @@ resource "anthropic_federation_rule" "arkwarden_ci" {
   }
 
   workspace_id = var.workspace_id
+
+  depends_on = [anthropic_workspace_service_account.arkwarden_ci]
 }
 
 resource "anthropic_federation_rule_workspace" "additional" {

@@ -35,8 +35,12 @@ provider (`~> 0.1`, public beta):
 
 - The rule matches the repository by name. To stop a renamed or re-created repository from
   inheriting it, match `repository_id` (and `repository_owner_id`) instead of, or as well as, `repository`.
-- A rule can be enabled in the default workspace without more setup. For any other workspace, the
-  service account must be a member of it (`anthropic_workspace_service_account`).
+- The service account is made a member (`workspace_developer`) of every workspace the rule is
+  enabled in; a rule enabled in a workspace without that membership mints no token.
+- The rule also pins the workflow file (`workflow_ref`). A `pull_request_target` job runs on the
+  default branch with the repository's own claims, even for a fork's pull request, so without the
+  pin any such workflow could get a token. Never trigger the ArkWarden workflow on
+  `pull_request_target`.
 - The issuer, rule and service account have `deletion_protection` on by default, so
   `terraform destroy` refuses until you set it to `false` and apply that change.
 - If your organization already trusts GitHub Actions as an issuer, import it
