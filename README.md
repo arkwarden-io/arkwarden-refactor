@@ -318,3 +318,7 @@ See [`SECURITY.md`](SECURITY.md) for scope, supported versions, and response tar
 ArkWarden is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
 
 A commercial licence is also available for organisations that cannot use ArkWarden under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@arkwarden.io](mailto:contact@arkwarden.io).
+
+## Trade marks
+
+ArkWarden™ is a trade mark of ArkWarden Ltd. Terraform is a trademark of HashiCorp, Inc. Azure is a trademark of Microsoft Corporation. GitHub is a trademark of GitHub, Inc. Other names are trademarks of their owners. ArkWarden is not affiliated with, endorsed by or sponsored by any of them; their names are used only to say what the software works with.
