@@ -1,0 +1,135 @@
+# Example: tidy a fresh ArkWarden Import pull request with ArkWarden Refactor (opt-in).
+#
+# ArkWarden Import and ArkWarden Refactor are separate products. This workflow is the
+# optional meeting point: when Import opens a pull request of freshly imported Terraform it
+# can dispatch THIS workflow (your own, in your repository), and Refactor opens one tidy pull
+# request STACKED on the import branch, its base being the import branch, not main. Nothing
+# happens unless you add this workflow and enable the hand-off on the Import side.
+#
+# What it does, and does not do:
+#   • Refactor mode only: behaviour-preserving modularise/normalise, opened ONLY when the
+#     keys-free equivalence check proves `equivalent: true`. No proof, no PR: the run says so
+#     in a comment on the import PR instead.
+#   • Fix PRs are NOT part of the hand-off. They come from your normal Remediate runs
+#     (see remediate.yml) once the import PR is merged.
+#   • It never auto-merges; merge the import PR first, then the tidy PR.
+#
+# The contract with Import is fixed: the dispatch carries exactly these three inputs.
+#   arkwarden_import_branch  the import PR's head branch (checked out below)
+#   arkwarden_import_pr      the import PR's number (linked from the tidy PR, and where a
+#                            no-op is reported)
+#   arkwarden_stage          `tidy` is the only stage; anything else is refused
+# Leave them empty on a manual run and it is an ordinary Refactor run on the branch you pick.
+#
+# The run refuses (it fails, it does not fall back to an ordinary run) when the import PR is
+# not open, comes from a fork, has another head branch than the one handed over, when the
+# stage is not `tidy`, when a mode other than Refactor is pinned, or when the checked-out
+# commit is not the import branch's head.
+#
+# ── ONE-TIME SETUP ───────────────────────────────────────────────────────────
+#  1. Commit this file as .github/workflows/arkwarden-refactor-after-import.yml on your
+#     DEFAULT branch (a workflow_dispatch can only start a workflow that lives there).
+#  2. Add the BYOK model secret (here ANTHROPIC_API_KEY; swap for your provider).
+#  3. Settings → Actions → General → Workflow permissions → enable "Allow GitHub Actions to
+#     create and approve pull requests".
+#  4. Turn the hand-off on in ArkWarden Import, naming this workflow file.
+#
+# Third-party actions are pinned to a commit SHA (version in the trailing comment).
+# `arkwarden-io/arkwarden-refactor@v0.1` is the MINOR float: patches only, never a breaking
+# change (pre-1.0 those bump the minor, so `@v0` would cross them).
+
+name: arkwarden-refactor-after-import
+
+on:
+  workflow_dispatch:
+    inputs:
+      arkwarden_import_branch:
+        description: "ArkWarden Import hand-off: head branch of the import pull request (leave empty on a manual run)."
+        type: string
+        required: false
+        default: ""
+      arkwarden_import_pr:
+        description: "ArkWarden Import hand-off: number of the import pull request (leave empty on a manual run)."
+        type: string
+        required: false
+        default: ""
+      arkwarden_stage:
+        description: "ArkWarden Import hand-off: stage to run. Only `tidy` is accepted (leave empty on a manual run)."
+        type: string
+        required: false
+        default: ""
+
+# No workflow-wide permissions: the job names its own, so nothing is granted by default.
+permissions: {}
+
+# One tidy run per import pull request; a second dispatch for the same PR waits.
+concurrency:
+  group: arkwarden-refactor-after-import-${{ inputs.arkwarden_import_pr || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  refactor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Least privilege: push the tidy branch and open its pull request. Reading the import PR
+    # to check it needs nothing more than pull-requests.
+    permissions:
+      contents: write # push the arkwarden/refactor-* branch
+      pull-requests: write # read the import PR, open the stacked tidy PR, comment on a no-op
+    steps:
+      # The import branch itself, so the run starts from exactly what Import proposed. Empty
+      # on a manual run, which checks out the branch the workflow was dispatched on. The
+      # Action refuses the run unless this is the import PR's head branch at its head commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.arkwarden_import_branch }}
+          fetch-depth: 0 # full history so the before-tree / move detection resolves
+          persist-credentials: false
+
+      # The equivalence proof runs `terraform validate` + `terraform fmt` (no cloud
+      # creds). The scanners are installed so a refactor that trips a NEW finding is
+      # still caught. Any tool that's absent is reported "skipped".
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          cache: true
+      # checkov takes most of a minute to install; its environment is cached per
+      # version and Python, so the install runs only when either changes.
+      - id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - id: checkov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/pipx/venvs/checkov
+            ~/.local/bin/checkov
+          key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
+      - if: steps.checkov-cache.outputs.cache-hit != 'true'
+        run: pipx install checkov==3.3.22
+
+      - name: Run ArkWarden Refactor
+        uses: arkwarden-io/arkwarden-refactor@v0.1
+        with:
+          # Refactor mode ships a vetted built-in prompt, and a hand-off runs it and nothing
+          # else (pinning another mode here is refused).
+          mode: Refactor
+          # The hand-off, forwarded verbatim. Empty on a manual run = an ordinary run. They
+          # reach the Action as inputs, never through a shell, so a branch name cannot
+          # inject a command; the Action then validates each strictly.
+          import_branch: ${{ inputs.arkwarden_import_branch }}
+          import_pr: ${{ inputs.arkwarden_import_pr }}
+          import_stage: ${{ inputs.arkwarden_stage }}
+          # Do not set base_branch: on a hand-off the PR's base is the import branch.
+          max_prs: "1"
+          # restricted = push the arkwarden/refactor-* feature branch only (enough to
+          # open a PR); the default branch, tags, and branch deletes stay blocked.
+          push: restricted
+        env:
+          # BYOK: supply the key for your provider (Anthropic shown).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }} # the run acts as the job token, not as an App installation
+          GITHUB_TOKEN: ${{ github.token }}
