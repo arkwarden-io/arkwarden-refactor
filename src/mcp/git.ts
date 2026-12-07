@@ -688,6 +688,37 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
+      // `push: restricted` promises feature branches only. The default-branch check
+      // above names one branch; outside a guarded mode (judged below) nothing else
+      // stops a push to `release/1.x` or `develop`, or a force over either. A
+      // restricted push may reach the engine's own namespace, the PR head branch
+      // checkout_pr set up, or a branch this run already pushed; and a force may
+      // only rewrite a branch this run pushed.
+      if (pushPermission === "restricted") {
+        const pushedByRun = ctx.toolState.pushedHeads?.has(
+          pushedHeadKey(
+            pushDest.remoteBranch,
+            pushesToBase ? undefined : normalizeUrl(pushDest.url),
+          ),
+        );
+        const isPrHead =
+          ctx.toolState.pushDest?.remoteBranch === pushDest.remoteBranch &&
+          ctx.toolState.pushDest.localBranch === branch;
+        if (!isEngineBranch(pushDest.remoteBranch) && !isPrHead && !pushedByRun) {
+          throw new Error(
+            `Push blocked (push: restricted): '${pushDest.remoteBranch}' is not a feature branch of this run. ` +
+              `Restricted pushes reach only a 'remediate/…', 'remediate-refactor/…' or 'arkwarden/…' branch, the branch of the pull request checked out with checkout_pr, or a branch this run already pushed. ` +
+              `Create a branch such as 'arkwarden/<name>' from your current commit and push that.`,
+          );
+        }
+        if (force && !pushedByRun) {
+          throw new Error(
+            `Push blocked (push: restricted): force-pushing '${pushDest.remoteBranch}' would rewrite history this run did not push. ` +
+              `Restricted pushes never force over a branch the run did not create; push without force, or ask a maintainer for push: enabled.`,
+          );
+        }
+      }
+
       // where this run's pushes of this branch are recorded: a fork's branch of the same
       // name is not origin's
       const pushedKey = pushedHeadKey(
