@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BlastTier } from "#app/mcp/terraform/types";
 
 // --- terraform plan (the safety gate) -------------------------------------
@@ -407,6 +408,9 @@ export interface PlanResourceChange {
    * resource's `id`/`arn` are KNOWN in `before` (they are in state) and UNKNOWN
    * in `after`, so a naive comparison marks every pair as different. */
   afterUnknown: unknown;
+  /** mirror of `after` carrying `true` at every value Terraform marks sensitive. An UNREDACTED
+   * plan still holds the value in `after`, so anything that quotes a planned value must check it. */
+  afterSensitive?: unknown;
 }
 
 export interface PlanFile {
@@ -455,6 +459,7 @@ export function parseTerraformPlanFile(stdout: string): PlanFile {
         before: asRecord(change?.before),
         after: asRecord(change?.after),
         afterUnknown: change?.after_unknown,
+        afterSensitive: change?.after_sensitive,
       });
     }
   }
@@ -463,6 +468,22 @@ export function parseTerraformPlanFile(stdout: string): PlanFile {
     terraformVersion: typeof doc?.terraform_version === "string" ? doc.terraform_version : "",
     resourceChanges,
   };
+}
+
+const planDigests = new WeakMap<PlanFile, string>();
+
+/**
+ * A digest of everything read from a parsed plan, for a cache key that must change
+ * with it: two plans that differ in any change entry never share one. Computed once
+ * per parsed plan.
+ */
+export function planDigest(plan: PlanFile): string {
+  let digest = planDigests.get(plan);
+  if (digest === undefined) {
+    digest = createHash("sha256").update(JSON.stringify(plan.resourceChanges)).digest("hex");
+    planDigests.set(plan, digest);
+  }
+  return digest;
 }
 
 /**

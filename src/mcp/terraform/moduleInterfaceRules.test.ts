@@ -217,4 +217,11 @@ describe("findInterfaceHygiene", () => {
       "modules/s3/z.tf",
     ]);
   });
+  it("quotes a hostile variable label as a code span", () => {
+    const [c] = scanInterfaceHygiene([
+      { path: "main.tf", hcl: `${ROOT}\n\nvariable "v\`@octocat [a](http://e.example)" {}\n` },
+    ]);
+    expect(c?.evidence).toContain("`v @octocat [a](http://e.example)`");
+    expect(c?.evidence).not.toContain("v`@");
+  });
 });

@@ -35,6 +35,9 @@ vi.mock("#app/mcp/terraform/tree", async (importOriginal) => {
 const { scanNative } = await import("#app/mcp/terraform/nativeScan");
 const { buildVerificationSummary } = await import("#app/mcp/terraform/verification");
 const { NATIVE_SOURCE, NATIVE_RULES } = await import("#app/mcp/terraform/nativeRules");
+const { parseNamingPolicy } = await import("#app/mcp/terraform/namingPolicy");
+const { parseTerraformPlanFile } = await import("#app/mcp/terraform/plan");
+const { unverifiableSources } = await import("#app/mcp/terraform/scanCoverage");
 
 function makeDir(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "arkwarden-native-"));
@@ -386,5 +389,49 @@ describe("oversize files", () => {
       tree: { files: [{ path: "db.tf", hcl: DB_TF }], truncated: null, oversize: [] },
     });
     expect(outcome.partial?.some((g) => g.check.endsWith("file-too-large")) ?? false).toBe(false);
+  });
+});
+
+describe("a supplied plan's names, through the native scan", () => {
+  const STORAGE = (label: string) =>
+    `resource "azurerm_storage_account" "${label}" {\n  location = "uksouth"\n  name     = "st\${var.env}"\n}\n`;
+  const PLAN = parseTerraformPlanFile(
+    JSON.stringify({
+      format_version: "1.2",
+      resource_changes: [
+        {
+          address: "azurerm_storage_account.logs",
+          mode: "managed",
+          type: "azurerm_storage_account",
+          name: "logs",
+          change: {
+            actions: ["create"],
+            before: null,
+            after: { name: "st-Prod", location: "uksouth" },
+            after_unknown: {},
+          },
+        },
+      ],
+    }),
+  );
+  const scan = (label: string) => {
+    const hcl = STORAGE(label);
+    return scanNative(makeDir({ "main.tf": hcl }), {
+      tree: { files: [{ path: "main.tf", hcl }], truncated: null, oversize: [] },
+      naming: parseNamingPolicy("{}").policy,
+      plan: PLAN,
+    });
+  };
+
+  it("reports the planned name, and leaves the source unable to call it fixed once its block is gone", () => {
+    const before = scan("logs");
+    expect(before.concerns.map((c) => c.rule_id)).toContain(`${NATIVE_SOURCE}:name-invalid`);
+    expect(before.partial?.some((g) => g.check === "plan-names-unplaced") ?? false).toBe(false);
+
+    // the label was renamed: the finding cannot be placed, and the re-scan says so
+    const after = scan("audit");
+    expect(after.concerns.map((c) => c.rule_id)).not.toContain(`${NATIVE_SOURCE}:name-invalid`);
+    expect(after.partial?.map((g) => g.check)).toContain("plan-names-unplaced");
+    expect(unverifiableSources([after]).get(NATIVE_SOURCE)).toContain("could not be placed");
   });
 });

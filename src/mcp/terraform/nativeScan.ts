@@ -23,6 +23,7 @@ import {
   WORKSPACE_TRUNCATED_GAP,
 } from "#app/mcp/terraform/nativeRuleScanners";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
+import type { PlanFile } from "#app/mcp/terraform/plan";
 import { DEFAULT_REPEAT_THRESHOLD } from "#app/mcp/terraform/repeatedLiteral";
 import { createRuleContext, type RuleContext } from "#app/mcp/terraform/ruleContext";
 import {
@@ -45,6 +46,9 @@ export interface NativeScanOptions {
   identifierStyle?: IdentifierStyle | undefined;
   /** the `naming:` block. Undefined or null: the cloud-name rules are off. */
   naming?: NamingPolicy | null | undefined;
+  /** the plan JSON the workflow supplied, parsed, so the cloud-name rules can judge a name a
+   *  variable builds. Undefined: only literal names are judged. */
+  plan?: PlanFile | undefined;
   /**
    * The `.tf` tree, already read.
    *
@@ -99,6 +103,7 @@ export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOu
     repeatedLiteralThreshold: opts.repeatedLiteralThreshold ?? DEFAULT_REPEAT_THRESHOLD,
     identifierStyle: opts.identifierStyle,
     naming: opts.naming,
+    plan: opts.plan,
   });
 
   const concerns: Concern[] = [];

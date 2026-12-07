@@ -52,6 +52,7 @@ import {
   resolveRoots,
   toRepoRelative,
 } from "#app/mcp/terraform/paths";
+import type { PlanFile } from "#app/mcp/terraform/plan";
 import { READ_ERRORS_CHECK } from "#app/mcp/terraform/scanCoverage";
 import { egressEnvFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
@@ -2212,6 +2213,9 @@ export interface RunScannersOptions {
   identifierStyle?: IdentifierStyle | undefined;
   /** the `naming:` block for the native cloud-name rules. Undefined or null is off. */
   naming?: NamingPolicy | null | undefined;
+  /** the plan JSON the workflow supplied, parsed, for the cloud-name rules to judge a name a
+   *  variable builds. The ✗→✓ re-scan is handed the same plan as the scan. Undefined: none. */
+  plan?: PlanFile | undefined;
   /** the resolved tool selection. A scanner whose tool is gated/disabled
    * is reported as a `skipped` outcome (with the licence/disable reason) instead
    * of running, so `terraform_scan` and the ✗→✓ verifier see the SAME toolchain. */
@@ -2346,6 +2350,7 @@ export async function runScanners(
       repeatedLiteralThreshold: opts.repeatedLiteralThreshold,
       identifierStyle: opts.identifierStyle,
       naming: opts.naming,
+      plan: opts.plan,
       snap,
     }),
   ];

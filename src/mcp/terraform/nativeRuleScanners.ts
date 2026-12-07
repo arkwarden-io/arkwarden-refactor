@@ -59,6 +59,7 @@ import {
   UNTYPED_VARIABLE,
 } from "#app/mcp/terraform/nativeRules";
 import { scanNormalizationRules } from "#app/mcp/terraform/normalization";
+import { scanPlanCloudNames } from "#app/mcp/terraform/planCloudNames";
 import { scanRepeatedLiterals } from "#app/mcp/terraform/repeatedLiteral";
 import type { NativeRuleScanner } from "#app/mcp/terraform/ruleContext";
 import { scanS3SplitFiles } from "#app/mcp/terraform/s3Split";
@@ -224,6 +225,13 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
   {
     name: "cloud-names",
     rules: [NAME_INVALID, NAME_OFF_CONVENTION],
-    scan: (ctx) => ({ concerns: scanCloudNames(ctx.files, ctx.naming) }),
+    // Literal names from the source; a name a variable builds from the supplied plan, if any.
+    scan: (ctx) => {
+      const planned = scanPlanCloudNames(ctx.files, ctx.naming, ctx.plan);
+      return {
+        concerns: [...scanCloudNames(ctx.files, ctx.naming), ...planned.concerns],
+        ...(planned.gaps.length > 0 ? { gaps: planned.gaps } : {}),
+      };
+    },
   },
 ];

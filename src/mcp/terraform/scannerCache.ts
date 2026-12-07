@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_TF_FILE_BYTES } from "#app/mcp/modules";
+import { planDigest } from "#app/mcp/terraform/plan";
 import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
 import { findCommittedStateFiles } from "#app/mcp/terraform/stateFiles";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
@@ -202,6 +203,9 @@ function toolchainSignature(opts: RunScannersOptions): string {
     identifierStyle: opts.identifierStyle ?? "off",
     // and the cloud-name rules on the `naming:` block
     naming: opts.naming ?? null,
+    // and, for a name a variable builds, on the plan that supplies it: a scan of
+    // one plan must never be served for another, or for none
+    plan: opts.plan ? planDigest(opts.plan) : null,
     // a scoped scan holds only some directories' findings, and the variable
     // files decide which values trivy and checkov evaluate
     scope: opts.scope ?? null,

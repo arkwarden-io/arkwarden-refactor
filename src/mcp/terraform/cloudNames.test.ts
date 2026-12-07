@@ -44,6 +44,19 @@ resource "kubernetes_namespace" "c" { metadata { name = "Not_A_Cloud_Name" } }`;
     expect(rules(hcl, policy({ preset: "azure-caf" }))).toEqual([]);
   });
 
+  it("does not claim a name that breaks the rule has no resource under it", () => {
+    // a bucket that predates the vendor's rule exists, and renaming it recreates it
+    const hcl = `resource "aws_s3_bucket" "legacy" {
+  bucket = "My_Legacy_Bucket"
+}`;
+    const [c] = scanCloudNames(file(hcl), policy({}));
+    expect(c?.rule_id).toBe("arkwarden:name-invalid");
+    expect(c?.remediation_hint).not.toContain("no resource exists under it");
+    expect(c?.remediation_hint).toContain("already exists under this name");
+    expect(c?.remediation_hint).toContain("renaming it replaces it");
+    expect(c?.remediation_hint).toContain("naming.exempt");
+  });
+
   it("skips an exempt address", () => {
     const hcl = `resource "azurerm_storage_account" "legacy_logs" { name = "Legacy-Logs" }`;
     expect(
@@ -384,5 +397,20 @@ resource "aws_sqs_queue" "b" {
       ["arkwarden:name-invalid", 1],
       ["arkwarden:name-off-convention", 1],
     ]);
+  });
+  it("quotes a resource label from the pull request as a code span, whatever it holds", () => {
+    const hcl = `resource "azurerm_storage_account" "x\`@octocat [a](http://e.example) y" {
+  name = "Bad-Name"
+}`;
+    const found = scanCloudNames(file(hcl), policy({ preset: "azure-caf" }));
+    expect(found.map((c) => c.rule_id).sort()).toEqual([
+      "arkwarden:name-invalid",
+      "arkwarden:name-off-convention",
+    ]);
+    for (const c of found) {
+      // the span's own delimiter cannot be written into it, so the rest stays inside the span
+      expect(c.evidence).toContain("`azurerm_storage_account.x @octocat [a](http://e.example) y`");
+      expect(c.evidence).not.toContain("x`@");
+    }
   });
 });

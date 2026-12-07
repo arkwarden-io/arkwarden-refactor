@@ -788,7 +788,7 @@ function resolveRepoPolicy(
  * `Plan.json` IS `plan.json`. And when git cannot answer (no `.git`, a dubious-
  * ownership refusal) the file is refused too: "could not tell" is not "untracked".
  */
-function findWorkflowPlanJson(cwd: string, notes: string[]): string | null {
+export function findWorkflowPlanJson(cwd: string, notes: string[]): string | null {
   const present = PLAN_JSON_NAMES.filter((name) => existsSync(join(cwd, name)));
   if (present.length === 0) return null;
   const listing = run("git", ["ls-files", "-z"], cwd);

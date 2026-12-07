@@ -1,13 +1,19 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scanInterfaceHygiene } from "#app/mcp/terraform/moduleInterfaceRules";
+import { parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { NATIVE_RULES, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
 import { scanNormalizationRules } from "#app/mcp/terraform/normalization";
+import { parseTerraformPlanFile } from "#app/mcp/terraform/plan";
 import {
   buildStandardsReport,
   conformingRules,
   observeConventions,
   RULES_WITH_SUBJECT,
   renderStandardsReportMarkdown,
+  standardsReport,
 } from "#app/mcp/terraform/standardsReport";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import type { Concern } from "#app/mcp/terraform/types";
@@ -541,5 +547,62 @@ describe("truncated workspace", () => {
     });
     expect(r.summary.clean).toBe(true);
     expect(r.summary.complete).toBe(false);
+  });
+});
+
+describe("the cloud-name rules and a supplied plan", () => {
+  const PLAN = parseTerraformPlanFile(
+    JSON.stringify({
+      format_version: "1.2",
+      resource_changes: [
+        {
+          address: "azurerm_storage_account.logs",
+          mode: "managed",
+          type: "azurerm_storage_account",
+          name: "logs",
+          change: {
+            actions: ["create"],
+            before: null,
+            after: { name: "st-Prod" },
+            after_unknown: {},
+          },
+        },
+      ],
+    }),
+  );
+  const run = (label: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "arkwarden-standards-"));
+    writeFileSync(
+      join(dir, "main.tf"),
+      `resource "azurerm_storage_account" "${label}" {\n  name = "st\${var.env}"\n}\n`,
+    );
+    return standardsReport(dir, { naming: parseNamingPolicy("{}").policy, plan: PLAN });
+  };
+
+  it("is inconclusive for a planned bad name it cannot place, never conforming", async () => {
+    const placed = await run("logs");
+    expect(placed.violations.map((v) => v.rule)).toContain("name-invalid");
+    const lost = await run("audit");
+    expect(lost.conforming.map((c) => c.rule)).not.toContain("name-invalid");
+    expect(lost.inconclusive.map((c) => c.rule)).toContain("name-invalid");
+  });
+});
+
+describe("when the cloud-name rules have something to judge", () => {
+  const applicable = (hcl: string) =>
+    buildStandardsReport([f("main.tf", hcl)], [], {
+      optedIn: ["name-invalid", "name-off-convention"],
+    })
+      .conforming.map((c) => c.rule)
+      .filter((rule) => rule.startsWith("name-"));
+
+  it("treats a Google Cloud or AWS resource as a subject, not only an azurerm one", () => {
+    for (const type of ["azurerm_storage_account", "google_storage_bucket", "aws_s3_bucket"]) {
+      expect(applicable(`resource "${type}" "a" {}`), type).toEqual([
+        "name-invalid",
+        "name-off-convention",
+      ]);
+    }
+    expect(applicable(`resource "kubernetes_namespace" "a" {}`)).toEqual([]);
   });
 });

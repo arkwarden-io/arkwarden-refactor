@@ -22,6 +22,7 @@ import { changedTerraformFiles, initFailures } from "#app/mcp/terraform/scanners
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import {
   inlineDirectiveKey,
   inlineDirectivesOf,
@@ -124,6 +125,13 @@ async function scanTree(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
     naming: ctx.payload.naming,
+    // The supplied plan describes the HEAD, and the base is scanned with the same one: a plan
+    // finding is placed on the block its address maps to, so on the base it is found wherever
+    // that resource already had a name built from variables, and reads as unchanged. Scanned
+    // without it, the base would have no plan findings and every create in the plan would count
+    // as introduced by the PR, pre-existing advisory convention misses included. A resource the
+    // base lacks, or whose name it wrote as a literal, maps to nothing there: introduced.
+    plan: suppliedPlanFor(ctx),
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
   });

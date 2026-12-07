@@ -158,4 +158,10 @@ describe("docs/native-rules.md", () => {
     expect(doc).toContain(`${capitalise(total)} findings are the exception`);
     expect(doc).toContain(`${capitalise(mapped)} of the ${total} map through the crosswalk`);
   });
+
+  it("words the cloud-name rules for every cloud they cover, not Azure alone", () => {
+    for (const id of ["name-invalid", "name-off-convention"]) {
+      expect(nativeRuleOf(id)?.asserts, id).toMatch(/Azure, Google Cloud or AWS/);
+    }
+  });
 });

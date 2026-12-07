@@ -15,14 +15,18 @@
  *
  * ONLY LITERAL NAMES. A name built from variables or `format()` is a value this
  * scan cannot know, so it is skipped, never guessed. The plan knows it; this
- * rule reads source.
+ * rule reads source, and [[planCloudNames]] reads a supplied plan.
  *
  * WHY THE TWO RULES ARE BANDED DIFFERENTLY.
  *
  *   - `name-invalid` is `verified`: the vendor publishes the length and character
- *     rule, and the cloud refuses a name that breaks it, so the apply fails. Nothing
- *     about the fix is a judgement, and because the cloud never accepted the name, no
- *     resource exists under it: changing it cannot replace anything.
+ *     rule, and the cloud refuses a name that breaks it when the resource is created,
+ *     so that apply fails. What the fix is is no judgement: a name that meets the rule.
+ *     Whether it is free depends on whether the resource exists. Source cannot say, and
+ *     a name that predates the rule (a legacy S3 bucket) was accepted then, so renaming
+ *     it replaces the resource: the hint says so, and the plan pass, which knows the
+ *     resource is being created, skips one whose existing name it keeps. The band stays:
+ *     the claim is that the cloud refuses the name, which holds either way.
  *   - `name-off-convention` is `advisory`: a convention is a team's choice, and
  *     renaming an existing resource to meet it usually destroys and recreates
  *     it. The finding says what the name should look like; it is a fix only for a
@@ -57,7 +61,7 @@ import {
 } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
-import { neutralizeCapped } from "#app/mcp/untrustedContent";
+import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
 
 type Args = Record<string, unknown>;
 
@@ -117,7 +121,7 @@ const AWS: Cloud = {
 };
 
 /** The cloud a Terraform resource type belongs to, or null for one the scan does not cover. */
-function cloudOf(type: string): Cloud | null {
+export function cloudOf(type: string): Cloud | null {
   if (type.startsWith("azurerm_")) return AZURE;
   if (type.startsWith("google_")) return GOOGLE;
   if (type.startsWith("aws_")) return AWS;
@@ -125,7 +129,7 @@ function cloudOf(type: string): Cloud | null {
 }
 
 /** The literal string a right-hand side holds, or null when it is not one. */
-function literal(value: string | null): string | null {
+export function literal(value: string | null): string | null {
   if (value === null || !isStringLiteral(value)) return null;
   const v = stripTrailingComment(value);
   // An escape or a template directive means the text is not the name as written.
@@ -226,7 +230,7 @@ const MAX_PATTERN_NAME = 1024;
  * (or than any cloud name) is reported for its length alone: the pattern, from a
  * vendor's model, never runs on unbounded text from the reviewed pull request.
  */
-function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
+export function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
   const rules = entry.rules;
   if (!rules || rules.pattern === null) return entry;
   if ([...name].length <= Math.min(rules.max_length ?? MAX_PATTERN_NAME, MAX_PATTERN_NAME))
@@ -238,7 +242,7 @@ function boundedEntry(entry: ResourceEntry, name: string): ResourceEntry {
  * What the convention expects of this name, or null when it holds or this
  * scan cannot say (no abbreviation for the type, so `{abbr}` has nothing to match).
  */
-function conventionProblem(
+export function conventionProblem(
   cloud: Cloud,
   entry: ResourceEntry,
   name: string,
@@ -307,23 +311,41 @@ function conventionProblem(
 }
 
 /** The vendor messages, which quote the name: shortened there first so the reason survives the cap, then made inert. */
-function quotedReasons(violations: readonly { message: string }[], name: string): string {
+export function quotedReasons(violations: readonly { message: string }[], name: string): string {
   const short = name.length > 64 ? `${name.slice(0, 64)}…` : name;
   return neutralizeCapped(
     violations.map((v) => v.message.split(`"${name}"`).join(`"${short}"`)).join(" "),
   );
 }
 
-function invalidHint(cloud: Cloud, entry: ResourceEntry): string {
+/**
+ * What to do about a name the cloud refuses. Whether anything exists under it is
+ * what the caller knows: a plan that creates the resource says nothing does; source
+ * cannot say, and a name that predates the vendor's rule (a legacy S3 bucket) was
+ * accepted when the resource was made, so renaming it replaces it.
+ */
+export function invalidHint(
+  cloud: Cloud,
+  entry: ResourceEntry,
+  existence: "new" | "unknown",
+): string {
   const rules = entry.rules!;
   const unique =
     rules.scope === "global"
       ? ` The name is global: it must also be unique across all of ${cloud.name}.`
       : "";
+  const consequence =
+    existence === "new"
+      ? `${cloud.name} refuses the name when it creates the resource, and the plan creates it, so ` +
+        "nothing exists under the name and changing it replaces nothing."
+      : `${cloud.name} refuses the name when it creates a resource. If this resource already ` +
+        `exists under this name, ${cloud.name} accepted it under older rules and renaming it replaces ` +
+        "it (destroy, then create): check the plan before you rename, or add its address to " +
+        "`naming.exempt` in .arkwarden.yml. For a resource not yet created, nothing exists under the " +
+        "name and changing it replaces nothing.";
   return (
     `Choose a name that meets ${cloud.vendor}'s rule for ${entry.vendor_type ?? "this resource type"}: ` +
-    `${cloud.ruleText(rules)}${unique} ${cloud.name} refuses the current ` +
-    "name, so no resource exists under it and changing it replaces nothing."
+    `${cloud.ruleText(rules)}${unique} ${consequence}`
   );
 }
 
@@ -363,7 +385,7 @@ export function scanCloudNames(
       if (found === null) continue;
       const { name } = found;
       const line = block.bodyLine + found.bodyLine - 1;
-      const at = `\`${type}.${label}\``;
+      const at = codeSpan(`${type}.${label}`);
 
       const violations = byTag ? null : checkName(boundedEntry(entry, name), name);
       if (violations !== null && violations.length > 0) {
@@ -376,7 +398,7 @@ export function scanCloudNames(
             severity: BAND_SEVERITY.verified,
             category: "correctness",
             evidence: `The name of ${at} breaks ${cloud.vendor}'s naming rule, so ${cloud.name} refuses it: ${quotedReasons(violations, name)}`,
-            remediation_hint: invalidHint(cloud, entry),
+            remediation_hint: invalidHint(cloud, entry, "unknown"),
           }),
         );
       }

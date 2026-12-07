@@ -220,4 +220,17 @@ describe("the provider schema is the source of truth", () => {
     expect(sites.map((x) => x.argument)).toEqual(["acl", "versioning"]);
     expect(sites.every((x) => x.status === "deprecated")).toBe(true);
   });
+  it("quotes a hostile bucket label as a code span in the evidence and the hint", () => {
+    const hcl = `resource "aws_s3_bucket" "d\`@octocat [a](http://e.example)" {
+  bucket = "b"
+  versioning {
+    enabled = true
+  }
+}
+`;
+    const [c] = s3SplitToConcerns(findS3SplitSites(hcl, postSplit), "main.tf");
+    expect(c?.evidence).toContain("`aws_s3_bucket.d @octocat [a](http://e.example)`");
+    expect(c?.remediation_hint).toContain("`aws_s3_bucket.d @octocat [a](http://e.example)`");
+    expect(`${c?.evidence}${c?.remediation_hint}`).not.toContain("d`@");
+  });
 });

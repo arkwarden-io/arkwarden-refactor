@@ -8,8 +8,18 @@ import type { ScannerOutcome } from "#app/mcp/terraform/types";
  */
 export const READ_ERRORS_CHECK = "scanner-read-errors";
 
+/**
+ * The `partial` check name for planned cloud names that break a rule and cannot be placed in
+ * source ([[planCloudNames]]). Like a scanner's read errors it is a place the scan did not
+ * look: a finding there is absent from a re-scan because nothing could be matched, not
+ * because it was fixed.
+ */
+export const PLAN_NAMES_UNPLACED_CHECK = "plan-names-unplaced";
+
+const BLIND_CHECKS: ReadonlySet<string> = new Set([READ_ERRORS_CHECK, PLAN_NAMES_UNPLACED_CHECK]);
+
 function readErrors(o: ScannerOutcome): string[] {
-  return (o.partial ?? []).filter((g) => g.check === READ_ERRORS_CHECK).map((g) => g.reason);
+  return (o.partial ?? []).filter((g) => BLIND_CHECKS.has(g.check)).map((g) => g.reason);
 }
 
 /**
