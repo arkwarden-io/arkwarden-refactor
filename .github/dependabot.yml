@@ -17,6 +17,11 @@ updates:
       time: "06:00"
       timezone: Europe/London
     open-pull-requests-limit: 10
+    # @types/node follows the Node major the code runs on (engines: >=24). A newer
+    # major describes APIs the runtime may not have, so it is bumped by hand with Node.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     # Conventional Commits, because `pr-validation.yml` gates the PR TITLE and
     # Dependabot's prefix becomes that title. A bare `deps:` is not one of the
     # allowed types, so every Dependabot PR failed the check. `prefix` + `include:
