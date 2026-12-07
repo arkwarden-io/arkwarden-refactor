@@ -181,10 +181,10 @@ configuration:
 | Configuration | What is sent, and where |
 | --- | --- |
 | **You set a model key** (for example `ANTHROPIC_API_KEY`) | The Terraform the agent reads, the scanner findings and the prompts go to that model provider, and to nowhere else. |
-| **You set no model key** | The run falls back to `opencode/big-pickle`, a free model hosted by OpenCode, and logs `fell back from … to opencode/big-pickle — no provider key present in runner env`. **Your Terraform is sent to that service.** Several example workflows pin this model on purpose, to run without a key. Do not use it on private code. |
+| **You set no model key** | The run uses `opencode/big-pickle`, a free model hosted by OpenCode. **Your Terraform is sent to that service.** If you pinned a `model`, the log says `fell back from … to opencode/big-pickle — no provider key present in runner env`. If you pinned none, as in the quickstart, it says `model: opencode/big-pickle (auto-selected — preferred curated match)`. Several example workflows pin this model on purpose, to run without a key. Do not use it on private code. |
 | **You use the GitHub App path** (no `GH_TOKEN`) | A GitHub OIDC token is sent to `arkwarden.io` to get an installation token. |
 | **You connect ArkWarden Cloud** (`api_token`, or the App path) | The run reports its results to Cloud. A Cloud account on a plan with managed models can route a run with no key to that managed service instead of the free model. |
-| **Every run** | At the start, the Action downloads `@arkwarden/refactor` at its own exact version from `registry.npmjs.org`, checks the registry's published digest, and runs `npm install`. A self-hosted runner needs access to npm, or a mirror set through `npm_config_*` variables. |
+| **Every run** | At the start, the Action runs `npx --yes --package=@arkwarden/refactor@<its own exact version>`, which downloads that package and its dependencies from `registry.npmjs.org`. The agent CLI (OpenCode or Claude Code) is then downloaded from the registry as a tarball and checked against the digest the registry published; it fails closed if there is none. A self-hosted runner needs access to npm, or a mirror set through `npm_config_registry` (and `NPM_REGISTRY` for the agent CLI). |
 
 For a run where no code leaves your network, point `model` at a self-hosted OpenAI-compatible endpoint:
 see [`examples/workflows/arkwarden-self-hosted-runner.yml`](examples/workflows/arkwarden-self-hosted-runner.yml).
