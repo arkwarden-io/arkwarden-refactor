@@ -69,8 +69,14 @@ jobs:
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: complianceaudit # vetted, read-only — emits OSCAL, opens no PR
-          # The controls your org must evidence; the audit leads with these.
-          required_controls: "cyber-essentials, ncsc-cloud, soc2"
+          # The controls your org must evidence; the audit leads with these, and an open
+          # finding that maps to one fails `findings-gate` at any severity. Matching is
+          # case-insensitive and exact, and names are not slugs: use the framework name as
+          # the crosswalk spells it (Cyber Essentials, NCSC Cloud Security Principles,
+          # SOC 2, CIS Controls v8, NHS DSPT, Secure by Design, GDS Service Standard),
+          # or `Framework|Control`, or a theme such as encryption-at-rest. A name that
+          # matches no control never fires (the Action does not warn about an unmatched name).
+          required_controls: "Cyber Essentials, NCSC Cloud Security Principles, SOC 2"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Sign the emitted evidence bundle / CycloneDX VEX with a detached
@@ -81,8 +87,10 @@ jobs:
           # Signed evidence bundle: signs the emitted files' SHA256SUMS with
           # THIS workflow's OIDC identity (Fulcio cert + Rekor transparency log,
           # no key to manage) and uploads the bundle to the Cloud, which keeps it
-          # for the plan's retention. Needs `id-token: write` above and the
-          # run's Cloud token (see the README "Signed evidence" note).
+          # for the plan's retention. Needs `id-token: write` above, API_URL set to your
+          # Cloud and a Cloud run token, all in this one job. It cannot sign while
+          # GH_TOKEN is set (remove the GH_TOKEN line above and use the GitHub App path),
+          # or in a split-job `claim:` workflow. See the README "Signed evidence" section.
           # ARKWARDEN_KEYLESS_SIGNING: "true"
 
       # The audit writes the OSCAL assessment-results document to

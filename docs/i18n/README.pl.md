@@ -1,6 +1,6 @@
 <!-- ARKWARDEN_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
 
-# ArkWarden
+# ArkWarden Refactor
 
 > 🌐 **Języki:** [English (oryginał)](../../README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · **Polski** · [Română](README.ro.md)
 >
@@ -11,13 +11,20 @@
 ArkWarden to otwartoźródłowa ([AGPL-3.0-or-later](../../README.md#licence)) GitHub Action i środowisko uruchomieniowe agenta. Skieruj je na repozytorium, a przeskanuje Terraform standardowymi deterministycznymi narzędziami, po czym otworzy **jeden wąsko zakresowy, możliwy do przejrzenia pull request na każdy concern**, który naprawia problem i **dowodzi naprawy**, ponownie skanując gałąź (✗ → ✓). Nigdy nie scala automatycznie — zawsze sprawdza człowiek.
 
 - **Dowodzi własnych napraw.** Treść PR zapisuje `✗ → ✓ <rule> resolved`, wytworzone przez ponowne uruchomienie tych samych deterministycznych skanerów na gałęzi. Każdy może to odtworzyć — dowód, nie deklaracja.
-- **Narzędzia decydują, LLM asystuje.** Findings pochodzą z `terraform fmt`/`validate`, tflint, Trivy i Checkov — nie z opinii modelu. Agent stosuje tylko minimalną, ściśle ograniczoną naprawę.
-- **Jeden zakresowy PR na concern.** Małe, możliwe do przejrzenia diffy na stabilnych gałęziach `remediate/<id>`. Ponowne uruchomienia aktualizują istniejący PR zamiast otwierać duplikaty.
+- **Narzędzia decydują, LLM asystuje.** Findings pochodzą z `terraform fmt`/`validate`, Trivy i Checkov oraz tflint, jeśli go włączysz — nie z opinii modelu. Agent stosuje tylko minimalną, ściśle ograniczoną naprawę.
+- **Jeden zakresowy PR na concern.** Małe, możliwe do przejrzenia diffy. Remediate używa gałęzi `remediate/<id>`, pozostałe mode'y otwierające PR-y — `arkwarden/<rodzaj>-<nazwa>`. Ponowne uruchomienia aktualizują istniejący PR zamiast otwierać duplikaty.
 - **Guardrails egzekwowane w kodzie, nie w promptach.** Tylko zmiany w Terraform, żadnych wbudowanych secretów, żadnego niszczenia danych ze stanem, nigdy auto-merge — wszystko fail-closed w momencie push.
-- **Świadomy modułów.** Naprawy trafiają do źródła modułu, aktualizacje wersji przychodzą jako zakresowe PR-y `chore(deps)`, a sterty zasobów stają się wywołaniami modułu tylko wtedy, gdy czysty plan `moved` dowodzi, że refactor to no-op.
-- **Bring your own key, bez hostowanego backendu.** Dostarcz własny klucz LLM, skierowany na zatwierdzony endpoint tam, gdzie liczy się rezydencja danych. Nic nie opuszcza Twojego runnera bez Twojej konfiguracji.
+- **Świadomy modułów.** Naprawy trafiają do modułu, a nie do każdego wywołującego, aktualizacje wersji przychodzą jako zakresowe PR-y `chore(deps)`, a sterty zasobów stają się wywołaniami modułu tylko wtedy, gdy bezkluczowa kontrola równoważności dowodzi, że nic nie zostanie zniszczone ani utworzone na nowo.
+- **Bring your own key.** ArkWarden działa w Twoim CI i nie ma backendu, który odbiera Twój Terraform. Kod trafia tylko do skonfigurowanego przez Ciebie dostawcy modelu. **Bez klucza uruchomienie używa zamiast tego darmowego modelu hostowanego.**
 
 ## Szybki start
+
+### Zanim zaczniesz
+
+1. **Klucz modelu** jako secret repozytorium (tu `ANTHROPIC_API_KEY`). Bez klucza uruchomienie używa darmowego modelu hostowanego, a Twój Terraform jest tam wysyłany.
+2. **Ustawienie repozytorium:** w **Settings → Actions → General → Workflow permissions** zaznacz **Allow GitHub Actions to create and approve pull requests**. Bez tego uruchomienie nie otworzy PR.
+3. **Plik workflow na domyślnej gałęzi.** `schedule` działa tylko stamtąd. Pierwsze uruchomienie zrób ręcznie: **Actions → Run workflow**.
+4. **Runner Linux** (np. `ubuntu-latest`) z dostępem do `registry.npmjs.org`: Action przy każdym uruchomieniu instaluje własne CLI z npm.
 
 ```yaml
 name: ArkWarden — Terraform remediation
@@ -41,9 +48,7 @@ jobs:
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.17.3
-      - uses: terraform-linters/setup-tflint@1cf010d3c7aef302051ccdb68c14c5dc2efa34ef # v6.3.1
-        with:
-          tflint_version: v0.66.0
+          terraform_wrapper: false # wymagane: wrapper zanieczyszcza wyjście `terraform validate -json`
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
@@ -55,11 +60,19 @@ jobs:
           mode: remediate
           severity_threshold: medium # reaguj tylko na concerny medium+
           max_prs: 1 # jeden zakresowy PR na uruchomienie
+          max_run_cost_usd: "5" # zatrzymaj uruchomienie po 5 USD kosztu modelu (domyślnie: 200)
         env:
-          # bring your own LLM key (BYOK)
+          # bring your own LLM key (BYOK) — bez klucza uruchomienie używa darmowego modelu hostowanego
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
+          # uruchomienie działa na tokenie własnego joba i `permissions:` powyżej
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+ArkWarden czyta `GH_TOKEN`, a nie `GITHUB_TOKEN`. Bez `GH_TOKEN` (i bez GitHub App z `id-token: write`) uruchomienie kończy się komunikatem ``missing `permissions: id-token: write` on the ArkWarden workflow job``.
+
+**tflint jest domyślnie wyłączony** (MPL-2.0). Aby go włączyć, zainstaluj go (`terraform-linters/setup-tflint`) i dodaj `tools_enabled: +tflint` — zob. [README po angielsku](../../README.md#turn-on-tflint).
+
+**Co opuszcza runner:** Twój Terraform trafia tylko do skonfigurowanego dostawcy modelu. Bez klucza trafia do darmowego modelu hostowanego `opencode/big-pickle`. Na początku każdego uruchomienia Action pobiera swoje CLI z `registry.npmjs.org`. Szczegóły: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
 > **Wersjonowanie:** zawsze używaj tagu, nigdy `@main`. `@v0.1` to float wersji minor — dostarcza poprawki (0.1.0 → 0.1.1), ale nigdy nie przekracza zmiany łamiącej zgodność: przed 1.0 taka zmiana podnosi wersję minor, dlatego `@v0` byłby tu złym wyborem. Szczegóły: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
@@ -69,16 +82,39 @@ jobs:
 
 ```mermaid
 flowchart LR
-  A[Scan<br/>fmt · validate · tflint<br/>Trivy · Checkov] --> B[Concerns<br/>severity-ranked,<br/>grouped]
+  A[Scan<br/>fmt · validate · Trivy<br/>Checkov · tflint if on] --> B[Concerns<br/>severity-ranked,<br/>grouped]
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
-  C --> D[Validate<br/>fmt · validate · tflint]
+  C --> D[Validate<br/>fmt · validate]
   D --> E[Plan gate<br/>optional, with creds]
   E --> F[Open one<br/>scoped PR]
   F --> G[Re-scan branch<br/>✗ → ✓ proof]
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Skanery znajdują problem, agent stosuje minimalną naprawę, a skanery ją weryfikują** — zanim zostanie otwarty choćby jeden PR. Pokrycie jest dziedziczone, nie wymyślane od nowa: findings pochodzą ze skanerów, które uruchamia ArkWarden (1000+ policy Checkova, checki AVD Trivy, zestawy reguł providerów tflint, `fmt`/`validate`), więc nowe checki upstream pojawiają się tego samego dnia, w którym zaktualizujesz skaner. Sekcja **Validation (✗ → ✓)** w PR to część, której możesz zaufać bez ufania ArkWardenowi — uruchom te same skanery na gałęzi i odtwórz wynik. Naprawy wyższego ryzyka (regresja, destroy/replace zasobu ze stanem, duży blast radius, niedeterministyczny plan) dostają baner `> [!CAUTION]` i etykietę `needs-human`.
+**Skanery znajdują problem, agent stosuje minimalną naprawę, a skanery ją weryfikują** — zanim zostanie otwarty choćby jeden PR. Pokrycie jest dziedziczone, nie wymyślane od nowa: findings pochodzą ze skanerów, które uruchamia ArkWarden (1000+ policy Checkova, checki AVD Trivy, zestawy reguł providerów tflint (jeśli włączony), `fmt`/`validate`), więc nowe checki upstream pojawiają się tego samego dnia, w którym zaktualizujesz skaner. Sekcja **Validation (✗ → ✓)** w PR to część, której możesz zaufać bez ufania ArkWardenowi — uruchom te same skanery na gałęzi i odtwórz wynik. Naprawy wyższego ryzyka (regresja, destroy/replace zasobu ze stanem, duży blast radius, niedeterministyczny plan) dostają baner `> [!CAUTION]` i etykietę `needs-human`.
+
+## Który mode wybrać?
+
+Jeśli nie wiesz, zacznij od `assess` (tylko odczyt). Wszystkie 12 mode'ów i ich aliasy: [README po angielsku](../../README.md#modes).
+
+| Chcę … | `mode:` | Zapisuje kod? |
+| --- | --- | --- |
+| zobaczyć stan bezpieczeństwa, tylko odczyt | `assess` | Nie |
+| zablokować PR, który dodaje nowy finding high/critical | `terraformcodereview` | Nie |
+| naprawić najpoważniejszy finding jako PR | `remediate` | Tak |
+| uporządkować lub zmodularyzować bez zmiany tego, co się wdraża | `refactor` | Tak |
+| naprawić i zmodularyzować w jednym PR | `remediateandrefactor` | Tak |
+| odświeżyć nieaktualne PR-y z naprawami | `refreshremediation` | Tak |
+| podnieść nieaktualne wersje providerów i modułów | `updatedependencies` | Tak |
+| zastąpić przestarzałe zasoby | `modernizedeprecated` | Tak |
+| obniżyć koszty (wymaga `INFRACOST_API_KEY`) | `costoptimization` | Tak |
+| sprawdzić względem własnej policy Rego | `policygate` | Nie |
+| sprawdzić drift względem stanu na żywo | `driftdetect` | Nie |
+| zmapować findings na kontrole i wygenerować OSCAL | `complianceaudit` | Nie |
+
+## Rozwiązywanie problemów i FAQ
+
+Komunikaty z logu z przyczyną i rozwiązaniem, powody braku PR, koszty i limity oraz PR-y Dependabota i z forków: [Troubleshooting and FAQ](../troubleshooting.md) (po angielsku).
 
 ---
 

@@ -3,7 +3,7 @@
 Copy-pasteable GitHub Actions workflows. Drop one into `.github/workflows/` and set
 your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published action at `arkwarden-io/arkwarden-refactor@v0.1` — the **minor** float, which picks up patches (0.1.0 → 0.1.1) but never crosses a breaking change. See
 [Versioning and pinning](../README.md#versioning-and-pinning) for why `@v0` is the wrong float before 1.0, and pin a commit SHA if your policy requires it.
-(Self-hosting a fork of the AGPL action? Swap in `<your-org>/arkwarden`.)
+(Self-hosting a fork of the AGPL action? Swap in `<your-org>/arkwarden-refactor`.)
 
 **This directory is the catalogue** — one file per mode or feature, plus an all-inputs reference. For a
 smaller curated set of end-to-end production starters (daily scan, PR gate, policy gate, self-heal,
@@ -13,7 +13,7 @@ weekly refresh, self-hosted runner), see [`workflows/`](workflows/README.md).
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`remediate.yml`](remediate.yml)                             | The bread-and-butter: scheduled + on-demand remediation. Scans, fixes the highest-severity group, opens one ✗→✓ PR.                                                                                                                                                                                                                            |
 | [`refactor.yml`](refactor.yml)                               | The **Refactor** verb: modularise raw resources into a module call _without changing behaviour_ — authors a `moved {}` block for every address and opens one PR only when the keys-free equivalence check passes (hard-fails on any uncovered move). Third-party-module adoption ships `proposed — unproven`. No cloud credentials needed.     |
-| [`refactor-after-import.yml`](refactor-after-import.yml)   | **After ArkWarden Import (opt-in):** a `workflow_dispatch` Refactor workflow that ArkWarden Import can start after it opens a PR. Checks out the import branch and opens one equivalence-proven tidy PR **stacked on it** (base = the import branch, linking the import PR); no proof, no PR, and it says so on the import PR. Fixes are not part of it. See [docs/after-arkwarden-import.md](../docs/after-arkwarden-import.md). |
+| [`refactor-after-import.yml`](refactor-after-import.yml)   | **After ArkWarden Import (opt-in):** a `workflow_dispatch` Refactor workflow that ArkWarden Import can start after it opens a PR. **Not in a release yet** (needs the `import_*` inputs, which are on `main` only). Checks out the import branch and opens one equivalence-proven tidy PR **stacked on it** (base = the import branch, linking the import PR); no proof, no PR, and it says so on the import PR. Fixes are not part of it. See [docs/after-arkwarden-import.md](../docs/after-arkwarden-import.md). |
 | [`remediate-scheduled.yml`](remediate-scheduled.yml)         | Land fixes on **your** off-peak cadence without flooding: a bounded nightly batch (`max_prs` + `pr_concurrent_limit` + `pr_hourly_limit`) plus a daily `RefreshRemediation` sweep that re-derives stale PRs, closes resolved ones, and updates the dashboard.                                                                                  |
 | [`comment-fix.yml`](comment-fix.yml)                         | Trigger a scoped fix from a `@arkwarden fix …` PR/issue comment.                                                                                                                                                                                                                                                                               |
 | [`adhoc-prompt.yml`](adhoc-prompt.yml)                       | The self-hosted free-form path: an **un-pinned** run tasked via the `prompt` input (no dispatch UI needed). Pinned vetted modes ignore free-form text — this is the one place `prompt:` applies.                                                                                                                                                       |
@@ -39,8 +39,15 @@ weekly refresh, self-hosted runner), see [`workflows/`](workflows/README.md).
 | [`anthropic-federation/`](anthropic-federation/README.md)   | **Keyless Anthropic:** the Terraform that lets a GitHub Actions job swap its OIDC token for a short-lived Anthropic access token (workload identity federation), so no `ANTHROPIC_API_KEY` is stored. A service account, a federation issuer for GitHub Actions, and a rule matching your repository, ref and workflow file. The workflow side is in [docs/models.md](../docs/models.md#keyless-anthropic-workload-identity-federation). |
 | [`all-inputs-reference.yml`](all-inputs-reference.yml)       | **Reference (not a starter):** every action input + environment variable in one place, each at its default — copy only the lines you need.                                                                                                                                                                                                     |
 
-All install the scanner toolchain (terraform / tflint / trivy / checkov) — any that's absent is reported
-_skipped_, never fatal. See the [main README](../README.md) for the full input reference, the guardrails,
+Most install the scanner toolchain (terraform / trivy / checkov, and tflint) — any that's absent is reported
+_skipped_, never fatal, but the findings gate is then `inconclusive`. **tflint is off by default**: the
+examples that install it also set `tools_enabled: +tflint`, which is the opt-in for its MPL-2.0 licence. Without
+that line it is installed and never run.
+
+Every example that needs a GitHub token sets `GH_TOKEN`. ArkWarden reads `GH_TOKEN`, not `GITHUB_TOKEN`. Set a
+model key too: with none, the run falls back to a free hosted model and your Terraform is sent to it. Enable
+**Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** so the PR examples
+can open PRs. See the [main README](../README.md) for the full input reference, the guardrails,
 and the minimal plan-only OIDC role.
 
 **Registry knowledge.** ArkWarden reads published modules' real inputs/outputs from the registry

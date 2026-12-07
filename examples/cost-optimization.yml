@@ -93,6 +93,6 @@ jobs:
           push: restricted
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
           # The cost engine's key — REQUIRED for this mode to do anything.
           INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}

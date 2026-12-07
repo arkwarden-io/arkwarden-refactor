@@ -108,6 +108,7 @@ jobs:
       - name: ArkWarden remediate
         uses: arkwarden-io/arkwarden-refactor@v0.1 # the published action (pin a SHA for stricter control)
         with:
+          tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate
           scan_scope: full
           severity_threshold: ${{ inputs.severity_threshold }}

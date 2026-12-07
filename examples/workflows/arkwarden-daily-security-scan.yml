@@ -95,8 +95,9 @@ jobs:
           # Escalate (label `needs-human`, don't auto-wave-through) any high/critical
           # SECURITY fix or a large blast radius — a human signs those off.
           autonomy_threshold: high
-          # Free OpenCode model — no provider key needed. Swap to a paid alias
-          # (e.g. opencode/claude-sonnet + OPENCODE_API_KEY) for richer PR write-ups.
+          # Free OpenCode model — no provider key needed, but your Terraform is sent to
+          # OpenCode's hosted service. For private code, or richer PR write-ups, swap to a
+          # model you hold a key for (e.g. opencode/claude-sonnet + OPENCODE_API_KEY).
           model: opencode/big-pickle
         env:
           # Hand the action the job's built-in token (push + open-PR rights come

@@ -76,6 +76,7 @@ jobs:
       - name: Remediate (bounded batch)
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
+          tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate
           severity_threshold: medium
           # Land a few fixes per night, but never a flood:
@@ -85,8 +86,7 @@ jobs:
           push: restricted
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
-
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
   refresh:
     # Only the 03:00 schedule runs the self-healing sweep.
     if: github.event.schedule == '0 3 * * *'
@@ -125,6 +125,7 @@ jobs:
       - name: Refresh open remediation PRs + dashboard
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
+          tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           # RefreshRemediation: re-derive stale PRs on the current base, close the
           # ones already resolved (a human fixed it / the file moved), label
           # human-touched ones needs-human, and update the Remediation Dashboard.
@@ -132,4 +133,4 @@ jobs:
           push: restricted
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN

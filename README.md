@@ -11,23 +11,46 @@
 ArkWarden Refactor is the open-source ([AGPL-3.0-or-later](#licence)) part of ArkWarden: a GitHub Action and
 agent runtime that runs in your CI. Point it at a repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
 reviewable pull request per concern** that fixes the issue and **proves it fixed** by re-scanning the
-branch (✗ → ✓). It never auto-merges — a human always reviews.
+branch (✗ → ✓). It never auto-merges — a human always reviews. A _concern_ is one group of findings (by file,
+or by rule) that gets its own pull request.
 
 - **It proves its own fixes.** The PR body records `✗ → ✓ <rule> resolved`, produced by re-running the
   same deterministic scanners on the branch. Anyone can reproduce it — evidence, not a claim.
-- **Tools decide, the LLM assists.** Findings come from `terraform fmt`/`validate`, tflint, Trivy and
-  Checkov — not the model's opinion. The agent only applies the minimal, constrained fix.
-- **One scoped PR per concern.** Small, reviewable diffs on stable `remediate/<id>` branches. Re-runs
-  update the existing PR rather than opening duplicates.
+- **Tools decide, the LLM assists.** Findings come from `terraform fmt`/`validate`, Trivy and
+  Checkov, and from tflint if you [turn it on](#turn-on-tflint) — not the model's opinion. The agent only applies the minimal, constrained fix.
+- **One scoped PR per concern.** Small, reviewable diffs. Remediate uses `remediate/<id>` branches; the
+  other modes that open PRs use `arkwarden/<kind>-<name>` branches (for example `arkwarden/refactor-<slug>`).
+  Re-runs update the existing PR rather than opening duplicates.
 - **Guardrails enforced in code, not prompts.** Terraform-only edits, no inlined secrets, no destroying
   stateful data, never auto-merges — all fail-closed at push time.
-- **Module-aware.** Fixes land at the module source, version upgrades arrive as scoped `chore(deps)`
-  PRs, and resource piles become module calls only when a pure-`moved` plan proves the refactor is a
-  no-op.
-- **Bring your own key, no hosted backend.** Supply your own LLM key, pointed at an approved endpoint
-  where data residency matters. Nothing leaves your runner that you didn't configure.
+- **Module-aware.** Fixes land where the code lives, in the module and not in each caller. Version
+  upgrades arrive as scoped `chore(deps)` PRs. Resource piles become module calls only when a keys-free
+  equivalence check proves nothing is destroyed or recreated.
+- **Bring your own key.** You supply the LLM key, and can point it at an approved endpoint where data
+  residency matters. ArkWarden runs in your CI and has no backend that receives your Terraform. Your code
+  reaches the model provider you configure. **If you set no key, the run uses a free hosted model
+  instead** — see [What leaves the runner](#what-leaves-the-runner).
+
+## Before you start
+
+You need four things. Missing any one of them is the usual reason a first run fails or opens no PR.
+
+1. **A model key**, stored as a repository secret. The quickstart uses `ANTHROPIC_API_KEY`; other
+   providers are in [Supported models](docs/models.md). Without a key the run falls back to a free
+   hosted model and your Terraform is sent to it ([details](#what-leaves-the-runner)).
+2. **The repository setting that lets Actions open PRs.** In **Settings → Actions → General → Workflow
+   permissions**, tick **Allow GitHub Actions to create and approve pull requests**. An organisation
+   can block this at org level; if the box is greyed out, change it there first.
+3. **The workflow file on your default branch.** GitHub runs `schedule` triggers only from the default
+   branch. For the first run, start it by hand: **Actions → your workflow → Run workflow**.
+4. **A Linux runner** such as `ubuntu-latest` with access to `registry.npmjs.org` (the Action installs
+   its own CLI from npm at the start of every run). The agent's sandboxed shell needs `unshare --net`,
+   `ip` and `setpriv`, which GitHub-hosted Ubuntu runners normally have.
 
 ## Quickstart
+
+This workflow opens one fix PR for the most serious finding, weekly and on demand. It caps model
+spend at $5 for the run.
 
 ```yaml
 name: ArkWarden — Terraform remediation
@@ -39,6 +62,7 @@ on:
 permissions:
   contents: write # push the remediation branch
   pull-requests: write # open the PR
+  # issues: write # optional: lets ArkWarden keep one "Remediation Dashboard" issue
 
 jobs:
   remediate:
@@ -47,13 +71,12 @@ jobs:
       # Pin third-party actions to a commit SHA — a tag can be force-repointed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # install the Terraform best-practice toolchain (absent tools are skipped, never fatal)
+      # Install the scanners. An absent scanner is skipped, never fatal, but the
+      # findings gate then reports "inconclusive" (see Troubleshooting).
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.17.3
-      - uses: terraform-linters/setup-tflint@1cf010d3c7aef302051ccdb68c14c5dc2efa34ef # v6.3.1
-        with:
-          tflint_version: v0.66.0
+          terraform_wrapper: false # required: the wrapper pollutes `terraform validate -json` output
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
@@ -65,10 +88,50 @@ jobs:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
           max_prs: 1 # one scoped PR per run
+          max_run_cost_usd: "5" # stop the run after $5 of model spend (the default is 200)
         env:
-          # bring your own LLM key (BYOK)
+          # bring your own LLM key (BYOK) — with no key the run uses a free hosted model
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
+          # the run acts as the job's own token, with the `permissions:` above
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+To try ArkWarden without any write access, use `mode: assess`, `permissions: contents: read` and drop
+`max_prs`. It reports the findings in the job summary and the `findings-gate` output, and opens
+no PR.
+
+**What you will see.** A remediate run opens a branch `remediate/<id>` and one PR. The PR body has a
+**Validation (✗ → ✓)** section. A risky fix also gets the `needs-human` label and a warning banner.
+A run that finds nothing at or above `severity_threshold` opens no PR and says so in the log. If a run
+ends with no PR and you did not expect that, see [Troubleshooting](docs/troubleshooting.md#why-no-pr-was-opened).
+
+### Which GitHub token
+
+ArkWarden needs a GitHub token to push and open PRs. There are two ways to give it one.
+
+1. **`GH_TOKEN` in `env:`** (the quickstart). The run acts as your job's `GITHUB_TOKEN`, with only the
+   `permissions:` you granted. This is the simplest path. GitHub does not start your other workflows
+   for a PR opened with `GITHUB_TOKEN`, so your CI will not run on it; close and reopen the PR, or use
+   a personal access token or GitHub App token in `GH_TOKEN`. ArkWarden reads `GH_TOKEN` only. A
+   `GITHUB_TOKEN` entry in `env:` is not used.
+2. **The ArkWarden GitHub App, with `id-token: write`.** Install the App, add `id-token: write` to the
+   job's `permissions:` and leave `GH_TOKEN` unset. The run sends a GitHub OIDC token to `arkwarden.io`
+   and gets a short-lived App installation token back. No secret is stored. If you do neither, the run
+   stops with ``missing `permissions: id-token: write` on the ArkWarden workflow job``.
+
+### Turn on tflint
+
+tflint is **off by default**. It is licensed MPL-2.0 and embeds a source-available Terraform fork, so
+ArkWarden only runs it when you name it. Install it and name it in `tools_enabled`:
+
+```yaml
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - uses: arkwarden-io/arkwarden-refactor@v0.1
+        with:
+          mode: remediate
+          tools_enabled: +tflint # without this line tflint is installed but never run
 ```
 
 > **Ready-to-use workflows:** [`examples/`](examples/) has copy-pasteable workflows — scheduled
@@ -80,22 +143,25 @@ jobs:
 
 ```mermaid
 flowchart LR
-  A[Scan<br/>fmt · validate · tflint<br/>Trivy · Checkov] --> B[Concerns<br/>severity-ranked,<br/>grouped]
+  A[Scan<br/>fmt · validate · Trivy<br/>Checkov · tflint if on] --> B[Concerns<br/>severity-ranked,<br/>grouped]
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
-  C --> D[Validate<br/>fmt · validate · tflint]
+  C --> D[Validate<br/>fmt · validate]
   D --> E[Plan gate<br/>optional, with creds]
   E --> F[Open one<br/>scoped PR]
   F --> G[Re-scan branch<br/>✗ → ✓ proof]
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Scanners find the problem, the agent applies the minimal fix, and the scanners verify it** before a
-single PR is opened. Coverage is inherited, not reinvented: findings come from the scanners ArkWarden
-runs (Checkov's 1,000+ policies, Trivy's AVD checks, tflint's provider rulesets, `fmt`/`validate`), so
-new upstream checks show up the day you update the scanner. The PR's **Validation (✗ → ✓)** section is
-the part you can trust without trusting ArkWarden — re-run the same scanners on the branch and
-reproduce it. Higher-risk fixes (a regression, a stateful destroy/replace, a large blast radius, a
-non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
+Scanners find the problems. The AI model makes the smallest fix. The same scanners run again on the
+new branch to check the problem is gone, before a PR is opened. Coverage is inherited, not reinvented:
+findings come from the scanners ArkWarden runs (Checkov's 1,000+ policies, Trivy's AVD checks,
+tflint's provider rulesets when enabled, `fmt`/`validate`), so new upstream checks show up the day you
+update the scanner. The PR's **Validation (✗ → ✓)** section is the part you can trust without
+trusting ArkWarden: re-run the same scanners on the branch and reproduce it.
+
+Risky fixes get a `> [!CAUTION]` banner and a `needs-human` label. A fix is risky when it breaks
+something that passed before, replaces stateful data such as a database, touches many resources, or
+gives a different plan each time.
 
 ## How ArkWarden compares
 
@@ -107,35 +173,146 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 | **Auto-fix AI bots**                         |     partial      |         ✅         |       rarely       |          ✅          |    often    |
 | **ArkWarden**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
 
+## What leaves the runner
+
+ArkWarden has no backend that receives your Terraform. Here is what does leave the runner, by
+configuration:
+
+| Configuration | What is sent, and where |
+| --- | --- |
+| **You set a model key** (for example `ANTHROPIC_API_KEY`) | The Terraform the agent reads, the scanner findings and the prompts go to that model provider, and to nowhere else. |
+| **You set no model key** | The run uses `opencode/big-pickle`, a free model hosted by OpenCode. **Your Terraform is sent to that service.** If you pinned a `model`, the log says `fell back from … to opencode/big-pickle — no provider key present in runner env`. If you pinned none, as in the quickstart, it says `model: opencode/big-pickle (auto-selected — preferred curated match)`. Several example workflows pin this model on purpose, to run without a key. Do not use it on private code. |
+| **You use the GitHub App path** (no `GH_TOKEN`) | A GitHub OIDC token is sent to `arkwarden.io` to get an installation token. |
+| **You connect ArkWarden Cloud** (`api_token`, or the App path) | The run reports its results to Cloud. A Cloud account on a plan with managed models can route a run with no key to that managed service instead of the free model. |
+| **Every run** | At the start, the Action runs `npx --yes --package=@arkwarden/refactor@<its own exact version>`, which downloads that package and its dependencies from `registry.npmjs.org`. The agent CLI (OpenCode or Claude Code) is then downloaded from the registry as a tarball and checked against the digest the registry published; it fails closed if there is none. A self-hosted runner needs access to npm, or a mirror set through `npm_config_registry` (and `NPM_REGISTRY` for the agent CLI). |
+
+For a run where no code leaves your network, point `model` at a self-hosted OpenAI-compatible endpoint:
+see [`examples/workflows/arkwarden-self-hosted-runner.yml`](examples/workflows/arkwarden-self-hosted-runner.yml).
+
+## Cost and limits
+
+A run stops when it reaches any of these limits, and is then reported as `INCOMPLETE`, never as clean.
+
+| Input | Default | What it limits |
+| --- | --- | --- |
+| `max_run_cost_usd` | `200` (`0` disables) | Model spend for one run, in US dollars. |
+| `max_run_tokens` | `10000000` (`0` disables) | Tokens one run may use. |
+| `max_llm_calls` | no cap | Model calls one run may make. |
+| `timeout` | `1h` | How long the run may take. |
+| `max_prs` | `1` | PRs opened in one run. |
+| `pr_concurrent_limit` | `10` (`0` disables) | Open `remediate/*` PRs at any one time. |
+| `pr_hourly_limit` | `0` (disabled) | PRs opened per hour. |
+
+The default cost limit is a ceiling, not an estimate. ArkWarden does not publish a typical cost per run:
+it depends on the size of your repository, the mode and the model. Start with `max_run_cost_usd: "5"`,
+as in the quickstart, and read the spend on your model provider's usage page. Raise the limit if runs end
+`INCOMPLETE`. `max_run_cost_usd`, `max_run_tokens` and `max_llm_calls` are read from the workflow only, so a
+pull request cannot raise them from `.arkwarden.yml`.
+
 ## Modes
 
-A run is one **mode** — the verb it performs. Pin it with the `mode:` input for a deterministic CI
-run (the Terraform CI modes ship an Action-owned prompt that a workflow can't override), or omit it
-to let ArkWarden pick from the trigger. Full reference: **<https://arkwarden.io/docs/modes>**.
+A run is one **mode**, the verb it performs. Pin it with the `mode:` input for a predictable CI run
+(the Terraform CI modes ship an Action-owned prompt that a workflow can't override), or omit it to let
+ArkWarden pick from the trigger. With neither a `mode:` nor a `prompt:`, the run fails with `This run
+has no mode pinned and no task to run`. Full reference: **<https://arkwarden.io/docs/modes>**.
 
-| Mode | Commits? | What it does |
-| --- | :---: | --- |
-| **Assess** | ❌ | Read-only security/best-practice posture scan — the PR gate. |
-| **TerraformCodeReview** | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@arkwarden apply`. [How it works](docs/terraform-code-review.md). |
-| **PolicyGate** | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
-| **DriftDetect** | ❌ | Read-only scheduled drift check — `terraform plan` vs live state. |
-| **ComplianceAudit** | ❌ | Read-only controls audit mapped to `required_controls`, emits OSCAL. |
-| **Remediate** | ✅ | Fixes the top finding group, one scoped PR, proven by a ✗→✓ re-scan. |
-| **Refactor** | ✅ | Behaviour-preserving modularise/normalise, proven `equivalent: true`. |
-| **RemediateAndRefactor** | ✅ | Fix + modularise in one PR with two distinct proofs. |
-| **UpdateDependencies** | ✅ | Bumps stale provider/module pins, proven by equivalence or a reviewed plan. |
-| **ModernizeDeprecated** | ✅ | Migrates deprecated patterns, one class per PR, proven by a reviewed plan. |
-| **CostOptimization** | ✅ | infracost-quantified rightsizing PRs (needs `INFRACOST_API_KEY`). |
+### Which mode?
 
-Plus general verbs auto-selected from the trigger — **Build**, **Review**, **IncrementalReview**,
-**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. ArkWarden
-**never auto-merges** — every PR is left for human review.
+If you are unsure, start with `assess`. It is read-only.
+
+| I want to… | Use `mode:` | Writes code? |
+| --- | --- | --- |
+| See my Terraform's security posture, read-only | `assess` | No |
+| Block a PR that adds a new high or critical finding | `terraformcodereview` (or `assess` and the `findings-gate` output) | No. It commits only when someone comments `@arkwarden apply`. |
+| Fix the most serious finding as a PR | `remediate` | Yes |
+| Tidy or modularise code without changing what deploys | `refactor` | Yes |
+| Fix findings and modularise in one PR | `remediateandrefactor` | Yes |
+| Refresh stale fix PRs, close resolved ones | `refreshremediation` | Yes |
+| Bump stale provider and module versions | `updatedependencies` | Yes |
+| Replace deprecated resources | `modernizedeprecated` | Yes |
+| Cut cost (needs `INFRACOST_API_KEY`) | `costoptimization` | Yes |
+| Check against my own Rego policy | `policygate` | No |
+| Check for drift from live state | `driftdetect` | No |
+| Map findings to controls and emit OSCAL | `complianceaudit` | No |
+
+### All 12 modes
+
+`mode:` is case-insensitive. An unknown value falls back to automatic selection. An alias, where one is
+listed, selects the same mode.
+
+| Mode | Aliases | Commits? | What it does |
+| --- | --- | :---: | --- |
+| **Assess** | | ❌ | Read-only security and best-practice posture scan — the PR gate. |
+| **TerraformCodeReview** | `TfReview`, `TerraformReview` | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@arkwarden apply`. [How it works](docs/terraform-code-review.md). |
+| **PolicyGate** | | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
+| **DriftDetect** | `Drift`, `DriftCheck` | ❌ | Read-only scheduled drift check — `terraform plan` against live state. |
+| **ComplianceAudit** | `Compliance` | ❌ | Read-only controls audit mapped to `required_controls`. Emits OSCAL. |
+| **Remediate** | | ✅ | Fixes the top finding group, one scoped PR, proven by a ✗ → ✓ re-scan. |
+| **RefreshRemediation** | `Refresh` | ✅ | Re-derives stale fix PRs on the current base, closes resolved ones, and escalates red ones to a human. |
+| **Refactor** | | ✅ | Behaviour-preserving modularise or normalise, proven `equivalent: true`. |
+| **RemediateAndRefactor** | | ✅ | Fix and modularise in one PR with two separate proofs. |
+| **UpdateDependencies** | `ModuleUpgrade` | ✅ | Bumps stale provider and module pins, proven by equivalence or a reviewed plan. |
+| **ModernizeDeprecated** | `Modernize` | ✅ | Migrates deprecated patterns, one class per PR, proven by a reviewed plan. |
+| **CostOptimization** | `CostOptimisation` | ✅ | infracost-quantified rightsizing PRs (needs `INFRACOST_API_KEY`). |
+
+Besides these, ArkWarden selects general verbs from the trigger when no mode is pinned: **Build**,
+**Review**, **IncrementalReview**, **AddressReviews**, **Fix**, **Plan**, **SummarizePr**,
+**ResolveConflicts** and **Task**. ArkWarden **never auto-merges** — every PR is left for human review.
+
+The branch a mode opens depends on the mode: `remediate/<id>` for Remediate, `arkwarden/refactor-<slug>`
+for Refactor, `arkwarden/modernize-<pattern>` for ModernizeDeprecated, `arkwarden/update-deps-<slug>` for
+UpdateDependencies and `arkwarden/cost-<slug>` for CostOptimization. If you protect branches by name,
+cover each prefix you use.
+
+### Review PRs and `@arkwarden apply`
+
+`TerraformCodeReview` reviews a human PR and posts a verdict. When a PR has fixes the review proved by
+re-scan, someone with push access can comment `@arkwarden apply` on the PR to commit them as one
+commit, with no model call. It is refused on a fork PR, and for a fix proved on an earlier commit until
+a new review has proved it again. The commit starts a new review like any push; with the default
+`GITHUB_TOKEN`, GitHub may hold that run for approval or not start it. Setup:
+[Terraform PR review](docs/terraform-code-review.md) and
+[`examples/terraform-code-review-apply.yml`](examples/terraform-code-review-apply.yml).
 
 ### Signed evidence
 
-The compliance artefacts (`terraform_emit_evidence`, `terraform_emit_vex`) can be **signed** with a
-detached Ed25519 signature so an auditor can verify them offline. Generate a keypair once, store the
-private half as a repo/org secret, and pass it to the runs that emit evidence:
+ArkWarden can write evidence files that record what a run found and proved, and sign them so an
+auditor can verify them later. This is optional.
+
+**Which runs write evidence.** The agent writes evidence through three tools:
+`terraform_emit_evidence`, `terraform_emit_oscal` and `terraform_emit_vex`. `ComplianceAudit` always
+writes the OSCAL file and writes the evidence bundle or the VEX file when the run calls for them.
+`Refactor` and `ModernizeDeprecated` can also record the proof behind their change as an evidence bundle.
+
+**Where the files land.** In the job's workspace, under `compliance/`:
+
+| File | Content |
+| --- | --- |
+| `compliance/arkwarden-evidence.json` | The evidence bundle (posture, controls, proof). |
+| `compliance/arkwarden-evidence.json.sig` | Its detached signature, only if you set `ARKWARDEN_SIGNING_KEY`. |
+| `compliance/arkwarden-oscal.json` | The OSCAL assessment-results document. |
+| `compliance/arkwarden-vex.cdx.json` | The CycloneDX VEX document. |
+
+The workspace is deleted when the job ends. Keep the files with `actions/upload-artifact` (pin it to a
+commit SHA like your other actions):
+
+```yaml
+      - uses: actions/upload-artifact@<sha> # pin to a release SHA
+        if: always() && hashFiles('compliance/*') != ''
+        with:
+          name: arkwarden-evidence
+          path: compliance/
+```
+
+**Install the verify command.** It ships in the `@arkwarden/refactor` npm package as `arkwarden-refactor`:
+
+```bash
+npx -y -p @arkwarden/refactor arkwarden-refactor verify-evidence --help
+# or install it once: npm install -g @arkwarden/refactor
+```
+
+**Sign with a key you hold (works in every workflow).** Generate an Ed25519 keypair once, store the
+private half as a repository or org secret, and pass it to the runs that write evidence:
 
 ```bash
 # one-time: generate the keypair (private key never leaves your secret store)
@@ -149,36 +326,54 @@ env:
   ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
 ```
 
-Each artefact then ships with a sibling `.sig` plus the public key + fingerprint embedded in its
-`signature` metadata; verify with `arkwarden-refactor verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
-Without the secret nothing breaks — artefacts honestly record `"signature": null`.
+Each evidence file then gets a sibling `.sig`, and the public key and its fingerprint are embedded in the
+file's `signature` field. Verify offline, with no network and no private key:
 
-#### Signed evidence bundle — keyless, kept by the Cloud
+```bash
+arkwarden-refactor verify-evidence compliance/arkwarden-evidence.json \
+  compliance/arkwarden-evidence.json.sig arkwarden-signing.pub.pem
+```
 
-For evidence with no key to manage, set `ARKWARDEN_KEYLESS_SIGNING: true` on a GitHub Actions run that
-emits evidence, with `id-token: write` on the job. At the end of the run ArkWarden collects the files
-the emit tools wrote (`terraform_emit_evidence`, `_oscal`, `_vex`), in the format every ArkWarden engine
-shares:
+Exit code 0 means the signature is good. Without the secret nothing breaks: the files record
+`"signature": null`.
 
-- a **flat directory** of those files and a `manifest.json` (schema `arkwarden/evidence-manifest/v1`,
-  kind `review`: the repository, the engine run id, the GitHub workflow run, the commit and each file's
+#### Keyless signing, kept by ArkWarden Cloud
+
+With no key to manage, ArkWarden zips the evidence files with a checksum list, signs the list with this
+workflow's one-time GitHub identity, and uploads the bundle to ArkWarden Cloud. The signature is
+recorded in the public [Rekor][rekor] transparency log, so anyone can check that this repository's
+workflow produced the files. **This writes your repository and workflow name into that public log**,
+which is why it is opt-in.
+
+**Which workflow shape can sign.** Keyless signing works only in a **single job** that has all of:
+
+- `ARKWARDEN_KEYLESS_SIGNING: "true"` in the step's `env:`;
+- `permissions: id-token: write` on that same job;
+- `API_URL` set to your Cloud, and a Cloud **run token** (an org token is refused). The GitHub App
+  path gives the job one;
+- **no** `GH_TOKEN`, so the run takes the GitHub App path.
+
+It **cannot** sign in the split-job form (an `identity` job hands a one-time `claim:` to a second
+job). The second job redeems the claim and then drops its OIDC identity, so there is nothing left to
+sign with: it logs `signed evidence not uploaded: signing needs this job's GitHub OIDC identity` and
+uploads nothing. A job with `GH_TOKEN` set cannot sign for the same reason. If you need the split-job
+form, sign with your own key instead.
+
+What the bundle holds, for those who need the detail:
+
+- a **flat directory** of the evidence files and a `manifest.json` (schema `arkwarden/evidence-manifest/v1`,
+  kind `review`: the repository, the run id, the GitHub workflow run, the commit, and each file's
   role and size);
-- **`SHA256SUMS`**, in `sha256sum` format, listing every file by its bare name, `manifest.json` included;
-- **`SHA256SUMS.sigstore.json`**, a Sigstore bundle (the protobuf-JSON `v0.3` format) holding a *message
-  signature* over the exact bytes of `SHA256SUMS`, made with the **workflow's ephemeral OIDC identity**:
-  [Fulcio][fulcio] issues a short-lived certificate bound to *this repo + workflow + commit + run*, and
-  the signing is recorded in the public [Rekor][rekor] transparency log. It is never a DSSE attestation:
-  the Cloud refuses one.
+- **`SHA256SUMS`**, in `sha256sum` format, listing every file by name, `manifest.json` included;
+- **`SHA256SUMS.sigstore.json`**, a Sigstore bundle holding a *message signature* over the exact bytes of
+  `SHA256SUMS`, made with the workflow's short-lived certificate from [Fulcio][fulcio]. It is never a
+  DSSE attestation: the Cloud refuses one.
 
-Only a file that still holds what its tool wrote is signed; one the agent edited afterwards is left out
-and named in the log. The signature is made by the job, so a job that redeems a run-token claim (the
-split-job form, which drops the job's OIDC identity) can not sign: it says so and uploads nothing.
-
-The bundle is then uploaded to ArkWarden Cloud with the run's token (`POST /api/v1/evidence`, each
-file `PUT` to its signed URL, then completion), where the Cloud verifies the signature, the certificate's
-repository, commit and workflow run, re-hashes what it stored against `SHA256SUMS`, and keeps it for the
-plan's retention (Team 365 days, Enterprise 1095). A plan with no hosted evidence gets a notice, any other
-refusal a warning: the upload never fails the run. Anyone can check a downloaded bundle offline:
+Only a file that still holds what its tool wrote is signed. A file the agent edited afterwards is left
+out and named in the log. The Cloud verifies the signature, the certificate's repository, commit and
+workflow run, re-hashes what it stored against `SHA256SUMS`, and keeps the bundle for your plan's
+retention period. A plan with no hosted evidence gets a notice, and any other refusal a warning: the
+upload never fails the run. To check a downloaded bundle offline:
 
 ```bash
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
@@ -195,8 +390,6 @@ The signed URLs the Cloud answers are followed only to a storage host: the Cloud
 `*.arkwarden.io` and `*.supabase.co` by default, or the comma-separated hosts (exact, or `.suffix` for
 every subdomain) in `EVIDENCE_STORAGE_HOSTS` for a self-hosted Cloud. A run signs and uploads at most 50 MiB
 of evidence and the upload gives up after five minutes.
-
-Signing writes the workflow's identity into the public Rekor log, which is why it is opt-in.
 
 [fulcio]: https://github.com/sigstore/fulcio
 [rekor]: https://github.com/sigstore/rekor
@@ -234,6 +427,13 @@ the verification above is the artefact set.
 > sigstore, no transparency log, and no trust in npm. npm **trusted publishing** (OIDC) is in force,
 > so this repo holds no long-lived npm token.
 
+## Troubleshooting and FAQ
+
+[`docs/troubleshooting.md`](docs/troubleshooting.md) lists the log messages you are most likely to
+see, with the cause and the fix for each, and a list of reasons a run opens no PR. It also answers
+the common questions: what a run costs, what the limits are, and how ArkWarden behaves on Dependabot
+and fork PRs.
+
 ## Documentation
 
 The full guides live on the docs site, **<https://arkwarden.io/docs>**. The repo keeps the
@@ -241,12 +441,13 @@ machine-generated references next to the code.
 
 | Doc                                              | What's in it                                                                                                                | Full guide                                 |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| [Troubleshooting and FAQ](docs/troubleshooting.md) | Log messages with their cause and fix, why a run opens no PR, cost and limits, Dependabot and fork PRs                    | —                                          |
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
 | Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://arkwarden.io/docs/modes>          |
 | [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@arkwarden apply`                  | <https://arkwarden.io/docs/modes#terraform-code-review> |
 | [Azure Pipelines](docs/azure-devops.md) | The read-only findings gate on Azure Repos pull requests: `akw assess --report-to azure-devops`, the status policy and the template | — |
-| [After ArkWarden Import](docs/after-arkwarden-import.md) | The opt-in hand-off: Refactor opens a tidy PR stacked on an ArkWarden Import PR (docs only; the products stay separate) | — |
-| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://arkwarden.io/docs/configuration>  |
+| [After ArkWarden Import](docs/after-arkwarden-import.md) | Optional and **not in a release yet**: ArkWarden Import is a separate product, and if you use both, Refactor can open a tidy PR stacked on an Import PR | — |
+| [Configuration](docs/configuration.md)           | Comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules        | <https://arkwarden.io/docs/configuration>  |
 | [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://arkwarden.io/docs/security-model> |
 | [Native rules](docs/native-rules.md)             | The `source: arkwarden` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
@@ -257,8 +458,8 @@ machine-generated references next to the code.
 
 ## Support
 
-- **Getting started / usage** — this README, the [docs](https://arkwarden.io/docs), and the [`examples/`](examples/) workflows.
-- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/arkwarden-io/arkwarden-refactor/issues).
+- **Getting started / usage** — this README, [Troubleshooting](docs/troubleshooting.md), the [docs](https://arkwarden.io/docs), and the [`examples/`](examples/) workflows.
+- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/arkwarden-io/arkwarden-refactor/issues). Include the run log with secrets removed, the `mode`, and the Action version you pinned.
 - **Security vulnerabilities** — **don't** use a public issue; see [Security](#security) below.
 
 ## Contributing
@@ -286,22 +487,31 @@ Reference the action at a **tag**, never at `@main`. `main` is the development b
 - uses: arkwarden-io/arkwarden-refactor@v0.1 # recommended
 ```
 
-Three tags are published for every release, and which one you pick is a real trade-off:
+Every release adds an exact tag (such as `v0.1.4`) and moves two float tags, `v0` and the minor tag
+(`v0.1`). You can also pin a commit SHA. Which one you pick is a real trade-off:
 
 | Pin        | Example                | Picks up                          | Use when                                        |
 | ---------- | ---------------------- | --------------------------------- | ----------------------------------------------- |
-| Minor      | `@v0.3`                | patches only (0.3.0 → 0.3.1)      | **Default.** Fixes without surprises.           |
-| Major      | `@v0`                  | every 0.x release                 | After 1.0. See the pre-1.0 warning below.       |
-| Exact      | `@v0.3.0`              | nothing — frozen                  | You bump deliberately, without a bot.           |
-| Commit SHA | `@a1b2c3d… # v0.3.0`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
+| Minor      | `@v0.1`                | patches only (0.1.4 → 0.1.5)      | **Default.** Fixes without surprises.           |
+| Major      | `@v0`                  | every 0.x release                 | After 1.0. Before 1.0 a breaking change bumps the minor, so `@v0` can break you. |
+| Exact      | `@v0.1.4`              | nothing — frozen                  | You bump deliberately, without a bot.           |
+| Commit SHA | `@a1b2c3d… # v0.1.4`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
 
 ```yaml
-- uses: arkwarden-io/arkwarden-refactor@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.3.0
+- uses: arkwarden-io/arkwarden-refactor@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.1.4
 ```
 
 Dependabot and Renovate both understand this form and will raise a PR that rewrites the SHA and the
 comment together — so a SHA pin costs you nothing in upkeep but does mean you receive fixes only when
 you merge that PR.
+
+**Documentation on `main` can run ahead of the latest release.** These inputs are in `main` but in no
+release yet (the latest is v0.1.4): `import_branch`, `import_pr` and `import_stage`, and the
+[After ArkWarden Import](docs/after-arkwarden-import.md) guide and
+[`examples/refactor-after-import.yml`](examples/refactor-after-import.yml) that use them. On `@v0.1`
+GitHub warns `Unexpected input(s) 'import_branch'…` and the Action ignores them. Wait for the release
+that lists them in [`CHANGELOG.md`](CHANGELOG.md). Read the changelog before you move to a new minor
+version.
 
 Every release is published to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers)
 and ships a signed CycloneDX SBOM as a release asset. See [`SECURITY.md`](SECURITY.md) for verification

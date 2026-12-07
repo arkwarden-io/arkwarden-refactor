@@ -92,6 +92,9 @@ jobs:
         uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           mode: policygate # vetted, read-only — explains the verdict the Action computed
+          # NOTE: no provider key is set, so this uses OpenCode's free hosted model and your
+          # Terraform is sent to it. For private code, set a provider key and a matching `model`
+          # (see docs/models.md).
           model: opencode/big-pickle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

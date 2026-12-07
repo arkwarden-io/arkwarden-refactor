@@ -85,6 +85,11 @@ jobs:
           # 'terraform' restores the historical Terraform-only behaviour.
           iac_languages: auto
           push: disabled # assess never writes
+        env:
+          # BYOK — with no model key the run falls back to a free hosted model and your
+          # Terraform is sent to it.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
 
       # One SARIF for the whole assessment — every language's findings land in the
       # Security tab together. `if: always()` so a non-zero posture still publishes.

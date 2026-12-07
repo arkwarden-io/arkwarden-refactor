@@ -1,5 +1,9 @@
 # Example: tidy a fresh ArkWarden Import pull request with ArkWarden Refactor (opt-in).
 #
+# NOT IN A RELEASE YET: the `import_*` inputs below are on `main` only (the latest release
+# is v0.1.4). On `@v0.1` GitHub warns "Unexpected input(s)" and the Action ignores them, so
+# wait for the release that lists them in CHANGELOG.md.
+#
 # ArkWarden Import and ArkWarden Refactor are separate products. This workflow is the
 # optional meeting point: when Import opens a pull request of freshly imported Terraform it
 # can dispatch THIS workflow (your own, in your repository), and Refactor opens one tidy pull
