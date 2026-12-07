@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.4](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.3...v0.1.4) (2026-12-07)
+
+
+### Features
+
+* **agent:** run Claude Code against Anthropic with workload identity federation instead of a stored API key ([#62](https://github.com/arkwarden-io/arkwarden-refactor/issues/62)) ([7dc48b1](https://github.com/arkwarden-io/arkwarden-refactor/commit/7dc48b1b915f7dd03a2805c054069f35a0a5fc9f81f3abef76c062e74f14b6c8))
+* **assess:** report the findings gate to Azure Pipelines and Azure Repos pull requests ([#60](https://github.com/arkwarden-io/arkwarden-refactor/issues/60)) ([5098a3d](https://github.com/arkwarden-io/arkwarden-refactor/commit/5098a3d9d006584cb6369657dcf82a3b46cf9e798da2df75bec2f10e88cac758))
+* **host:** add a Git-host seam with an Azure DevOps adapter for CI context, logging and pull request comments, threads and status ([#50](https://github.com/arkwarden-io/arkwarden-refactor/issues/50)) ([05e32ba](https://github.com/arkwarden-io/arkwarden-refactor/commit/05e32ba6692c50b81a0cef8a4b6ed045550301d6f325d414e6a81f6a691097b3))
+* **mcp:** check an AWS Name tag against the team naming pattern ([#57](https://github.com/arkwarden-io/arkwarden-refactor/issues/57)) ([37cf3cc](https://github.com/arkwarden-io/arkwarden-refactor/commit/37cf3cc333c2dd2f285dc58adc38fd15eeaceb56ed800d196e962c77f8f739fe))
+* **mcp:** check the cloud names of aws resources against the rules AWS's API models state ([#56](https://github.com/arkwarden-io/arkwarden-refactor/issues/56)) ([0d9fd2d](https://github.com/arkwarden-io/arkwarden-refactor/commit/0d9fd2d15cf981bb2649ec2ef632bb36e4fc7d89d4d1de17d4fdbdf46bd3641d))
+* **mcp:** judge the cloud names a variable builds from a supplied plan JSON ([#61](https://github.com/arkwarden-io/arkwarden-refactor/issues/61)) ([6ec4fee](https://github.com/arkwarden-io/arkwarden-refactor/commit/6ec4fee1f25c93649c1752afc0830ebec48d2d7a9b3914e61c538ef4d2844038))
+* **naming:** check Google Cloud resource names and add the google-blueprint preset ([#45](https://github.com/arkwarden-io/arkwarden-refactor/issues/45)) ([0a08cbe](https://github.com/arkwarden-io/arkwarden-refactor/commit/0a08cbeb21b3977421e4a3c471e5455e2be330e1b30215871f3e2161839f0ace))
+
+
+### Bug Fixes
+
+* neutralise Azure Pipelines logging commands in assess output, refuse ambiguous-session pushes, correct shell allow-list docs ([#63](https://github.com/arkwarden-io/arkwarden-refactor/issues/63)) ([12bd6b5](https://github.com/arkwarden-io/arkwarden-refactor/commit/12bd6b5a56990ec0b6c0c4fd6936fa703effa1b448ed08d2cd51a73ff4f9fe62))
+
 ## [0.1.3](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.2...v0.1.3) (2026-12-06)
 
 
