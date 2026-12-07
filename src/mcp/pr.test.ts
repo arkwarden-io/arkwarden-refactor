@@ -532,6 +532,28 @@ describe("CreatePullRequestTool", () => {
     );
   });
 
+  it("refuses a base the model names when the operator pinned base_branch", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: "main" });
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+      base: "release",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/pins the base branch to 'main'/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts the pinned base spelled out, and uses the pin when base is omitted", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: "develop" });
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b", base: "develop" });
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(octokit.rest.pulls.create).toHaveBeenCalledTimes(2);
+    for (const call of octokit.rest.pulls.create.mock.calls) {
+      expect((call[0] as { base: string }).base).toBe("develop");
+    }
+  });
+
   it("requests a review from the triggering user (best-effort)", async () => {
     const { ctx, octokit } = makeToolCtx({ triggerer: "octocat" });
     await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });

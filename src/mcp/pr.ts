@@ -34,7 +34,7 @@ const PullRequest = type({
   title: type.string.describe("the title of the pull request"),
   body: type.string.describe("the body content of the pull request"),
   "base?": type.string.describe(
-    "the base branch to merge into (e.g. 'main'). Omit to use the run's resolved base branch: the `base_branch` input, else the branch the run started on, else the repository's default branch (main, or master).",
+    "the base branch to merge into (e.g. 'main'). When the workflow pins `base_branch` only that branch is accepted. Omit to use the run's resolved base branch: the `base_branch` input, else the branch the run started on, else the repository's default branch (main, or master).",
   ),
   "draft?": type.boolean.describe(
     "if true, create the pull request as a draft. use when the user explicitly asks for a draft PR.",
@@ -208,6 +208,15 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         if (handoff && params.base !== undefined && params.base !== handoff.branch) {
           throw new Error(
             `An ${IMPORT_HANDOFF_LABEL} opens its pull request against ${handoff.branch} only, not ${params.base}.`,
+          );
+        }
+        // the operator's `base_branch` is a pin, not a default: a base the model names (its own
+        // choice, or text it was steered by) must not move the PR off it. The hand-off rule above
+        // is the same rule for the hand-off's own base.
+        const pinned = ctx.payload.baseBranch?.trim() || undefined;
+        if (!handoff && pinned && params.base !== undefined && params.base !== pinned) {
+          throw new Error(
+            `PR blocked (base branch pin): this workflow pins the base branch to '${pinned}' (\`base_branch\`), so the pull request cannot target '${params.base}'. Omit \`base\` to open it against '${pinned}'.`,
           );
         }
         const base = handoff ? handoff.branch : (params.base ?? resolveBaseBranch(ctx));
