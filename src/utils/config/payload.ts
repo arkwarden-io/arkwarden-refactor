@@ -39,11 +39,16 @@ import {
   parseImportHandoff,
   withImportHandoffDirective,
 } from "#app/utils/importHandoff";
-import { parseMode, resolveEffectivePrompt } from "#app/utils/prompt/modePrompts";
+import {
+  parseMode,
+  resolveEffectivePrompt,
+  VETTED_MODE_PROMPTS,
+} from "#app/utils/prompt/modePrompts";
 import {
   parseConcernIds,
   parseLanguage,
   parseRefactorSource,
+  withCommandScope,
   withConcernFocus,
   withLanguageDirective,
   withRefactorSource,
@@ -625,12 +630,7 @@ export function resolvePayload(
   // For a pinned vetted mode the engine owns the prompt (free-form workflow prompt
   // ignored); a recognised fix-command and the trusted JSON dispatch payload pass
   // through. Otherwise the workflow prompt is used and required.
-  const basePrompt = resolveEffectivePrompt(
-    rawPrompt,
-    jsonPayload !== undefined,
-    mode,
-    remediationCommand !== null,
-  );
+  const basePrompt = resolveEffectivePrompt(rawPrompt, jsonPayload !== undefined, mode);
   // A dashboard "Remediate" dispatch targets specific findings via the structured
   // `concern_ids` input (NOT prose). Narrow the engine-owned Remediate task to
   // those concerns; the comment-command path carries its own scope, so skip it there.
@@ -643,6 +643,16 @@ export function resolvePayload(
     (mode === "Remediate" || mode === "RemediateAndRefactor") && remediationCommand === null;
   const wantsRefactorSource = mode === "Refactor" || mode === "RemediateAndRefactor";
   let prompt = basePrompt;
+  // a pinned mode's vetted prompt is never replaced by comment text: only the command's
+  // parsed scope joins it, and only for the modes that act on a fix scope
+  if (remediationCommand && jsonPayload === undefined && mode !== undefined) {
+    if (mode === "Remediate" || mode === "RemediateAndRefactor")
+      prompt = withCommandScope(prompt, remediationCommand);
+    else if (VETTED_MODE_PROMPTS[mode])
+      log.warning(
+        `» ignoring the \`fix\` comment command for pinned mode ${mode}: it carries no fix scope.`,
+      );
+  }
   if (wantsConcernFocus) prompt = withConcernFocus(prompt, concernIds);
   if (wantsRefactorSource) prompt = withRefactorSource(prompt, refactorSource);
   if (importHandoff) prompt = withImportHandoffDirective(prompt, importHandoff);
