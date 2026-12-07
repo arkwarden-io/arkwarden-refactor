@@ -6,6 +6,7 @@ import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
+  assertRefactorEquivalence,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
@@ -194,6 +195,10 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
           currentBranch,
           gitExec(["rev-parse", "HEAD"], { log: false }).trim(),
         );
+        // the equivalence proof is a claim about the tree it compared: the PR presents the
+        // pushed tree, so a proof the tree has since outgrown must not stand behind it.
+        // Same gate the push ran, so an edit made after the push is caught here.
+        assertRefactorEquivalence(ctx);
         // an Import hand-off stacks on the import branch, whatever base the model asks for, and
         // only while that branch is where the run started: the equivalence proof covers that tree.
         const handoff = ctx.payload.importHandoff;

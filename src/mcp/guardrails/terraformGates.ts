@@ -19,6 +19,7 @@ import {
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
 import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
+import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import {
   addressKey,
   isModuleAddress,
@@ -942,7 +943,9 @@ export function assertRefactorEquivalence(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   assertRefactorProofExists(ctx);
   const session = scanSessionOf(ctx.toolState);
-  const proof = session.refactorEquivalence;
+  // the proof as it stands against the tree on disk: a proof recorded before later edits
+  // comes back as `unverifiable` (with the reason), never as the verdict it once held
+  const proof = refactorProofForTree(session, ctx.payload.cwd ?? process.cwd());
 
   // A proof computed BLIND to a changed file is not a proof of that file.
   //

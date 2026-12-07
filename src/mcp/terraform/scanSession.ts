@@ -249,6 +249,11 @@ export interface ScanSession {
      *  doubt and nothing else. Session-only, never sent to the Cloud: the wire
      *  verdict stays `equivalence-unverifiable`, because that is what it is. */
     unsettled_only_keyed_relevel?: boolean;
+    /** the fingerprint (`proofTreeFingerprint`) of the Terraform tree and lock files
+     *  this proof compared. Read through `refactorProofForTree`, which downgrades the
+     *  proof to `unverifiable` once the tree on disk no longer hashes to it; a proof
+     *  without one is treated as stale. */
+    tree_fingerprint?: string | undefined;
   };
   // set by terraform_emit_evidence when it records a b.4 third-party-module
   // adoption shipped WITHOUT a plan (the `proposed — unproven` marker). read by

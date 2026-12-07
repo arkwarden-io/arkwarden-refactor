@@ -4,6 +4,7 @@ import { pickBaseBranch, resolveBaseBranch } from "#app/mcp/baseBranch";
 import {
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
+  assertRefactorEquivalence,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
@@ -41,6 +42,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertUnderOpenPrCaps: vi.fn(async () => undefined),
   assertNotAlreadyProposed: vi.fn(async () => undefined),
   assertHeadPushedThisRun: vi.fn(),
+  assertRefactorEquivalence: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
   // the selection-reason append reads these; the mode constants must be the
   // real strings so a toolState.selectedMode comparison behaves as in prod.
@@ -489,6 +491,17 @@ describe("CreatePullRequestTool", () => {
     expect(result.content[0].text).toContain(
       "create_pull_request is blocked in TerraformCodeReview mode",
     );
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing when the equivalence proof no longer describes the pushed tree", async () => {
+    const { ctx, octokit } = makeToolCtx({ toolState: { selectedMode: "Refactor" } });
+    vi.mocked(assertRefactorEquivalence).mockImplementationOnce(() => {
+      throw new Error("push blocked (refactor equivalence guardrail): the tree changed");
+    });
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/refactor equivalence guardrail/);
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 

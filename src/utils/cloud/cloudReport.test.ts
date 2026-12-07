@@ -16,6 +16,11 @@ import {
   reportToCloud,
 } from "#app/utils/cloud/cloudReport";
 
+// a refactor proof is bound to the tree it compared; the report reads it against the tree on disk
+vi.mock("#app/mcp/terraform/treeFingerprint", () => ({
+  proofTreeFingerprint: () => "the-tree-on-disk",
+}));
+
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
@@ -336,6 +341,7 @@ describe("buildReportBody", () => {
         lastScanConcerns: [],
         selectedMode: "Refactor",
         refactorEquivalence: {
+          tree_fingerprint: "the-tree-on-disk",
           equivalent: true,
           resource_set_equivalent: true,
           arg_names_equivalent: true,
@@ -356,12 +362,37 @@ describe("buildReportBody", () => {
     });
   });
 
+  it("never reports a proof the tree has outgrown as proven — it is unverifiable", () => {
+    const proof = {
+      equivalent: true,
+      resource_set_equivalent: true,
+      arg_names_equivalent: true,
+      moves_exhaustive: true,
+      moves_detected: 3,
+      validate_passed: true,
+      fmt_clean: true,
+      uncovered_moves: [],
+      reasons: [],
+    };
+    for (const tree_fingerprint of ["a-tree-from-before-the-edit", undefined]) {
+      const body = buildReportBody(
+        toolState({
+          lastScanConcerns: [],
+          selectedMode: "Refactor",
+          refactorEquivalence: { ...proof, tree_fingerprint },
+        }),
+      );
+      expect(body.run.refactor?.equivalence_verdict).toBe("equivalence-unverifiable");
+    }
+  });
+
   it("reports equivalence-failed with the uncovered-move count when the proof did not hold", () => {
     const body = buildReportBody(
       toolState({
         lastScanConcerns: [],
         selectedMode: "Refactor",
         refactorEquivalence: {
+          tree_fingerprint: "the-tree-on-disk",
           equivalent: false,
           resource_set_equivalent: true,
           arg_names_equivalent: true,

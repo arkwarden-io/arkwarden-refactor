@@ -75,6 +75,14 @@ vi.mock("#app/mcp/terraform/refactor/workspace", async (importOriginal) => {
     planTreeFingerprint: vi.fn(() => CURRENT_TREE),
   };
 });
+// the equivalence proof and the remediation re-scan are bound to the same tree identity
+vi.mock("#app/mcp/terraform/treeFingerprint", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/treeFingerprint")>();
+  return { ...actual, proofTreeFingerprint: vi.fn(() => CURRENT_TREE) };
+});
+/** a recorded proof as the equivalence check records it: bound to the pushed tree */
+const bound = <T extends object | undefined>(proof: T) =>
+  proof && ({ tree_fingerprint: CURRENT_TREE, ...proof } as T);
 
 import {
   assertHeadPushedThisRun,
@@ -998,7 +1006,8 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
     refactorEquivalence: ScanSession["refactorEquivalence"],
   ) =>
     ({
-      toolState: { selectedMode, scanSession: { refactorEquivalence } },
+      toolState: { selectedMode, scanSession: { refactorEquivalence: bound(refactorEquivalence) } },
+      payload: {},
     }) as unknown as ToolContext;
 
   const uncovered = {
@@ -1052,13 +1061,14 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
         toolState: {
           selectedMode: REFACTOR_MODE,
           scanSession: {
-            refactorEquivalence,
+            refactorEquivalence: bound(refactorEquivalence),
             lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
             lastPlanPureMove: true,
             lastPlanFingerprint: CURRENT_TREE,
             ...session,
           },
         },
+        payload: {},
       }) as unknown as ToolContext;
 
     it("allows it when a pure-move plan of THIS tree corroborates the per-key blocks", () => {
@@ -1143,7 +1153,7 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
         toolState: {
           selectedMode: REFACTOR_MODE,
           initialHead: { kind: "branch", name: "main" },
-          scanSession: { refactorEquivalence: proven },
+          scanSession: { refactorEquivalence: bound(proven) },
         },
         payload: {},
       }) as unknown as ToolContext;
@@ -1166,6 +1176,67 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
         args[0] === "rev-parse" ? "basesha" : "main.tf\nmodules/net/vpc.tf\n",
       );
       expect(() => assertRefactorEquivalence(provenCtx())).not.toThrow();
+    });
+  });
+
+  describe("a proof binds to the tree it compared — a stale one never stands", () => {
+    const proven = {
+      equivalent: true,
+      resource_set_equivalent: true,
+      arg_names_equivalent: true,
+      moves_exhaustive: true,
+      moves_detected: 1,
+      validate_passed: true,
+      fmt_clean: true,
+      uncovered_moves: [],
+      reasons: [],
+    };
+    const proofCtx = (refactorEquivalence: ScanSession["refactorEquivalence"]) =>
+      ({
+        toolState: { selectedMode: REFACTOR_MODE, scanSession: { refactorEquivalence } },
+        payload: {},
+      }) as unknown as ToolContext;
+
+    it("refuses a proven verdict once the tree has changed since it was recorded", () => {
+      const stale = { ...proven, tree_fingerprint: "fingerprint-of-the-tree-before-the-edit" };
+      expect(() => assertRefactorEquivalence(proofCtx(stale))).toThrow(
+        /changed after terraform_equivalence_check proved it/,
+      );
+    });
+
+    it("refuses a proof recorded with no fingerprint — it cannot be shown to describe this tree", () => {
+      expect(() => assertRefactorEquivalence(proofCtx(proven))).toThrow(
+        /changed after terraform_equivalence_check proved it/,
+      );
+    });
+
+    it("allows the verdict while the tree still hashes to the proof", () => {
+      expect(() =>
+        assertRefactorEquivalence(proofCtx({ ...proven, tree_fingerprint: CURRENT_TREE })),
+      ).not.toThrow();
+    });
+
+    it("does not let a pure-move plan discharge a stale unverifiable proof", () => {
+      const stale = {
+        ...proven,
+        equivalent: false,
+        verdict: "unverifiable" as const,
+        unsettled_only_keyed_relevel: true,
+        tree_fingerprint: "an-earlier-tree",
+      };
+      const c = {
+        toolState: {
+          selectedMode: REFACTOR_MODE,
+          scanSession: {
+            refactorEquivalence: stale,
+            lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
+            lastPlanPureMove: true,
+            lastPlanFingerprint: CURRENT_TREE,
+          },
+        },
+        payload: {},
+      } as unknown as ToolContext;
+      expect(() => assertRefactorEquivalence(c)).toThrow(/refactor equivalence guardrail/);
     });
   });
 
