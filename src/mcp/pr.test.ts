@@ -220,6 +220,9 @@ function makeOctokit() {
           },
         })),
         requestReviewers: vi.fn(async (_p: unknown) => ({})),
+        get: vi.fn(async (_p: unknown) => ({
+          data: { state: "open", head: { sha: "importsha" } },
+        })),
       },
     },
   };
@@ -701,6 +704,30 @@ describe("CreatePullRequestTool — an ArkWarden Import hand-off", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     shellMock.mockReturnValue("arkwarden/refactor-tidy");
+    vi.mocked(runStartSha).mockReturnValue("importsha");
+  });
+
+  it("refuses a base other than the import branch", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: handoff.branch });
+    (ctx.payload as { importHandoff?: typeof handoff }).importHandoff = handoff;
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+      base: "main",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/against arkwarden\/import-1 only/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the import branch moved since the run started", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: handoff.branch });
+    (ctx.payload as { importHandoff?: typeof handoff }).importHandoff = handoff;
+    vi.mocked(runStartSha).mockReturnValue("oldsha");
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/changed since this run started/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 
   it("opens the PR with the import branch as its base and links the import PR", async () => {

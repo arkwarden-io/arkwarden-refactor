@@ -25,7 +25,7 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { gitExec } from "#app/utils/gitExec";
 import { buildArkwardenFooter, stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
-import { withImportPrLink } from "#app/utils/importHandoff";
+import { IMPORT_HANDOFF_LABEL, withImportPrLink } from "#app/utils/importHandoff";
 import { redactSecrets } from "#app/utils/redact";
 
 const PullRequest = type({
@@ -194,7 +194,28 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
           currentBranch,
           gitExec(["rev-parse", "HEAD"], { log: false }).trim(),
         );
-        const base = params.base ?? resolveBaseBranch(ctx);
+        // an Import hand-off stacks on the import branch, whatever base the model asks for, and
+        // only while that branch is where the run started: the equivalence proof covers that tree.
+        const handoff = ctx.payload.importHandoff;
+        if (handoff && params.base !== undefined && params.base !== handoff.branch) {
+          throw new Error(
+            `An ${IMPORT_HANDOFF_LABEL} opens its pull request against ${handoff.branch} only, not ${params.base}.`,
+          );
+        }
+        const base = handoff ? handoff.branch : (params.base ?? resolveBaseBranch(ctx));
+        if (handoff) {
+          const { data: importPr } = await ctx.octokit.rest.pulls.get({
+            owner: ctx.repo.owner,
+            repo: ctx.repo.name,
+            pull_number: handoff.pr,
+          });
+          const started = runStartSha(ctx);
+          if (importPr.state !== "open" || !started || importPr.head.sha !== started) {
+            throw new Error(
+              `#${handoff.pr} changed since this run started (now ${importPr.state} at ${importPr.head.sha.slice(0, 7)}), so the equivalence proof no longer covers it. Re-run the workflow.`,
+            );
+          }
+        }
         log.debug(`Current branch: ${currentBranch}; PR base: ${base}`);
         // one change, one PR: not another over files an open one already changes
         await assertNotAlreadyProposed(ctx, {
