@@ -2957,8 +2957,8 @@ describe("isEngineBranch (the branches a guarded mode may write to)", () => {
 describe("remediation verification guardrail (a fix ships only on a clean ✗→✓ re-scan of its tree)", () => {
   const verified = {
     tree_fingerprint: CURRENT_TREE,
-    known_ids: ["c1"],
-    resolved: ["c1"],
+    known_ids: ["c1", "c2"],
+    resolved: ["c1", "c2"],
     remaining: [] as string[],
     unverifiable: [] as string[],
     unproven: [] as string[],
@@ -2968,15 +2968,20 @@ describe("remediation verification guardrail (a fix ships only on a clean ✗→
     selectedMode: string | undefined,
     scanSession: Partial<ScanSession> = {},
     changed = "main.tf\n",
+    branch = "remediate/g1",
   ) => {
     shellMock.mockImplementation((_bin: string, args: string[]) =>
-      args[0] === "rev-parse" ? "basesha" : changed,
+      args[0] === "rev-parse" ? (args.includes("--abbrev-ref") ? branch : "basesha") : changed,
     );
     return {
       toolState: {
         selectedMode,
         initialHead: { kind: "branch", name: "main" },
-        scanSession,
+        // the group the run's scan reported, which the branch being shipped names
+        scanSession: {
+          remediationGroups: [{ id: "g1", branch: "remediate/g1", concern_ids: ["c1", "c2"] }],
+          ...scanSession,
+        },
       },
       payload: {},
     } as unknown as ToolContext;
@@ -3016,7 +3021,59 @@ describe("remediation verification guardrail (a fix ships only on a clean ✗→
       assertRemediationVerified(
         ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, known_ids: [] } }),
       ),
-    ).toThrow(/named no concern that a scan of this run reported/);
+    ).toThrow(/did not cover 2 of the 2 concern\(s\)/);
+  });
+
+  it("refuses a re-scan that covers only part of the group being shipped", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          remediationVerification: { ...verified, known_ids: ["c1", "an-unrelated-id"] },
+        }),
+      ),
+    ).toThrow(/did not cover 1 of the 2 concern\(s\) of this group \(c2\)/);
+  });
+
+  it("refuses a branch that names no group the run's scans reported", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(
+          REMEDIATE_MODE,
+          { remediationVerification: verified },
+          "main.tf\n",
+          "remediate/some-other-group",
+        ),
+      ),
+    ).toThrow(/not the branch of any remediation group/);
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, { remediationVerification: verified, remediationGroups: [] }),
+      ),
+    ).toThrow(/not the branch of any remediation group/);
+  });
+
+  it("ties a combined run's remediate-refactor branch, and a batch branch, to their groups", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(
+          REMEDIATE_AND_REFACTOR_MODE,
+          { scanReportedConcerns: true, remediationVerification: verified },
+          "main.tf\n",
+          "remediate-refactor/g1",
+        ),
+      ),
+    ).not.toThrow();
+    const batch = { id: "batch-1", branch: "remediate/batch-1", concern_ids: ["c1", "c2", "c3"] };
+    expect(() =>
+      assertRemediationVerified(
+        ctx(
+          REMEDIATE_MODE,
+          { remediationGroups: [batch], remediationVerification: verified },
+          "main.tf\n",
+          "remediate/batch-1",
+        ),
+      ),
+    ).toThrow(/did not cover 1 of the 3 concern\(s\) of this group \(c3\)/);
   });
 
   it("refuses while a concern remains, a scanner did not look, or the fix introduced one", () => {
@@ -3053,8 +3110,36 @@ describe("remediation verification guardrail (a fix ships only on a clean ✗→
     expect(() => assertRemediationVerified(ctx(undefined))).not.toThrow();
   });
 
-  it("lets a combined run on a clean scan ship a pure refactor, and a run with no Terraform change ship", () => {
-    expect(() => assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE))).not.toThrow();
-    expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE, {}, "README.md\n"))).not.toThrow();
+  it("lets a combined run ship a pure refactor only when a scan RAN and never reported a concern", () => {
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE, { baselineConcernKeys: [] })),
+    ).not.toThrow();
+  });
+
+  it("fails closed for a combined run that never scanned", () => {
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE))).toThrow(
+      /never ran terraform_verify_remediation/,
+    );
+  });
+
+  it("does not let a clean re-scan after concerns were reported exempt a combined run", () => {
+    // the re-scan after the fix replaces the baseline with an empty one
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_AND_REFACTOR_MODE, { baselineConcernKeys: [], scanReportedConcerns: true }),
+      ),
+    ).toThrow(/never ran terraform_verify_remediation/);
+  });
+
+  it("is triggered by any changed file, not only Terraform sources", () => {
+    for (const changed of ["README.md\n", ".terraform.lock.hcl\n", "main.tf.json\n"]) {
+      expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE, {}, changed))).toThrow(
+        /remediation verification guardrail/,
+      );
+    }
+  });
+
+  it("lets a run that changed nothing ship", () => {
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE, {}, ""))).not.toThrow();
   });
 });

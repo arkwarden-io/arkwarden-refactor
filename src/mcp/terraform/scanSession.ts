@@ -261,10 +261,14 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
-  // true once any scan or findings read reported at least one concern. Lets the combined
+  // true once any scan or findings read recorded a non-empty concern set. Lets the combined
   // Remediate+Refactor gate tell a clean-scan pure refactor (nothing to prove ✗→✓) from a
   // run that had a fix to make; a later re-scan that comes back clean must not reset it.
   scanReportedConcerns?: boolean;
+  // the remediation groups every scan of the run reported, with the concern ids each must
+  // clear: the first sighting of a group (by its branch) wins, so a re-scan after the fix
+  // cannot shrink what the push gate demands. A batch branch carries the ids of its groups.
+  remediationGroups?: { id: string; branch: string; concern_ids: string[] }[];
   // the latest terraform_verify_remediation result, bound to the tree it re-scanned.
   // Read by the push and PR gates (assertRemediationVerified), which refuse a fix whose
   // ✗→✓ re-scan has not passed on the tree being shipped — enforced in code, not by the
