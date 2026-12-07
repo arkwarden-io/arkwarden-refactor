@@ -231,13 +231,33 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
   });
 
-  it("ignores non-remediation open PRs (feature/dependabot/generation branches)", async () => {
+  it("ignores non-engine open PRs (feature/dependabot branches)", async () => {
     const { ctx } = makeCtx({
       prConcurrentLimit: 3,
-      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y", "arkwarden/generate-z"],
+      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y"],
     });
-    // only the 2 `remediate/*` count → under the cap of 3.
+    // only the 2 engine branches count → under the cap of 3.
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("counts every engine branch prefix towards the concurrency cap, not only remediate/", async () => {
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 3,
+      openRefs: ["remediate/a", "remediate-refactor/b", "arkwarden/refactor-c"],
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Open remediation PR cap reached/);
+  });
+
+  it("counts every engine branch prefix towards the hourly cap", async () => {
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 0,
+      prHourlyLimit: 2,
+      recent: [
+        { ref: "remediate-refactor/a", msAgo: 1000 },
+        { ref: "arkwarden/b", msAgo: 2000 },
+      ],
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Hourly remediation PR cap reached/);
   });
 
   it("does not count fork PRs on engine-named branches towards the concurrency cap", async () => {
