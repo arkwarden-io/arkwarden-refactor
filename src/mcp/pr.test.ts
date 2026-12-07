@@ -694,3 +694,49 @@ describe("pull-request tools — secrets never reach the API payload (LLM02)", (
     expect(sent.body).toContain('"AWS_SECRET_ACCESS_KEY":"***"');
   });
 });
+
+describe("CreatePullRequestTool — an ArkWarden Import hand-off", () => {
+  const handoff = { branch: "arkwarden/import-1", pr: 42, stage: "tidy" as const };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    shellMock.mockReturnValue("arkwarden/refactor-tidy");
+  });
+
+  it("opens the PR with the import branch as its base and links the import PR", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: handoff.branch });
+    (ctx.payload as { importHandoff?: typeof handoff }).importHandoff = handoff;
+
+    await runTool(CreatePullRequestTool(ctx), {
+      title: "refactor(tf): tidy",
+      body: "## What changed\n",
+    });
+
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as { base: string; body: string };
+    expect(sent.base).toBe("arkwarden/import-1");
+    expect(sent.body).toContain("Stacked on #42");
+    expect(sent.body).toContain("## What changed");
+    expect(assertNotAlreadyProposed).toHaveBeenCalledWith(
+      ctx,
+      expect.objectContaining({ base: "arkwarden/import-1" }),
+    );
+  });
+
+  it("does not link twice when the agent already named the import PR", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: handoff.branch });
+    (ctx.payload as { importHandoff?: typeof handoff }).importHandoff = handoff;
+
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "Stacked on #42 already." });
+
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as { body: string };
+    expect(sent.body.match(/#42/g)).toHaveLength(1);
+  });
+
+  it("an ordinary run's PR is untouched: default base, no link", async () => {
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "plain" });
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as { base: string; body: string };
+    expect(sent.base).toBe("main");
+    expect(sent.body).not.toContain("Stacked on");
+  });
+});

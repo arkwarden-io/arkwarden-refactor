@@ -25,6 +25,7 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { gitExec } from "#app/utils/gitExec";
 import { buildArkwardenFooter, stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
+import { withImportPrLink } from "#app/utils/importHandoff";
 import { redactSecrets } from "#app/utils/redact";
 
 const PullRequest = type({
@@ -113,7 +114,11 @@ function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): strin
   const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
   // LLM02: scrub any secret the agent echoed from a hostile repo before it lands in
   // a durable, public artifact. redactSecrets is idempotent + a no-op on clean text.
-  return redactSecrets(`${withSelectionReasons(ctx, bodyWithoutFooter)}${footer}`);
+  // a stacked PR names the import PR it sits on, whatever the body says
+  const stacked = ctx.payload.importHandoff
+    ? withImportPrLink(bodyWithoutFooter, ctx.payload.importHandoff)
+    : bodyWithoutFooter;
+  return redactSecrets(`${withSelectionReasons(ctx, stacked)}${footer}`);
 }
 
 const UpdatePullRequestBody = type({

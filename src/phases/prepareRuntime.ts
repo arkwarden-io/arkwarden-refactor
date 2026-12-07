@@ -25,6 +25,11 @@ import { markRunStartedByOutsider } from "#app/utils/config/triggerTrust";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { getJobToken } from "#app/utils/github/token";
 import { lookupTriggererPermission } from "#app/utils/github/triggererPermission";
+import {
+  IMPORT_HANDOFF_LABEL,
+  readCheckoutFacts,
+  verifyImportHandoff,
+} from "#app/utils/importHandoff";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
@@ -130,6 +135,23 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
     collaboratorPermission,
   );
   toolState.model = payload.model;
+  // an ${IMPORT_HANDOFF_LABEL} is verified against GitHub and the checkout before anything else
+  // runs: the PR must be open, in this repository, and on the branch the workflow was handed.
+  // From here its PR number is where the run reports (a no-op, a failure) and what the stacked
+  // PR links.
+  if (payload.importHandoff) {
+    await verifyImportHandoff({
+      octokit: initialOctokit,
+      owner: runContext.repo.owner,
+      repo: runContext.repo.name,
+      handoff: payload.importHandoff,
+      readCheckout: () => readCheckoutFacts(payload.cwd),
+    });
+    toolState.issueNumber = payload.importHandoff.pr;
+    log.info(
+      `» ${IMPORT_HANDOFF_LABEL}: stacking on #${payload.importHandoff.pr} (${payload.importHandoff.branch}), stage ${payload.importHandoff.stage}`,
+    );
+  }
   // the sandboxed shell's network policy, before any shell or lifecycle hook runs.
   configureShellNetwork(payload.shellNetwork);
   // and the engine's own Terraform (init, validate, plan) runs in that same sandbox

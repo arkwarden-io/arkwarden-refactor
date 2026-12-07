@@ -31,6 +31,14 @@ import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
 import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
 import { parseRemediationCommand } from "#app/utils/github/remediationCommand";
 import { readTriggerText } from "#app/utils/github/triggerEvent";
+import {
+  IMPORT_HANDOFF_EVENT,
+  IMPORT_HANDOFF_LABEL,
+  importHandoffBase,
+  importHandoffMode,
+  parseImportHandoff,
+  withImportHandoffDirective,
+} from "#app/utils/importHandoff";
 import { parseMode, resolveEffectivePrompt } from "#app/utils/prompt/modePrompts";
 import {
   parseConcernIds,
@@ -129,6 +137,10 @@ export const Inputs = type({
   "pr_hourly_limit?": type.string.or("undefined"),
   "allowed_paths?": type.string.or("undefined"),
   "base_branch?": type.string.or("undefined"),
+  // the opt-in ${IMPORT_HANDOFF_LABEL}: the import PR's head branch, number and stage
+  "import_branch?": type.string.or("undefined"),
+  "import_pr?": type.string.or("undefined"),
+  "import_stage?": type.string.or("undefined"),
   "allow_replace?": type.string.or("undefined"),
   "allow_major_upgrade?": type.string.or("undefined"),
   "protected_paths?": type.string.or("undefined"),
@@ -260,6 +272,9 @@ function resolveNonPromptInputs() {
     pr_hourly_limit: core.getInput("pr_hourly_limit") || undefined,
     allowed_paths: core.getInput("allowed_paths") || undefined,
     base_branch: core.getInput("base_branch") || undefined,
+    import_branch: core.getInput("import_branch") || undefined,
+    import_pr: core.getInput("import_pr") || undefined,
+    import_stage: core.getInput("import_stage") || undefined,
     allow_replace: core.getInput("allow_replace") || undefined,
     allow_major_upgrade: core.getInput("allow_major_upgrade") || undefined,
     protected_paths: core.getInput("protected_paths") || undefined,
@@ -593,7 +608,15 @@ export function resolvePayload(
 
   // Deterministic mode pin for CI (action input only). Resolved here so the prompt
   // can be locked to the mode's vetted standard below.
-  const mode = parseMode(inputs.mode);
+  // The opt-in ${IMPORT_HANDOFF_LABEL} (import_branch / import_pr / import_stage): parsed
+  // strictly, only on a workflow_dispatch, and it pins the run to Refactor.
+  const importHandoff = parseImportHandoff(inputs);
+  if (importHandoff && runnerEnv.GITHUB_EVENT_NAME !== IMPORT_HANDOFF_EVENT) {
+    throw new Error(
+      `an ${IMPORT_HANDOFF_LABEL} arrives on a ${IMPORT_HANDOFF_EVENT} event, not on "${runnerEnv.GITHUB_EVENT_NAME ?? "none"}".`,
+    );
+  }
+  const mode = importHandoff ? importHandoffMode(parseMode(inputs.mode)) : parseMode(inputs.mode);
 
   // A `@arkwarden fix …` command parsed from the (raw) prompt — parse from rawPrompt
   // so the comment-driven flow survives the vetted-prompt override below.
@@ -622,6 +645,7 @@ export function resolvePayload(
   let prompt = basePrompt;
   if (wantsConcernFocus) prompt = withConcernFocus(prompt, concernIds);
   if (wantsRefactorSource) prompt = withRefactorSource(prompt, refactorSource);
+  if (importHandoff) prompt = withImportHandoffDirective(prompt, importHandoff);
 
   // Mask credential inputs in logs the moment we read them — GitHub only auto-masks
   // registered secrets, not arbitrary input values, so a token passed inline (or
@@ -931,7 +955,12 @@ export function resolvePayload(
     remediationCommand,
     // explicit base-branch override; when unset the effective base is resolved
     // at PR time (run-start branch → repo default) — see resolveBaseBranch.
-    baseBranch: parseBaseBranch(inputs.base_branch),
+    baseBranch: importHandoff
+      ? importHandoffBase(importHandoff, parseBaseBranch(inputs.base_branch))
+      : parseBaseBranch(inputs.base_branch),
+    // the validated Import hand-off, or undefined. main verifies it against GitHub before any
+    // work; the PR tools link the import PR from the stacked PR.
+    importHandoff,
     // resource addresses the operator allows the remediation to destroy/replace
     // — consumed by the destroy-block guardrail (mcp/guardrails.ts). Unset means
     // no destructive change to a stateful resource is permitted.

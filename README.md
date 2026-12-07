@@ -245,6 +245,7 @@ machine-generated references next to the code.
 | Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://arkwarden.io/docs/modes>          |
 | [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@arkwarden apply`                  | <https://arkwarden.io/docs/modes#terraform-code-review> |
 | [Azure Pipelines](docs/azure-devops.md) | The read-only findings gate on Azure Repos pull requests: `akw assess --report-to azure-devops`, the status policy and the template | — |
+| [After ArkWarden Import](docs/after-arkwarden-import.md) | The opt-in hand-off: Refactor opens a tidy PR stacked on an ArkWarden Import PR (docs only; the products stay separate) | — |
 | [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://arkwarden.io/docs/configuration>  |
 | [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://arkwarden.io/docs/security-model> |
 | [Native rules](docs/native-rules.md)             | The `source: arkwarden` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |

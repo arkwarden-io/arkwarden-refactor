@@ -71,6 +71,15 @@ inputs:
   base_branch:
     description: "Branch the remediation/generation PR targets. Default: the branch the run was dispatched on (a workflow_dispatch on develop proposes into develop), else the repository's default branch (main, or master). Set this to pin a specific base (e.g. a release branch) regardless of where the run is dispatched."
     required: false
+  import_branch:
+    description: "ArkWarden Import hand-off (opt-in): the head branch of the pull request ArkWarden Import opened, forwarded from the workflow_dispatch input `arkwarden_import_branch`. Set together with import_pr and import_stage, on a workflow_dispatch, with the same branch checked out. The run is Refactor mode only and its PR is stacked on this branch (its base is the import branch, and it links the import PR). Refused unless the import PR is open, in this repository (not a fork) and its head branch is this one. Default: unset, an ordinary run."
+    required: false
+  import_pr:
+    description: "ArkWarden Import hand-off (opt-in): the number of the pull request ArkWarden Import opened, forwarded from the workflow_dispatch input `arkwarden_import_pr`. A positive whole number. The stacked PR links it, and a run that opens no PR (nothing to refactor, or no equivalence proof) says so there. Default: unset."
+    required: false
+  import_stage:
+    description: "ArkWarden Import hand-off (opt-in): the stage to run, forwarded from the workflow_dispatch input `arkwarden_stage`. The only stage is `tidy` (behaviour-preserving Refactor, proven `equivalent: true`); any other value is refused. Fixes are not part of the hand-off: run Remediate on the default branch once the import is merged. Default: unset."
+    required: false
   allow_replace:
     description: "Terraform remediation: comma-separated resource addresses (or globs, or '*'/'all') allowed to be destroyed/replaced. By default a fix that terraform_plan shows would delete/replace a stateful resource (RDS, S3, EBS, a SQL database, …) is blocked at push to prevent data loss. Requires cloud credentials for the plan to run."
     required: false

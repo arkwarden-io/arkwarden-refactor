@@ -1552,3 +1552,75 @@ describe("resolvePayload — native pull_request event", () => {
     expect(isStandaloneRun(resolvePayload(dispatched, makeRepoSettings()))).toBe(false);
   });
 });
+
+describe("resolvePayload — ArkWarden Import hand-off", () => {
+  const HANDOFF_INPUTS = {
+    import_branch: "arkwarden/import-1",
+    import_pr: "42",
+    import_stage: "tidy",
+  };
+
+  it("is an ordinary run when no hand-off input is set", () => {
+    setInputs({ mode: "refactor" });
+    const payload = resolvePayload("", makeRepoSettings());
+    expect(payload.importHandoff).toBeUndefined();
+    expect(payload.baseBranch).toBeUndefined();
+  });
+
+  it("pins Refactor, stacks on the import branch and narrows the engine-owned task", () => {
+    vi.stubEnv("GITHUB_EVENT_NAME", "workflow_dispatch");
+    setInputs(HANDOFF_INPUTS);
+    const payload = resolvePayload("", makeRepoSettings());
+    expect(payload.importHandoff).toEqual({ branch: "arkwarden/import-1", pr: 42, stage: "tidy" });
+    expect(payload.mode).toBe("Refactor");
+    expect(payload.baseBranch).toBe("arkwarden/import-1");
+    const vetted = VETTED_MODE_PROMPTS.Refactor;
+    if (!vetted) throw new Error("vetted Refactor prompt is missing");
+    expect(payload.prompt.startsWith(vetted)).toBe(true);
+    expect(payload.prompt).toContain("ARKWARDEN IMPORT HAND-OFF");
+  });
+
+  it("accepts an explicit mode: Refactor and the same base_branch", () => {
+    vi.stubEnv("GITHUB_EVENT_NAME", "workflow_dispatch");
+    setInputs({
+      ...HANDOFF_INPUTS,
+      mode: "refactor",
+      base_branch: "refs/heads/arkwarden/import-1",
+    });
+    expect(resolvePayload("", makeRepoSettings()).baseBranch).toBe("arkwarden/import-1");
+  });
+
+  it("refuses any other pinned mode", () => {
+    vi.stubEnv("GITHUB_EVENT_NAME", "workflow_dispatch");
+    setInputs({ ...HANDOFF_INPUTS, mode: "remediate" });
+    expect(() => resolvePayload("", makeRepoSettings())).toThrow(/Refactor only/);
+  });
+
+  it("refuses a base_branch that is not the import branch", () => {
+    vi.stubEnv("GITHUB_EVENT_NAME", "workflow_dispatch");
+    setInputs({ ...HANDOFF_INPUTS, base_branch: "main" });
+    expect(() => resolvePayload("", makeRepoSettings())).toThrow(
+      /stacks its PR on the import branch/,
+    );
+  });
+
+  it.each([
+    ["a stage other than tidy", { import_stage: "fix" }, /unsupported import_stage/],
+    ["an unsafe branch", { import_branch: "a;rm -rf" }, /invalid import_branch/],
+    ["a non-numeric PR", { import_pr: "4x" }, /invalid import_pr/],
+    ["a missing stage", { import_stage: "" }, /import_stage not set/],
+  ])("refuses %s", (_name, over, message) => {
+    vi.stubEnv("GITHUB_EVENT_NAME", "workflow_dispatch");
+    setInputs({ ...HANDOFF_INPUTS, ...over });
+    expect(() => resolvePayload("", makeRepoSettings())).toThrow(message);
+  });
+
+  it.each(["pull_request", "push", "issue_comment", "schedule"])(
+    "refuses a hand-off that arrives on a %s event",
+    (eventName) => {
+      vi.stubEnv("GITHUB_EVENT_NAME", eventName);
+      setInputs(HANDOFF_INPUTS);
+      expect(() => resolvePayload("", makeRepoSettings())).toThrow(/workflow_dispatch event/);
+    },
+  );
+});
