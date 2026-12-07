@@ -23,7 +23,10 @@ a platform that stores third-party connections on your behalf, there is no crede
 the runner assumes a short-lived, federated role and discards it when the job ends.
 
 LLM access is **bring-your-own-key (BYOK)**: you supply your own key pointed at an approved endpoint
-where data residency matters. Nothing leaves your runner that you didn't configure.
+where data residency matters. ArkWarden has no backend that receives your Terraform: it reaches only the
+model provider you configure. If you set no key, the run falls back to a free hosted model
+(`opencode/big-pickle`) and your Terraform is sent to that service, so set a key for private code. At the
+start of each run the Action also downloads its own CLI from `registry.npmjs.org`.
 
 ## Terraform-write guardrails (enforced in code)
 

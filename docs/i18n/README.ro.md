@@ -1,6 +1,6 @@
 <!-- ARKWARDEN_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
 
-# ArkWarden
+# ArkWarden Refactor
 
 > 🌐 **Limbi:** [English (original)](../../README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Polski](README.pl.md) · **Română**
 >
@@ -11,13 +11,20 @@
 ArkWarden este o GitHub Action și un runtime de agent open-source ([AGPL-3.0-or-later](../../README.md#licence)). Îndreaptă-l către un repository și scanează Terraform-ul cu unelte deterministe standard, apoi deschide **un singur pull request delimitat și revizuibil pentru fiecare concern**, care rezolvă problema și **dovedește rezolvarea** rescanând ramura (✗ → ✓). Nu face niciodată auto-merge — întotdeauna revizuiește un om.
 
 - **Își dovedește propriile rezolvări.** Corpul PR-ului consemnează `✗ → ✓ <rule> resolved`, produs prin rerularea acelorași scanere deterministe pe ramură. Oricine îl poate reproduce — dovadă, nu o afirmație.
-- **Uneltele decid, LLM-ul asistă.** Findings-urile provin din `terraform fmt`/`validate`, tflint, Trivy și Checkov — nu din opinia modelului. Agentul aplică doar rezolvarea minimă și strict delimitată.
-- **Un PR delimitat per concern.** Diff-uri mici, revizuibile, pe ramuri stabile `remediate/<id>`. Rerulările actualizează PR-ul existent în loc să deschidă duplicate.
+- **Uneltele decid, LLM-ul asistă.** Findings-urile provin din `terraform fmt`/`validate`, Trivy și Checkov, plus tflint dacă îl activezi — nu din opinia modelului. Agentul aplică doar rezolvarea minimă și strict delimitată.
+- **Un PR delimitat per concern.** Diff-uri mici, revizuibile. Remediate folosește ramuri `remediate/<id>`; celelalte mode-uri care deschid PR-uri folosesc `arkwarden/<fel>-<nume>`. Rerulările actualizează PR-ul existent în loc să deschidă duplicate.
 - **Guardrails impuse în cod, nu în prompturi.** Doar modificări Terraform, fără secrete încorporate, fără distrugerea datelor cu stare, niciodată auto-merge — totul fail-closed în momentul push-ului.
-- **Conștient de module.** Rezolvările ajung la sursa modulului, upgrade-urile de versiune vin ca PR-uri delimitate `chore(deps)`, iar grămezile de resurse devin apeluri de modul doar când un plan `moved` pur dovedește că refactorul este un no-op.
-- **Bring your own key, fără backend găzduit.** Adu-ți propria cheie LLM, îndreptată către un endpoint aprobat acolo unde contează rezidența datelor. Nimic nu părăsește runner-ul tău fără să fi configurat tu.
+- **Conștient de module.** Rezolvările ajung în modul, nu în fiecare apelant, upgrade-urile de versiune vin ca PR-uri delimitate `chore(deps)`, iar grămezile de resurse devin apeluri de modul doar când o verificare de echivalență fără chei dovedește că nu se distruge și nu se recreează nimic.
+- **Bring your own key.** ArkWarden rulează în CI-ul tău și nu are un backend care să primească Terraform-ul tău. Codul ajunge doar la furnizorul de modele pe care îl configurezi. **Fără cheie, rularea folosește în schimb un model găzduit gratuit.**
 
 ## Pornire rapidă
+
+### Înainte să începi
+
+1. **O cheie de model** ca secret al repository-ului (aici `ANTHROPIC_API_KEY`). Fără cheie, rularea folosește un model găzduit gratuit și Terraform-ul tău este trimis acolo.
+2. **Setarea repository-ului:** în **Settings → Actions → General → Workflow permissions** bifează **Allow GitHub Actions to create and approve pull requests**. Altfel rularea nu poate deschide un PR.
+3. **Fișierul de workflow pe ramura implicită.** `schedule` rulează doar de acolo. Prima rulare o pornești manual: **Actions → Run workflow**.
+4. **Un runner Linux** (de ex. `ubuntu-latest`) cu acces la `registry.npmjs.org`: Action-ul își instalează propriul CLI din npm la fiecare rulare.
 
 ```yaml
 name: ArkWarden — Terraform remediation
@@ -41,9 +48,7 @@ jobs:
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.17.3
-      - uses: terraform-linters/setup-tflint@1cf010d3c7aef302051ccdb68c14c5dc2efa34ef # v6.3.1
-        with:
-          tflint_version: v0.66.0
+          terraform_wrapper: false # obligatoriu: wrapper-ul strică ieșirea `terraform validate -json`
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
@@ -55,11 +60,19 @@ jobs:
           mode: remediate
           severity_threshold: medium # acționează doar pe concern-uri medium+
           max_prs: 1 # un PR delimitat per rulare
+          max_run_cost_usd: "5" # oprește rularea după 5 $ cheltuiți pe model (implicit: 200)
         env:
-          # bring your own LLM key (BYOK)
+          # bring your own LLM key (BYOK) — fără cheie, rularea folosește un model găzduit gratuit
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
+          # rularea acționează cu tokenul propriului job și cu `permissions:` de mai sus
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+ArkWarden citește `GH_TOKEN`, nu `GITHUB_TOKEN`. Fără `GH_TOKEN` (și fără GitHub App cu `id-token: write`) rularea se oprește cu ``missing `permissions: id-token: write` on the ArkWarden workflow job``.
+
+**tflint este dezactivat implicit** (MPL-2.0). Ca să-l activezi, instalează-l (`terraform-linters/setup-tflint`) și adaugă `tools_enabled: +tflint` — vezi [README-ul în engleză](../../README.md#turn-on-tflint).
+
+**Ce părăsește runner-ul:** Terraform-ul tău ajunge doar la furnizorul de modele configurat de tine. Fără cheie, ajunge la modelul găzduit gratuit `opencode/big-pickle`. La începutul fiecărei rulări Action-ul descarcă CLI-ul său de pe `registry.npmjs.org`. Detalii: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
 > **Versionare:** folosește întotdeauna un tag, niciodată `@main`. `@v0.1` este float-ul de minor — aduce patch-uri (0.1.0 → 0.1.1), dar nu trece niciodată peste o modificare incompatibilă: înainte de 1.0 o astfel de modificare incrementează versiunea minor, motiv pentru care `@v0` ar fi float-ul greșit. Detalii: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
@@ -69,16 +82,39 @@ jobs:
 
 ```mermaid
 flowchart LR
-  A[Scan<br/>fmt · validate · tflint<br/>Trivy · Checkov] --> B[Concerns<br/>severity-ranked,<br/>grouped]
+  A[Scan<br/>fmt · validate · Trivy<br/>Checkov · tflint if on] --> B[Concerns<br/>severity-ranked,<br/>grouped]
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
-  C --> D[Validate<br/>fmt · validate · tflint]
+  C --> D[Validate<br/>fmt · validate]
   D --> E[Plan gate<br/>optional, with creds]
   E --> F[Open one<br/>scoped PR]
   F --> G[Re-scan branch<br/>✗ → ✓ proof]
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Scanerele găsesc problema, agentul aplică rezolvarea minimă, iar scanerele o verifică** înainte să se deschidă un singur PR. Acoperirea este moștenită, nu reinventată: findings-urile provin din scanerele pe care le rulează ArkWarden (cele 1.000+ de policy-uri Checkov, verificările AVD Trivy, seturile de reguli de provider tflint, `fmt`/`validate`), așa că verificările noi din upstream apar în aceeași zi în care actualizezi scanerul. Secțiunea **Validation (✗ → ✓)** a PR-ului este partea în care poți avea încredere fără să ai încredere în ArkWarden — rerulează aceleași scanere pe ramură și reprodu rezultatul. Rezolvările cu risc mai mare (o regresie, un destroy/replace cu stare, un blast radius mare, un plan nedeterminist) primesc un banner `> [!CAUTION]` și o etichetă `needs-human`.
+**Scanerele găsesc problema, agentul aplică rezolvarea minimă, iar scanerele o verifică** înainte să se deschidă un singur PR. Acoperirea este moștenită, nu reinventată: findings-urile provin din scanerele pe care le rulează ArkWarden (cele 1.000+ de policy-uri Checkov, verificările AVD Trivy, seturile de reguli de provider tflint (dacă e activat), `fmt`/`validate`), așa că verificările noi din upstream apar în aceeași zi în care actualizezi scanerul. Secțiunea **Validation (✗ → ✓)** a PR-ului este partea în care poți avea încredere fără să ai încredere în ArkWarden — rerulează aceleași scanere pe ramură și reprodu rezultatul. Rezolvările cu risc mai mare (o regresie, un destroy/replace cu stare, un blast radius mare, un plan nedeterminist) primesc un banner `> [!CAUTION]` și o etichetă `needs-human`.
+
+## Ce mode să alegi?
+
+Dacă ești nesigur, începe cu `assess` (doar citire). Toate cele 12 mode-uri și aliasurile lor: [README-ul în engleză](../../README.md#modes).
+
+| Vreau să … | `mode:` | Scrie cod? |
+| --- | --- | --- |
+| văd postura de securitate, doar citire | `assess` | Nu |
+| blochez un PR care adaugă un finding nou high/critical | `terraformcodereview` | Nu |
+| repar cel mai grav finding ca PR | `remediate` | Da |
+| ordonez sau modularizez fără să schimb ce se implementează | `refactor` | Da |
+| repar și modularizez într-un singur PR | `remediateandrefactor` | Da |
+| reîmprospătez PR-urile de reparare vechi | `refreshremediation` | Da |
+| urc versiunile vechi de provider și module | `updatedependencies` | Da |
+| înlocuiesc resursele depășite | `modernizedeprecated` | Da |
+| reduc costurile (necesită `INFRACOST_API_KEY`) | `costoptimization` | Da |
+| verific față de propria policy Rego | `policygate` | Nu |
+| verific drift-ul față de starea reală | `driftdetect` | Nu |
+| asociez findings cu controale și emit OSCAL | `complianceaudit` | Nu |
+
+## Depanare și FAQ
+
+Mesaje din log cu cauza și remedierea, motive pentru „niciun PR”, costuri și limite, plus PR-urile Dependabot și din fork-uri: [Troubleshooting and FAQ](../troubleshooting.md) (în engleză).
 
 ---
 
