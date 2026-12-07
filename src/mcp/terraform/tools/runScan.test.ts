@@ -12,6 +12,7 @@ import {
   runVerifyRemediation,
   type VerifyScanners,
 } from "#app/mcp/terraform/tools/verifyRemediation";
+import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import {
   buildConcern,
   type Concern,
@@ -1128,5 +1129,57 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
     );
     expect(result.static_proof).toBeUndefined();
     expect(result.unproven_count).toBe(0);
+  });
+});
+
+describe("runVerifyRemediation: the result a push or PR is judged on", () => {
+  const sg = (cidr: string) =>
+    `resource "aws_security_group" "a" {\n  egress {\n    cidr_blocks = ["${cidr}"]\n  }\n}\n`;
+  const egress = concern("trivy", "AWS-0104", "main.tf", 3, "critical");
+
+  async function scanThenVerify(rescan: Concern[]) {
+    const cwd = makeDir({ "main.tf": sg("0.0.0.0/0") });
+    const ctx = makeCtx(cwd);
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [egress])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    writeFileSync(join(cwd, "main.tf"), sg("10.0.0.0/16"));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [egress.id, "an-id-no-scan-reported"] },
+      { runScanners: async () => [ranOutcome("trivy", rescan)] },
+    );
+    return { cwd, session: scanSessionOf(ctx.toolState) };
+  }
+
+  it("records what the re-scan cleared, bound to the tree it read", async () => {
+    const { cwd, session } = await scanThenVerify([]);
+    expect(session.remediationVerification).toMatchObject({
+      known_ids: [egress.id],
+      remaining: [],
+      unverifiable: [],
+      regressions: [],
+      tree_fingerprint: proofTreeFingerprint(cwd),
+    });
+    expect(session.remediationVerification?.resolved).toContain(egress.id);
+    // an edit afterwards leaves the recorded fingerprint behind
+    writeFileSync(join(cwd, "main.tf"), sg("10.1.0.0/16"));
+    expect(proofTreeFingerprint(cwd)).not.toBe(session.remediationVerification?.tree_fingerprint);
+  });
+
+  it("records a concern that is still firing as remaining", async () => {
+    const { session } = await scanThenVerify([egress]);
+    expect(session.remediationVerification?.remaining).toEqual([egress.id]);
+  });
+
+  it("records a concern the fix introduced as a regression", async () => {
+    const introduced = concern("trivy", "AWS-9999", "main.tf", 1, "high");
+    const { session } = await scanThenVerify([introduced]);
+    expect(session.remediationVerification?.regressions).toEqual([introduced.id]);
   });
 });

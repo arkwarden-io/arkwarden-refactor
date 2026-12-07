@@ -147,9 +147,9 @@ flowchart LR
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
   C --> D[Validate<br/>fmt · validate]
   D --> E[Plan gate<br/>optional, with creds]
-  E --> F[Open one<br/>scoped PR]
-  F --> G[Re-scan branch<br/>✗ → ✓ proof]
-  G -.->|regression / needs-human| H[Label for a human]
+  E --> F[Re-scan the fix<br/>✗ → ✓ proof,<br/>gates the push]
+  F --> G[Open one<br/>scoped PR]
+  G -.->|needs-human| H[Label for a human]
 ```
 
 Scanners find the problems. The AI model makes the smallest fix. The same scanners run again on the

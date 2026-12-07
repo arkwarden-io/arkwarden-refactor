@@ -5,6 +5,7 @@ import {
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
   assertRefactorEquivalence,
+  assertRemediationVerified,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
@@ -43,6 +44,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertNotAlreadyProposed: vi.fn(async () => undefined),
   assertHeadPushedThisRun: vi.fn(),
   assertRefactorEquivalence: vi.fn(),
+  assertRemediationVerified: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
   // the selection-reason append reads these; the mode constants must be the
   // real strings so a toolState.selectedMode comparison behaves as in prod.
@@ -502,6 +504,17 @@ describe("CreatePullRequestTool", () => {
     const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/refactor equivalence guardrail/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing for a fix whose re-scan has not cleared the pushed tree", async () => {
+    const { ctx, octokit } = makeToolCtx({ toolState: { selectedMode: "Remediate" } });
+    vi.mocked(assertRemediationVerified).mockImplementationOnce(() => {
+      throw new Error("PR blocked (remediation verification guardrail): never ran verify");
+    });
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/remediation verification guardrail/);
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 

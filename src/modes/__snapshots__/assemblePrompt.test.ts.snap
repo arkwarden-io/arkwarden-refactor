@@ -296,7 +296,6 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
       "arkwarden_terraform_validate",
       "arkwarden_terraform_verify_remediation",
       "arkwarden_terraform_version_currency",
-      "arkwarden_update_pull_request_body",
       "arkwarden_upsert_remediation_dashboard",
     ],
   },
@@ -617,7 +616,6 @@ exports[`assemblePrompt — outline snapshot per built-in mode > tool references
     "mcp__arkwarden__terraform_validate",
     "mcp__arkwarden__terraform_verify_remediation",
     "mcp__arkwarden__terraform_version_currency",
-    "mcp__arkwarden__update_pull_request_body",
     "mcp__arkwarden__upsert_remediation_dashboard",
   ],
   "RemediateAndRefactor": [

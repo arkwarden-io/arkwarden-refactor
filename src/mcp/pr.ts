@@ -7,6 +7,7 @@ import {
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
   assertRefactorEquivalence,
+  assertRemediationVerified,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
@@ -199,6 +200,8 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         // pushed tree, so a proof the tree has since outgrown must not stand behind it.
         // Same gate the push ran, so an edit made after the push is caught here.
         assertRefactorEquivalence(ctx);
+        // likewise the ✗→✓ re-scan: the PR must not present a fix the scanners did not clear on it
+        assertRemediationVerified(ctx);
         // an Import hand-off stacks on the import branch, whatever base the model asks for, and
         // only while that branch is where the run started: the equivalence proof covers that tree.
         const handoff = ctx.payload.importHandoff;

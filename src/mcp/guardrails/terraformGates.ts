@@ -8,7 +8,9 @@ import {
   isGuardedMode,
   PLAIN_PATHS_CONFIG,
   REFACTOR_MODE,
+  REFRESH_REMEDIATION_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
+  REMEDIATE_MODE,
   runMode,
   runStartSha,
 } from "#app/mcp/guardrails/paths";
@@ -35,6 +37,7 @@ import {
 import { planTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
+import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import {
   type ConstraintChange,
   describeAfter,
@@ -830,6 +833,75 @@ function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boo
   } catch {
     return false;
   }
+}
+
+/**
+ * Refuse to ship a fix whose ✗→✓ re-scan has not passed on the tree being shipped.
+ *
+ * Remediate's whole claim is "proven fixed": the scanners, not the agent, say the
+ * concerns are gone and nothing new appeared. That proof is `terraform_verify_remediation`,
+ * a tool the agent calls — so without this gate it was a prompt instruction, and an
+ * agent (or one steered by text in the repo) could push and open the PR without ever
+ * running it, with a model-written "Validation" section standing in for the proof.
+ *
+ * Applies to the modes that FIX findings (Remediate, RefreshRemediation and the
+ * combined RemediateAndRefactor) and runs at `push_branch` and `create_pull_request`.
+ * The recorded result must (a) describe the tree on disk — any edit, or lock file
+ * change, after the re-scan makes it stale — (b) name at least one concern this run's
+ * scans actually reported, so a fabricated id cannot pass, and (c) leave nothing
+ * `remaining` or `unverifiable` and introduce no regression. Ingested cloud findings
+ * only a plan can prove (`unproven`) do not block: the PR is told to say so.
+ *
+ * No-op when the run changed no Terraform file, and — for the combined verb only —
+ * when no scan of the run reported a concern (a clean scan is a pure refactor, which
+ * the equivalence gate covers instead).
+ */
+const VERIFIED_FIX_MODES: ReadonlySet<string> = new Set([
+  REMEDIATE_MODE,
+  REFRESH_REMEDIATION_MODE,
+  REMEDIATE_AND_REFACTOR_MODE,
+]);
+
+/** why the recorded re-scan does not license shipping the tree at `cwd`, or null when it does */
+function remediationRefusal(session: ReturnType<typeof scanSessionOf>, cwd: string): string | null {
+  const v = session.remediationVerification;
+  if (!v) return "this run changed Terraform but never ran terraform_verify_remediation.";
+  let current: string | undefined;
+  try {
+    current = proofTreeFingerprint(cwd);
+  } catch {
+    current = undefined;
+  }
+  if (!v.tree_fingerprint || v.tree_fingerprint !== current)
+    return "the tree (or a lock file) changed since terraform_verify_remediation last ran, so that re-scan does not describe what would ship.";
+  if (v.known_ids.length === 0)
+    return "the last terraform_verify_remediation named no concern that a scan of this run reported, so it proves nothing about this fix.";
+  const open = [...v.remaining, ...v.unverifiable];
+  if (open.length > 0)
+    return `the re-scan did not clear ${open.length} concern(s): ${open.slice(0, 5).join(", ")} (still present, or a scanner that reads them did not run).`;
+  if (v.regressions.length > 0)
+    return `the fix introduced ${v.regressions.length} new concern(s) (${v.regressions.slice(0, 5).join(", ")}) that the pre-fix scan did not have — rework it.`;
+  return null;
+}
+
+export function assertRemediationVerified(ctx: GuardrailContext): void {
+  const mode = runMode(ctx);
+  if (!mode || !VERIFIED_FIX_MODES.has(mode)) return;
+  const session = scanSessionOf(ctx.toolState);
+  if (mode === REMEDIATE_AND_REFACTOR_MODE && !session.scanReportedConcerns) return;
+  const changed = changedFilesSinceRunStart(ctx).filter(
+    (f) => f.endsWith(".tf") || f.endsWith(".tofu") || f.endsWith(".tfvars"),
+  );
+  if (changed.length === 0) return;
+  const why = remediationRefusal(session, ctx.payload.cwd ?? process.cwd());
+  if (why !== null)
+    throw new Error(
+      `push/PR blocked (remediation verification guardrail): ${why} A fix ships only after ` +
+        "terraform_verify_remediation (the ✗→✓ re-scan) comes back clean on the exact tree being " +
+        "shipped: commit the fix, call it with the group's concern_ids, and only then push and open the PR. " +
+        `Changed:\n${changed.map((f) => `  - ${f}`).join("\n")}`,
+    );
+  log.info("» remediation verification guardrail ok (✗→✓ re-scan clean on the shipped tree)");
 }
 
 /**

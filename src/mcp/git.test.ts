@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   // hoisted rather than inlined below because the push-path tests drive this
   // one: they need to make it throw the way the real gate does.
   assertNoForeignDialectIntroduced: vi.fn<(ctx: unknown) => void>(),
+  assertRemediationVerified: vi.fn<(ctx: unknown) => void>(),
 }));
 
 vi.mock("node:crypto", async (importOriginal) => {
@@ -74,6 +75,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertNoUnreviewedMajorBump: vi.fn(),
   assertNoVendoredModuleEdits: vi.fn(),
   assertRefactorEquivalence: vi.fn(),
+  assertRemediationVerified: mocks.assertRemediationVerified,
   assertThirdPartyAdoptionOptIn: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
@@ -1415,6 +1417,27 @@ describe("push_branch tool", () => {
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("push blocked (dialect guardrail)");
     expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("refuses a fix whose re-scan has not cleared the tree, and never reaches the remote", async () => {
+    happyDispatch();
+    mocks.assertRemediationVerified.mockImplementationOnce(() => {
+      throw new Error(
+        "push/PR blocked (remediation verification guardrail): this run changed Terraform but never ran terraform_verify_remediation.",
+      );
+    });
+    const t = PushBranchTool(featureCtx());
+    const result = await runTool(t, { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("remediation verification guardrail");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("runs the remediation verification guardrail on the push path", async () => {
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+    const result = await runTool(PushBranchTool(featureCtx()), { force: false });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.assertRemediationVerified).toHaveBeenCalledTimes(1);
   });
 
   it("blocks pushing from a dirty working tree, including the status output", async () => {

@@ -5,6 +5,7 @@ import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { externalProofs } from "#app/mcp/terraform/externalProof";
 import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
+import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
 import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
 import {
@@ -17,6 +18,7 @@ import {
 } from "#app/mcp/terraform/scanners";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
@@ -69,6 +71,7 @@ export async function runVerifyRemediation(
   // verification and the ✗→✓ partition stays apples-to-apples. Carry the
   // external-module resolution through too so the re-scan can't launder
   // findings hidden inside an adopted module.
+  const artefactsBefore = initArtefacts(cwd);
   const outcomes = await scanners.runScanners(cwd, {
     selection: resolveToolSelection(ctx.payload),
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
@@ -142,6 +145,9 @@ export async function runVerifyRemediation(
   // failed all leave the finding absent for want of looking. Those are
   // unverifiable: neither resolved nor verified, and never a proven fix.
   const blind = unverifiableSources(outcomes, initFailures(cwd));
+  // the re-scan's init output is read; left in the checkout it blocks the push, and the
+  // fingerprint recorded below must be of the tree as it will be pushed
+  removeNewInitArtefacts(cwd, artefactsBefore, "terraform_verify_remediation");
   const unverifiable: { concern_id: string; source: string; reason: string }[] = [];
   const resolved: string[] = [];
   for (const id of [...keyedVerdict.resolved, ...fallbackVerdict.resolved]) {
@@ -255,6 +261,23 @@ export async function runVerifyRemediation(
     }
   }
 
+  // the push and PR gates read this: a fix ships only on a ✗→✓ re-scan of the tree it ships
+  let treeFingerprint: string | undefined;
+  try {
+    treeFingerprint = proofTreeFingerprint(cwd);
+  } catch {
+    treeFingerprint = undefined; // unreadable tree: the gates treat it as stale
+  }
+  session.remediationVerification = {
+    tree_fingerprint: treeFingerprint,
+    known_ids: concern_ids.filter((id) => reported.has(id)),
+    resolved: [...resolved],
+    remaining: [...remaining],
+    unverifiable: unverifiable.map((u) => u.concern_id),
+    unproven: unproven.map((u) => u.concern_id),
+    regressions: [...regressions],
+  };
+
   // deterministic confidence from the evidence on hand.
   const confidence = computeConfidence({
     verified,
@@ -319,11 +342,13 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
       "(or whose check no static rule reads) is in `unproven`, never `resolved`, with `verified` " +
       "false. Also reports `regressions` — NEW concern " +
       "ids the fix introduced that were not in the pre-fix scan: when `has_regressions` is true the " +
-      "PR must be labelled `needs-human` and the new concerns listed. Finally returns a deterministic " +
+      "fix traded one defect for another — rework it (the push is refused while it stands). Finally returns a deterministic " +
       "`confidence` (high/medium/low) computed from the verification evidence (verified + no " +
       "regressions + plan idempotency + blast radius + cost direction) — render it as a PR label/badge. " +
-      "Call this AFTER pushing the fix branch and build the PR's Validation section from its result — do " +
-      "NOT eyeball a scan or self-report resolution. A concern may be listed as ✓ resolved only if it " +
+      "Call this after committing the fix and BEFORE pushing: push_branch and create_pull_request refuse " +
+      "a fix whose re-scan has not come back clean (no `remaining`, no `unverifiable`, no `regressions`) on " +
+      "the exact tree being shipped, so edit again and you must re-run it. Build the PR's Validation section " +
+      "from its result — do NOT eyeball a scan or self-report resolution. A concern may be listed as ✓ resolved only if it " +
       "appears in `resolved`.",
     parameters: TerraformVerifyRemediationParams,
     execute: execute(async (input) => runVerifyRemediation(ctx, input)),

@@ -261,6 +261,26 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
+  // true once any scan or findings read reported at least one concern. Lets the combined
+  // Remediate+Refactor gate tell a clean-scan pure refactor (nothing to prove ✗→✓) from a
+  // run that had a fix to make; a later re-scan that comes back clean must not reset it.
+  scanReportedConcerns?: boolean;
+  // the latest terraform_verify_remediation result, bound to the tree it re-scanned.
+  // Read by the push and PR gates (assertRemediationVerified), which refuse a fix whose
+  // ✗→✓ re-scan has not passed on the tree being shipped — enforced in code, not by the
+  // prompt. Latest wins: each push and PR is judged against the verification of ITS tree.
+  remediationVerification?: {
+    /** proofTreeFingerprint of the tree the re-scan read; undefined = unreadable (stale) */
+    tree_fingerprint?: string | undefined;
+    /** requested ids that an earlier scan or findings source of this run actually reported */
+    known_ids: string[];
+    resolved: string[];
+    remaining: string[];
+    unverifiable: string[];
+    /** ingested cloud findings nothing static proves (the plan is their only proof) */
+    unproven: string[];
+    regressions: string[];
+  };
   // the agent recorded the REVIEWED-PLAN outcome (b.4 with credentials) via
   // terraform_emit_evidence `reviewed_plan: true` — refused there unless a plan
   // actually ran this session. Read by the refactor proof gate as one of the
@@ -399,6 +419,7 @@ export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSes
  *  rest of the run (see `concernsById`). */
 export function recordScanConcerns(session: ScanSession, concerns: Concern[]): void {
   session.lastScanConcerns = concerns;
+  if (concerns.length > 0) session.scanReportedConcerns = true;
   recordConcernKeys(session, concerns);
 }
 

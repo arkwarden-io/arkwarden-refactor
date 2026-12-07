@@ -95,6 +95,7 @@ import {
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   assertRefactorProofExists,
+  assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
@@ -2950,5 +2951,110 @@ describe("isEngineBranch (the branches a guarded mode may write to)", () => {
     ]) {
       expect(isEngineBranch(name), name).toBe(false);
     }
+  });
+});
+
+describe("remediation verification guardrail (a fix ships only on a clean ✗→✓ re-scan of its tree)", () => {
+  const verified = {
+    tree_fingerprint: CURRENT_TREE,
+    known_ids: ["c1"],
+    resolved: ["c1"],
+    remaining: [] as string[],
+    unverifiable: [] as string[],
+    unproven: [] as string[],
+    regressions: [] as string[],
+  };
+  const ctx = (
+    selectedMode: string | undefined,
+    scanSession: Partial<ScanSession> = {},
+    changed = "main.tf\n",
+  ) => {
+    shellMock.mockImplementation((_bin: string, args: string[]) =>
+      args[0] === "rev-parse" ? "basesha" : changed,
+    );
+    return {
+      toolState: {
+        selectedMode,
+        initialHead: { kind: "branch", name: "main" },
+        scanSession,
+      },
+      payload: {},
+    } as unknown as ToolContext;
+  };
+
+  it("refuses to ship Terraform changes when the re-scan never ran", () => {
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE))).toThrow(
+      /never ran terraform_verify_remediation/,
+    );
+  });
+
+  it("allows a push whose tree the re-scan cleared", () => {
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, { remediationVerification: verified })),
+    ).not.toThrow();
+  });
+
+  it("refuses once the tree (or a lock file) changed after the re-scan", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          remediationVerification: { ...verified, tree_fingerprint: "earlier-tree" },
+        }),
+      ),
+    ).toThrow(/changed since terraform_verify_remediation last ran/);
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          remediationVerification: { ...verified, tree_fingerprint: undefined },
+        }),
+      ),
+    ).toThrow(/changed since terraform_verify_remediation last ran/);
+  });
+
+  it("refuses a re-scan of ids no scan of the run reported, so a made-up id proves nothing", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, known_ids: [] } }),
+      ),
+    ).toThrow(/named no concern that a scan of this run reported/);
+  });
+
+  it("refuses while a concern remains, a scanner did not look, or the fix introduced one", () => {
+    for (const bad of [
+      { remaining: ["c1"] },
+      { unverifiable: ["c1"] },
+      { regressions: ["new1"] },
+    ]) {
+      expect(() =>
+        assertRemediationVerified(
+          ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, ...bad } }),
+        ),
+      ).toThrow(/remediation verification guardrail/);
+    }
+  });
+
+  it("does not block on a cloud finding only the plan proves", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, unproven: ["c1"] } }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("covers RefreshRemediation and the combined verb, and no other mode", () => {
+    expect(() => assertRemediationVerified(ctx(REFRESH_REMEDIATION_MODE))).toThrow(
+      /remediation verification guardrail/,
+    );
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE, { scanReportedConcerns: true })),
+    ).toThrow(/remediation verification guardrail/);
+    expect(() => assertRemediationVerified(ctx(REFACTOR_MODE))).not.toThrow();
+    expect(() => assertRemediationVerified(ctx("Build"))).not.toThrow();
+    expect(() => assertRemediationVerified(ctx(undefined))).not.toThrow();
+  });
+
+  it("lets a combined run on a clean scan ship a pure refactor, and a run with no Terraform change ship", () => {
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE))).not.toThrow();
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE, {}, "README.md\n"))).not.toThrow();
   });
 });

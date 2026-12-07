@@ -16,6 +16,7 @@ import {
   assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
+  assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
   enforceProtectedPaths,
   enforceRemediationPaths,
@@ -654,6 +655,11 @@ export function PushBranchTool(ctx: GitToolContext) {
         // uncovered `moved {}` block (a silent destroy/recreate). No-op when no
         // equivalence check ran (i.e. every non-refactor flow).
         assertRefactorEquivalence(ctx);
+
+        // Remediate-mode guardrail: refuse to push a fix whose ✗→✓ re-scan
+        // (terraform_verify_remediation) has not come back clean on THIS tree. No-op
+        // outside the modes that fix findings.
+        assertRemediationVerified(ctx);
 
         // Refactor-mode guardrail: refuse to push a third-party module adoption
         // when `refactor_source` did not ask for one. Behaviour-altering by
