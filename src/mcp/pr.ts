@@ -1,7 +1,6 @@
 import { type } from "arktype";
 import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
-import { assertWritableMode } from "#app/mcp/git";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
   assertHeadPushedThisRun,
@@ -21,6 +20,7 @@ import { parseModuleBlocks } from "#app/mcp/modules";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { assertWritableMode } from "#app/mcp/writableMode";
 import { log } from "#app/utils/cli";
 import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
