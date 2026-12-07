@@ -28,6 +28,8 @@ This mode turns the version-currency ADVISORY into action: it bumps stale/unpinn
 
 5. **validate**: \`${t("terraform_validate")}\` — never push a bump whose validate didn't pass. Use its \`unknown_arguments\` to catch arguments the new major dropped or renamed — including any the transform pack missed.
 
+   **Lock file**: when the repo commits a \`.terraform.lock.hcl\` next to the changed configuration, refresh it BEFORE the proof in step 6 (\`terraform init -upgrade -backend=false\`, or \`terraform providers lock\` for the platforms the existing lock lists) and \`git add\` it with the bump — a lock file left on the old version fails the user's own \`terraform init\`. It is the only non-\`.tf\` file this mode may change. If you cannot run terraform, say in the PR body that the lock file needs \`terraform init -upgrade\`.
+
 6. **prove safety**:
    - config-preserving → \`${t("terraform_equivalence_check")}\` is the proof (\`equivalent: true\`).
    - behaviour-affecting → call \`${t("terraform_plan")}\` when cloud credentials are present and attach the **reviewed plan delta** as the proof; treat \`has_destroy_or_replace\`/\`stateful_destructive\` exactly as Remediate (a stateful destroy/replace is hard-blocked at push unless \`allow_replace\` covers that address — abandon otherwise). With NO creds, do not guess: ship the PR labelled \`proposed-unproven\` (exactly that name, \`${t("add_labels")}\`) with the proposed-unproven banner, stating the major bump ALTERS behaviour and the plan must be reviewed.

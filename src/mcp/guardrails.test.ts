@@ -2939,6 +2939,17 @@ describe("a pinned mode binds the guardrails without a select_mode call", () => 
     expect(resolveAllowedPaths(pinned(REMEDIATE_MODE))).toEqual([...DEFAULT_ALLOWED_PATHS]);
   });
 
+  it("lets UpdateDependencies, and only it, change the provider lock file", () => {
+    const lock = "main.tf\nenvs/prod/.terraform.lock.hcl\n";
+    gitStub({ diffNames: lock });
+    expect(() => enforceRemediationPaths(pinned(UPDATE_DEPENDENCIES_MODE))).not.toThrow();
+    expect(resolveAllowedPaths(pinned(REMEDIATE_MODE))).not.toContain("**/.terraform.lock.hcl");
+    gitStub({ diffNames: lock });
+    expect(() => enforceRemediationPaths(pinned(REMEDIATE_MODE))).toThrow(/terraform.lock.hcl/);
+    gitStub({ diffNames: "README.md\n" });
+    expect(() => enforceRemediationPaths(pinned(UPDATE_DEPENDENCIES_MODE))).toThrow(/README.md/);
+  });
+
   it("lets the selected mode win over the pin (they are the same by construction)", () => {
     const ctx = pinned(REMEDIATE_MODE);
     ctx.toolState.selectedMode = "Assess";
