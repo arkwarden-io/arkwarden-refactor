@@ -72,5 +72,8 @@ jobs:
           OTEL_EXPORTER_OTLP_HEADERS: authorization=Bearer ${{ secrets.OTEL_TOKEN }}
           # Defaults to `arkwarden`; name it per pipeline if you run several.
           OTEL_SERVICE_NAME: arkwarden-ci
+          # BYOK — with no model key the run falls back to a free hosted model.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
         with:
           mode: assess

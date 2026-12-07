@@ -14,7 +14,7 @@ name: ArkWarden (self-hosted runner)
 #
 # ── RUNNER PREREQUISITES ─────────────────────────────────────────────────────
 #  The runner needs the deterministic scanners ArkWarden shells out to: terraform,
-#  trivy, checkov (and optionally tflint). Two ways to provide them:
+#  trivy, checkov (and optionally tflint: it also needs `tools_enabled: +tflint`). Two ways to provide them:
 #    A. Internet-connected runner — keep the `Setup *` steps below (they download
 #       the tools per run, same as a GitHub-hosted runner).
 #    B. Air-gapped runner — DELETE the `Setup *` steps and bake terraform / trivy /

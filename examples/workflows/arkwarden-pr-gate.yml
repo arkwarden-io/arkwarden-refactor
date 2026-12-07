@@ -74,6 +74,9 @@ jobs:
         with:
           mode: assess # vetted, read-only — opens no PRs, modifies nothing
           scan_scope: full
+          # NOTE: no provider key is set, so this uses OpenCode's free hosted model and your
+          # Terraform is sent to it. For private code, set a provider key and a matching `model`
+          # (see docs/models.md).
           model: opencode/big-pickle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

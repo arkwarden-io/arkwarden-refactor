@@ -67,6 +67,7 @@ jobs:
       - name: Run ArkWarden (with proven-fix memory)
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
+          tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate
           fix_memory: "true" # capture proven fixes; offer them as priors on later runs
           # api_token: ${{ secrets.ARKWARDEN_API_TOKEN }}  # OR the tokenless App path
@@ -75,4 +76,4 @@ jobs:
           #   in-repo-only reuse via a committed .arkwarden.fix-library.json.
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN

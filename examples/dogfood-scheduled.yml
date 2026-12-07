@@ -72,6 +72,7 @@ jobs:
       - name: Remediate the dogfood repo (bounded batch, module-aware)
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
+          tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate
           severity_threshold: medium
           # Keep each week's batch small so a human can review every PR and the
@@ -83,4 +84,4 @@ jobs:
           api_token: ${{ secrets.ARKWARDEN_API_TOKEN }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN

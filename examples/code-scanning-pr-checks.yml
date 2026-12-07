@@ -76,6 +76,11 @@ jobs:
           mode: assess
           scan_scope: diff # only the Terraform changed in this PR
           push: disabled # assess never writes
+        env:
+          # BYOK — with no model key the run falls back to a free hosted model and your
+          # Terraform is sent to it.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
 
       # Upload the normalised SARIF so findings land in the Security tab + as inline
       # annotations. `if: always()` so a failing gate later still publishes them.

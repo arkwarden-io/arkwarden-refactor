@@ -86,6 +86,9 @@ jobs:
           # behaviour-ALTERING registry-module adoption).
           refactor_source: ${{ inputs.refactor_source || 'auto' }}
           push: enabled
+          # NOTE: no provider key is set, so this uses OpenCode's free hosted model and your
+          # Terraform is sent to it. For private code, set a provider key and a matching `model`
+          # (see docs/models.md).
           model: opencode/big-pickle
           # Strongly recommended when adopting a third-party module: pair HashiCorp's
           # terraform-mcp-server for live provider/resource docs. ubuntu-latest has

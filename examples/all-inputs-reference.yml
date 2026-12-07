@@ -62,6 +62,7 @@ jobs:
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
+          tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           # ── core ─────────────────────────────────────────────────────────────
           mode: remediate # remediate | assess (omit to let the agent choose)
           model: anthropic/claude-sonnet # a curated model alias (omit to use repo/account default)
@@ -124,8 +125,7 @@ jobs:
           # (Bedrock / Vertex are also supported — see the README.)
 
           # ── GitHub auth ──────────────────────────────────────────────────────
-          GITHUB_TOKEN: ${{ github.token }}
-
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
           # ── optional lenses / gates ──────────────────────────────────────────
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens + cost escalation
           # AWS_*, ARM_*, GOOGLE_* (or an OIDC role) — unlock the terraform plan gate (plan-only, least-privilege)

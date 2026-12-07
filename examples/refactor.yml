@@ -60,7 +60,8 @@ jobs:
       - id: session
         run: |
           set -euo pipefail
-          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arkwarden-import-api" | jq -r .value)
+          # Cloud accepts only the origin-bound audience arkwarden-import-api:<origin> (URL-encoded here); the bare name is refused.
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arkwarden-import-api%3Ahttps%3A%2F%2Farkwarden.io" | jq -r .value)
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
