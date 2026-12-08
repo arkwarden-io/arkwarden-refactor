@@ -46,6 +46,11 @@ export {
   recordRemediationPrOpened,
 } from "#app/mcp/guardrails/prCaps";
 export {
+  enforceRequiredPrLabels,
+  NEEDS_HUMAN_LABEL,
+  requiredPrLabels,
+} from "#app/mcp/guardrails/requiredLabels";
+export {
   assertNoSecretsInDiff,
   parseGitleaksReport,
   scanDiffForSecrets,

@@ -222,6 +222,7 @@ export async function runVerifyRemediation(
       ? computeRegressions(baselineIds, currentIds)
       : [];
   const regressionsKnown = hasBaseline(session);
+  session.escalation = { ...session.escalation, regressions: regressions.length };
 
   // proven-fix memory: on a CLEAN proof (every requested id resolved AND no
   // regressions introduced), capture the finding-TYPE of each resolved concern as

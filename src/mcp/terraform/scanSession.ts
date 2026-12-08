@@ -256,6 +256,12 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
+  // what the run's own tools found that a person must look at before merge: the reasons the
+  // last `terraform_plan` crossed an escalation line, and how many concerns the last
+  // `terraform_verify_remediation` found the fix introduced. Each is overwritten by the next
+  // call of its tool (the latest state of the tree wins). Read by `requiredPrLabels`, which turns
+  // them into the `needs-human` label no matter what the model did.
+  escalation?: { plan?: string[]; regressions?: number };
   // the agent recorded the REVIEWED-PLAN outcome (b.4 with credentials) via
   // terraform_emit_evidence `reviewed_plan: true` — refused there unless a plan
   // actually ran this session. Read by the refactor proof gate as one of the

@@ -9,6 +9,7 @@ import {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
+  enforceRequiredPrLabels,
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
   recordRemediationPrOpened,
@@ -241,6 +242,10 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         // record so the agent may update THIS PR's body / comment on it later even
         // though its number differs from the run's triggering issue_number.
         recordCreatedTarget(ctx, result.data.number);
+
+        // the labels the run's own evidence requires (needs-human, proposed-unproven) are put on
+        // by the engine, not left to the model; a PR that cannot carry them is closed again
+        await enforceRequiredPrLabels(ctx, result.data.number);
 
         // best-effort: request review from the user who triggered the workflow
         const reviewer = ctx.payload.triggerer;
