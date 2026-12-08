@@ -111,3 +111,43 @@ describe("collectCloudCredentials", () => {
     expect(JSON.stringify(env)).not.toContain("identity-token");
   });
 });
+
+describe("runPlan records what needs a person, and keeps it", () => {
+  const cleanSummary = {
+    add: 0,
+    change: 0,
+    destroy: 0,
+    changed: [],
+    destructive: [],
+    hasDestroyOrReplace: false,
+    moved: [],
+  };
+
+  it("does not let a later clean plan clear an earlier escalation", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "plan-sticky-"));
+    try {
+      writeFileSync(join(dir, "main.tf"), "");
+      const toolState = {};
+      const ctx = { payload: { cwd: dir }, toolState, tmpdir: dir } as unknown as LocalToolContext;
+      const run = (stable: boolean) =>
+        runPlan(ctx, {
+          hasCloudCredentials: () => true,
+          planOneRoot: vi.fn(async () => ({ ran: true, summary: cleanSummary, stable })),
+        });
+
+      await run(false);
+      const session = (toolState as { scanSession?: { escalation?: { plan?: string[] } } })
+        .scanSession;
+      expect(session?.escalation?.plan).toEqual(["non-deterministic plan (perpetual-diff smell)"]);
+
+      // the agent edits and plans again: the second plan is clean, the first reason stays
+      await run(true);
+      expect(session?.escalation?.plan).toEqual(["non-deterministic plan (perpetual-diff smell)"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -21,7 +21,15 @@ export function requiredPrLabels(ctx: GuardrailContext): string[] {
   const session = scanSessionOf(ctx.toolState);
   const labels: string[] = [];
   const escalation = session.escalation;
-  if ((escalation?.plan?.length ?? 0) > 0 || (escalation?.regressions ?? 0) > 0) {
+  // a plan that covered only some of the roots says nothing about the rest
+  const roots = session.lastPlanRoots;
+  const partlyPlanned = roots !== undefined && roots.planned.length < roots.all.length;
+  if (
+    (escalation?.plan?.length ?? 0) > 0 ||
+    (escalation?.regressions ?? 0) > 0 ||
+    escalation?.regressionsUnknown === true ||
+    partlyPlanned
+  ) {
     labels.push(NEEDS_HUMAN_LABEL);
   }
   // a proof takes precedence over the marker (see `refactorProposedUnproven`)
@@ -29,6 +37,18 @@ export function requiredPrLabels(ctx: GuardrailContext): string[] {
     labels.push(PROPOSED_UNPROVEN_LABEL);
   }
   return labels;
+}
+
+/**
+ * Put the labels the evidence NOW requires on every pull request this run opened. The labels
+ * are first applied when a PR is created, and an escalation can come after that (a later plan,
+ * a verify, another push), so this runs again at the end of the run (see `persistRunArtifacts`).
+ * Adding a label that is already there changes nothing.
+ */
+export async function reapplyRequiredPrLabels(ctx: GitHubWriteToolContext): Promise<void> {
+  for (const number of ctx.toolState.createdTargets ?? []) {
+    await enforceRequiredPrLabels(ctx, number);
+  }
 }
 
 /**

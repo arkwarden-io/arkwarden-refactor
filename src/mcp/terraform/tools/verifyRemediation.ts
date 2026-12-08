@@ -222,7 +222,12 @@ export async function runVerifyRemediation(
       ? computeRegressions(baselineIds, currentIds)
       : [];
   const regressionsKnown = hasBaseline(session);
-  session.escalation = { ...session.escalation, regressions: regressions.length };
+  // sticky (largest count wins); no baseline means unknown, which needs a person as much as a regression
+  session.escalation = {
+    ...session.escalation,
+    regressions: Math.max(session.escalation?.regressions ?? 0, regressions.length),
+    regressionsUnknown: !regressionsKnown,
+  };
 
   // proven-fix memory: on a CLEAN proof (every requested id resolved AND no
   // regressions introduced), capture the finding-TYPE of each resolved concern as

@@ -256,12 +256,15 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
-  // what the run's own tools found that a person must look at before merge: the reasons the
-  // last `terraform_plan` crossed an escalation line, and how many concerns the last
-  // `terraform_verify_remediation` found the fix introduced. Each is overwritten by the next
-  // call of its tool (the latest state of the tree wins). Read by `requiredPrLabels`, which turns
-  // them into the `needs-human` label no matter what the model did.
-  escalation?: { plan?: string[]; regressions?: number };
+  // what the run's own tools found that a person must look at before merge. STICKY for the
+  // run: a later clean plan or verify never clears what an earlier one found (the agent edits
+  // between calls, and a clean result of a tree it then changed again is no discharge).
+  // `plan` is the union of every reason any `terraform_plan` gave; `regressions` the largest
+  // count any `terraform_verify_remediation` found; `regressionsUnknown` is set while the
+  // latest verify had no baseline to compare against (unknown is not "none"). Read by
+  // `requiredPrLabels`, which turns them into the `needs-human` label no matter what the
+  // model did.
+  escalation?: { plan?: string[]; regressions?: number; regressionsUnknown?: boolean };
   // the agent recorded the REVIEWED-PLAN outcome (b.4 with credentials) via
   // terraform_emit_evidence `reviewed_plan: true` — refused there unless a plan
   // actually ran this session. Read by the refactor proof gate as one of the

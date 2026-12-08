@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
-import { enforceRequiredPrLabels, requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
+import {
+  enforceRequiredPrLabels,
+  reapplyRequiredPrLabels,
+  requiredPrLabels,
+} from "#app/mcp/guardrails/requiredLabels";
 
 type Session = Record<string, unknown>;
 
@@ -29,6 +33,20 @@ describe("requiredPrLabels", () => {
 
   it("requires needs-human when the fix introduced a regression", () => {
     expect(requiredPrLabels(ctx({ escalation: { regressions: 2 } }).ctx)).toEqual(["needs-human"]);
+  });
+
+  it("requires needs-human when the verify had no baseline to compare against", () => {
+    expect(requiredPrLabels(ctx({ escalation: { regressionsUnknown: true } }).ctx)).toEqual([
+      "needs-human",
+    ]);
+    expect(requiredPrLabels(ctx({ escalation: { regressionsUnknown: false } }).ctx)).toEqual([]);
+  });
+
+  it("requires needs-human when the plan covered only some of the roots", () => {
+    const partial = { lastPlanRoots: { planned: ["a"], all: ["a", "b"] } };
+    expect(requiredPrLabels(ctx(partial).ctx)).toEqual(["needs-human"]);
+    const whole = { lastPlanRoots: { planned: ["a", "b"], all: ["a", "b"] } };
+    expect(requiredPrLabels(ctx(whole).ctx)).toEqual([]);
   });
 
   it("requires proposed-unproven for an unproven adoption, unless an equivalence proof exists", () => {
@@ -81,5 +99,26 @@ describe("enforceRequiredPrLabels", () => {
       /#7 was closed again.*needs-human.*Resource not accessible/s,
     );
     expect(update).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 7, state: "closed" });
+  });
+});
+
+describe("reapplyRequiredPrLabels", () => {
+  it("labels every PR the run opened with what the evidence requires by now", async () => {
+    const { ctx: c, addLabels } = ctx({ escalation: { regressions: 1 } });
+    (c.toolState as { createdTargets?: Set<number> }).createdTargets = new Set([3, 4]);
+    await reapplyRequiredPrLabels(c);
+    expect(
+      addLabels.mock.calls.map((x) => (x[0] as { issue_number: number }).issue_number),
+    ).toEqual([3, 4]);
+  });
+
+  it("does nothing when the run opened none, or nothing is required", async () => {
+    const { ctx: c, addLabels } = ctx({ escalation: { regressions: 1 } });
+    await reapplyRequiredPrLabels(c);
+    const clean = ctx({});
+    (clean.ctx.toolState as { createdTargets?: Set<number> }).createdTargets = new Set([3]);
+    await reapplyRequiredPrLabels(clean.ctx);
+    expect(addLabels).not.toHaveBeenCalled();
+    expect(clean.addLabels).not.toHaveBeenCalled();
   });
 });

@@ -421,7 +421,11 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     );
   }
   if (!agg.idempotent) escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
-  session.escalation = { ...session.escalation, plan: escalationReasons };
+  // sticky: a later clean plan of an edited tree does not clear what an earlier one found
+  session.escalation = {
+    ...session.escalation,
+    plan: [...new Set([...(session.escalation?.plan ?? []), ...escalationReasons])],
+  };
 
   log.info(
     `» terraform_plan: +${agg.add} ~${agg.change} -${agg.destroy} across ${ran.length} root(s) ` +

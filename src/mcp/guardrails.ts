@@ -48,6 +48,7 @@ export {
 export {
   enforceRequiredPrLabels,
   NEEDS_HUMAN_LABEL,
+  reapplyRequiredPrLabels,
   requiredPrLabels,
 } from "#app/mcp/guardrails/requiredLabels";
 export {

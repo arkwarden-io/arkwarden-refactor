@@ -174,3 +174,37 @@ describe("verifyRemediation → proven-fix capture", () => {
     expect(c.toolState.scanSession?.provenFixCaptures).toBeUndefined();
   });
 });
+
+describe("verifyRemediation → escalation the PR label is derived from", () => {
+  const scan = (concerns: ReturnType<typeof concern>[]) => ({
+    runScanners: async () => [{ source: "trivy" as const, ran: true, concerns }],
+  });
+
+  it("keeps a regression after a later clean verify", async () => {
+    const c = ctx({
+      session: {
+        baselineConcernKeys: ["someOtherKey"],
+        lastScanConcerns: [concern({ id: "gone" })],
+      },
+    });
+    await runVerifyRemediation(c, { concern_ids: ["gone"] }, scan([concern({ id: "new999" })]));
+    expect(c.toolState.scanSession?.escalation?.regressions).toBe(1);
+    await runVerifyRemediation(c, { concern_ids: ["gone"] }, scan([]));
+    expect(c.toolState.scanSession?.escalation?.regressions).toBe(1);
+  });
+
+  it("treats a verify with no baseline as unknown, which needs a person", async () => {
+    const c = ctx({ session: { lastScanConcerns: [concern()] } });
+    await runVerifyRemediation(c, { concern_ids: ["res123"] }, scan([]));
+    expect(c.toolState.scanSession?.escalation).toMatchObject({
+      regressions: 0,
+      regressionsUnknown: true,
+    });
+  });
+
+  it("is not unknown once a baseline exists", async () => {
+    const c = ctx({ session: { baselineConcernKeys: [], lastScanConcerns: [concern()] } });
+    await runVerifyRemediation(c, { concern_ids: ["res123"] }, scan([]));
+    expect(c.toolState.scanSession?.escalation?.regressionsUnknown).toBe(false);
+  });
+});
