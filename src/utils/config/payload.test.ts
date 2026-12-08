@@ -1155,6 +1155,12 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
     expect(() => resolvePayload("p", makeRepoSettings())).toThrow(/invalid block_on_inconclusive/);
   });
 
+  it("reads a scope, threshold or grouping from .arkwarden.yml the same strict way", () => {
+    withConfig("severity_threshold: catastrophic");
+    setInputs({});
+    expect(() => resolvePayload("p", makeRepoSettings())).toThrow(/invalid severity_threshold/);
+  });
+
   it("is a clean no-op when the repo has no .arkwarden.yml", () => {
     const dir = mkdtempSync(join(tmpdir(), "arkwarden-payload-"));
     dirs.push(dir);
@@ -1341,14 +1347,12 @@ describe("resolvePayload — Terraform remediation inputs", () => {
     expect(payload.registryHost).toBe("tfe.acme.internal");
   });
 
-  it("degrades invalid remediation inputs to undefined / false", () => {
+  it("leaves unset and blank remediation inputs unset", () => {
     setInputs({
-      scan_scope: "everything",
-      severity_threshold: "catastrophic",
       max_prs: "0",
       allowed_paths: " , ",
       autonomy_threshold: "",
-      gitleaks: "nope",
+      gitleaks: "",
       cost_increase_block_usd: "0",
       terratest: "off",
     });
@@ -1363,6 +1367,41 @@ describe("resolvePayload — Terraform remediation inputs", () => {
     expect(payload.gitleaks).toBe(false);
     expect(payload.costIncreaseBlockUsd).toBeUndefined();
     expect(payload.terratest).toBe(false);
+  });
+
+  it("fails the run on a scope, threshold, grouping or number it cannot read, not the default", () => {
+    for (const [name, value] of [
+      ["scan_scope", "everything"],
+      ["severity_threshold", "catastrophic"],
+      ["autonomy_threshold", "hgih"],
+      ["grouping", "dir"],
+      ["repeated_literal_threshold", "1"],
+      ["repeated_literal_threshold", "many"],
+    ] as const) {
+      setInputs({ [name]: value });
+      expect(() => resolvePayload("p", makeRepoSettings()), `${name}=${value}`).toThrow(
+        new RegExp(`invalid ${name}`),
+      );
+    }
+  });
+
+  it("fails the run on an opt-in switch that is not a boolean, instead of reading it as off", () => {
+    for (const name of [
+      "gitleaks",
+      "terratest",
+      "docs",
+      "pr_approve",
+      "diagram",
+      "terraform_mcp",
+      "opentofu_mcp",
+      "fix_memory",
+      "refactor_examples",
+    ] as const) {
+      setInputs({ [name]: "nope" });
+      expect(() => resolvePayload("p", makeRepoSettings()), name).toThrow(
+        new RegExp(`invalid ${name}: "nope" is not a boolean`),
+      );
+    }
   });
 
   it("fails the run on a spend or flood limit that is set but unreadable", () => {
