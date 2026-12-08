@@ -1855,6 +1855,57 @@ describe("docs carve-out at push time (fail-closed)", () => {
   });
 });
 
+describe("terratest carve-out at push time (narrow)", () => {
+  const ctx = () => gitCtx({ payload: { terratest: true } });
+
+  it("allows the scaffold's own files", () => {
+    gitStub({
+      diffNames:
+        "test/vpc_test.go\nmodules/vpc/tests/vpc.tftest.hcl\ntest/go.mod\ntest/go.sum\nmain.tf\n",
+    });
+    expect(() => enforceRemediationPaths(ctx())).not.toThrow();
+  });
+
+  it.each([
+    "test/run.sh",
+    "tests/Makefile",
+    "test/helpers/ci.yml",
+    "go.mod",
+    "go.sum",
+    "app/server_test.go",
+    "scripts/deploy_test.go",
+    ".github/workflows/ci.yml",
+  ])("still refuses %s with the input on", (file) => {
+    gitStub({ diffNames: `${file}\n` });
+    expect(() => enforceRemediationPaths(ctx())).toThrow(/push blocked/);
+  });
+});
+
+describe("agent instruction files are never admitted by a carve-out", () => {
+  it.each([
+    "docs/arkwarden/AGENTS.md",
+    "docs/arkwarden/sub/CLAUDE.md",
+    "modules/vpc/GEMINI.md",
+  ])("refuses %s with docs enabled", (file) => {
+    gitStub({ diffNames: `${file}\n` });
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
+      /push blocked/,
+    );
+  });
+
+  it("still allows an ordinary module README and docs page", () => {
+    gitStub({ diffNames: "modules/vpc/README.md\ndocs/arkwarden/vpc.md\n" });
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).not.toThrow();
+  });
+
+  it("lets the operator's own allowed_paths admit one", () => {
+    gitStub({ diffNames: "docs/AGENTS.md\n" });
+    expect(() =>
+      enforceRemediationPaths(gitCtx({ payload: { allowedPaths: ["docs/**"] } })),
+    ).not.toThrow();
+  });
+});
+
 describe("emitted compliance artefacts at push time", () => {
   let top: string;
   const BUNDLE = "compliance/arkwarden-evidence.json";

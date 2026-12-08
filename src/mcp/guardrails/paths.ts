@@ -110,14 +110,21 @@ export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars", "**/*.tofu"] as 
 
 /** extra paths the Terratest scaffold writes, allowed only when the
  * `terratest` input is enabled (Go test files + native `*.tftest.hcl` tests fall
- * outside the Terraform-only default). */
+ * outside the Terraform-only default).
+ *
+ * Each entry names a kind of file, never a whole directory. This used to allow
+ * `test/**`, `tests/**`, a root `go.mod` and `go.sum` and `**\/*_test.go` anywhere, so
+ * with the input on the agent could commit a shell script, a Makefile, a CI helper or a Go
+ * module with a `replace` directive under `test/`, or a `_test.go` file in application code,
+ * and have it run the next time anything ran the tests. A Go test file is allowed only inside
+ * a `test`/`tests` directory (where the scaffold writes it), and the Go module files only
+ * beside it. */
 export const TERRATEST_ALLOWED_PATHS = [
-  "**/*_test.go",
+  "**/test/**/*_test.go",
+  "**/tests/**/*_test.go",
   "**/*.tftest.hcl",
-  "test/**",
-  "tests/**",
-  "go.mod",
-  "go.sum",
+  "**/test/go.mod",
+  "**/test/go.sum",
 ] as const;
 
 /** doc paths writable only when the `docs` input is enabled — the
@@ -172,9 +179,23 @@ export function isGuardedMode(ctx: Pick<GuardrailContext, "toolState" | "payload
   return isGuardedModeName(runMode(ctx));
 }
 
-export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
+/**
+ * File names a coding agent reads as standing instructions. A write to one is a prompt for
+ * the next agent run that opens the directory, so it is never something a carve-out
+ * (docs, Terratest) may smuggle in: `docs/arkwarden/**\/*.md` would otherwise admit
+ * `docs/arkwarden/AGENTS.md` or `CLAUDE.md`. Only the operator's own `allowed_paths` (or
+ * the Terraform default) can allow one.
+ */
+const AGENT_INSTRUCTION_FILE = /(^|\/)(agents|claude|gemini|copilot-instructions)\.md$/i;
+
+/** the paths the operator allowed (or the Terraform default), before any opt-in carve-out */
+function resolveBaseAllowedPaths(ctx: GuardrailContext): string[] {
   const configured = ctx.payload.allowedPaths;
-  const base = configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
+  return configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
+}
+
+export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
+  const base = resolveBaseAllowedPaths(ctx);
   // when Terratest scaffolding is opted in (the `terratest` input OR the
   // unified tools_enabled list), also permit the Go test + example-fixture
   // paths the scaffold writes (they're outside the .tf default).
@@ -329,7 +350,13 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
 
   const allowed = resolveAllowedPaths(ctx);
   const changed = changedFilesSinceRunStart(ctx);
-  const outside = changed.filter((f) => !isPathAllowed(f, allowed));
+  const baseAllowed = resolveBaseAllowedPaths(ctx);
+  // a file only a carve-out admits, and which an agent would read as instructions, is refused
+  const outside = changed.filter(
+    (f) =>
+      !isPathAllowed(f, allowed) ||
+      (AGENT_INSTRUCTION_FILE.test(f) && !isPathAllowed(f, baseAllowed)),
+  );
   const emitted = outside.filter((f) => isCommittedAsEmitted(ctx, f));
   const violations = outside.filter((f) => !emitted.includes(f));
   if (emitted.length > 0) {
