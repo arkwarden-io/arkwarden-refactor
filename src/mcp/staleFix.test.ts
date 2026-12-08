@@ -1094,6 +1094,9 @@ describe("ClosePullRequestTool", () => {
   function makeCtx(opts: {
     push?: "disabled" | "restricted" | "enabled";
     issueNumber?: number;
+    mode?: string | undefined;
+    /** the PR's head: branch and the repository it lives in (the base repository is id 1) */
+    head?: { ref: string; repoId: number | null };
   }): ToolContext & {
     _update: ReturnType<typeof vi.fn>;
     _comment: ReturnType<typeof vi.fn>;
@@ -1115,11 +1118,26 @@ describe("ClosePullRequestTool", () => {
             ? { trigger: "issue", issue_number: opts.issueNumber, is_pr: true }
             : { trigger: "unknown" },
       },
-      toolState: { model: undefined, createdTargets: new Set<number>() },
+      toolState: {
+        model: undefined,
+        createdTargets: new Set<number>(),
+        selectedMode: "mode" in opts ? opts.mode : "RefreshRemediation",
+      },
       octokit: {
         rest: {
           issues: { createComment: comment },
-          pulls: { update },
+          pulls: {
+            update,
+            get: vi.fn(async () => {
+              const head = opts.head ?? { ref: "remediate/abc123", repoId: 1 };
+              return {
+                data: {
+                  head: { ref: head.ref, repo: head.repoId === null ? null : { id: head.repoId } },
+                  base: { repo: { id: 1 } },
+                },
+              };
+            }),
+          },
         },
       },
     } as unknown as ToolContext;
@@ -1145,6 +1163,48 @@ describe("ClosePullRequestTool", () => {
     expect(text.isError).toBe(true);
     expect(text.content[0].text).toContain("read-only");
     expect(ctx._update).not.toHaveBeenCalled();
+  });
+
+  it("closes the engine's own PRs under each of its branch prefixes", async () => {
+    for (const ref of ["remediate/abc123", "remediate-refactor/abc123", "arkwarden/refactor-1"]) {
+      const ctx = makeCtx({ head: { ref, repoId: 1 } });
+      const text = await execText(ClosePullRequestTool(ctx) as never)({ pull_number: 7 }, {});
+      expect(text.isError).toBeUndefined();
+      expect(ctx._update).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("refuses a person's or a release PR, closing and commenting nothing", async () => {
+    for (const ref of ["feature/login", "release/1.x", "main", "release-please--branches--main"]) {
+      const ctx = makeCtx({ head: { ref, repoId: 1 } });
+      const text = await execText(ClosePullRequestTool(ctx) as never)(
+        { pull_number: 7, comment: "redundant" },
+        {},
+      );
+      expect(text.isError).toBe(true);
+      expect(text.content[0].text).toContain("not a pull request this engine opened");
+      expect(ctx._update).not.toHaveBeenCalled();
+      expect(ctx._comment).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses a fork's PR even when its branch carries the engine's name", async () => {
+    for (const repoId of [2, null]) {
+      const ctx = makeCtx({ head: { ref: "remediate/abc123", repoId } });
+      const text = await execText(ClosePullRequestTool(ctx) as never)({ pull_number: 7 }, {});
+      expect(text.isError).toBe(true);
+      expect(ctx._update).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is a write: refused in a review mode and before any mode is chosen", async () => {
+    for (const mode of ["Review", "Plan", undefined]) {
+      const ctx = makeCtx({ mode });
+      const text = await execText(ClosePullRequestTool(ctx) as never)({ pull_number: 7 }, {});
+      expect(text.isError).toBe(true);
+      expect(text.content[0].text).toContain("close_pull_request is blocked");
+      expect(ctx._update).not.toHaveBeenCalled();
+    }
   });
 
   it("refuses to close a PR outside the run's scope", async () => {

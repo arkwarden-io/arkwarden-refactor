@@ -86,9 +86,9 @@ flowchart LR
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
   C --> D[Validate<br/>fmt · validate]
   D --> E[Plan gate<br/>optional, with creds]
-  E --> F[Open one<br/>scoped PR]
-  F --> G[Re-scan branch<br/>✗ → ✓ proof]
-  G -.->|regression / needs-human| H[Label for a human]
+  E --> F[Re-scan the fix<br/>✗ → ✓ proof,<br/>gates the push]
+  F --> G[Open one<br/>scoped PR]
+  G -.->|needs-human| H[Label for a human]
 ```
 
 **Scanerele găsesc problema, agentul aplică rezolvarea minimă, iar scanerele o verifică** înainte să se deschidă un singur PR. Acoperirea este moștenită, nu reinventată: findings-urile provin din scanerele pe care le rulează ArkWarden (cele 1.000+ de policy-uri Checkov, verificările AVD Trivy, seturile de reguli de provider tflint (dacă e activat), `fmt`/`validate`), așa că verificările noi din upstream apar în aceeași zi în care actualizezi scanerul. Secțiunea **Validation (✗ → ✓)** a PR-ului este partea în care poți avea încredere fără să ai încredere în ArkWarden — rerulează aceleași scanere pe ramură și reproduci rezultatul. Rezolvările cu risc mai mare (o regresie, un destroy/replace cu stare, un blast radius mare, un plan nedeterminist) primesc un banner `> [!CAUTION]` și o etichetă `needs-human`.

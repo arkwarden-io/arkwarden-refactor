@@ -249,6 +249,11 @@ export interface ScanSession {
      *  doubt and nothing else. Session-only, never sent to the Cloud: the wire
      *  verdict stays `equivalence-unverifiable`, because that is what it is. */
     unsettled_only_keyed_relevel?: boolean;
+    /** the fingerprint (`proofTreeFingerprint`) of the Terraform tree and lock files
+     *  this proof compared. Read through `refactorProofForTree`, which downgrades the
+     *  proof to `unverifiable` once the tree on disk no longer hashes to it; a proof
+     *  without one is treated as stale. */
+    tree_fingerprint?: string | undefined;
   };
   // set by terraform_emit_evidence when it records a b.4 third-party-module
   // adoption shipped WITHOUT a plan (the `proposed — unproven` marker). read by
@@ -256,6 +261,39 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
+  // true once any scan or findings read recorded a non-empty concern set. Lets the combined
+  // Remediate+Refactor gate tell a clean-scan pure refactor (nothing to prove ✗→✓) from a
+  // run that had a fix to make; a later re-scan that comes back clean must not reset it.
+  scanReportedConcerns?: boolean;
+  // true once terraform_scan ITSELF ran over the full workspace (not diff scope) with at least one
+  // scanner running. The only thing that lets a combined run skip the ✗→✓ re-scan as a pure
+  // refactor: a baseline (`hasBaseline`) can come from a diff-scoped or agent-supplied findings
+  // source, which says nothing about the tree as a whole.
+  fullScanRan?: boolean;
+  // the remediation groups every scan of the run reported, with the concern ids each must
+  // clear: the first sighting of a group (by its branch) wins, so a re-scan after the fix
+  // cannot shrink what the push gate demands. A batch branch carries the ids of its groups.
+  remediationGroups?: { id: string; branch: string; concern_ids: string[] }[];
+  // the latest terraform_verify_remediation result, bound to the tree it re-scanned.
+  // Read by the push and PR gates (assertRemediationVerified), which refuse a fix whose
+  // ✗→✓ re-scan has not passed on the tree being shipped — enforced in code, not by the
+  // prompt. Latest wins: each push and PR is judged against the verification of ITS tree.
+  remediationVerification?: {
+    /** proofTreeFingerprint of the tree the re-scan read; undefined = unreadable (stale) */
+    tree_fingerprint?: string | undefined;
+    /** requested ids that an earlier scan or findings source of this run actually reported */
+    known_ids: string[];
+    /** every concern of this run's scans the re-scan saw STILL firing (by its line-independent
+     *  key), requested or not: a concern that is still there was not fixed by the change, so a file
+     *  that holds it and also changed carries no unverified fix of it. Absent = none known. */
+    firing_ids?: string[] | undefined;
+    resolved: string[];
+    remaining: string[];
+    unverifiable: string[];
+    /** ingested cloud findings nothing static proves (the plan is their only proof) */
+    unproven: string[];
+    regressions: string[];
+  };
   // the agent recorded the REVIEWED-PLAN outcome (b.4 with credentials) via
   // terraform_emit_evidence `reviewed_plan: true` — refused there unless a plan
   // actually ran this session. Read by the refactor proof gate as one of the
@@ -394,6 +432,7 @@ export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSes
  *  rest of the run (see `concernsById`). */
 export function recordScanConcerns(session: ScanSession, concerns: Concern[]): void {
   session.lastScanConcerns = concerns;
+  if (concerns.length > 0) session.scanReportedConcerns = true;
   recordConcernKeys(session, concerns);
 }
 

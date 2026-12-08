@@ -9,6 +9,7 @@ import { noteReadFrom } from "#app/mcp/outsiderText";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+import { assertWritableMode } from "#app/mcp/writableMode";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
@@ -37,6 +38,16 @@ import type { OctokitWithPlugins } from "#app/utils/github/github";
 // (incl. `remediate/batch-<hash>`) for a fix and `arkwarden/generate-<slug>` for
 // a generation. The naming is the primary "this is ArkWarden's PR" signal.
 const REMEDIATION_BRANCH = /^(?:remediate\/|arkwarden\/generate-)/;
+
+/** the head branches this engine opens its own PRs from. */
+export const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|arkwarden\/)/;
+
+/** whether a remote branch name is one this engine opens PRs from. A guarded
+ *  mode may only push to such a name: any other existing branch is a person's
+ *  (a release or feature branch) and no guardrail here is entitled to move it. */
+export function isEngineBranch(name: string): boolean {
+  return ENGINE_PR_BRANCH.test(name);
+}
 
 /** true when `branch` is an ArkWarden remediation/generation branch. */
 export function isRemediationBranch(branch: string): boolean {
@@ -781,8 +792,10 @@ export function ClosePullRequestTool(ctx: GitHubToolContext) {
       `Close (NOT merge) a pull request. Use: a ${PRODUCT_NAME} remediation PR whose concern is already ` +
       "resolved on the current base — the fix is redundant, so close it (optionally with an explanatory " +
       "comment) instead of leaving a stale PR open. Blocked under `push: disabled`, and bound to the run's " +
-      "scope (a comment-triggered run can only close the PR it was triggered on or one it opened; a " +
-      "standalone scheduled sweep may close any). Never merges — closing is reversible.",
+      "scope (a comment-triggered run can only close the PR it was triggered on or one it opened). Only a PR " +
+      "this engine opened can be closed — a same-repo branch named `remediate/…`, `remediate-refactor/…` or " +
+      "`arkwarden/…` — never a person's or a release PR, and not from a review or plan mode. " +
+      "Never merges — closing is reversible.",
     parameters: ClosePullRequest,
     execute: execute(async ({ pull_number, comment }) => {
       // permission gate: closing a PR is a repo write — block it under read-only.
@@ -791,11 +804,22 @@ export function ClosePullRequestTool(ctx: GitHubToolContext) {
           "Closing a pull request is disabled. This repository is configured for read-only access (push: disabled).",
         );
       }
+      // a closing write needs a chosen, committing mode, like every other write to the repo
+      assertWritableMode(ctx, "close_pull_request");
       // scope gate: same binding as comment/label/PR-body writes (mcp/scope.ts).
       assertTargetInScope(ctx, pull_number, "close");
 
       const owner = ctx.repo.owner;
       const repo = ctx.repo.name;
+
+      // only the engine's own PRs: a branch of its naming, in this repository. A scheduled
+      // sweep has no scope binding, so without this it could close anyone's PR.
+      const { data: target } = await ctx.octokit.rest.pulls.get({ owner, repo, pull_number });
+      if (!isEngineBranch(target.head.ref) || target.head.repo?.id !== target.base.repo.id) {
+        throw new Error(
+          `close_pull_request blocked: #${pull_number} (\`${target.head.ref}\`) is not a pull request this engine opened — it only closes a same-repository \`remediate/…\`, \`remediate-refactor/…\` or \`arkwarden/…\` PR.`,
+        );
+      }
 
       if (comment) {
         await ctx.octokit.rest.issues.createComment({

@@ -75,6 +75,14 @@ vi.mock("#app/mcp/terraform/refactor/workspace", async (importOriginal) => {
     planTreeFingerprint: vi.fn(() => CURRENT_TREE),
   };
 });
+// the equivalence proof and the remediation re-scan are bound to the same tree identity
+vi.mock("#app/mcp/terraform/treeFingerprint", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/treeFingerprint")>();
+  return { ...actual, proofTreeFingerprint: vi.fn(() => CURRENT_TREE) };
+});
+/** a recorded proof as the equivalence check records it: bound to the pushed tree */
+const bound = <T extends object | undefined>(proof: T) =>
+  proof && ({ tree_fingerprint: CURRENT_TREE, ...proof } as T);
 
 import {
   assertHeadPushedThisRun,
@@ -87,6 +95,7 @@ import {
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   assertRefactorProofExists,
+  assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
@@ -113,6 +122,8 @@ import {
 import type { ToolContext } from "#app/mcp/server";
 import { gitBlobId, writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
+import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import type { Concern } from "#app/mcp/terraform/types";
 import { pushedHeadKey } from "#app/toolState";
 import { log } from "#app/utils/cli";
 
@@ -222,13 +233,33 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
   });
 
-  it("ignores non-remediation open PRs (feature/dependabot/generation branches)", async () => {
+  it("ignores non-engine open PRs (feature/dependabot branches)", async () => {
     const { ctx } = makeCtx({
       prConcurrentLimit: 3,
-      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y", "arkwarden/generate-z"],
+      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y"],
     });
-    // only the 2 `remediate/*` count → under the cap of 3.
+    // only the 2 engine branches count → under the cap of 3.
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("counts every engine branch prefix towards the concurrency cap, not only remediate/", async () => {
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 3,
+      openRefs: ["remediate/a", "remediate-refactor/b", "arkwarden/refactor-c"],
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Open remediation PR cap reached/);
+  });
+
+  it("counts every engine branch prefix towards the hourly cap", async () => {
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 0,
+      prHourlyLimit: 2,
+      recent: [
+        { ref: "remediate-refactor/a", msAgo: 1000 },
+        { ref: "arkwarden/b", msAgo: 2000 },
+      ],
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Hourly remediation PR cap reached/);
   });
 
   it("does not count fork PRs on engine-named branches towards the concurrency cap", async () => {
@@ -998,7 +1029,8 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
     refactorEquivalence: ScanSession["refactorEquivalence"],
   ) =>
     ({
-      toolState: { selectedMode, scanSession: { refactorEquivalence } },
+      toolState: { selectedMode, scanSession: { refactorEquivalence: bound(refactorEquivalence) } },
+      payload: {},
     }) as unknown as ToolContext;
 
   const uncovered = {
@@ -1052,13 +1084,14 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
         toolState: {
           selectedMode: REFACTOR_MODE,
           scanSession: {
-            refactorEquivalence,
+            refactorEquivalence: bound(refactorEquivalence),
             lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
             lastPlanPureMove: true,
             lastPlanFingerprint: CURRENT_TREE,
             ...session,
           },
         },
+        payload: {},
       }) as unknown as ToolContext;
 
     it("allows it when a pure-move plan of THIS tree corroborates the per-key blocks", () => {
@@ -1143,7 +1176,7 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
         toolState: {
           selectedMode: REFACTOR_MODE,
           initialHead: { kind: "branch", name: "main" },
-          scanSession: { refactorEquivalence: proven },
+          scanSession: { refactorEquivalence: bound(proven) },
         },
         payload: {},
       }) as unknown as ToolContext;
@@ -1166,6 +1199,67 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
         args[0] === "rev-parse" ? "basesha" : "main.tf\nmodules/net/vpc.tf\n",
       );
       expect(() => assertRefactorEquivalence(provenCtx())).not.toThrow();
+    });
+  });
+
+  describe("a proof binds to the tree it compared — a stale one never stands", () => {
+    const proven = {
+      equivalent: true,
+      resource_set_equivalent: true,
+      arg_names_equivalent: true,
+      moves_exhaustive: true,
+      moves_detected: 1,
+      validate_passed: true,
+      fmt_clean: true,
+      uncovered_moves: [],
+      reasons: [],
+    };
+    const proofCtx = (refactorEquivalence: ScanSession["refactorEquivalence"]) =>
+      ({
+        toolState: { selectedMode: REFACTOR_MODE, scanSession: { refactorEquivalence } },
+        payload: {},
+      }) as unknown as ToolContext;
+
+    it("refuses a proven verdict once the tree has changed since it was recorded", () => {
+      const stale = { ...proven, tree_fingerprint: "fingerprint-of-the-tree-before-the-edit" };
+      expect(() => assertRefactorEquivalence(proofCtx(stale))).toThrow(
+        /changed after terraform_equivalence_check proved it/,
+      );
+    });
+
+    it("refuses a proof recorded with no fingerprint — it cannot be shown to describe this tree", () => {
+      expect(() => assertRefactorEquivalence(proofCtx(proven))).toThrow(
+        /changed after terraform_equivalence_check proved it/,
+      );
+    });
+
+    it("allows the verdict while the tree still hashes to the proof", () => {
+      expect(() =>
+        assertRefactorEquivalence(proofCtx({ ...proven, tree_fingerprint: CURRENT_TREE })),
+      ).not.toThrow();
+    });
+
+    it("does not let a pure-move plan discharge a stale unverifiable proof", () => {
+      const stale = {
+        ...proven,
+        equivalent: false,
+        verdict: "unverifiable" as const,
+        unsettled_only_keyed_relevel: true,
+        tree_fingerprint: "an-earlier-tree",
+      };
+      const c = {
+        toolState: {
+          selectedMode: REFACTOR_MODE,
+          scanSession: {
+            refactorEquivalence: stale,
+            lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
+            lastPlanPureMove: true,
+            lastPlanFingerprint: CURRENT_TREE,
+          },
+        },
+        payload: {},
+      } as unknown as ToolContext;
+      expect(() => assertRefactorEquivalence(c)).toThrow(/refactor equivalence guardrail/);
     });
   });
 
@@ -1544,6 +1638,31 @@ describe("refactor proof-EXISTS guardrail (skipping the check is not a way past 
         'resource "aws_s3_bucket" "data" { acl = "private" }',
       );
       expect(() => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE))).not.toThrow();
+    });
+
+    it("demands the proof for ANY edit once a full scan found nothing to fix (a pure refactor owes one)", () => {
+      // the ✗→✓ gate waves such a run through as a pure refactor; with no relocation this gate
+      // would too, and an arbitrary edit would then ship with neither proof
+      withTree(
+        'resource "aws_s3_bucket" "data" {}',
+        'resource "aws_s3_bucket" "data" { acl = "public-read" }',
+      );
+      const clean = { fullScanRan: true };
+      expect(() => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE, clean))).toThrow(
+        /recorded NO proof/,
+      );
+      const proven = { equivalent: true, uncovered_moves: [], reasons: [] };
+      expect(() =>
+        assertRefactorProofExists(
+          ctx(REMEDIATE_AND_REFACTOR_MODE, { ...clean, refactorEquivalence: proven }),
+        ),
+      ).not.toThrow();
+      // a run that had concerns to fix still owes the proof only for a relocation
+      expect(() =>
+        assertRefactorProofExists(
+          ctx(REMEDIATE_AND_REFACTOR_MODE, { fullScanRan: true, scanReportedConcerns: true }),
+        ),
+      ).not.toThrow();
     });
 
     it("refuses a run that relocated an address with nothing to prove it", () => {
@@ -2851,6 +2970,17 @@ describe("a pinned mode binds the guardrails without a select_mode call", () => 
     expect(resolveAllowedPaths(pinned(REMEDIATE_MODE))).toEqual([...DEFAULT_ALLOWED_PATHS]);
   });
 
+  it("lets UpdateDependencies, and only it, change the provider lock file", () => {
+    const lock = "main.tf\nenvs/prod/.terraform.lock.hcl\n";
+    gitStub({ diffNames: lock });
+    expect(() => enforceRemediationPaths(pinned(UPDATE_DEPENDENCIES_MODE))).not.toThrow();
+    expect(resolveAllowedPaths(pinned(REMEDIATE_MODE))).not.toContain("**/.terraform.lock.hcl");
+    gitStub({ diffNames: lock });
+    expect(() => enforceRemediationPaths(pinned(REMEDIATE_MODE))).toThrow(/terraform.lock.hcl/);
+    gitStub({ diffNames: "README.md\n" });
+    expect(() => enforceRemediationPaths(pinned(UPDATE_DEPENDENCIES_MODE))).toThrow(/README.md/);
+  });
+
   it("lets the selected mode win over the pin (they are the same by construction)", () => {
     const ctx = pinned(REMEDIATE_MODE);
     ctx.toolState.selectedMode = "Assess";
@@ -2883,5 +3013,345 @@ describe("isEngineBranch (the branches a guarded mode may write to)", () => {
     ]) {
       expect(isEngineBranch(name), name).toBe(false);
     }
+  });
+});
+
+describe("remediation verification guardrail (a fix ships only on a clean ✗→✓ re-scan of its tree)", () => {
+  const verified = {
+    tree_fingerprint: CURRENT_TREE,
+    known_ids: ["c1", "c2"],
+    resolved: ["c1", "c2"],
+    remaining: [] as string[],
+    unverifiable: [] as string[],
+    unproven: [] as string[],
+    regressions: [] as string[],
+  };
+  const ctx = (
+    selectedMode: string | undefined,
+    scanSession: Partial<ScanSession> = {},
+    changed = "main.tf\n",
+    branch = "remediate/g1",
+  ) => {
+    shellMock.mockImplementation((_bin: string, args: string[]) =>
+      args[0] === "rev-parse" ? (args.includes("--abbrev-ref") ? branch : "basesha") : changed,
+    );
+    return {
+      toolState: {
+        selectedMode,
+        initialHead: { kind: "branch", name: "main" },
+        // the group the run's scan reported, which the branch being shipped names
+        scanSession: {
+          remediationGroups: [{ id: "g1", branch: "remediate/g1", concern_ids: ["c1", "c2"] }],
+          ...scanSession,
+        },
+      },
+      payload: {},
+    } as unknown as ToolContext;
+  };
+
+  it("refuses to ship Terraform changes when the re-scan never ran", () => {
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE))).toThrow(
+      /never ran terraform_verify_remediation/,
+    );
+  });
+
+  it("allows a push whose tree the re-scan cleared", () => {
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, { remediationVerification: verified })),
+    ).not.toThrow();
+  });
+
+  it("refuses once the tree (or a lock file) changed after the re-scan", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          remediationVerification: { ...verified, tree_fingerprint: "earlier-tree" },
+        }),
+      ),
+    ).toThrow(/changed since terraform_verify_remediation last ran/);
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          remediationVerification: { ...verified, tree_fingerprint: undefined },
+        }),
+      ),
+    ).toThrow(/changed since terraform_verify_remediation last ran/);
+  });
+
+  it("refuses a re-scan of ids no scan of the run reported, so a made-up id proves nothing", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, known_ids: [] } }),
+      ),
+    ).toThrow(/did not cover 2 of the 2 concern\(s\)/);
+  });
+
+  it("refuses a re-scan that covers only part of the group being shipped", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          remediationVerification: { ...verified, known_ids: ["c1", "an-unrelated-id"] },
+        }),
+      ),
+    ).toThrow(/did not cover 1 of the 2 concern\(s\) of this group \(c2\)/);
+  });
+
+  it("refuses a branch that names no group the run's scans reported", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(
+          REMEDIATE_MODE,
+          { remediationVerification: verified },
+          "main.tf\n",
+          "remediate/some-other-group",
+        ),
+      ),
+    ).toThrow(/not the branch of any remediation group/);
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, { remediationVerification: verified, remediationGroups: [] }),
+      ),
+    ).toThrow(/not the branch of any remediation group/);
+  });
+
+  it("ties the group to the branch the push writes to, not the checked-out branch's name", () => {
+    // HEAD is the verified group's own branch, but the push lands on another remote branch
+    const c = ctx(REMEDIATE_MODE, { remediationVerification: verified });
+    expect(() => assertRemediationVerified(c, () => "remediate/g1")).not.toThrow();
+    expect(() => assertRemediationVerified(c, () => "remediate/other")).toThrow(
+      /not the branch of any remediation group/,
+    );
+    expect(() => assertRemediationVerified(c, () => "main")).toThrow(
+      /not the branch of any remediation group/,
+    );
+  });
+
+  it("takes no lenient group id out of the branch name", () => {
+    for (const branch of ["remediate/g1--evil", "remediate/g1-extra", "remediate-refactor/g1"]) {
+      expect(
+        () =>
+          assertRemediationVerified(
+            ctx(REMEDIATE_MODE, { remediationVerification: verified }, "main.tf\n", branch),
+          ),
+        branch,
+      ).toThrow(/not the branch of any remediation group/);
+    }
+  });
+
+  it("accepts the combined verb's namespace only for the combined verb, built from the recorded group", () => {
+    const withBase = {
+      remediationGroups: [{ id: "g1", branch: "remediate/g1--develop", concern_ids: ["c1", "c2"] }],
+      remediationVerification: verified,
+    };
+    const combined = (branch: string) =>
+      ctx(
+        REMEDIATE_AND_REFACTOR_MODE,
+        { scanReportedConcerns: true, ...withBase },
+        "main.tf\n",
+        branch,
+      );
+    for (const ok of [
+      "remediate/g1--develop",
+      "remediate-refactor/g1",
+      "remediate-refactor/g1--develop",
+    ])
+      expect(() => assertRemediationVerified(combined(ok)), ok).not.toThrow();
+    expect(() => assertRemediationVerified(combined("remediate-refactor/g2"))).toThrow(
+      /not the branch of any remediation group/,
+    );
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, withBase, "main.tf\n", "remediate-refactor/g1"),
+      ),
+    ).toThrow(/not the branch of any remediation group/);
+  });
+
+  it("refuses a branch that changes a file holding a concern the re-scan did not cover", () => {
+    const other = (file: string) =>
+      ({ id: "c3", location: { file, line: 3 } }) as unknown as Concern;
+    const session = (file: string) => ({
+      // c3 belongs to another group of the run, whose file this branch also carries
+      remediationGroups: [
+        { id: "g1", branch: "remediate/g1", concern_ids: ["c1", "c2"] },
+        { id: "g2", branch: "remediate/g2", concern_ids: ["c3"] },
+      ],
+      concernsById: new Map([["c3", other(file)]]),
+      remediationVerification: verified,
+    });
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, session("main.tf"), "main.tf\nvars.tf\n")),
+    ).toThrow(/changes file\(s\) holding 1 concern\(s\) .*\(c3\)/);
+    // a different spelling of the same path is the same file
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, session("./vars.tf"), "main.tf\nvars.tf\n")),
+    ).toThrow(/\(c3\)/);
+    // the concern's file is not in the diff, or the re-scan covered it
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, session("other.tf"), "main.tf\n")),
+    ).not.toThrow();
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          ...session("main.tf"),
+          remediationVerification: { ...verified, known_ids: ["c1", "c2", "c3"] },
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("lets a branch change a file whose other concern the re-scan saw still firing (a variable added, one rule fixed across files)", () => {
+    // the fix for g1 adds a variable to vars.tf, which holds an unrelated finding (g2's c3):
+    // c3 is still there after the change, so nothing in this diff fixes it unverified
+    const held = { id: "c3", location: { file: "vars.tf", line: 3 } } as unknown as Concern;
+    const session = (firing: string[] | undefined) => ({
+      remediationGroups: [
+        { id: "g1", branch: "remediate/g1", concern_ids: ["c1", "c2"] },
+        { id: "g2", branch: "remediate/g2", concern_ids: ["c3"] },
+      ],
+      concernsById: new Map([["c3", held]]),
+      remediationVerification: { ...verified, firing_ids: firing },
+    });
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, session(["c3"]), "main.tf\nvars.tf\n")),
+    ).not.toThrow();
+    // gone from the re-scan (fixed in passing, or its scanner did not look): not seen firing
+    for (const unseen of [[], undefined])
+      expect(() =>
+        assertRemediationVerified(ctx(REMEDIATE_MODE, session(unseen), "main.tf\nvars.tf\n")),
+      ).toThrow(/\(c3\)/);
+  });
+
+  it("ignores a concern no group carries (below the threshold, suppressed) in a changed file", () => {
+    const stray = { id: "c9", location: { file: "main.tf", line: 1 } } as unknown as Concern;
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          concernsById: new Map([["c9", stray]]),
+          remediationVerification: verified,
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("refuses a re-scan whose tree could not be fingerprinted in full", () => {
+    const sentinel = "unfingerprintable:file-cap:x";
+    expect(isUnfingerprintable(sentinel)).toBe(true);
+    // recorded as unfingerprintable — even against an identical sentinel on disk
+    vi.mocked(proofTreeFingerprint).mockReturnValueOnce(sentinel);
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, {
+          remediationVerification: { ...verified, tree_fingerprint: sentinel },
+        }),
+      ),
+    ).toThrow(/changed since terraform_verify_remediation last ran/);
+    // the tree on disk is unfingerprintable now
+    vi.mocked(proofTreeFingerprint).mockReturnValueOnce(sentinel);
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, { remediationVerification: verified })),
+    ).toThrow(/changed since terraform_verify_remediation last ran/);
+  });
+
+  it("ties a combined run's remediate-refactor branch, and a batch branch, to their groups", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(
+          REMEDIATE_AND_REFACTOR_MODE,
+          { scanReportedConcerns: true, remediationVerification: verified },
+          "main.tf\n",
+          "remediate-refactor/g1",
+        ),
+      ),
+    ).not.toThrow();
+    const batch = { id: "batch-1", branch: "remediate/batch-1", concern_ids: ["c1", "c2", "c3"] };
+    expect(() =>
+      assertRemediationVerified(
+        ctx(
+          REMEDIATE_MODE,
+          { remediationGroups: [batch], remediationVerification: verified },
+          "main.tf\n",
+          "remediate/batch-1",
+        ),
+      ),
+    ).toThrow(/did not cover 1 of the 3 concern\(s\) of this group \(c3\)/);
+  });
+
+  it("refuses while a concern remains, a scanner did not look, or the fix introduced one", () => {
+    for (const bad of [
+      { remaining: ["c1"] },
+      { unverifiable: ["c1"] },
+      { regressions: ["new1"] },
+    ]) {
+      expect(() =>
+        assertRemediationVerified(
+          ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, ...bad } }),
+        ),
+      ).toThrow(/remediation verification guardrail/);
+    }
+  });
+
+  it("does not block on a cloud finding only the plan proves", () => {
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, unproven: ["c1"] } }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("covers RefreshRemediation and the combined verb, and no other mode", () => {
+    expect(() => assertRemediationVerified(ctx(REFRESH_REMEDIATION_MODE))).toThrow(
+      /remediation verification guardrail/,
+    );
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE, { scanReportedConcerns: true })),
+    ).toThrow(/remediation verification guardrail/);
+    expect(() => assertRemediationVerified(ctx(REFACTOR_MODE))).not.toThrow();
+    expect(() => assertRemediationVerified(ctx("Build"))).not.toThrow();
+    expect(() => assertRemediationVerified(ctx(undefined))).not.toThrow();
+  });
+
+  it("lets a combined run ship a pure refactor only when a full terraform_scan RAN and never reported a concern", () => {
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE, { fullScanRan: true })),
+    ).not.toThrow();
+  });
+
+  it("does not exempt a combined run on a baseline a narrow or agent-supplied source set", () => {
+    // read_findings / a diff-scoped scan set a baseline without a full-workspace scan having run
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE, { baselineConcernKeys: [] })),
+    ).toThrow(/never ran terraform_verify_remediation/);
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_AND_REFACTOR_MODE, { baselineConcernIds: [], lastScanConcerns: [] }),
+      ),
+    ).toThrow(/never ran terraform_verify_remediation/);
+  });
+
+  it("fails closed for a combined run that never scanned", () => {
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_AND_REFACTOR_MODE))).toThrow(
+      /never ran terraform_verify_remediation/,
+    );
+  });
+
+  it("does not let a clean re-scan after concerns were reported exempt a combined run", () => {
+    // the re-scan after the fix replaces the baseline with an empty one
+    expect(() =>
+      assertRemediationVerified(
+        ctx(REMEDIATE_AND_REFACTOR_MODE, { fullScanRan: true, scanReportedConcerns: true }),
+      ),
+    ).toThrow(/never ran terraform_verify_remediation/);
+  });
+
+  it("is triggered by any changed file, not only Terraform sources", () => {
+    for (const changed of ["README.md\n", ".terraform.lock.hcl\n", "main.tf.json\n"]) {
+      expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE, {}, changed))).toThrow(
+        /remediation verification guardrail/,
+      );
+    }
+  });
+
+  it("lets a run that changed nothing ship", () => {
+    expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE, {}, ""))).not.toThrow();
   });
 });

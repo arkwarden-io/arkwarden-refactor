@@ -180,8 +180,12 @@ describe("guardOutwardWrite before any outsider text was read", () => {
 
   it("close_pull_request still writes", async () => {
     const update = vi.fn(async () => ({ data: { number: 7, state: "closed", html_url: "u" } }));
+    const get = vi.fn(async () => ({
+      data: { head: { ref: "remediate/abc", repo: { id: 1 } }, base: { repo: { id: 1 } } },
+    }));
     const ctx = makeCtx();
-    (ctx as unknown as { octokit: unknown }).octokit = { rest: { pulls: { update } } };
+    ctx.toolState.selectedMode = "RefreshRemediation" as never;
+    (ctx as unknown as { octokit: unknown }).octokit = { rest: { pulls: { update, get } } };
     const result = await call(served(ctx).get("close_pull_request") as ArkwardenTool, {
       pull_number: 7,
     });
