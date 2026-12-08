@@ -4,6 +4,7 @@ import { type } from "arktype";
 import { isGuardedModeName, partitionStatefulDestroy, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
   aggregatePlans,
@@ -96,10 +97,17 @@ export async function planOneRoot(
   absDir: string,
   creds: Record<string, string>,
   tmpdir?: string,
+  upgradeInit = false,
 ): Promise<RootPlanOutcome> {
   // `terraform` when installed, else `tofu` (identical plan CLI, resolved by
   // runTfAsync) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
-  const init = await runTfAsync(["init", "-input=false", "-no-color"], absDir, creds);
+  // UpdateDependencies plans a tree whose constraints it just edited: `-upgrade` makes the init
+  // install the versions the edit asks for rather than the ones the lock file holds
+  const init = await runTfAsync(
+    ["init", "-input=false", "-no-color", ...(upgradeInit ? ["-upgrade"] : [])],
+    absDir,
+    creds,
+  );
   if (init.missing) return { ran: false, skipReason: "terraform (or tofu) not installed" };
   if (init.status !== 0) {
     return {
@@ -249,6 +257,7 @@ export interface PlanRunners {
     absDir: string,
     creds: Record<string, string>,
     tmpdir?: string,
+    upgradeInit?: boolean,
   ) => Promise<RootPlanOutcome>;
   hasCloudCredentials: () => boolean;
 }
@@ -292,7 +301,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   for (const r of roots) {
     perRoot.push({
       dir: r.relDir || ".",
-      outcome: await runners.planOneRoot(r.absDir, creds, ctx.tmpdir),
+      outcome: await runners.planOneRoot(r.absDir, creds, ctx.tmpdir, initUpgradeFor(ctx)),
     });
   }
   const ran = perRoot.filter((p) => p.outcome.ran);

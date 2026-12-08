@@ -261,11 +261,12 @@ async function primeTerraformInit(
   roots: ResolvedRoot[],
   extraEnv?: Record<string, string>,
   snap: TreeSnapshot = new TreeSnapshot(),
+  upgrade = false,
 ): Promise<void> {
   // one init at a time across concurrent scans (a review scans its base and
   // head together): they share the provider plugin cache, which Terraform does
   // not make safe for concurrent writers.
-  const mine = initQueue.then(() => initRoots(roots, extraEnv, snap));
+  const mine = initQueue.then(() => initRoots(roots, extraEnv, snap, upgrade));
   initQueue = mine.catch(() => {});
   return mine;
 }
@@ -280,19 +281,22 @@ let initQueue: Promise<void> = Promise.resolve();
  * it non-interactive. Network-dependent and best-effort: if it fails (offline,
  * private module, etc.) validate still runs, just shallow. `extraEnv` carries
  * the optional module-fetch credential so a private cross-repo `git::` module
- * resolves.
+ * resolves. `upgrade` adds `-upgrade` (see `initUpgradeFor`): UpdateDependencies edits version
+ * constraints, and an init that keeps the lock file proves the bump against the old versions.
  */
 async function initRoots(
   roots: ResolvedRoot[],
   extraEnv: Record<string, string> | undefined,
   snap: TreeSnapshot,
+  upgrade: boolean,
 ): Promise<void> {
   // init downloads and installs the providers the tree names, and validate then
   // executes them; on an untrusted tree neither runs (see treeTrust.ts).
   if (untrustedTreeReason() !== undefined) return;
   const pending: PendingInit[] = [];
   for (const root of roots) {
-    const fingerprint = initFingerprint(root.absDir, snap);
+    // an init that kept the lock is not one that upgraded: the two never stand in for each other
+    const fingerprint = (upgrade ? "upgrade\n" : "") + initFingerprint(root.absDir, snap);
     if (initedDirs.get(root.absDir) === fingerprint) {
       // a tool took this root's init output out of the checkout: it goes back in
       // place of an init, unless the lock file was edited since
@@ -323,7 +327,7 @@ async function initRoots(
     results.set(
       p,
       await runTfAsync(
-        ["init", "-backend=false", "-input=false", "-no-color"],
+        ["init", "-backend=false", "-input=false", "-no-color", ...(upgrade ? ["-upgrade"] : [])],
         p.root.absDir,
         initEnv(extraEnv),
       ),
@@ -556,10 +560,11 @@ async function validateRoots(
 export async function scanValidate(
   cwd: string,
   extraEnv?: Record<string, string>,
+  upgradeInit = false,
 ): Promise<ScannerOutcome> {
   const snap = new TreeSnapshot();
   const roots = resolveRoots(cwd, snap);
-  await primeTerraformInit(roots, extraEnv, snap);
+  await primeTerraformInit(roots, extraEnv, snap, upgradeInit);
   return validateRoots(roots, snap);
 }
 
@@ -2206,6 +2211,8 @@ export function changedTerraformFiles(cwd: string): Set<string> | null {
 }
 
 export interface RunScannersOptions {
+  /** init with `-upgrade` (the UpdateDependencies mode; see `initUpgradeFor`) */
+  upgradeInit?: boolean | undefined;
   /** how many times a string must repeat in one directory before the native
    *  `repeated-literal` rule reports it. Undefined uses the pack default. */
   repeatedLiteralThreshold?: number | undefined;
@@ -2303,7 +2310,7 @@ export async function runScanners(
   const roots = validateOn
     ? resolveRoots(cwd, snap).filter((r) => !scope || scope.includes(r.relDir))
     : [];
-  if (validateOn) await primeTerraformInit(roots, terraformEnv, snap);
+  if (validateOn) await primeTerraformInit(roots, terraformEnv, snap, opts.upgradeInit === true);
 
   // PHASE 2 — read-only scanners, concurrently. This is the win: the wall clock
   // becomes the slowest scanner rather than the sum of all of them. checkov is

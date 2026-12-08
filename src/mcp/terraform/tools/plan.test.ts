@@ -151,3 +151,23 @@ describe("runPlan records what needs a person, and keeps it", () => {
     }
   });
 });
+
+describe("planOneRoot's init", () => {
+  it("is told to upgrade only when the caller asks (UpdateDependencies)", async () => {
+    const mod = await import("#app/mcp/terraform/tools/plan");
+    const sub = await import("#app/mcp/terraform/subprocess");
+    const seen: string[][] = [];
+    const spy = vi.spyOn(sub, "runTfAsync").mockImplementation(async (args: string[]) => {
+      seen.push(args);
+      return { status: 1, stdout: "", stderr: "stop here", missing: false } as never;
+    });
+    try {
+      await mod.planOneRoot(".", {}, undefined, true);
+      await mod.planOneRoot(".", {}, undefined, false);
+      expect(seen[0]).toEqual(["init", "-input=false", "-no-color", "-upgrade"]);
+      expect(seen[1]).toEqual(["init", "-input=false", "-no-color"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
