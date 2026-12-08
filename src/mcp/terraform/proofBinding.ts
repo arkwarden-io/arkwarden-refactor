@@ -1,5 +1,5 @@
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
-import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 
 type RecordedProof = NonNullable<ScanSession["refactorEquivalence"]>;
 
@@ -13,13 +13,14 @@ const STALE_REASON =
  * An equivalence proof is a claim about the exact tree it compared. The agent keeps
  * editing after proving, so the claim is honoured only while the tree's fingerprint
  * (every Terraform source, variable and lock file) still equals the one recorded
- * with it. FAILS CLOSED: a proof with no fingerprint, or a tree that cannot be read,
- * is stale.
+ * with it. FAILS CLOSED: a proof with no fingerprint, or a tree that cannot be read in
+ * full (walk truncated, a file unreadable), is stale.
  */
 export function proofDescribesTree(proof: RecordedProof, cwd: string): boolean {
-  if (!proof.tree_fingerprint) return false;
+  if (!proof.tree_fingerprint || isUnfingerprintable(proof.tree_fingerprint)) return false;
   try {
-    return proofTreeFingerprint(cwd) === proof.tree_fingerprint;
+    const current = proofTreeFingerprint(cwd);
+    return !isUnfingerprintable(current) && current === proof.tree_fingerprint;
   } catch {
     return false;
   }

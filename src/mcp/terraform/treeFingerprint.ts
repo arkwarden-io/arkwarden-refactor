@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { walkFilesBySuffix } from "#app/mcp/modules";
+import { walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
 /**
@@ -72,14 +72,32 @@ export function proofTreeFingerprint(cwd: string): string {
   return fingerprintBySuffix(cwd, [...PLAN_INPUT_SUFFIXES, LOCK_FILE_SUFFIX]);
 }
 
+/** the prefix of the value a fingerprint takes when the tree could not be read in full */
+const UNFINGERPRINTABLE_PREFIX = "unfingerprintable:";
+
+/**
+ * Is this the value a fingerprint takes when the tree could NOT be read in full (the
+ * walk hit its depth or file cap, or a matching file was unreadable)? A fingerprint
+ * of a partial tree would read as fresh while an unread file changed, so such a tree
+ * has no fingerprint at all: the value is unique to each call, equals nothing
+ * (including an earlier sentinel), and every consumer must treat it as stale.
+ */
+export function isUnfingerprintable(fingerprint: string | undefined): boolean {
+  return fingerprint?.startsWith(UNFINGERPRINTABLE_PREFIX) === true;
+}
+
 function fingerprintBySuffix(cwd: string, suffixes: readonly string[]): string {
+  const walk = walkFilesBySuffixDetailed(cwd, suffixes);
   const files: SourceFile[] = [];
-  for (const rel of walkFilesBySuffix(cwd, suffixes)) {
+  let unreadable = 0;
+  for (const rel of walk.files) {
     try {
       files.push({ path: rel.replace(/\\/g, "/"), hcl: readFileSync(join(cwd, rel), "utf8") });
     } catch {
-      /* skip unreadable file */
+      unreadable += 1;
     }
   }
+  if (walk.truncated || unreadable > 0)
+    return `${UNFINGERPRINTABLE_PREFIX}${walk.truncated ? walk.truncated.reason : "unreadable-file"}:${randomUUID()}`;
   return workingTreeFingerprint(files);
 }

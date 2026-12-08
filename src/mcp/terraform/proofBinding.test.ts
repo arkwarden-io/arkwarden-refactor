@@ -114,3 +114,15 @@ describe("a refactor proof is bound to the tree it compared", () => {
     expect(refactorProofForTree({}, tmpdir())).toBeUndefined();
   });
 });
+
+describe("a refactor proof of a tree that could not be read in full", () => {
+  it("is stale: neither a recorded nor a current partial-tree fingerprint can look fresh", () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 2001; i++) files[`m${i}.tf`] = `# ${i}\n`;
+    const dir = tree(files);
+    const session = sessionWith(dir);
+    expect(session.refactorEquivalence?.tree_fingerprint).toMatch(/^unfingerprintable:/);
+    expect(proofDescribesTree(session.refactorEquivalence as never, dir)).toBe(false);
+    expect(refactorProofForTree(session, dir)?.verdict).toBe("unverifiable");
+  });
+});

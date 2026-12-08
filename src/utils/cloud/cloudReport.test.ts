@@ -17,7 +17,8 @@ import {
 } from "#app/utils/cloud/cloudReport";
 
 // a refactor proof is bound to the tree it compared; the report reads it against the tree on disk
-vi.mock("#app/mcp/terraform/treeFingerprint", () => ({
+vi.mock("#app/mcp/terraform/treeFingerprint", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/mcp/terraform/treeFingerprint")>()),
   proofTreeFingerprint: () => "the-tree-on-disk",
 }));
 
