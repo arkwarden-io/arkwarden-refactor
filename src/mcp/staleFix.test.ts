@@ -953,6 +953,143 @@ describe("ListRemediationPrsTool", () => {
   });
 });
 
+describe("ListRemediationPrsTool reads commit statuses next to check runs", () => {
+  type Statuses = Array<{ state: string; context: string }>;
+
+  /** one open remediation PR whose head carries these check runs and commit statuses */
+  async function listWith(opts: {
+    checkRuns?: unknown[];
+    statuses?: Statuses | Error;
+    noStatusesApi?: boolean;
+  }) {
+    const openPrs = [
+      {
+        number: 21,
+        html_url: "u21",
+        title: "fix s",
+        head: { ref: "remediate/sss", sha: "sha-sss", repo: { id: 1 } },
+        base: { ref: "main", repo: { id: 1 } },
+        labels: [],
+      },
+    ];
+    const getCombinedStatusForRef = vi.fn(async () => {
+      if (opts.statuses instanceof Error) throw opts.statuses;
+      const statuses = opts.statuses ?? [];
+      return { data: { total_count: statuses.length, state: "pending", statuses } };
+    });
+    const ctx = {
+      repo: { owner: "o", name: "r" },
+      payload: {},
+      toolState: initToolState({ progressComment: undefined }),
+      octokit: {
+        paginate: vi.fn(async () => openPrs),
+        rest: {
+          pulls: { list: vi.fn() },
+          repos: {
+            compareCommits: vi.fn(async () => ({
+              data: {
+                ahead_by: 1,
+                behind_by: 0,
+                commits: [{ author: { login: "arkwarden[bot]" } }],
+              },
+            })),
+            ...(opts.noStatusesApi ? {} : { getCombinedStatusForRef }),
+          },
+          checks: {
+            listForRef: vi.fn(async () => ({ data: { check_runs: opts.checkRuns ?? [] } })),
+          },
+        },
+      },
+    } as unknown as ToolContext;
+    const out = (await execText(ListRemediationPrsTool(ctx))({}, {})).content[0].text;
+    return { out, getCombinedStatusForRef };
+  }
+
+  const greenRun = { status: "completed", conclusion: "success", check_suite: { id: 1 } };
+
+  it("treats a red commit status as failing when no check run reports at all", async () => {
+    // Terraform Cloud, Atlantis and Spacelift post statuses only: the check runs are empty
+    const { out, getCombinedStatusForRef } = await listWith({
+      statuses: [
+        { state: "success", context: "atlantis/policy" },
+        { state: "failure", context: "atlantis/plan" },
+      ],
+    });
+    expect(getCombinedStatusForRef).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: "sha-sss" }),
+    );
+    expect(out).toContain("checks_failing");
+    expect(out).toContain("checks_state: failing");
+    expect(out).toContain("atlantis/plan");
+    expect(out).not.toContain("atlantis/policy");
+    // there is no suite to fetch logs from
+    expect(out).toContain("failing_check_suite_id: null");
+  });
+
+  it("counts an errored status as red and a red status beats green check runs", async () => {
+    const { out } = await listWith({
+      checkRuns: [greenRun],
+      statuses: [{ state: "error", context: "spacelift/apply" }],
+    });
+    expect(out).toContain("checks_state: failing");
+    expect(out).toContain("spacelift/apply");
+  });
+
+  it("keeps the failing suite's id when check runs and statuses are both red", async () => {
+    const { out } = await listWith({
+      checkRuns: [{ status: "completed", conclusion: "failure", check_suite: { id: 777 } }],
+      statuses: [{ state: "failure", context: "tfc/plan" }],
+    });
+    expect(out).toContain("777");
+    expect(out).toContain("tfc/plan");
+  });
+
+  it("is passing only when whatever reported is green, and pending while a status is pending", async () => {
+    const green = await listWith({
+      checkRuns: [greenRun],
+      statuses: [{ state: "success", context: "tfc/plan" }],
+    });
+    expect(green.out).toContain("checks_state: passing");
+
+    const statusOnlyGreen = await listWith({ statuses: [{ state: "success", context: "tfc" }] });
+    expect(statusOnlyGreen.out).toContain("checks_state: passing");
+
+    const pending = await listWith({
+      checkRuns: [greenRun],
+      statuses: [{ state: "pending", context: "tfc/plan" }],
+    });
+    expect(pending.out).toContain("checks_state: pending");
+  });
+
+  it("reads a commit nothing posted a status on as no signal", async () => {
+    // GitHub reports the combined state `pending` for it; that must not mask green checks
+    const { out } = await listWith({ checkRuns: [greenRun], statuses: [] });
+    expect(out).toContain("checks_state: passing");
+    expect(out).toContain("checks_note: null");
+  });
+
+  it("says so when the token lacks statuses: read, and keeps what the check runs showed", async () => {
+    const forbidden = Object.assign(new Error("Resource not accessible by integration"), {
+      status: 403,
+    });
+    const { out } = await listWith({ checkRuns: [greenRun], statuses: forbidden });
+    expect(out).toContain("checks_state: passing");
+    expect(out).toContain("statuses: read");
+    expect(out).toContain("checks_note:");
+    expect(out).not.toContain("checks_note: null");
+  });
+
+  it("degrades quietly on any other statuses error, or an older client without the API", async () => {
+    const down = Object.assign(new Error("boom"), { status: 500 });
+    const failed = await listWith({ checkRuns: [greenRun], statuses: down });
+    expect(failed.out).toContain("checks_state: passing");
+    expect(failed.out).toContain("checks_note: null");
+
+    const noApi = await listWith({ checkRuns: [greenRun], noStatusesApi: true });
+    expect(noApi.out).toContain("checks_state: passing");
+  });
+});
+
 describe("ClosePullRequestTool", () => {
   function makeCtx(opts: {
     push?: "disabled" | "restricted" | "enabled";

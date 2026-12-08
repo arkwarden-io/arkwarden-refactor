@@ -57,6 +57,19 @@ export function getJobToken(): string {
   throw new Error("token input is required");
 }
 
+/** a token exchange the server answered with a 4xx other than a rate limit: the request was refused, not lost. */
+function isPermissionRejection(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return (
+    error instanceof Error &&
+    error.name === "TokenExchangeError" &&
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 429
+  );
+}
+
 /** the workflow's job token, or undefined when none is available (never throws). */
 function jobTokenIfAny(): string | undefined {
   try {
@@ -200,14 +213,33 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // MCP token scoped to only what MCP tools actually need.
   // not exfiltratable (only accessible via MCP tools), but scoped as defense-in-depth
   // so even a compromised tool context can't touch secrets, admin, etc.
-  const mcpPermissions = {
+  //
+  // `statuses: read` is what lets the CI reads see commit statuses (Terraform Cloud, Atlantis,
+  // Spacelift and Azure Pipelines post those, not check runs). An installation whose app has
+  // not been granted it refuses the mint with a 4xx, which must not stop the run: the token is
+  // minted again without it and the CI read says what it could not see.
+  const baseMcpPermissions = {
     contents: "write",
     pull_requests: "write",
     issues: "write",
     checks: "read",
     actions: "read",
   } as const;
-  let currentMcpToken = await acquireNewToken({ permissions: mcpPermissions });
+  let mcpPermissions: typeof baseMcpPermissions & { statuses?: "read" } = {
+    ...baseMcpPermissions,
+    statuses: "read",
+  };
+  let currentMcpToken: string;
+  try {
+    currentMcpToken = await acquireNewToken({ permissions: mcpPermissions });
+  } catch (error) {
+    if (!isPermissionRejection(error)) throw error;
+    log.warning(
+      "» the GitHub App installation does not grant statuses: read; commit statuses from external CI will not be visible. Grant it to the app (and add `statuses: read` to the workflow's `permissions:`) to see them.",
+    );
+    mcpPermissions = baseMcpPermissions;
+    currentMcpToken = await acquireNewToken({ permissions: mcpPermissions });
+  }
   if (isGitHubActions) {
     core.setSecret(currentMcpToken);
   }

@@ -271,12 +271,50 @@ describe("resolveTokens with acquired installation tokens", () => {
         issues: "write",
         checks: "read",
         actions: "read",
+        statuses: "read",
       },
     });
     expect(setSecretMock).toHaveBeenCalledWith("git-token");
     expect(setSecretMock).toHaveBeenCalledWith("mcp-token");
     expect(token.getGitHubInstallationToken()).toBe("mcp-token");
     await ref[Symbol.asyncDispose]();
+  });
+
+  it("mints the MCP token again without statuses: read when the installation refuses it", async () => {
+    const token = await loadToken();
+    const refused = Object.assign(new Error("permissions not granted"), {
+      name: "TokenExchangeError",
+      status: 422,
+    });
+    acquireNewTokenMock
+      .mockResolvedValueOnce("git-token")
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValueOnce("mcp-token");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(acquireNewTokenMock).toHaveBeenNthCalledWith(2, {
+      permissions: expect.objectContaining({ statuses: "read" }),
+    });
+    const retried = acquireNewTokenMock.mock.calls[2]?.[0] as { permissions: object };
+    expect(retried.permissions).toEqual({
+      contents: "write",
+      pull_requests: "write",
+      issues: "write",
+      checks: "read",
+      actions: "read",
+    });
+    expect(token.getGitHubInstallationToken()).toBe("mcp-token");
+    await ref[Symbol.asyncDispose]();
+  });
+
+  it("does not retry a token exchange that failed for another reason", async () => {
+    const token = await loadToken();
+    acquireNewTokenMock
+      .mockResolvedValueOnce("git-token")
+      .mockRejectedValueOnce(new Error("Token exchange timed out after 30000ms"));
+
+    await expect(token.resolveTokens({ push: "enabled" })).rejects.toThrow("timed out");
+    expect(acquireNewTokenMock).toHaveBeenCalledTimes(2);
   });
 
   it("asks for no workflows permission when the run is steered by an outsider", async () => {
@@ -362,6 +400,7 @@ describe("resolveTokens — mid-run re-minting (#891/#972)", () => {
     issues: "write",
     checks: "read",
     actions: "read",
+    statuses: "read",
   } as const;
 
   it("exposes no re-minters without stashed OIDC creds", async () => {
