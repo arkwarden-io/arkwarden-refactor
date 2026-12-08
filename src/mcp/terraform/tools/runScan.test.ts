@@ -1285,20 +1285,44 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
     expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([onB.id]);
   });
 
-  it("with no resource recorded, counts a concern as firing only on the line it was reported on", async () => {
+  it("with no resource recorded and the key shared, proves none of the concerns present, even on a matching line", async () => {
     const cwd = makeDir({ "main.tf": "# nothing here\n" });
     const ctx = makeCtx(cwd);
     const onA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
     const onB = concern("trivy", "AWS-0104", "main.tf", 5, "critical");
     // an ingested source places no resource, so only the key and the line identify a concern
     recordConcernKeys(scanSessionOf(ctx.toolState as never), [onA, onB]);
+    // A was fixed, which moved B up onto the line A had: B is firing, A is not, and a line match
+    // alone would call A firing (and B not)
+    const movedOntoA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
     await runVerifyRemediation(
       ctx,
       { concern_ids: [onA.id] },
-      { runScanners: async () => [ranOutcome("trivy", [onB])] },
+      { runScanners: async () => [ranOutcome("trivy", [movedOntoA])] },
     );
-    // the rule is still firing in the file (on B), which says nothing about A
-    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([onB.id]);
+    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([]);
+  });
+
+  it("with no resource recorded, a concern alone in its key is firing only on the line it was reported on", async () => {
+    const cwd = makeDir({ "main.tf": "# nothing here\n" });
+    const ctx = makeCtx(cwd);
+    const only = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    recordConcernKeys(scanSessionOf(ctx.toolState as never), [only]);
+    const run = async (line: number) => {
+      await runVerifyRemediation(
+        ctx,
+        { concern_ids: [] },
+        {
+          runScanners: async () => [
+            ranOutcome("trivy", [concern("trivy", "AWS-0104", "main.tf", line, "critical")]),
+          ],
+        },
+      );
+      return scanSessionOf(ctx.toolState).remediationVerification?.firing_ids;
+    };
+    expect(await run(2)).toEqual([only.id]);
+    // the line shifted: not proven present
+    expect(await run(4)).toEqual([]);
   });
 
   it("records a concern that is still firing as remaining", async () => {

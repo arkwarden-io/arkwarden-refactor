@@ -71,23 +71,31 @@ function treeFingerprintOrUnreadable(cwd: string): string {
  * reported. The line-independent key (scanner, rule, file) is never enough: two concerns of one rule
  * in one file share it, so with one fixed and one not the key is present and would read both as
  * firing, hiding the fix. A concern counts only if the rule still fires on the resource it was
- * reported on, or — with no resource recorded for it — on the very line it was reported on. Anything
- * else is not proven present, which only ever makes the push gate stricter.
+ * reported on. With no resource recorded for it, a line says nothing safe once two concerns share its
+ * key (a fix moves lines, so one lands on the other's old one): then none of them is proven present.
+ * A concern alone in its key is proven only on the very line it was reported on. Anything else is not
+ * proven present, which only ever makes the push gate stricter.
  */
 function stillFiringIds(params: {
   reported: ReadonlyMap<string, Concern>;
   current: readonly { key: string; site: string | null; line: number | null | undefined }[];
   siteById: ReadonlyMap<string, string | null> | undefined;
 }): string[] {
+  const perKey = new Map<string, number>();
+  for (const c of params.reported.values()) {
+    const key = concernKeyOf(c);
+    perKey.set(key, (perKey.get(key) ?? 0) + 1);
+  }
   const out: string[] = [];
   for (const c of params.reported.values()) {
     const key = concernKeyOf(c);
     const site = params.siteById?.get(c.id) ?? null;
-    const firing = params.current.some(
-      (cur) =>
-        cur.key === key &&
-        (site !== null ? cur.site === site : cur.line != null && cur.line === c.location.line),
-    );
+    const sameKey = params.current.filter((cur) => cur.key === key);
+    const firing =
+      site !== null
+        ? sameKey.some((cur) => cur.site === site)
+        : perKey.get(key) === 1 &&
+          sameKey.some((cur) => cur.line != null && cur.line === c.location.line);
     if (firing) out.push(c.id);
   }
   return out;
