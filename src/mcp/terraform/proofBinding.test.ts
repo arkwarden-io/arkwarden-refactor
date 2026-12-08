@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildRefactorStatement } from "#app/mcp/terraform/evidence";
 import { proofDescribesTree, refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
-import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import {
+  FINGERPRINT_WALK_MAX_DEPTH,
+  proofTreeFingerprint,
+} from "#app/mcp/terraform/treeFingerprint";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -117,9 +120,11 @@ describe("a refactor proof is bound to the tree it compared", () => {
 
 describe("a refactor proof of a tree that could not be read in full", () => {
   it("is stale: neither a recorded nor a current partial-tree fingerprint can look fresh", () => {
-    const files: Record<string, string> = {};
-    for (let i = 0; i < 2001; i++) files[`m${i}.tf`] = `# ${i}\n`;
-    const dir = tree(files);
+    // outside a git checkout, where only the bounded fallback walk can list the tree
+    const dir = tree({
+      "main.tf": "# a\n",
+      [`${"d/".repeat(FINGERPRINT_WALK_MAX_DEPTH + 4)}main.tf`]: "# b\n",
+    });
     const session = sessionWith(dir);
     expect(session.refactorEquivalence?.tree_fingerprint).toMatch(/^unfingerprintable:/);
     expect(proofDescribesTree(session.refactorEquivalence as never, dir)).toBe(false);

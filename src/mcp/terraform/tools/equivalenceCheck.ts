@@ -18,7 +18,7 @@ import {
 } from "#app/mcp/terraform/refactor/workspace";
 import { initFailedRoots, initFailures, scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { proofTreeFingerprint, settledFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import type { Concern, EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -80,6 +80,9 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
           `could not read the Terraform tree at ${base.slice(0, 8)} — equivalence cannot be proven without the before-state.`,
         );
       }
+      // the tree this proof will be bound to, taken before it is read: recorded only if the tree
+      // still hashes to this once validate, fmt and init are done
+      const treeBefore = proofTreeFingerprint(cwd);
       const afterFiles = readWorkingTree(cwd);
 
       // validate + fmt FIRST (the keys-free proof's correctness gates). The
@@ -275,7 +278,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         // bound to the tree as it stands NOW, after init's artefacts were taken out:
         // the gates, the evidence bundle and the Cloud report honour this proof only
         // while the tree still hashes to it
-        tree_fingerprint: proofTreeFingerprint(cwd),
+        tree_fingerprint: settledFingerprint(treeBefore, proofTreeFingerprint(cwd)),
         equivalent,
         verdict: toolVerdict,
         resource_set_equivalent: result.resource_set_equivalent,

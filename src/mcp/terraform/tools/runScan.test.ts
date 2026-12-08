@@ -12,7 +12,7 @@ import {
   runVerifyRemediation,
   type VerifyScanners,
 } from "#app/mcp/terraform/tools/verifyRemediation";
-import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import {
   buildConcern,
   type Concern,
@@ -1196,6 +1196,34 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
     // an edit afterwards leaves the recorded fingerprint behind
     writeFileSync(join(cwd, "main.tf"), sg("10.1.0.0/16"));
     expect(proofTreeFingerprint(cwd)).not.toBe(session.remediationVerification?.tree_fingerprint);
+  });
+
+  it("binds no result to a tree that was edited while the re-scan ran", async () => {
+    // the re-scan reads the tree for seconds and a parallel tool call edits it meanwhile: a
+    // fingerprint taken only afterwards would name an edit the scanners never saw
+    const cwd = makeDir({ "main.tf": sg("0.0.0.0/0") });
+    const ctx = makeCtx(cwd);
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [egress])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    writeFileSync(join(cwd, "main.tf"), sg("10.0.0.0/16"));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [egress.id] },
+      {
+        runScanners: async () => {
+          writeFileSync(join(cwd, "main.tf"), sg("0.0.0.0/0"));
+          return [ranOutcome("trivy", [])];
+        },
+      },
+    );
+    const recorded = scanSessionOf(ctx.toolState).remediationVerification;
+    expect(isUnfingerprintable(recorded?.tree_fingerprint)).toBe(true);
   });
 
   it("records a concern that is still firing as remaining", async () => {

@@ -18,7 +18,11 @@ import {
 } from "#app/mcp/terraform/scanners";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
-import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import {
+  proofTreeFingerprint,
+  settledFingerprint,
+  unfingerprintable,
+} from "#app/mcp/terraform/treeFingerprint";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
@@ -53,6 +57,15 @@ function checkovRulesOf(
   return [...rules];
 }
 
+/** the tree's fingerprint, or a value that equals nothing when it cannot be taken */
+function treeFingerprintOrUnreadable(cwd: string): string {
+  try {
+    return proofTreeFingerprint(cwd);
+  } catch {
+    return unfingerprintable("unreadable-tree");
+  }
+}
+
 export interface VerifyScanners {
   runScanners: typeof runScanners;
 }
@@ -71,6 +84,9 @@ export async function runVerifyRemediation(
   // verification and the ✗→✓ partition stays apples-to-apples. Carry the
   // external-module resolution through too so the re-scan can't launder
   // findings hidden inside an adopted module.
+  // the tree as it stands before the re-scan reads it: the result is recorded only if the tree
+  // still hashes to this once the re-scan is done, so an edit made while it ran cannot ride in
+  const treeBefore = treeFingerprintOrUnreadable(cwd);
   const artefactsBefore = initArtefacts(cwd);
   const outcomes = await scanners.runScanners(cwd, {
     selection: resolveToolSelection(ctx.payload),
@@ -262,12 +278,7 @@ export async function runVerifyRemediation(
   }
 
   // the push and PR gates read this: a fix ships only on a ✗→✓ re-scan of the tree it ships
-  let treeFingerprint: string | undefined;
-  try {
-    treeFingerprint = proofTreeFingerprint(cwd);
-  } catch {
-    treeFingerprint = undefined; // unreadable tree: the gates treat it as stale
-  }
+  const treeFingerprint = settledFingerprint(treeBefore, treeFingerprintOrUnreadable(cwd));
   session.remediationVerification = {
     tree_fingerprint: treeFingerprint,
     known_ids: concern_ids.filter((id) => reported.has(id)),
