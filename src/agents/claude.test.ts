@@ -1241,6 +1241,65 @@ describe("runClaude", () => {
     expect(todoTracker.cancel).toHaveBeenCalled();
   });
 
+  it("names the CLI's reported reset time on a rate-limited stall", async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 5430;
+    scriptSpawn({
+      stdout: [
+        line({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt } }),
+      ],
+      stderr: ["429 rate limit reached, resets in 4h"],
+      reject: new SpawnTimeoutError(
+        "activity timeout: no output for 900s",
+        SPAWN_ACTIVITY_TIMEOUT_CODE,
+      ),
+    });
+
+    const result = await runClaude(runParams());
+
+    expect(result.error).toContain("likely cause: rate limited (resets in 1h 30m)");
+  });
+
+  it("ignores a rate_limit_event for a window that is still open", async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 5430;
+    scriptSpawn({
+      stdout: [
+        line({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt } }),
+      ],
+      stderr: ["429 rate limit reached"],
+      reject: new SpawnTimeoutError(
+        "activity timeout: no output for 900s",
+        SPAWN_ACTIVITY_TIMEOUT_CODE,
+      ),
+    });
+
+    const result = await runClaude(runParams());
+
+    expect(result.error).toContain("likely cause: rate limited");
+    expect(result.error).not.toContain("resets in");
+  });
+
+  it("classifies an autocompact loop reported in the result event as a context-window failure", async () => {
+    scriptSpawn({
+      stdout: [
+        line({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result:
+            "Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row",
+        }),
+      ],
+      reject: new SpawnTimeoutError(
+        "activity timeout: no output for 900s",
+        SPAWN_ACTIVITY_TIMEOUT_CODE,
+      ),
+    });
+
+    const result = await runClaude(runParams());
+
+    expect(result.error).toContain("likely cause: context window exceeded (autocompact thrashing)");
+  });
+
   it("diagnoses a zero-event hang as a possible API-reachability problem", async () => {
     scriptSpawn({
       reject: new SpawnTimeoutError(
