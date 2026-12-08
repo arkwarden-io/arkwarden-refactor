@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   renameSync,
@@ -247,6 +249,42 @@ describe("the tree fingerprints in a git checkout", () => {
     mkdirSync(join(dir, ".terraform/modules/m"), { recursive: true });
     writeFileSync(join(dir, ".terraform/modules/m/main.tf"), "x\n");
     expect(proofTreeFingerprint(dir)).toBe(first);
+  });
+
+  // a command git would run if it read this repository's configuration: it leaves a marker behind
+  const plant = (repoDir: string, marker: string) =>
+    appendFileSync(join(repoDir, ".git/config"), `[core]\n\tfsmonitor = touch ${marker}; echo\n`);
+
+  it("never runs git inside a nested repository, whose own config a pull request can plant", () => {
+    const dir = repo({ "main.tf": "a\n" });
+    const inner = innerRepo(dir, { "main.tf": "one\n" });
+    const marker = join(tree({ "x.txt": "" }), "ran-nested");
+    plant(inner, marker);
+    const first = proofTreeFingerprint(dir);
+    expect(existsSync(marker)).toBe(false);
+    // and the nested repository's Terraform is still read, from disk
+    writeFileSync(join(inner, "main.tf"), "two\n");
+    expect(proofTreeFingerprint(dir)).not.toBe(first);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("never runs git inside a submodule", () => {
+    const dir = repo({ "main.tf": "a\n" });
+    const inner = innerRepo(dir, { "main.tf": "one\n" });
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    const marker = join(tree({ "x.txt": "" }), "ran-submodule");
+    plant(inner, marker);
+    proofTreeFingerprint(dir);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("starts git with the configuration keys that run a program switched off", () => {
+    const dir = repo({ "main.tf": "a\n" });
+    const marker = join(tree({ "x.txt": "" }), "ran-top");
+    plant(dir, marker);
+    proofTreeFingerprint(dir);
+    planTreeFingerprint(dir);
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("tells two trees apart when a file body carries the record delimiter", () => {

@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { WALK_SKIP_DIRS, walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import { run } from "#app/mcp/terraform/subprocess";
 import type { SourceFile } from "#app/mcp/terraform/tree";
+import { isolatedGitEnv } from "#app/utils/gitExec";
 
 /**
  * Fingerprints of the Terraform tree on disk. Kept apart from `workspace.ts` (re-exported
@@ -113,14 +114,23 @@ class FingerprintHash {
   }
 }
 
-/** how many levels of submodule or nested repository the git listing follows before it gives up */
-const MAX_NESTED_REPOS = 4;
+/** git's own configuration can run a program (`core.fsmonitor`, a hooks path); none of it is wanted here */
+const GIT_HARDENING = {
+  "core.fsmonitor": "false",
+  "core.hooksPath": "/dev/null",
+  "core.untrackedCache": "false",
+};
+
+/** `git args` in `cwd` with the user and system configuration off and the program-running keys disabled */
+function gitIn(cwd: string, args: string[]) {
+  return run("git", args, cwd, isolatedGitEnv({ config: GIT_HARDENING }));
+}
 
 interface GitListing {
   /** repo-relative paths under the top directory: tracked, untracked and the plan inputs git ignores */
   paths: string[];
-  /** every submodule (and nested repository) met, with the commit it is at when it is one's gitlink */
-  gitlinks: { path: string; sha: string }[];
+  /** submodules and nested repositories, which git lists as one entry; the commit is the gitlink's, "" for a nested one */
+  nested: { path: string; sha: string }[];
 }
 
 /**
@@ -131,35 +141,25 @@ interface GitListing {
  * the list short. An untracked or ignored file in a tool-owned directory (`.terraform`,
  * `node_modules`) is not listed: it is tooling output, not source.
  *
- * A submodule or a nested repository is one entry to its parent, so its files are listed by
- * descending into it (bounded by {@link MAX_NESTED_REPOS}); its gitlink commit is recorded too, so
- * a moved pointer is a changed tree even where nothing was checked out.
+ * Git runs ONLY in `cwd`. A submodule or nested repository is one entry to its parent and is
+ * reported in `nested` for the caller to read from disk: running git inside it would read that
+ * repository's own `.git/config`, which a pull request can plant, and which can run a program.
  *
- * Null when git cannot answer (not a checkout, a failure, nesting too deep).
+ * Null when git cannot answer (not a checkout, a failure).
  */
-function listWithGit(
-  cwd: string,
-  ignoredSuffixes: readonly string[],
-  prefix = "",
-  depth = 0,
-): GitListing | null {
-  if (depth > MAX_NESTED_REPOS) return null;
+function listWithGit(cwd: string, ignoredSuffixes: readonly string[]): GitListing | null {
   const split = (out: string) => out.split("\0").filter(Boolean);
-  const staged = run("git", ["ls-files", "-z", "-s"], cwd);
-  const untracked = run("git", ["ls-files", "-z", "--others", "--exclude-standard"], cwd);
-  const ignored = run(
-    "git",
-    [
-      "ls-files",
-      "-z",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "--",
-      ...ignoredSuffixes.map((s) => `*${s}`),
-    ],
-    cwd,
-  );
+  const staged = gitIn(cwd, ["ls-files", "-z", "-s"]);
+  const untracked = gitIn(cwd, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  const ignored = gitIn(cwd, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--",
+    ...ignoredSuffixes.map((s) => `*${s}`),
+  ]);
   if (staged.status !== 0 || untracked.status !== 0 || ignored.status !== 0) return null;
   const inToolDir = (p: string) =>
     p
@@ -167,39 +167,23 @@ function listWithGit(
       .slice(0, -1)
       .some((seg) => WALK_SKIP_DIRS.has(seg));
   const paths: string[] = [];
-  const gitlinks: GitListing["gitlinks"] = [];
+  const nested: GitListing["nested"] = [];
   for (const entry of split(staged.stdout)) {
     // `<mode> SP <object> SP <stage> TAB <path>`; a path may hold a tab, so split on the first
     const tab = entry.indexOf("\t");
     const [mode, sha] = entry.slice(0, tab).split(" ");
     const path = entry.slice(tab + 1);
-    if (mode === "160000") gitlinks.push({ path, sha: sha ?? "" });
+    if (mode === "160000") nested.push({ path, sha: sha ?? "" });
     else paths.push(path);
   }
   for (const p of split(untracked.stdout)) {
     if (inToolDir(p)) continue;
     // an untracked directory holding its own repository is listed as the bare directory
-    if (p.endsWith("/")) gitlinks.push({ path: p.slice(0, -1), sha: "" });
+    if (p.endsWith("/")) nested.push({ path: p.slice(0, -1), sha: "" });
     else paths.push(p);
   }
   paths.push(...split(ignored.stdout).filter((p) => !inToolDir(p) && !p.endsWith("/")));
-
-  const out: GitListing = { paths: [...new Set(paths)].map((p) => prefix + p), gitlinks: [] };
-  for (const link of gitlinks) {
-    out.gitlinks.push({ path: prefix + link.path, sha: link.sha });
-    // an uninitialised submodule is an empty directory: nothing there for Terraform to read
-    if (!existsSync(join(cwd, link.path, ".git"))) continue;
-    const inner = listWithGit(
-      join(cwd, link.path),
-      ignoredSuffixes,
-      `${prefix}${link.path}/`,
-      depth + 1,
-    );
-    if (!inner) return null;
-    out.paths.push(...inner.paths);
-    out.gitlinks.push(...inner.gitlinks);
-  }
-  return out;
+  return { paths: [...new Set(paths)], nested };
 }
 
 function errnoCode(err: unknown): string | undefined {
@@ -210,7 +194,7 @@ function fingerprintBySuffix(cwd: string, suffixes: readonly string[]): string {
   const matches = (rel: string) => suffixes.some((s) => rel.endsWith(s));
   let rels: string[];
   let truncated: string | null = null;
-  let gitlinks: GitListing["gitlinks"] = [];
+  let nested: GitListing["nested"] = [];
   // the lock file is what `terraform init` writes: an ignored one is that tool's output, which a
   // tool in this very run may create, so only the files a person authors are read through .gitignore
   const listed = listWithGit(
@@ -219,7 +203,18 @@ function fingerprintBySuffix(cwd: string, suffixes: readonly string[]): string {
   );
   if (listed) {
     rels = listed.paths.filter(matches);
-    gitlinks = listed.gitlinks;
+    nested = listed.nested;
+    // read from disk, bounded, never through git: see listWithGit
+    for (const dir of nested) {
+      const walk = walkFilesBySuffixDetailed(
+        join(cwd, dir.path),
+        suffixes,
+        FINGERPRINT_WALK_MAX_DEPTH,
+        FINGERPRINT_WALK_FILE_CAP,
+      );
+      rels.push(...walk.files.map((f) => `${dir.path}/${f}`));
+      truncated ??= walk.truncated?.reason ?? null;
+    }
   } else {
     const walk = walkFilesBySuffixDetailed(
       cwd,
@@ -231,7 +226,7 @@ function fingerprintBySuffix(cwd: string, suffixes: readonly string[]): string {
     truncated = walk.truncated?.reason ?? null;
   }
   const h = new FingerprintHash();
-  for (const link of [...gitlinks].sort((a, b) => byCodeUnit(a.path, b.path)))
+  for (const link of [...nested].sort((a, b) => byCodeUnit(a.path, b.path)))
     h.add("gitlink", link.path, Buffer.from(link.sha, "utf8"));
   let unreadable = 0;
   for (const rel of [...new Set(rels.map((r) => r.replace(/\\/g, "/")))].sort(byCodeUnit)) {
