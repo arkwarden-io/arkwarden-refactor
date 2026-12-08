@@ -77,6 +77,12 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+    # HashiCorp CI breach (5 Dec 2026): release signing keys were stolen, so a
+    # new HashiCorp release can be correctly signed and hostile. Held until
+    # HashiCorp confirms rotation; Terraform is pinned by version and checksum in
+    # the Dockerfile and the workflows.
+    ignore:
+      - dependency-name: "hashicorp/*"
 
   # The Dockerfile's `FROM` image (pinned by digest). The scanner version ARGs are
   # not covered by any updater; test/dockerfileToolPins.test.ts keeps them equal to
