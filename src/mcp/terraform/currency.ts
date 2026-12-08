@@ -31,6 +31,14 @@ import {
   sortReversed,
 } from "verkit";
 import { collectModuleGraph, splitModuleSource } from "#app/mcp/modules";
+import {
+  applyReleasePolicy,
+  type DatedRelease,
+  DEFAULT_RELEASE_POLICY,
+  isHashicorpSource,
+  type ReleasePolicy,
+  type SkippedRelease,
+} from "#app/mcp/terraform/releaseHold";
 import { collectProviderRequirements } from "#app/mcp/terraform/scanners";
 
 export const DEFAULT_REGISTRY_BASE_URL = "https://registry.terraform.io";
@@ -242,6 +250,57 @@ export async function fetchProviderVersions(
   return fetchVersionList(`${base}/v1/providers/${path}/versions`, extractVersionsArray);
 }
 
+/**
+ * Publish times per version, from the registry's v2 API (the v1 version lists carry none).
+ * Public registry only: a private registry has no such endpoint we may call with the module
+ * token, and its releases are not what the HashiCorp hold is about. A failure is a status, never
+ * a throw — the caller decides what an unknown date means (see `releaseHold.ts`).
+ */
+async function fetchReleaseDates(
+  url: string,
+  includedType: "provider-versions" | "module-versions",
+): Promise<{ status: LookupStatus; dates: Map<string, string> }> {
+  const { status, body } = await fetchRegistryJson(url);
+  if (status !== "ok") return { status, dates: new Map() };
+  if (!isRecord(body) || !Array.isArray(body.included))
+    return { status: "error", dates: new Map() };
+  const dates = new Map<string, string>();
+  for (const entry of body.included) {
+    if (!isRecord(entry) || entry.type !== includedType || !isRecord(entry.attributes)) continue;
+    const { version } = entry.attributes;
+    const published = entry.attributes["published-at"];
+    if (typeof version === "string" && typeof published === "string") dates.set(version, published);
+  }
+  return { status: "ok", dates };
+}
+
+/** GET /v2/providers/{namespace}/{type}?include=provider-versions — publish time per release. */
+export async function fetchProviderReleaseDates(
+  source: string,
+  opts: { baseUrl?: string } = {},
+): Promise<{ status: LookupStatus; dates: Map<string, string> }> {
+  const path = normalizeRegistryPath(source, 2);
+  if (path === null) return { status: "unsupported_source", dates: new Map() };
+  const base = opts.baseUrl ?? DEFAULT_REGISTRY_BASE_URL;
+  return fetchReleaseDates(
+    `${base}/v2/providers/${path}?include=provider-versions`,
+    "provider-versions",
+  );
+}
+
+/** GET /v2/modules/{namespace}/{name}/{provider}?include=module-versions — public registry only. */
+export async function fetchModuleReleaseDates(
+  sourceBase: string,
+  opts: { baseUrl?: string } = {},
+): Promise<{ status: LookupStatus; dates: Map<string, string> }> {
+  const { host, path } = splitModuleAddress(sourceBase);
+  if (path === null || (host !== null && host !== PUBLIC_REGISTRY_HOST)) {
+    return { status: "unsupported_source", dates: new Map() };
+  }
+  const base = opts.baseUrl ?? DEFAULT_REGISTRY_BASE_URL;
+  return fetchReleaseDates(`${base}/v2/modules/${path}?include=module-versions`, "module-versions");
+}
+
 // --- module registry resolution (public vs private host) ---------------------
 
 /** the default public registry host — a bare `namespace/name/provider` (or a
@@ -386,7 +445,19 @@ export async function fetchModuleVersions(
 
 // --- workspace report (orchestration) ----------------------------------------
 
-interface ProviderCurrencyRow {
+/** the newest releases a row skipped, listed in full only up to this many. */
+const SKIPPED_ROWS_SHOWN = 5;
+
+interface HeldReleaseFields {
+  /** releases the release hold or the minimum release age kept out of `latest` (newest
+   * first, capped). Absent when nothing was skipped. */
+  skipped_releases?: SkippedRelease[];
+  /** the written constraint admits only releases that were skipped: the pin is on a held
+   * release, so it is not "outdated" and a downgrade is not proposed here. */
+  pinned_to_held_release?: true;
+}
+
+interface ProviderCurrencyRow extends HeldReleaseFields {
   name: string;
   source: string;
   constraint: string | null;
@@ -399,7 +470,7 @@ interface ProviderCurrencyRow {
   lookup: LookupStatus;
 }
 
-interface ModuleCurrencyRow {
+interface ModuleCurrencyRow extends HeldReleaseFields {
   name: string;
   source: string;
   version: string | null;
@@ -422,6 +493,8 @@ export interface CurrencyReport {
   unpinned_count: number;
   lookups_attempted: number;
   lookups_failed: number;
+  /** releases kept out of every row's `latest` by the release hold / minimum age. */
+  skipped_release_count: number;
   /** dynamic-source modules (`source = var.x`) — present as rows with
    * `lookup: "unsupported_source"`, never silently dropped, and never counted
    * as attempted lookups (no registry call can be made for them). */
@@ -433,10 +506,72 @@ function providerSource(name: string, source: string | null): string {
   return source ?? `hashicorp/${name}`;
 }
 
+/** the versions a run may offer, and the ones it kept out (newest first, with the reason). */
+function gateReleases(params: {
+  source: string;
+  versions: string[];
+  dates: Map<string, string>;
+  policy: ReleasePolicy;
+  now: Date;
+}): { versions: string[]; skipped: SkippedRelease[] } {
+  const releases: DatedRelease[] = params.versions.map((version) => ({
+    version,
+    publishedAt: params.dates.get(version) ?? null,
+  }));
+  const { allowed, skipped } = applyReleasePolicy({
+    source: params.source,
+    releases,
+    policy: params.policy,
+    now: params.now,
+  });
+  // a prerelease is never offered anyway; listing it as "skipped" would only be noise
+  const stableSkipped = skipped.filter(
+    (s) => (getPrerelease(normalize(s.version) ?? "") ?? []).length === 0,
+  );
+  const order = new Map(sortReversed(stableSkipped.map((s) => s.version)).map((v, i) => [v, i]));
+  stableSkipped.sort((a, b) => (order.get(a.version) ?? 0) - (order.get(b.version) ?? 0));
+  return { versions: allowed, skipped: stableSkipped };
+}
+
+function heldFields(
+  skipped: SkippedRelease[],
+  constraint: string | null,
+  admittedAllowed: string | null,
+): HeldReleaseFields & { pinnedToHeld: boolean } {
+  if (skipped.length === 0) return { pinnedToHeld: false };
+  // pinned to a held release = the constraint admits one but no release we may offer
+  const admitsSkipped =
+    constraint !== null &&
+    admittedAllowed === null &&
+    classifyCurrency({ constraint, available: skipped.map((s) => s.version) }).newestSatisfying !==
+      null;
+  return {
+    skipped_releases: skipped.slice(0, SKIPPED_ROWS_SHOWN),
+    ...(admitsSkipped ? { pinned_to_held_release: true as const } : {}),
+    pinnedToHeld: admitsSkipped,
+  };
+}
+
 export async function checkVersionCurrency(
   cwd: string,
-  opts: { baseUrl?: string; auth?: PrivateRegistryAuth | undefined } = {},
+  opts: {
+    baseUrl?: string;
+    auth?: PrivateRegistryAuth | undefined;
+    /** which releases may be offered; defaults to the HashiCorp hold plus a 7 day minimum age. */
+    releasePolicy?: ReleasePolicy | undefined;
+    /** the clock the minimum release age is measured against (tests pin it). */
+    now?: Date | undefined;
+  } = {},
 ): Promise<CurrencyReport> {
+  const policy = opts.releasePolicy ?? DEFAULT_RELEASE_POLICY;
+  const now = opts.now ?? new Date();
+  // dates cost a second lookup per source, so ask only where a rule could use them
+  const needsDates = (source: string) =>
+    policy.minAgeDays > 0 || (policy.hashicorpHold && isHashicorpSource(source));
+  const noDates = Promise.resolve({
+    status: "error" as LookupStatus,
+    dates: new Map<string, string>(),
+  });
   const providerReqs = collectProviderRequirements(cwd);
   const graphModules = collectModuleGraph(cwd).modules;
   const registryModules = graphModules.filter((m) => m.kind === "registry");
@@ -448,20 +583,27 @@ export async function checkVersionCurrency(
   // one lookup per distinct source — a workspace redeclaring `hashicorp/aws`
   // in every root must not turn into N identical registry calls.
   const providerLookups = new Map<string, Promise<{ status: LookupStatus; versions: string[] }>>();
+  const providerDates = new Map<string, ReturnType<typeof fetchProviderReleaseDates>>();
   for (const req of providerReqs) {
     const source = providerSource(req.name, req.source);
     if (!providerLookups.has(source)) {
       providerLookups.set(source, fetchProviderVersions(source, opts));
+      providerDates.set(
+        source,
+        needsDates(source) ? fetchProviderReleaseDates(source, opts) : noDates,
+      );
     }
   }
   const moduleLookups = new Map<
     string,
     Promise<{ status: ModuleLookupStatus; versions: string[] }>
   >();
+  const moduleDates = new Map<string, ReturnType<typeof fetchModuleReleaseDates>>();
   for (const mod of registryModules) {
     const base = splitModuleSource(mod.source).base;
     if (!moduleLookups.has(base)) {
       moduleLookups.set(base, fetchModuleVersions(base, opts));
+      moduleDates.set(base, needsDates(base) ? fetchModuleReleaseDates(base, opts) : noDates);
     }
   }
   // resolve every lookup up front so the row loops below read settled results
@@ -473,12 +615,28 @@ export async function checkVersionCurrency(
   const moduleResults = new Map(
     await Promise.all([...moduleLookups].map(async ([base, p]) => [base, await p] as const)),
   );
+  const providerDateResults = new Map(
+    await Promise.all([...providerDates].map(async ([k, p]) => [k, (await p).dates] as const)),
+  );
+  const moduleDateResults = new Map(
+    await Promise.all([...moduleDates].map(async ([k, p]) => [k, (await p).dates] as const)),
+  );
+  let skippedReleaseCount = 0;
 
   const providers: ProviderCurrencyRow[] = [];
   for (const req of providerReqs) {
     const source = providerSource(req.name, req.source);
     const result = providerResults.get(source) ?? noLookup;
-    const verdict = classifyCurrency({ constraint: req.version, available: result.versions });
+    const gated = gateReleases({
+      source,
+      versions: result.versions,
+      dates: providerDateResults.get(source) ?? new Map(),
+      policy,
+      now,
+    });
+    skippedReleaseCount += gated.skipped.length;
+    const verdict = classifyCurrency({ constraint: req.version, available: gated.versions });
+    const held = heldFields(gated.skipped, req.version, verdict.newestSatisfying);
     providers.push({
       name: req.name,
       source,
@@ -486,9 +644,11 @@ export async function checkVersionCurrency(
       latest: verdict.latest,
       newest_satisfying: verdict.newestSatisfying,
       latest_in_major: verdict.latestInMajor,
-      outdated: result.status === "ok" && verdict.outdated,
-      majors_behind: result.status === "ok" ? verdict.majorsBehind : 0,
+      outdated: result.status === "ok" && verdict.outdated && !held.pinnedToHeld,
+      majors_behind: result.status === "ok" && !held.pinnedToHeld ? verdict.majorsBehind : 0,
       lookup: result.status,
+      ...(held.skipped_releases ? { skipped_releases: held.skipped_releases } : {}),
+      ...(held.pinned_to_held_release ? { pinned_to_held_release: true as const } : {}),
     });
   }
 
@@ -496,7 +656,16 @@ export async function checkVersionCurrency(
   for (const mod of registryModules) {
     const base = splitModuleSource(mod.source).base;
     const result = moduleResults.get(base) ?? noLookup;
-    const verdict = classifyCurrency({ constraint: mod.version, available: result.versions });
+    const gated = gateReleases({
+      source: base,
+      versions: result.versions,
+      dates: moduleDateResults.get(base) ?? new Map(),
+      policy,
+      now,
+    });
+    skippedReleaseCount += gated.skipped.length;
+    const verdict = classifyCurrency({ constraint: mod.version, available: gated.versions });
+    const held = heldFields(gated.skipped, mod.version, verdict.newestSatisfying);
     modules.push({
       name: mod.name,
       source: mod.source,
@@ -504,11 +673,13 @@ export async function checkVersionCurrency(
       latest: verdict.latest,
       newest_satisfying: verdict.newestSatisfying,
       latest_in_major: verdict.latestInMajor,
-      outdated: result.status === "ok" && verdict.outdated,
-      majors_behind: result.status === "ok" ? verdict.majorsBehind : 0,
+      outdated: result.status === "ok" && verdict.outdated && !held.pinnedToHeld,
+      majors_behind: result.status === "ok" && !held.pinnedToHeld ? verdict.majorsBehind : 0,
       unpinned: mod.version === null,
       lookup: result.status,
       declared_in: mod.declaredIn,
+      ...(held.skipped_releases ? { skipped_releases: held.skipped_releases } : {}),
+      ...(held.pinned_to_held_release ? { pinned_to_held_release: true as const } : {}),
     });
   }
 
@@ -545,6 +716,7 @@ export async function checkVersionCurrency(
     unpinned_count: modules.filter((m) => m.unpinned).length,
     lookups_attempted: lookupsAttempted,
     lookups_failed: failed,
+    skipped_release_count: skippedReleaseCount,
     unresolvable_count: dynamicModules.length,
   };
 }

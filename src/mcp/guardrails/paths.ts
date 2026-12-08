@@ -132,6 +132,11 @@ export const DOCS_ALLOWED_PATHS = ["modules/**/README.md", "docs/arkwarden/**/*.
  * the docs carve-out, so no other markdown becomes writable by accident. */
 const COST_ALLOWED_PATHS = [COST_FILE] as const;
 
+/** the provider lock file, writable only by UpdateDependencies: a provider bump leaves a committed
+ * lock file pinning the old version, so the PR would fail the user's `terraform init`. Scoped to
+ * that mode, exact filename: no other guarded mode has a reason to move provider hashes. */
+const UPDATE_DEPENDENCIES_ALLOWED_PATHS = ["**/.terraform.lock.hcl"] as const;
+
 /** modes whose pushes/PRs are bounded by these guardrails — exported (ordered)
  * so the security-model doc generator renders the real list, not a copy. */
 export const GUARDED_MODE_NAMES = [
@@ -186,6 +191,7 @@ export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
   // the cost artifact is only ever written by the cost verb, so the carve-out is
   // scoped to that mode rather than opened for every guarded mode.
   if (runMode(ctx) === COST_OPTIMIZATION_MODE) base.push(...COST_ALLOWED_PATHS);
+  if (runMode(ctx) === UPDATE_DEPENDENCIES_MODE) base.push(...UPDATE_DEPENDENCIES_ALLOWED_PATHS);
   return base;
 }
 

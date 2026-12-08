@@ -49,7 +49,15 @@ export function scopedTarget(ctx: ScopeContext): number | undefined {
   // a run started by a pull-request comment carries no dispatch payload (its event
   // is "unknown"), but the comment is text the agent reads, so the PR it was written
   // on is the thread the run is bound to.
-  return ctx.payload?.event?.issue_number ?? ctx.payload?.prComment?.number;
+  //
+  // an Import hand-off arrives on a dispatch, so its event names nothing, yet the run reads the
+  // imported cloud data (names, tags, descriptions) a stranger may have written. It is bound to
+  // the import PR it stacks on: that is where its no-op report and its link go.
+  return (
+    ctx.payload?.event?.issue_number ??
+    ctx.payload?.prComment?.number ??
+    ctx.payload?.importHandoff?.pr
+  );
 }
 
 /**

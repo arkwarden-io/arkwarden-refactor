@@ -84,7 +84,11 @@ function makeOctokit() {
   };
 }
 
-function makeCtx(overrides?: { toolState?: Partial<ToolState>; event?: Record<string, unknown> }): {
+function makeCtx(overrides?: {
+  toolState?: Partial<ToolState>;
+  event?: Record<string, unknown>;
+  importHandoff?: { branch: string; pr: number; stage: string };
+}): {
   ctx: ToolContext;
   octokit: ReturnType<typeof makeOctokit>;
   toolState: ToolState;
@@ -97,7 +101,7 @@ function makeCtx(overrides?: { toolState?: Partial<ToolState>; event?: Record<st
   const ctx = {
     octokit,
     repo: { owner: "octo", name: "repo" },
-    payload: { event: { ...overrides?.event } },
+    payload: { event: { ...overrides?.event }, importHandoff: overrides?.importHandoff },
     toolState,
     runId: 1,
     apiToken: "jwt",
@@ -622,6 +626,17 @@ describe("reportProgress", () => {
     expect(result).toEqual({ body: "no target", action: "skipped" });
     expect(toolState.lastProgressBody).toBe("no target");
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
+  });
+
+  it("reports an Import hand-off on its import PR, whatever the agent read last", async () => {
+    const { ctx, octokit } = makeCtx({
+      importHandoff: { branch: "arkwarden/import-1", pr: 41, stage: "plan" },
+      toolState: { issueNumber: 99 },
+    });
+    await reportProgress(ctx, { body: "nothing to tidy" });
+    expect(octokit.rest.issues.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 41 }),
+    );
   });
 
   it("creates a fresh comment and retargets tool state when none exists", async () => {

@@ -179,6 +179,9 @@ export async function runScan(
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
   recordScanConcerns(scanSessionOf(ctx.toolState), result.annotated);
+  // a full-workspace scan with a scanner that ran: what the combined verb's pure-refactor exemption rests on
+  if (changed === null && outcomes.some((o) => o.ran))
+    scanSessionOf(ctx.toolState).fullScanRan = true;
   // G7: the org's fleet-wide dismissal record, seeded at run start. Affects the
   // ORDER of `top_risks` / `risk_score` only — every concern above is already
   // final by this point, and nothing here can remove one.

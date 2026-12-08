@@ -4,6 +4,8 @@ import { pickBaseBranch, resolveBaseBranch } from "#app/mcp/baseBranch";
 import {
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
+  assertRefactorEquivalence,
+  assertRemediationVerified,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
@@ -41,6 +43,8 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertUnderOpenPrCaps: vi.fn(async () => undefined),
   assertNotAlreadyProposed: vi.fn(async () => undefined),
   assertHeadPushedThisRun: vi.fn(),
+  assertRefactorEquivalence: vi.fn(),
+  assertRemediationVerified: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
   // the selection-reason append reads these; the mode constants must be the
   // real strings so a toolState.selectedMode comparison behaves as in prod.
@@ -492,6 +496,35 @@ describe("CreatePullRequestTool", () => {
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 
+  it("opens nothing when the equivalence proof no longer describes the pushed tree", async () => {
+    const { ctx, octokit } = makeToolCtx({ toolState: { selectedMode: "Refactor" } });
+    vi.mocked(assertRefactorEquivalence).mockImplementationOnce(() => {
+      throw new Error("push blocked (refactor equivalence guardrail): the tree changed");
+    });
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/refactor equivalence guardrail/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
+  it("tells the remediation gate the branch the pull request is opened from", async () => {
+    const { ctx } = makeToolCtx({ toolState: { selectedMode: "Remediate" } });
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    const head = vi.mocked(assertRemediationVerified).mock.calls.at(-1)?.[1];
+    expect(head?.()).toBe("feature-branch");
+  });
+
+  it("opens nothing for a fix whose re-scan has not cleared the pushed tree", async () => {
+    const { ctx, octokit } = makeToolCtx({ toolState: { selectedMode: "Remediate" } });
+    vi.mocked(assertRemediationVerified).mockImplementationOnce(() => {
+      throw new Error("PR blocked (remediation verification guardrail): never ran verify");
+    });
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/remediation verification guardrail/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
   it("honors an explicit base and the draft flag", async () => {
     const { ctx, octokit } = makeToolCtx();
     await runTool(CreatePullRequestTool(ctx), {
@@ -504,6 +537,28 @@ describe("CreatePullRequestTool", () => {
     expect(octokit.rest.pulls.create).toHaveBeenCalledWith(
       expect.objectContaining({ base: "release", draft: true }),
     );
+  });
+
+  it("refuses a base the model names when the operator pinned base_branch", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: "main" });
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+      base: "release",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/pins the base branch to 'main'/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts the pinned base spelled out, and uses the pin when base is omitted", async () => {
+    const { ctx, octokit } = makeToolCtx({ baseBranch: "develop" });
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b", base: "develop" });
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(octokit.rest.pulls.create).toHaveBeenCalledTimes(2);
+    for (const call of octokit.rest.pulls.create.mock.calls) {
+      expect((call[0] as { base: string }).base).toBe("develop");
+    }
   });
 
   it("requests a review from the triggering user (best-effort)", async () => {

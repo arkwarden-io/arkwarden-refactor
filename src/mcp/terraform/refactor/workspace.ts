@@ -14,14 +14,14 @@
  * gathered.
  */
 
-import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { runMode } from "#app/mcp/guardrails/paths";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { splitModuleSource, walkFilesBySuffix, walkTfFiles } from "#app/mcp/modules";
+import { splitModuleSource, walkTfFiles } from "#app/mcp/modules";
 import { readGitBlobs, run } from "#app/mcp/terraform/subprocess";
 import type { SourceFile } from "#app/mcp/terraform/tree";
+import { planTreeFingerprint, workingTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 
 /** read the `.tf`/`.tfvars` tree at a git ref into memory (the before-state).
  * Returns null when the ref or git is unavailable (degrade to "no baseline"). */
@@ -82,63 +82,7 @@ export function readWorkingTree(cwd: string): SourceFile[] {
   return files;
 }
 
-/**
- * A stable digest of the Terraform tree, so a reading taken by one tool can be
- * recognised as stale by another.
- *
- * `terraform_plan` and `terraform_equivalence_check` both read the WORKING TREE,
- * and the agent edits between them. A commit sha cannot express that — the
- * uncommitted state is the point — so the fingerprint is over the file set the
- * proof actually compares. Both directions of staleness mislead: pairs derived
- * from a since-fixed tree would decline a correct refactor, and pairs from a
- * since-broken one would report the proof as plan-corroborated when the plan
- * never saw the code being proven.
- */
-export function workingTreeFingerprint(files: SourceFile[]): string {
-  const h = createHash("sha256");
-  // NUL delimits, for the same reason [[qualify]] uses it: it is the one byte a
-  // path or an HCL body cannot contain, so two different trees can never hash
-  // the same by running one field into the next.
-  for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path, "en"))) {
-    h.update(f.path);
-    h.update("\u0000");
-    h.update(f.hcl);
-    h.update("\u0000");
-  }
-  return h.digest("hex");
-}
-
-/** every file a plan of the tree reads: Terraform and OpenTofu sources (including
- *  their JSON forms) and variable files. */
-const PLAN_INPUT_SUFFIXES = [
-  ".tf",
-  ".tofu",
-  ".tfvars",
-  ".tf.json",
-  ".tofu.json",
-  ".tfvars.json",
-] as const;
-
-/**
- * The fingerprint a `terraform_plan` records and the push-time gates compare.
- *
- * Wider than {@link workingTreeFingerprint} over {@link readWorkingTree}, which
- * reads `.tf` only: a plan reads `.tofu` sources and `.tfvars` too, so an edit to
- * any of them after the plan must make the plan stale. A fingerprint blind to
- * them let a plan of an earlier tree stand for a pushed tree whose `.tofu` files
- * had since changed.
- */
-export function planTreeFingerprint(cwd: string): string {
-  const files: SourceFile[] = [];
-  for (const rel of walkFilesBySuffix(cwd, PLAN_INPUT_SUFFIXES)) {
-    try {
-      files.push({ path: rel.replace(/\\/g, "/"), hcl: readFileSync(join(cwd, rel), "utf8") });
-    } catch {
-      /* skip unreadable file */
-    }
-  }
-  return workingTreeFingerprint(files);
-}
+export { planTreeFingerprint, workingTreeFingerprint };
 
 /** the mode that remediates AND refactors on one branch — its refactor half is
  * measured against the COMMITTED fix, not the run-start commit (see below). */

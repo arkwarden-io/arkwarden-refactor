@@ -15,6 +15,7 @@ import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
+import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { riskScore } from "#app/mcp/terraform/risk";
 import { type CloudFeed, scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
@@ -174,7 +175,8 @@ function buildRefactorReport(toolState: ToolState):
     }
   | undefined {
   const session = scanSessionOf(toolState);
-  const eq = session.refactorEquivalence;
+  // a proof the tree has outgrown reports as unverifiable, never as the verdict it once held
+  const eq = refactorProofForTree(session, process.cwd());
   const proposedUnproven = session.refactorProposedUnproven === true;
   if (!eq && !proposedUnproven) return undefined;
   // `unverifiable` is reported as itself, not folded into "failed". Both fail the

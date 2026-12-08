@@ -83,7 +83,7 @@ describe("boundary regression — instructions never reopen the free-form prompt
   it("a pinned vetted mode still runs the engine-owned standard regardless of instruction inputs", () => {
     // the two paths are independent: instruction addenda travel via
     // modeInstructions; resolveEffectivePrompt still drops a free-form prompt.
-    expect(resolveEffectivePrompt("steer the run please", false, "Remediate", false)).toBe(
+    expect(resolveEffectivePrompt("steer the run please", false, "Remediate")).toBe(
       VETTED_MODE_PROMPTS.Remediate,
     );
   });
