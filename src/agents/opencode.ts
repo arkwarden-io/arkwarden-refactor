@@ -267,7 +267,7 @@ export function parseModel(
  * turn, and no audit or fund request goes out. Set beneath the runner's own `npm_config_*`
  * values, which a self-hosted runner behind a slow registry may need to keep.
  */
-export const OPENCODE_NPM_BACKSTOP_ENV: Readonly<Record<string, string>> = {
+const OPENCODE_NPM_BACKSTOP_ENV: Readonly<Record<string, string>> = {
   npm_config_fetch_timeout: "30000",
   npm_config_fetch_retries: "1",
   npm_config_audit: "false",
