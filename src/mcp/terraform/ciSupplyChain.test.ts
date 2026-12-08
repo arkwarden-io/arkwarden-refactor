@@ -27,6 +27,8 @@ describe("scanCiInitUpgrade is bounded", () => {
     ["one enormous line of repeated init words", `- run: ${"terraform init ".repeat(60_000)}`],
     ["a very long run of spaces after the binary", `- run: terraform${" ".repeat(400_000)}init`],
     ["a long line with no separators and no init", `- run: terraform ${"-x ".repeat(150_000)}`],
+    ["a 64 KiB token of quote characters", `- run: terraform init ${'"'.repeat(64 * 1024)}`],
+    ["a 64 KiB token of closing punctuation", `- run: terraform init ${");,".repeat(22_000)}`],
     ["a huge TF_CLI_ARGS value", `TF_CLI_ARGS_init: "${"-a ".repeat(150_000)}"`],
   ])("%s", (_name, body) => {
     const started = performance.now();

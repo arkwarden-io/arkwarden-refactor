@@ -123,7 +123,21 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 const UPGRADE_FLAG = /^--?upgrade(?:=true)?$/;
 const TF_ARGS_ENV = /\bTF_CLI_ARGS(?:_init)?\s*[:=]/;
 
-const bare = (token: string): string => token.replace(/^["'`(]+|["'`);,]+$/g, "");
+const LEADING_PUNCTUATION = "\"'`(";
+const TRAILING_PUNCTUATION = "\"'`);,";
+
+/**
+ * A word without the quotes and brackets around it. Walks inward from each end rather than using a
+ * regex: an alternation anchored at both ends re-scans a long run of quote characters from every
+ * start, which a 64 KiB token of `"` turns quadratic.
+ */
+function bare(token: string): string {
+  let start = 0;
+  let end = token.length;
+  while (start < end && LEADING_PUNCTUATION.includes(token[start] ?? "")) start++;
+  while (end > start && TRAILING_PUNCTUATION.includes(token[end - 1] ?? "")) end--;
+  return token.slice(start, end);
+}
 
 /** the binary a word names (`/usr/bin/terraform`, `"tofu"`, `terraform.exe`), or null. */
 function binaryOf(token: string): string | null {

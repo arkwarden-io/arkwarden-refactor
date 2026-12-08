@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -161,6 +161,30 @@ describe("supply-chain rules through scanNative", () => {
       const inputs = readSupplyChainInputs(cwd);
       expect(inputs.ciSkipped).toEqual([".github/workflows/huge.yml"]);
       expect(scanNative(cwd).partial?.map((g) => g.check)).toContain("arkwarden:ci-init-upgrade");
+    });
+
+    it("a pipeline file that cannot be read is reported as skipped, not ignored", () => {
+      const cwd = repo({
+        "infra/main.tf": MAIN,
+        ".github/workflows/locked.yml": "run: terraform init -upgrade\n",
+        ".gitlab-ci.yml": "run: terraform init -upgrade\n",
+      });
+      chmodSync(join(cwd, ".github/workflows/locked.yml"), 0o000);
+      chmodSync(join(cwd, ".gitlab-ci.yml"), 0o000);
+      const inputs = readSupplyChainInputs(cwd);
+      expect([...inputs.ciSkipped].sort()).toEqual([
+        ".github/workflows/locked.yml",
+        ".gitlab-ci.yml",
+      ]);
+      expect(inputs.ciTruncated).toBe(true);
+      expect(scanNative(cwd).partial?.map((g) => g.check)).toContain("arkwarden:ci-init-upgrade");
+    });
+
+    it("an empty pipeline file and an absent fixed-name one are not gaps", () => {
+      const cwd = repo({ "infra/main.tf": MAIN, ".github/workflows/empty.yml": "" });
+      const inputs = readSupplyChainInputs(cwd);
+      expect(inputs.ciSkipped).toEqual([]);
+      expect(inputs.ci.map((f) => f.path)).toEqual([".github/workflows/empty.yml"]);
     });
 
     it("has no gap when every pipeline file was read", () => {

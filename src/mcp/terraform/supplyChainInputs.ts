@@ -12,6 +12,7 @@
  * ABSENCE must go quiet when it was, since the file may simply not have been reached.
  */
 
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { TextFile } from "#app/mcp/terraform/ciSupplyChain";
 import { run } from "#app/mcp/terraform/subprocess";
@@ -105,25 +106,34 @@ export function readSupplyChainInputs(
   const ci: TextFile[] = [];
   const ciSkipped: string[] = [];
   let ciBytes = 0;
-  const readCi = (rel: string): void => {
+  // `listed`: the directory listing named the file, so it exists and a failure to stat or read it is
+  // a skip to report. A fixed name that is simply absent is normal, and is not.
+  const readCi = (rel: string, listed: boolean): void => {
     const size = snap.size(join(cwd, rel));
-    if (size === null) return;
+    if (size === null) {
+      if (listed || existsSync(join(cwd, rel))) ciSkipped.push(rel);
+      return;
+    }
     // a file over the per-file limit, or one that would pass the total budget, is skipped — and recorded
     if (size > MAX_FILE_BYTES || ciBytes + size > MAX_CI_BYTES) {
       ciSkipped.push(rel);
       return;
     }
+    // `null` is a read failure; an empty file reads as `""` and is a file with nothing in it
     const file = readText(rel);
-    if (!file) return;
+    if (file === null) {
+      ciSkipped.push(rel);
+      return;
+    }
     ciBytes += size;
     ci.push(file);
   };
   for (const dir of CI_DIRS) {
     for (const abs of snap.filesIn(join(cwd, dir), [".yml", ".yaml"])) {
-      readCi(`${dir}/${abs.split(/[\\/]/).pop()}`);
+      readCi(`${dir}/${abs.split(/[\\/]/).pop()}`, true);
     }
   }
-  for (const rel of CI_FILES) readCi(rel);
+  for (const rel of CI_FILES) readCi(rel, false);
 
   const updater: TextFile[] = [];
   for (const rel of UPDATER_FILES) {
