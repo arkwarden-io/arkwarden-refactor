@@ -283,6 +283,10 @@ export interface ScanSession {
     tree_fingerprint?: string | undefined;
     /** requested ids that an earlier scan or findings source of this run actually reported */
     known_ids: string[];
+    /** every concern of this run's scans the re-scan saw STILL firing (by its line-independent
+     *  key), requested or not: a concern that is still there was not fixed by the change, so a file
+     *  that holds it and also changed carries no unverified fix of it. Absent = none known. */
+    firing_ids?: string[] | undefined;
     resolved: string[];
     remaining: string[];
     unverifiable: string[];

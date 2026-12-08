@@ -3170,6 +3170,28 @@ describe("remediation verification guardrail (a fix ships only on a clean ✗→
     ).not.toThrow();
   });
 
+  it("lets a branch change a file whose other concern the re-scan saw still firing (a variable added, one rule fixed across files)", () => {
+    // the fix for g1 adds a variable to vars.tf, which holds an unrelated finding (g2's c3):
+    // c3 is still there after the change, so nothing in this diff fixes it unverified
+    const held = { id: "c3", location: { file: "vars.tf", line: 3 } } as unknown as Concern;
+    const session = (firing: string[] | undefined) => ({
+      remediationGroups: [
+        { id: "g1", branch: "remediate/g1", concern_ids: ["c1", "c2"] },
+        { id: "g2", branch: "remediate/g2", concern_ids: ["c3"] },
+      ],
+      concernsById: new Map([["c3", held]]),
+      remediationVerification: { ...verified, firing_ids: firing },
+    });
+    expect(() =>
+      assertRemediationVerified(ctx(REMEDIATE_MODE, session(["c3"]), "main.tf\nvars.tf\n")),
+    ).not.toThrow();
+    // gone from the re-scan (fixed in passing, or its scanner did not look): not seen firing
+    for (const unseen of [[], undefined])
+      expect(() =>
+        assertRemediationVerified(ctx(REMEDIATE_MODE, session(unseen), "main.tf\nvars.tf\n")),
+      ).toThrow(/\(c3\)/);
+  });
+
   it("ignores a concern no group carries (below the threshold, suppressed) in a changed file", () => {
     const stray = { id: "c9", location: { file: "main.tf", line: 1 } } as unknown as Concern;
     expect(() =>

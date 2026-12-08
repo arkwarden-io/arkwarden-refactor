@@ -927,13 +927,18 @@ function remediationRefusal(
     return `the last terraform_verify_remediation did not cover ${uncovered.length} of the ${group.concern_ids.length} concern(s) of this group (${uncovered.slice(0, 5).join(", ")}): pass the group's concern_ids.`;
   // and every concern the run saw in a file this branch changed: a re-scan of one group's ids says
   // nothing about the fix to another group's file the same branch carries
-  // (only concerns some group of the run's scans carries: a below-threshold or suppressed one is no fix to ship)
+  // (only concerns some group of the run's scans carries: a below-threshold or suppressed one is no fix to ship).
+  // One the re-scan saw STILL firing was not fixed by this change, so its file riding along carries no
+  // unverified fix of it: adding a variable to a variables.tf that holds an unrelated finding, or fixing
+  // one rule across files that each hold others, is the ordinary shape of a fix, not a second one.
+  const firing = new Set(v.firing_ids);
   const changedSet = new Set(changed.map((f) => relativeFile(f, cwd)));
   const reportable = new Set((session.remediationGroups ?? []).flatMap((g) => g.concern_ids));
   const inChanged = [...(session.concernsById?.values() ?? [])].filter(
     (c) =>
       reportable.has(c.id) &&
       !covered.has(c.id) &&
+      !firing.has(c.id) &&
       changedSet.has(relativeFile(c.location.file, cwd)),
   );
   if (inChanged.length > 0)

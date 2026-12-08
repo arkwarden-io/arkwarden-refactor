@@ -1226,6 +1226,32 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
     expect(isUnfingerprintable(recorded?.tree_fingerprint)).toBe(true);
   });
 
+  it("records every concern of the run's scans the re-scan saw still firing, requested or not", async () => {
+    const cwd = makeDir({ "main.tf": sg("0.0.0.0/0"), "vars.tf": 'variable "x" {}\n' });
+    const ctx = makeCtx(cwd);
+    const other = concern("tflint", "terraform_documented_variables", "vars.tf", 1, "low");
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [
+          ranOutcome("trivy", [egress]),
+          ranOutcome("tflint", [other]),
+        ],
+        changedTerraformFiles: () => null,
+      },
+    );
+    writeFileSync(join(cwd, "main.tf"), sg("10.0.0.0/16"));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [egress.id] },
+      { runScanners: async () => [ranOutcome("tflint", [other])] },
+    );
+    const recorded = scanSessionOf(ctx.toolState).remediationVerification;
+    expect(recorded?.firing_ids).toEqual([other.id]);
+    expect(recorded?.resolved).toEqual([egress.id]);
+  });
+
   it("records a concern that is still firing as remaining", async () => {
     const { session } = await scanThenVerify([egress]);
     expect(session.remediationVerification?.remaining).toEqual([egress.id]);

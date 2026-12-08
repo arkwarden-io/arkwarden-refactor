@@ -282,6 +282,9 @@ export async function runVerifyRemediation(
   session.remediationVerification = {
     tree_fingerprint: treeFingerprint,
     known_ids: concern_ids.filter((id) => reported.has(id)),
+    firing_ids: [...reported.values()]
+      .filter((c) => currentKeys.has(concernKeyOf(c)))
+      .map((c) => c.id),
     resolved: [...resolved],
     remaining: [...remaining],
     unverifiable: unverifiable.map((u) => u.concern_id),
