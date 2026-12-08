@@ -12,6 +12,38 @@ const wf = (run: string) =>
     `name: plan\non: pull_request\njobs:\n  plan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: ${run}\n`,
   );
 
+describe("scanCiInitUpgrade is bounded", () => {
+  // each input is a shape that makes a nested-quantifier regex or a re-tested accumulator
+  // quadratic; the scan must stay linear on all of them and still find a real hit afterwards
+  const hit = "\n  - run: terraform init -upgrade\n";
+  it.each([
+    [
+      "thousands of backslash-continued lines",
+      `- run: |\n${"  terraform init \\\n".repeat(20_000)}  -input=false`,
+    ],
+    ["one enormous line of repeated init words", `- run: ${"terraform init ".repeat(60_000)}`],
+    ["a very long run of spaces after the binary", `- run: terraform${" ".repeat(400_000)}init`],
+    ["a long line with no separators and no init", `- run: terraform ${"-x ".repeat(150_000)}`],
+    ["a huge TF_CLI_ARGS value", `TF_CLI_ARGS_init: "${"-a ".repeat(150_000)}"`],
+  ])("%s", (_name, body) => {
+    const started = performance.now();
+    const out = scanCiInitUpgrade([t(".github/workflows/x.yml", body + hit)]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    // the genuine command on the last line is still found
+    expect(out.some((c) => c.evidence.includes("-upgrade"))).toBe(true);
+  });
+
+  it("joins at most 64 continuation lines and examines at most 8 KiB of one line", () => {
+    const manyLines = `terraform init \\\n${"  -x \\\n".repeat(100)}  -upgrade\n`;
+    expect(scanCiInitUpgrade([t("a.yml", manyLines)])).toHaveLength(0);
+    const longLine = `terraform init ${"-x ".repeat(5000)} -upgrade`;
+    expect(scanCiInitUpgrade([t("a.yml", longLine)])).toHaveLength(0);
+    expect(
+      scanCiInitUpgrade([t("a.yml", `terraform init ${"-x ".repeat(100)} -upgrade`)]),
+    ).toHaveLength(1);
+  });
+});
+
 describe("scanCiInitUpgrade", () => {
   it.each([
     ["terraform init -upgrade", 1],

@@ -39,6 +39,9 @@ export const NO_SUPPLY_CHAIN_INPUTS: SupplyChainInputs = {
 /** a lock file or pipeline file bigger than this is not what it claims to be; skipped, not read. */
 const MAX_FILE_BYTES = 512 * 1024;
 
+/** pipeline files read from one directory; a directory holding more is not a pipeline directory. */
+const MAX_CI_FILES_PER_DIR = 100;
+
 const CI_FILES = [
   ".gitlab-ci.yml",
   ".gitlab-ci.yaml",
@@ -90,7 +93,9 @@ export function readSupplyChainInputs(
 
   const ci: TextFile[] = [];
   for (const dir of CI_DIRS) {
-    for (const abs of snap.filesIn(join(cwd, dir), [".yml", ".yaml"])) {
+    for (const abs of snap
+      .filesIn(join(cwd, dir), [".yml", ".yaml"])
+      .slice(0, MAX_CI_FILES_PER_DIR)) {
       const file = readText(`${dir}/${abs.split(/[\\/]/).pop()}`);
       if (file) ci.push(file);
     }

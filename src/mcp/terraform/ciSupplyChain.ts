@@ -42,39 +42,94 @@ export const SAFE_RELEASE_AGE_DAYS = 7;
 
 // --- ci-init-upgrade -------------------------------------------------------
 
-/** a shell line's text with `\`-continued lines joined, each tagged with the line it starts on. */
+/** continuation lines joined into one logical line, at most. Real pipelines use a handful. */
+const MAX_CONTINUATIONS = 64;
+/** longest logical line examined, in characters; the rest of a longer one is not looked at. */
+const MAX_LOGICAL_LINE = 8 * 1024;
+
+/**
+ * A shell line's text with `\`-continued lines joined, each tagged with the line it starts on.
+ *
+ * BOUNDED, because a pipeline file is attacker-writable input to this scan: whether a raw line ends
+ * in a backslash is decided once per line (never by re-testing the text joined so far), at most
+ * {@link MAX_CONTINUATIONS} lines are joined, and a logical line is cut at {@link MAX_LOGICAL_LINE}.
+ * The work is linear in the size of the file.
+ */
 function logicalLines(text: string): { line: number; text: string }[] {
   const out: { line: number; text: string }[] = [];
   const raw = text.split(/\r?\n/);
   for (let i = 0; i < raw.length; i++) {
-    let joined = raw[i] ?? "";
     const start = i + 1;
-    while (/\\\s*$/.test(joined) && i + 1 < raw.length) {
-      joined = `${joined.replace(/\\\s*$/, " ")}${(raw[++i] ?? "").trim()}`;
+    const parts: string[] = [];
+    let length = 0;
+    let joined = 0;
+    for (;;) {
+      const current = raw[i] ?? "";
+      const continued = current.trimEnd().endsWith("\\");
+      const piece = continued ? current.trimEnd().slice(0, -1) : current;
+      if (length < MAX_LOGICAL_LINE) {
+        parts.push(piece.slice(0, MAX_LOGICAL_LINE - length));
+        length += piece.length;
+      }
+      if (!continued || i + 1 >= raw.length || ++joined >= MAX_CONTINUATIONS) break;
+      i++;
     }
-    out.push({ line: start, text: joined });
+    out.push({ line: start, text: parts.join(" ") });
   }
   return out;
 }
 
-/** drop a ` # comment` tail and report whether the whole line is a comment. */
+/** drop a ` # comment` tail; a whole-line comment becomes empty. */
 function withoutComment(line: string): string {
   const trimmed = line.trimStart();
   if (trimmed.startsWith("#") || trimmed.startsWith("//")) return "";
-  return line.replace(/\s#.*$/, "");
+  for (let i = 1; i < line.length; i++) {
+    if (line[i] === "#" && (line[i - 1] === " " || line[i - 1] === "\t")) return line.slice(0, i);
+  }
+  return line;
 }
 
-const INIT_UPGRADE =
-  /\b(?:terraform|tofu|terragrunt)\b[^\n|&;]*?\binit\b[^\n|&;]*?(?:^|\s)--?upgrade(?:=true)?(?![\w=-])/;
-const INIT_UPGRADE_ENV =
-  /\bTF_CLI_ARGS(?:_init)?\b\s*[:=][^\n]*?(?:^|[\s"'])--?upgrade(?:=true)?(?![\w=-])/;
+const IAC_BINARIES: ReadonlySet<string> = new Set(["terraform", "tofu", "terragrunt"]);
+const UPGRADE_FLAG = /^--?upgrade(?:=true)?$/;
+const TF_ARGS_ENV = /^TF_CLI_ARGS(?:_init)?[:=]/;
+
+const bare = (token: string): string => token.replace(/^["'`(]+|["'`);,]+$/g, "");
+
+/**
+ * Whether one shell line runs `<terraform|tofu|terragrunt> init … -upgrade` or sets
+ * `TF_CLI_ARGS[_init]` to include it. Token-based, with no backtracking: the line is cut at
+ * `| & ;`, each piece into whitespace-separated words.
+ */
+function runsInitUpgrade(code: string): boolean {
+  for (const piece of code.split(/[|&;]/)) {
+    const tokens = piece
+      .split(/\s+/)
+      .map(bare)
+      .filter((t) => t !== "");
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i] ?? "";
+      if (TF_ARGS_ENV.test(token)) {
+        // the value may start in this token (`TF_CLI_ARGS_init="-upgrade`) or follow it
+        const rest = [token.replace(/^[^:=]*[:=]/, ""), ...tokens.slice(i + 1)];
+        if (rest.some((t) => UPGRADE_FLAG.test(bare(t)))) return true;
+        continue;
+      }
+      if (!IAC_BINARIES.has(token.split("/").pop() ?? "")) continue;
+      let j = i + 1;
+      while (j < tokens.length && (tokens[j] ?? "").startsWith("-")) j++; // `-chdir=dir`
+      if (tokens[j] !== "init") continue;
+      if (tokens.slice(j + 1).some((t) => UPGRADE_FLAG.test(t))) return true;
+    }
+  }
+  return false;
+}
 
 export function scanCiInitUpgrade(ciFiles: readonly TextFile[]): Concern[] {
   const concerns: Concern[] = [];
   for (const file of ciFiles) {
     for (const { line, text } of logicalLines(file.text)) {
       const code = withoutComment(text);
-      if (!INIT_UPGRADE.test(code) && !INIT_UPGRADE_ENV.test(code)) continue;
+      if (!runsInitUpgrade(code)) continue;
       concerns.push(
         buildConcern({
           source: NATIVE_SOURCE,
