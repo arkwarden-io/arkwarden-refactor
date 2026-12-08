@@ -746,6 +746,8 @@ export function resolvePayload(
     trigger,
     collaboratorPermission,
   });
+  // parsed before the write check so an unreadable value fails the run for every triggerer
+  const prApproveRequested = parseBooleanInput("pr_approve", inputs.pr_approve);
   if (belowWriteReason && inputs.push !== "disabled") {
     log.info(`» push disabled for this run: ${belowWriteReason}`);
   }
@@ -831,7 +833,7 @@ export function resolvePayload(
     // whether a review may submit APPROVE and REQUEST_CHANGES instead of only COMMENT. The
     // workflow file's to set, never the network's (see NETWORK_FORBIDDEN_SETTINGS), and off for a
     // run steered by somebody below write access, like push.
-    prApproveEnabled: !belowWriteReason && parseBooleanInput("pr_approve", inputs.pr_approve),
+    prApproveEnabled: prApproveRequested && !belowWriteReason,
     // whether a review of a pull request carries a diagram of the resources it changes, when
     // the checkout has an ArkWarden Import graph. The workflow file decides: it adds a section to
     // every review, and runs the renderer the workflow installed.
