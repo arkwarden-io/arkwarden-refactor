@@ -10,9 +10,17 @@ import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityConte
 import { settleDependencyInstallation } from "#app/mcp/dependencySettle";
 import { rejectIfLeadingDash } from "#app/mcp/git";
 import { noteReadRoot } from "#app/mcp/outsiderText";
+import { changeRange, isPartialClone, prefetchBlobs } from "#app/mcp/partialClone";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { recordCheckedOutPull } from "#app/mcp/scope";
+import {
+  depthArgs,
+  FALLBACK_DEEPEN,
+  type FetchSizing,
+  mergeBaseReached,
+  sizeShallowFetches,
+} from "#app/mcp/shallowFetch";
 import { execute, tool } from "#app/mcp/shared";
 import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -205,6 +213,8 @@ type EnsureBeforeShaParams = {
   repo: string;
   gitToken: string;
   isShallow: boolean;
+  /** how deep to fetch it into a shallow clone, from its compare; one commit when unknown */
+  depth?: number | undefined;
   /** the PR's head lives in another repository */
   isFork: boolean;
 };
@@ -270,7 +280,7 @@ async function ensureBeforeShaReachable(params: EnsureBeforeShaParams): Promise<
       ref: tempBranch,
     });
     await $gitFetchWithDeepen(
-      ["--no-tags", ...(params.isShallow ? ["--depth=1"] : []), "origin", tempBranch],
+      ["--no-tags", ...depthArgs(params.isShallow, params.depth), "origin", tempBranch],
       { token: params.gitToken },
       `before_sha temp branch ${tempBranch}`,
     );
@@ -439,14 +449,27 @@ export async function checkoutPrBranch(
   }).trim();
   const alreadyOnBranch = toolState.checkoutSha === pr.headSha;
 
+  // a shallow clone (the actions/checkout default is one commit) is given each ref to the depth
+  // its own compare asks for; an unscoped fetch would send a branch's whole history. See
+  // shallowFetch.ts.
+  const sizing: FetchSizing | undefined = isShallow
+    ? await sizeShallowFetches({
+        octokit,
+        owner,
+        repo: name,
+        baseRef: pr.baseRef,
+        headSha: pr.headSha,
+        beforeSha,
+      })
+    : undefined;
+
   // fetch base branch so origin/<base> exists for diff operations.
-  // wrap with deepen-retry: on shallow clones (the actions/checkout default
-  // is depth=1), repos with deep PR ancestry can't reach the baseRef tip in
-  // a single round trip, surfacing as `Could not read <sha>` / `remote did
+  // wrap with deepen-retry: on shallow clones, repos with deep PR ancestry can't reach the
+  // baseRef tip in a single round trip, surfacing as `Could not read <sha>` / `remote did
   // not send all necessary objects` (issue #656).
   log.debug(`» fetching base branch (${pr.baseRef})...`);
   await $gitFetchWithDeepen(
-    ["--no-tags", "origin", pr.baseRef],
+    ["--no-tags", ...depthArgs(isShallow, sizing?.baseDepth), "origin", pr.baseRef],
     { token: gitToken },
     `base branch ${pr.baseRef}`,
   );
@@ -458,7 +481,18 @@ export async function checkoutPrBranch(
   //
   // so the fetch+checkout block below will almost always execute, and the fetched HEAD
   // might differ from pr.headSha. toolState.checkoutSha is set after to capture the actual SHA.
+  // a partial clone (--filter=blob:none) fetches a blob it lacks with a bare `git fetch` that
+  // holds none of the credentials $git hands out, so the blobs a checkout will write are
+  // fetched first, with them (see partialClone.ts)
+  const partial = isPartialClone();
+
   if (!alreadyOnBranch) {
+    if (partial) {
+      await prefetchBlobs({
+        ranges: [{ from: "HEAD", to: `origin/${pr.baseRef}`, bothSides: false }],
+        gitToken,
+      });
+    }
     // checkout base branch first to avoid "refusing to fetch into current branch" error
     // -B creates or resets the branch to match origin/baseBranch
     gitExec(["checkout", "-B", pr.baseRef, `origin/${pr.baseRef}`], {
@@ -476,7 +510,12 @@ export async function checkoutPrBranch(
       async () => {
         try {
           await $gitFetchWithDeepen(
-            ["--no-tags", "origin", `+pull/${pr.number}/head:${localBranch}`],
+            [
+              "--no-tags",
+              ...depthArgs(isShallow, sizing?.headDepth),
+              "origin",
+              `+pull/${pr.number}/head:${localBranch}`,
+            ],
             { token: gitToken },
             `PR #${pr.number}`,
           );
@@ -499,6 +538,13 @@ export async function checkoutPrBranch(
       },
     );
 
+    if (partial) {
+      await prefetchBlobs({
+        ranges: [{ from: "HEAD", to: localBranch, bothSides: false }],
+        gitToken,
+      });
+    }
+
     // checkout the branch
     gitExec(["checkout", localBranch], { log: false });
     log.debug(`» checked out PR #${pr.number}`);
@@ -516,62 +562,61 @@ export async function checkoutPrBranch(
         repo: name,
         gitToken,
         isShallow,
+        depth: sizing?.beforeDepth,
         isFork,
       })
     : false;
 
-  // compute deepen depth for shallow clones. actions/checkout uses depth=1
-  // by default, which breaks rebase/log because git can't find the merge base.
-  // use the GitHub compare API to fetch exactly enough history.
-  // computed after checkout so compareCommits uses the actual checked-out SHA.
+  // every PR version's merge base with the base branch must be reachable, or `origin/<base>..HEAD`
+  // and the incremental diff's `git merge-base` see a history cut short. The fetches above were
+  // sized from the compare API, so this normally finds them reached. Two things can leave one
+  // out, each with its own repair, and a deepen of everything is the last resort:
+  //   - a fetch to a shallower depth than an earlier one moves the cut in the history the two
+  //     share (the head's fetch after the base branch's, then the old head's after both), so a
+  //     merge base the base branch's depth had reached is lost: fetching the base branch again
+  //     to its own depth restores it, and nearly everything is already local to send;
+  //   - a head that moved between the compare and the fetch, or a compare that failed.
+  // computed after checkout so it checks the SHA actually checked out.
   if (isShallow) {
-    let deepenDepth = 0;
-    try {
-      // ahead_by = PR commits past merge base, behind_by = base commits past merge base.
-      // --deepen extends ALL shallow roots equally (can't deepen a single branch),
-      // so we need the max across both the PR head and before_sha to ensure all
-      // three points (base, head, before_sha) reach the merge base in a single deepen call.
-      const [prComparison, beforeShaComparison] = await Promise.all([
-        octokit.rest.repos.compareCommits({
-          owner,
-          repo: name,
-          base: pr.baseRef,
-          head: toolState.checkoutSha,
-        }),
-        beforeSha && beforeShaReachable
-          ? octokit.rest.repos.compareCommits({
-              owner,
-              repo: name,
-              base: pr.baseRef,
-              head: beforeSha,
-            })
-          : undefined,
-      ]);
-      deepenDepth =
-        Math.max(
-          prComparison.data.ahead_by,
-          prComparison.data.behind_by,
-          beforeShaComparison?.data.ahead_by ?? 0,
-          beforeShaComparison?.data.behind_by ?? 0,
-        ) + 10;
+    // the compare named the merge base of the commits it was asked about; a head that moved
+    // since is a different question
+    const { head, before } = sizing ?? {};
+    const headExpected = head && head.sha === toolState.checkoutSha ? head.mergeBase : undefined;
+    const beforeExpected = before && before.sha === beforeSha ? before.mergeBase : undefined;
+    const reached = () =>
+      mergeBaseReached(pr.baseRef, toolState.checkoutSha ?? "", headExpected) &&
+      (!beforeSha ||
+        !beforeShaReachable ||
+        mergeBaseReached(pr.baseRef, beforeSha, beforeExpected));
+    if (!reached() && sizing?.baseDepth !== undefined) {
       log.debug(
-        `» PR: ${prComparison.data.ahead_by} ahead / ${prComparison.data.behind_by} behind` +
-          (beforeShaComparison
-            ? `, before_sha: ${beforeShaComparison.data.ahead_by} ahead / ${beforeShaComparison.data.behind_by} behind`
-            : "") +
-          `, deepen by ${deepenDepth}`,
+        `» merge base not reached, fetching ${pr.baseRef} to depth ${sizing.baseDepth} again...`,
       );
-    } catch {
-      deepenDepth = 1000;
-      log.debug(`» compare API failed, falling back to --deepen=${deepenDepth}`);
+      await $gitFetchWithDeepen(
+        ["--no-tags", `--depth=${sizing.baseDepth}`, "origin", pr.baseRef],
+        { token: gitToken },
+        `base branch ${pr.baseRef}`,
+      );
     }
-    // deepen after both branches are fetched so the merge base is reachable from both sides
-    if (deepenDepth) {
-      log.debug(`» deepening by ${deepenDepth} to reach merge base...`);
-      await $git("fetch", [`--deepen=${deepenDepth}`, "--no-tags", "origin"], {
+    if (!reached()) {
+      log.debug(
+        `» merge base not reached by the sized fetches, deepening by ${FALLBACK_DEEPEN}...`,
+      );
+      await $git("fetch", [`--deepen=${FALLBACK_DEEPEN}`, "--no-tags", "origin"], {
         token: gitToken,
       });
     }
+  }
+
+  // the range-diff of the incremental review reads both sides of each version's change
+  if (partial) {
+    await prefetchBlobs({
+      ranges: [
+        changeRange(pr.baseRef, toolState.checkoutSha),
+        ...(beforeSha && beforeShaReachable ? [changeRange(pr.baseRef, beforeSha)] : []),
+      ],
+      gitToken,
+    });
   }
 
   // configure push remote for this branch

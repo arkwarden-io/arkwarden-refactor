@@ -456,28 +456,174 @@ describe("checkoutPrBranch", () => {
     await expect(checkoutPrBranch(makePr(), makeParams())).resolves.toBeDefined();
   });
 
-  it("deepens shallow clones using the compare API ahead/behind counts", async () => {
-    branchDispatch({ "git rev-parse --is-shallow-repository": "true" });
-    const octokit = makeOctokit();
-    octokit.rest.repos.compareCommits.mockResolvedValue({
-      data: { ahead_by: 3, behind_by: 1 },
+  describe("a shallow clone", () => {
+    const MERGE_BASE = "0badc0de00000000000000000000000000000000";
+    const BEFORE_SHA = "feedbeef00000000000000000000000000000000";
+    const BEFORE_MERGE_BASE = "0ldba5e000000000000000000000000000000000";
+
+    function shallowDispatch(extra: Record<string, DollarResponse | DollarResponse[]> = {}): void {
+      branchDispatch({ "git rev-parse --is-shallow-repository": "true", ...extra });
+    }
+
+    /** a compare answer for whichever commit it is asked about */
+    function compareAnswers(
+      byHead: Record<string, { ahead_by: number; behind_by: number; merge_base: string }>,
+    ): FakeOctokit {
+      const octokit = makeOctokit();
+      octokit.rest.repos.compareCommits.mockImplementation(async ({ head }: { head: string }) => {
+        const answer = byHead[head];
+        if (!answer) throw new Error("Not Found");
+        return {
+          data: {
+            ahead_by: answer.ahead_by,
+            behind_by: answer.behind_by,
+            merge_base_commit: { sha: answer.merge_base },
+          },
+        };
+      });
+      return octokit;
+    }
+
+    it("fetches the base branch and the PR head to the depth their compare asks for, and no deeper", async () => {
+      shallowDispatch({ [`git merge-base origin/main ${HEAD_SHA}`]: MERGE_BASE });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 40, merge_base: MERGE_BASE },
+      });
+      await checkoutPrBranch(makePr(), makeParams({ octokit }));
+
+      // behind_by 40 + the tip + the margin; ahead_by 3 + the tip + the margin
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
+        ["--no-tags", "--depth=46", "origin", "main"],
+        { token: "tok" },
+        "base branch main",
+      );
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
+        ["--no-tags", "--depth=9", "origin", "+pull/5/head:pr-5"],
+        { token: "tok" },
+        "PR #5",
+      );
+      // the merge base is where the compare said, so there is nothing left to deepen
+      expect(mocks.$git).not.toHaveBeenCalled();
     });
-    mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
-    await checkoutPrBranch(makePr(), makeParams({ octokit }));
-    expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=13", "--no-tags", "origin"], {
-      token: "tok",
+
+    it("sizes the base branch for the version whose merge base is furthest back", async () => {
+      shallowDispatch({
+        [`git cat-file -t ${BEFORE_SHA}`]: "commit",
+        [`git merge-base origin/main ${HEAD_SHA}`]: MERGE_BASE,
+        [`git merge-base origin/main ${BEFORE_SHA}`]: BEFORE_MERGE_BASE,
+      });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 4, merge_base: MERGE_BASE },
+        [BEFORE_SHA]: { ahead_by: 2, behind_by: 300, merge_base: BEFORE_MERGE_BASE },
+      });
+      await checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha: BEFORE_SHA }));
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
+        ["--no-tags", "--depth=306", "origin", "main"],
+        { token: "tok" },
+        "base branch main",
+      );
+      expect(mocks.$git).not.toHaveBeenCalled();
+    });
+
+    it("fetches an unreachable before_sha to the depth of its own compare", async () => {
+      shallowDispatch({
+        [`git cat-file -t ${BEFORE_SHA}`]: () => {
+          throw new Error("fatal: not a valid object name");
+        },
+        [`git merge-base origin/main ${HEAD_SHA}`]: MERGE_BASE,
+        [`git merge-base origin/main ${BEFORE_SHA}`]: BEFORE_MERGE_BASE,
+      });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 4, merge_base: MERGE_BASE },
+        [BEFORE_SHA]: { ahead_by: 12, behind_by: 9, merge_base: BEFORE_MERGE_BASE },
+      });
+      await checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha: BEFORE_SHA }));
+      const tempBranch = `arkwarden/tmp/${BEFORE_SHA.slice(0, 12)}`;
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
+        ["--no-tags", "--depth=18", "origin", tempBranch],
+        { token: "tok" },
+        `before_sha temp branch ${tempBranch}`,
+      );
+    });
+
+    it("fetches one commit per ref and deepens once when the compare API fails", async () => {
+      shallowDispatch();
+      const octokit = makeOctokit();
+      octokit.rest.repos.compareCommits.mockRejectedValue(new Error("API down"));
+      mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
+      await checkoutPrBranch(makePr(), makeParams({ octokit }));
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
+        ["--no-tags", "--depth=1", "origin", "main"],
+        { token: "tok" },
+        "base branch main",
+      );
+      expect(mocks.$git).toHaveBeenCalledTimes(1);
+      expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=1000", "--no-tags", "origin"], {
+        token: "tok",
+      });
+    });
+
+    it("deepens when git finds a merge base older than the one the compare names", async () => {
+      // a shallow cut can hide the newer common ancestor: git finds an older one and calls it done
+      shallowDispatch({ [`git merge-base origin/main ${HEAD_SHA}`]: BEFORE_MERGE_BASE });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 4, merge_base: MERGE_BASE },
+      });
+      mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
+      await checkoutPrBranch(makePr(), makeParams({ octokit }));
+      // first the cheap repair: the base branch again, to its own depth (4 behind + tip + margin)
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenLastCalledWith(
+        ["--no-tags", "--depth=10", "origin", "main"],
+        { token: "tok" },
+        "base branch main",
+      );
+      // which did not help here, so the deepen
+      expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=1000", "--no-tags", "origin"], {
+        token: "tok",
+      });
+    });
+
+    it("restores a merge base lost to a later, shallower fetch by fetching the base branch again, without a deepen", async () => {
+      const merge = [BEFORE_MERGE_BASE, MERGE_BASE];
+      shallowDispatch({ [`git merge-base origin/main ${HEAD_SHA}`]: merge });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 4, merge_base: MERGE_BASE },
+      });
+      await checkoutPrBranch(makePr(), makeParams({ octokit }));
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(3);
+      expect(mocks.$git).not.toHaveBeenCalled();
+    });
+
+    it("trusts a merge base git finds when the head moved since the compare", async () => {
+      // pull/5/head now points past the commit the PR had at dispatch: the compare answered another question
+      dispatch({
+        "git rev-parse --is-shallow-repository": "true",
+        "git rev-parse HEAD": [BASE_SHA, "9999999999999999"],
+        "git checkout -B main origin/main": "",
+        "git checkout pr-5": "",
+        "git config branch.pr-5.pushRemote origin": "",
+        "git config branch.pr-5.merge refs/heads/feature": "",
+        "git merge-base origin/main 9999999999999999": BEFORE_MERGE_BASE,
+      });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 4, merge_base: MERGE_BASE },
+      });
+      await checkoutPrBranch(makePr(), makeParams({ octokit }));
+      expect(mocks.$git).not.toHaveBeenCalled();
     });
   });
 
-  it("falls back to --deepen=1000 when the compare API fails", async () => {
-    branchDispatch({ "git rev-parse --is-shallow-repository": "true" });
+  it("fetches a clone that is not shallow without a depth, and never asks the compare API", async () => {
+    branchDispatch();
     const octokit = makeOctokit();
-    octokit.rest.repos.compareCommits.mockRejectedValue(new Error("API down"));
-    mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
     await checkoutPrBranch(makePr(), makeParams({ octokit }));
-    expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=1000", "--no-tags", "origin"], {
-      token: "tok",
-    });
+    expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
+      ["--no-tags", "origin", "main"],
+      { token: "tok" },
+      "base branch main",
+    );
+    expect(octokit.rest.repos.compareCommits).not.toHaveBeenCalled();
+    expect(mocks.$git).not.toHaveBeenCalled();
   });
 
   it("treats a locally-reachable before_sha as reachable without a temp branch", async () => {
