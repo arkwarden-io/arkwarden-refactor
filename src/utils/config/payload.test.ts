@@ -17,6 +17,7 @@ import {
   parseLanguage,
   parseMode,
   parseRefactorSource,
+  parseReleasePolicy,
   resolveEffectivePrompt,
   resolveOutputSchema,
   resolvePayload,
@@ -1652,4 +1653,51 @@ describe("resolvePayload — ArkWarden Import hand-off", () => {
       expect(() => resolvePayload("", makeRepoSettings())).toThrow(/workflow_dispatch event/);
     },
   );
+});
+
+describe("parseReleasePolicy", () => {
+  it.each([
+    [undefined, undefined, { hashicorpHold: true, minAgeDays: 7 }],
+    ["", "", { hashicorpHold: true, minAgeDays: 7 }],
+    ["true", "7", { hashicorpHold: true, minAgeDays: 7 }],
+    ["false", undefined, { hashicorpHold: false, minAgeDays: 7 }],
+    [" OFF ", undefined, { hashicorpHold: false, minAgeDays: 7 }],
+    ["no", "14", { hashicorpHold: false, minAgeDays: 14 }],
+    [undefined, "0", { hashicorpHold: true, minAgeDays: 0 }],
+    [undefined, " 30 ", { hashicorpHold: true, minAgeDays: 30 }],
+  ])("hold %j, age %j -> %j", (hold, age, expected) => {
+    expect(parseReleasePolicy(hold, age)).toEqual(expected);
+  });
+
+  it.each(["-1", "2.5", "a week", "NaN", "1e3"])(
+    "keeps the 7 day default and warns on an unusable age %j",
+    (age) => {
+      const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+      expect(parseReleasePolicy(undefined, age).minAgeDays).toBe(7);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("minimum_release_age_days"));
+      warn.mockRestore();
+    },
+  );
+
+  it("refuses a hold value it cannot read rather than switching the hold off", () => {
+    expect(() => parseReleasePolicy("ture", undefined)).toThrow(/hashicorp_release_hold/);
+  });
+});
+
+describe("resolvePayload — release policy", () => {
+  it("is on by default", () => {
+    setInputs({});
+    expect(resolvePayload("hello", makeRepoSettings()).releasePolicy).toEqual({
+      hashicorpHold: true,
+      minAgeDays: 7,
+    });
+  });
+
+  it("reads both inputs, and never from .arkwarden.yml", () => {
+    setInputs({ hashicorp_release_hold: "false", minimum_release_age_days: "3" });
+    expect(resolvePayload("hello", makeRepoSettings()).releasePolicy).toEqual({
+      hashicorpHold: false,
+      minAgeDays: 3,
+    });
+  });
 });
