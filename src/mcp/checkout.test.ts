@@ -558,9 +558,11 @@ describe("checkoutPrBranch", () => {
         "base branch main",
       );
       expect(mocks.$git).toHaveBeenCalledTimes(1);
-      expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=1000", "--no-tags", "origin"], {
-        token: "tok",
-      });
+      expect(mocks.$git).toHaveBeenCalledWith(
+        "fetch",
+        ["--deepen=1000", "--no-tags", "origin", "main", "pull/5/head"],
+        { token: "tok" },
+      );
     });
 
     it("deepens when git finds a merge base older than the one the compare names", async () => {
@@ -578,9 +580,11 @@ describe("checkoutPrBranch", () => {
         "base branch main",
       );
       // which did not help here, so the deepen
-      expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=1000", "--no-tags", "origin"], {
-        token: "tok",
-      });
+      expect(mocks.$git).toHaveBeenCalledWith(
+        "fetch",
+        ["--deepen=1000", "--no-tags", "origin", "main", "pull/5/head"],
+        { token: "tok" },
+      );
     });
 
     it("restores a merge base lost to a later, shallower fetch by fetching the base branch again, without a deepen", async () => {

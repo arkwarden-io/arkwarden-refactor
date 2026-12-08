@@ -602,9 +602,20 @@ export async function checkoutPrBranch(
       log.debug(
         `» merge base not reached by the sized fetches, deepening by ${FALLBACK_DEEPEN}...`,
       );
-      await $git("fetch", [`--deepen=${FALLBACK_DEEPEN}`, "--no-tags", "origin"], {
-        token: gitToken,
-      });
+      // the refs are named: since git 2.54 a relative deepen only deepens the history of what
+      // the fetch itself asks for, no longer every shallow commit the server can reach, so a
+      // bare `origin` deepens `origin/<base>` and leaves the PR's own tip where it was
+      await $git(
+        "fetch",
+        [
+          `--deepen=${FALLBACK_DEEPEN}`,
+          "--no-tags",
+          "origin",
+          pr.baseRef,
+          `pull/${pr.number}/head`,
+        ],
+        { token: gitToken },
+      );
     }
   }
 
