@@ -298,7 +298,7 @@ describe("collectPostRunIssues", () => {
     const ctx = makeCtx({
       selectedMode: "Review",
       hadProgressComment: true,
-      reviewSubmitFailure: { pullNumber: 5, commitId: "abc", since: 0 },
+      reviewSubmitFailure: { pullNumber: 5, commitId: "abc", nonce: "n1", commentCount: 0 },
     });
     ctx.adoptLandedReview = vi.fn(async () => {
       ctx.toolState.review = { id: 1, nodeId: "n", reviewedSha: "abc" };
@@ -314,7 +314,7 @@ describe("collectPostRunIssues", () => {
     const failed = makeCtx({
       selectedMode: "Review",
       hadProgressComment: true,
-      reviewSubmitFailure: { pullNumber: 5, commitId: "abc", since: 0 },
+      reviewSubmitFailure: { pullNumber: 5, commitId: "abc", nonce: "n1", commentCount: 0 },
     });
     failed.adoptLandedReview = vi.fn(async () => {});
     expect((await collectPostRunIssues(failed)).unsubmittedReview).toBe("Review");

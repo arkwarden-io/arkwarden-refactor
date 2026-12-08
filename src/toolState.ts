@@ -195,12 +195,14 @@ export interface ToolState {
     nodeId: string;
     reviewedSha: string | undefined;
   };
-  // set when a `create_pull_request_review` submission threw, cleared when one succeeds. A
-  // submit can fail after GitHub has already posted the review (a 5xx on the response), so the
-  // stop gate re-lists the PR's reviews from `since` before it calls the run review-less
-  // (`adoptLandedReview`).
+  // set when a `create_pull_request_review` submission failed in a way that leaves it unknown
+  // whether GitHub posted the review (no response, a timeout, a 5xx), cleared when one succeeds.
+  // A 4xx did not post, so it is never recorded. The stop gate looks for the review before it
+  // calls the run review-less (`adoptLandedReview`): `nonce` is the marker that submission put in
+  // its body, so only that very review can be adopted, and `commentCount` the inline comments it
+  // carried.
   reviewSubmitFailure?:
-    | { pullNumber: number; commitId: string | undefined; since: number }
+    | { pullNumber: number; commitId: string | undefined; nonce: string; commentCount: number }
     | undefined;
   // comments and dismissals stage_review holds for the next review submission
   stagedReview?: StagedReview | undefined;
