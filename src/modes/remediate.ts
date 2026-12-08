@@ -1,6 +1,7 @@
 import { COMMENT_COMMAND, PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { REMEDIATION_ADDENDUM_HEADING } from "#app/reviewQuality";
 import { REMEDIATION_PR_FORMAT } from "./prFormats.ts";
+import { RELEASE_HOLD_RULE } from "./releaseHoldRule.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
 export function remediateMode(t: ToolRef): Mode {
@@ -73,6 +74,8 @@ export function remediateMode(t: ToolRef): Mode {
    **SARIF for code-scanning (optional)**: when the workflow has a SARIF upload step (it grants \`security-events: write\` and runs \`github/codeql-action/upload-sarif\` on a \`${SARIF_FILE}\`), call \`${t("terraform_emit_sarif")}\` once at the end so the full scan also lands in the repo's Security tab — complementary to the fix PR, not a replacement for it.
 
    **Remediation dashboard (optional but recommended)**: call \`${t("upsert_remediation_dashboard")}\` once at the very end to refresh the repo's single pinned dashboard issue. Pass the currently-open remediation PRs (from \`${t("list_remediation_prs")}\`), the concern \`groups\` you did NOT open this run — the ones held back by \`max_prs\`/the open-PR caps — as \`pending\` (each with its \`title\`, \`severity\`, \`files\`, \`group_id\`, and a short \`reason\`), and any suppressed findings. It reuses the one dashboard issue (never files a new one), so the maintainer keeps a stable, at-a-glance view of what's open and what's waiting, with each held-back fix requestable on demand (the dashboard's Remediate button or a \`${COMMENT_COMMAND} fix\` comment). Skip only when there's genuinely nothing waiting and no open PRs.
+
+${RELEASE_HOLD_RULE}
 
 ${REMEDIATION_PR_FORMAT}`,
   };

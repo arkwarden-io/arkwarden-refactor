@@ -25,7 +25,13 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       "exist; an upgrade that plans destructive changes is never auto). NOTE this is enforced, not " +
       "advised: the push guardrail reads the diff itself and BLOCKS a constraint that crosses a major " +
       "unless the operator listed it in `allow_major_upgrade`, and always blocks one widened to float " +
-      "across majors (`>= 4.0`). Pin to a single major (`~> 6.0`) or an exact version. Network-dependent and degrades " +
+      "across majors (`>= 4.0`). Pin to a single major (`~> 6.0`) or an exact version. RELEASE HOLD: `latest`, " +
+      "`newest_satisfying` and `latest_in_major` only ever name releases the run may offer — never a HashiCorp " +
+      "release published on or after 5 December 2026 (the day HashiCorp's release signing key was stolen), and nothing " +
+      "younger than `minimum_release_age_days` (default 7). What was kept out is listed per row as " +
+      "`skipped_releases` with the reason: NEVER propose, pin or write one of those versions, from this tool or " +
+      "from memory, and say in the PR body and the final report which newer version was skipped and why. A row with " +
+      "`pinned_to_held_release` already sits on a held release: report it, do not bump it. Network-dependent and degrades " +
       "green: per-source lookup failures are reported per row, and an unreachable registry returns " +
       "`ok: false` with code `registry_unreachable` (never an error). Modules with a dynamic `source` " +
       "expression cannot be checked and are reported as `unsupported_source` rows plus " +
@@ -38,6 +44,7 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       // the estate most likely to have a curated catalogue is the one that gets
       // no currency answer at all. The allow-list is the boundary, not the token.
       const report = await checkVersionCurrency(cwd, {
+        releasePolicy: ctx.payload.releasePolicy,
         auth: {
           allowedHosts: registryHosts(ctx.payload.registryHost),
           token: ctx.payload.registryToken,
@@ -66,7 +73,15 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
           `all ${report.lookups_attempted} registry lookup(s) failed — registry.terraform.io unreachable from this runner; currency not checked`,
         );
       }
+      const holdNote =
+        report.skipped_release_count > 0
+          ? `skipped ${report.skipped_release_count} release(s) as too new to offer (see skipped_releases per row): ` +
+            "a HashiCorp release published on or after 5 December 2026 is held after the theft of HashiCorp's release " +
+            "signing key (lift with hashicorp_release_hold: false once HashiCorp confirms rotation), and any release " +
+            "younger than minimum_release_age_days is waited out. Name each skipped version and its reason in the PR body and the report"
+          : null;
       const notes = [
+        ...(holdNote ? [holdNote] : []),
         ...(report.lookups_failed > 0
           ? [`${report.lookups_failed} lookup(s) failed — those rows report lookup != "ok"`]
           : []),
@@ -86,6 +101,9 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
         outdated_count: report.outdated_count,
         unpinned_count: report.unpinned_count,
         unresolvable_count: report.unresolvable_count,
+        ...(report.skipped_release_count > 0
+          ? { skipped_release_count: report.skipped_release_count }
+          : {}),
         ...(notes.length > 0 ? { note: notes.join("; ") } : {}),
       });
     }),
