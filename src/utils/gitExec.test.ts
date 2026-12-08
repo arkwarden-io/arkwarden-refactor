@@ -287,7 +287,9 @@ describe("gitExec against per-name drivers the repository's configuration define
     rmSync(marker);
     writeFileSync(join(repo, "a.txt"), "l1\nl2\nl3\n");
 
-    const git = (...args: string[]) => gitExec(args, { cwd: repo, log: false });
+    // the env filter drops GIT_AUTHOR_*, and CI runners have no global identity
+    const git = (...args: string[]) =>
+      gitExec(["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, log: false });
     writeFileSync(join(repo, "a.txt"), "main1\nl2\nl3\n");
     git("add", "a.txt");
     git("status", "--short");
