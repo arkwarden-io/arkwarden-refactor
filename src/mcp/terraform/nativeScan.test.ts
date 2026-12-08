@@ -39,9 +39,27 @@ const { parseNamingPolicy } = await import("#app/mcp/terraform/namingPolicy");
 const { parseTerraformPlanFile } = await import("#app/mcp/terraform/plan");
 const { unverifiableSources } = await import("#app/mcp/terraform/scanCoverage");
 
+/**
+ * The lock file a well-formed root carries. Without one these trees trip the supply-chain rules
+ * (`missing-provider-lock-file`, `provider-version-range`), correctly — the fixture is completed
+ * rather than the assertions loosened, for the reason `WELL_FORMED_ROOT` gives below.
+ */
+const LOCK_FILE = `provider "registry.terraform.io/hashicorp/aws" {
+  version     = "5.31.0"
+  constraints = "~> 5.0"
+  hashes = [
+    "h1:aaa=",
+    "zh:111",
+    "zh:222",
+  ]
+}
+`;
+
 function makeDir(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "arkwarden-native-"));
   for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+  // every fixture is a root with one provider; give it the lock file unless the test wrote its own
+  if (!(".terraform.lock.hcl" in files)) writeFileSync(join(dir, ".terraform.lock.hcl"), LOCK_FILE);
   return dir;
 }
 

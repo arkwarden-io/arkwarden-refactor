@@ -3,7 +3,7 @@
 Almost everything ArkWarden reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Twenty-four findings are the exception, because no upstream scanner can produce them. They carry
+Thirty-one findings are the exception, because no upstream scanner can produce them. They carry
 `source: arkwarden` and a `rule_id` of `arkwarden:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -866,11 +866,125 @@ A resource the supplied plan updates rather than creates, a replacement that kee
 never reported as a pass or a failure. Whether a name is unique where it must be (globally, for a
 storage account): only the apply can say.
 
+## Supply-chain rules — the HashiCorp breach of 5 December 2026
+
+On 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp
+repositories — terraform-provider-aws, -azurerm, -google, very likely -hcp, vault, packer and others. The
+leaked credentials apparently include HashiCorp's **release signing key** and the **Terraform Registry sync
+token**. No tampered release has been found. The exposure is the next one: a release that is correctly
+signed and still hostile. HashiCorp has urged users to pause updates. Sources:
+[Aikido](https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk),
+[StepSecurity's timeline](https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and
+[The Hacker News on HashiCorp's guidance](https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html).
+Every finding below cites them in its help text.
+
+None of these rules says a release **is** hostile. They flag the ways a repository would install one
+without a person looking, and the one place a lock file already records a release from after the breach.
+The last releases before the compromise, which the verified rule is built on, were aws 6.75.0 and azurerm
+5.16.0 (3 December), google and google-beta 8.12.0 (17 November) and hcp 0.115.0 (22 October).
+
+All seven are on by default. Roots only where a rule is about Terraform source: a child module legitimately
+declares the range it supports and has no lock file of its own.
+
+### `provider-version-range` — band `advisory`
+
+**Asserts:** a root's `required_providers` constrains a provider to a range inside one major (`~> 6.0`,
+`>= 6.1, < 6.5`) rather than an exact version, **and** the root has no `.terraform.lock.hcl` entry for
+that provider, so the next `init` installs whichever release in the range is newest that day.
+
+**Does not assert:** that a range is wrong. With a committed lock file a range is the ecosystem norm — the
+constraint is the policy for taking updates, the lock file is what pins the exact release and its checksums —
+so a provider the root's own lock file records is **never** reported. A constraint that crosses a major is
+`unpinned-provider-version`'s and is not reported twice; a child module is not a root.
+
+**Silence is not a pass** when the walk for lock files was cut short: the rule reports nothing and the
+`missing-provider-lock-file` coverage gap says why.
+
+### `missing-provider-lock-file` — band `advisory`
+
+**Asserts:** a root that uses providers has no `.terraform.lock.hcl` beside it, so nothing in the repository
+records which provider release was reviewed or its checksums.
+
+**Does not assert:** that no lock file exists anywhere. Terragrunt generates it in a cache directory, and some
+pipelines generate it per run or keep it out of git on purpose — an advisory because those are decisions the
+repository cannot show. Suppress it with the reason when that is yours. A root that uses no provider (only
+`terraform_data`) needs none. If the walk stopped at its file or depth limit the rule reports a coverage gap
+instead of a missing file.
+
+### `single-platform-lock-file` — band `advisory`
+
+**Asserts:** at least one provider entry in a lock file carries at most one `h1:` hash and at most one `zh:`
+hash, so its checksums cover one platform: a runner on another platform installs a package the lock file has no
+checksum for, which `init` then records without review, or rejects under `-lockfile=readonly`. One finding per
+lock file, naming the entries.
+
+**Does not assert:** that the lock file is wrong for a team that runs one platform everywhere. An entry from the
+registry normally carries one `h1:` and many `zh:` hashes and is not reported; neither is one extended with
+`terraform providers lock -platform=…` for several platforms.
+
+### `ci-init-upgrade` — band `review-required`
+
+**Asserts:** a CI pipeline file runs `terraform init -upgrade` (or `tofu`, or `terragrunt`, or sets
+`TF_CLI_ARGS_init` to include it). That ignores the lock file and installs the newest release every provider
+constraint admits, on every run. Read from `.github/workflows/*.yml`, `.gitlab-ci.yml`,
+`azure-pipelines.yml` and `.azure-pipelines/`, `bitbucket-pipelines.yml`, `.circleci/config.yml`,
+`Jenkinsfile`, `buildspec.yml`, `.buildkite/pipeline.yml` and `cloudbuild.y(a)ml`; commented-out lines and
+`-upgrade=false` are not reported, and a command continued over lines with `\` is read as one.
+
+**Does not assert:** that the step is wrong. A scheduled job that runs `-upgrade` without credentials and opens
+a pull request carrying the new lock file is the sanctioned way to take updates — which is why this is
+`review-required`, a governance question, and not a verified violation.
+
+### `auto-merged-provider-updates` — band `review-required`
+
+**Asserts:** either a Renovate configuration enables `automerge` for Terraform provider updates, or a GitHub
+workflow merges Dependabot pull requests automatically while `dependabot.yml` has the `terraform` (or
+`opentofu`) ecosystem enabled — and neither waits seven days or more.
+
+**Does not assert:** that a hostile release has been merged, or that auto-merge is wrong in general. Renovate
+rules scoped to another manager or datasource (`matchManagers: ["npm"]`, `matchDepTypes`,
+`matchDatasources: ["docker"]`) are not reported, a later rule that switches `automerge` back off for
+Terraform wins, and a `minimumReleaseAge` (or `stabilityDays`) of seven days or more, or a Dependabot
+`cooldown` of seven days or more, clears the finding. A workflow that scopes itself by
+`steps.<id>.outputs.package-ecosystem` is not judged: what it merges is not knowable from here. Dependabot
+itself has no auto-merge setting, so the Dependabot half reads the workflow that does the merging.
+
+### `lock-file-post-breach-release` — band `verified`
+
+**Asserts:** a lock file pins a `hashicorp/*` provider at a version **above the last release HashiCorp
+published before the breach** — aws 6.75.0, azurerm 5.16.0, google and google-beta 8.12.0, hcp 0.115.0. Those
+are the last releases before the compromise, so a higher version was published on or after the day the signing
+key was stolen and its signature no longer proves it came from HashiCorp's own pipeline. Severity `high`, one
+finding per entry, anchored on the entry.
+
+**Does not assert:** that the release is malicious — none has been found — or anything about a provider outside
+that table: the only dates used are the ones shipped here, so no other provider is ever reported by this rule.
+It is the one rule here that reads as a `fail`, because the evidence is in the repository: the lock file and a
+table of dates.
+
+### `lock-file-changed-after-breach` — band `advisory`
+
+**Asserts:** git's last commit to a lock file is dated on or after 5 December 2026, and the file pins
+`hashicorp/*` providers whose release dates are not shipped here (anything outside the five above), so one of
+them may have been refreshed after the breach. One finding per lock file, naming each entry to check.
+
+**Does not assert:** that any entry is a post-breach release: the commit may have touched another provider, and
+the file's history is the only evidence. A lock file git cannot date, or last committed before 5 December, is
+never reported.
+
+### Taking the finding off
+
+Most of these have a legitimate form. Suppress with a reason, as for any native finding (below). The real
+remedies are: commit a lock file and run `init` with `-lockfile=readonly` in CI; keep `init -upgrade` for a
+scheduled job that opens a pull request; give the bot a seven-day wait (`minimumReleaseAge: "7 days"` in
+Renovate, `cooldown: { default-days: 7 }` in Dependabot); and pin a lock entry that landed after the breach
+back to the release before it until HashiCorp confirms its keys are rotated.
+
 ---
 
 ## Compliance mapping
 
-Sixteen of the twenty-four map through the crosswalk like any other finding; the eight `style` rules
+Twenty-three of the thirty-one map through the crosswalk like any other finding; the eight `style` rules
 deliberately map to nothing, for the reason their own section gives. `hardcoded-secret-argument`,
 `secret-persisted-to-state` and `committed-state-file` all land on the existing `secrets-management`
 theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`) — the credential is in git, the value reaches state, the
@@ -883,6 +997,12 @@ announced end date is exactly what `SA-22` (unsupported components) is for, and 
 version you do not control is the same question asked earlier. Six of those seven are pinned to the
 theme rather than matched into it, for the two opposite reasons their own sections give. Each fans
 out to CSF 2.0, the DORA RTS and the NCSC CAF automatically through the 800-53 spine.
+
+The seven supply-chain rules below map too. `provider-version-range`, `missing-provider-lock-file`,
+`single-platform-lock-file`, `lock-file-post-breach-release` and `lock-file-changed-after-breach` are pinned to
+`patch-currency` (`SI-2`, `SA-22`): is the version of what you depend on under your control. `ci-init-upgrade` and
+`auto-merged-provider-updates` are pinned to `change-control` (`CM-2` to `CM-5`): a change reaches the
+deployed baseline with no commit or no reviewer.
 
 `legacy-interpolation`, `legacy-block-assignment`, `untyped-variable`, `undocumented-variable`,
 `undocumented-output`, `repeated-literal`, `identifier-style` and `name-off-convention` cite no control, and the registry test asserts that

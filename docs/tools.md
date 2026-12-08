@@ -227,7 +227,7 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`arkwarden:` findings)
 
-Twenty-four findings ArkWarden produces itself, because no upstream scanner can. They appear as
+Thirty-one findings ArkWarden produces itself, because no upstream scanner can. They appear as
 ordinary concerns with `source: arkwarden`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
@@ -261,6 +261,13 @@ asserts and what it deliberately does not.
 | `repeated-literal` | advisory | `not-code-verifiable` | The same string appears as a VALUE ≥ `repeated_literal_threshold` times (default 3) in ONE directory, so the copies can drift apart. Block labels, map keys, `terraform{}` contents and interpolated strings never count. |
 | `identifier-style` | advisory | `not-code-verifiable` | Off unless `identifier_style: snake_case`. A `resource`, `data` or `module` label is not snake_case or repeats its type; the finding names the new label and the `moved {}` block, so the rename plans as no change. |
 | `name-off-convention` | advisory | `not-code-verifiable` | Off unless the `naming:` block sets a `preset` (`azure-caf`: Microsoft's abbreviation, such as `kv` or `st`, appears in the name; `google-blueprint`: Google's blueprint abbreviation, such as `bkt` or `vpc`) or a `pattern` (`{abbr}-{workload}-{env}-{region}-{instance}`). An AWS type named only by its `Name` tag (`aws_instance`, `aws_vpc`) is judged by a `pattern` without `{abbr}`, on the literal `Name` key of a literal `tags = { ... }` map. Renaming an existing cloud resource usually replaces it, so the finding is a fix only for a resource the plan shows as new. A name built from variables is judged from the supplied plan, as for `name-invalid`, and for a resource the plan creates only. |
+| `provider-version-range` | advisory | `not-code-verifiable` | A **root's** `required_providers` constrains a provider to a range inside one major (`~> 6.0`) rather than an exact version **and** the root's own `.terraform.lock.hcl` has no entry for it. A lock file that records the provider clears it; a child module is never reported. Cites the 5 December 2026 HashiCorp breach. |
+| `missing-provider-lock-file` | advisory | `not-code-verifiable` | A root that uses providers has no `.terraform.lock.hcl` beside it. A walk that stopped early is a coverage gap, not a finding. |
+| `single-platform-lock-file` | advisory | `not-code-verifiable` | A lock-file entry carries at most one `h1:` and one `zh:` hash, so its checksums cover one platform. |
+| `ci-init-upgrade` | review-required | `not-code-verifiable` | A CI pipeline file runs `terraform` / `tofu` / `terragrunt init -upgrade` (or sets `TF_CLI_ARGS_init` to it), re-resolving providers on every run and ignoring the lock file. |
+| `auto-merged-provider-updates` | review-required | `not-code-verifiable` | Renovate `automerge` reaches Terraform provider updates, or a workflow auto-merges Dependabot PRs while Dependabot covers `terraform`, with no seven-day wait (`minimumReleaseAge` / `cooldown`). |
+| `lock-file-post-breach-release` | verified | `fail` | A lock file pins a `hashicorp/*` provider above the last release HashiCorp published before the breach (aws 6.75.0, azurerm 5.16.0, google and google-beta 8.12.0, hcp 0.115.0). `high`. |
+| `lock-file-changed-after-breach` | advisory | `not-code-verifiable` | A lock file with `hashicorp/*` entries this package cannot date was last committed (per git) on or after 5 December 2026. |
 
 The eight `style` rules at the bottom (all but `name-invalid`, which is placed with its kind) are the one group that cites **no** compliance control, and the
 registry test asserts they cite none — a missing `description` is not a control question, and forcing
