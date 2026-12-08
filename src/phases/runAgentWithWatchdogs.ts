@@ -29,13 +29,20 @@ import {
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
 } from "#app/utils/cloud/activity";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import { runnerEnv } from "#app/utils/processEnv";
 import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
 import { createTodoTracker } from "#app/utils/prompt/todoTracking";
+import {
+  type JobDeadlineSource,
+  remainingUntil,
+  resolveJobDeadline,
+} from "#app/utils/run/jobDeadline";
 
 /**
  * Phase 4 of the run — spawn the agent and hold it inside four independent bounds:
  * a token quota, a cost quota, an inner per-turn activity watchdog with its
- * deferred safety net, and an outer wall-clock timeout.
+ * deferred safety net, and an outer wall-clock timeout (the run timer, or the
+ * job's own `timeout-minutes` less a reserve to report, whichever ends first).
  *
  * The MCP server is an `await using` disposable held by `main()`, so this phase
  * takes a {@link RunAgentParams.stopToolPlane} callback rather than the server
@@ -77,6 +84,36 @@ export type RunAgentParams = {
 export type AgentOutcome = {
   result: AgentResult;
 };
+
+const JOB_START_SOURCE: Record<JobDeadlineSource, string> = {
+  "runner-process": "the runner process",
+  "jobs-api": "the jobs API",
+  "this-step": "the start of this step, so earlier steps are not counted",
+};
+
+/**
+ * How long the job lets this run go on, or `undefined` when that cannot be worked out. GitHub
+ * cancels a job at its `timeout-minutes` and posts nothing, so the run ends itself ahead of
+ * that. Never throws: this is an extra bound, and a failure to find it leaves the run timer.
+ */
+async function findJobDeadline(
+  toolContext: ToolContext,
+): Promise<{ remainingMs: number; timeoutMinutes: number } | undefined> {
+  try {
+    const deadline = await resolveJobDeadline({ env: runnerEnv, octokit: toolContext.octokit });
+    if (!deadline) return undefined;
+    const remainingMs = remainingUntil(deadline, Date.now());
+    const minutesIn = Math.round((Date.now() - deadline.startedAtMs) / 60_000);
+    log.info(
+      `» job timeout-minutes is ${deadline.timeoutMinutes}, ${minutesIn} min used (counted from ${JOB_START_SOURCE[deadline.startedFrom]}): ` +
+        `the run stops within ${Math.round(remainingMs / 60_000)} min at the latest, with time left to report`,
+    );
+    return { remainingMs, timeoutMinutes: deadline.timeoutMinutes };
+  } catch (err) {
+    log.debug(`job deadline not resolved: ${errorMessage(err)}`);
+    return undefined;
+  }
+}
 
 export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<AgentOutcome> {
   const { toolContext, toolState, handles } = params;
@@ -124,6 +161,8 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
   // reserve either — a turn past the cap would be the overdraft the cap exists to prevent.
   const callCap = resolveRunCallCap(params.payload.maxLlmCalls);
   if (callCap) log.info(`» run model-call cap: ${callCap.limit.toLocaleString("en-GB")} calls`);
+
+  const jobDeadline = await findJobDeadline(toolContext);
 
   // run agent, optionally with timeout enforcement
   const activityTimeout = createProcessOutputActivityTimeout({
@@ -256,6 +295,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     agentPromise,
     activityTimeout,
     timeout: params.payload.timeout,
+    jobDeadline,
   });
 
   return { result };
