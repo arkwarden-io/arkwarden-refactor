@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { modelAliases } from "@arkwarden/models/catalog";
 import { describe, expect, it } from "vitest";
 import { renderModelDocs } from "../scripts/generate-model-docs.ts";
 
@@ -15,5 +16,18 @@ describe("docs/models.md", () => {
       committed,
       "docs/models.md is stale — regenerate with `pnpm docs:models` and commit it.",
     ).toBe(renderModelDocs());
+  });
+
+  it("uses a preferred, visible, non-deprecated model in its examples", () => {
+    const doc = renderModelDocs();
+    const example = /\(e\.g\. `(anthropic\/[^`]+)`\)/.exec(doc)?.[1];
+    const alias = modelAliases.find((a) => a.slug === example);
+    expect(alias, `example slug ${example} is not in the catalog`).toBeDefined();
+    expect(alias?.preferred).toBe(true);
+    expect(alias?.hidden).toBeFalsy();
+    expect(alias?.fallback).toBeUndefined();
+    expect(doc).toContain(
+      `BEDROCK_MODEL_ID: eu.anthropic.${alias?.resolve.replace("anthropic/", "")}`,
+    );
   });
 });

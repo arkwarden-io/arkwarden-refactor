@@ -17,6 +17,17 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { type ModelAlias, modelAliases, providers } from "@arkwarden/models/catalog";
 import { tableCell } from "#app/utils/markdownTable";
 
+/**
+ * the model the docs use as their worked example: the Anthropic alias the
+ * catalog marks `preferred` (what auto-select picks), so the example is always
+ * a current default and never a retired or hidden model.
+ */
+function exampleAnthropicAlias(): ModelAlias {
+  const alias = modelAliases.find((a) => a.provider === "anthropic" && a.preferred);
+  if (!alias) throw new Error("the catalog has no preferred anthropic alias to use as the example");
+  return alias;
+}
+
 function aliasNotes(alias: ModelAlias): string {
   const notes: string[] = [];
   if (alias.preferred) notes.push("**preferred** (auto-select pick)");
@@ -49,6 +60,9 @@ function aliasRows(providerKey: string): string[] {
 }
 
 export function renderModelDocs(): string {
+  const example = exampleAnthropicAlias();
+  // the bare Anthropic id (`claude-opus-5-5`) behind the example slug
+  const exampleModelId = example.resolve.slice(example.resolve.indexOf("/") + 1);
   const lines: string[] = [];
   lines.push("# Supported models");
   lines.push("");
@@ -58,7 +72,7 @@ export function renderModelDocs(): string {
   lines.push(
     "ArkWarden resolves models through the curated alias registry in",
     "`@arkwarden/models/catalog`. Users select a model by **alias slug**",
-    "(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —",
+    `(e.g. \`${example.slug}\`), which resolves to a concrete model id —`,
     "so version bumps happen in the catalog, not in every workflow file.",
   );
   lines.push("");
@@ -121,7 +135,7 @@ export function renderModelDocs(): string {
   lines.push("`bedrock/byok` and `vertex/byok` are **routing** aliases: instead of a fixed");
   lines.push("model id, they read the concrete id from a per-run env var —");
   lines.push("`BEDROCK_MODEL_ID` (an AWS Bedrock model id, e.g.");
-  lines.push("`eu.anthropic.claude-opus-4-8`) or `VERTEX_MODEL_ID` (a Vertex Model Garden");
+  lines.push(`\`eu.anthropic.${exampleModelId}\`) or \`VERTEX_MODEL_ID\` (a Vertex Model Garden`);
   lines.push("id). Anthropic ids route to the Claude Code harness; everything else goes");
   lines.push("through OpenCode's `amazon-bedrock` / `google-vertex` provider.");
   lines.push("");
@@ -156,7 +170,7 @@ export function renderModelDocs(): string {
   lines.push("  - uses: arkwarden-io/arkwarden-refactor@v0.1");
   lines.push("    env:");
   lines.push("      AWS_REGION: eu-west-2");
-  lines.push("      BEDROCK_MODEL_ID: eu.anthropic.claude-opus-4-8");
+  lines.push(`      BEDROCK_MODEL_ID: eu.anthropic.${exampleModelId}`);
   lines.push("```");
   lines.push("");
   lines.push(

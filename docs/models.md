@@ -5,7 +5,7 @@
 
 ArkWarden resolves models through the curated alias registry in
 `@arkwarden/models/catalog`. Users select a model by **alias slug**
-(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —
+(e.g. `anthropic/claude-opus`), which resolves to a concrete model id —
 so version bumps happen in the catalog, not in every workflow file.
 
 ## How model selection works
@@ -208,7 +208,7 @@ Env vars: `AI_GATEWAY_API_KEY`.
 `bedrock/byok` and `vertex/byok` are **routing** aliases: instead of a fixed
 model id, they read the concrete id from a per-run env var —
 `BEDROCK_MODEL_ID` (an AWS Bedrock model id, e.g.
-`eu.anthropic.claude-opus-4-8`) or `VERTEX_MODEL_ID` (a Vertex Model Garden
+`eu.anthropic.claude-opus-5-5`) or `VERTEX_MODEL_ID` (a Vertex Model Garden
 id). Anthropic ids route to the Claude Code harness; everything else goes
 through OpenCode's `amazon-bedrock` / `google-vertex` provider.
 
@@ -234,7 +234,7 @@ steps:
   - uses: arkwarden-io/arkwarden-refactor@v0.1
     env:
       AWS_REGION: eu-west-2
-      BEDROCK_MODEL_ID: eu.anthropic.claude-opus-4-8
+      BEDROCK_MODEL_ID: eu.anthropic.claude-opus-5-5
 ```
 
 The role needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the
