@@ -69,6 +69,7 @@ import type { Severity } from "#app/mcp/terraform/types";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
+import { isArkwarden } from "#app/utils/config/payload";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 import { buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
@@ -1426,6 +1427,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // `shouldRetry` scopes retries to the transient body only, so real
       // validation 422s still fail fast.
       let result: Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>;
+      const submitStartedAt = Date.now();
       try {
         result = await retry(
           () =>
@@ -1443,6 +1445,11 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           },
         );
       } catch (err: unknown) {
+        ctx.toolState.reviewSubmitFailure = {
+          pullNumber: pull_number,
+          commitId: params.commit_id,
+          since: submitStartedAt,
+        };
         // GitHub's transient 422 "internal error" is distinct from anchor /
         // body-length / suggestion validation failures — framing it with the
         // generic "likely causes (1)(2)(3)" prompt sends the agent dropping
@@ -1495,6 +1502,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       const reviewId = result.data.id;
       const reviewNodeId = result.data.node_id;
       log.info(`» created review ${reviewId} on pull request #${pull_number}`);
+      ctx.toolState.reviewSubmitFailure = undefined;
 
       // reviewedSha = what the agent actually reviewed (checkout SHA), not the
       // submission anchor (current HEAD). this ensures postReviewCleanup dispatches
@@ -2029,6 +2037,53 @@ async function createAndSubmitWithFooter(
       );
     }
     throw err;
+  }
+}
+
+/** how far before a submission began a review's `submitted_at` may read, for clock skew */
+const LANDED_REVIEW_SKEW_MS = 60_000;
+
+/**
+ * Count a review that reached the PR although its submission reported a failure. GitHub can
+ * post the review and then fail the response (a 5xx after the write), and the stop gate reads
+ * `toolState.review`, so a run that did review would be nudged to review again and, with its
+ * retries spent, failed. Looks only when a submission failed and nothing has been recorded, and
+ * only at a review the engine's own account posted on the head the failed call named, since
+ * the call began; a failed listing leaves the gate to behave as before.
+ */
+export async function adoptLandedReview(ctx: GitHubWriteToolContext): Promise<void> {
+  const failure = ctx.toolState.reviewSubmitFailure;
+  if (!failure || ctx.toolState.review) return;
+  try {
+    const reviews = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listReviews, {
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      pull_number: failure.pullNumber,
+      per_page: 100,
+    });
+    const landed = reviews
+      .filter(
+        (r) =>
+          r.state !== "PENDING" &&
+          r.user?.type === "Bot" &&
+          (isArkwarden(r.user.login) || r.user.login.replace("[bot]", "") === "github-actions") &&
+          (failure.commitId === undefined || r.commit_id === failure.commitId) &&
+          r.submitted_at != null &&
+          Date.parse(r.submitted_at) >= failure.since - LANDED_REVIEW_SKEW_MS,
+      )
+      .sort((a, b) => Date.parse(b.submitted_at ?? "") - Date.parse(a.submitted_at ?? ""))[0];
+    if (!landed) return;
+    ctx.toolState.review = {
+      id: landed.id,
+      nodeId: landed.node_id,
+      reviewedSha: ctx.toolState.checkoutSha ?? landed.commit_id ?? failure.commitId,
+    };
+    ctx.toolState.reviewSubmitFailure = undefined;
+    log.info(
+      `» review ${landed.id} reached pull request #${failure.pullNumber} although its submission reported a failure — counting it`,
+    );
+  } catch (err) {
+    log.debug(`» could not re-list reviews after a failed submission: ${errorMessage(err)}`);
   }
 }
 

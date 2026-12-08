@@ -294,6 +294,38 @@ describe("collectPostRunIssues", () => {
     expect(effectiveMode(ctx)).toBe("Build");
   });
 
+  it("looks for a review that landed despite a failed submission before calling the run review-less", async () => {
+    const ctx = makeCtx({
+      selectedMode: "Review",
+      hadProgressComment: true,
+      reviewSubmitFailure: { pullNumber: 5, commitId: "abc", since: 0 },
+    });
+    ctx.adoptLandedReview = vi.fn(async () => {
+      ctx.toolState.review = { id: 1, nodeId: "n", reviewedSha: "abc" };
+    });
+
+    const issues = await collectPostRunIssues(ctx);
+
+    expect(ctx.adoptLandedReview).toHaveBeenCalledTimes(1);
+    expect(issues.unsubmittedReview).toBeUndefined();
+  });
+
+  it("still nudges when no review landed, and does not look when no submission failed", async () => {
+    const failed = makeCtx({
+      selectedMode: "Review",
+      hadProgressComment: true,
+      reviewSubmitFailure: { pullNumber: 5, commitId: "abc", since: 0 },
+    });
+    failed.adoptLandedReview = vi.fn(async () => {});
+    expect((await collectPostRunIssues(failed)).unsubmittedReview).toBe("Review");
+    expect(failed.adoptLandedReview).toHaveBeenCalledTimes(1);
+
+    const untouched = makeCtx({ selectedMode: "Review", hadProgressComment: true });
+    untouched.adoptLandedReview = vi.fn(async () => {});
+    expect((await collectPostRunIssues(untouched)).unsubmittedReview).toBe("Review");
+    expect(untouched.adoptLandedReview).not.toHaveBeenCalled();
+  });
+
   it("reports nothing on a clean tree without summary/review state", async () => {
     const issues = await collectPostRunIssues(makeCtx({ selectedMode: "Build" }));
     expect(issues).toEqual({});

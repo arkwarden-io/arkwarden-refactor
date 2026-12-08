@@ -25,6 +25,7 @@ vi.mock("#app/mcp/shell", async (importOriginal) => {
 });
 
 import {
+  adoptLandedReview,
   buildCommentableMap,
   type CommentableLines,
   CreatePullRequestReviewTool,
@@ -2118,6 +2119,29 @@ describe("CreatePullRequestReviewTool", () => {
     ).rejects.toThrow(/Affected comments: src\/foo\.ts:12 \(RIGHT\).*Validation Failed: line/s);
   });
 
+  it("records a failed submission so the stop gate can look for a review that landed anyway", async () => {
+    const createReview = vi.fn().mockRejectedValue(octokitErr(422, "Validation Failed: line"));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview } } },
+    });
+    const before = Date.now();
+
+    await expect(
+      runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        comments: [{ path: "src/foo.ts", line: 12, body: "x" }],
+      }),
+    ).rejects.toThrow();
+
+    expect(ctx.toolState.reviewSubmitFailure).toMatchObject({
+      pullNumber: 5,
+      commitId: FULL_SHA,
+    });
+    expect(ctx.toolState.reviewSubmitFailure?.since).toBeGreaterThanOrEqual(before);
+  });
+
   it("retries GitHub's transient 422 in-tool and surfaces dedicated guidance after exhaustion", async () => {
     vi.useFakeTimers();
     const createReview = vi.fn().mockImplementation(() => Promise.reject(TRANSIENT_422()));
@@ -2235,5 +2259,81 @@ describe("isDegenerateReviewBody (upstream #1057)", () => {
         "The new test for the aws_s3_bucket split does not assert the moved block, so a regression there would pass silently.",
       ),
     ).toBe(false);
+  });
+});
+
+describe("adoptLandedReview", () => {
+  const since = Date.parse("2026-12-08T12:00:00Z");
+  const review = (over: Record<string, unknown> = {}) => ({
+    id: 77,
+    node_id: "PRR_77",
+    state: "COMMENTED",
+    commit_id: "abc123",
+    submitted_at: "2026-12-08T12:00:30Z",
+    user: { login: "arkwarden[bot]", type: "Bot" },
+    ...over,
+  });
+  const ctxWith = (reviews: unknown[] | Error, toolState: Record<string, unknown> = {}) => {
+    const paginate =
+      reviews instanceof Error
+        ? vi.fn().mockRejectedValue(reviews)
+        : vi.fn().mockResolvedValue(reviews);
+    const ctx = makeCtx({
+      toolState: {
+        checkoutSha: "abc123",
+        reviewSubmitFailure: { pullNumber: 5, commitId: "abc123", since },
+        ...toolState,
+      },
+      octokit: { paginate, rest: { pulls: { listReviews: vi.fn() } } },
+    });
+    return { ctx, paginate };
+  };
+
+  it("counts the engine's own review that reached the head despite the failed submission", async () => {
+    const { ctx } = ctxWith([review()]);
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review).toEqual({ id: 77, nodeId: "PRR_77", reviewedSha: "abc123" });
+    expect(ctx.toolState.reviewSubmitFailure).toBeUndefined();
+  });
+
+  it("takes the latest of several", async () => {
+    const { ctx } = ctxWith([
+      review({ id: 1, node_id: "PRR_1" }),
+      review({ id: 2, node_id: "PRR_2", submitted_at: "2026-12-08T12:05:00Z" }),
+    ]);
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review?.id).toBe(2);
+  });
+
+  it("does not count a pending review, another author, another head, or an older review", async () => {
+    const { ctx } = ctxWith([
+      review({ state: "PENDING" }),
+      review({ user: { login: "octocat", type: "User" } }),
+      review({ user: { login: "dependabot[bot]", type: "Bot" } }),
+      review({ commit_id: "def456" }),
+      review({ submitted_at: "2026-12-08T11:00:00Z" }),
+    ]);
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review).toBeUndefined();
+    expect(ctx.toolState.reviewSubmitFailure).toBeDefined();
+  });
+
+  it("does nothing, and lists nothing, when no submission failed or a review is already recorded", async () => {
+    const none = ctxWith([review()], { reviewSubmitFailure: undefined });
+    await adoptLandedReview(none.ctx);
+    expect(none.paginate).not.toHaveBeenCalled();
+
+    const recorded = ctxWith([review()], {
+      review: { id: 9, nodeId: "n", reviewedSha: undefined },
+    });
+    await adoptLandedReview(recorded.ctx);
+    expect(recorded.paginate).not.toHaveBeenCalled();
+    expect(recorded.ctx.toolState.review?.id).toBe(9);
+  });
+
+  it("leaves the gate as it was when the listing fails", async () => {
+    const { ctx } = ctxWith(new Error("503"));
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review).toBeUndefined();
   });
 });

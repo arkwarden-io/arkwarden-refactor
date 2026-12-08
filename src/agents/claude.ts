@@ -1957,6 +1957,7 @@ export const claude = agent({
     // emitting its init event carries no session id of its own — the live
     // session is the one the loop last saw.
     const graceSessionId = resumeSessionId ?? result.sessionId;
+    if (ctx.toolState.reviewSubmitFailure) await ctx.adoptLandedReview?.();
     const unsubmitted = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
     // Built only now, from what the run actually spent: cost lands on a spawn's
     // terminal event, so the main run can have overshot its working ceiling —

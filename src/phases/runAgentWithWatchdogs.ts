@@ -15,6 +15,7 @@ import { resolveRunCallCap } from "#app/agents/callCap";
 import { buildRunQuotas, hasGraceReserve } from "#app/agents/quotaReserve";
 import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
+import { adoptLandedReview } from "#app/mcp/review";
 import type { ToolContext } from "#app/mcp/server";
 import { count } from "#app/mcp/terraform/prose";
 import type { ToolState } from "#app/toolState";
@@ -225,6 +226,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     instructions: params.instructions,
     todoTracker,
     toolState,
+    adoptLandedReview: () => adoptLandedReview(params.toolContext),
     apiToken: params.apiToken,
     onActivityTimeout: onInnerActivityTimeout,
     onTurnRecovered,
