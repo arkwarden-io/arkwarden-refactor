@@ -243,8 +243,12 @@ export function renderSecurityModelDoc(): string {
   lines.push("");
   lines.push(
     "The agent runs under OS-level isolation (mount/PID namespaces, read-only `.git` binds, push",
-    "restrictions). The `security-tests` workflow spawns a real agent, instructs it to attack the sandbox",
-    "(read secrets, write `.git/hooks`, push a protected branch), and asserts each attack fails.",
+    "restrictions). The `security-tests` workflow plants hostile setups (a moved checkout, a hook that reads",
+    "another process's environment, a program planted on `PATH`, a git option that writes a file), spawns a real",
+    "agent to run or attempt them, and asserts each attack fails. Each run is judged from the machine (the",
+    "fixture repository's branches, files the setups leave outside the checkout), never from what the model",
+    "reports. The same gates are also driven without a model, and the live tests run nightly as well as on",
+    "pull requests.",
   );
   lines.push("");
   lines.push(
