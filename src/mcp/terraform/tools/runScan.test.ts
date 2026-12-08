@@ -1252,6 +1252,39 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
     expect(recorded?.resolved).toEqual([egress.id]);
   });
 
+  it("tells apart two concerns of one rule in one file: only the one still firing is recorded as firing", async () => {
+    const two = (aOpen: boolean, bOpen: boolean) =>
+      [
+        'resource "aws_security_group" "a" {',
+        `  cidr = "${aOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        "}",
+        'resource "aws_security_group" "b" {',
+        `  cidr = "${bOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        "}",
+        "",
+      ].join("\n");
+    const cwd = makeDir({ "main.tf": two(true, true) });
+    const ctx = makeCtx(cwd);
+    const onA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    const onB = concern("trivy", "AWS-0104", "main.tf", 5, "critical");
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [onA, onB])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    // a is fixed, b is not: the rule still fires in the file, on b alone
+    writeFileSync(join(cwd, "main.tf"), two(false, true));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [] },
+      { runScanners: async () => [ranOutcome("trivy", [onB])] },
+    );
+    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([onB.id]);
+  });
+
   it("records a concern that is still firing as remaining", async () => {
     const { session } = await scanThenVerify([egress]);
     expect(session.remediationVerification?.remaining).toEqual([egress.id]);

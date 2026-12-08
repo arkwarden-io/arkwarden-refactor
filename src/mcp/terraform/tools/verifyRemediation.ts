@@ -24,7 +24,7 @@ import {
   unfingerprintable,
 } from "#app/mcp/terraform/treeFingerprint";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
 import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
@@ -64,6 +64,37 @@ function treeFingerprintOrUnreadable(cwd: string): string {
   } catch {
     return unfingerprintable("unreadable-tree");
   }
+}
+
+/**
+ * The concerns of the run's scans the re-scan saw STILL firing. A key is (scanner, rule, file), so
+ * two concerns of one rule in one file share it: one fixed and one not would leave the key present
+ * and read BOTH as firing, hiding the fix. A concern counts as firing only where it was seen: the
+ * rule still fires on the resource it was reported on. A concern with no recorded site counts only
+ * when it is the one concern of its key the run reported, so the key cannot be hiding another's fix.
+ */
+function stillFiringIds(params: {
+  reported: ReadonlyMap<string, Concern>;
+  current: readonly { key: string; site: string | null }[];
+  siteById: ReadonlyMap<string, string | null> | undefined;
+}): string[] {
+  const reportedPerKey = new Map<string, number>();
+  for (const c of params.reported.values()) {
+    const key = concernKeyOf(c);
+    reportedPerKey.set(key, (reportedPerKey.get(key) ?? 0) + 1);
+  }
+  const out: string[] = [];
+  for (const c of params.reported.values()) {
+    const key = concernKeyOf(c);
+    const site = params.siteById?.get(c.id) ?? null;
+    const present = params.current.filter((cur) => cur.key === key);
+    const firing =
+      site !== null
+        ? present.some((cur) => cur.site === site)
+        : present.length > 0 && reportedPerKey.get(key) === 1;
+    if (firing) out.push(c.id);
+  }
+  return out;
 }
 
 export interface VerifyScanners {
@@ -282,9 +313,11 @@ export async function runVerifyRemediation(
   session.remediationVerification = {
     tree_fingerprint: treeFingerprint,
     known_ids: concern_ids.filter((id) => reported.has(id)),
-    firing_ids: [...reported.values()]
-      .filter((c) => currentKeys.has(concernKeyOf(c)))
-      .map((c) => c.id),
+    firing_ids: stillFiringIds({
+      reported,
+      current: currentConcerns.map((c) => ({ key: concernKeyOf(c), site: siteOf(c, read) })),
+      siteById: session.siteById,
+    }),
     resolved: [...resolved],
     remaining: [...remaining],
     unverifiable: unverifiable.map((u) => u.concern_id),
