@@ -325,7 +325,8 @@ function parseEnumInput<T extends string>(
 ): T | undefined {
   const v = raw?.trim().toLowerCase();
   if (!v) return undefined;
-  const set: ReadonlySet<string> = allowed instanceof Set ? allowed : new Set(allowed as readonly T[]);
+  const set: ReadonlySet<string> =
+    allowed instanceof Set ? allowed : new Set(allowed as readonly T[]);
   if (set.has(v)) return v as T;
   throw new Error(
     `invalid ${name}: "${raw?.trim()}" is not one of ${[...set].join(", ")}. Fix or remove the input — ` +
