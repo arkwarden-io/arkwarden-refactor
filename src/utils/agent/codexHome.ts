@@ -44,7 +44,7 @@ import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/agent/codexOAuth";
 import { log } from "#app/utils/cli";
-import { readRawEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";
+import { isCiRun, readRawEnv, setEnvVar } from "#app/utils/processEnv";
 
 const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
 
@@ -155,7 +155,7 @@ export function installCodexAuth(): InstalledCodexAuth | null {
  * that can't passwordless-sudo should re-provision sudo or remove
  * `CODEX_AUTH_JSON` from the run entirely. */
 function resolveDataHome(): string {
-  if (runnerEnv.CI !== "true") return join(homedir(), ".local", "share");
+  if (!isCiRun()) return join(homedir(), ".local", "share");
   bootstrapArkwardenDataDir();
   return ARKWARDEN_DATA_DIR;
 }

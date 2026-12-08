@@ -44,7 +44,7 @@ import { join } from "node:path";
 import { resolveEnv } from "@arkwarden/core/secrets";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
-import { runnerEnv } from "#app/utils/processEnv";
+import { isCiRun, runnerEnv } from "#app/utils/processEnv";
 
 /** The egress bound a scanner outcome ran under, when its policy was deny. */
 export type EgressIsolation = "kernel" | "partial";
@@ -187,7 +187,7 @@ export function detectNetns(host: NetnsHost): Netns {
 function realHost(): NetnsHost {
   return {
     platform: process.platform,
-    ci: runnerEnv.CI === "true",
+    ci: isCiRun(),
     uid: process.getuid?.(),
     gid: process.getgid?.(),
     dockerHost: runnerEnv.DOCKER_HOST,

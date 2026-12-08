@@ -92,7 +92,7 @@ import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 import { ARKWARDEN_DATA_DIR, bootstrapArkwardenDataDir } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
-import { liveEnv, runnerEnv } from "#app/utils/processEnv";
+import { isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 // dirs already `terraform init`-ed this process, each with the module calls and
@@ -1061,7 +1061,7 @@ const dataDirWritable = (): boolean => {
  *  or no passwordless sudo): the temp dir is reachable by the agent, so tflint
  *  is then not run on an untrusted tree. */
 function untrustedTflintBase(): string | undefined {
-  if (runnerEnv.CI !== "true") return undefined;
+  if (!isCiRun()) return undefined;
   if (dataDirWritable()) return ARKWARDEN_DATA_DIR;
   try {
     bootstrapArkwardenDataDir();

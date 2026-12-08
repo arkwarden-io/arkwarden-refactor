@@ -145,3 +145,15 @@ export function envWithout(names: readonly string[]): NodeJS.ProcessEnv {
   for (const name of names) delete env[name];
   return env;
 }
+
+/**
+ * Whether this process runs in CI, and so must run its commands sandboxed and keep the
+ * agent's managed settings. Two independent signals say yes: `CI=true` and the runner's own
+ * `GITHUB_ACTIONS=true`. Either is enough, so setting `CI=false` (or unsetting it) on a
+ * GitHub runner does not switch the sandbox off: the safe mode is the default and only a
+ * process with neither signal runs unsandboxed. `GITHUB_ACTIONS` is a name `unsafe_overrides`
+ * refuses (the `GITHUB_` family), so the input cannot take it away either.
+ */
+export function isCiRun(): boolean {
+  return process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
+}

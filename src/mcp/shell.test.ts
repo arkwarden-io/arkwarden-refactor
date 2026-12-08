@@ -132,6 +132,27 @@ describe("getSandboxMethod", () => {
     expect(cp.spawnSync).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the sandbox on a GitHub runner whose CI variable was turned off", async () => {
+    vi.stubEnv("CI", "false");
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    cp.spawnSync.mockReturnValue({ status: 0 });
+    const shell = await loadShell();
+    expect(shell.getSandboxMethod()).toBe("unshare");
+    cp.spawnSync.mockReturnValue({ status: 1 });
+    const refused = await loadShell();
+    expect(refused.getSandboxMethod()).toBe("none");
+    // no sandbox on a runner is a refusal, never a quiet fall back to plain bash
+    expect(refused.sandboxMode()).toBe("unavailable");
+  });
+
+  it("keeps the sandbox on a runner whose CI variable is missing", async () => {
+    vi.stubEnv("CI", "");
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    cp.spawnSync.mockReturnValue({ status: 1 });
+    const shell = await loadShell();
+    expect(shell.sandboxMode()).toBe("unavailable");
+  });
+
   it("falls back to sudo unshare when unprivileged unshare fails, probing the setpriv drop", async () => {
     vi.stubEnv("CI", "true");
     cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
