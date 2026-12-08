@@ -55,9 +55,11 @@ vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
 });
 
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { TerraformEquivalenceCheckTool } from "#app/mcp/terraform/tools/equivalenceCheck";
 import { TerraformGenerateMovedTool } from "#app/mcp/terraform/tools/generateMoved";
+import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import { buildConcern } from "#app/mcp/terraform/types";
 import { initToolState } from "#app/toolState";
 
@@ -174,6 +176,36 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
     // the verdict is recorded for the push-time guardrail.
     expect(ctx.toolState.scanSession?.refactorEquivalence?.equivalent).toBe(false);
     expect(ctx.toolState.scanSession?.refactorEquivalence?.uncovered_moves).toHaveLength(1);
+  });
+
+  it("binds the recorded proof to the tree it compared", async () => {
+    const { dir, baseSha } = makeRepo({ "main.tf": 'resource "aws_s3_bucket" "logs" {}\n' });
+    writeFiles(dir, { "main.tf": 'resource "aws_s3_bucket" "logs" {\n}\n' });
+    const ctx = localCtx(dir, baseSha);
+    await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+    const session = ctx.toolState.scanSession ?? {};
+    const proof = session.refactorEquivalence;
+    expect(proof?.tree_fingerprint).toBe(proofTreeFingerprint(dir));
+    // an edit after the proof, even to a lock file, takes the proof out of use
+    expect(refactorProofForTree(session, dir)).toBe(proof);
+    writeFiles(dir, { ".terraform.lock.hcl": "# changed after the proof\n" });
+    expect(refactorProofForTree(session, dir)?.verdict).toBe("unverifiable");
+  });
+
+  it("binds no proof to a tree that was edited while the check was running", async () => {
+    // a parallel tool call or a subagent edits the tree during validate: a fingerprint taken
+    // only at the end would name the edited tree, which the comparison never read
+    const { dir, baseSha } = makeRepo({ "main.tf": 'resource "aws_s3_bucket" "logs" {}\n' });
+    writeFiles(dir, { "main.tf": 'resource "aws_s3_bucket" "logs" {\n}\n' });
+    validateStub.writes = (cwd) =>
+      writeFiles(cwd, {
+        "main.tf": 'resource "aws_s3_bucket" "logs" {\n  force_destroy = true\n}\n',
+      });
+    const ctx = localCtx(dir, baseSha);
+    await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+    const session = ctx.toolState.scanSession ?? {};
+    expect(isUnfingerprintable(session.refactorEquivalence?.tree_fingerprint)).toBe(true);
+    expect(refactorProofForTree(session, dir)?.verdict).toBe("unverifiable");
   });
 
   it("names the validate errors when validate fails, not only that it did", async () => {

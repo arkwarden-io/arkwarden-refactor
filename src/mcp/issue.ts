@@ -2,9 +2,11 @@ import { type } from "arktype";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
+import { assertWritableMode } from "#app/mcp/writableMode";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
+import { redactSecrets } from "#app/utils/redact";
 
 const Issue = type({
   title: type.string.describe("the title of the issue"),
@@ -37,11 +39,16 @@ export function IssueTool(ctx: GitHubWriteToolContext) {
         );
       }
 
+      // a review or plan run files nothing: the issue tracker is a repo write like a push is
+      assertWritableMode(ctx, "create_issue");
+
+      // text the run read may carry a credential; an issue is public to everyone who can read the
+      // repository, so redact it the way the pull request body is
       const result = await ctx.octokit.rest.issues.create({
         owner: ctx.repo.owner,
         repo: ctx.repo.name,
-        title: params.title,
-        body: fixDoubleEscapedString(params.body),
+        title: redactSecrets(params.title),
+        body: redactSecrets(fixDoubleEscapedString(params.body)),
         labels: params.labels ?? [],
         assignees: params.assignees ?? [],
       });

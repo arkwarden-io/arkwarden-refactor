@@ -204,6 +204,26 @@ compliance/documentation tool family (until the site page catches up):
   and **never** drive remediation. Enforced three ways: the module has no concern-builder,
   `.tfquery.hcl` is not a `.tf` (so the fix loop drops it), and it matches no `allowed_paths` glob
   (so the push guardrail refuses to write one).
+- `terraform_version_currency` — which provider and registry-module pins are outdated, and the newest
+  release a run may bump them to. It is held back by two rules, so UpdateDependencies (alias
+  `ModuleUpgrade`), Remediate and ModernizeDeprecated never propose a hostile release.
+  **The HashiCorp hold:** no HashiCorp release (a provider in the `hashicorp` namespace, or a module
+  published by it) published on or after 5 December 2026 is ever named as `latest`,
+  `newest_satisfying` or `latest_in_major`. On that day two HashiCorp bot accounts pushed
+  secret-stealing workflows to twelve HashiCorp repositories, apparently including the release
+  signing key and the Terraform Registry sync token, so a later release can be correctly signed and
+  hostile ([Aikido](https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk),
+  [StepSecurity](https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline)). It is on by
+  default; set `hashicorp_release_hold: false` once HashiCorp confirms its keys are rotated.
+  **The minimum release age:** nothing younger than `minimum_release_age_days` (default `7`; `0`
+  turns it off) is offered, whoever publishes it. Both are Action inputs only, never read from
+  `.arkwarden.yml`. Publish dates come from the registry's v2 API; where a HashiCorp release has no
+  date it is held unless it is at or below the last release published before the breach (aws
+  6.75.0, azurerm 5.16.0, google and google-beta 8.12.0, hcp 0.115.0). Each row lists what it skipped
+  as `skipped_releases` with the reason, and the PR body and final report name them. A pin that
+  already sits on a held release is flagged `pinned_to_held_release` and reported, not bumped. The
+  Action installs no Terraform or OpenTofu itself (your workflow's `setup-terraform` does), so pin
+  that step to a release from before 5 December.
 
 ## The native rule pack (`arkwarden:` findings)
 

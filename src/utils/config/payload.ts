@@ -10,6 +10,11 @@ import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/exter
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import { type NamingPolicy, parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
+import {
+  DEFAULT_MIN_RELEASE_AGE_DAYS,
+  DEFAULT_RELEASE_POLICY,
+  type ReleasePolicy,
+} from "#app/mcp/terraform/releaseHold";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { SEVERITIES } from "#app/mcp/terraform/severities";
 import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
@@ -39,11 +44,16 @@ import {
   parseImportHandoff,
   withImportHandoffDirective,
 } from "#app/utils/importHandoff";
-import { parseMode, resolveEffectivePrompt } from "#app/utils/prompt/modePrompts";
+import {
+  parseMode,
+  resolveEffectivePrompt,
+  VETTED_MODE_PROMPTS,
+} from "#app/utils/prompt/modePrompts";
 import {
   parseConcernIds,
   parseLanguage,
   parseRefactorSource,
+  withCommandScope,
   withConcernFocus,
   withLanguageDirective,
   withRefactorSource,
@@ -164,6 +174,8 @@ export const Inputs = type({
   "tools_enabled?": type.string.or("undefined"),
   "tools_network?": type.string.or("undefined"),
   "web_fetch_allow?": type.string.or("undefined"),
+  "hashicorp_release_hold?": type.string.or("undefined"),
+  "minimum_release_age_days?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
   "module_fetch_ssh_key?": type.string.or("undefined"),
   "registry_token?": type.string.or("undefined"),
@@ -298,6 +310,8 @@ function resolveNonPromptInputs() {
     tools_enabled: core.getInput("tools_enabled") || undefined,
     tools_network: core.getInput("tools_network") || undefined,
     web_fetch_allow: core.getInput("web_fetch_allow") || undefined,
+    hashicorp_release_hold: core.getInput("hashicorp_release_hold") || undefined,
+    minimum_release_age_days: core.getInput("minimum_release_age_days") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
     module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
     registry_token: core.getInput("registry_token") || undefined,
@@ -533,6 +547,36 @@ function parseStrictBooleanInput(name: string, raw: string | undefined): boolean
   );
 }
 
+/**
+ * The release policy: the HashiCorp hold (on unless `hashicorp_release_hold` says false) and the
+ * minimum release age (default 7 days, `0` off). Both are Action inputs only — a security posture
+ * belongs to the workflow that dispatches the run, not to a file the scanned ref can edit.
+ *
+ * The hold is strict: a value that is not a boolean fails the run, because a typo must not lift it.
+ * The age is lenient in the safe direction: anything that is not a whole number of days keeps the
+ * default and says so.
+ */
+export function parseReleasePolicy(
+  holdRaw: string | undefined,
+  ageRaw: string | undefined,
+): ReleasePolicy {
+  const holdText = holdRaw?.trim();
+  // unset means ON, so the strict parser (unset = false) only sees a value that was written
+  const hashicorpHold = holdText
+    ? parseStrictBooleanInput("hashicorp_release_hold", holdText)
+    : true;
+  const ageText = ageRaw?.trim();
+  let minAgeDays = DEFAULT_RELEASE_POLICY.minAgeDays;
+  if (ageText) {
+    if (/^\d{1,4}$/.test(ageText)) minAgeDays = Number(ageText);
+    else
+      log.warning(
+        `» minimum_release_age_days: "${ageText}" is not a whole number of days — keeping the default of ${DEFAULT_MIN_RELEASE_AGE_DAYS}`,
+      );
+  }
+  return { hashicorpHold, minAgeDays };
+}
+
 /** parse the base_branch override; trims and strips a leading `refs/heads/`,
  * undefined when unset (downstream resolves the run-start branch / default). */
 export function parseBaseBranch(raw: string | undefined): string | undefined {
@@ -625,12 +669,7 @@ export function resolvePayload(
   // For a pinned vetted mode the engine owns the prompt (free-form workflow prompt
   // ignored); a recognised fix-command and the trusted JSON dispatch payload pass
   // through. Otherwise the workflow prompt is used and required.
-  const basePrompt = resolveEffectivePrompt(
-    rawPrompt,
-    jsonPayload !== undefined,
-    mode,
-    remediationCommand !== null,
-  );
+  const basePrompt = resolveEffectivePrompt(rawPrompt, jsonPayload !== undefined, mode);
   // A dashboard "Remediate" dispatch targets specific findings via the structured
   // `concern_ids` input (NOT prose). Narrow the engine-owned Remediate task to
   // those concerns; the comment-command path carries its own scope, so skip it there.
@@ -643,6 +682,16 @@ export function resolvePayload(
     (mode === "Remediate" || mode === "RemediateAndRefactor") && remediationCommand === null;
   const wantsRefactorSource = mode === "Refactor" || mode === "RemediateAndRefactor";
   let prompt = basePrompt;
+  // a pinned mode's vetted prompt is never replaced by comment text: only the command's
+  // parsed scope joins it, and only for the modes that act on a fix scope
+  if (remediationCommand && jsonPayload === undefined && mode !== undefined) {
+    if (mode === "Remediate" || mode === "RemediateAndRefactor")
+      prompt = withCommandScope(prompt, remediationCommand);
+    else if (VETTED_MODE_PROMPTS[mode])
+      log.warning(
+        `» ignoring the \`fix\` comment command for pinned mode ${mode}: it carries no fix scope.`,
+      );
+  }
   if (wantsConcernFocus) prompt = withConcernFocus(prompt, concernIds);
   if (wantsRefactorSource) prompt = withRefactorSource(prompt, refactorSource);
   if (importHandoff) prompt = withImportHandoffDirective(prompt, importHandoff);
@@ -970,6 +1019,12 @@ export function resolvePayload(
     // may cross a major without a human. Same comma/glob syntax as
     // allow_replace, so one mental model covers both escape hatches.
     allowMajorUpgrade: parseAllowReplace(inputs.allow_major_upgrade),
+    // which registry releases a version lookup may offer: the HashiCorp breach hold and the
+    // minimum release age (mcp/terraform/releaseHold.ts). Action inputs only.
+    releasePolicy: parseReleasePolicy(
+      inputs.hashicorp_release_hold,
+      inputs.minimum_release_age_days,
+    ),
     // org-specific review policy + FP precedents from the workflow file
     // (owner-controlled, same trust surface as repo settings). merged into the
     // Review mode instructions in main() via mergeReviewModeInstructions.

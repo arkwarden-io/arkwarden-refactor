@@ -141,6 +141,7 @@ export function buildConcernResult(
     fullBaseline.map((c) => concernKeyOf(c)),
   );
   recordConcernKeys(session, fullBaseline);
+  if (fullBaseline.length > 0) session.scanReportedConcerns = true;
   recordConcernSites(session, fullBaseline, opts.cwd, opts.linesMatchTree ?? false);
   // the files already unformatted at this (pre-fix) scan. terraform_validate
   // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a
@@ -179,6 +180,8 @@ export function buildConcernResult(
   const batchId = planned.batch_branch ? groupIdFromBranch(planned.batch_branch) : null;
   const batchPlan = batchId ? { ...planned, batch_branch: branchFor(batchId) } : planned;
 
+  recordRemediationGroups(session, groups, batchPlan);
+
   const bySeverity: Record<string, number> = {};
   for (const c of active) bySeverity[c.severity] = (bySeverity[c.severity] ?? 0) + 1;
 
@@ -191,4 +194,28 @@ export function buildConcernResult(
     bySeverity,
     ...(seeded ? { capped: { capped: seeded.capped, cappedByRule: seeded.cappedByRule } } : {}),
   };
+}
+
+/** Remember each group's branch and the concern ids it must clear (first sighting wins), so
+ *  the push gate can require the re-scan to cover every one of them. */
+function recordRemediationGroups(
+  session: ReturnType<typeof scanSessionOf>,
+  groups: readonly { id: string; branch?: string | undefined; concern_ids: string[] }[],
+  batchPlan: { batchable: string[]; batch_branch: string | null },
+): void {
+  session.remediationGroups ??= [];
+  const known = session.remediationGroups;
+  const add = (id: string, branch: string | undefined, ids: string[]) => {
+    if (!branch || ids.length === 0 || known.some((g) => g.branch === branch)) return;
+    known.push({ id, branch, concern_ids: [...ids] });
+  };
+  for (const g of groups) add(g.id, g.branch, g.concern_ids);
+  if (batchPlan.batch_branch) {
+    const members = new Set(batchPlan.batchable);
+    add(
+      batchPlan.batch_branch,
+      batchPlan.batch_branch,
+      groups.filter((g) => members.has(g.id)).flatMap((g) => g.concern_ids),
+    );
+  }
 }

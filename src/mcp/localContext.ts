@@ -47,6 +47,8 @@ export interface LocalToolContext {
     // earlier so a committing mode abandons before a wasted commit/push.
     | "allowReplace"
     | "allowMajorUpgrade"
+    // which registry releases a version lookup may offer (HashiCorp hold + minimum age)
+    | "releasePolicy"
     // the unified tool selection + module-fetch/registry credentials are honoured
     // on the local stdio MCP server too (read-only scans + private-module init).
     | "toolsEnabled"
