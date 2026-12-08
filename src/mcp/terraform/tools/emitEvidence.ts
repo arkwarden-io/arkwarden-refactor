@@ -14,6 +14,7 @@ import {
   DEFAULT_EVIDENCE_PATH,
   proposedChangeOf,
 } from "#app/mcp/terraform/evidence";
+import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { collectWorkspaceProvenance } from "#app/mcp/terraform/refactor/provenance";
 import { treeHash } from "#app/mcp/terraform/scannerCache";
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
@@ -68,7 +69,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       // refactor statement (omitted on a non-refactor run): the recorded keys-free
       // equivalence proof + adopted-module provenance + the proposed-unproven marker.
       const refactor = buildRefactorStatement({
-        equivalence: session.refactorEquivalence,
+        equivalence: refactorProofForTree(session, cwd),
         provenance: collectWorkspaceProvenance(cwd),
         proposedUnproven: proposed_unproven ?? false,
         planTotals: session.lastPlanTotals,

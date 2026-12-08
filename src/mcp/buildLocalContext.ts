@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { DEFAULT_RELEASE_POLICY } from "#app/mcp/terraform/releaseHold";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import type { Severity } from "#app/mcp/terraform/types";
 import { initToolState } from "#app/toolState";
@@ -66,6 +67,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       // blocked_destructive informationally with push_will_block: false.
       allowReplace: undefined,
       allowMajorUpgrade: undefined,
+      // no inputs on the local server: the hold and the 7 day minimum age stay on
+      releasePolicy: DEFAULT_RELEASE_POLICY,
       // no PR surface, so remediation branches keep their plain names
       baseBranch: undefined,
       refactorExamples: false,

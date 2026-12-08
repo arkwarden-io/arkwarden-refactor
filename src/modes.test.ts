@@ -98,6 +98,23 @@ describe("computeModes", () => {
     expect(combined?.prompt).toMatch(/terraform_verify_remediation/);
   });
 
+  it("proves a Remediate fix BEFORE it is pushed or a PR opens — the order push_branch enforces", () => {
+    const prompt = computeModes("opencode").find((m) => m.name === "Remediate")?.prompt ?? "";
+    const prove = prompt.indexOf("prove it (re-scan)");
+    const push = prompt.indexOf("**push**");
+    const open = prompt.indexOf("**open PR");
+    expect(prove).toBeGreaterThan(-1);
+    expect(prove).toBeLessThan(push);
+    expect(push).toBeLessThan(open);
+    // no instruction to open first and fill the Validation in afterwards
+    expect(prompt).not.toMatch(/verification pending/);
+    expect(REMEDIATION_PR_FORMAT).not.toMatch(/runs after the PR opens/);
+    expect(REMEDIATION_PR_FORMAT).toMatch(/BEFORE the PR opens/);
+    // the combined verb re-proves on the final tree, after the refactor commit
+    const combined = computeModes("opencode").find((m) => m.name === "RemediateAndRefactor");
+    expect(combined?.prompt).toMatch(/re-prove the fix on the final tree/);
+  });
+
   it("embeds the FP precedents and verification pass into both review modes, and only those", () => {
     for (const mode of computeModes("opencode")) {
       const prompt = mode.prompt ?? "";

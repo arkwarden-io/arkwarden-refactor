@@ -11,7 +11,10 @@ import {
   runMode,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
-import { groupIdFromBranch } from "#app/mcp/staleFix";
+import { ENGINE_PR_BRANCH, isEngineBranch } from "#app/mcp/staleFix";
+
+export { isEngineBranch };
+
 import { pushedHeadKey } from "#app/toolState";
 import { log } from "#app/utils/cli";
 
@@ -113,8 +116,8 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
   const owner = ctx.repo.owner;
   const repo = ctx.repo.name;
 
-  // Concurrency: count currently-open remediation PRs (`remediate/<id>`, incl.
-  // `remediate/batch-*`). groupIdFromBranch is non-null exactly for those.
+  // Concurrency: count currently-open engine PRs (every branch prefix the engine uses:
+  // `remediate/`, `remediate-refactor/`, `arkwarden/`), not only `remediate/`.
   if (concurrentLimit > 0) {
     const open = await ctx.octokit.paginate(ctx.octokit.rest.pulls.list, {
       owner,
@@ -122,9 +125,7 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
       state: "open",
       per_page: 100,
     });
-    const openRemediation = open.filter(
-      (pr) => isFromThisRepo(pr) && groupIdFromBranch(pr.head.ref) !== null,
-    );
+    const openRemediation = open.filter((pr) => isFromThisRepo(pr) && isEngineBranch(pr.head.ref));
     if (openRemediation.length >= concurrentLimit) {
       throw new Error(
         `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} ${PRODUCT_NAME} ` +
@@ -151,7 +152,7 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
     const recentRemediation = recent.data.filter(
       (pr) =>
         isFromThisRepo(pr) &&
-        groupIdFromBranch(pr.head.ref) !== null &&
+        isEngineBranch(pr.head.ref) &&
         new Date(pr.created_at).getTime() >= cutoffMs,
     );
     if (recentRemediation.length >= hourlyLimit) {
@@ -162,16 +163,6 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
       );
     }
   }
-}
-
-/** the head branches this engine opens its own PRs from. */
-const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|arkwarden\/)/;
-
-/** whether a remote branch name is one this engine opens PRs from. A guarded
- *  mode may only push to such a name: any other existing branch is a person's
- *  (a release or feature branch) and no guardrail here is entitled to move it. */
-export function isEngineBranch(name: string): boolean {
-  return ENGINE_PR_BRANCH.test(name);
 }
 
 /** the modes that cut a fresh branch, and so a fresh PR, for each change.

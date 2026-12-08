@@ -5,6 +5,7 @@ import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { externalProofs } from "#app/mcp/terraform/externalProof";
 import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
+import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
 import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
@@ -18,8 +19,13 @@ import {
 } from "#app/mcp/terraform/scanners";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import {
+  proofTreeFingerprint,
+  settledFingerprint,
+  unfingerprintable,
+} from "#app/mcp/terraform/treeFingerprint";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
 import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
@@ -52,6 +58,56 @@ function checkovRulesOf(
   return [...rules];
 }
 
+/** the tree's fingerprint, or a value that equals nothing when it cannot be taken */
+function treeFingerprintOrUnreadable(cwd: string): string {
+  try {
+    return proofTreeFingerprint(cwd);
+  } catch {
+    return unfingerprintable("unreadable-tree");
+  }
+}
+
+/**
+ * The concerns of the run's scans the re-scan saw STILL firing, each PROVEN present where it was
+ * reported. The line-independent key (scanner, rule, file) is never enough: two concerns of one rule
+ * in one file share it, so with one fixed and one not the key is present and would read both as
+ * firing, hiding the fix. A concern counts only if the rule still fires on the resource it was
+ * reported on. With no resource recorded for it, a line says nothing safe once two concerns share its
+ * key (a fix moves lines, so one lands on the other's old one): then none of them is proven present.
+ * A concern alone in its key is proven only on the very line it was reported on. Two concerns that
+ * share one (key, resource) cannot be told apart: one remaining hit would read both as firing, hiding
+ * a fix of the other, so neither is proven present. Anything else is not proven present, which only
+ * ever makes the push gate stricter.
+ */
+function stillFiringIds(params: {
+  reported: ReadonlyMap<string, Concern>;
+  current: readonly { key: string; site: string | null; line: number | null | undefined }[];
+  siteById: ReadonlyMap<string, string | null> | undefined;
+}): string[] {
+  const perKey = new Map<string, number>();
+  const perKeySite = new Map<string, number>();
+  for (const c of params.reported.values()) {
+    const key = concernKeyOf(c);
+    perKey.set(key, (perKey.get(key) ?? 0) + 1);
+    const site = params.siteById?.get(c.id) ?? null;
+    if (site !== null)
+      perKeySite.set(`${key}\u0000${site}`, (perKeySite.get(`${key}\u0000${site}`) ?? 0) + 1);
+  }
+  const out: string[] = [];
+  for (const c of params.reported.values()) {
+    const key = concernKeyOf(c);
+    const site = params.siteById?.get(c.id) ?? null;
+    const sameKey = params.current.filter((cur) => cur.key === key);
+    const firing =
+      site !== null
+        ? perKeySite.get(`${key}\u0000${site}`) === 1 && sameKey.some((cur) => cur.site === site)
+        : perKey.get(key) === 1 &&
+          sameKey.some((cur) => cur.line != null && cur.line === c.location.line);
+    if (firing) out.push(c.id);
+  }
+  return out;
+}
+
 export interface VerifyScanners {
   runScanners: typeof runScanners;
 }
@@ -70,6 +126,10 @@ export async function runVerifyRemediation(
   // verification and the ✗→✓ partition stays apples-to-apples. Carry the
   // external-module resolution through too so the re-scan can't launder
   // findings hidden inside an adopted module.
+  // the tree as it stands before the re-scan reads it: the result is recorded only if the tree
+  // still hashes to this once the re-scan is done, so an edit made while it ran cannot ride in
+  const treeBefore = treeFingerprintOrUnreadable(cwd);
+  const artefactsBefore = initArtefacts(cwd);
   const outcomes = await scanners.runScanners(cwd, {
     selection: resolveToolSelection(ctx.payload),
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
@@ -128,7 +188,11 @@ export async function runVerifyRemediation(
         site: session.siteById?.get(k.id) ?? null,
         file: reported.get(k.id)?.location.file,
       })),
-      current: currentConcerns.map((c) => ({ key: concernKeyOf(c), site: siteOf(c, read) })),
+      current: currentConcerns.map((c) => ({
+        key: concernKeyOf(c),
+        site: siteOf(c, read),
+        line: c.location.line,
+      })),
       firstSites: session.firstSitesByKey ?? new Map(),
       declared: (file) => new Set(declaredAddresses(read(file) ?? "")),
     }),
@@ -144,6 +208,9 @@ export async function runVerifyRemediation(
   // failed all leave the finding absent for want of looking. Those are
   // unverifiable: neither resolved nor verified, and never a proven fix.
   const blind = unverifiableSources(outcomes, initFailures(cwd));
+  // the re-scan's init output is read; left in the checkout it blocks the push, and the
+  // fingerprint recorded below must be of the tree as it will be pushed
+  removeNewInitArtefacts(cwd, artefactsBefore, "terraform_verify_remediation");
   const unverifiable: { concern_id: string; source: string; reason: string }[] = [];
   const resolved: string[] = [];
   for (const id of [...keyedVerdict.resolved, ...fallbackVerdict.resolved]) {
@@ -263,6 +330,27 @@ export async function runVerifyRemediation(
     }
   }
 
+  // the push and PR gates read this: a fix ships only on a ✗→✓ re-scan of the tree it ships
+  const treeFingerprint = settledFingerprint(treeBefore, treeFingerprintOrUnreadable(cwd));
+  session.remediationVerification = {
+    tree_fingerprint: treeFingerprint,
+    known_ids: concern_ids.filter((id) => reported.has(id)),
+    firing_ids: stillFiringIds({
+      reported,
+      current: currentConcerns.map((c) => ({
+        key: concernKeyOf(c),
+        site: siteOf(c, read),
+        line: c.location.line,
+      })),
+      siteById: session.siteById,
+    }),
+    resolved: [...resolved],
+    remaining: [...remaining],
+    unverifiable: unverifiable.map((u) => u.concern_id),
+    unproven: unproven.map((u) => u.concern_id),
+    regressions: [...regressions],
+  };
+
   // deterministic confidence from the evidence on hand.
   const confidence = computeConfidence({
     verified,
@@ -327,11 +415,13 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
       "(or whose check no static rule reads) is in `unproven`, never `resolved`, with `verified` " +
       "false. Also reports `regressions` — NEW concern " +
       "ids the fix introduced that were not in the pre-fix scan: when `has_regressions` is true the " +
-      "PR must be labelled `needs-human` and the new concerns listed. Finally returns a deterministic " +
+      "fix traded one defect for another — rework it (the push is refused while it stands). Finally returns a deterministic " +
       "`confidence` (high/medium/low) computed from the verification evidence (verified + no " +
       "regressions + plan idempotency + blast radius + cost direction) — render it as a PR label/badge. " +
-      "Call this AFTER pushing the fix branch and build the PR's Validation section from its result — do " +
-      "NOT eyeball a scan or self-report resolution. A concern may be listed as ✓ resolved only if it " +
+      "Call this after committing the fix and BEFORE pushing: push_branch and create_pull_request refuse " +
+      "a fix whose re-scan has not come back clean (no `remaining`, no `unverifiable`, no `regressions`) on " +
+      "the exact tree being shipped, so edit again and you must re-run it. Build the PR's Validation section " +
+      "from its result — do NOT eyeball a scan or self-report resolution. A concern may be listed as ✓ resolved only if it " +
       "appears in `resolved`.",
     parameters: TerraformVerifyRemediationParams,
     execute: execute(async (input) => runVerifyRemediation(ctx, input)),
