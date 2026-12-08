@@ -1,10 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { WALK_SKIP_DIRS, walkFilesBySuffixDetailed } from "#app/mcp/modules";
-import { run } from "#app/mcp/terraform/subprocess";
 import type { SourceFile } from "#app/mcp/terraform/tree";
-import { isolatedGitEnv } from "#app/utils/gitExec";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /**
  * Fingerprints of the Terraform tree on disk. Kept apart from `workspace.ts` (re-exported
@@ -114,16 +114,48 @@ class FingerprintHash {
   }
 }
 
-/** git's own configuration can run a program (`core.fsmonitor`, a hooks path); none of it is wanted here */
-const GIT_HARDENING = {
+/**
+ * git's own configuration can run a program (`core.fsmonitor`, a hooks path); none of it is wanted
+ * here. Applied as command-line configuration, which nothing in a repository's `.git/config` can
+ * override, together with `safe.directory` for a checkout another user owns (a container job).
+ */
+const GIT_CONFIG: Record<string, string> = {
   "core.fsmonitor": "false",
   "core.hooksPath": "/dev/null",
   "core.untrackedCache": "false",
+  "safe.directory": "*",
 };
 
-/** `git args` in `cwd` with the user and system configuration off and the program-running keys disabled */
-function gitIn(cwd: string, args: string[]) {
-  return run("git", args, cwd, isolatedGitEnv({ config: GIT_HARDENING }));
+/** a git call's environment: nothing inherited but PATH, the user and system configuration off */
+function gitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...(runnerEnv.PATH !== undefined && { PATH: runnerEnv.PATH }),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_PARAMETERS: "",
+    GIT_CONFIG_COUNT: String(Object.keys(GIT_CONFIG).length),
+  };
+  Object.entries(GIT_CONFIG).forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = key;
+    env[`GIT_CONFIG_VALUE_${i}`] = value;
+  });
+  return env;
+}
+
+/**
+ * `git args` in `cwd`. Kept to `spawnSync` here, not the shared subprocess helper, so that this
+ * module stays light: the Cloud report and the evidence tools import it.
+ */
+function gitIn(cwd: string, args: string[]): { status: number; stdout: string } {
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: gitEnv(),
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 512 * 1024 * 1024,
+    timeout: 120_000,
+  });
+  return { status: r.error ? -1 : (r.status ?? -1), stdout: r.stdout ?? "" };
 }
 
 interface GitListing {
