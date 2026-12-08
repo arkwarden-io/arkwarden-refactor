@@ -57,7 +57,7 @@ const LAST_RELEASE_BEFORE_BREACH: Readonly<Record<string, string>> = {
   "hashicorp/hcp": "0.115.0",
 };
 
-export type SkipReason = "hashicorp-breach-hold" | "too-new" | "publish-date-unknown";
+type SkipReason = "hashicorp-breach-hold" | "too-new" | "publish-date-unknown";
 
 export interface DatedRelease {
   version: string;
