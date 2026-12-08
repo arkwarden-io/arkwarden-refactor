@@ -69,6 +69,7 @@ import type { Severity } from "#app/mcp/terraform/types";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
+import { needsPermissionLookup } from "#app/utils/config/triggerTrust";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 import { buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
@@ -387,23 +388,29 @@ export function reviewSkipDecision(params: {
   return null;
 }
 
-/** `author_association` values that stand for somebody with a say in the repository. */
-const BINDING_AUTHORS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+/** the repository roles that are write access */
+const WRITE_ROLES: ReadonlySet<string> = new Set(["admin", "maintain", "write"]);
 
 /**
  * May a binding review verdict (APPROVE, REQUEST_CHANGES) be submitted on this pull request?
  * Only when its head is in the repository it is opened against (not a fork, and not a head
- * repository that was deleted) and its author is an owner, member or collaborator. The facts
- * come from the pull request itself. A pull request that cannot be read is refused.
+ * repository that was deleted) and its author can write to it: the owner, or a member or
+ * collaborator whose repository permission the API confirms. `MEMBER` and `COLLABORATOR` alone
+ * are not write access (a read-only organisation member and a triage collaborator hold them),
+ * the same rule `triggerTrust.ts` applies to who may start a privileged run. The facts come
+ * from the pull request itself and the permission API; a pull request or permission that
+ * cannot be read is refused.
  */
 async function bindingVerdictAllowed(
   readPr: () => Promise<{
     head: { repo?: { full_name?: string } | null };
     base: { repo?: { full_name?: string } | null };
     author_association?: string;
+    user?: { login?: string | null } | null;
   }>,
   repo: { owner: string; name: string },
   pullNumber: number,
+  permissionOf: (username: string) => Promise<string | undefined>,
 ): Promise<boolean> {
   try {
     const pr = await readPr();
@@ -413,11 +420,22 @@ async function bindingVerdictAllowed(
       log.info(`#${pullNumber} comes from a fork: no binding verdict`);
       return false;
     }
-    if (!BINDING_AUTHORS.has(pr.author_association ?? "")) {
-      log.info(
-        `#${pullNumber} was opened by someone with no standing here (${pr.author_association ?? "unknown"}): no binding verdict`,
-      );
-      return false;
+    const association = pr.author_association ?? "";
+    if (association !== "OWNER") {
+      const login = pr.user?.login;
+      if (!needsPermissionLookup(association) || !login) {
+        log.info(
+          `#${pullNumber} was opened by someone with no standing here (${association || "unknown"}): no binding verdict`,
+        );
+        return false;
+      }
+      const role = await permissionOf(login);
+      if (role === undefined || !WRITE_ROLES.has(role)) {
+        log.info(
+          `#${pullNumber} was opened by a ${association.toLowerCase()} without confirmed write access (${role ?? "permission not readable"}): no binding verdict`,
+        );
+        return false;
+      }
     }
     return true;
   } catch (err) {
@@ -928,7 +946,19 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
       const mayBind =
         wantsBinding && ctx.prApproveEnabled && !openedByThisRun && bound === pull_number
-          ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number)
+          ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number, async (username) => {
+              try {
+                const { data } = await ctx.octokit.rest.repos.getCollaboratorPermissionLevel({
+                  owner: ctx.repo.owner,
+                  repo: ctx.repo.name,
+                  username,
+                });
+                return (data as { role_name?: string }).role_name ?? data.permission;
+              } catch (err) {
+                log.info(`could not read ${username}'s permission (${errorMessage(err)})`);
+                return undefined;
+              }
+            })
           : false;
 
       // skip empty COMMENT reviews before any GitHub call. see reviewSkipDecision
