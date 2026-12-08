@@ -607,7 +607,10 @@ export function PushBranchTool(ctx: GitToolContext) {
         // Remediate-mode guardrail: refuse to push a fix whose ✗→✓ re-scan
         // (terraform_verify_remediation) has not come back clean on THIS tree. No-op
         // outside the modes that fix findings.
-        assertRemediationVerified(ctx);
+        assertRemediationVerified(
+          ctx,
+          () => getPushDestination(branch, ctx.toolState.pushDest).remoteBranch,
+        );
 
         // Refactor-mode guardrail: refuse to push a third-party module adoption
         // when `refactor_source` did not ask for one. Behaviour-altering by

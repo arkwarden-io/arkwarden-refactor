@@ -35,9 +35,9 @@ import {
   parseResourcesWithArgs,
 } from "#app/mcp/terraform/refactor/resources";
 import { planTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
-import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
-import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import {
   type ConstraintChange,
   describeAfter,
@@ -848,15 +848,17 @@ function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boo
  * combined RemediateAndRefactor) and runs at `push_branch` and `create_pull_request`.
  * The recorded result must (a) describe the tree on disk — any edit, or lock file
  * change, after the re-scan makes it stale — (b) cover EVERY concern of the remediation
- * group (or batch) whose branch is being shipped, as the run's scans recorded it, so a
- * re-scan of some other or made-up id cannot pass, and (c) leave nothing `remaining` or
+ * group (or batch) whose recorded branch EXACTLY equals the branch the push writes to (or the
+ * PR is opened from), as the run's scans recorded it, so a re-scan of some other or made-up id
+ * cannot pass — and every concern of the run's groups that sits in a file the branch changed,
+ * so one group's re-scan cannot vouch for another group's file riding in the same diff, and (c) leave nothing `remaining` or
  * `unverifiable` and introduce no regression. Ingested cloud findings only a plan can
  * prove (`unproven`) do not block: the PR is told to say so.
  *
  * Triggered by ANY file changed since the run started, not only Terraform sources: a
  * fix that changes something the fingerprint does not read is still a fix. No-op when
- * nothing changed, and — for the combined verb only — when a scan RAN and no scan of the
- * run ever reported a concern (a clean scan is a pure refactor, which the equivalence
+ * nothing changed, and — for the combined verb only — when terraform_scan RAN over the
+ * full workspace and no scan of the run ever reported a concern (a clean scan is a pure refactor, which the equivalence
  * gate covers instead). A combined run that never scanned is not exempt: it fails closed.
  */
 const VERIFIED_FIX_MODES: ReadonlySet<string> = new Set([
@@ -865,11 +867,39 @@ const VERIFIED_FIX_MODES: ReadonlySet<string> = new Set([
   REMEDIATE_AND_REFACTOR_MODE,
 ]);
 
-/** why the recorded re-scan does not license shipping the tree at `cwd`, or null when it does */
+/** a repo-relative POSIX path, so a scanner's `location.file` and git's changed-file list compare */
+function relativeFile(file: string, cwd: string): string {
+  let f = file.replace(/\\/g, "/");
+  const root = `${cwd.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
+  if (f.startsWith(root)) f = f.slice(root.length);
+  return posix.normalize(f).replace(/^\.\//, "");
+}
+
+/**
+ * The branch names a remediation group may ship from: the `branch` its scan recorded, and —
+ * for the combined verb only, whose prompt names `remediate-refactor/<group-id>` — that branch
+ * under the combined namespace. Exact strings built from the recorded group, never parsed out
+ * of the branch being pushed.
+ */
+function groupBranches(g: { id: string; branch: string }, combined: boolean): string[] {
+  if (!combined) return [g.branch];
+  const own = "remediate/";
+  return [
+    g.branch,
+    `remediate-refactor/${g.id}`,
+    ...(g.branch.startsWith(own) ? [`remediate-refactor/${g.branch.slice(own.length)}`] : []),
+  ];
+}
+
+/** why the recorded re-scan does not license shipping the tree at `cwd`, or null when it does.
+ *  `branch` is the branch the push writes to (or the PR is opened from) and `changed` the files
+ *  changed since the run started. */
 function remediationRefusal(
   session: ReturnType<typeof scanSessionOf>,
   cwd: string,
   branch: string,
+  changed: readonly string[],
+  combined: boolean,
 ): string | null {
   const v = session.remediationVerification;
   if (!v) return "this run changed files but never ran terraform_verify_remediation.";
@@ -879,19 +909,38 @@ function remediationRefusal(
   } catch {
     current = undefined;
   }
-  if (!v.tree_fingerprint || v.tree_fingerprint !== current)
+  if (
+    !v.tree_fingerprint ||
+    isUnfingerprintable(v.tree_fingerprint) ||
+    current === undefined ||
+    isUnfingerprintable(current) ||
+    v.tree_fingerprint !== current
+  )
     return "the tree (or a lock file) changed since terraform_verify_remediation last ran, so that re-scan does not describe what would ship.";
   // the ids this branch must clear: its group (or batch), as the run's scans recorded it
-  const groupId = branch.match(/^(?:remediate|remediate-refactor)\/(.+?)(?:--.+)?$/)?.[1];
-  const group = session.remediationGroups?.find(
-    (g) => g.branch === branch || (groupId !== undefined && g.id === groupId),
-  );
+  const group = session.remediationGroups?.find((g) => groupBranches(g, combined).includes(branch));
   if (!group)
     return `'${branch}' is not the branch of any remediation group a scan of this run reported (use the group's \`branch\`), so no re-scan can be tied to it.`;
   const covered = new Set(v.known_ids);
   const uncovered = group.concern_ids.filter((id) => !covered.has(id));
   if (uncovered.length > 0)
     return `the last terraform_verify_remediation did not cover ${uncovered.length} of the ${group.concern_ids.length} concern(s) of this group (${uncovered.slice(0, 5).join(", ")}): pass the group's concern_ids.`;
+  // and every concern the run saw in a file this branch changed: a re-scan of one group's ids says
+  // nothing about the fix to another group's file the same branch carries
+  // (only concerns some group of the run's scans carries: a below-threshold or suppressed one is no fix to ship)
+  const changedSet = new Set(changed.map((f) => relativeFile(f, cwd)));
+  const reportable = new Set((session.remediationGroups ?? []).flatMap((g) => g.concern_ids));
+  const inChanged = [...(session.concernsById?.values() ?? [])].filter(
+    (c) =>
+      reportable.has(c.id) &&
+      !covered.has(c.id) &&
+      changedSet.has(relativeFile(c.location.file, cwd)),
+  );
+  if (inChanged.length > 0)
+    return `the branch changes file(s) holding ${inChanged.length} concern(s) the last terraform_verify_remediation did not cover (${inChanged
+      .slice(0, 5)
+      .map((c) => c.id)
+      .join(", ")}): verify them too, or leave those files out of this change.`;
   const open = [...v.remaining, ...v.unverifiable];
   if (open.length > 0)
     return `the re-scan did not clear ${open.length} concern(s): ${open.slice(0, 5).join(", ")} (still present, or a scanner that reads them did not run).`;
@@ -900,17 +949,32 @@ function remediationRefusal(
   return null;
 }
 
-export function assertRemediationVerified(ctx: GuardrailContext): void {
+/**
+ * @param pushBranch the branch the push writes to (`push_branch`: the resolved push destination)
+ *   or the PR's head (`create_pull_request`), as a thunk so a run in a mode that needs no
+ *   re-scan resolves nothing. Defaults to the checked-out branch.
+ */
+export function assertRemediationVerified(ctx: GuardrailContext, pushBranch?: () => string): void {
   const mode = runMode(ctx);
   if (!mode || !VERIFIED_FIX_MODES.has(mode)) return;
   const session = scanSessionOf(ctx.toolState);
-  // fail closed: only a scan that actually ran and found nothing makes a combined run a pure refactor
-  if (mode === REMEDIATE_AND_REFACTOR_MODE && hasBaseline(session) && !session.scanReportedConcerns)
+  // fail closed: only terraform_scan itself, run over the full workspace, finding nothing makes a
+  // combined run a pure refactor. A baseline alone (`hasBaseline`) is not enough: a diff-scoped or
+  // agent-supplied findings source sets one without having looked at the whole tree.
+  if (mode === REMEDIATE_AND_REFACTOR_MODE && session.fullScanRan && !session.scanReportedConcerns)
     return;
   const changed = changedFilesSinceRunStart(ctx);
   if (changed.length === 0) return;
-  const branch = gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false }).trim();
-  const why = remediationRefusal(session, ctx.payload.cwd ?? process.cwd(), branch);
+  const branch = (
+    pushBranch?.() ?? gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false })
+  ).trim();
+  const why = remediationRefusal(
+    session,
+    ctx.payload.cwd ?? process.cwd(),
+    branch,
+    changed,
+    mode === REMEDIATE_AND_REFACTOR_MODE,
+  );
   if (why !== null)
     throw new Error(
       `push/PR blocked (remediation verification guardrail): ${why} A fix ships only after ` +

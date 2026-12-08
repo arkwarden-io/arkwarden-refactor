@@ -265,6 +265,11 @@ export interface ScanSession {
   // Remediate+Refactor gate tell a clean-scan pure refactor (nothing to prove ✗→✓) from a
   // run that had a fix to make; a later re-scan that comes back clean must not reset it.
   scanReportedConcerns?: boolean;
+  // true once terraform_scan ITSELF ran over the full workspace (not diff scope) with at least one
+  // scanner running. The only thing that lets a combined run skip the ✗→✓ re-scan as a pure
+  // refactor: a baseline (`hasBaseline`) can come from a diff-scoped or agent-supplied findings
+  // source, which says nothing about the tree as a whole.
+  fullScanRan?: boolean;
   // the remediation groups every scan of the run reported, with the concern ids each must
   // clear: the first sighting of a group (by its branch) wins, so a re-scan after the fix
   // cannot shrink what the push gate demands. A batch branch carries the ids of its groups.

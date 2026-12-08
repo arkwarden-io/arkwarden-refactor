@@ -507,6 +507,13 @@ describe("CreatePullRequestTool", () => {
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 
+  it("tells the remediation gate the branch the pull request is opened from", async () => {
+    const { ctx } = makeToolCtx({ toolState: { selectedMode: "Remediate" } });
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    const head = vi.mocked(assertRemediationVerified).mock.calls.at(-1)?.[1];
+    expect(head?.()).toBe("feature-branch");
+  });
+
   it("opens nothing for a fix whose re-scan has not cleared the pushed tree", async () => {
     const { ctx, octokit } = makeToolCtx({ toolState: { selectedMode: "Remediate" } });
     vi.mocked(assertRemediationVerified).mockImplementationOnce(() => {

@@ -124,6 +124,32 @@ describe("runScan (injected scanners)", () => {
     ]);
   });
 
+  it("records that a full-workspace scan ran, and a diff-scoped one does not", async () => {
+    const cwd = makeDir({ "main.tf": TF });
+    const scanners = (changed: Set<string> | null): ScanScanners => ({
+      runScannersCached: async () => [ranOutcome("trivy", [])],
+      changedTerraformFiles: () => changed,
+    });
+    const full = makeCtx(cwd);
+    await runScan(full, {}, scanners(null));
+    expect(full.toolState.scanSession?.fullScanRan).toBe(true);
+
+    const diff = makeCtx(cwd);
+    await runScan(diff, { scan_scope: "diff" }, scanners(new Set(["main.tf"])));
+    expect(diff.toolState.scanSession?.fullScanRan).toBeUndefined();
+
+    const noScanner = makeCtx(cwd);
+    await runScan(
+      noScanner,
+      {},
+      {
+        runScannersCached: async () => [skipped("trivy", "trivy not installed")],
+        changedTerraformFiles: () => null,
+      },
+    );
+    expect(noScanner.toolState.scanSession?.fullScanRan).toBeUndefined();
+  });
+
   it("keeps only concerns in changed files when the injected differ scopes a diff scan", async () => {
     const cwd = makeDir({ "main.tf": TF, "other.tf": TF });
     const inChanged = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high");

@@ -46,7 +46,7 @@ const mocks = vi.hoisted(() => ({
   // hoisted rather than inlined below because the push-path tests drive this
   // one: they need to make it throw the way the real gate does.
   assertNoForeignDialectIntroduced: vi.fn<(ctx: unknown) => void>(),
-  assertRemediationVerified: vi.fn<(ctx: unknown) => void>(),
+  assertRemediationVerified: vi.fn<(ctx: unknown, pushBranch?: () => string) => void>(),
 }));
 
 vi.mock("node:crypto", async (importOriginal) => {
@@ -1438,6 +1438,9 @@ describe("push_branch tool", () => {
     const result = await runTool(PushBranchTool(featureCtx()), { force: false });
     expect(result.isError).toBeUndefined();
     expect(mocks.assertRemediationVerified).toHaveBeenCalledTimes(1);
+    // the gate is told the branch the push writes to, not left to infer it from HEAD's name
+    const destination = mocks.assertRemediationVerified.mock.calls[0]?.[1];
+    expect(destination?.()).toBe("feature");
   });
 
   it("blocks pushing from a dirty working tree, including the status output", async () => {
