@@ -170,6 +170,85 @@ describe("the tree fingerprints in a git checkout", () => {
     expect(planTreeFingerprint(dir)).toBe(planTreeFingerprint(dir));
   });
 
+  const commit = (dir: string) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "c",
+        "--allow-empty-message",
+      ],
+      { cwd: dir },
+    );
+  const innerRepo = (dir: string, files: Record<string, string>) => {
+    const inner = join(dir, "modules/shared");
+    mkdirSync(inner, { recursive: true });
+    for (const [rel, body] of Object.entries(files)) writeFileSync(join(inner, rel), body);
+    execFileSync("git", ["init", "-q"], { cwd: inner });
+    execFileSync("git", ["add", "-A"], { cwd: inner });
+    commit(inner);
+    return inner;
+  };
+
+  it("reads the Terraform inside a submodule, which the parent lists as a single entry", () => {
+    const dir = repo({ "main.tf": "a\n" });
+    const inner = innerRepo(dir, { "main.tf": "one\n" });
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    expect(execFileSync("git", ["ls-files", "-s"], { cwd: dir, encoding: "utf8" })).toMatch(
+      /^160000 .*modules\/shared$/m,
+    );
+    const first = proofTreeFingerprint(dir);
+    expect(isUnfingerprintable(first)).toBe(false);
+    writeFileSync(join(inner, "main.tf"), "two\n");
+    expect(proofTreeFingerprint(dir)).not.toBe(first);
+  });
+
+  it("moves when a submodule's recorded commit moves, though no file the parent reads did", () => {
+    const dir = repo({ "main.tf": "a\n" });
+    const inner = innerRepo(dir, { "README.md": "docs\n" });
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    const first = proofTreeFingerprint(dir);
+    commit(inner);
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    expect(proofTreeFingerprint(dir)).not.toBe(first);
+  });
+
+  it("reads the Terraform inside a nested repository nobody added to the parent", () => {
+    const dir = repo({ "main.tf": "a\n" });
+    const inner = innerRepo(dir, { "main.tf": "one\n" });
+    const first = proofTreeFingerprint(dir);
+    expect(isUnfingerprintable(first)).toBe(false);
+    writeFileSync(join(inner, "main.tf"), "two\n");
+    expect(proofTreeFingerprint(dir)).not.toBe(first);
+  });
+
+  it("reads an ignored variable file, which a plan reads though no commit carries it", () => {
+    const dir = repo({ "main.tf": "a\n" }, "terraform.tfvars\nnode_modules/\n");
+    writeFileSync(join(dir, "terraform.tfvars"), "n = 1\n");
+    const first = proofTreeFingerprint(dir);
+    expect(planTreeFingerprint(dir)).not.toBe(planTreeFingerprint(repo({ "main.tf": "a\n" })));
+    writeFileSync(join(dir, "terraform.tfvars"), "n = 2\n");
+    expect(proofTreeFingerprint(dir)).not.toBe(first);
+    expect(planTreeFingerprint(dir)).not.toBe(first);
+  });
+
+  it("ignores an ignored Terraform file inside a tool directory", () => {
+    const dir = repo({ "main.tf": "a\n" }, ".terraform/\nnode_modules/\n");
+    const first = proofTreeFingerprint(dir);
+    mkdirSync(join(dir, "node_modules/pkg"), { recursive: true });
+    writeFileSync(join(dir, "node_modules/pkg/main.tf"), "x\n");
+    mkdirSync(join(dir, ".terraform/modules/m"), { recursive: true });
+    writeFileSync(join(dir, ".terraform/modules/m/main.tf"), "x\n");
+    expect(proofTreeFingerprint(dir)).toBe(first);
+  });
+
   it("tells two trees apart when a file body carries the record delimiter", () => {
     const one = repo({ "a.tf": "X\u0000b.tf\u0000Y" });
     const two = repo({ "a.tf": "X", "b.tf": "Y" });
