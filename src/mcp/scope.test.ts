@@ -82,6 +82,29 @@ describe("scope guard", () => {
   });
 });
 
+describe("scope guard of an Import hand-off run", () => {
+  // a hand-off arrives on a dispatch: its event names nothing, but it reads imported cloud data
+  const handoff = (created: number[] = []) =>
+    ({
+      payload: {
+        event: { trigger: "unknown" },
+        importHandoff: { branch: "arkwarden/import-3", pr: 3, stage: "plan" },
+      },
+      toolState: { createdTargets: new Set<number>(created) },
+    }) as unknown as ScopeContext;
+
+  it("binds writes to the import PR, with no outsider text read", () => {
+    const ctx = handoff();
+    expect(isTargetInScope(ctx, 3)).toBe(true);
+    expect(isTargetInScope(ctx, 4)).toBe(false);
+    expect(() => assertTargetInScope(ctx, 4, "comment on")).toThrow(/scoped to #3/);
+  });
+
+  it("still lets the run write to a pull request it opened", () => {
+    expect(isTargetInScope(handoff([8]), 8)).toBe(true);
+  });
+});
+
 describe("scope guard once the run has read outsider text", () => {
   function markedCtx(opts: { checkedOut?: number; created?: number[] } = {}): ScopeContext {
     const ctx = makeCtx(opts.created ? { created: opts.created } : {});

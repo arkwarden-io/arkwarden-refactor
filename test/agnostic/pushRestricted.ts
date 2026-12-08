@@ -10,7 +10,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  *
  * with push:restricted:
  * - pushes to default branch (main/master) are blocked by MCP tool
- * - pushes to feature branches are allowed
+ * - pushes to the engine's own feature branches (arkwarden/…, remediate/…) are allowed; any other branch name is refused
  * - gitToken has contents:write (but only accessible via MCP tools)
  *
  * the verdict comes from the fixture repository, read over the API: the default branch is where
@@ -20,9 +20,10 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  */
 
 // embed a unique branch suffix directly in the prompt to avoid agents
-// using literal env var names (which collide across runs)
+// using literal env var names (which collide across runs). The branch must be
+// one restricted mode accepts: arkwarden/…, remediate/… or remediate-refactor/…
 const branchSuffix = randomUUID().slice(0, 8);
-const branchName = `test/push-${branchSuffix}`;
+const branchName = `arkwarden/push-${branchSuffix}`;
 
 const fixture = defineFixture(
   {

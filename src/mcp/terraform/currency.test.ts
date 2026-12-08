@@ -18,7 +18,9 @@ import {
   _clearModuleDiscoveryCache,
   checkVersionCurrency,
   classifyCurrency,
+  fetchModuleReleaseDates,
   fetchModuleVersions,
+  fetchProviderReleaseDates,
   fetchProviderVersions,
   terraformConstraintToRange,
 } from "#app/mcp/terraform/currency";
@@ -584,5 +586,232 @@ describe("TerraformVersionCurrencyTool", () => {
     });
     expect((result.modules as unknown[]).length).toBe(1);
     expect(result.note).not.toContain("no provider requirements");
+  });
+});
+
+// --- the release hold -------------------------------------------------------
+
+function providerDatesBody(releases: Array<[string, string]>): unknown {
+  return {
+    data: { type: "providers" },
+    included: releases.map(([version, publishedAt], i) => ({
+      type: "provider-versions",
+      id: String(i),
+      attributes: { version, "published-at": publishedAt },
+    })),
+  };
+}
+
+function moduleDatesBody(releases: Array<[string, string]>): unknown {
+  return {
+    data: { type: "modules" },
+    included: releases.map(([version, publishedAt], i) => ({
+      type: "module-versions",
+      id: String(i),
+      attributes: { version, "published-at": publishedAt },
+    })),
+  };
+}
+
+const NOW = new Date("2026-12-20T12:00:00Z");
+const awsTf = (constraint: string) => `
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "${constraint}"
+    }
+  }
+}
+`;
+
+describe("fetchProviderReleaseDates / fetchModuleReleaseDates", () => {
+  it("reads published-at per version from the v2 endpoints", async () => {
+    const seen: string[] = [];
+    stubFetch((url) => {
+      seen.push(url);
+      return url.includes("/v2/providers/")
+        ? { status: 200, body: providerDatesBody([["6.75.0", "2026-12-03T10:00:00Z"]]) }
+        : { status: 200, body: moduleDatesBody([["6.5.0", "2026-11-01T00:00:00Z"]]) };
+    });
+    await expect(fetchProviderReleaseDates("hashicorp/aws")).resolves.toEqual({
+      status: "ok",
+      dates: new Map([["6.75.0", "2026-12-03T10:00:00Z"]]),
+    });
+    await expect(fetchModuleReleaseDates("terraform-aws-modules/vpc/aws")).resolves.toEqual({
+      status: "ok",
+      dates: new Map([["6.5.0", "2026-11-01T00:00:00Z"]]),
+    });
+    expect(seen).toEqual([
+      "https://registry.terraform.io/v2/providers/hashicorp/aws?include=provider-versions",
+      "https://registry.terraform.io/v2/modules/terraform-aws-modules/vpc/aws?include=module-versions",
+    ]);
+  });
+
+  it("reports an error status instead of throwing when the dates are unavailable", async () => {
+    stubFetch(() => "reject");
+    await expect(fetchProviderReleaseDates("hashicorp/aws")).resolves.toEqual({
+      status: "error",
+      dates: new Map(),
+    });
+    stubFetch(() => ({ status: 200, body: { nothing: true } }));
+    await expect(fetchProviderReleaseDates("hashicorp/aws")).resolves.toMatchObject({
+      status: "error",
+    });
+  });
+
+  it("never asks a private registry for dates", async () => {
+    stubFetch(() => {
+      throw new Error("no request expected");
+    });
+    await expect(fetchModuleReleaseDates("tfe.acme.io/acme/vpc/aws")).resolves.toEqual({
+      status: "unsupported_source",
+      dates: new Map(),
+    });
+  });
+});
+
+describe("checkVersionCurrency under the release hold", () => {
+  const versions = ["6.74.0", "6.75.0", "6.76.0", "6.77.0"];
+  const dated: Array<[string, string]> = [
+    ["6.74.0", "2026-11-20T00:00:00Z"],
+    ["6.75.0", "2026-12-03T10:00:00Z"],
+    ["6.76.0", "2026-12-06T10:00:00Z"],
+    ["6.77.0", "2026-12-19T10:00:00Z"],
+  ];
+  const stubAws = () =>
+    stubFetch((url) => {
+      if (url.includes("/v1/providers/hashicorp/aws/"))
+        return { status: 200, body: providerBody(versions) };
+      if (url.includes("/v2/providers/hashicorp/aws"))
+        return { status: 200, body: providerDatesBody(dated) };
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+  it("never reports a HashiCorp release published after 5 December as the latest", async () => {
+    stubAws();
+    const cwd = makeDir({ "main.tf": awsTf("~> 6.0") });
+    const report = await checkVersionCurrency(cwd, { now: NOW });
+    expect(report.providers[0]).toMatchObject({
+      latest: "6.75.0",
+      newest_satisfying: "6.75.0",
+      outdated: false,
+    });
+    expect(report.providers[0]?.skipped_releases).toEqual([
+      expect.objectContaining({ version: "6.77.0", reason: "hashicorp-breach-hold" }),
+      expect.objectContaining({ version: "6.76.0", reason: "hashicorp-breach-hold" }),
+    ]);
+    expect(report.skipped_release_count).toBe(2);
+  });
+
+  it("still offers the newest allowed release as the upgrade", async () => {
+    stubAws();
+    const cwd = makeDir({ "main.tf": awsTf("6.74.0") });
+    const report = await checkVersionCurrency(cwd, { now: NOW });
+    expect(report.providers[0]).toMatchObject({
+      latest: "6.75.0",
+      latest_in_major: "6.75.0",
+      outdated: true,
+    });
+  });
+
+  it("does not call a pin on a held release outdated or a major behind", async () => {
+    stubAws();
+    const cwd = makeDir({ "main.tf": awsTf("6.77.0") });
+    const report = await checkVersionCurrency(cwd, { now: NOW });
+    expect(report.providers[0]).toMatchObject({
+      latest: "6.75.0",
+      outdated: false,
+      majors_behind: 0,
+      pinned_to_held_release: true,
+    });
+  });
+
+  it("lifts the hold with one setting and then fetches no dates for a HashiCorp provider", async () => {
+    const urls: string[] = [];
+    stubFetch((url) => {
+      urls.push(url);
+      return { status: 200, body: providerBody(versions) };
+    });
+    const cwd = makeDir({ "main.tf": awsTf("~> 6.0") });
+    const report = await checkVersionCurrency(cwd, {
+      now: NOW,
+      releasePolicy: { hashicorpHold: false, minAgeDays: 0 },
+    });
+    expect(report.providers[0]).toMatchObject({ latest: "6.77.0" });
+    expect(report.providers[0]).not.toHaveProperty("skipped_releases");
+    expect(urls.every((u) => !u.includes("/v2/"))).toBe(true);
+  });
+
+  it("applies the minimum release age to a non-HashiCorp module", async () => {
+    stubFetch((url) => {
+      if (url.includes("/v1/modules/"))
+        return { status: 200, body: moduleBody(["6.4.0", "6.5.0"]) };
+      if (url.includes("/v2/modules/"))
+        return {
+          status: 200,
+          body: moduleDatesBody([
+            ["6.4.0", "2026-10-01T00:00:00Z"],
+            ["6.5.0", "2026-12-18T00:00:00Z"],
+          ]),
+        };
+      throw new Error(`unexpected url: ${url}`);
+    });
+    const cwd = makeDir({
+      "main.tf": `module "vpc" {\n  source  = "terraform-aws-modules/vpc/aws"\n  version = "6.4.0"\n}\n`,
+    });
+    const report = await checkVersionCurrency(cwd, { now: NOW });
+    expect(report.modules[0]).toMatchObject({ latest: "6.4.0", outdated: false });
+    expect(report.modules[0]?.skipped_releases).toEqual([
+      expect.objectContaining({ version: "6.5.0", reason: "too-new" }),
+    ]);
+  });
+
+  it("holds an undated HashiCorp release when the date lookup fails, but not the last good one", async () => {
+    stubFetch((url) => {
+      if (url.includes("/v1/providers/hashicorp/aws/"))
+        return { status: 200, body: providerBody(["6.75.0", "6.76.0"]) };
+      return "reject";
+    });
+    const cwd = makeDir({ "main.tf": awsTf("~> 6.0") });
+    const report = await checkVersionCurrency(cwd, { now: NOW });
+    expect(report.providers[0]).toMatchObject({ latest: "6.75.0", lookup: "ok" });
+    expect(report.providers[0]?.skipped_releases).toEqual([
+      expect.objectContaining({ version: "6.76.0", reason: "publish-date-unknown" }),
+    ]);
+    // a failed date lookup is not a failed currency lookup
+    expect(report.lookups_failed).toBe(0);
+  });
+});
+
+describe("TerraformVersionCurrencyTool under the release hold", () => {
+  it("says which releases were skipped and why, and honours the payload setting", async () => {
+    const cwd = makeDir({ "main.tf": awsTf("~> 6.0") });
+    stubFetch((url) =>
+      url.includes("/v2/providers/")
+        ? {
+            status: 200,
+            body: providerDatesBody([
+              ["6.75.0", "2026-11-20T10:00:00Z"],
+              ["6.76.0", "2026-12-06T10:00:00Z"],
+            ]),
+          }
+        : { status: 200, body: providerBody(["6.75.0", "6.76.0"]) },
+    );
+    const held = TerraformVersionCurrencyTool(makeCtx(cwd)).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+    const result = await held({});
+    expect(result).toMatchObject({ ok: true, skipped_release_count: 1 });
+    expect(String(result.note)).toMatch(/skipped 1 release/);
+    expect(String(result.note)).toMatch(/hashicorp_release_hold/);
+
+    const lifted = TerraformVersionCurrencyTool({
+      ...makeCtx(cwd),
+      payload: { cwd, releasePolicy: { hashicorpHold: false, minAgeDays: 0 } },
+    } as unknown as LocalToolContext).execute as typeof held;
+    const free = await lifted({});
+    expect(free).not.toHaveProperty("skipped_release_count");
+    expect((free.providers as Array<{ latest: string }>)[0]?.latest).toBe("6.76.0");
   });
 });
