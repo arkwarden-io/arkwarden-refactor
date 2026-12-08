@@ -1640,6 +1640,31 @@ describe("refactor proof-EXISTS guardrail (skipping the check is not a way past 
       expect(() => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE))).not.toThrow();
     });
 
+    it("demands the proof for ANY edit once a full scan found nothing to fix (a pure refactor owes one)", () => {
+      // the ✗→✓ gate waves such a run through as a pure refactor; with no relocation this gate
+      // would too, and an arbitrary edit would then ship with neither proof
+      withTree(
+        'resource "aws_s3_bucket" "data" {}',
+        'resource "aws_s3_bucket" "data" { acl = "public-read" }',
+      );
+      const clean = { fullScanRan: true };
+      expect(() => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE, clean))).toThrow(
+        /recorded NO proof/,
+      );
+      const proven = { equivalent: true, uncovered_moves: [], reasons: [] };
+      expect(() =>
+        assertRefactorProofExists(
+          ctx(REMEDIATE_AND_REFACTOR_MODE, { ...clean, refactorEquivalence: proven }),
+        ),
+      ).not.toThrow();
+      // a run that had concerns to fix still owes the proof only for a relocation
+      expect(() =>
+        assertRefactorProofExists(
+          ctx(REMEDIATE_AND_REFACTOR_MODE, { fullScanRan: true, scanReportedConcerns: true }),
+        ),
+      ).not.toThrow();
+    });
+
     it("refuses a run that relocated an address with nothing to prove it", () => {
       withTree('resource "aws_s3_bucket" "data" {}', MOVE);
       const run = () => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE));

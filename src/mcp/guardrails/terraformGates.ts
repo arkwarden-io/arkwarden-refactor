@@ -867,6 +867,15 @@ const VERIFIED_FIX_MODES: ReadonlySet<string> = new Set([
   REMEDIATE_AND_REFACTOR_MODE,
 ]);
 
+/**
+ * A combined run with nothing to fix. Fail closed: only terraform_scan itself, run over the full
+ * workspace, finding nothing makes it one. A baseline alone (`hasBaseline`) is not enough: a
+ * diff-scoped or agent-supplied findings source sets one without having looked at the whole tree.
+ */
+function isPureRefactorRun(session: ReturnType<typeof scanSessionOf>): boolean {
+  return session.fullScanRan === true && !session.scanReportedConcerns;
+}
+
 /** a repo-relative POSIX path, so a scanner's `location.file` and git's changed-file list compare */
 function relativeFile(file: string, cwd: string): string {
   let f = file.replace(/\\/g, "/");
@@ -966,8 +975,7 @@ export function assertRemediationVerified(ctx: GuardrailContext, pushBranch?: ()
   // fail closed: only terraform_scan itself, run over the full workspace, finding nothing makes a
   // combined run a pure refactor. A baseline alone (`hasBaseline`) is not enough: a diff-scoped or
   // agent-supplied findings source sets one without having looked at the whole tree.
-  if (mode === REMEDIATE_AND_REFACTOR_MODE && session.fullScanRan && !session.scanReportedConcerns)
-    return;
+  if (mode === REMEDIATE_AND_REFACTOR_MODE && isPureRefactorRun(session)) return;
   const changed = changedFilesSinceRunStart(ctx);
   if (changed.length === 0) return;
   const branch = (
@@ -1050,17 +1058,21 @@ export function assertRefactorProofExists(ctx: GuardrailContext): void {
   );
   if (changed.length === 0) return;
 
-  // The combined verb fires on the RELOCATION, not on the edit — see above.
+  // The combined verb fires on the RELOCATION, not on the edit — see above: a fix legitimately changes
+  // behaviour, so an edit alone owes no equivalence. Except in a run with nothing to fix: the
+  // ✗→✓ gate waves it through as a pure refactor on the strength of that, so every edit is the
+  // refactor, and a refactor with no proof is exactly what this gate refuses in Refactor mode.
   const relocated = combined ? addedMovedBlocks(ctx, changed) : [];
-  if (combined && relocated.length === 0) return;
+  if (combined && relocated.length === 0 && !isPureRefactorRun(session)) return;
 
-  const subject = combined
-    ? `relocated ${relocated.length} resource address(es) — ${relocated
-        .map((m) => `${m.from} → ${m.to}`)
-        .join(", ")} — but recorded NO proof, so nothing establishes that the move is a move ` +
-      "rather than a destroy and recreate"
-    : `${changed.length} Terraform file(s) but recorded NO proof, so there is nothing to ` +
-      "back the equivalence claim a refactor PR makes";
+  const subject =
+    combined && relocated.length > 0
+      ? `relocated ${relocated.length} resource address(es) — ${relocated
+          .map((m) => `${m.from} → ${m.to}`)
+          .join(", ")} — but recorded NO proof, so nothing establishes that the move is a move ` +
+        "rather than a destroy and recreate"
+      : `${changed.length} Terraform file(s) but recorded NO proof, so there is nothing to ` +
+        "back the equivalence claim a refactor PR makes";
 
   throw new Error(
     `push blocked (refactor equivalence guardrail): this run changed ${subject}. ` +
