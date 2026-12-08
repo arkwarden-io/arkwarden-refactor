@@ -122,6 +122,8 @@ export interface ToolState {
   // PR is intentionally NOT recorded here — checkout_pr is agent-controlled, so
   // letting it widen write scope would defeat the guard.
   createdTargets?: Set<number>;
+  // the pull requests (not issues) this run opened: the ones the end-of-run relabel covers
+  createdPullRequests?: Set<number>;
   // PR HEAD sha at checkout time — used to detect new commits pushed during a review
   checkoutSha?: string;
   // commentable lines per file at checkoutSha — captured during checkout_pr so

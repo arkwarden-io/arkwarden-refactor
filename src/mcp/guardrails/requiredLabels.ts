@@ -46,9 +46,16 @@ export function requiredPrLabels(ctx: GuardrailContext): string[] {
  * Adding a label that is already there changes nothing.
  */
 export async function reapplyRequiredPrLabels(ctx: GitHubWriteToolContext): Promise<void> {
-  for (const number of ctx.toolState.createdTargets ?? []) {
-    await enforceRequiredPrLabels(ctx, number);
+  // each PR on its own: one that cannot be labelled (and is closed) must not leave the rest unlabelled
+  const failures: string[] = [];
+  for (const number of ctx.toolState.createdPullRequests ?? []) {
+    try {
+      await enforceRequiredPrLabels(ctx, number);
+    } catch (error) {
+      failures.push(errorMessage(error));
+    }
   }
+  if (failures.length > 0) throw new Error(failures.join("; "));
 }
 
 /**

@@ -105,18 +105,40 @@ describe("enforceRequiredPrLabels", () => {
 describe("reapplyRequiredPrLabels", () => {
   it("labels every PR the run opened with what the evidence requires by now", async () => {
     const { ctx: c, addLabels } = ctx({ escalation: { regressions: 1 } });
-    (c.toolState as { createdTargets?: Set<number> }).createdTargets = new Set([3, 4]);
+    (c.toolState as { createdPullRequests?: Set<number> }).createdPullRequests = new Set([3, 4]);
     await reapplyRequiredPrLabels(c);
     expect(
       addLabels.mock.calls.map((x) => (x[0] as { issue_number: number }).issue_number),
     ).toEqual([3, 4]);
   });
 
+  it("labels the rest when one PR cannot be labelled, then fails naming it", async () => {
+    const { ctx: c, addLabels, update } = ctx({ escalation: { regressions: 1 } });
+    addLabels.mockImplementationOnce(async () => {
+      throw new Error("forbidden");
+    });
+    (c.toolState as { createdPullRequests?: Set<number> }).createdPullRequests = new Set([3, 4]);
+    await expect(reapplyRequiredPrLabels(c)).rejects.toThrow(/#3 was closed again/);
+    expect(
+      addLabels.mock.calls.map((x) => (x[0] as { issue_number: number }).issue_number),
+    ).toEqual([3, 4]);
+    expect(update).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 3, state: "closed" });
+  });
+
+  it("leaves issues the run opened alone", async () => {
+    const { ctx: c, addLabels } = ctx({ escalation: { regressions: 1 } });
+    (c.toolState as { createdTargets?: Set<number> }).createdTargets = new Set([9]);
+    await reapplyRequiredPrLabels(c);
+    expect(addLabels).not.toHaveBeenCalled();
+  });
+
   it("does nothing when the run opened none, or nothing is required", async () => {
     const { ctx: c, addLabels } = ctx({ escalation: { regressions: 1 } });
     await reapplyRequiredPrLabels(c);
     const clean = ctx({});
-    (clean.ctx.toolState as { createdTargets?: Set<number> }).createdTargets = new Set([3]);
+    (clean.ctx.toolState as { createdPullRequests?: Set<number> }).createdPullRequests = new Set([
+      3,
+    ]);
     await reapplyRequiredPrLabels(clean.ctx);
     expect(addLabels).not.toHaveBeenCalled();
     expect(clean.addLabels).not.toHaveBeenCalled();

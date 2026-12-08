@@ -242,6 +242,8 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         // record so the agent may update THIS PR's body / comment on it later even
         // though its number differs from the run's triggering issue_number.
         recordCreatedTarget(ctx, result.data.number);
+        ctx.toolState.createdPullRequests ??= new Set();
+        ctx.toolState.createdPullRequests.add(result.data.number);
 
         // the labels the run's own evidence requires (needs-human, proposed-unproven) are put on
         // by the engine, not left to the model; a PR that cannot carry them is closed again
