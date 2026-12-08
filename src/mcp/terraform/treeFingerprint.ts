@@ -86,7 +86,7 @@ export function isUnfingerprintable(fingerprint: string | undefined): boolean {
  *  the scanners' own (8 deep, 2000 files): a bound here is a refusal to ship, not a coverage
  *  note, and a real monorepo (a Java or JS tree is routinely deeper than 8) must not trip it. */
 export const FINGERPRINT_WALK_MAX_DEPTH = 64;
-export const FINGERPRINT_WALK_FILE_CAP = 100_000;
+const FINGERPRINT_WALK_FILE_CAP = 100_000;
 
 function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
