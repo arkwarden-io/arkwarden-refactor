@@ -225,6 +225,12 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
           url: ctx.mcpServerUrl,
           headers: { Authorization: ARKWARDEN_MCP_AUTH_HEADER },
           timeout: ARKWARDEN_MCP_TOOL_TIMEOUT_MS,
+          // Claude Code defers MCP tools behind tool search once their definitions are
+          // large. A deferred tool the model calls before searching for it has no schema
+          // in context, so the call fails or guesses its arguments. The engine's tools
+          // are the run's whole surface: load them up front. `alwaysLoad` is read per
+          // server by the pinned claude-code (2.1.334, `http` entries included).
+          alwaysLoad: true,
         },
         ...(terraformMcp.kind === "available"
           ? {
