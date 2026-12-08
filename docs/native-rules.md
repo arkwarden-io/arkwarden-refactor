@@ -872,8 +872,9 @@ On 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows t
 repositories — terraform-provider-aws, -azurerm, -google, very likely -hcp, vault, packer and others. The
 leaked credentials apparently include HashiCorp's **release signing key** and the **Terraform Registry sync
 token**. No tampered release has been found. The exposure is the next one: a release that is correctly
-signed and still hostile. HashiCorp has urged users to pause updates. Sources:
-[Aikido](https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk),
+signed and still hostile. HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin,
+[HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844),
+then [Aikido](https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk),
 [StepSecurity's timeline](https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and
 [The Hacker News on HashiCorp's guidance](https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html).
 Every finding below cites them in its help text.
@@ -929,7 +930,14 @@ registry normally carries one `h1:` and many `zh:` hashes and is not reported; n
 constraint admits, on every run. Read from `.github/workflows/*.yml`, `.gitlab-ci.yml`,
 `azure-pipelines.yml` and `.azure-pipelines/`, `bitbucket-pipelines.yml`, `.circleci/config.yml`,
 `Jenkinsfile`, `buildspec.yml`, `.buildkite/pipeline.yml` and `cloudbuild.y(a)ml`; commented-out lines and
-`-upgrade=false` are not reported, and a command continued over lines with `\` is read as one.
+`-upgrade=false` are not reported, and a command continued over lines with `\` is read as one. Global flags and
+wrapper subcommands before `init` are looked through (`terragrunt run-all init -upgrade`,
+`terragrunt run -- init -upgrade`, `terraform -chdir dir init -upgrade`, `-chdir=dir`, `--upgrade`,
+`-upgrade=true`), as is `TF_CLI_ARGS` / `TF_CLI_ARGS_init` set to `-upgrade` with `:` or `=` and any spacing or quotes.
+
+**Silence is not a pass** when the scan did not read everything: a logical line longer than 64 KiB (or more
+than 1,024 continued lines), a pipeline file over 512 KiB, or pipeline files beyond a total budget of 8 MiB.
+The rule then reports a coverage gap naming the files, and the standards report marks it inconclusive.
 
 **Does not assert:** that the step is wrong. A scheduled job that runs `-upgrade` without credentials and opens
 a pull request carrying the new lock file is the sanctioned way to take updates — which is why this is

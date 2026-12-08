@@ -29,7 +29,7 @@ import {
   NATIVE_SOURCE,
 } from "#app/mcp/terraform/nativeRules";
 import { INCIDENT_NOTE } from "#app/mcp/terraform/supplyChainIncident";
-import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { buildConcern, type Concern, type CoverageGap } from "#app/mcp/terraform/types";
 
 /** a non-HCL file: repo-relative posix path and its text. */
 export interface TextFile {
@@ -38,25 +38,39 @@ export interface TextFile {
 }
 
 /** the wait, in days, that clears an auto-merge finding. Matches Refactor's own default. */
-export const SAFE_RELEASE_AGE_DAYS = 7;
+const SAFE_RELEASE_AGE_DAYS = 7;
 
 // --- ci-init-upgrade -------------------------------------------------------
 
 /** continuation lines joined into one logical line, at most. Real pipelines use a handful. */
-const MAX_CONTINUATIONS = 64;
+const MAX_CONTINUATIONS = 1024;
 /** longest logical line examined, in characters; the rest of a longer one is not looked at. */
-const MAX_LOGICAL_LINE = 8 * 1024;
+const MAX_LOGICAL_LINE = 64 * 1024;
+
+/** a scan that did not read everything it was given: the rule reports a coverage gap, not a pass. */
+export interface CiReadState {
+  /** true when the reader skipped CI files (over the per-file size or the total-bytes budget). */
+  ciTruncated?: boolean;
+  /** repo-relative paths of the files skipped, for the gap's reason. */
+  ciSkipped?: readonly string[];
+}
 
 /**
- * A shell line's text with `\`-continued lines joined, each tagged with the line it starts on.
+ * A shell line's text with `\`-continued lines joined, each tagged with the line it starts on, and
+ * the first line a cap cut short (null when nothing was).
  *
  * BOUNDED, because a pipeline file is attacker-writable input to this scan: whether a raw line ends
  * in a backslash is decided once per line (never by re-testing the text joined so far), at most
  * {@link MAX_CONTINUATIONS} lines are joined, and a logical line is cut at {@link MAX_LOGICAL_LINE}.
- * The work is linear in the size of the file.
+ * The work is linear in the size of the file. A cut is never silent: `cutAt` says where, and the
+ * rule turns it into a coverage gap.
  */
-function logicalLines(text: string): { line: number; text: string }[] {
-  const out: { line: number; text: string }[] = [];
+function logicalLines(text: string): {
+  lines: { line: number; text: string }[];
+  cutAt: number | null;
+} {
+  const lines: { line: number; text: string }[] = [];
+  let cutAt: number | null = null;
   const raw = text.split(/\r?\n/);
   for (let i = 0; i < raw.length; i++) {
     const start = i + 1;
@@ -67,16 +81,21 @@ function logicalLines(text: string): { line: number; text: string }[] {
       const current = raw[i] ?? "";
       const continued = current.trimEnd().endsWith("\\");
       const piece = continued ? current.trimEnd().slice(0, -1) : current;
-      if (length < MAX_LOGICAL_LINE) {
-        parts.push(piece.slice(0, MAX_LOGICAL_LINE - length));
-        length += piece.length;
+      if (length < MAX_LOGICAL_LINE) parts.push(piece.slice(0, MAX_LOGICAL_LINE - length));
+      if (length + piece.length > MAX_LOGICAL_LINE) cutAt ??= start;
+      length += piece.length;
+      if (!continued || i + 1 >= raw.length) break;
+      if (++joined >= MAX_CONTINUATIONS) {
+        // the rest of the continued command starts a logical line of its own: a command split
+        // across the join is not seen whole
+        cutAt ??= start;
+        break;
       }
-      if (!continued || i + 1 >= raw.length || ++joined >= MAX_CONTINUATIONS) break;
       i++;
     }
-    out.push({ line: start, text: parts.join(" ") });
+    lines.push({ line: start, text: parts.join(" ") });
   }
-  return out;
+  return { lines, cutAt };
 }
 
 /** drop a ` # comment` tail; a whole-line comment becomes empty. */
@@ -90,44 +109,113 @@ function withoutComment(line: string): string {
 }
 
 const IAC_BINARIES: ReadonlySet<string> = new Set(["terraform", "tofu", "terragrunt"]);
+/** global flags that take their value as the next word (`-chdir dir`), so the word is not a subcommand. */
+const VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "-chdir",
+  "--chdir",
+  "--working-dir",
+  "--terragrunt-working-dir",
+  "--config",
+  "--terragrunt-config",
+  "--tf-path",
+  "--terragrunt-tfpath",
+]);
 const UPGRADE_FLAG = /^--?upgrade(?:=true)?$/;
-const TF_ARGS_ENV = /^TF_CLI_ARGS(?:_init)?[:=]/;
+const TF_ARGS_ENV = /\bTF_CLI_ARGS(?:_init)?\s*[:=]/;
 
 const bare = (token: string): string => token.replace(/^["'`(]+|["'`);,]+$/g, "");
 
+/** the binary a word names (`/usr/bin/terraform`, `"tofu"`, `terraform.exe`), or null. */
+function binaryOf(token: string): string | null {
+  const name = (token.split(/[\\/]/).pop() ?? "").replace(/\.exe$/i, "");
+  return IAC_BINARIES.has(name) ? name : null;
+}
+
 /**
- * Whether one shell line runs `<terraform|tofu|terragrunt> init … -upgrade` or sets
- * `TF_CLI_ARGS[_init]` to include it. Token-based, with no backtracking: the line is cut at
- * `| & ;`, each piece into whitespace-separated words.
+ * Whether one shell line runs `<terraform|tofu|terragrunt> … init … -upgrade` or sets
+ * `TF_CLI_ARGS[_init]` to include it.
+ *
+ * Token-based, one left-to-right pass, no backtracking. Between the binary and `init` anything
+ * goes — global flags (`-chdir=dir`, `-chdir dir`), a wrapper subcommand (`run-all`, `run --`) —
+ * as the regex this replaced allowed. The line is cut at `| & ;` so a second command's `init` or
+ * `-upgrade` is not credited to the first.
  */
 function runsInitUpgrade(code: string): boolean {
+  // the environment form: its value may follow `:`/`=` with spaces and quotes around it. The first
+  // occurrence is enough: any later one's value is a suffix of the first's.
+  const env = TF_ARGS_ENV.exec(code);
+  if (env) {
+    const value = code.slice(env.index + env[0].length);
+    if (value.split(/[\s"'`,]+/).some((t) => UPGRADE_FLAG.test(bare(t)))) return true;
+  }
   for (const piece of code.split(/[|&;]/)) {
-    const tokens = piece
-      .split(/\s+/)
-      .map(bare)
-      .filter((t) => t !== "");
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i] ?? "";
-      if (TF_ARGS_ENV.test(token)) {
-        // the value may start in this token (`TF_CLI_ARGS_init="-upgrade`) or follow it
-        const rest = [token.replace(/^[^:=]*[:=]/, ""), ...tokens.slice(i + 1)];
-        if (rest.some((t) => UPGRADE_FLAG.test(bare(t)))) return true;
+    let state: "start" | "binary" | "init" = "start";
+    let skipNext = false;
+    for (const raw of piece.split(/\s+/)) {
+      const token = bare(raw);
+      if (token === "") continue;
+      if (skipNext) {
+        skipNext = false;
         continue;
       }
-      if (!IAC_BINARIES.has(token.split("/").pop() ?? "")) continue;
-      let j = i + 1;
-      while (j < tokens.length && (tokens[j] ?? "").startsWith("-")) j++; // `-chdir=dir`
-      if (tokens[j] !== "init") continue;
-      if (tokens.slice(j + 1).some((t) => UPGRADE_FLAG.test(t))) return true;
+      if (state === "init") {
+        if (UPGRADE_FLAG.test(token)) return true;
+      } else if (state === "binary") {
+        if (VALUE_FLAGS.has(token)) skipNext = true;
+        else if (token === "init") state = "init";
+      } else if (binaryOf(token) !== null) {
+        state = "binary";
+      }
     }
   }
   return false;
 }
 
-export function scanCiInitUpgrade(ciFiles: readonly TextFile[]): Concern[] {
+const SKIPPED_LISTED = 5;
+
+/** the coverage gap for a rule that reads CI files, or null when every file was read in full. */
+function ciGap(
+  rule: string,
+  cuts: readonly { path: string; line: number }[],
+  state: CiReadState,
+): CoverageGap | null {
+  const skipped = state.ciSkipped ?? [];
+  if (cuts.length === 0 && !state.ciTruncated && skipped.length === 0) return null;
+  const parts: string[] = [];
+  if (cuts.length > 0) {
+    const listed = cuts
+      .slice(0, SKIPPED_LISTED)
+      .map((c) => `${c.path} (line ${c.line})`)
+      .join(", ");
+    parts.push(
+      `${cuts.length} pipeline file(s) have a line or a \`\\\`-continued command longer than the scan ` +
+        `reads (${MAX_LOGICAL_LINE / 1024} KiB, ${MAX_CONTINUATIONS} continued lines), so text was not ` +
+        `examined: ${listed}${cuts.length > SKIPPED_LISTED ? ", …" : ""}`,
+    );
+  }
+  if (state.ciTruncated || skipped.length > 0) {
+    const listed = skipped.slice(0, SKIPPED_LISTED).join(", ");
+    parts.push(
+      `pipeline files were not read because they are over the size limit or the total-bytes budget` +
+        `${skipped.length > 0 ? ` (${skipped.length}: ${listed}${skipped.length > SKIPPED_LISTED ? ", …" : ""})` : ""}`,
+    );
+  }
+  return {
+    check: `${NATIVE_SOURCE}:${rule}`,
+    reason: `${parts.join("; ")} — whether the pipeline is clean was not established`,
+  };
+}
+
+export function scanCiInitUpgrade(
+  ciFiles: readonly TextFile[],
+  state: CiReadState = {},
+): { concerns: Concern[]; gaps?: CoverageGap[] } {
   const concerns: Concern[] = [];
+  const cuts: { path: string; line: number }[] = [];
   for (const file of ciFiles) {
-    for (const { line, text } of logicalLines(file.text)) {
+    const { lines, cutAt } = logicalLines(file.text);
+    if (cutAt !== null) cuts.push({ path: file.path, line: cutAt });
+    for (const { line, text } of lines) {
       const code = withoutComment(text);
       if (!runsInitUpgrade(code)) continue;
       concerns.push(
@@ -151,7 +239,8 @@ export function scanCiInitUpgrade(ciFiles: readonly TextFile[]): Concern[] {
       );
     }
   }
-  return concerns;
+  const gap = ciGap(CI_INIT_UPGRADE, cuts, state);
+  return { concerns, ...(gap ? { gaps: [gap] } : {}) };
 }
 
 // --- auto-merged-provider-updates ------------------------------------------
@@ -194,20 +283,28 @@ function terraformEntries(text: string): { cooldownDays: number }[] | null {
   return out;
 }
 
-function dependabotFindings(updater: readonly TextFile[], ci: readonly TextFile[]): Concern[] {
+function dependabotFindings(
+  updater: readonly TextFile[],
+  ci: readonly TextFile[],
+  cuts: { path: string; line: number }[],
+): { concerns: Concern[]; reachesWorkflows: boolean } {
   const configs = updater.filter((f) => isDependabotConfig(f.path));
   const covered = configs.flatMap((c) =>
     (terraformEntries(c.text) ?? []).map((e) => ({ path: c.path, ...e })),
   );
-  if (covered.length === 0) return [];
+  if (covered.length === 0) return { concerns: [], reachesWorkflows: false };
   // a seven-day cooldown on every terraform entry already waits out a hostile release
-  if (covered.every((e) => e.cooldownDays >= SAFE_RELEASE_AGE_DAYS)) return [];
+  if (covered.every((e) => e.cooldownDays >= SAFE_RELEASE_AGE_DAYS)) {
+    return { concerns: [], reachesWorkflows: false };
+  }
   const config = covered[0]?.path ?? ".github/dependabot.yml";
 
   const concerns: Concern[] = [];
   for (const file of ci) {
     if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file.path)) continue;
-    const lines = logicalLines(file.text).map((l) => ({
+    const read = logicalLines(file.text);
+    if (read.cutAt !== null) cuts.push({ path: file.path, line: read.cutAt });
+    const lines = read.lines.map((l) => ({
       line: l.line,
       text: withoutComment(l.text),
     }));
@@ -235,7 +332,7 @@ function dependabotFindings(updater: readonly TextFile[], ci: readonly TextFile[
       }),
     );
   }
-  return concerns;
+  return { concerns, reachesWorkflows: true };
 }
 
 /** Renovate config: strict JSON first, then JSON5 with comments and trailing commas removed. */
@@ -391,9 +488,21 @@ function renovateFindings(updater: readonly TextFile[]): Concern[] {
   return concerns;
 }
 
-export function scanAutoMergedProviderUpdates(input: {
-  updater: readonly TextFile[];
-  ci: readonly TextFile[];
-}): Concern[] {
-  return [...dependabotFindings(input.updater, input.ci), ...renovateFindings(input.updater)];
+export function scanAutoMergedProviderUpdates(
+  input: {
+    updater: readonly TextFile[];
+    ci: readonly TextFile[];
+  } & CiReadState,
+): { concerns: Concern[]; gaps?: CoverageGap[] } {
+  const cuts: { path: string; line: number }[] = [];
+  const dependabot = dependabotFindings(input.updater, input.ci, cuts);
+  const concerns = [...dependabot.concerns, ...renovateFindings(input.updater)];
+  // workflows are only read when Dependabot is configured for Terraform without a cooldown: a
+  // file the reader skipped matters to this rule only then
+  const gap = ciGap(
+    AUTO_MERGED_PROVIDER_UPDATES,
+    cuts,
+    dependabot.reachesWorkflows ? input : { ciTruncated: false, ciSkipped: [] },
+  );
+  return { concerns, ...(gap ? { gaps: [gap] } : {}) };
 }

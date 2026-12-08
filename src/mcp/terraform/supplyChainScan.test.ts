@@ -131,6 +131,47 @@ describe("supply-chain rules through scanNative", () => {
     expect(inputs.lockWalkTruncated).toBe(false);
   });
 
+  describe("the pipeline-file byte budget", () => {
+    // 17 files of ~500 KB pass the 8 MiB budget on the 17th; none is over the per-file limit
+    const filler = (n: number) => `name: f${n}\n# ${"x".repeat(499_900)}\n`;
+    const workflows = (extra: Record<string, string> = {}) => {
+      const files: Record<string, string> = { "infra/main.tf": MAIN, ...extra };
+      for (let n = 0; n < 17; n++)
+        files[`.github/workflows/a${String(n).padStart(2, "0")}.yml`] = filler(n);
+      return files;
+    };
+
+    it("skips what does not fit, says so, and never counts the silence as a pass", () => {
+      const cwd = repo(workflows({ ".github/workflows/zz.yml": "run: terraform init -upgrade\n" }));
+      const inputs = readSupplyChainInputs(cwd);
+      expect(inputs.ciTruncated).toBe(true);
+      expect(inputs.ciSkipped.length).toBeGreaterThan(0);
+      const out = scanNative(cwd);
+      expect(out.partial?.map((g) => g.check)).toContain("arkwarden:ci-init-upgrade");
+      expect(out.partial?.find((g) => g.check === "arkwarden:ci-init-upgrade")?.reason).toMatch(
+        /\.github\/workflows\//,
+      );
+    });
+
+    it("a file over the per-file limit is also reported, not dropped silently", () => {
+      const cwd = repo({
+        "infra/main.tf": MAIN,
+        ".github/workflows/huge.yml": `# ${"x".repeat(600_000)}\nrun: terraform init -upgrade\n`,
+      });
+      const inputs = readSupplyChainInputs(cwd);
+      expect(inputs.ciSkipped).toEqual([".github/workflows/huge.yml"]);
+      expect(scanNative(cwd).partial?.map((g) => g.check)).toContain("arkwarden:ci-init-upgrade");
+    });
+
+    it("has no gap when every pipeline file was read", () => {
+      const cwd = repo({ "infra/main.tf": MAIN, ".github/workflows/a.yml": "name: a\n" });
+      expect(readSupplyChainInputs(cwd).ciTruncated).toBe(false);
+      expect(scanNative(cwd).partial?.map((g) => g.check) ?? []).not.toContain(
+        "arkwarden:ci-init-upgrade",
+      );
+    });
+  });
+
   describe("the advisory dated by git", () => {
     const random = `provider "registry.terraform.io/hashicorp/random" {\n  version = "3.8.1"\n  hashes = ["h1:a=", "h1:b="]\n}\n`;
     function committed(date: string): string {

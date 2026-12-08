@@ -33,7 +33,9 @@ export const LAST_RELEASE_BEFORE_BREACH: Readonly<Record<string, string>> = {
 };
 
 /** Where the claims in the findings come from; quoted in every finding's help text. */
-export const INCIDENT_SOURCES = [
+const INCIDENT_SOURCES = [
+  // HashiCorp's own bulletin first: the primary source, published 7 December 2026
+  "https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844",
   "https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk",
   "https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline",
   "https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html",
@@ -45,8 +47,9 @@ export const INCIDENT_NOTE =
   "workflows to twelve HashiCorp repositories, apparently taking the release signing key and the " +
   "Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still " +
   "hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. " +
-  `Sources: Aikido (${INCIDENT_SOURCES[0]}), StepSecurity (${INCIDENT_SOURCES[1]}) and The Hacker ` +
-  `News on HashiCorp's guidance (${INCIDENT_SOURCES[2]}).`;
+  `Sources: HashiCorp's own bulletin HCSEC-2026-64 (${INCIDENT_SOURCES[0]}), then Aikido ` +
+  `(${INCIDENT_SOURCES[1]}), StepSecurity (${INCIDENT_SOURCES[2]}) and The Hacker News on ` +
+  `HashiCorp's guidance (${INCIDENT_SOURCES[3]}).`;
 
 const PUBLIC_HOSTS: ReadonlySet<string> = new Set([
   "registry.terraform.io",

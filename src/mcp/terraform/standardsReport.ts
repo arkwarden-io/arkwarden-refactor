@@ -46,6 +46,8 @@ import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import { hasConvention, type NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
 import {
+  AUTO_MERGED_PROVIDER_UPDATES,
+  CI_INIT_UPGRADE,
   COMMITTED_STATE_FILE,
   IDENTIFIER_STYLE,
   MISSING_PROVIDER_LOCK_FILE,
@@ -638,6 +640,8 @@ export async function standardsReport(
   const stateGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${COMMITTED_STATE_FILE}`);
   const planGap = gaps.find((g) => g.check === PLAN_NAMES_UNPLACED_CHECK);
   const lockGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${MISSING_PROVIDER_LOCK_FILE}`);
+  const ciGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${CI_INIT_UPGRADE}`);
+  const mergeGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${AUTO_MERGED_PROVIDER_UPDATES}`);
   return buildStandardsReport(tree.files, outcome.concerns, {
     blind: [
       ...(schemaGap ? [{ rules: SCHEMA_BACKED_RULES, reason: schemaGap.reason }] : []),
@@ -651,6 +655,9 @@ export async function standardsReport(
       ...(lockGap
         ? [{ rules: [MISSING_PROVIDER_LOCK_FILE, PROVIDER_VERSION_RANGE], reason: lockGap.reason }]
         : []),
+      // a pipeline file was skipped or a line cut short: silence from these two is not a pass
+      ...(ciGap ? [{ rules: [CI_INIT_UPGRADE], reason: ciGap.reason }] : []),
+      ...(mergeGap ? [{ rules: [AUTO_MERGED_PROVIDER_UPDATES], reason: mergeGap.reason }] : []),
     ],
     // `terraform fmt -check` is the only scanner this report runs, because it is
     // the only convention here the CLI adjudicates rather than the native pack.

@@ -25,6 +25,11 @@ export interface SupplyChainInputs {
   lockWalkTruncated: boolean;
   /** CI pipeline definitions. */
   ci: readonly TextFile[];
+  /** true when a pipeline file was not read (over the per-file limit or the total-bytes budget),
+   *  so a rule that argues from what the pipelines do not contain must say so, not pass. */
+  ciTruncated: boolean;
+  /** repo-relative paths of the pipeline files not read. */
+  ciSkipped: readonly string[];
   /** Dependabot and Renovate configuration. */
   updater: readonly TextFile[];
 }
@@ -33,14 +38,20 @@ export const NO_SUPPLY_CHAIN_INPUTS: SupplyChainInputs = {
   lockFiles: new Map(),
   lockWalkTruncated: false,
   ci: [],
+  ciTruncated: false,
+  ciSkipped: [],
   updater: [],
 };
 
 /** a lock file or pipeline file bigger than this is not what it claims to be; skipped, not read. */
 const MAX_FILE_BYTES = 512 * 1024;
 
-/** pipeline files read from one directory; a directory holding more is not a pipeline directory. */
-const MAX_CI_FILES_PER_DIR = 100;
+/**
+ * Total bytes of pipeline files read in one scan. A budget in bytes rather than a count of files:
+ * a count drops files silently and in directory order, which is the order an attacker who adds a
+ * hundred empty workflows controls. When the budget runs out the file is skipped and the scan says so.
+ */
+const MAX_CI_BYTES = 8 * 1024 * 1024;
 
 const CI_FILES = [
   ".gitlab-ci.yml",
@@ -92,18 +103,27 @@ export function readSupplyChainInputs(
   }
 
   const ci: TextFile[] = [];
+  const ciSkipped: string[] = [];
+  let ciBytes = 0;
+  const readCi = (rel: string): void => {
+    const size = snap.size(join(cwd, rel));
+    if (size === null) return;
+    // a file over the per-file limit, or one that would pass the total budget, is skipped — and recorded
+    if (size > MAX_FILE_BYTES || ciBytes + size > MAX_CI_BYTES) {
+      ciSkipped.push(rel);
+      return;
+    }
+    const file = readText(rel);
+    if (!file) return;
+    ciBytes += size;
+    ci.push(file);
+  };
   for (const dir of CI_DIRS) {
-    for (const abs of snap
-      .filesIn(join(cwd, dir), [".yml", ".yaml"])
-      .slice(0, MAX_CI_FILES_PER_DIR)) {
-      const file = readText(`${dir}/${abs.split(/[\\/]/).pop()}`);
-      if (file) ci.push(file);
+    for (const abs of snap.filesIn(join(cwd, dir), [".yml", ".yaml"])) {
+      readCi(`${dir}/${abs.split(/[\\/]/).pop()}`);
     }
   }
-  for (const rel of CI_FILES) {
-    const file = readText(rel);
-    if (file) ci.push(file);
-  }
+  for (const rel of CI_FILES) readCi(rel);
 
   const updater: TextFile[] = [];
   for (const rel of UPDATER_FILES) {
@@ -111,7 +131,14 @@ export function readSupplyChainInputs(
     if (file) updater.push(file);
   }
 
-  return { lockFiles, lockWalkTruncated: walk.truncated !== null, ci, updater };
+  return {
+    lockFiles,
+    lockWalkTruncated: walk.truncated !== null,
+    ci,
+    ciTruncated: ciSkipped.length > 0,
+    ciSkipped,
+    updater,
+  };
 }
 
 /**

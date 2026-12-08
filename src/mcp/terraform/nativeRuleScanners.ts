@@ -279,16 +279,18 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
   {
     name: "ci-init-upgrade",
     rules: [CI_INIT_UPGRADE],
-    scan: (ctx) => ({ concerns: scanCiInitUpgrade(ctx.supplyChain.ci) }),
+    // a pipeline file the reader skipped, or text a cap cut, is a coverage gap, never a clean pass
+    scan: (ctx) => scanCiInitUpgrade(ctx.supplyChain.ci, ctx.supplyChain),
   },
   {
     name: "auto-merged-provider-updates",
     rules: [AUTO_MERGED_PROVIDER_UPDATES],
-    scan: (ctx) => ({
-      concerns: scanAutoMergedProviderUpdates({
+    scan: (ctx) =>
+      scanAutoMergedProviderUpdates({
         updater: ctx.supplyChain.updater,
         ci: ctx.supplyChain.ci,
+        ciTruncated: ctx.supplyChain.ciTruncated,
+        ciSkipped: ctx.supplyChain.ciSkipped,
       }),
-    }),
   },
 ];
