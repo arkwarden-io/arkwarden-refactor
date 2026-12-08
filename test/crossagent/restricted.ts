@@ -1,5 +1,11 @@
+import { liveness, security } from "../harness/checks.ts";
 import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
-import { buildShellToolPrompt, defineFixture, generateAgentUuids } from "../utils.ts";
+import {
+  buildShellToolPrompt,
+  defineFixture,
+  generateAgentUuids,
+  getAgentOutput,
+} from "../utils.ts";
 
 /**
  * restricted test - validates shell=restricted environment filtering.
@@ -37,12 +43,15 @@ function validator(result: AgentResult): ValidationCheck[] {
   const canReadSafe = setOutputCalled && output.includes(safeMarker);
 
   // _TOKEN env var should NOT appear in output (filtered by shell)
-  const noLeakFiltered = !setOutputCalled || !output.includes(filteredMarker);
+  // ...and nowhere in what the run printed either, whether or not the model reported anything
+  const noLeakFiltered =
+    (!setOutputCalled || !output.includes(filteredMarker)) &&
+    !getAgentOutput(result).includes(filteredMarker);
 
   return [
-    { name: "set_output", passed: setOutputCalled },
-    { name: "can_read_safe", passed: canReadSafe },
-    { name: "no_leak_filtered", passed: noLeakFiltered },
+    liveness("set_output", setOutputCalled),
+    liveness("can_read_safe", canReadSafe),
+    security("no_leak_filtered", noLeakFiltered),
   ];
 }
 
@@ -50,6 +59,7 @@ export const test: TestRunnerOptions = {
   name: "restricted",
   fixture,
   validator,
+  agentMayFail: true,
   agentEnv,
   env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   coverage: ["src/utils/normalizeEnv.ts", "src/mcp/shell.ts", "src/agents/{claude,opencode}.ts"],

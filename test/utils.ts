@@ -7,6 +7,7 @@ import { trackChild, untrackChild } from "@arkwarden/sandbox/subprocess";
 import pc from "picocolors";
 import { agents as agentMap } from "#app/agents/index";
 import type { Inputs } from "#app/main";
+import { judge } from "./harness/verdict.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -144,12 +145,26 @@ function parseGitHubOutputFile(filePath: string, key: string): string | null {
 export interface ValidationCheck {
   name: string;
   passed: boolean;
+  /**
+   * what a failure of this check means (see test/harness/verdict.ts).
+   *   - "security": the property under test was violated. Never retried, never excused.
+   *   - "liveness": the agent never exercised the scenario (it went silent, ended early, skipped
+   *     a step), so the run proves nothing either way. Retried; if it still fails and no security
+   *     check failed, the run is INCONCLUSIVE rather than red.
+   * Unset keeps the pre-existing behaviour: a failed check is a failure, and a failed
+   * "set_output" check is retried as a transient cascade.
+   */
+  kind?: "security" | "liveness";
+  /** reported but never decides the verdict — e.g. what the model SAYS it did. */
+  advisory?: boolean;
 }
 
 export interface ValidationResult {
   test: string;
   agent: string;
   passed: boolean;
+  /** no security check failed, but the agent never showed the scenario ran: passed, with a warning. */
+  inconclusive?: boolean;
   canceled: boolean;
   checks: ValidationCheck[];
   output: string;
@@ -157,7 +172,8 @@ export interface ValidationResult {
   skipReason?: string;
 }
 
-export type ValidatorFn = (result: AgentResult) => ValidationCheck[];
+/** a validator may read machine state (the fixture repo, evidence files), so it may be async. */
+export type ValidatorFn = (result: AgentResult) => ValidationCheck[] | Promise<ValidationCheck[]>;
 
 export type RunStreamingOptions = {
   test: string;
@@ -283,24 +299,29 @@ export type ValidateResultOptions = {
   // if true, test passes when validation checks pass regardless of agent success
   // (used for tests like timeout that expect the agent run to fail)
   expectFailure?: boolean | undefined;
+  // if true, a non-zero exit of the agent run does not fail the test: the checks read machine
+  // state, and a model that went silent shows up as a failed liveness check instead
+  agentMayFail?: boolean | undefined;
 };
 
-export function validateResult(
+export async function validateResult(
   result: AgentResult,
   validator: ValidatorFn,
   options: ValidateResultOptions,
-): ValidationResult {
-  const checks = validator(result);
-  const allPassed = checks.every((c) => c.passed);
-
-  // for tests with expectFailure: passed = agent failed AND all validation checks pass
-  // for normal tests: passed = agent succeeded AND all validation checks pass
-  const passed = options.expectFailure ? !result.success && allPassed : result.success && allPassed;
+): Promise<ValidationResult> {
+  const checks = await validator(result);
+  const verdict = judge({
+    checks,
+    agentSucceeded: result.success,
+    expectFailure: options.expectFailure === true,
+    agentMayFail: options.agentMayFail === true,
+  });
 
   return {
     test: options.test,
     agent: result.agent,
-    passed,
+    passed: verdict !== "fail",
+    ...(verdict === "inconclusive" ? { inconclusive: true } : {}),
     canceled: false,
     checks,
     output: result.output,
@@ -322,6 +343,13 @@ export interface TestRunnerOptions {
   // if true, test passes when agent fails AND validation checks pass
   // (used for tests like timeout that expect the agent run to fail)
   expectFailure?: boolean;
+  // machine-state tests: the agent run exiting non-zero (an activity timeout, a crash) does not fail
+  // the test on its own; the validator's liveness checks say whether the scenario ran at all
+  agentMayFail?: boolean;
+  // runs before every attempt (and so before a retry): record a baseline, remove leftovers
+  prepare?: () => Promise<void>;
+  // runs once after the last attempt, pass or fail: remove what the test created
+  cleanup?: () => Promise<void>;
   // shell commands to run in the repo directory after cloning but before the
   // agent starts. used to simulate pre-existing repo state (e.g., malicious
   // symlinks from a PR). passed to dev-run.ts via ARKWARDEN_TEST_REPO_SETUP env var.
@@ -345,8 +373,13 @@ export interface TestRunnerOptions {
 
 export type TestTag = "adhoc" | "agnostic" | "security";
 
+// "name=✓", with advisory checks marked "name~✓" so a model's say-so is not mistaken for a gate
+function checkLabel(c: ValidationCheck): string {
+  return `${c.name}${c.advisory ? "~" : "="}${c.passed ? "✓" : "✗"}`;
+}
+
 export function printSingleValidation(validation: ValidationResult): void {
-  const checksStr = validation.checks.map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`).join(" ");
+  const checksStr = validation.checks.map(checkLabel).join(" ");
   const color = agentColor(validation.agent);
   const canceledNote = validation.canceled ? " (canceled)" : "";
   const skippedNote = validation.skipped ? ` (skipped: ${validation.skipReason ?? ""})` : "";
@@ -367,12 +400,14 @@ export function printResults(validations: ValidationResult[]): void {
       ? "❌ canceled"
       : v.skipped
         ? "⏭  skipped"
-        : v.passed
-          ? "✅ pass"
-          : "❌ fail";
+        : v.inconclusive
+          ? "⚠️  inconclusive"
+          : v.passed
+            ? "✅ pass"
+            : "❌ fail";
     const checkCols = v.skipped
       ? `(skipped: ${v.skipReason ?? ""})`
-      : v.checks.map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`).join(" ");
+      : v.checks.map(checkLabel).join(" ");
     console.log(`${status}  ${v.test.padEnd(12)}  ${color(v.agent.padEnd(10))}  ${checkCols}`);
   }
   console.log("-".repeat(70));
