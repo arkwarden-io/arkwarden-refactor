@@ -67,31 +67,27 @@ function treeFingerprintOrUnreadable(cwd: string): string {
 }
 
 /**
- * The concerns of the run's scans the re-scan saw STILL firing. A key is (scanner, rule, file), so
- * two concerns of one rule in one file share it: one fixed and one not would leave the key present
- * and read BOTH as firing, hiding the fix. A concern counts as firing only where it was seen: the
- * rule still fires on the resource it was reported on. A concern with no recorded site counts only
- * when it is the one concern of its key the run reported, so the key cannot be hiding another's fix.
+ * The concerns of the run's scans the re-scan saw STILL firing, each PROVEN present where it was
+ * reported. The line-independent key (scanner, rule, file) is never enough: two concerns of one rule
+ * in one file share it, so with one fixed and one not the key is present and would read both as
+ * firing, hiding the fix. A concern counts only if the rule still fires on the resource it was
+ * reported on, or — with no resource recorded for it — on the very line it was reported on. Anything
+ * else is not proven present, which only ever makes the push gate stricter.
  */
 function stillFiringIds(params: {
   reported: ReadonlyMap<string, Concern>;
-  current: readonly { key: string; site: string | null }[];
+  current: readonly { key: string; site: string | null; line: number | null | undefined }[];
   siteById: ReadonlyMap<string, string | null> | undefined;
 }): string[] {
-  const reportedPerKey = new Map<string, number>();
-  for (const c of params.reported.values()) {
-    const key = concernKeyOf(c);
-    reportedPerKey.set(key, (reportedPerKey.get(key) ?? 0) + 1);
-  }
   const out: string[] = [];
   for (const c of params.reported.values()) {
     const key = concernKeyOf(c);
     const site = params.siteById?.get(c.id) ?? null;
-    const present = params.current.filter((cur) => cur.key === key);
-    const firing =
-      site !== null
-        ? present.some((cur) => cur.site === site)
-        : present.length > 0 && reportedPerKey.get(key) === 1;
+    const firing = params.current.some(
+      (cur) =>
+        cur.key === key &&
+        (site !== null ? cur.site === site : cur.line != null && cur.line === c.location.line),
+    );
     if (firing) out.push(c.id);
   }
   return out;
@@ -176,7 +172,11 @@ export async function runVerifyRemediation(
         site: session.siteById?.get(k.id) ?? null,
         file: reported.get(k.id)?.location.file,
       })),
-      current: currentConcerns.map((c) => ({ key: concernKeyOf(c), site: siteOf(c, read) })),
+      current: currentConcerns.map((c) => ({
+        key: concernKeyOf(c),
+        site: siteOf(c, read),
+        line: c.location.line,
+      })),
       firstSites: session.firstSitesByKey ?? new Map(),
       declared: (file) => new Set(declaredAddresses(read(file) ?? "")),
     }),
@@ -315,7 +315,11 @@ export async function runVerifyRemediation(
     known_ids: concern_ids.filter((id) => reported.has(id)),
     firing_ids: stillFiringIds({
       reported,
-      current: currentConcerns.map((c) => ({ key: concernKeyOf(c), site: siteOf(c, read) })),
+      current: currentConcerns.map((c) => ({
+        key: concernKeyOf(c),
+        site: siteOf(c, read),
+        line: c.location.line,
+      })),
       siteById: session.siteById,
     }),
     resolved: [...resolved],

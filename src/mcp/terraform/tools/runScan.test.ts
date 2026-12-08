@@ -1285,6 +1285,22 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
     expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([onB.id]);
   });
 
+  it("with no resource recorded, counts a concern as firing only on the line it was reported on", async () => {
+    const cwd = makeDir({ "main.tf": "# nothing here\n" });
+    const ctx = makeCtx(cwd);
+    const onA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    const onB = concern("trivy", "AWS-0104", "main.tf", 5, "critical");
+    // an ingested source places no resource, so only the key and the line identify a concern
+    recordConcernKeys(scanSessionOf(ctx.toolState as never), [onA, onB]);
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [onA.id] },
+      { runScanners: async () => [ranOutcome("trivy", [onB])] },
+    );
+    // the rule is still firing in the file (on B), which says nothing about A
+    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([onB.id]);
+  });
+
   it("records a concern that is still firing as remaining", async () => {
     const { session } = await scanThenVerify([egress]);
     expect(session.remediationVerification?.remaining).toEqual([egress.id]);
