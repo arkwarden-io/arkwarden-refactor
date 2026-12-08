@@ -1285,6 +1285,37 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
     expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([onB.id]);
   });
 
+  it("with two concerns on one rule and one resource, one fixed, proves neither present, so the gate does not exempt the fix", async () => {
+    const body = (aOpen: boolean, bOpen: boolean) =>
+      [
+        'resource "aws_security_group" "a" {',
+        `  cidr_a = "${aOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        `  cidr_b = "${bOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        "}",
+        "",
+      ].join("\n");
+    const cwd = makeDir({ "main.tf": body(true, true) });
+    const ctx = makeCtx(cwd);
+    const onA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    const onB = concern("trivy", "AWS-0104", "main.tf", 3, "critical");
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [onA, onB])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    // a is fixed, b is not: one hit remains on the shared resource, which cannot say which concern it is
+    writeFileSync(join(cwd, "main.tf"), body(false, true));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [] },
+      { runScanners: async () => [ranOutcome("trivy", [onB])] },
+    );
+    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([]);
+  });
+
   it("with no resource recorded and the key shared, proves none of the concerns present, even on a matching line", async () => {
     const cwd = makeDir({ "main.tf": "# nothing here\n" });
     const ctx = makeCtx(cwd);
