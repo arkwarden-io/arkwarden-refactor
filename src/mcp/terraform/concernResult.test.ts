@@ -56,6 +56,50 @@ describe("buildConcernResult", () => {
     });
   });
 
+  it("remembers each group's branch and concern ids, and that a scan reported concerns", () => {
+    withTmpCwd((cwd) => {
+      const ctx = fakeCtx();
+      const opts = {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file" as const,
+        autonomyThreshold: "high" as const,
+      };
+      const first = [
+        concern({ id: "a1", location: { file: "a.tf", line: 1 } }),
+        concern({ id: "a2", rule_id: "trivy:AVD-AWS-0090", location: { file: "a.tf", line: 9 } }),
+      ];
+      const { groups } = buildConcernResult(ctx, first, opts);
+      const session = scanSessionOf(ctx.toolState);
+      expect(session.scanReportedConcerns).toBe(true);
+      expect(session.remediationGroups).toEqual([
+        { id: groups[0]?.id, branch: groups[0]?.branch, concern_ids: ["a1", "a2"] },
+      ]);
+      // the re-scan after the fix comes back clean: the group, and the fact that there was
+      // something to fix, are not forgotten
+      buildConcernResult(ctx, [], opts);
+      expect(session.scanReportedConcerns).toBe(true);
+      expect(session.remediationGroups).toHaveLength(1);
+      // and a later sighting of the same branch with other ids never narrows what it must clear
+      buildConcernResult(ctx, [first[0] as Concern], opts);
+      expect(session.remediationGroups?.[0]?.concern_ids).toEqual(["a1", "a2"]);
+    });
+  });
+
+  it("a scan that reported nothing leaves scanReportedConcerns unset", () => {
+    withTmpCwd((cwd) => {
+      const ctx = fakeCtx();
+      buildConcernResult(ctx, [], {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+      });
+      expect(scanSessionOf(ctx.toolState).scanReportedConcerns).toBeUndefined();
+      expect(scanSessionOf(ctx.toolState).baselineConcernKeys).toEqual([]);
+    });
+  });
+
   it("baselineMode 'merge' joins an existing baseline instead of clobbering it", () => {
     withTmpCwd((cwd) => {
       const ctx = fakeCtx();

@@ -333,7 +333,10 @@ async function writeProgress(
     return { body, action: "skipped" };
   }
 
-  const issueNumber = ctx.payload.event.issue_number ?? ctx.toolState.issueNumber;
+  // an Import hand-off reports on its import PR; `toolState.issueNumber` is set by whatever the
+  // agent last read (get_issue, checkout_pr), so it must not choose where a hand-off writes.
+  const issueNumber =
+    ctx.payload.event.issue_number ?? ctx.payload.importHandoff?.pr ?? ctx.toolState.issueNumber;
   const isPlanMode = ctx.toolState.selectedMode === "Plan";
   const apiCtx = { octokit: ctx.octokit, owner: ctx.repo.owner, repo: ctx.repo.name };
 
