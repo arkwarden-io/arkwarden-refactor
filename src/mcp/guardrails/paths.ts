@@ -180,13 +180,51 @@ export function isGuardedMode(ctx: Pick<GuardrailContext, "toolState" | "payload
 }
 
 /**
- * File names a coding agent reads as standing instructions. A write to one is a prompt for
- * the next agent run that opens the directory, so it is never something a carve-out
- * (docs, Terratest) may smuggle in: `docs/arkwarden/**\/*.md` would otherwise admit
- * `docs/arkwarden/AGENTS.md` or `CLAUDE.md`. Only the operator's own `allowed_paths` (or
- * the Terraform default) can allow one.
+ * What a docs or Terratest carve-out never admits, however its glob is spelled: a path with a
+ * dot-directory (`.claude/`, `.cursor/`, `.github/instructions/`, `.windsurf/`, `.terraform/`)
+ * or a dot-file in it, and a markdown file whose name starts like a coding agent's standing
+ * instructions (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.override.md`, `GEMINI.md`,
+ * `copilot-instructions.md`). A write to one is a prompt for the next agent run that opens the
+ * directory, so `docs/arkwarden/**\/*.md` and `modules/**\/README.md` must stay plain
+ * documentation. A deny list rather than a longer allow-list because the dialect has no
+ * negation; it is scoped to the file kinds the carve-outs add, so a Terraform file elsewhere is
+ * unaffected. Matched in both cases, like a protected path.
  */
-const AGENT_INSTRUCTION_FILE = /(^|\/)(agents|claude|gemini|copilot-instructions)\.md$/i;
+const DOCS_DENIED_PATHS = [
+  "**/.*/**/*.md",
+  "**/.*.md",
+  "**/agent*.md",
+  "**/claude*.md",
+  "**/gemini*.md",
+  "**/copilot*.md",
+] as const;
+const TERRATEST_DENIED_PATHS = [
+  "**/.*/**/*_test.go",
+  "**/.*/**/*.tftest.hcl",
+  "**/.*/**/go.mod",
+  "**/.*/**/go.sum",
+  "**/.*_test.go",
+  "**/.*.tftest.hcl",
+] as const;
+
+/** the denials that go with the carve-outs this run has switched on; empty when none is */
+function carveOutDeniedPaths(ctx: GuardrailContext): string[] {
+  return [
+    ...(ctx.payload.docs ? DOCS_DENIED_PATHS : []),
+    ...(resolveToolSelection(ctx.payload).enabled("terratest") ? TERRATEST_DENIED_PATHS : []),
+  ];
+}
+
+/** Whether `path` matches a glob in either case (a deny list is read the way the write gate reads it). */
+function matchesDenied(path: string, globs: readonly string[]): boolean {
+  return (
+    isPathAllowed(path, [...globs]) ||
+    isPathAllowed(
+      path.toLowerCase(),
+      globs.map((g) => g.toLowerCase()),
+    )
+  );
+}
 
 /** the paths the operator allowed (or the Terraform default), before any opt-in carve-out */
 function resolveBaseAllowedPaths(ctx: GuardrailContext): string[] {
@@ -350,13 +388,11 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
 
   const allowed = resolveAllowedPaths(ctx);
   const changed = changedFilesSinceRunStart(ctx);
-  const baseAllowed = resolveBaseAllowedPaths(ctx);
-  // a file only a carve-out admits, and which an agent would read as instructions, is refused
-  const outside = changed.filter(
-    (f) =>
-      !isPathAllowed(f, allowed) ||
-      (AGENT_INSTRUCTION_FILE.test(f) && !isPathAllowed(f, baseAllowed)),
-  );
+  const denied = carveOutDeniedPaths(ctx);
+  // with a carve-out on, an agent's instructions or a file in a dot-directory is refused even
+  // where a glob would admit it (see DOCS_DENIED_PATHS); the same globs are the write gate's
+  // protected list, so the two layers agree
+  const outside = changed.filter((f) => !isPathAllowed(f, allowed) || matchesDenied(f, denied));
   const emitted = outside.filter((f) => isCommittedAsEmitted(ctx, f));
   const violations = outside.filter((f) => !emitted.includes(f));
   if (emitted.length > 0) {
@@ -382,7 +418,7 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
 /** glob patterns marking files the fixer must NEVER auto-modify (prod state,
  * data stores, anything sensitive). The inverse of `allowed_paths`. */
 export function resolveProtectedPaths(ctx: GuardrailContext): string[] {
-  return ctx.payload.protectedPaths ?? [];
+  return [...(ctx.payload.protectedPaths ?? []), ...carveOutDeniedPaths(ctx)];
 }
 
 /**
@@ -407,7 +443,7 @@ export function enforceProtectedPaths(ctx: GuardrailContext): void {
   }
 
   const changed = changedFilesSinceRunStart(ctx);
-  const violations = changed.filter((f) => isPathAllowed(f, protectedGlobs));
+  const violations = changed.filter((f) => matchesDenied(f, protectedGlobs));
   if (violations.length > 0) {
     throw new Error(
       `push blocked (protected-paths guardrail): this run modified files matching the protected_paths globs [${protectedGlobs.join(", ")}], ` +

@@ -104,6 +104,7 @@ import {
   REMEDIATE_MODE,
   recordRemediationPrOpened,
   resolveAllowedPaths,
+  resolveProtectedPaths,
   runStartSha,
   scanDiffForSecrets,
   TERRATEST_ALLOWED_PATHS,
@@ -1881,24 +1882,61 @@ describe("terratest carve-out at push time (narrow)", () => {
   });
 });
 
-describe("agent instruction files are never admitted by a carve-out", () => {
+describe("agent instructions and dot-directories are never admitted by a carve-out", () => {
+  const docs = () => gitCtx({ payload: { docs: true } });
+
   it.each([
     "docs/arkwarden/AGENTS.md",
     "docs/arkwarden/sub/CLAUDE.md",
+    "docs/arkwarden/CLAUDE.local.md",
+    "docs/arkwarden/AGENTS.override.md",
+    "docs/arkwarden/GEMINI.md",
+    "docs/arkwarden/Copilot-Instructions.md",
+    "docs/arkwarden/agent-notes.md",
     "modules/vpc/GEMINI.md",
+    "modules/vpc/claude.md",
+    "docs/arkwarden/.hidden.md",
+    "docs/arkwarden/.claude/notes.md",
+    "modules/.claude/README.md",
+    "modules/vpc/.cursor/README.md",
+    ".github/copilot-instructions.md",
+    ".github/instructions/tf.instructions.md",
+    ".claude/CLAUDE.md",
+    ".windsurf/rules.md",
+    ".cursorrules",
+    ".clinerules",
   ])("refuses %s with docs enabled", (file) => {
     gitStub({ diffNames: `${file}\n` });
-    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
+    expect(() => enforceRemediationPaths(docs())).toThrow(/push blocked/);
+  });
+
+  it("refuses the same files at write time: the write gate's protected list holds the denials", () => {
+    const protectedGlobs = resolveProtectedPaths(docs());
+    for (const file of [
+      "docs/arkwarden/AGENTS.md",
+      "docs/arkwarden/CLAUDE.local.md",
+      "modules/.claude/README.md",
+    ]) {
+      expect(
+        isPathAllowed(file, protectedGlobs) || isPathAllowed(file.toLowerCase(), protectedGlobs),
+      ).toBe(true);
+    }
+    expect(resolveProtectedPaths(gitCtx({}))).toEqual([]);
+  });
+
+  it("refuses a dot-directory test file with the Terratest input on", () => {
+    gitStub({ diffNames: "test/.hidden/x_test.go\n" });
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { terratest: true } }))).toThrow(
       /push blocked/,
     );
   });
 
   it("still allows an ordinary module README and docs page", () => {
     gitStub({ diffNames: "modules/vpc/README.md\ndocs/arkwarden/vpc.md\n" });
-    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).not.toThrow();
+    expect(() => enforceRemediationPaths(docs())).not.toThrow();
   });
 
-  it("lets the operator's own allowed_paths admit one", () => {
+  it("denies nothing when no carve-out is on, so the operator's own allowed_paths decide", () => {
     gitStub({ diffNames: "docs/AGENTS.md\n" });
     expect(() =>
       enforceRemediationPaths(gitCtx({ payload: { allowedPaths: ["docs/**"] } })),
