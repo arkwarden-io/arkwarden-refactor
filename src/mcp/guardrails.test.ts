@@ -368,6 +368,7 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     mode?: string;
     open?: { number: number; ref: string; base?: string; files: string[]; fork?: boolean }[];
     fail?: boolean;
+    failFiles?: boolean;
   }) => {
     const open = opts.open ?? [];
     const list = vi.fn();
@@ -383,6 +384,7 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
             base: BASE,
           }));
       }
+      if (opts.failFiles) throw new Error("secondary rate limit");
       const pr = open.find((p) => p.number === params.pull_number);
       return (pr?.files ?? []).map((filename) => ({ filename }));
     });
@@ -481,12 +483,19 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     expect(paginate).not.toHaveBeenCalled();
   });
 
-  it("fails open, with a warning, when GitHub cannot be asked", async () => {
-    const warning = vi.spyOn(log, "warning").mockImplementation(() => undefined);
+  it("fails closed, surfacing the error, when GitHub cannot be asked", async () => {
     const { ctx } = makeCtx({ fail: true });
-    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
-    expect(warning).toHaveBeenCalledWith(expect.stringMatching(/open PR guardrail skipped/));
-    warning.mockRestore();
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(
+      /open PR guardrail.*could not check whether an open PR already changes these files.*no PR was opened/s,
+    );
+  });
+
+  it("fails closed too when one open PR's files cannot be read", async () => {
+    const { ctx } = makeCtx({
+      open: [{ number: 5, ref: "remediate/other", files: ["env/dev/main.tf"] }],
+      failFiles: true,
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(/secondary rate limit/);
   });
 });
 

@@ -210,8 +210,10 @@ const MAX_OPEN_PRS_COMPARED = 30;
  * file from one base conflict whatever they say, and a run that finds its
  * files taken can still pick work elsewhere.
  *
- * Fails open on an API error — this guards review noise, not infrastructure,
- * and a GitHub hiccup must not throw away a proven change.
+ * Fails CLOSED on an API error: when the open PRs cannot be listed (or one's files cannot be
+ * read) the check cannot say the change is not already proposed, and opening the PR anyway is
+ * exactly the duplicate this guard exists to stop. The error is surfaced, naming the API
+ * failure; the pushed branch is kept, so a re-run after the API recovers opens the PR.
  */
 export async function assertNotAlreadyProposed(
   ctx: OpenPrCapContext,
@@ -260,7 +262,10 @@ export async function assertNotAlreadyProposed(
     }
   } catch (err) {
     if (err instanceof OpenPrOverlapError) throw err;
-    log.warning(`» open PR guardrail skipped — could not list open PRs: ${errorMessage(err)}`);
+    throw new Error(
+      `PR blocked (open PR guardrail): could not check whether an open PR already changes these files (${errorMessage(err)}), so no PR was opened. ` +
+        "Keep the pushed branch and stop; a re-run once the GitHub API answers opens it.",
+    );
   }
 }
 
