@@ -55,7 +55,8 @@ vi.mock("node:crypto", async (importOriginal) => {
 
 // `$async` answers from the same stub as `$`, so a test stubs one git result whichever
 // variant the command runs on; the `$async` spy records which ones ran non-blocking.
-vi.mock("@arkwarden/sandbox/shell", () => ({
+vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/sandbox/shell")>()),
   $: mocks.$,
   $async: vi.fn(async (...args: Parameters<typeof mocks.$>) => mocks.$(...args)),
 }));
@@ -139,16 +140,23 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
   } as unknown as ToolContext;
 }
 
+/** the engine's git adds these to diff, log and show; a table key reads the same with or without them */
+const withoutDiffProgramFlags = (key: string) =>
+  key.replaceAll(" --no-ext-diff", "").replaceAll(" --no-textconv", "");
+
 type DollarResponse = string | (() => string);
 
 /** route `$("git", args)` calls by "cmd arg arg..." key. arrays are consumed
  * in order for repeated identical calls. unknown calls throw loudly. the git
  * tool's hooks override is dropped from the key; security.test.ts asserts it. */
 function dispatch(table: Record<string, DollarResponse | DollarResponse[]>): void {
+  const normalised = Object.fromEntries(
+    Object.entries(table).map(([key, value]) => [withoutDiffProgramFlags(key), value]),
+  );
   mocks.$.mockImplementation((cmd, args) => {
     const hooksOff = args[0] === "-c" && args[1] === "core.hooksPath=/dev/null";
-    const key = `${cmd} ${(hooksOff ? args.slice(2) : args).join(" ")}`;
-    const entry = table[key];
+    const key = withoutDiffProgramFlags(`${cmd} ${(hooksOff ? args.slice(2) : args).join(" ")}`);
+    const entry = normalised[key];
     if (entry === undefined) throw new Error(`unexpected $ call: ${key}`);
     const next = Array.isArray(entry) ? entry.shift() : entry;
     if (next === undefined) throw new Error(`exhausted responses for: ${key}`);

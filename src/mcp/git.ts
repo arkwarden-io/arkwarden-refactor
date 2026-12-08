@@ -3,7 +3,6 @@ import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { $git, $gitFetchWithDeepen } from "@arkwarden/ci/gitAuth";
 import { errorMessage } from "@arkwarden/core/errors";
-import { $, $async } from "@arkwarden/sandbox/shell";
 import { regex } from "arkregex";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -254,11 +253,6 @@ function validateFetchOrigin(ctx: GitToolContext): void {
     );
   }
 }
-
-/** git as the runner's own configuration has it: the `shell: enabled` tier's git tool only. */
-const plainGit = (args: string[], options: Parameters<typeof $>[2]) => $("git", args, options);
-const plainGitAsync = (args: string[], options: Parameters<typeof $async>[2]) =>
-  $async("git", args, options);
 
 const PushBranch = type({
   branchName: type.string
@@ -1684,21 +1678,17 @@ export function GitTool(ctx: GitToolContext) {
       // `git merge-base --is-ancestor` uses exit codes as data: 0 = ancestor,
       // 1 = not-an-ancestor, >1 = real error. Surface the binary answer
       // instead of throwing on exit 1. see #766.
-      // SECURITY: outside `shell: enabled`, run no hooks. this spawn is outside
-      // the restricted shell's sandbox, and the hooks it would run come from
-      // the checkout (a husky/lefthook install in an earlier step points them
-      // at scripts the PR controls).
-      const argv =
-        ctx.payload.shell === "enabled"
-          ? [command, ...args]
-          : ["-c", "core.hooksPath=/dev/null", command, ...args];
-      // SECURITY: outside `shell: enabled` this spawn also ignores the user and
-      // system git config, as every engine git does (see utils/gitExec.ts): an
-      // fsmonitor, a diff or filter driver or a pager in ~/.gitconfig would
-      // otherwise run here, outside the sandbox. `shell: enabled` is the tier that
-      // widens the command surface, so the runner's own git config applies to it.
-      const run = ctx.payload.shell === "enabled" ? plainGit : gitExec;
-      const runAsync = ctx.payload.shell === "enabled" ? plainGitAsync : gitExecAsync;
+      // SECURITY: in EVERY tier, run no hooks and none of the other programs the checkout can
+      // name. this spawn is outside the sandbox, in the action's own PID namespace, and the
+      // hooks it would run come from the checkout (a husky/lefthook install in an earlier
+      // step points core.hooksPath at scripts the PR controls): under `shell: enabled` too, a
+      // hook there could read /proc/<action-pid>/environ. the same goes for the user and
+      // system git config, `core.fsmonitor` and the rest of GIT_PROGRAM_PINS, and any
+      // non-https transport: `gitExec` closes all of them (see utils/gitExec.ts). the sandboxed
+      // shell tool is where a repository's hooks run, inside the namespace.
+      const argv = ["-c", "core.hooksPath=/dev/null", command, ...args];
+      const run = gitExec;
+      const runAsync = gitExecAsync;
       const gitOptions = { log: false };
 
       if (command === "merge-base" && args.includes("--is-ancestor")) {
