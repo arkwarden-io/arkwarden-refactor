@@ -447,6 +447,18 @@ describe("runApplyCommand", () => {
     wroteNothing(calls);
   });
 
+  it("never writes fetched module code, even where the allow-list would admit it", async () => {
+    const path = "envs/.terraform/modules/vpc/main.tf";
+    const { octokit, calls } = github({
+      comments: [suggestion(11, 5, '      version = "~> 5.40"', path)],
+    });
+    expect(await run(octokit)).toMatchObject({
+      kind: "nothing",
+      skipped: [{ reason: "it is a protected path" }],
+    });
+    wroteNothing(calls);
+  });
+
   it("fails, writing nothing, when the pull request's file list cannot be read", async () => {
     const { octokit, calls } = github();
     const inner = calls.paginate.getMockImplementation();

@@ -216,7 +216,7 @@ function carveOutDeniedPaths(ctx: GuardrailContext): string[] {
 }
 
 /** Whether `path` matches a glob in either case (a deny list is read the way the write gate reads it). */
-function matchesDenied(path: string, globs: readonly string[]): boolean {
+export function matchesDenied(path: string, globs: readonly string[]): boolean {
   return (
     isPathAllowed(path, [...globs]) ||
     isPathAllowed(

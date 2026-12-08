@@ -16,6 +16,7 @@
  *     is judged here rather than trusted to name a file the review was about.
  */
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
+import { matchesDenied } from "#app/mcp/guardrails/paths";
 import { isOwnReviewComment, parseCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 
 export interface ReviewCommentLike {
@@ -51,7 +52,7 @@ export interface ApplyScope {
   changedFiles: ReadonlySet<string>;
   /** globs an edit's file must match */
   allowed: readonly string[];
-  /** globs an edit's file must not match */
+  /** globs an edit's file must not match, in either case: the run's protected paths and the vendored-module paths */
   protectedPaths: readonly string[];
 }
 
@@ -73,7 +74,9 @@ export function applyPathRefusal(path: string, scope: ApplyScope): string | unde
   }
   if (!scope.changedFiles.has(path)) return "this pull request does not change that file";
   if (!isPathAllowed(path, [...scope.allowed])) return "it is outside the paths this run may write";
-  if (scope.protectedPaths.length > 0 && isPathAllowed(path, [...scope.protectedPaths])) {
+  // the push path's own matcher: a deny list is read in both cases, so `Modules/x.tf` on a
+  // case-insensitive checkout is the protected `modules/x.tf`
+  if (scope.protectedPaths.length > 0 && matchesDenied(path, scope.protectedPaths)) {
     return "it is a protected path";
   }
   return undefined;

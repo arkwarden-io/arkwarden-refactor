@@ -18,7 +18,7 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
-import { DEFAULT_ALLOWED_PATHS } from "#app/mcp/guardrails/paths";
+import { DEFAULT_ALLOWED_PATHS, VENDORED_MODULE_PATHS } from "#app/mcp/guardrails/paths";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
 import { count } from "#app/mcp/terraform/prose";
 import {
@@ -140,7 +140,8 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
     scope: {
       changedFiles: new Set(files.filter((f) => f.status !== "removed").map((f) => f.filename)),
       allowed: repo.allowedPaths?.length ? repo.allowedPaths : DEFAULT_ALLOWED_PATHS,
-      protectedPaths: repo.protectedPaths ?? [],
+      // the deny lists the push path enforces: protected_paths and fetched module code
+      protectedPaths: [...(repo.protectedPaths ?? []), ...VENDORED_MODULE_PATHS],
     },
   });
   if (edits.length === 0) return { kind: "nothing", skipped };

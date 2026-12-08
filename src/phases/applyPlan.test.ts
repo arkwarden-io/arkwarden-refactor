@@ -121,6 +121,22 @@ describe("planApply — where an edit may land", () => {
     expect(skippedFor("prod/main.tf", scope)).toEqual(["it is a protected path"]);
   });
 
+  it.each(["Prod/main.tf", "PROD/Main.tf", "PROD/sub/x.tf"])(
+    "reads a protected path in either case: %s",
+    (path) => {
+      const scope = { ...SCOPE, changedFiles: new Set([path]), protectedPaths: ["prod/**/*.tf"] };
+      expect(skippedFor(path, scope)).toEqual(["it is a protected path"]);
+    },
+  );
+
+  it("refuses fetched module code, whatever its case", () => {
+    const vendored = ["**/.terraform/modules/**", "**/.external_modules/**"];
+    for (const path of ["a/.terraform/modules/x/main.tf", "a/.Terraform/Modules/x/main.tf"]) {
+      const scope = { ...SCOPE, changedFiles: new Set([path]), protectedPaths: vendored };
+      expect(skippedFor(path, scope)).toEqual(["it is a protected path"]);
+    }
+  });
+
   it("takes a changed, allowed, unprotected file", () => {
     expect(plan([comment({ path: "main.tf" })]).edits).toHaveLength(1);
   });
