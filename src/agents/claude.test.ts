@@ -170,6 +170,8 @@ describe("writeMcpConfig", () => {
           headers: { Authorization: "Bearer ${ARKWARDEN_MCP_TOKEN}" },
           // longer than the server's own 600s cap on a call, so a long checkout is not cut off
           timeout: 660_000,
+          // never deferred behind tool search: the model must see every schema up front
+          alwaysLoad: true,
         },
       });
     } finally {
@@ -197,6 +199,7 @@ describe("writeMcpConfig", () => {
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
         headers: { Authorization: "Bearer ${ARKWARDEN_MCP_TOKEN}" },
         timeout: 660_000,
+        alwaysLoad: true,
       });
     } finally {
       terraformMcpState.resolution = { kind: "disabled" };
@@ -1345,6 +1348,7 @@ describe("claude.run", () => {
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
       headers: { Authorization: "Bearer ${ARKWARDEN_MCP_TOKEN}" },
       timeout: 660_000,
+      alwaysLoad: true,
     });
 
     // flag settings + pretool gate script + stop hook all land in tmpdir
