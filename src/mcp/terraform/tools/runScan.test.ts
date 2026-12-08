@@ -12,6 +12,7 @@ import {
   runVerifyRemediation,
   type VerifyScanners,
 } from "#app/mcp/terraform/tools/verifyRemediation";
+import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import {
   buildConcern,
   type Concern,
@@ -121,6 +122,32 @@ describe("runScan (injected scanners)", () => {
       concernKeyOf(critical),
       concernKeyOf(low),
     ]);
+  });
+
+  it("records that a full-workspace scan ran, and a diff-scoped one does not", async () => {
+    const cwd = makeDir({ "main.tf": TF });
+    const scanners = (changed: Set<string> | null): ScanScanners => ({
+      runScannersCached: async () => [ranOutcome("trivy", [])],
+      changedTerraformFiles: () => changed,
+    });
+    const full = makeCtx(cwd);
+    await runScan(full, {}, scanners(null));
+    expect(full.toolState.scanSession?.fullScanRan).toBe(true);
+
+    const diff = makeCtx(cwd);
+    await runScan(diff, { scan_scope: "diff" }, scanners(new Set(["main.tf"])));
+    expect(diff.toolState.scanSession?.fullScanRan).toBeUndefined();
+
+    const noScanner = makeCtx(cwd);
+    await runScan(
+      noScanner,
+      {},
+      {
+        runScannersCached: async () => [skipped("trivy", "trivy not installed")],
+        changedTerraformFiles: () => null,
+      },
+    );
+    expect(noScanner.toolState.scanSession?.fullScanRan).toBeUndefined();
   });
 
   it("keeps only concerns in changed files when the injected differ scopes a diff scan", async () => {
@@ -1128,5 +1155,215 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
     );
     expect(result.static_proof).toBeUndefined();
     expect(result.unproven_count).toBe(0);
+  });
+});
+
+describe("runVerifyRemediation: the result a push or PR is judged on", () => {
+  const sg = (cidr: string) =>
+    `resource "aws_security_group" "a" {\n  egress {\n    cidr_blocks = ["${cidr}"]\n  }\n}\n`;
+  const egress = concern("trivy", "AWS-0104", "main.tf", 3, "critical");
+
+  async function scanThenVerify(rescan: Concern[]) {
+    const cwd = makeDir({ "main.tf": sg("0.0.0.0/0") });
+    const ctx = makeCtx(cwd);
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [egress])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    writeFileSync(join(cwd, "main.tf"), sg("10.0.0.0/16"));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [egress.id, "an-id-no-scan-reported"] },
+      { runScanners: async () => [ranOutcome("trivy", rescan)] },
+    );
+    return { cwd, session: scanSessionOf(ctx.toolState) };
+  }
+
+  it("records what the re-scan cleared, bound to the tree it read", async () => {
+    const { cwd, session } = await scanThenVerify([]);
+    expect(session.remediationVerification).toMatchObject({
+      known_ids: [egress.id],
+      remaining: [],
+      unverifiable: [],
+      regressions: [],
+      tree_fingerprint: proofTreeFingerprint(cwd),
+    });
+    expect(session.remediationVerification?.resolved).toContain(egress.id);
+    // an edit afterwards leaves the recorded fingerprint behind
+    writeFileSync(join(cwd, "main.tf"), sg("10.1.0.0/16"));
+    expect(proofTreeFingerprint(cwd)).not.toBe(session.remediationVerification?.tree_fingerprint);
+  });
+
+  it("binds no result to a tree that was edited while the re-scan ran", async () => {
+    // the re-scan reads the tree for seconds and a parallel tool call edits it meanwhile: a
+    // fingerprint taken only afterwards would name an edit the scanners never saw
+    const cwd = makeDir({ "main.tf": sg("0.0.0.0/0") });
+    const ctx = makeCtx(cwd);
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [egress])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    writeFileSync(join(cwd, "main.tf"), sg("10.0.0.0/16"));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [egress.id] },
+      {
+        runScanners: async () => {
+          writeFileSync(join(cwd, "main.tf"), sg("0.0.0.0/0"));
+          return [ranOutcome("trivy", [])];
+        },
+      },
+    );
+    const recorded = scanSessionOf(ctx.toolState).remediationVerification;
+    expect(isUnfingerprintable(recorded?.tree_fingerprint)).toBe(true);
+  });
+
+  it("records every concern of the run's scans the re-scan saw still firing, requested or not", async () => {
+    const cwd = makeDir({ "main.tf": sg("0.0.0.0/0"), "vars.tf": 'variable "x" {}\n' });
+    const ctx = makeCtx(cwd);
+    const other = concern("tflint", "terraform_documented_variables", "vars.tf", 1, "low");
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [
+          ranOutcome("trivy", [egress]),
+          ranOutcome("tflint", [other]),
+        ],
+        changedTerraformFiles: () => null,
+      },
+    );
+    writeFileSync(join(cwd, "main.tf"), sg("10.0.0.0/16"));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [egress.id] },
+      { runScanners: async () => [ranOutcome("tflint", [other])] },
+    );
+    const recorded = scanSessionOf(ctx.toolState).remediationVerification;
+    expect(recorded?.firing_ids).toEqual([other.id]);
+    expect(recorded?.resolved).toEqual([egress.id]);
+  });
+
+  it("tells apart two concerns of one rule in one file: only the one still firing is recorded as firing", async () => {
+    const two = (aOpen: boolean, bOpen: boolean) =>
+      [
+        'resource "aws_security_group" "a" {',
+        `  cidr = "${aOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        "}",
+        'resource "aws_security_group" "b" {',
+        `  cidr = "${bOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        "}",
+        "",
+      ].join("\n");
+    const cwd = makeDir({ "main.tf": two(true, true) });
+    const ctx = makeCtx(cwd);
+    const onA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    const onB = concern("trivy", "AWS-0104", "main.tf", 5, "critical");
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [onA, onB])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    // a is fixed, b is not: the rule still fires in the file, on b alone
+    writeFileSync(join(cwd, "main.tf"), two(false, true));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [] },
+      { runScanners: async () => [ranOutcome("trivy", [onB])] },
+    );
+    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([onB.id]);
+  });
+
+  it("with two concerns on one rule and one resource, one fixed, proves neither present, so the gate does not exempt the fix", async () => {
+    const body = (aOpen: boolean, bOpen: boolean) =>
+      [
+        'resource "aws_security_group" "a" {',
+        `  cidr_a = "${aOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        `  cidr_b = "${bOpen ? "0.0.0.0/0" : "10.0.0.0/16"}"`,
+        "}",
+        "",
+      ].join("\n");
+    const cwd = makeDir({ "main.tf": body(true, true) });
+    const ctx = makeCtx(cwd);
+    const onA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    const onB = concern("trivy", "AWS-0104", "main.tf", 3, "critical");
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [onA, onB])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    // a is fixed, b is not: one hit remains on the shared resource, which cannot say which concern it is
+    writeFileSync(join(cwd, "main.tf"), body(false, true));
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [] },
+      { runScanners: async () => [ranOutcome("trivy", [onB])] },
+    );
+    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([]);
+  });
+
+  it("with no resource recorded and the key shared, proves none of the concerns present, even on a matching line", async () => {
+    const cwd = makeDir({ "main.tf": "# nothing here\n" });
+    const ctx = makeCtx(cwd);
+    const onA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    const onB = concern("trivy", "AWS-0104", "main.tf", 5, "critical");
+    // an ingested source places no resource, so only the key and the line identify a concern
+    recordConcernKeys(scanSessionOf(ctx.toolState as never), [onA, onB]);
+    // A was fixed, which moved B up onto the line A had: B is firing, A is not, and a line match
+    // alone would call A firing (and B not)
+    const movedOntoA = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    await runVerifyRemediation(
+      ctx,
+      { concern_ids: [onA.id] },
+      { runScanners: async () => [ranOutcome("trivy", [movedOntoA])] },
+    );
+    expect(scanSessionOf(ctx.toolState).remediationVerification?.firing_ids).toEqual([]);
+  });
+
+  it("with no resource recorded, a concern alone in its key is firing only on the line it was reported on", async () => {
+    const cwd = makeDir({ "main.tf": "# nothing here\n" });
+    const ctx = makeCtx(cwd);
+    const only = concern("trivy", "AWS-0104", "main.tf", 2, "critical");
+    recordConcernKeys(scanSessionOf(ctx.toolState as never), [only]);
+    const run = async (line: number) => {
+      await runVerifyRemediation(
+        ctx,
+        { concern_ids: [] },
+        {
+          runScanners: async () => [
+            ranOutcome("trivy", [concern("trivy", "AWS-0104", "main.tf", line, "critical")]),
+          ],
+        },
+      );
+      return scanSessionOf(ctx.toolState).remediationVerification?.firing_ids;
+    };
+    expect(await run(2)).toEqual([only.id]);
+    // the line shifted: not proven present
+    expect(await run(4)).toEqual([]);
+  });
+
+  it("records a concern that is still firing as remaining", async () => {
+    const { session } = await scanThenVerify([egress]);
+    expect(session.remediationVerification?.remaining).toEqual([egress.id]);
+  });
+
+  it("records a concern the fix introduced as a regression", async () => {
+    const introduced = concern("trivy", "AWS-9999", "main.tf", 1, "high");
+    const { session } = await scanThenVerify([introduced]);
+    expect(session.remediationVerification?.regressions).toEqual([introduced.id]);
   });
 });

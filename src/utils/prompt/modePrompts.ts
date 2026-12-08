@@ -241,20 +241,21 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
  * The prompt a run actually uses. For a pinned mode that ships a vetted standard
  * (the Terraform CI modes in {@link VETTED_MODE_PROMPTS}), the engine owns the
  * prompt: a FREE-FORM workflow prompt is IGNORED (and warned) so it can't steer a
- * managed/CI run — this is the security boundary. Two things are deliberately NOT
- * overridden: the internal JSON dispatch payload (trusted), and a recognised
- * `@arkwarden fix …` command (`isRemediationCommand`) — the comment-driven flow
- * needs the structured command to reach the agent. Otherwise the workflow prompt is
- * used, and is required when no vetted mode supplies one.
+ * managed/CI run — this is the security boundary. That includes a prompt that
+ * happens to contain an `@arkwarden fix …` command: the comment-driven flow reaches
+ * the agent as the command's parsed SCOPE appended to the vetted prompt
+ * (`withCommandScope`), never as the comment's own text, which could carry any
+ * instruction around the command. The internal JSON dispatch payload is deliberately
+ * NOT overridden (trusted). Otherwise the workflow prompt is used, and is required
+ * when no vetted mode supplies one.
  */
 export function resolveEffectivePrompt(
   rawPrompt: string,
   fromJsonPayload: boolean,
   mode: string | undefined,
-  isRemediationCommand: boolean,
 ): string {
   const vetted = mode ? VETTED_MODE_PROMPTS[mode] : undefined;
-  if (!fromJsonPayload && vetted && !isRemediationCommand) {
+  if (!fromJsonPayload && vetted) {
     if (rawPrompt.trim()) {
       log.warning(
         `» ignoring the free-form workflow prompt for pinned mode ${mode} — ${PRODUCT_NAME} uses its built-in standard for this mode (the prompt is Action-owned).`,

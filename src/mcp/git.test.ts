@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   // hoisted rather than inlined below because the push-path tests drive this
   // one: they need to make it throw the way the real gate does.
   assertNoForeignDialectIntroduced: vi.fn<(ctx: unknown) => void>(),
+  assertRemediationVerified: vi.fn<(ctx: unknown, pushBranch?: () => string) => void>(),
 }));
 
 vi.mock("node:crypto", async (importOriginal) => {
@@ -74,6 +75,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertNoUnreviewedMajorBump: vi.fn(),
   assertNoVendoredModuleEdits: vi.fn(),
   assertRefactorEquivalence: vi.fn(),
+  assertRemediationVerified: mocks.assertRemediationVerified,
   assertThirdPartyAdoptionOptIn: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
@@ -1417,6 +1419,30 @@ describe("push_branch tool", () => {
     expect(mocks.$git).not.toHaveBeenCalled();
   });
 
+  it("refuses a fix whose re-scan has not cleared the tree, and never reaches the remote", async () => {
+    happyDispatch();
+    mocks.assertRemediationVerified.mockImplementationOnce(() => {
+      throw new Error(
+        "push/PR blocked (remediation verification guardrail): this run changed Terraform but never ran terraform_verify_remediation.",
+      );
+    });
+    const t = PushBranchTool(featureCtx());
+    const result = await runTool(t, { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("remediation verification guardrail");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("runs the remediation verification guardrail on the push path", async () => {
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+    const result = await runTool(PushBranchTool(featureCtx()), { force: false });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.assertRemediationVerified).toHaveBeenCalledTimes(1);
+    // the gate is told the branch the push writes to, not left to infer it from HEAD's name
+    const destination = mocks.assertRemediationVerified.mock.calls[0]?.[1];
+    expect(destination?.()).toBe("feature");
+  });
+
   it("blocks pushing from a dirty working tree, including the status output", async () => {
     dispatch({ "git status --porcelain": " M main.tf\n?? stray.txt" });
     const t = PushBranchTool(featureCtx());
@@ -1564,6 +1590,106 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("cannot push directly to default branch 'main'");
+  });
+
+  describe("push: restricted reaches feature branches only", () => {
+    function restrictedDispatch(branch: string): void {
+      dispatch({
+        "git status --porcelain": "",
+        "git remote get-url --push origin": REMOTE_URL,
+        [tipOf(branch)]: "abc1234",
+        [HEAD_TIP]: "abc1234",
+      });
+    }
+
+    it("refuses a push to a branch that is neither the engine's, the PR head nor this run's", async () => {
+      dispatch({
+        "git status --porcelain": "",
+        "git config branch.release/1.x.pushRemote": () => {
+          throw new Error("Command failed with exit code 1");
+        },
+        "git remote get-url --push origin": REMOTE_URL,
+        [tipOf("release/1.x")]: "abc1234",
+        [HEAD_TIP]: "abc1234",
+      });
+      const t = PushBranchTool(makeCtx({ push: "restricted" }));
+      const result = await runTool(t, { branchName: "release/1.x", force: false });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("not a feature branch of this run");
+      expect(mocks.$git).not.toHaveBeenCalledWith("push", expect.anything(), expect.anything());
+    });
+
+    it("lets a restricted run push the engine's own branch", async () => {
+      restrictedDispatch("arkwarden/x");
+      const t = PushBranchTool(
+        makeCtx({
+          push: "restricted",
+          pushDest: {
+            remoteName: "origin",
+            remoteBranch: "arkwarden/x",
+            localBranch: "arkwarden/x",
+          },
+        }),
+      );
+      const result = await runTool(t, { branchName: "arkwarden/x", force: false });
+      expect(result.isError).toBeUndefined();
+    });
+
+    it("lets a restricted run push the head branch of the PR it checked out", async () => {
+      restrictedDispatch("pr-7");
+      const t = PushBranchTool(
+        makeCtx({
+          push: "restricted",
+          pushDest: { remoteName: "origin", remoteBranch: "their-branch", localBranch: "pr-7" },
+          event: { is_pr: true, issue_number: 7 },
+        }),
+      );
+      const result = await runTool(t, { branchName: "pr-7", force: false });
+      expect(result.isError).toBeUndefined();
+    });
+
+    it("refuses a force push over a branch this run did not push, even on the engine's namespace", async () => {
+      restrictedDispatch("arkwarden/x");
+      const t = PushBranchTool(
+        makeCtx({
+          push: "restricted",
+          pushDest: {
+            remoteName: "origin",
+            remoteBranch: "arkwarden/x",
+            localBranch: "arkwarden/x",
+          },
+        }),
+      );
+      const result = await runTool(t, { branchName: "arkwarden/x", force: true });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("force-pushing 'arkwarden/x'");
+    });
+
+    it("refuses a force push over the PR head branch", async () => {
+      restrictedDispatch("pr-7");
+      const t = PushBranchTool(
+        makeCtx({
+          push: "restricted",
+          pushDest: { remoteName: "origin", remoteBranch: "their-branch", localBranch: "pr-7" },
+          event: { is_pr: true, issue_number: 7 },
+        }),
+      );
+      const result = await runTool(t, { branchName: "pr-7", force: true });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("force-pushing 'their-branch'");
+    });
+
+    it("still allows a force push in push: enabled mode", async () => {
+      restrictedDispatch("feature");
+      const t = PushBranchTool(
+        makeCtx({
+          push: "enabled",
+          pushDest: { remoteName: "origin", remoteBranch: "release/1.x", localBranch: "feature" },
+        }),
+      );
+      const result = await runTool(t, { branchName: "feature", force: true });
+      expect(result.isError).toBeUndefined();
+    });
   });
 
   it("judges a push to origin against the base repo after a fork PR moved pushUrl", async () => {

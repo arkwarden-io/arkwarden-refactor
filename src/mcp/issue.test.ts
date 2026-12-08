@@ -32,7 +32,7 @@ function makeCtx(createData?: Record<string, unknown>) {
     octokit: { rest: { issues: { create } } },
     repo: { owner: "octo", name: "repo" },
     payload: { push: "restricted", event: { trigger: "unknown" } },
-    toolState: { createdTargets: new Set<number>() },
+    toolState: { createdTargets: new Set<number>(), selectedMode: "Remediate" },
   } as unknown as ToolContext;
   return { ctx, create };
 }
@@ -99,6 +99,25 @@ describe("IssueTool (create_issue)", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("validation failed");
+  });
+
+  it("files nothing in a review or plan mode, or before a mode is chosen", async () => {
+    for (const mode of ["IncrementalReview", "Plan", undefined]) {
+      const { ctx, create } = makeCtx();
+      (ctx.toolState as { selectedMode?: string | undefined }).selectedMode = mode;
+      const result = await runTool(IssueTool(ctx), { title: "t", body: "b" });
+      expect(result.isError, String(mode)).toBe(true);
+      expect(create).not.toHaveBeenCalled();
+    }
+  });
+
+  it("redacts a credential out of the title and body", async () => {
+    const { ctx, create } = makeCtx();
+    const key = `AKIA${"IOSFODNN7EXAMPLE"}`;
+    await runTool(IssueTool(ctx), { title: `key ${key}`, body: `found ${key} in main.tf` });
+    const sent = create.mock.calls[0]?.[0] as { title: string; body: string };
+    expect(sent.title).not.toContain(key);
+    expect(sent.body).not.toContain(key);
   });
 
   it("is blocked under push: disabled (read-only access)", async () => {

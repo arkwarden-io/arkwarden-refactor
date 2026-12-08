@@ -86,9 +86,9 @@ flowchart LR
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
   C --> D[Validate<br/>fmt · validate]
   D --> E[Plan gate<br/>optional, with creds]
-  E --> F[Open one<br/>scoped PR]
-  F --> G[Re-scan branch<br/>✗ → ✓ proof]
-  G -.->|regression / needs-human| H[Label for a human]
+  E --> F[Re-scan the fix<br/>✗ → ✓ proof,<br/>gates the push]
+  F --> G[Open one<br/>scoped PR]
+  G -.->|needs-human| H[Label for a human]
 ```
 
 **Die Scanner finden das Problem, der Agent wendet den minimalen Fix an, und die Scanner verifizieren ihn** — bevor ein einziger PR geöffnet wird. Die Abdeckung ist geerbt, nicht neu erfunden: Findings stammen aus den Scannern, die ArkWarden ausführt (Checkovs 1.000+ Policies, Trivys AVD-Checks, tflints Provider-Regelsätze (falls aktiviert), `fmt`/`validate`), sodass neue Upstream-Checks am selben Tag erscheinen, an dem Sie den Scanner aktualisieren. Der Abschnitt **Validation (✗ → ✓)** des PR ist der Teil, dem Sie vertrauen können, ohne ArkWarden zu vertrauen — führen Sie dieselben Scanner auf dem Branch erneut aus und reproduzieren Sie ihn. Höher-riskante Fixes (eine Regression, ein Stateful-Destroy/Replace, ein großer Blast-Radius, ein nicht-deterministischer Plan) erhalten ein `> [!CAUTION]`-Banner und ein `needs-human`-Label.

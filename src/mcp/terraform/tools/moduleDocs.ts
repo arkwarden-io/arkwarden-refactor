@@ -11,6 +11,7 @@ import {
   type ModuleDocsVerdict,
   readFooterGitHead,
 } from "#app/mcp/terraform/moduleDocs";
+import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
@@ -111,7 +112,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       // the refactor verdict comes from the RECORDED proof, never self-report:
       // a proof recorded this run wins; the proposed_unproven flag only applies
       // when no proof ran (the b.4 no-plan path); otherwise no refactor section.
-      const equivalence = scanSessionOf(ctx.toolState).refactorEquivalence;
+      const equivalence = refactorProofForTree(scanSessionOf(ctx.toolState), cwd);
       const verdict: ModuleDocsVerdict | undefined = equivalence
         ? equivalence.equivalent
           ? "equivalence-proven"
