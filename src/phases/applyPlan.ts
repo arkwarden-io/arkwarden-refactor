@@ -9,8 +9,13 @@
  *   - it was proved against the PR's current head, so the lines it replaces are
  *     exactly the lines the proof saw — a push since then makes it stale, until
  *     the next review re-proves it there and replies with the lines it used,
- *   - its thread is still open: a resolved thread's finding is already handled.
+ *   - its thread is still open: a resolved thread's finding is already handled,
+ *   - its file is one this pull request itself changes, is a plain repository-relative path
+ *     (no `..`, no `.git`, no absolute or backslash form) and sits inside the run's allowed
+ *     paths and outside its protected ones: a comment's `path` is text a model wrote, so it
+ *     is judged here rather than trusted to name a file the review was about.
  */
+import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { isOwnReviewComment, parseCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 
 export interface ReviewCommentLike {
@@ -40,11 +45,46 @@ export interface SkippedSuggestion {
   reason: string;
 }
 
+/** Where an edit may land: the files the pull request changes, inside the allowed paths, outside the protected ones. */
+export interface ApplyScope {
+  /** the pull request's own changed files that still exist (GitHub's file list, not removals) */
+  changedFiles: ReadonlySet<string>;
+  /** globs an edit's file must match */
+  allowed: readonly string[];
+  /** globs an edit's file must not match */
+  protectedPaths: readonly string[];
+}
+
+/**
+ * Why `path` may not be written by an apply, or undefined when it may. Fails closed: a path
+ * that is not a plain repository-relative one is refused before any glob or file list is
+ * consulted, so traversal and the `.git` directory cannot be argued past a permissive glob.
+ */
+export function applyPathRefusal(path: string, scope: ApplyScope): string | undefined {
+  const segments = path.split("/");
+  if (
+    path === "" ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    path.includes("\0") ||
+    segments.some((s) => s === "" || s === "." || s === ".." || s.toLowerCase() === ".git")
+  ) {
+    return "its path is not a plain path inside the repository";
+  }
+  if (!scope.changedFiles.has(path)) return "this pull request does not change that file";
+  if (!isPathAllowed(path, [...scope.allowed])) return "it is outside the paths this run may write";
+  if (scope.protectedPaths.length > 0 && isPathAllowed(path, [...scope.protectedPaths])) {
+    return "it is a protected path";
+  }
+  return undefined;
+}
+
 export function planApply(input: {
   comments: readonly ReviewCommentLike[];
   /** root comment id → whether its thread is still open */
   openRoots: ReadonlySet<number>;
   headSha: string;
+  scope: ApplyScope;
 }): { edits: ApplyEdit[]; skipped: SkippedSuggestion[] } {
   const edits: ApplyEdit[] = [];
   const skipped: SkippedSuggestion[] = [];
@@ -54,6 +94,11 @@ export function planApply(input: {
     if (marker?.kind !== "finding" || !marker.proven) continue;
     if (!input.openRoots.has(c.id)) continue;
     const skip = (reason: string) => skipped.push({ commentId: c.id, path: c.path, reason });
+    const refusal = applyPathRefusal(c.path, input.scope);
+    if (refusal) {
+      skip(refusal);
+      continue;
+    }
     const replacement = suggestionText(c.body);
     if (replacement === undefined) {
       skip("the comment carries no suggestion block");

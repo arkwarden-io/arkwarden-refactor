@@ -68,6 +68,8 @@ function github(
     permission?: () => Promise<unknown>;
     pr?: Record<string, unknown>;
     comments?: unknown[];
+    /** the pull request's files; by default the path of every comment, as modified */
+    files?: { filename: string; status: string }[];
     threads?: unknown[];
     content?: unknown;
     tree?: unknown[];
@@ -95,10 +97,19 @@ function github(
         ...over.pr,
       },
     })),
-    paginate: vi.fn(
-      async (_route: unknown, _params: unknown) =>
-        over.comments ?? [suggestion(11, 5, '      version = "~> 5.40"')],
-    ),
+    paginate: vi.fn(async (route: unknown, _params: unknown) => {
+      const comments = over.comments ?? [suggestion(11, 5, '      version = "~> 5.40"')];
+      if (route === listFiles) {
+        return (
+          over.files ??
+          [...new Set((comments as { path: string }[]).map((c) => c.path))].map((filename) => ({
+            filename,
+            status: "modified",
+          }))
+        );
+      }
+      return comments;
+    }),
     getContent: vi.fn(async (_: unknown) => ({ data: over.content ?? fileData(FILE) })),
     getBlob: vi.fn(async (_: unknown) => ({
       data: { content: Buffer.from(FILE).toString("base64") },
@@ -129,6 +140,7 @@ function github(
     ),
   };
   const listReviewComments = vi.fn();
+  const listFiles = vi.fn();
   const octokit = {
     graphql: calls.graphql,
     paginate: calls.paginate,
@@ -140,6 +152,7 @@ function github(
       pulls: {
         get: calls.getPr,
         listReviewComments,
+        listFiles,
         createReplyForReviewComment: calls.reply,
       },
       git: {
@@ -390,6 +403,61 @@ describe("runApplyCommand", () => {
         "- `versions.tf` — the comment carries no suggestion block\n" +
         "- `main.tf` — the comment carries no suggestion block\n\n</details>",
     );
+  });
+
+  it.each([
+    [
+      "a path that climbs out of the repository",
+      "../outside/main.tf",
+      "its path is not a plain path inside the repository",
+    ],
+    ["the git directory", ".git/config.tf", "its path is not a plain path inside the repository"],
+    [
+      "a file the pull request does not change",
+      "other.tf",
+      "this pull request does not change that file",
+    ],
+    ["a workflow file", ".github/workflows/ci.yml", "it is outside the paths this run may write"],
+  ])("writes nothing for a suggestion on %s", async (_, path, reason) => {
+    const files = [
+      { filename: "versions.tf", status: "modified" },
+      { filename: ".github/workflows/ci.yml", status: "modified" },
+    ];
+    const { octokit, calls } = github({
+      comments: [suggestion(11, 5, '      version = "~> 5.40"', path)],
+      files,
+    });
+    expect(await run(octokit)).toMatchObject({ kind: "nothing", skipped: [{ path, reason }] });
+    wroteNothing(calls);
+    expect(calls.getContent).not.toHaveBeenCalled();
+  });
+
+  it("honours protected_paths and allowed_paths from the run", async () => {
+    const { octokit, calls } = github({
+      comments: [suggestion(11, 5, '      version = "~> 5.40"', "prod/main.tf")],
+    });
+    const outcome = await runApplyCommand(
+      { octokit, owner: "o", name: "r", protectedPaths: ["prod/**"] },
+      COMMENT,
+    );
+    expect(outcome).toMatchObject({
+      kind: "nothing",
+      skipped: [{ reason: "it is a protected path" }],
+    });
+    wroteNothing(calls);
+  });
+
+  it("fails, writing nothing, when the pull request's file list cannot be read", async () => {
+    const { octokit, calls } = github();
+    const inner = calls.paginate.getMockImplementation();
+    calls.paginate.mockImplementation(async (route: unknown, params: unknown) => {
+      if (route === (octokit.rest.pulls as { listFiles: unknown }).listFiles) {
+        throw new Error("boom");
+      }
+      return (await inner?.(route, params)) ?? [];
+    });
+    expect(await run(octokit)).toMatchObject({ kind: "failed", reason: "boom" });
+    wroteNothing(calls);
   });
 
   it.each([

@@ -146,7 +146,13 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // else: no model, no checkout of the PR's code.
   if (reviewEntry.kind === "apply") {
     const outcome = await runApplyCommand(
-      { octokit, owner: runContext.repo.owner, name: runContext.repo.name },
+      {
+        octokit,
+        owner: runContext.repo.owner,
+        name: runContext.repo.name,
+        allowedPaths: payload.allowedPaths,
+        protectedPaths: payload.protectedPaths,
+      },
       reviewEntry.comment,
     );
     return { success: outcome.kind !== "failed" };

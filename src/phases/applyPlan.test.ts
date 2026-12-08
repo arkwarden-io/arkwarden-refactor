@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 import {
   type ApplyEdit,
+  type ApplyScope,
   applyEdits,
   planApply,
   type ReviewCommentLike,
@@ -23,8 +24,17 @@ const comment = (over: Partial<ReviewCommentLike> = {}): ReviewCommentLike => ({
   ...over,
 });
 
-const plan = (comments: ReviewCommentLike[], open = comments.map((c) => c.id)) =>
-  planApply({ comments, openRoots: new Set(open), headSha: HEAD });
+const SCOPE: ApplyScope = {
+  changedFiles: new Set(["versions.tf", "main.tf", "a.tf", "b.tf"]),
+  allowed: ["**/*.tf", "**/*.tfvars"],
+  protectedPaths: [],
+};
+
+const plan = (
+  comments: ReviewCommentLike[],
+  open = comments.map((c) => c.id),
+  scope: ApplyScope = SCOPE,
+) => planApply({ comments, openRoots: new Set(open), headSha: HEAD, scope });
 
 describe("planApply", () => {
   it("takes a proven suggestion on the current head from an open engine thread", () => {
@@ -68,6 +78,51 @@ describe("planApply", () => {
       [7, expect.stringContaining("no suggestion block")],
       [9, expect.stringContaining("overlaps")],
     ]);
+  });
+});
+
+describe("planApply — where an edit may land", () => {
+  const skippedFor = (path: string, scope: ApplyScope = SCOPE) =>
+    plan([comment({ path })], [1], scope).skipped.map((x) => x.reason);
+
+  it.each([
+    "../versions.tf",
+    "modules/../../x.tf",
+    "/etc/x.tf",
+    "a\\b.tf",
+    ".git/hooks/x.tf",
+    "modules/.GIT/x.tf",
+    "./versions.tf",
+    "dir//x.tf",
+    "",
+  ])("refuses the path %j as not a plain path", (path) => {
+    const scope = { ...SCOPE, changedFiles: new Set([path]) };
+    expect(plan([comment({ path })], [1], scope).edits).toEqual([]);
+    expect(skippedFor(path, scope)).toEqual(["its path is not a plain path inside the repository"]);
+  });
+
+  it("refuses a file the pull request does not change", () => {
+    expect(skippedFor("other.tf")).toEqual(["this pull request does not change that file"]);
+  });
+
+  it("refuses a changed file outside the allowed paths", () => {
+    const scope = { ...SCOPE, changedFiles: new Set([".github/workflows/ci.yml"]) };
+    expect(skippedFor(".github/workflows/ci.yml", scope)).toEqual([
+      "it is outside the paths this run may write",
+    ]);
+  });
+
+  it("refuses a protected path even when the allow-list admits it", () => {
+    const scope = {
+      ...SCOPE,
+      changedFiles: new Set(["prod/main.tf"]),
+      protectedPaths: ["prod/**"],
+    };
+    expect(skippedFor("prod/main.tf", scope)).toEqual(["it is a protected path"]);
+  });
+
+  it("takes a changed, allowed, unprotected file", () => {
+    expect(plan([comment({ path: "main.tf" })]).edits).toHaveLength(1);
   });
 });
 

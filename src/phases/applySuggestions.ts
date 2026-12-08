@@ -11,10 +11,14 @@
  *     read from the comment),
  *   - the PR comes from a fork: its branch is not this repository's to write,
  *   - the PR is closed.
+ * A suggestion is applied only to a file the pull request itself changes, that lies inside the
+ * run's allowed paths (Terraform sources by default) and outside its protected ones (see
+ * `applyPathRefusal`); the file list is read from the API, never from the comment.
  */
 import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
+import { DEFAULT_ALLOWED_PATHS } from "#app/mcp/guardrails/paths";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
 import { count } from "#app/mcp/terraform/prose";
 import {
@@ -48,6 +52,9 @@ interface Repo {
   octokit: Octokit;
   owner: string;
   name: string;
+  /** the run's `allowed_paths` and `protected_paths`; unset allows Terraform sources only */
+  allowedPaths?: readonly string[] | undefined;
+  protectedPaths?: readonly string[] | undefined;
 }
 
 export async function runApplyCommand(
@@ -96,7 +103,7 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
   }
   const headSha = pr.head.sha;
 
-  const [comments, threads] = await Promise.all([
+  const [comments, threads, files] = await Promise.all([
     octokit.paginate(octokit.rest.pulls.listReviewComments, {
       owner,
       repo: name,
@@ -104,6 +111,14 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
       per_page: 100,
     }),
     listOpenArkwardenThreads({ octokit, owner, name, pullNumber: comment.number }),
+    // the pull request's own files: an apply never writes a file it does not change. A list
+    // that cannot be read fails the apply (nothing is written) rather than skipping the check.
+    octokit.paginate(octokit.rest.pulls.listFiles, {
+      owner,
+      repo: name,
+      pull_number: comment.number,
+      per_page: 100,
+    }),
   ]);
   const threadOf = new Map(
     threads.flatMap((t) => (t.rootCommentId && t.id ? [[t.rootCommentId, t.id] as const] : [])),
@@ -122,6 +137,11 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
     })),
     openRoots: new Set(threadOf.keys()),
     headSha,
+    scope: {
+      changedFiles: new Set(files.filter((f) => f.status !== "removed").map((f) => f.filename)),
+      allowed: repo.allowedPaths?.length ? repo.allowedPaths : DEFAULT_ALLOWED_PATHS,
+      protectedPaths: repo.protectedPaths ?? [],
+    },
   });
   if (edits.length === 0) return { kind: "nothing", skipped };
   const batch = edits.slice(0, MAX_EDITS);
