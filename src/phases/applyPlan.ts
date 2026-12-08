@@ -61,7 +61,7 @@ export interface ApplyScope {
  * that is not a plain repository-relative one is refused before any glob or file list is
  * consulted, so traversal and the `.git` directory cannot be argued past a permissive glob.
  */
-export function applyPathRefusal(path: string, scope: ApplyScope): string | undefined {
+function applyPathRefusal(path: string, scope: ApplyScope): string | undefined {
   const segments = path.split("/");
   if (
     path === "" ||

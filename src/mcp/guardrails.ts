@@ -47,9 +47,7 @@ export {
 } from "#app/mcp/guardrails/prCaps";
 export {
   enforceRequiredPrLabels,
-  NEEDS_HUMAN_LABEL,
   reapplyRequiredPrLabels,
-  requiredPrLabels,
 } from "#app/mcp/guardrails/requiredLabels";
 export {
   assertNoSecretsInDiff,
