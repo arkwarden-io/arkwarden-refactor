@@ -477,7 +477,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       (usage.cacheWriteTokens ?? 0);
     runSpan.attr({
       "run.mode": toolState.selectedMode ?? payload.mode ?? "unpinned",
-      "run.model": payload.model ?? "auto",
+      "run.model": toolState.model ?? payload.model ?? "auto",
       ...(tokens > 0 ? { "run.tokens": tokens } : {}),
       ...(usage.costUsd != null ? { "run.cost_usd": usage.costUsd } : {}),
     });
