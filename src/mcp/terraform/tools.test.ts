@@ -73,6 +73,15 @@ function makeDir(files: Record<string, string> = {}): string {
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, content);
   }
+  // A root that declares its providers carries the lock file that pins them. Without one the scan
+  // reports `missing-provider-lock-file` and `provider-version-range`, correctly, and the exact
+  // concern counts below are about the scanners, not about those two rules.
+  if ("main.tf" in files && /required_providers/.test(files["main.tf"] ?? "")) {
+    writeFileSync(
+      join(dir, ".terraform.lock.hcl"),
+      'provider "registry.terraform.io/hashicorp/aws" {\n  version = "5.31.0"\n  hashes = ["h1:a=", "zh:b=", "zh:c="]\n}\n',
+    );
+  }
   return dir;
 }
 

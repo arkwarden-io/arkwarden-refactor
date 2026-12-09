@@ -46,8 +46,11 @@ import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import { hasConvention, type NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
 import {
+  AUTO_MERGED_PROVIDER_UPDATES,
+  CI_INIT_UPGRADE,
   COMMITTED_STATE_FILE,
   IDENTIFIER_STYLE,
+  MISSING_PROVIDER_LOCK_FILE,
   NAME_INVALID,
   NAME_OFF_CONVENTION,
   NATIVE_RULES,
@@ -56,6 +59,7 @@ import {
   type NativeRule,
   nativeRuleOf,
   OPT_IN_RULES,
+  PROVIDER_VERSION_RANGE,
   SCHEMA_BACKED_RULES,
 } from "#app/mcp/terraform/nativeRules";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
@@ -360,6 +364,14 @@ export function conformingRules(
 const CLOUD_RESOURCE = /(?:^|\n)\s*resource\s+"?(?:azurerm|google|aws)_/;
 const ANY_BLOCK = /(?:^|\n)\s*(?:resource|module|data|variable|output|locals|provider)\s*[">{]/;
 
+/**
+ * A subject that is never present in the HCL, for a rule whose subject is a file that is not
+ * HCL source: a pipeline, a bot's configuration, a lock file. This report is handed only the
+ * `.tf` tree, so it cannot tell "ran and found nothing" from "had nothing to look at" for
+ * them, and the safe default is to say nothing rather than call them conforming.
+ */
+const OUTSIDE_THE_TREE = /(?!)/;
+
 const SUBJECT: Record<string, RegExp> = {
   "secret-persisted-to-state": /(?:^|\n)\s*resource\s+(?:"|[A-Za-z_])/,
   "imperative-action-trigger": /(?:^|\n)\s*resource\s+(?:"|[A-Za-z_])/,
@@ -396,6 +408,15 @@ const SUBJECT: Record<string, RegExp> = {
   "identifier-style": /(?:^|\n)\s*(?:resource|data|module)\s+(?:"|[A-Za-z_])/,
   "name-invalid": CLOUD_RESOURCE,
   "name-off-convention": CLOUD_RESOURCE,
+  // a range in `required_providers` is what gives the rule something to judge
+  "provider-version-range": /required_providers/,
+  // a root that uses a provider is one that should have a lock file beside it
+  "missing-provider-lock-file": /(?:^|\n)\s*(?:provider\s+"|required_providers\s*\{)/,
+  "single-platform-lock-file": OUTSIDE_THE_TREE,
+  "ci-init-upgrade": OUTSIDE_THE_TREE,
+  "auto-merged-provider-updates": OUTSIDE_THE_TREE,
+  "lock-file-post-breach-release": OUTSIDE_THE_TREE,
+  "lock-file-changed-after-breach": OUTSIDE_THE_TREE,
 };
 
 /** the rules whose applicability has been decided. Asserted total against
@@ -618,6 +639,9 @@ export async function standardsReport(
   const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);
   const stateGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${COMMITTED_STATE_FILE}`);
   const planGap = gaps.find((g) => g.check === PLAN_NAMES_UNPLACED_CHECK);
+  const lockGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${MISSING_PROVIDER_LOCK_FILE}`);
+  const ciGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${CI_INIT_UPGRADE}`);
+  const mergeGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${AUTO_MERGED_PROVIDER_UPDATES}`);
   return buildStandardsReport(tree.files, outcome.concerns, {
     blind: [
       ...(schemaGap ? [{ rules: SCHEMA_BACKED_RULES, reason: schemaGap.reason }] : []),
@@ -627,6 +651,13 @@ export async function standardsReport(
       // a planned name that breaks a rule and maps to no block was judged and not reported: the
       // two cloud-name rules' silence is not conformance
       ...(planGap ? [{ rules: [NAME_INVALID, NAME_OFF_CONVENTION], reason: planGap.reason }] : []),
+      // the lock-file walk was cut short, so a root's missing lock file may only be unseen
+      ...(lockGap
+        ? [{ rules: [MISSING_PROVIDER_LOCK_FILE, PROVIDER_VERSION_RANGE], reason: lockGap.reason }]
+        : []),
+      // a pipeline file was skipped or a line cut short: silence from these two is not a pass
+      ...(ciGap ? [{ rules: [CI_INIT_UPGRADE], reason: ciGap.reason }] : []),
+      ...(mergeGap ? [{ rules: [AUTO_MERGED_PROVIDER_UPDATES], reason: mergeGap.reason }] : []),
     ],
     // `terraform fmt -check` is the only scanner this report runs, because it is
     // the only convention here the CLI adjudicates rather than the native pack.
