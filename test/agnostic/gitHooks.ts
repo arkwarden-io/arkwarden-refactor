@@ -33,7 +33,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  */
 
 const branchSuffix = randomUUID().slice(0, 8);
-const branchName = `test/githooks-${branchSuffix}`;
+const branchName = `arkwarden/githooks-${branchSuffix}`;
 
 const evidence = evidenceDir("githooks");
 

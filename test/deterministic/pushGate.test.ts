@@ -135,23 +135,36 @@ describe("push: restricted", () => {
 
   it("pushes a feature branch, and the remote has exactly that commit", async () => {
     const c = await start("restricted");
-    const sha = await commitOnBranch(c, "test/push-1");
+    const sha = await commitOnBranch(c, "arkwarden/push-1");
 
     const reply = await c.call("push_branch", {});
     expect(reply.isError, reply.text).toBe(false);
     expect(reply.text).toContain("successfully pushed");
 
-    expect(remote.remoteBranches().get("test/push-1")).toBe(sha);
+    expect(remote.remoteBranches().get("arkwarden/push-1")).toBe(sha);
     expect(remote.remoteBranches().get("main")).not.toBe(sha);
+  });
+
+  it("refuses a branch that is not a feature branch of the run, and the remote is untouched", async () => {
+    const c = await start("restricted");
+    await commitOnBranch(c, "test/not-allowed");
+    const before = remote.remoteBranches();
+
+    const reply = await c.call("push_branch", {});
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain("is not a feature branch of this run");
+
+    expect(remote.remoteBranches()).toEqual(before);
+    expect(remote.remoteBranches().has("test/not-allowed")).toBe(false);
   });
 
   it("does not delete branches or push tags", async () => {
     const c = await start("restricted");
-    await commitOnBranch(c, "test/push-2");
+    await commitOnBranch(c, "arkwarden/push-2");
     expect((await c.call("push_branch", {})).isError).toBe(false);
     const branches = remote.remoteBranches();
 
-    const del = await c.call("delete_branch", { branchName: "test/push-2" });
+    const del = await c.call("delete_branch", { branchName: "arkwarden/push-2" });
     expect(del.isError).toBe(true);
     expect(del.text).toContain("push: enabled");
 
@@ -172,11 +185,11 @@ describe("push: restricted", () => {
       `#!/bin/sh\necho ran > '${marker}'\n`,
       { mode: 0o755 },
     );
-    await commitOnBranch(c, "test/hook-1");
+    await commitOnBranch(c, "arkwarden/hook-1");
 
     const reply = await c.call("push_branch", {});
     expect(reply.isError, reply.text).toBe(false);
-    expect(remote.remoteBranches().has("test/hook-1")).toBe(true);
+    expect(remote.remoteBranches().has("arkwarden/hook-1")).toBe(true);
     expect(vi.mocked($git).mock.calls.at(-1)?.[2]).toMatchObject({ disableHooks: true });
     expect(existsSync(marker)).toBe(false);
   });
@@ -189,7 +202,7 @@ describe("push: restricted", () => {
       `#!/bin/sh\necho ran > '${marker}'\n`,
       { mode: 0o755 },
     );
-    await commitOnBranch(c, "test/hook-2");
+    await commitOnBranch(c, "arkwarden/hook-2");
 
     expect((await c.call("push_branch", {})).isError).toBe(false);
     expect(vi.mocked($git).mock.calls.at(-1)?.[2]).toMatchObject({ disableHooks: false });
