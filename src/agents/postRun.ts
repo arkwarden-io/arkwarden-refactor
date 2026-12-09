@@ -175,6 +175,10 @@ export async function collectPostRunIssues(
     const stale = await isSummaryUnchanged(summaryFilePath, summarySeed);
     if (stale) issues.summaryStale = { filePath: summaryFilePath };
   }
+  // a submit that threw may still have posted the review: look before calling it missing
+  if (getUnsubmittedReview(ctx.toolState, ctx.payload?.mode) && ctx.toolState.reviewSubmitFailure) {
+    await ctx.adoptLandedReview?.();
+  }
   const unsubmittedMode = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
   if (unsubmittedMode) issues.unsubmittedReview = unsubmittedMode;
   if (!options.skipMissingOutput && ctx.toolState.outputRequired && !ctx.toolState.output) {

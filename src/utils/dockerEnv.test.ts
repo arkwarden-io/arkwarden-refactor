@@ -128,8 +128,10 @@ describe("the allow-list", () => {
       "GITHUB_RUN_ID",
       "GITHUB_RUN_NUMBER",
       "GITHUB_RUN_ATTEMPT",
+      "GITHUB_JOB",
       "GITHUB_SHA",
       "GITHUB_WORKFLOW",
+      "GITHUB_WORKFLOW_SHA",
     ]);
     const missing = [...Object.keys(runnerEnv), ...Object.keys(actionEnv), ...Object.keys(cloudEnv)]
       .filter((n) => !owned.has(n) && !outerRun.has(n))

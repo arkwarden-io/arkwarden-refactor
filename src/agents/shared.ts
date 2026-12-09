@@ -193,6 +193,12 @@ export interface AgentRunContext {
    */
   toolState: ToolState;
   /**
+   * counts a review that reached the PR although its submission reported a failure (see
+   * `adoptLandedReview`). The post-run gate calls it before it decides the run produced no
+   * review; absent in a context with no GitHub client.
+   */
+  adoptLandedReview?: (() => Promise<void>) | undefined;
+  /**
    * called synchronously when the agent subprocess is killed for inner
    * activity timeout. lets main.ts tear down shared resources (MCP HTTP
    * server) so lingering SSE reconnects don't keep the outer timer alive.

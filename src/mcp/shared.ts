@@ -2,6 +2,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { FastMCP, Tool } from "fastmcp";
 import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer";
+import { withObjectProperties } from "#app/mcp/objectSchema";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import type { ElicitationHost } from "#app/mcp/pushConfirmation";
 import type { ToolContext } from "#app/mcp/server";
@@ -376,7 +377,10 @@ export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: Arkwarde
         instrument(
           withClientCapabilities(
             server,
-            guardOutwardWrite(ctx.toolState, shouldSanitize ? sanitizeToolForGemini(tool) : tool),
+            guardOutwardWrite(
+              ctx.toolState,
+              withObjectProperties(shouldSanitize ? sanitizeToolForGemini(tool) : tool),
+            ),
           ),
         ),
       ),

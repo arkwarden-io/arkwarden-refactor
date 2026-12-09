@@ -5,6 +5,19 @@ import { renderRunError } from "#app/utils/run/runErrorRenderer";
 
 const repo = { owner: "acme", name: "widget" };
 
+describe("renderRunError a run stopped ahead of the job's timeout-minutes", () => {
+  const raw =
+    "run stopped ahead of the job's timeout-minutes (20): GitHub cancels the job at that limit, so the run stopped with time left to report";
+
+  it("names the limit and the fix on both surfaces, instead of a bare 'Run failed'", () => {
+    const result = renderRunError({ errorMessage: raw, repo, agentDiagnostic: undefined });
+    expect(result.comment).toContain("`timeout-minutes: 20`");
+    expect(result.comment).toContain("Raise `timeout-minutes`");
+    expect(result.comment).not.toContain("Run failed");
+    expect(result.summary).toBe(`### ❌ ArkWarden stopped\n\n${result.comment}`);
+  });
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });

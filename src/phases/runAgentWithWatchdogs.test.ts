@@ -30,9 +30,15 @@ vi.mock("#app/utils/prompt/todoTracking", () => ({
   })),
 }));
 
+vi.mock("#app/utils/run/jobDeadline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/utils/run/jobDeadline")>()),
+  resolveJobDeadline: vi.fn(async () => undefined),
+}));
+
 import { reportProgress } from "#app/mcp/comment";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { log } from "#app/utils/cli";
+import { resolveJobDeadline } from "#app/utils/run/jobDeadline";
 
 /** Captured from the agent stub so a test can drive the watchdog callbacks. */
 let runCtx: AgentRunContext | undefined;
@@ -306,5 +312,52 @@ describe("phase 4 — agent wiring", () => {
     expect(line).toContain("2,000,000 tokens");
     expect(line).toContain("a token read from the prompt cache counts as a tenth");
     expect(line).not.toContain("billable");
+  });
+});
+
+describe("phase 4 — the job's own deadline", () => {
+  const MINUTE = 60_000;
+
+  it("ends a hung run ahead of the job's timeout-minutes, under a longer run timer", async () => {
+    const now = Date.now();
+    vi.mocked(resolveJobDeadline).mockResolvedValueOnce({
+      atMs: now + 18 * MINUTE,
+      timeoutMinutes: 20,
+      startedAtMs: now - 3 * MINUTE,
+      startedFrom: "runner-process",
+    });
+    const handles = freshHandles();
+    const params = makeParams({
+      handles,
+      payload: { timeout: "1h" } as unknown as ResolvedPayload,
+      agent: makeAgent(() => new Promise(() => {})),
+    });
+
+    const run = runAgentWithWatchdogs(params);
+    const assertion = expect(run).rejects.toThrow(
+      /^run stopped ahead of the job's timeout-minutes \(20\)/,
+    );
+    await vi.advanceTimersByTimeAsync(18 * MINUTE);
+    await assertion;
+    expect(log.info).toHaveBeenCalledWith(
+      expect.stringContaining("job timeout-minutes is 20, 3 min used"),
+    );
+    handles.activityTimeout?.stop();
+  });
+
+  it("leaves the run timer alone when the deadline cannot be found", async () => {
+    const handles = freshHandles();
+    const params = makeParams({ handles, agent: makeAgent(async () => ({ success: true })) });
+    await expect(runAgentWithWatchdogs(params)).resolves.toEqual({ result: { success: true } });
+    handles.activityTimeout?.stop();
+  });
+
+  it("never lets a failure to find it fail the run", async () => {
+    vi.mocked(resolveJobDeadline).mockRejectedValueOnce(new Error("api down"));
+    const handles = freshHandles();
+    const params = makeParams({ handles, agent: makeAgent(async () => ({ success: true })) });
+    await expect(runAgentWithWatchdogs(params)).resolves.toEqual({ result: { success: true } });
+    expect(log.debug).toHaveBeenCalledWith(expect.stringContaining("api down"));
+    handles.activityTimeout?.stop();
   });
 });
