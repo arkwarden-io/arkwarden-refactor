@@ -1,0 +1,12 @@
+name: Review
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        default: "30"
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(inputs.minutes) }}
+    steps:
+      - uses: arkwarden-io/arkwarden-refactor@v0

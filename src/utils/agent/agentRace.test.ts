@@ -183,4 +183,88 @@ describe("raceAgentRun", () => {
       process.off("unhandledRejection", onUnhandled);
     }
   });
+
+  describe("with a job deadline", () => {
+    const run = (over: Partial<Parameters<typeof raceAgentRun>[0]>) =>
+      raceAgentRun({
+        agentPromise: new Promise<never>(() => {}),
+        activityTimeout: quietWatchdog(),
+        timeout: "1h",
+        ...over,
+      });
+
+    it("stops the run at the job's deadline when it comes before the run timer, and says why", async () => {
+      vi.useFakeTimers();
+      try {
+        const race = run({ jobDeadline: { remainingMs: 18 * 60_000, timeoutMinutes: 20 } });
+        const assertion = expect(race).rejects.toThrow(
+          /^run stopped ahead of the job's timeout-minutes \(20\)/,
+        );
+        await vi.advanceTimersByTimeAsync(18 * 60_000);
+        await assertion;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("leaves the run timer in charge when it ends first", async () => {
+      vi.useFakeTimers();
+      try {
+        const race = run({
+          timeout: "10m",
+          jobDeadline: { remainingMs: 18 * 60_000, timeoutMinutes: 20 },
+        });
+        const assertion = expect(race).rejects.toThrow(/timed out after 10m/);
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        await assertion;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("still applies under --notimeout, which lifts only the run timer", async () => {
+      vi.useFakeTimers();
+      try {
+        const race = run({
+          timeout: TIMEOUT_DISABLED,
+          jobDeadline: { remainingMs: 5 * 60_000, timeoutMinutes: 7 },
+        });
+        const assertion = expect(race).rejects.toThrow(/job's timeout-minutes \(7\)/);
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+        await assertion;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("applies the default one-hour run timer when the given one is unusable", async () => {
+      vi.useFakeTimers();
+      try {
+        const race = run({
+          timeout: "not-a-duration",
+          jobDeadline: { remainingMs: 90 * 60_000, timeoutMinutes: 120 },
+        });
+        const assertion = expect(race).rejects.toThrow(/timed out after 1h/);
+        await vi.advanceTimersByTimeAsync(60 * 60_000);
+        await assertion;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("lets a fast agent win and leaves no timer armed", async () => {
+      vi.useFakeTimers();
+      try {
+        const race = run({
+          agentPromise: Promise.resolve("done"),
+          jobDeadline: { remainingMs: 60_000, timeoutMinutes: 3 },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(race).resolves.toBe("done");
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

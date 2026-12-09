@@ -2016,6 +2016,12 @@ describe("opencode.run", () => {
     // the fresh HOME gets the live model catalogue before the server starts
     expect(seedModelsCatalog).toHaveBeenCalledWith(join(ctx.tmpdir, ".cache"));
     expect(spawnOptions.env.PWD).toBe(process.cwd());
+    // a repo-local plugin install that still starts is bounded: short fetches, one retry, no
+    // audit or fund request
+    expect(spawnOptions.env.npm_config_fetch_timeout).toBe("30000");
+    expect(spawnOptions.env.npm_config_fetch_retries).toBe("1");
+    expect(spawnOptions.env.npm_config_audit).toBe("false");
+    expect(spawnOptions.env.npm_config_fund).toBe("false");
     // the MCP bearer token reaches the opencode server via env so it can expand
     // {env:ARKWARDEN_MCP_TOKEN} in the remote-MCP Authorization header.
     expect(spawnOptions.env.ARKWARDEN_MCP_TOKEN).toBe(MCP_TOKEN);

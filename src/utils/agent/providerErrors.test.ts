@@ -5,6 +5,7 @@ import {
   isProviderBillingExhausted,
   isProviderMissingCredential,
   isRouterKeylimitExhaustedError,
+  withRateLimitReset,
 } from "#app/utils/agent/providerErrors";
 
 describe("subscription usage cap (upstream #1308)", () => {
@@ -402,5 +403,81 @@ describe("isRouterKeylimitExhaustedError", () => {
         "You requested up to 32000 tokens,\nbut can only afford 22800",
       ),
     ).toBe(true);
+  });
+});
+
+describe("a status no pattern knows", () => {
+  it("is recorded as HTTP <n> so a silent-model failure names it", () => {
+    expect(detectProviderError('{"status": 404, "message": "model not found"}')).toBe("HTTP 404");
+    expect(detectProviderError("request failed status_code=408")).toBe("HTTP 408");
+    expect(detectProviderError('APICallError statusCode: 529, "overloaded"')).toBe("HTTP 529");
+  });
+
+  it("keeps every classification that already claims the line", () => {
+    expect(detectProviderError('{"status": 429}')).toBe("rate limited (429)");
+    expect(detectProviderError('{"status": 401}')).toBe("auth error (401)");
+    expect(detectProviderError('{"status": 400, "message": "quota exceeded"}')).toBe("quota error");
+  });
+
+  it("ignores a number that is not beside a status key, and a success status", () => {
+    expect(detectProviderError("fetched 404 rows in 12s")).toBeNull();
+    expect(detectProviderError("commit 3f404ab merged")).toBeNull();
+    expect(detectProviderError('{"status": 200}')).toBeNull();
+  });
+});
+
+describe("Claude Code autocompact thrashing", () => {
+  const thrash =
+    "Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row";
+
+  it("is a context-window failure, not a provider outage", () => {
+    expect(detectProviderError(thrash)).toBe("context window exceeded (autocompact thrashing)");
+    expect(detectProviderError("auto-compact thrashing detected, giving up")).toBe(
+      "context window exceeded (autocompact thrashing)",
+    );
+    expect(detectProviderError("thrashing in the autocompact loop")).toBe(
+      "context window exceeded (autocompact thrashing)",
+    );
+  });
+
+  it("does not claim ordinary compaction or unrelated thrashing", () => {
+    expect(detectProviderError("autocompact finished, 41k tokens freed")).toBeNull();
+    expect(detectProviderError("disk thrashing on the runner")).toBeNull();
+  });
+});
+
+describe("withRateLimitReset", () => {
+  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
+  const at = (secondsAhead: number) => now / 1000 + secondsAhead;
+
+  it("puts the reported reset on a rate-limit or usage-cap label", () => {
+    expect(withRateLimitReset("rate limited", at(5400), now)).toBe(
+      "rate limited (resets in 1h 30m)",
+    );
+    expect(withRateLimitReset("rate limited (429)", at(90000), now)).toBe(
+      "rate limited (429) (resets in 1d 1h)",
+    );
+    expect(withRateLimitReset("provider usage limit reached", at(120), now)).toBe(
+      "provider usage limit reached (resets in 2m)",
+    );
+  });
+
+  it("replaces a reset worked out from prose with the reported one", () => {
+    expect(
+      withRateLimitReset("provider usage limit reached (resets in 4h 34m)", at(3600), now),
+    ).toBe("provider usage limit reached (resets in 1h)");
+  });
+
+  it("accepts a millisecond timestamp", () => {
+    expect(withRateLimitReset("rate limited", now + 5400_000, now)).toBe(
+      "rate limited (resets in 1h 30m)",
+    );
+  });
+
+  it("leaves other labels, a past or missing reset, and a bad number alone", () => {
+    expect(withRateLimitReset("auth error (401)", at(3600), now)).toBe("auth error (401)");
+    expect(withRateLimitReset("rate limited", at(-60), now)).toBe("rate limited");
+    expect(withRateLimitReset("rate limited", undefined, now)).toBe("rate limited");
+    expect(withRateLimitReset("rate limited", Number.NaN, now)).toBe("rate limited");
   });
 });

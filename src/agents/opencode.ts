@@ -260,6 +260,21 @@ export function parseModel(
 // ── server boot ────────────────────────────────────────────────────────────────
 
 /**
+ * npm settings for the opencode server, which installs a repository's own `.opencode` plugins
+ * through npm. Our install wait (`skipOpencodeProjectPluginInstall`) keeps those from running at
+ * all; this is the backstop for one that still starts: a stalled registry fails inside half a
+ * minute after one retry, rather than the CLI's several minutes of retries before the first
+ * turn, and no audit or fund request goes out. Set beneath the runner's own `npm_config_*`
+ * values, which a self-hosted runner behind a slow registry may need to keep.
+ */
+const OPENCODE_NPM_BACKSTOP_ENV: Readonly<Record<string, string>> = {
+  npm_config_fetch_timeout: "30000",
+  npm_config_fetch_retries: "1",
+  npm_config_audit: "false",
+  npm_config_fund: "false",
+};
+
+/**
  * A fresh HTTP Basic-auth credential for the `opencode serve` this run starts. The server
  * listens on 127.0.0.1 with the agent's whole environment and can run commands and read
  * files outside the shell sandbox's seals; without a password, reaching its loopback port
@@ -1615,6 +1630,7 @@ export const opencode = agent({
     // in-server tool that re-resolves cwd locally lands in repoDir.
     const serverAuth = opencodeServerAuth();
     const env: NodeJS.ProcessEnv = {
+      ...OPENCODE_NPM_BACKSTOP_ENV,
       ...baseAgentEnv(homeEnv, repoDir),
       ...serverAuth.env,
       OPENCODE_CONFIG_CONTENT: buildSecurityConfig(ctx, model),

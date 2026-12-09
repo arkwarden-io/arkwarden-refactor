@@ -27,12 +27,14 @@ concurrency:
 jobs:
   comment-fix:
     # Only run on an actual @arkwarden fix command from someone on the repository's side.
+    # The comment has to START with the command, so a mention that quotes it, wraps it in code
+    # or just discusses it further down a comment starts no run.
     # This association filter is not a permission check: MEMBER covers every member of the
     # organisation (read-only ones too) and COLLABORATOR every invited user (triage and read
     # roles too). It only saves a runner; the Action looks up the commenter's repository
     # permission itself and gives a commenter below write access no push and no tree execution.
     if: >-
-      contains(github.event.comment.body, '@arkwarden fix') &&
+      startsWith(github.event.comment.body, '@arkwarden fix') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 90

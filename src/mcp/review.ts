@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   countLinesInRanges,
@@ -69,9 +70,10 @@ import type { Severity } from "#app/mcp/terraform/types";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
+import { isArkwarden } from "#app/utils/config/payload";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
-import { buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
+import { ARKWARDEN_DIVIDER, buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
@@ -1426,6 +1428,10 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // `shouldRetry` scopes retries to the transient body only, so real
       // validation 422s still fail fast.
       let result: Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>;
+      // names this submission in the review it posts, so a review that landed although the call
+      // failed can be recognised as this one and no other
+      const nonce = randomBytes(12).toString("hex");
+      if (!body) params.body = `${ARKWARDEN_DIVIDER}\n${submissionMarker(nonce)}`;
       try {
         result = await retry(
           () =>
@@ -1434,6 +1440,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
                   body,
                   approved: approved ?? false,
                   hasComments: (params.comments?.length ?? 0) > 0,
+                  nonce,
                 })
               : createReviewWithStrandedRecovery(ctx, params),
           {
@@ -1443,6 +1450,14 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           },
         );
       } catch (err: unknown) {
+        if (isAmbiguousSubmitFailure(err)) {
+          ctx.toolState.reviewSubmitFailure = {
+            pullNumber: pull_number,
+            commitId: params.commit_id,
+            nonce,
+            commentCount: params.comments?.length ?? 0,
+          };
+        }
         // GitHub's transient 422 "internal error" is distinct from anchor /
         // body-length / suggestion validation failures — framing it with the
         // generic "likely causes (1)(2)(3)" prompt sends the agent dropping
@@ -1495,6 +1510,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       const reviewId = result.data.id;
       const reviewNodeId = result.data.node_id;
       log.info(`» created review ${reviewId} on pull request #${pull_number}`);
+      ctx.toolState.reviewSubmitFailure = undefined;
 
       // reviewedSha = what the agent actually reviewed (checkout SHA), not the
       // submission anchor (current HEAD). this ensures postReviewCleanup dispatches
@@ -1837,7 +1853,22 @@ async function proveReviewSuggestions(
   return proofs;
 }
 
-type FooterOpts = { body: string; approved: boolean; hasComments: boolean };
+type FooterOpts = { body: string; approved: boolean; hasComments: boolean; nonce: string };
+
+/** The hidden marker that ties a posted review to the one submission that carried it. */
+function submissionMarker(nonce: string): string {
+  return `<!-- ARKWARDEN_REVIEW_SUBMISSION:${nonce} -->`;
+}
+
+/**
+ * Whether a failed submission may still have posted the review: no HTTP status (the network
+ * dropped, the request timed out), a 408, or a 5xx. Any other 4xx (a 422 validation failure, a
+ * 403, a 404) was refused, so there is nothing on the PR to look for.
+ */
+export function isAmbiguousSubmitFailure(err: unknown): boolean {
+  const status = getHttpStatus(err);
+  return status === undefined || status === 408 || status >= 500;
+}
 
 /**
  * clear a pending review draft stranded on the PR by a prior hard-killed run
@@ -2005,7 +2036,7 @@ async function createAndSubmitWithFooter(
       pull_number: params.pull_number,
       review_id: pending.data.id,
       event: params.event!,
-      body: redactSecrets(opts.body) + footer, // LLM02: scrub the review summary body
+      body: redactSecrets(opts.body) + footer + submissionMarker(opts.nonce), // LLM02: scrub the review summary body
     });
   } catch (err) {
     // anything failed after the pending draft was created. leaving the draft
@@ -2029,6 +2060,63 @@ async function createAndSubmitWithFooter(
       );
     }
     throw err;
+  }
+}
+
+/**
+ * Count a review that reached the PR although its submission failed without saying whether it
+ * had posted (see `isAmbiguousSubmitFailure`). GitHub can post the review and then fail the
+ * response, and the stop gate reads `toolState.review`, so a run that did review would be
+ * nudged to review again and, with its retries spent, failed.
+ *
+ * Adopts only the review that submission posted: one the engine's own account wrote (the
+ * ArkWarden footer, as `isOwnComment` requires) whose body carries the nonce that submission
+ * put there, on the commit it named, with as many inline comments as it sent. Another review by
+ * the same bot, or a run's earlier one, carries a different nonce. A failed listing leaves the
+ * gate as it was.
+ */
+export async function adoptLandedReview(ctx: GitHubWriteToolContext): Promise<void> {
+  const failure = ctx.toolState.reviewSubmitFailure;
+  if (!failure || ctx.toolState.review) return;
+  try {
+    const reviews = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listReviews, {
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      pull_number: failure.pullNumber,
+      per_page: 100,
+    });
+    const marker = submissionMarker(failure.nonce);
+    const landed = reviews.find(
+      (r) =>
+        r.state !== "PENDING" &&
+        r.user?.type === "Bot" &&
+        (isArkwarden(r.user.login) || r.user.login.replace("[bot]", "") === "github-actions") &&
+        (r.body ?? "").includes(ARKWARDEN_DIVIDER) &&
+        (r.body ?? "").includes(marker) &&
+        (failure.commitId === undefined || r.commit_id === failure.commitId),
+    );
+    if (!landed) return;
+    if (failure.commentCount > 0) {
+      const comments = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listCommentsForReview, {
+        owner: ctx.repo.owner,
+        repo: ctx.repo.name,
+        pull_number: failure.pullNumber,
+        review_id: landed.id,
+        per_page: 100,
+      });
+      if (comments.length !== failure.commentCount) return;
+    }
+    ctx.toolState.review = {
+      id: landed.id,
+      nodeId: landed.node_id,
+      reviewedSha: ctx.toolState.checkoutSha ?? landed.commit_id ?? failure.commitId,
+    };
+    ctx.toolState.reviewSubmitFailure = undefined;
+    log.info(
+      `» review ${landed.id} reached pull request #${failure.pullNumber} although its submission failed without a response — counting it`,
+    );
+  } catch (err) {
+    log.debug(`» could not re-list reviews after a failed submission: ${errorMessage(err)}`);
   }
 }
 
