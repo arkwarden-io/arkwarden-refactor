@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.1.5](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.4...v0.1.5) (2026-12-09)
+
+
+### Features
+
+* end the run ahead of the job's time limit and fetch shallow PR checkouts to the depth they need ([#87](https://github.com/arkwarden-io/arkwarden-refactor/issues/87)) ([ed96f66](https://github.com/arkwarden-io/arkwarden-refactor/commit/ed96f666f6afb6152668df38c60a30b3c7ce368c31280ad923c5d245b0072f60))
+* **refactor:** open a tidy pull request stacked on an ArkWarden Import branch when the workflow is handed one ([#72](https://github.com/arkwarden-io/arkwarden-refactor/issues/72)) ([5e02f77](https://github.com/arkwarden-io/arkwarden-refactor/commit/5e02f77a5c78fed15c1c031e13722e1effaa6b82ea295182f805b97dfe9be0c0))
+* **terraform:** flag provider ranges, thin lock files and auto-updates ([#82](https://github.com/arkwarden-io/arkwarden-refactor/issues/82)) ([f801999](https://github.com/arkwarden-io/arkwarden-refactor/commit/f801999a6e952af2e1e3e1873b6186560e476cdf0b4e76cc9339343937e2056b))
+
+
+### Bug Fixes
+
+* **deps:** hold HashiCorp releases from 5 December and wait 7 days ([#81](https://github.com/arkwarden-io/arkwarden-refactor/issues/81)) ([d7d81ef](https://github.com/arkwarden-io/arkwarden-refactor/commit/d7d81efae6feffcb35f83ce017d982605bf7e9640022b093fbcb558bd9288611))
+* **guardrails:** make the sandbox, input, path, apply and label gates fail closed ([#80](https://github.com/arkwarden-io/arkwarden-refactor/issues/80)) ([f49a196](https://github.com/arkwarden-io/arkwarden-refactor/commit/f49a196a532e18e34cd29a5cc91c96826fcc44e3912c45889c485b5e3257516d))
+* **mcp:** keep the engine's tools loaded and their schemas accepted by strict providers ([#83](https://github.com/arkwarden-io/arkwarden-refactor/issues/83)) ([e4b2d03](https://github.com/arkwarden-io/arkwarden-refactor/commit/e4b2d03ac55c905fb1f3ec745d8cea80373b18ef248282fe392fe725b37e712d))
+* **review:** count a landed review, name unclassified provider failures and harden the comment-fix example ([#84](https://github.com/arkwarden-io/arkwarden-refactor/issues/84)) ([795e8f8](https://github.com/arkwarden-io/arkwarden-refactor/commit/795e8f8aa4f9c1c4a2ec8e5703d37d70999dc1c43d72d2f7fcee61777c549d31))
+* **security:** bind equivalence proofs and re-scans to the shipped tree and tighten outward-write guards ([#74](https://github.com/arkwarden-io/arkwarden-refactor/issues/74)) ([31ae73b](https://github.com/arkwarden-io/arkwarden-refactor/commit/31ae73bd83cdf3669a560c36521e240342e6bf43f3118465f42d955c91181f07))
+* **security:** run no checkout-named program in the engine's git, and read commit statuses ([#86](https://github.com/arkwarden-io/arkwarden-refactor/issues/86)) ([8df051e](https://github.com/arkwarden-io/arkwarden-refactor/commit/8df051ed26b1076cf7ef26633e4ce015212a3984250d498a644c803dc0418f12))
+
+
+### Documentation
+
+* add a trade marks section to the README ([#71](https://github.com/arkwarden-io/arkwarden-refactor/issues/71)) ([df8e9a6](https://github.com/arkwarden-io/arkwarden-refactor/commit/df8e9a6394e2299a2d9e2130f1a2dedd2c895562b0a3543ae7e541de9e62d1c1))
+* make the Refactor first run accurate and add troubleshooting and FAQ ([#73](https://github.com/arkwarden-io/arkwarden-refactor/issues/73)) ([4d7d2e2](https://github.com/arkwarden-io/arkwarden-refactor/commit/4d7d2e2f303ef0ef4dce1df413f052158051e8124ef96ee4a226a1aaecc2e956))
+* show each action input's real default and a current model in the generated docs ([#75](https://github.com/arkwarden-io/arkwarden-refactor/issues/75)) ([568e3df](https://github.com/arkwarden-io/arkwarden-refactor/commit/568e3df590aa229d9fd414e811af516c2bdaedba7abab23c4ed1f7d96928f863))
+
+
+### Build & Dependencies
+
+* **deps-dev:** bump @anthropic-ai/claude-code from 2.1.332 to 2.1.334 ([#79](https://github.com/arkwarden-io/arkwarden-refactor/issues/79)) ([1f9112b](https://github.com/arkwarden-io/arkwarden-refactor/commit/1f9112bca42c26915339e15ff11b1346e3c15f94babd1708240d7a4ee514fe28))
+* **deps-dev:** bump fast-check from 4.10.3 to 4.11.0 in the npm-minor-patch group ([#67](https://github.com/arkwarden-io/arkwarden-refactor/issues/67)) ([d6b519d](https://github.com/arkwarden-io/arkwarden-refactor/commit/d6b519d632997171b0c76ee181674ff249c1905794a84ae798dee751316581c2))
+* **deps-dev:** bump jose from 6.2.18 to 6.2.19 in the npm-minor-patch group ([#78](https://github.com/arkwarden-io/arkwarden-refactor/issues/78)) ([77cf2d3](https://github.com/arkwarden-io/arkwarden-refactor/commit/77cf2d3a3f6870e319ca2dd162223e07ab9dc4f8bf2d1d52c65e321be9278306))
+* **deps:** keep @types/node on the Node major the code runs on ([#70](https://github.com/arkwarden-io/arkwarden-refactor/issues/70)) ([7474f86](https://github.com/arkwarden-io/arkwarden-refactor/commit/7474f863f9a9d71d0799b5e7c868a63a4518aed708bfab6c1943bcbc9f379263))
+* **deps:** take @arkwarden/nomenclature 0.1.5 ([#65](https://github.com/arkwarden-io/arkwarden-refactor/issues/65)) ([5f68f5f](https://github.com/arkwarden-io/arkwarden-refactor/commit/5f68f5fe9c045087b463f772a87504aa8b1ff59d4b522e1a97f59de76a544b93))
+* **deps:** take @arkwarden/nomenclature 0.1.6 ([#76](https://github.com/arkwarden-io/arkwarden-refactor/issues/76)) ([70bca5b](https://github.com/arkwarden-io/arkwarden-refactor/commit/70bca5bc814314102eba30c887853f140ea6ec58b14ae6e38bf497175fe54d39))
+
 ## [0.1.4](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.3...v0.1.4) (2026-12-07)
 
 
