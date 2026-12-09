@@ -1,0 +1,12 @@
+name: Review
+on: pull_request
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo lint
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: arkwarden-io/arkwarden-refactor@v0

@@ -109,6 +109,7 @@ import {
   refreshAnthropicFederationToken,
 } from "#app/utils/agent/anthropicFederation";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
+import { withRateLimitReset } from "#app/utils/agent/providerErrors";
 import {
   hasManagedProxySession,
   refreshManagedProxyToken,
@@ -224,6 +225,12 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
           url: ctx.mcpServerUrl,
           headers: { Authorization: ARKWARDEN_MCP_AUTH_HEADER },
           timeout: ARKWARDEN_MCP_TOOL_TIMEOUT_MS,
+          // Claude Code defers MCP tools behind tool search once their definitions are
+          // large. A deferred tool the model calls before searching for it has no schema
+          // in context, so the call fails or guesses its arguments. The engine's tools
+          // are the run's whole surface: load them up front. `alwaysLoad` is read per
+          // server by the pinned claude-code (2.1.334, `http` entries included).
+          alwaysLoad: true,
         },
         ...(terraformMcp.kind === "available"
           ? {
@@ -491,6 +498,14 @@ interface ClaudeAuthStatusEvent {
   [key: string]: unknown;
 }
 
+// the CLI's own report of a usage window: `rate_limit_info.resetsAt` is the instant it reopens
+// (epoch seconds), which beats any "resets in …" worked out from error prose.
+interface ClaudeRateLimitEvent {
+  type: "rate_limit_event";
+  rate_limit_info?: { status?: string; resetsAt?: number; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
 type ClaudeEvent =
   | ClaudeSystemEvent
   | ClaudeAssistantEvent
@@ -499,7 +514,8 @@ type ClaudeEvent =
   | ClaudeStreamEvent
   | ClaudeToolProgressEvent
   | ClaudeToolUseSummaryEvent
-  | ClaudeAuthStatusEvent;
+  | ClaudeAuthStatusEvent
+  | ClaudeRateLimitEvent;
 
 // ── runner ──────────────────────────────────────────────────────────────────────
 
@@ -669,6 +685,9 @@ interface ClaudeRunState {
   // readable. issue #643.
   recentNonJsonStdout: string[];
   lastProviderError: string | null;
+  // reset instant (epoch seconds) from the last `rate_limit_event` that said the window was
+  // not open, so a limit the run ends on reports the real time to wait.
+  rateLimitResetsAt: number | undefined;
   // capped accumulator — see opencode.ts for rationale (issue #680).
   output: TailBuffer;
   stdoutBuffer: string;
@@ -697,6 +716,7 @@ function newClaudeRunState(params: RunParams): ClaudeRunState {
     recentStderr: [],
     recentNonJsonStdout: [],
     lastProviderError: null,
+    rateLimitResetsAt: undefined,
     output: new TailBuffer(DEFAULT_MAX_RETAINED_BYTES),
     stdoutBuffer: "",
   };
@@ -946,6 +966,10 @@ function onResultEvent(state: ClaudeRunState, event: ClaudeResultEvent): void {
     state.resultErrorSubtype = subtype;
     state.syntheticStopFailure = true;
     state.lastApiErrorStatus = typeof apiStatus === "number" ? apiStatus : null;
+    // the CLI reports some failures only here, never on stderr (an autocompact loop is one);
+    // classify them so the failure comment names the cause
+    const classified = detectProviderError(state.lastResultError);
+    if (classified) noteProviderError(state, classified);
     log.info(
       `» ${params.label} result error: subtype=${subtype}, api_error_status=${apiStatus ?? "unknown"}, message=${state.lastResultError}`,
     );
@@ -1030,7 +1054,25 @@ const eventHandlers: {
   tool_progress: () => {},
   tool_use_summary: () => {},
   auth_status: () => {},
+  rate_limit_event: onRateLimitEvent,
 };
+
+function onRateLimitEvent(state: ClaudeRunState, event: ClaudeRateLimitEvent): void {
+  const info = event.rate_limit_info;
+  // "allowed" and "allowed_warning" describe a window that is still open; its resetsAt is
+  // when the window rolls over, not when a refused request would work again.
+  if (!info || typeof info.resetsAt !== "number") return;
+  if (info.status === "allowed" || info.status === "allowed_warning") return;
+  state.rateLimitResetsAt = info.resetsAt;
+  noteProviderError(state, state.lastProviderError);
+}
+
+/** Record the run's provider-error label, with the CLI's real reset time on a limit. */
+function noteProviderError(state: ClaudeRunState, label: string | null): void {
+  state.lastProviderError = label
+    ? withRateLimitReset(label, state.rateLimitResetsAt, Date.now())
+    : null;
+}
 
 // ── stream consumption ──────────────────────────────────────────────────────────
 
@@ -1097,7 +1139,7 @@ function onStderrChunk(state: ClaudeRunState, chunk: string): void {
 
   const providerError = detectProviderError(trimmed);
   if (providerError) {
-    state.lastProviderError = providerError;
+    noteProviderError(state, providerError);
   } else {
     log.debug(trimmed);
   }
@@ -1921,6 +1963,7 @@ export const claude = agent({
     // emitting its init event carries no session id of its own — the live
     // session is the one the loop last saw.
     const graceSessionId = resumeSessionId ?? result.sessionId;
+    if (ctx.toolState.reviewSubmitFailure) await ctx.adoptLandedReview?.();
     const unsubmitted = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
     // Built only now, from what the run actually spent: cost lands on a spawn's
     // terminal event, so the main run can have overshot its working ceiling —

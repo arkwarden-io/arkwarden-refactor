@@ -1,0 +1,7 @@
+name: Review
+on: pull_request
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: arkwarden-io/arkwarden-refactor@v0

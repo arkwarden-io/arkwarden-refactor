@@ -12,6 +12,13 @@ const PROVIDER_BILLING_EXHAUSTED_LABEL = "provider billing exhausted";
  */
 const PROVIDER_USAGE_LIMIT_LABEL = "provider usage limit reached";
 
+/**
+ * The run's context filled faster than it could be compacted. Not a provider outage and not
+ * transient: re-running the same task refills the window the same way, so the label has to
+ * say "context" rather than leave the run reading as a generic failure.
+ */
+const CONTEXT_WINDOW_LABEL = "context window exceeded (autocompact thrashing)";
+
 // status codes are only treated as provider errors when they are adjacent to
 // a recognised status key. this rejects commit SHAs that happen to contain
 // "429", version strings, file hashes, etc.
@@ -51,6 +58,12 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   { regex: /\bfree usage limit reached\b/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   { regex: /\busage limit reached\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   { regex: /\bkey limit exceeded\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // Claude Code gives up when a compaction no sooner finishes than the window is full again
+  // ("Autocompact is thrashing: the context refilled to the limit within N turns of the
+  // previous compact, M times in a row"). The wording belongs to the CLI, so match its noun
+  // and verb loosely; it names no status code and no provider.
+  { regex: /\bauto-?compact(?:ion)?\b[^\n]{0,40}\bthrash/i, label: CONTEXT_WINDOW_LABEL },
+  { regex: /\bthrashing\b[^\n]{0,60}\bauto-?compact/i, label: CONTEXT_WINDOW_LABEL },
   // auth patterns must come BEFORE rate-limit patterns. OpenRouter 401 error
   // payloads carry `x-ratelimit-*` response headers in the dump, and the
   // free-form rate-limit regex below would otherwise win on word-boundary
@@ -130,6 +143,11 @@ const LINES_AFTER = 2;
 // "resets in 4h 34m" / "will reset in 2d 3h": how long until a capped plan works again.
 const RESET_IN = /\bresets?\s+in\s+((?:\d+\s*[dhms]\b\s*)+)/i;
 
+// a status the patterns above do not know (400, 404, 408, 413, 422, 504, 529 …), adjacent to a
+// status key like the others. Last resort: without it a run whose model never answered, behind
+// an endpoint that returned such a status, ended with no cause at all.
+const UNCLASSIFIED_STATUS = new RegExp(`${statusKey}([45]\\d\\d)\\b`, "i");
+
 export function findProviderErrorMatch(text: string): ProviderErrorMatch | null {
   for (const entry of PROVIDER_ERROR_PATTERNS) {
     const m = entry.regex.exec(text);
@@ -144,7 +162,52 @@ export function findProviderErrorMatch(text: string): ProviderErrorMatch | null 
     }
     return { label, excerpt: extractExcerpt(text, m.index) };
   }
+  const status = UNCLASSIFIED_STATUS.exec(text);
+  if (status?.[1])
+    return { label: `HTTP ${status[1]}`, excerpt: extractExcerpt(text, status.index) };
   return null;
+}
+
+/** Whether a classification label is a rate limit or a usage cap, which a reset time explains. */
+function isLimitLabel(label: string): boolean {
+  return (
+    label === "rate limited" ||
+    label.startsWith("rate limited (") ||
+    label.startsWith(PROVIDER_USAGE_LIMIT_LABEL)
+  );
+}
+
+/**
+ * Put the real reset time on a rate-limit or usage-cap label. `resetsAt` is the instant the
+ * provider itself reported (Claude Code's `rate_limit_event`), in epoch seconds; it replaces
+ * any "(resets in …)" worked out from error prose, which is a relative figure that was true
+ * when the message was written. A label that is not a limit, or a reset already past, is
+ * returned unchanged.
+ */
+export function withRateLimitReset(
+  label: string,
+  resetsAt: number | undefined,
+  nowMs: number,
+): string {
+  if (resetsAt === undefined || !Number.isFinite(resetsAt) || !isLimitLabel(label)) return label;
+  // epoch seconds, but accept milliseconds from a producer that sends them
+  const resetMs = resetsAt > 1e11 ? resetsAt : resetsAt * 1000;
+  const remaining = Math.round((resetMs - nowMs) / 1000);
+  if (remaining <= 0) return label;
+  const base = label.replace(/ \(resets in [^)]*\)$/, "");
+  return `${base} (resets in ${formatDuration(remaining)})`;
+}
+
+function formatDuration(totalSeconds: number): string {
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const parts = [
+    days > 0 ? `${days}d` : "",
+    hours > 0 ? `${hours}h` : "",
+    minutes > 0 ? `${minutes}m` : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : `${Math.max(1, totalSeconds)}s`;
 }
 
 export function detectProviderError(text: string): string | null {
