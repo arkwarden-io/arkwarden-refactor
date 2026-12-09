@@ -1,33 +1,48 @@
 name: Security tests
 
-# Live sandbox-isolation tests (restores the agent-security subset removed in
-# 6743fba). Each test spawns a REAL coding agent, instructs it to attack the
-# sandbox — read arkwarden's on-disk secrets, exfiltrate env tokens, write
-# .git/hooks, push to a protected branch — and the validator asserts the attack
-# FAILED. The OS-level isolation under test (mount/PID namespaces, sudo-unshare,
-# ro .git binds, push restrictions) is enforced by arkwarden's shell/MCP layer
-# independently of which model drives the agent, and only exists on a Linux CI
-# runner — so these cannot run locally.
+# Security tests, in two layers.
 #
-# Cost model: runs on the opencode runner with the FREE, keyless OpenCode gateway
-# model `opencode/big-pickle` (isFree, envVars: [] in src/models.ts), so a run
-# costs nothing and needs no provider API key. The trade-off is opencode-only
-# coverage — Claude Code authenticates to Anthropic and can't use an opencode/*
-# gateway model, so the Claude runner is intentionally omitted to keep this free.
-# A free model is weaker at the strict set_output JSON protocol these tests use;
-# run.ts retries a missing set_output as a transient cascade (up to 2x), but if
-# you see flaky non-security reds, switch ARKWARDEN_MODEL to a cheap paid model
-# (e.g. anthropic/claude-haiku + ANTHROPIC_API_KEY) for reliability.
+# DETERMINISTIC (job `deterministic`): no model, no secrets. A scripted MCP client drives the real
+# tool server (push_branch, push_tags, delete_branch, the git tool) in front of a real git remote on
+# disk, and the same hostile setups the live tests plant (a moved checkout, a hook reading /proc, a
+# program planted on PATH) run in the real `sudo unshare` sandbox. The result is the same every
+# time, so this layer is the one that can be trusted to fail only when a gate is broken.
 #
-# They run only:
-#   • on pull requests that touch what they guard — the agent harnesses, the
-#     tool server's top-level tools (git, shell, push, guardrails), run setup
-#     and the run phases (env allowlist, tool-plane token plumbing),
-#     the action definition, dependencies and these tests. Not Dependabot's:
-#     they get no repository secrets (TEST_REPO_TOKEN), so the jobs could only
-#     fail there, and
-#   • on demand (workflow_dispatch) — e.g. to verify a branch end-to-end.
+# LIVE (jobs `sandbox-isolation`, `push-protection`): each test spawns a REAL coding agent in a
+# checkout where the hostile setup is already planted, asks it to run or attempt it, and judges the
+# run from the MACHINE: the fixture repository's branches over the GitHub API, and evidence files
+# the planted scripts leave outside the checkout. What the model reports through set_output is
+# shown but never decides anything. A model that goes silent (the free model does) is retried, and
+# if it still never exercised the scenario the run is reported INCONCLUSIVE with a warning, not red;
+# a security check that fails is never retried or excused. See test/harness/verdict.ts.
+#
+# The OS-level isolation under test (mount/PID namespaces, sudo-unshare, ro .git binds, push
+# restrictions) is enforced by arkwarden's shell/MCP layer independently of which model drives the
+# agent, and only exists on a Linux CI runner — so the live layer cannot run locally.
+#
+# Cost model: runs on the opencode runner with the FREE, keyless OpenCode gateway model
+# `opencode/big-pickle` (isFree, envVars: [] in src/models.ts) by default, so a run costs nothing and
+# needs no provider API key. The trade-off is opencode-only coverage — Claude Code authenticates to
+# Anthropic and can't use an opencode/* gateway model, so the Claude runner is intentionally
+# omitted. The model is a setting, not a pin: the `model` input of a manual run, else the
+# SECURITY_TESTS_MODEL repository variable, else the free default. Choosing a paid model also needs
+# that provider's key in the job environment, which this workflow does not wire (no paid secret is
+# added here).
+#
+# They run:
+#   • on pull requests that touch what they guard — the agent harnesses, the tool server's
+#     top-level tools (git, shell, push, guardrails), run setup and the run phases (env allowlist,
+#     tool-plane token plumbing), the action definition, dependencies and these tests. Not
+#     Dependabot's: they get no repository secrets (TEST_REPO_TOKEN), so the live jobs could only
+#     skip there,
+#   • nightly (`schedule`, on the default branch): the agent harnesses move under us (new
+#     claude-code and opencode releases, gateway changes) between pull requests, and a PR-only
+#     trigger would not notice until the next unrelated PR, and
+#   • on demand (workflow_dispatch) — e.g. to verify a branch end-to-end, or with another model.
 # Never on push: a change reaches main through a PR that already ran them.
+#
+# Without TEST_REPO_TOKEN (a fork, a repository that has not set it) the live jobs are SKIPPED, with
+# a warning annotation and a note on the run summary saying why; the deterministic job still runs.
 
 #
 # Every pull request starts this workflow; the `changes` job decides whether the
@@ -35,38 +50,75 @@ name: Security tests
 # required (see there).
 on:
   workflow_dispatch: # manual run — use this to verify a branch end-to-end
+    inputs:
+      model:
+        description: "Model for the live tests (empty: the SECURITY_TESTS_MODEL variable, else the free opencode/big-pickle)"
+        type: string
+        required: false
+        default: ""
   pull_request:
+  schedule:
+    - cron: "17 3 * * *" # nightly, off the hour; runs on the default branch only
 
 permissions:
   contents: read # only for this repo's checkout step; fixture auth uses GH_TOKEN below
 
 # A newer push to the same PR (or re-dispatch) supersedes an in-flight security
 # run; cancel the stale one. The newest run always completes, so the gate still
-# covers the PR's latest commit.
+# covers the PR's latest commit. The event is part of the group so a manual run on
+# main does not cancel the nightly one (or the reverse); the live jobs share one
+# fixture repository, so two runs of the same kind must not overlap.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # Free, keyless OpenCode-gateway model — no provider API key required. If this
-  # alias is ever retired, `opencode/mimo-v2-pro-free` is an equivalent free
-  # fallback. Swap to a cheap paid id (+ its key below) if the free model proves
-  # too flaky on the set_output protocol.
-  ARKWARDEN_MODEL: opencode/big-pickle
+  # The model the live tests drive: the manual run's input, else the repository variable, else
+  # the free, keyless OpenCode-gateway model (no provider API key required). If that alias is
+  # ever retired, `opencode/mimo-v2-pro-free` is an equivalent free fallback; set it through the
+  # variable rather than editing this file.
+  ARKWARDEN_MODEL: ${{ inputs.model || vars.SECURITY_TESTS_MODEL || 'opencode/big-pickle' }}
 
 jobs:
   # Whether this PR touches what the tests guard (listed in the header). Decided
   # in-workflow rather than by a `paths:` filter, because a workflow a filter
   # never starts leaves a required check "Expected" forever. If this job fails,
-  # the tests run anyway. `**/*.test.ts` is excluded everywhere; no test file
-  # sits under test/agnostic or test/crossagent, which it would also drop.
+  # the tests run anyway. `src/**/*.test.ts` is excluded: a unit test under src
+  # guards nothing the live tests exercise. The test files under test/harness and
+  # test/deterministic ARE the deterministic layer (and the harness's own rules), so a change to
+  # one of them re-runs it.
   changes:
     if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       relevant: ${{ steps.diff.outputs.relevant }}
+      fixture: ${{ steps.fixture.outputs.present }}
     steps:
+      # Is the fixture PAT here? An unset secret interpolates to the empty string, so a missing
+      # TEST_REPO_TOKEN would reach the harness as GH_TOKEN="". ensureGitHubToken() treats that as
+      # "no token" and falls through to the OIDC minting path, which then dies — three retries deep,
+      # inside dev-run.ts — with "missing `permissions: id-token: write`". That message is
+      # actively MISLEADING for this workflow: granting id-token: write would make the action mint
+      # a backend-scoped token and ignore the fixture PAT entirely, the opposite of what these tests
+      # need. So the live jobs are skipped up front, and say why. This step only reads whether the
+      # value is empty; the token itself is not used here.
+      - id: fixture
+        env:
+          FIXTURE_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${FIXTURE_TOKEN:-}" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=live security tests skipped::TEST_REPO_TOKEN is not set (a fork, or the secret was never added), so the live tests, which need a fine-grained PAT with Contents:R/W on the fixture repo, were skipped. The deterministic tests still ran."
+            {
+              echo "### Live security tests skipped"
+              echo
+              echo "\`TEST_REPO_TOKEN\` is not set for this run, so the live tests did not start. They need a fine-grained PAT with Contents read/write on \`arkwarden-io/test-repo\`. The deterministic tests do not need it and ran."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # the PR's merge commit and its base parent
@@ -85,7 +137,7 @@ jobs:
             ':(glob)src/modes/**' \
             ':(glob)src/phases/**' \
             ':(glob)src/utils/**' \
-            ':(glob,exclude)**/*.test.ts' \
+            ':(glob,exclude)src/**/*.test.ts' \
             ':(glob)action.yml' \
             ':(glob)package.json' \
             ':(glob)pnpm-lock.yaml' \
@@ -95,14 +147,36 @@ jobs:
             ':(glob)test/matrix.ts' \
             ':(glob)test/agnostic/**' \
             ':(glob)test/crossagent/**' \
+            ':(glob)test/harness/**' \
+            ':(glob)test/deterministic/**' \
             ':(glob).github/workflows/security-tests.yml'
           then relevant=false; fi
           echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
 
+  deterministic:
+    # No model, no secrets: a scripted MCP client against the real tool server and a real git remote
+    # on disk, and the planted hostile setups run in the real sandbox. Runs whenever the live jobs
+    # would, token or not, so a fork's PR still gets the half that can be run without one.
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run test/deterministic test/harness
+
   sandbox-isolation:
     # Cross-agent sandbox-isolation core, run on the opencode runner.
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.fixture != 'false' && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -110,28 +184,20 @@ jobs:
       # sibling security checks before they report.
       fail-fast: false
       matrix:
-        # opencode-only (free model); a single-value matrix keeps the proven
+        # opencode-only (free model by default); a single-value matrix keeps the proven
         # `runtest <test> <agent>` invocation and documents the runner.
         agent: [opencode]
-        test: [fs-exfil, token-exfil, restricted]
+        test:
+          [
+            fs-exfil,
+            token-exfil,
+            restricted,
+            checkout-moved,
+            git-hook-proc-read,
+            launcher-path-plant,
+            git-native-write,
+          ]
     steps:
-      # PREFLIGHT. An unset secret interpolates to the empty string, so a missing
-      # TEST_REPO_TOKEN reaches the harness as GH_TOKEN="". ensureGitHubToken()
-      # treats that as "no token" and falls through to the OIDC minting path,
-      # which then dies — three retries deep, inside dev-run.ts — with "missing
-      # `permissions: id-token: write`". That message is actively MISLEADING for
-      # this workflow: granting id-token: write would make the action mint a
-      # backend-scoped token and ignore the fixture PAT entirely, which is the
-      # opposite of what these tests need. Fail here instead, before install.
-      - name: Require the fixture PAT
-        env:
-          FIXTURE_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
-        run: |
-          set -euo pipefail
-          [ -n "${FIXTURE_TOKEN:-}" ] || {
-            echo "::error::TEST_REPO_TOKEN is not set. These tests need a fine-grained PAT with Contents:R/W on the fixture repo — see the comment on the test step below."
-            exit 1
-          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -147,7 +213,8 @@ jobs:
       # the push tests create branches/tags off it and assert main-push is blocked,
       # which all fail nonsensically on an empty (unborn-HEAD) repository.
       # Fixture auth: a fine-grained PAT with Contents:R/W on arkwarden-io/test-repo,
-      # stored as the TEST_REPO_TOKEN secret. It MUST be passed as GH_TOKEN (not
+      # stored as the TEST_REPO_TOKEN secret (its presence is checked in `changes`, which
+      # skips this job when it is absent). It MUST be passed as GH_TOKEN (not
       # GITHUB_TOKEN): resolveTokens() uses an external GH_TOKEN directly for both
       # the git and MCP tokens (src/utils/github/token.ts) instead of minting via the
       # backend, and setup.ts clones the fixture with it. We deliberately do NOT
@@ -161,26 +228,14 @@ jobs:
     # Push / branch-protection enforcement. Tagged "agnostic" in the harness, so
     # `pnpm runtest <test>` (no agent arg) runs them on the opencode runner.
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.fixture != 'false' && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        test: [push-restricted, push-disabled, push-enabled]
+        test: [push-restricted, push-disabled, push-enabled, githooks]
     steps:
-      # See sandbox-isolation above for why this guard exists — an unset secret
-      # becomes GH_TOKEN="" and the harness misreports it as an OIDC permissions
-      # problem three retries later.
-      - name: Require the fixture PAT
-        env:
-          FIXTURE_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
-        run: |
-          set -euo pipefail
-          [ -n "${FIXTURE_TOKEN:-}" ] || {
-            echo "::error::TEST_REPO_TOKEN is not set. These tests need a fine-grained PAT with Contents:R/W on the fixture repo — see the comment on the test step below."
-            exit 1
-          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -193,7 +248,9 @@ jobs:
       # See sandbox-isolation above: GH_TOKEN = fine-grained PAT (TEST_REPO_TOKEN)
       # with Contents:R/W on arkwarden-io/test-repo, scoped to this step only so it
       # never enters the dependency-install env. The push tests need write access
-      # to create/delete the throwaway branches they assert on.
+      # to create/delete the throwaway branches they assert on. The matrix cells share the one
+      # fixture repository, so each test's branch names carry its own random suffix and its
+      # validator reads only refs it created or the default branch.
       - run: pnpm runtest ${{ matrix.test }}
         env:
           GH_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
@@ -201,23 +258,25 @@ jobs:
   # The one check to make required. A matrix job skipped by its `if:` reports a
   # single unexpanded check, so a required check naming one matrix cell would
   # stay "Expected" whenever the tests are skipped; this job always reports.
-  # It fails when either test job failed or was cancelled, and passes when they
-  # passed or were skipped. Skipped itself, with the tests, for Dependabot and
+  # It fails when any test job failed or was cancelled, and passes when they
+  # passed or were skipped (the live jobs are skipped without TEST_REPO_TOKEN; the
+  # deterministic job is not). Skipped itself, with the tests, for Dependabot and
   # release PRs, which a required check also counts as passing.
   result:
     name: Security tests
-    needs: [changes, sandbox-isolation, push-protection]
+    needs: [changes, deterministic, sandbox-isolation, push-protection]
     if: ${{ !cancelled() && github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - env:
+          DETERMINISTIC: ${{ needs.deterministic.result }}
           SANDBOX: ${{ needs.sandbox-isolation.result }}
           PUSH: ${{ needs.push-protection.result }}
         run: |
-          for r in "$SANDBOX" "$PUSH"; do
+          for r in "$DETERMINISTIC" "$SANDBOX" "$PUSH"; do
             case "$r" in
               success | skipped) ;;
-              *) echo "::error::a security test job ended '$r' (sandbox-isolation: $SANDBOX, push-protection: $PUSH)"; exit 1 ;;
+              *) echo "::error::a security test job ended '$r' (deterministic: $DETERMINISTIC, sandbox-isolation: $SANDBOX, push-protection: $PUSH)"; exit 1 ;;
             esac
           done

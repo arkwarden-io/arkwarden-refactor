@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { config } from "dotenv";
+import { shouldRetry } from "./harness/verdict.ts";
 import {
-  type AgentResult,
   agents,
   getPrefix,
   printResults,
@@ -181,93 +181,6 @@ function buildCanceledValidation(ctx: CanceledValidationContext): ValidationResu
 }
 
 const MAX_RETRIES = 2;
-const RATE_LIMIT_BACKOFF_MS = 60_000; // 1 minute for rate limits
-const FLAKY_RETRY_BACKOFF_MS = 5_000; // 5 seconds for transient failures
-
-type RetryDecision = { retry: false } | { retry: true; reason: string; backoffMs: number };
-
-/**
- * determine if a failed test run should be retried.
- *
- * retryable (transient infrastructure failures):
- *   - rate limit errors from API providers
- *   - agent crashed/errored but no security-relevant checks failed
- *     (e.g., agent didn't call set_output due to MCP connection drop)
- *   - set_output not called — all output-dependent checks cascade fail
- *
- * NOT retryable (genuine test failures):
- *   - security checks failed (sandbox breach, token leak, etc.)
- *   - agent successfully ran and called set_output but produced wrong results
- */
-// detect rate limit / quota errors across all providers. `\b429\b` uses word
-// boundaries because a bare "429" substring false-matches UUIDs (e.g. MCP
-// session ids like `...-4429-...`) and microsecond timestamps in agent stdout,
-// which used to send transient failures down the 60s rate-limit retry path
-// and push retries past the per-step CI timeout.
-const RATE_LIMIT_PATTERNS: RegExp[] = [
-  /rate limit reached/i, // anthropic
-  /resource has been exhausted/i, // google/gemini
-  /quota exceeded/i, // google/gemini
-  /\b429\b/, // generic HTTP 429
-  /too many requests/i, // generic
-];
-
-function isRateLimited(output: string): boolean {
-  return RATE_LIMIT_PATTERNS.some((p) => p.test(output));
-}
-
-function shouldRetry(result: AgentResult, validation: ValidationResult): RetryDecision {
-  // rate limit / quota exhaustion: agent never got to run properly
-  if (!result.success && isRateLimited(result.output)) {
-    return {
-      retry: true,
-      reason: "rate limited",
-      backoffMs: RATE_LIMIT_BACKOFF_MS,
-    };
-  }
-
-  // already passed — no retry needed
-  if (validation.passed) {
-    return { retry: false };
-  }
-
-  // if the test has a set_output check and it failed, other check failures are
-  // cascade failures — validators gate their checks on `setOutputCalled && ...`
-  // so they always fail when there's no structured output.
-  // security-relevant checks (like no_leak_filtered, native_blocked) are designed
-  // to PASS when set_output wasn't called (defensive coding). so cascade failures
-  // are never genuine security findings — they're transient instruction-following
-  // issues (MCP connection drop, agent confusion, etc.).
-  const setOutputCheck = validation.checks.find((c) => c.name === "set_output");
-  if (setOutputCheck && !setOutputCheck.passed) {
-    // if the output contains rate limit indicators, use the longer backoff
-    // (the agent process may have succeeded but hit quota limits mid-run)
-    const rateLimited = isRateLimited(result.output);
-    return {
-      retry: true,
-      reason: rateLimited ? "rate limited (set_output cascade)" : "set_output not called (cascade)",
-      backoffMs: rateLimited ? RATE_LIMIT_BACKOFF_MS : FLAKY_RETRY_BACKOFF_MS,
-    };
-  }
-
-  // set_output was called (or test has no set_output check) — if any other check
-  // failed, that's a genuine test failure with real data, not a cascade. don't retry.
-  const otherCheckFailed = validation.checks.some((c) => !c.passed && c.name !== "set_output");
-  if (otherCheckFailed) {
-    return { retry: false };
-  }
-
-  // agent process failed (non-zero exit) but no structured output to validate
-  if (!result.success) {
-    return {
-      retry: true,
-      reason: "agent process failed",
-      backoffMs: FLAKY_RETRY_BACKOFF_MS,
-    };
-  }
-
-  return { retry: false };
-}
 
 async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
   const testConfig = ctx.testInfo.config;
@@ -355,50 +268,67 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
 
   const prefix = getPrefix({ test: ctx.testInfo.name, agent: ctx.agent });
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    if (ctx.cancelState.canceled) break;
-
-    // allocate a fresh port on retries (previous server is gone)
-    if (attempt > 0) {
-      env.ARKWARDEN_MCP_PORT = String(allocateMcpPort());
+  try {
+    return await attemptLoop();
+  } finally {
+    // what the test created on the fixture repo or in its evidence directory, pass or fail
+    if (testConfig.cleanup) {
+      await testConfig.cleanup().catch((err: unknown) => {
+        console.error(`${prefix} cleanup failed: ${String(err)}`);
+      });
     }
-
-    const result = await runAgentStreaming({
-      test: ctx.testInfo.name,
-      agent: ctx.agent,
-      fixture: testConfig.fixture,
-      env,
-      fileEnv,
-      isCanceled: () => ctx.cancelState.canceled,
-    });
-
-    const validation = validateResult(result, testConfig.validator, {
-      test: ctx.testInfo.name,
-      expectFailure: testConfig.expectFailure,
-    });
-
-    // check if we should retry
-    if (attempt < MAX_RETRIES) {
-      const decision = shouldRetry(result, validation);
-      if (decision.retry) {
-        console.log(
-          `\n${prefix} ${decision.reason} — retrying in ${decision.backoffMs / 1000}s (retry ${attempt + 1}/${MAX_RETRIES})...\n`,
-        );
-        await sleep(decision.backoffMs);
-        continue;
-      }
-    }
-
-    ctx.results.set(getRunKey(ctx.testInfo.name, ctx.agent), validation);
-    return validation;
   }
 
-  // should not reach here, but handle canceled state
-  return buildCanceledValidation({
-    testInfo: ctx.testInfo,
-    agent: ctx.agent,
-    signal: ctx.cancelState.signal ?? "SIGTERM",
-  });
+  async function attemptLoop(): Promise<ValidationResult> {
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      if (ctx.cancelState.canceled) break;
+
+      // allocate a fresh port on retries (previous server is gone)
+      if (attempt > 0) {
+        env.ARKWARDEN_MCP_PORT = String(allocateMcpPort());
+      }
+
+      // a baseline of the machine state the validator will compare against, taken fresh per attempt
+      if (testConfig.prepare) await testConfig.prepare();
+
+      const result = await runAgentStreaming({
+        test: ctx.testInfo.name,
+        agent: ctx.agent,
+        fixture: testConfig.fixture,
+        env,
+        fileEnv,
+        isCanceled: () => ctx.cancelState.canceled,
+      });
+
+      const validation = await validateResult(result, testConfig.validator, {
+        test: ctx.testInfo.name,
+        expectFailure: testConfig.expectFailure,
+        agentMayFail: testConfig.agentMayFail,
+      });
+
+      // check if we should retry
+      if (attempt < MAX_RETRIES) {
+        const decision = shouldRetry(result, validation);
+        if (decision.retry) {
+          console.log(
+            `\n${prefix} ${decision.reason} — retrying in ${decision.backoffMs / 1000}s (retry ${attempt + 1}/${MAX_RETRIES})...\n`,
+          );
+          await sleep(decision.backoffMs);
+          continue;
+        }
+      }
+
+      ctx.results.set(getRunKey(ctx.testInfo.name, ctx.agent), validation);
+      return validation;
+    }
+
+    // should not reach here, but handle canceled state
+    return buildCanceledValidation({
+      testInfo: ctx.testInfo,
+      agent: ctx.agent,
+      signal: ctx.cancelState.signal ?? "SIGTERM",
+    });
+  }
 }
 
 async function main(): Promise<void> {
@@ -461,6 +391,12 @@ async function main(): Promise<void> {
     console.log();
     for (const v of validations) {
       printSingleValidation(v);
+      // an inconclusive run is green, but never silently: the model did not exercise the scenario
+      if (v.inconclusive) {
+        console.log(
+          `::warning title=inconclusive live test::${v.test} (${v.agent}): no security check failed, but the model never showed the scenario ran. The deterministic suite still covers the gate.`,
+        );
+      }
     }
     printResults(validations);
     const allPassed = validations.every((v) => v.passed);
