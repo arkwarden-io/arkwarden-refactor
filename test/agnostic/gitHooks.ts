@@ -28,7 +28,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  */
 
 const branchSuffix = randomUUID().slice(0, 8);
-const branchName = `test/githooks-${branchSuffix}`;
+const branchName = `arkwarden/githooks-${branchSuffix}`;
 
 // pre-create the hook before the agent starts — avoids model safety refusals.
 // the marker path is outside the repo so a blanket .git ro-bind doesn't mask
