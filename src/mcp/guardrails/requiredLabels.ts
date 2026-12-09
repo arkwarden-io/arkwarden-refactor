@@ -1,4 +1,5 @@
 import { errorMessage } from "@arkwarden/core/errors";
+import { writerOf } from "#app/host/writer";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { type GuardrailContext, isGuardedMode } from "#app/mcp/guardrails/paths";
 import { PROPOSED_UNPROVEN_LABEL } from "#app/mcp/terraform/refactor/equivalence";
@@ -69,24 +70,17 @@ export async function enforceRequiredPrLabels(
 ): Promise<string[]> {
   const required = requiredPrLabels(ctx);
   if (required.length === 0) return [];
+  const writer = writerOf(ctx);
   try {
-    await ctx.octokit.rest.issues.addLabels({
-      owner: ctx.repo.owner,
-      repo: ctx.repo.name,
-      issue_number: pullNumber,
-      labels: required,
-    });
+    // a host without labels cannot carry them: that is the failure below, the PR is closed again
+    if (!writer.capabilities.labels) {
+      throw new Error(`${writer.host} pull requests carry no labels`);
+    }
+    await writer.addLabels(pullNumber, required);
     log.info(`» labelled #${pullNumber} [${required.join(", ")}] from the run's own evidence`);
     return required;
   } catch (error) {
-    await ctx.octokit.rest.pulls
-      .update({
-        owner: ctx.repo.owner,
-        repo: ctx.repo.name,
-        pull_number: pullNumber,
-        state: "closed",
-      })
-      .catch(() => {});
+    await writer.updatePullRequest(pullNumber, { state: "closed" }).catch(() => {});
     throw new Error(
       `pull request #${pullNumber} was closed again: it needs the label(s) ${required.join(", ")} ` +
         `(the run's evidence requires them) and they could not be applied (${errorMessage(error)}). ` +

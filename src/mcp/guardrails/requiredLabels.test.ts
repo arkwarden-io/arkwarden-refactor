@@ -9,7 +9,7 @@ import {
 type Session = Record<string, unknown>;
 
 function ctx(session: Session, mode: string | undefined = "Remediate") {
-  const addLabels = vi.fn(async (_: unknown) => ({}));
+  const addLabels = vi.fn(async (_: unknown) => ({ data: [] }));
   const update = vi.fn(async (_: unknown) => ({}));
   const value = {
     payload: {},

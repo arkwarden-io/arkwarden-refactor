@@ -28,8 +28,26 @@ function setup(pull: Record<string, unknown> = PULL) {
       get: vi.fn(async () => ({ data: pull })),
       listFiles: vi.fn(),
       createReviewComment: vi.fn(async () => ({ data: { id: 501 } })),
+      create: vi.fn(async () => ({
+        data: {
+          number: 9,
+          id: 9001,
+          node_id: "PR_node",
+          html_url: "https://github.com/arkwarden-io/example/pull/9",
+          title: "A fix",
+          head: { ref: "fix/a" },
+          base: { ref: "main" },
+        },
+      })),
+      update: vi.fn(async () => ({
+        data: { number: 9, html_url: "https://github.com/arkwarden-io/example/pull/9" },
+      })),
+      requestReviewers: vi.fn(async () => ({})),
     },
-    issues: { createComment: vi.fn(async () => ({ data: { id: 401 } })) },
+    issues: {
+      createComment: vi.fn(async () => ({ data: { id: 401 } })),
+      addLabels: vi.fn(async () => ({ data: [{ name: "bug" }, { name: "infra" }] })),
+    },
   };
   const paginate = vi.fn(async () => [
     { filename: "a.tf", status: "modified" },
@@ -53,6 +71,13 @@ describe("GitHubClient", () => {
       threads: false,
       atomicReview: true,
       threadProperties: false,
+      labels: true,
+      resolveThreads: false,
+      commitStatuses: true,
+      prLabelsOnCreate: false,
+      statusDescriptionMax: 140,
+      reviewersByLogin: true,
+      pullRequestHeadRef: true,
     });
   });
 
@@ -182,5 +207,96 @@ describe("GitHubClient", () => {
     await expect(client.listThreads(7)).rejects.toBeInstanceOf(HostUnsupportedError);
     await expect(client.replyToThread(7, 1, "x")).rejects.toBeInstanceOf(HostUnsupportedError);
     await expect(client.setThreadResolved(7, 1, true)).rejects.toBeInstanceOf(HostUnsupportedError);
+  });
+
+  describe("writer", () => {
+    it("opens a pull request with the arguments Octokit takes and maps the answer", async () => {
+      const { client, rest } = setup();
+      const created = await client.createPullRequest({
+        title: "A fix",
+        body: "Body",
+        head: "fix/a",
+        base: "main",
+      });
+      expect(rest.pulls.create).toHaveBeenCalledWith({
+        owner: "arkwarden-io",
+        repo: "example",
+        title: "A fix",
+        body: "Body",
+        head: "fix/a",
+        base: "main",
+        draft: false,
+      });
+      expect(created).toEqual({
+        number: 9,
+        id: 9001,
+        url: "https://github.com/arkwarden-io/example/pull/9",
+        title: "A fix",
+        head: "fix/a",
+        base: "main",
+        nodeId: "PR_node",
+      });
+    });
+
+    it("sends only the fields an update names", async () => {
+      const { client, rest } = setup();
+      await client.updatePullRequest(9, { body: "New" });
+      expect(rest.pulls.update).toHaveBeenLastCalledWith({
+        owner: "arkwarden-io",
+        repo: "example",
+        pull_number: 9,
+        body: "New",
+      });
+      const result = await client.updatePullRequest(9, { state: "closed", draft: true });
+      expect(rest.pulls.update).toHaveBeenLastCalledWith({
+        owner: "arkwarden-io",
+        repo: "example",
+        pull_number: 9,
+        state: "closed",
+        draft: true,
+      });
+      expect(result).toEqual({ number: 9, url: "https://github.com/arkwarden-io/example/pull/9" });
+    });
+
+    it("adds labels through the issues API and returns the resulting names", async () => {
+      const { client, rest } = setup();
+      await expect(client.addLabels(9, ["bug", "infra"])).resolves.toEqual(["bug", "infra"]);
+      expect(rest.issues.addLabels).toHaveBeenCalledWith({
+        owner: "arkwarden-io",
+        repo: "example",
+        issue_number: 9,
+        labels: ["bug", "infra"],
+      });
+    });
+
+    it("requests reviewers by login", async () => {
+      const { client, rest } = setup();
+      await client.requestReviewers(9, ["octocat"]);
+      expect(rest.pulls.requestReviewers).toHaveBeenCalledWith({
+        owner: "arkwarden-io",
+        repo: "example",
+        pull_number: 9,
+        reviewers: ["octocat"],
+      });
+    });
+
+    it("names the pull request head ref and the fork's remote URL", () => {
+      const { client } = setup();
+      expect(client.fetchPullRequestRefspec(5, "pr-5")).toBe("+pull/5/head:pr-5");
+      expect(client.fetchPullRequestRefspec(5)).toBe("pull/5/head");
+      expect(client.pushUrl("fork/r")).toBe("https://github.com/fork/r.git");
+    });
+
+    it("reports what it can do", () => {
+      const { capabilities } = setup().client;
+      expect(capabilities).toMatchObject({
+        labels: true,
+        commitStatuses: true,
+        prLabelsOnCreate: false,
+        statusDescriptionMax: 140,
+        reviewersByLogin: true,
+        pullRequestHeadRef: true,
+      });
+    });
   });
 });

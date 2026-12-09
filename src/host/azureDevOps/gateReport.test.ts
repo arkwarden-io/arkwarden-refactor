@@ -57,7 +57,18 @@ function recorder(threads: HostThread[] = []) {
     options.push(o);
     return {
       host: "azure-devops",
-      capabilities: { threads: true, atomicReview: false, threadProperties: true },
+      capabilities: {
+        threads: true,
+        atomicReview: false,
+        threadProperties: true,
+        labels: true,
+        resolveThreads: true,
+        commitStatuses: false,
+        prLabelsOnCreate: true,
+        statusDescriptionMax: undefined,
+        reviewersByLogin: false,
+        pullRequestHeadRef: false,
+      },
       getRepository: async () => ({ defaultBranch: "main", isPrivate: true }),
       getPullRequest: async () => {
         throw new Error("unused");

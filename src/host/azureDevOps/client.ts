@@ -4,17 +4,22 @@ import { branchName } from "#app/host/env";
 import {
   AnchorNotInDiffError,
   type GitHostClient,
+  type GitHostWriter,
   type HostAnchor,
   HostApiError,
   type HostCapabilities,
   type HostChangedFile,
   type HostChangeStatus,
   type HostComment,
+  type HostCreatedPullRequest,
   type HostPullRequest,
   type HostRepository,
   type HostThread,
+  HostUnsupportedError,
+  type NewPullRequest,
   type NewStatus,
   type NewThread,
+  type PullRequestUpdate,
 } from "#app/host/types";
 
 /**
@@ -78,12 +83,25 @@ interface Json {
   [key: string]: unknown;
 }
 
-export class AzureDevOpsClient implements GitHostClient {
+export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
   readonly host = "azure-devops" as const;
   readonly capabilities: HostCapabilities = {
     threads: true,
     atomicReview: false,
     threadProperties: true,
+    // Pull Request Labels - Create.
+    labels: true,
+    resolveThreads: true,
+    // `setStatus` posts a pull request status, not a commit status.
+    commitStatuses: false,
+    // Pull Requests - Create takes `labels`, so a new pull request needs no second call.
+    prLabelsOnCreate: true,
+    // The Pull Request Statuses pages give no limit for `description`.
+    statusDescriptionMax: undefined,
+    // Reviewers are identity ids; a login would need the Graph/Identities API on another host.
+    reviewersByLogin: false,
+    // Only `refs/pull/<id>/merge` is documented (plan spike S4 has not confirmed a head ref).
+    pullRequestHeadRef: false,
   };
 
   private readonly options: AzureDevOpsClientOptions;
@@ -263,6 +281,115 @@ export class AzureDevOpsClient implements GitHostClient {
     await this.send("POST", this.repoPath(`/pullRequests/${id(number)}/statuses`), payload);
   }
 
+  /**
+   * Pull Requests - Create. `labels` ride along (`[{ name }]`), so no second call. The web link is
+   * built from the response, which carries the repository and project names; the `url` it also
+   * returns is the REST one.
+   */
+  async createPullRequest(pullRequest: NewPullRequest): Promise<HostCreatedPullRequest> {
+    const payload: Json = {
+      sourceRefName: `refs/heads/${pullRequest.head}`,
+      targetRefName: `refs/heads/${pullRequest.base}`,
+      title: pullRequest.title,
+      description: pullRequest.body,
+      isDraft: pullRequest.draft ?? false,
+    };
+    if (pullRequest.labels !== undefined && pullRequest.labels.length > 0) {
+      payload.labels = pullRequest.labels.map((name) => ({ name }));
+    }
+    const created = await this.send("POST", this.repoPath("/pullrequests"), payload);
+    const number = Number(created.pullRequestId);
+    return {
+      number,
+      id: number,
+      url: this.webUrl(number, rec(created.repository)),
+      title: str(created.title) || pullRequest.title,
+      head: branchName(str(created.sourceRefName)) || pullRequest.head,
+      base: branchName(str(created.targetRefName)) || pullRequest.base,
+      nodeId: undefined,
+    };
+  }
+
+  /**
+   * Pull Requests - Update. `closed` is `abandoned` and `open` is `active`, which also reopens an
+   * abandoned pull request; a completed (merged) one cannot be reopened and the host says so.
+   */
+  async updatePullRequest(
+    number: number,
+    update: PullRequestUpdate,
+  ): Promise<{ readonly number: number; readonly url: string }> {
+    const payload: Json = {};
+    if (update.title !== undefined) payload.title = update.title;
+    if (update.body !== undefined) payload.description = update.body;
+    if (update.state !== undefined)
+      payload.status = update.state === "closed" ? "abandoned" : "active";
+    if (update.draft !== undefined) payload.isDraft = update.draft;
+    const updated = await this.send("PATCH", this.repoPath(`/pullRequests/${id(number)}`), payload);
+    return { number, url: this.webUrl(number, rec(updated.repository)) };
+  }
+
+  /**
+   * Pull Request Labels - Create, one call per label (it takes a single `name` and creates the tag
+   * if it does not exist). The response names the tag, so the result is the labels this call
+   * applied: the list endpoint is not read.
+   */
+  async addLabels(number: number, labels: readonly string[]): Promise<string[]> {
+    const applied: string[] = [];
+    for (const name of labels) {
+      const tag = await this.send("POST", this.repoPath(`/pullRequests/${id(number)}/labels`), {
+        name,
+      });
+      applied.push(str(tag.name) || name);
+    }
+    return applied;
+  }
+
+  /**
+   * Pull Request Reviewers - Create Pull Request Reviewers: the body is a list of identities and a
+   * reviewer is addressed by id (a GUID). A login cannot be resolved here, so callers check
+   * `capabilities.reviewersByLogin` and pass ids; anything else is refused before any request.
+   */
+  async requestReviewers(number: number, reviewers: readonly string[]): Promise<void> {
+    for (const reviewer of reviewers) {
+      if (!GUID.test(reviewer)) {
+        throw new HostUnsupportedError(
+          "azure-devops",
+          "requesting a reviewer by login (an identity id is required)",
+        );
+      }
+    }
+    if (reviewers.length === 0) return;
+    await this.send(
+      "POST",
+      this.repoPath(`/pullRequests/${id(number)}/reviewers`),
+      reviewers.map((reviewer) => ({ id: reviewer })),
+    );
+  }
+
+  fetchPullRequestRefspec(_number: number, _into?: string): string {
+    throw new HostUnsupportedError(
+      "azure-devops",
+      "fetching a pull request head ref (not verified, plan spike S4)",
+    );
+  }
+
+  /** `repository` is `<project>/<name>`; the URL is the one Azure Repos shows for cloning over HTTPS. */
+  pushUrl(repository: string): string {
+    const parts = repository.split("/");
+    const [project, name] = parts;
+    if (parts.length !== 2 || !project || !name) {
+      throw new Error(`not an Azure DevOps repository (expected <project>/<name>): ${repository}`);
+    }
+    return `${this.base}/${encodeURIComponent(project)}/_git/${encodeURIComponent(name)}`;
+  }
+
+  /** The pull request's page, from the repository object a response carries (names, not ids, when it has them). */
+  private webUrl(number: number, repository: Json): string {
+    const project = str(rec(repository.project).name) || this.options.project;
+    const name = str(repository.name) || this.options.repositoryId;
+    return `${this.base}/${encodeURIComponent(project)}/_git/${encodeURIComponent(name)}/pullrequest/${number}`;
+  }
+
   private repoPath(suffix: string): string {
     const { project, repositoryId } = this.options;
     return `/${encodeURIComponent(project)}/_apis/git/repositories/${encodeURIComponent(repositoryId)}${suffix}`;
@@ -318,7 +445,7 @@ export class AzureDevOpsClient implements GitHostClient {
     return this.request("GET", path, query);
   }
 
-  private send(method: "POST" | "PATCH", path: string, payload: Json): Promise<Json> {
+  private send(method: "POST" | "PATCH", path: string, payload: Json | Json[]): Promise<Json> {
     return this.request(method, path, {}, payload);
   }
 
@@ -326,7 +453,7 @@ export class AzureDevOpsClient implements GitHostClient {
     method: string,
     path: string,
     query: Record<string, string>,
-    payload?: Json,
+    payload?: Json | Json[],
   ): Promise<Json> {
     const url = new URL(`${this.base}${path}`);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
@@ -380,6 +507,8 @@ export class AzureDevOpsClient implements GitHostClient {
 }
 
 const STATUS_GENRE = "arkwarden";
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const STATUS_STATES = {
   pending: "pending",
