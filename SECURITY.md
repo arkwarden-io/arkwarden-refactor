@@ -21,7 +21,10 @@ Please include:
 ## What to expect
 
 - **Acknowledgement** within 3 working days.
-- **Triage + initial assessment** within 10 working days.
+- **Triage + initial assessment** within 10 working days. Both clocks start when
+  the report reaches us through either route above, and a report that has gone
+  unanswered past the first one is our miss: send it again through the other
+  route rather than reading the silence as a refusal.
 - A coordinated **disclosure timeline** agreed with you; we aim to ship a fix
   and publish a GitHub Security Advisory (with credit, if you wish) within 90
   days, sooner for actively-exploited issues.
@@ -108,6 +111,13 @@ alongside the development and build tooling (test runner, linter, bundler) that
 never ships. The SBOM does not say which entries are bundled and which are
 build-only, and it carries no dependency graph. Packages resolved from git or a
 local link rather than a registry version are left out.
+
+A vulnerability in a third-party copy that ships inside `dist/` is in scope for
+this policy, and the SBOM is where those copies are listed: a scanner that finds
+an outdated package in `dist/` can match it to an entry above by name and
+version. The reverse does not hold. `dist/` itself carries no manifest, so a
+scanner reading only the bundle cannot see what was inlined, and the SBOM does
+not mark which entries are bundled; the list above is the one to read.
 
 It does **not** inventory anything the lockfile does not pin:
 

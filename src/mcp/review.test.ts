@@ -25,6 +25,7 @@ vi.mock("#app/mcp/shell", async (importOriginal) => {
 });
 
 import {
+  adoptLandedReview,
   buildCommentableMap,
   type CommentableLines,
   CreatePullRequestReviewTool,
@@ -33,6 +34,7 @@ import {
   type DroppedComment,
   duplicateReviewDecision,
   formatDroppedCommentsNote,
+  isAmbiguousSubmitFailure,
   isDegenerateReviewBody,
   isTransientReviewError,
   MAX_DROPPED_COMMENT_LINES,
@@ -2118,6 +2120,53 @@ describe("CreatePullRequestReviewTool", () => {
     ).rejects.toThrow(/Affected comments: src\/foo\.ts:12 \(RIGHT\).*Validation Failed: line/s);
   });
 
+  it("records a submission that failed without a verdict, with the marker it carried", async () => {
+    const createReview = vi.fn().mockRejectedValue(octokitErr(502, "Bad Gateway"));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview } } },
+    });
+
+    await expect(
+      runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        comments: [{ path: "src/foo.ts", line: 12, body: "x" }],
+      }),
+    ).rejects.toThrow();
+
+    const failure = ctx.toolState.reviewSubmitFailure;
+    expect(failure).toMatchObject({ pullNumber: 5, commitId: FULL_SHA, commentCount: 1 });
+    // the no-body path still names itself, in a hidden body, with the engine's footer divider
+    const sent = createReview.mock.calls[0]?.[0] as { body?: string };
+    expect(sent.body).toContain(`ARKWARDEN_REVIEW_SUBMISSION:${failure?.nonce}`);
+    expect(sent.body).toContain("ARKWARDEN_DIVIDER");
+  });
+
+  it("records a network failure with no status, but never a 4xx that was refused", async () => {
+    for (const [err, recorded] of [
+      [new Error("socket hang up"), true],
+      [octokitErr(500, "Server Error"), true],
+      [octokitErr(422, "Validation Failed: line"), false],
+      [octokitErr(403, "Forbidden"), false],
+      [octokitErr(404, "Not Found"), false],
+    ] as const) {
+      const createReview = vi.fn().mockRejectedValue(err);
+      const ctx = makeCtx({
+        toolState: snapshotState(),
+        octokit: { rest: { pulls: { createReview } } },
+      });
+      await expect(
+        runTool(CreatePullRequestReviewTool(ctx), {
+          pull_number: 5,
+          commit_id: FULL_SHA,
+          comments: [{ path: "src/foo.ts", line: 12, body: "x" }],
+        }),
+      ).rejects.toThrow();
+      expect(ctx.toolState.reviewSubmitFailure !== undefined).toBe(recorded);
+    }
+  });
+
   it("retries GitHub's transient 422 in-tool and surfaces dedicated guidance after exhaustion", async () => {
     vi.useFakeTimers();
     const createReview = vi.fn().mockImplementation(() => Promise.reject(TRANSIENT_422()));
@@ -2235,5 +2284,115 @@ describe("isDegenerateReviewBody (upstream #1057)", () => {
         "The new test for the aws_s3_bucket split does not assert the moved block, so a regression there would pass silently.",
       ),
     ).toBe(false);
+  });
+});
+
+describe("isAmbiguousSubmitFailure", () => {
+  it("is true for no status, a timeout and a 5xx, false for any other 4xx", () => {
+    expect(isAmbiguousSubmitFailure(new Error("fetch failed"))).toBe(true);
+    expect(isAmbiguousSubmitFailure(octokitErr(408, "Request Timeout"))).toBe(true);
+    expect(isAmbiguousSubmitFailure(octokitErr(503, "Unavailable"))).toBe(true);
+    expect(isAmbiguousSubmitFailure(octokitErr(422, "Validation Failed"))).toBe(false);
+    expect(isAmbiguousSubmitFailure(octokitErr(401, "Bad credentials"))).toBe(false);
+  });
+});
+
+describe("adoptLandedReview", () => {
+  const nonce = "deadbeefcafe";
+  const marker = `<!-- ARKWARDEN_REVIEW_SUBMISSION:${nonce} -->`;
+  const body = `findings\n\n<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup>x</sup>${marker}`;
+  const review = (over: Record<string, unknown> = {}) => ({
+    id: 77,
+    node_id: "PRR_77",
+    state: "COMMENTED",
+    commit_id: "abc123",
+    body,
+    user: { login: "arkwarden[bot]", type: "Bot" },
+    ...over,
+  });
+  const ctxWith = (
+    reviews: unknown[] | Error,
+    over: { toolState?: Record<string, unknown>; comments?: number } = {},
+  ) => {
+    const paginate = vi.fn(async (fn: unknown) => {
+      if (fn === listCommentsForReview)
+        return Array.from({ length: over.comments ?? 0 }, () => ({}));
+      if (reviews instanceof Error) throw reviews;
+      return reviews;
+    });
+    const listReviews = vi.fn();
+    const listCommentsForReview = vi.fn();
+    const ctx = makeCtx({
+      toolState: {
+        checkoutSha: "abc123",
+        reviewSubmitFailure: { pullNumber: 5, commitId: "abc123", nonce, commentCount: 0 },
+        ...over.toolState,
+      },
+      octokit: { paginate, rest: { pulls: { listReviews, listCommentsForReview } } },
+    });
+    return { ctx, paginate };
+  };
+
+  it("counts the review that carries this submission's marker", async () => {
+    const { ctx } = ctxWith([review()]);
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review).toEqual({ id: 77, nodeId: "PRR_77", reviewedSha: "abc123" });
+    expect(ctx.toolState.reviewSubmitFailure).toBeUndefined();
+  });
+
+  it("does not count another review by the same bot, even on the same commit", async () => {
+    const other = `findings\n\n<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<!-- ARKWARDEN_REVIEW_SUBMISSION:0000 -->`;
+    const { ctx } = ctxWith([
+      review({ body: other }),
+      review({ body: "an earlier review with no marker" }),
+    ]);
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review).toBeUndefined();
+    expect(ctx.toolState.reviewSubmitFailure).toBeDefined();
+  });
+
+  it("does not count a marker pasted by someone else, a pending draft, a missing footer or another head", async () => {
+    const { ctx } = ctxWith([
+      review({ user: { login: "octocat", type: "User" } }),
+      review({ user: { login: "dependabot[bot]", type: "Bot" } }),
+      review({ state: "PENDING" }),
+      review({ body: `no footer ${marker}` }),
+      review({ commit_id: "def456" }),
+    ]);
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review).toBeUndefined();
+  });
+
+  it("requires the review to carry as many inline comments as were sent", async () => {
+    const failure = { pullNumber: 5, commitId: "abc123", nonce, commentCount: 3 };
+    const short = ctxWith([review()], { toolState: { reviewSubmitFailure: failure }, comments: 2 });
+    await adoptLandedReview(short.ctx);
+    expect(short.ctx.toolState.review).toBeUndefined();
+
+    const whole = ctxWith([review()], {
+      toolState: { reviewSubmitFailure: { ...failure } },
+      comments: 3,
+    });
+    await adoptLandedReview(whole.ctx);
+    expect(whole.ctx.toolState.review?.id).toBe(77);
+  });
+
+  it("does nothing, and lists nothing, when no submission failed or a review is already recorded", async () => {
+    const none = ctxWith([review()], { toolState: { reviewSubmitFailure: undefined } });
+    await adoptLandedReview(none.ctx);
+    expect(none.paginate).not.toHaveBeenCalled();
+
+    const recorded = ctxWith([review()], {
+      toolState: { review: { id: 9, nodeId: "n", reviewedSha: undefined } },
+    });
+    await adoptLandedReview(recorded.ctx);
+    expect(recorded.paginate).not.toHaveBeenCalled();
+    expect(recorded.ctx.toolState.review?.id).toBe(9);
+  });
+
+  it("leaves the gate as it was when the listing fails", async () => {
+    const { ctx } = ctxWith(new Error("503"));
+    await adoptLandedReview(ctx);
+    expect(ctx.toolState.review).toBeUndefined();
   });
 });
