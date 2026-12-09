@@ -22,7 +22,8 @@ import type { ToolState } from "#app/toolState";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
-vi.mock("@arkwarden/sandbox/shell", () => ({
+vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/sandbox/shell")>()),
   $: vi.fn(() => "feature-branch"),
 }));
 

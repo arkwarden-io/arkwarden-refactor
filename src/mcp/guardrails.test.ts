@@ -2306,7 +2306,7 @@ describe("dialect guardrail (never introduce a binary the repo shows no sign of 
     expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
     expect(shellMock).toHaveBeenCalledWith(
       "git",
-      ["diff", "--no-renames", "--name-only", "basesha", "HEAD"],
+      ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "basesha", "HEAD"],
       expect.anything(),
     );
   });
@@ -2466,7 +2466,7 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     // old path no longer holds.
     expect(shellMock).toHaveBeenCalledWith(
       "git",
-      ["diff", "--no-renames", "--name-only", "base-sha", "HEAD"],
+      ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "base-sha", "HEAD"],
       // paths come back unquoted, so a non-ASCII one still matches the allow-list
       {
         log: false,
@@ -2543,10 +2543,14 @@ describe("scanWithGitleaks subprocess contract", () => {
     assertNoSecretsInDiff(gitCtx({}));
     expect(spawnSyncMock).not.toHaveBeenCalled();
     // the diff itself is read with logging suppressed (restricted surface)
-    expect(shellMock).toHaveBeenCalledWith("git", ["diff", "base-sha", "HEAD"], {
-      log: false,
-      env: expect.objectContaining({ GIT_CONFIG_GLOBAL: "/dev/null" }),
-    });
+    expect(shellMock).toHaveBeenCalledWith(
+      "git",
+      ["diff", "--no-ext-diff", "--no-textconv", "base-sha", "HEAD"],
+      {
+        log: false,
+        env: expect.objectContaining({ GIT_CONFIG_GLOBAL: "/dev/null" }),
+      },
+    );
   });
 
   it("runs from payload.cwd (falling back to process.cwd()) with the capped buffer", () => {

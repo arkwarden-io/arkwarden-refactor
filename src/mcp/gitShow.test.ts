@@ -4,7 +4,10 @@ type OnError = (r: { status: number; stdout: string; stderr: string; error?: str
 const shellMock = vi.hoisted(() => vi.fn());
 const readFilesMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@arkwarden/sandbox/shell", () => ({ $: shellMock }));
+vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/sandbox/shell")>()),
+  $: shellMock,
+}));
 vi.mock("#app/mcp/terraform/subprocess", () => ({ readGitFilesAtRef: readFilesMock }));
 
 import { gitShowManyOrNull, gitShowOrNull } from "#app/mcp/gitShow";
@@ -25,7 +28,12 @@ describe("gitShowOrNull", () => {
   it("returns the file content at the ref", () => {
     shellMock.mockReturnValue('resource "a" "b" {}');
     expect(gitShowOrNull("HEAD", "main.tf")).toBe('resource "a" "b" {}');
-    expect(shellMock.mock.calls[0]?.[1]).toEqual(["show", "HEAD:main.tf"]);
+    expect(shellMock.mock.calls[0]?.[1]).toEqual([
+      "show",
+      "--no-ext-diff",
+      "--no-textconv",
+      "HEAD:main.tf",
+    ]);
   });
 
   it("returns an empty file as an empty string, not null", () => {

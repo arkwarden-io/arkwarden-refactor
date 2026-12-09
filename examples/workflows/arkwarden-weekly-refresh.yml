@@ -24,6 +24,7 @@ permissions:
   contents: write # force-update remediate/<id> branches
   pull-requests: write # update / close / label remediation PRs
   checks: read # read each PR's CI conclusion (heal the red ones)
+  statuses: read # and commit statuses from external CI (Terraform Cloud, Atlantis, Spacelift, Azure Pipelines)
 
 concurrency:
   group: arkwarden-weekly-refresh
