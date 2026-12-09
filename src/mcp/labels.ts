@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { writerOf } from "#app/host/writer";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -19,17 +20,16 @@ export function AddLabelsTool(ctx: GitHubToolContext) {
     parameters: AddLabelsParams,
     execute: execute(async ({ issue_number, labels }) => {
       assertTargetInScope(ctx, issue_number, "add labels to");
-      const result = await ctx.octokit.rest.issues.addLabels({
-        owner: ctx.repo.owner,
-        repo: ctx.repo.name,
-        issue_number,
-        labels,
-      });
+      const writer = writerOf(ctx);
+      if (!writer.capabilities.labels) {
+        throw new Error(`Labels are not supported on ${writer.host}.`);
+      }
+      const applied = await writer.addLabels(issue_number, labels);
       log.info(`» added labels [${labels.join(", ")}] to issue #${issue_number}`);
 
       return {
         success: true,
-        labels: result.data.map((label) => label.name),
+        labels: applied,
       };
     }),
   });

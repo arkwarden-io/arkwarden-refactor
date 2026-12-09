@@ -6,7 +6,7 @@ import {
   type AzureDevOpsClientOptions,
   retryWaitMs,
 } from "#app/host/azureDevOps/client";
-import { AnchorNotInDiffError, HostApiError } from "#app/host/types";
+import { AnchorNotInDiffError, HostApiError, HostUnsupportedError } from "#app/host/types";
 
 /**
  * Responses are the samples printed on the Microsoft Learn REST reference pages for API 7.1
@@ -510,6 +510,111 @@ describe("replies, resolution and status", () => {
       "error",
     ]);
     expect(calls[1]?.body).not.toHaveProperty("targetUrl");
+  });
+});
+
+describe("writer", () => {
+  const REVIEWER = "d6245f20-2af8-44f4-9451-8107cb2767db";
+  const CREATED = {
+    pullRequestId: 22,
+    status: "active",
+    title: "A new feature",
+    sourceRefName: "refs/heads/npaulk/my_work",
+    targetRefName: "refs/heads/new_feature",
+    repository: { id: REPO, name: "Fabrikam Repo", project: { name: "proj" } },
+  };
+
+  it("creates a pull request with refs, draft flag and labels (Pull Requests - Create)", async () => {
+    const { client: c, calls } = client({ [`POST ${REPO_PATH}/pullrequests`]: CREATED });
+    const created = await c.createPullRequest({
+      title: "A new feature",
+      body: "Adding a new feature",
+      head: "npaulk/my_work",
+      base: "new_feature",
+      draft: true,
+      labels: ["needs-human"],
+    });
+    expect(calls[0]?.query["api-version"]).toBe("7.1");
+    expect(calls[0]?.body).toEqual({
+      sourceRefName: "refs/heads/npaulk/my_work",
+      targetRefName: "refs/heads/new_feature",
+      title: "A new feature",
+      description: "Adding a new feature",
+      isDraft: true,
+      labels: [{ name: "needs-human" }],
+    });
+    expect(created).toEqual({
+      number: 22,
+      id: 22,
+      url: "https://dev.azure.com/fabrikam/proj/_git/Fabrikam%20Repo/pullrequest/22",
+      title: "A new feature",
+      head: "npaulk/my_work",
+      base: "new_feature",
+      nodeId: undefined,
+    });
+  });
+
+  it("leaves labels out of the create call when there are none", async () => {
+    const { client: c, calls } = client({ [`POST ${REPO_PATH}/pullrequests`]: CREATED });
+    await c.createPullRequest({ title: "t", body: "b", head: "h", base: "main", labels: [] });
+    expect(calls[0]?.body).not.toHaveProperty("labels");
+  });
+
+  it("updates title, description, state and draft; closing is abandoning", async () => {
+    const { client: c, calls } = client({ [`PATCH ${PR}`]: CREATED });
+    const result = await c.updatePullRequest(22, { body: "New text" });
+    expect(calls[0]?.body).toEqual({ description: "New text" });
+    expect(result.url).toBe(
+      "https://dev.azure.com/fabrikam/proj/_git/Fabrikam%20Repo/pullrequest/22",
+    );
+    await c.updatePullRequest(22, { title: "T", state: "closed", draft: false });
+    expect(calls[1]?.body).toEqual({ title: "T", status: "abandoned", isDraft: false });
+    await c.updatePullRequest(22, { state: "open" });
+    expect(calls[2]?.body).toEqual({ status: "active" });
+  });
+
+  it("adds labels one call each and returns the names the host reports (Pull Request Labels - Create)", async () => {
+    const { client: c, calls } = client({
+      [`POST ${PR}/labels`]: [
+        { id: "a", name: "bug", active: true },
+        { id: "b", name: "infra" },
+      ],
+    });
+    await expect(c.addLabels(22, ["bug", "infra"])).resolves.toEqual(["bug", "infra"]);
+    expect(calls.map((call) => call.body)).toEqual([{ name: "bug" }, { name: "infra" }]);
+  });
+
+  it("adds reviewers by identity id in one call (Pull Request Reviewers - Create)", async () => {
+    const { client: c, calls } = client({ [`POST ${PR}/reviewers`]: [{ id: REVIEWER, vote: 0 }] });
+    await c.requestReviewers(22, [REVIEWER]);
+    expect(calls[0]?.body).toEqual([{ id: REVIEWER }]);
+  });
+
+  it("refuses a reviewer given as a login before sending anything", async () => {
+    const { client: c, calls } = client({});
+    await expect(c.requestReviewers(22, ["octocat"])).rejects.toBeInstanceOf(HostUnsupportedError);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("builds the clone URL of a repository and refuses a malformed name", () => {
+    const { client: c } = client({});
+    expect(c.pushUrl("proj/My Repo")).toBe("https://dev.azure.com/fabrikam/proj/_git/My%20Repo");
+    expect(() => c.pushUrl("just-a-name")).toThrow(/<project>\/<name>/);
+    expect(() => c.pushUrl("a/b/c")).toThrow(/<project>\/<name>/);
+  });
+
+  it("reports what it cannot do through capabilities, and refuses the head ref if asked anyway", () => {
+    const { client: c } = client({});
+    expect(c.capabilities).toMatchObject({
+      labels: true,
+      resolveThreads: true,
+      commitStatuses: false,
+      prLabelsOnCreate: true,
+      statusDescriptionMax: undefined,
+      reviewersByLogin: false,
+      pullRequestHeadRef: false,
+    });
+    expect(() => c.fetchPullRequestRefspec(22, "pr-22")).toThrow(HostUnsupportedError);
   });
 });
 

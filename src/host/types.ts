@@ -3,11 +3,14 @@
 /**
  * The Git-host seam: everything the engine needs to know about WHERE it runs (the CI
  * context) and everything it needs to ask of the host it runs against (the client),
- * behind two interfaces that GitHub and Azure DevOps both implement.
+ * behind interfaces that GitHub and Azure DevOps both implement: a reader ({@link GitHostClient})
+ * and a writer ({@link GitHostWriter}).
  *
- * Phase P1 of `plans/infraweaver-azure-devops-plan` (decision D6, provider layer first).
- * Nothing in the GitHub code path calls through this seam yet: the existing Octokit call
- * sites stay as they are and migrate one family at a time, each with its own diff.
+ * Phase P1 of `plans/infraweaver-azure-devops-plan` (decision D6, provider layer first), and step A
+ * of `plans/refactor-gitlab-bitbucket` (shared seam v2). The write calls of `mcp/pr.ts`,
+ * `mcp/labels.ts` and `mcp/checkout.ts` go through the writer; the read calls migrate one family at
+ * a time, each with its own diff. GitLab and Bitbucket are recognised (detection and reporting)
+ * but have no adapter yet.
  *
  * Conventions that hold for every implementation:
  * - Branch names are bare (`main`, never `refs/heads/main`). The full ref of the checked-out
@@ -15,7 +18,7 @@
  * - Nothing here carries a credential. A client is built with its token and never exposes it.
  */
 
-export type GitHostKind = "github" | "azure-devops";
+export type GitHostKind = "github" | "azure-devops" | "gitlab" | "bitbucket";
 
 /** What started the run, reduced to the cases the engine branches on. */
 export type CiEventKind = "pull_request" | "push" | "schedule" | "manual" | "comment" | "other";
@@ -29,11 +32,18 @@ export interface CiContext {
   readonly repo: {
     /**
      * Who owns the repository. GitHub: the user or organisation. Azure DevOps: `<org>/<project>`.
-     * Together with `name` this is the human-readable identity; `id` is the stable one.
+     * GitLab: the namespace path, which can nest (`group/sub`), so never split it on `/`.
+     * Bitbucket: the workspace slug. Together with `name` this is the human-readable identity;
+     * `id` is the stable one.
      */
     readonly owner: string;
     readonly name: string;
-    /** Stable identifier that survives a rename. Azure DevOps: the repository GUID. GitHub: not in the environment. */
+    /**
+     * Stable identifier that survives a rename and is unique within the host, so anything stored
+     * or routed uses it and never `owner`/`name`. Azure DevOps: the repository GUID. GitLab: the
+     * numeric `CI_PROJECT_ID`. Bitbucket: the repository UUID. GitHub: not in the environment.
+     * Across hosts and instances it is only unique together with `host` and `serverUrl`.
+     */
     readonly id: string | undefined;
   };
   readonly run: {
@@ -104,6 +114,40 @@ export interface HostChangedFile {
   readonly previousPath: string | undefined;
 }
 
+/** What {@link GitHostWriter.createPullRequest} needs. */
+export interface NewPullRequest {
+  readonly title: string;
+  readonly body: string;
+  /** Bare name of the source branch, in this repository. */
+  readonly head: string;
+  /** Bare name of the branch to merge into. */
+  readonly base: string;
+  readonly draft?: boolean;
+  /** Sent with the create call only when `capabilities.prLabelsOnCreate`; otherwise ignored. */
+  readonly labels?: readonly string[];
+}
+
+export interface HostCreatedPullRequest {
+  readonly number: number;
+  /** The host's own id for the pull request (GitHub: the database id; Azure DevOps: the number). */
+  readonly id: number;
+  /** Link to the pull request in the host's UI. */
+  readonly url: string;
+  readonly title: string;
+  readonly head: string;
+  readonly base: string;
+  /** GitHub's GraphQL node id, which Cloud records. `undefined` on hosts without one. */
+  readonly nodeId: string | undefined;
+}
+
+/** Fields to change; an absent field is left as it is. */
+export interface PullRequestUpdate {
+  readonly title?: string;
+  readonly body?: string;
+  readonly state?: "open" | "closed";
+  readonly draft?: boolean;
+}
+
 /** A line on the new side of the diff. */
 export interface HostAnchor {
   readonly path: string;
@@ -161,6 +205,29 @@ export interface HostCapabilities {
   readonly atomicReview: boolean;
   /** Threads carry key-value properties, so idempotency needs no markup in the body. */
   readonly threadProperties: boolean;
+  /** Pull requests carry labels, and {@link GitHostWriter.addLabels} works. Bitbucket has none. */
+  readonly labels: boolean;
+  /** {@link GitHostClient.setThreadResolved} is mapped by this adapter. */
+  readonly resolveThreads: boolean;
+  /**
+   * A status attaches to the commit, so it follows the commit across pull requests. False when the
+   * host scopes it to the pull request (Azure DevOps, as this adapter posts it).
+   */
+  readonly commitStatuses: boolean;
+  /** {@link NewPullRequest.labels} is honoured, so labels need no second call. */
+  readonly prLabelsOnCreate: boolean;
+  /** Longest status description the host accepts, or `undefined` when it documents no limit. */
+  readonly statusDescriptionMax: number | undefined;
+  /**
+   * {@link GitHostWriter.requestReviewers} takes login names. When false it takes the host's
+   * identity ids only (Azure DevOps: a GUID), which the environment does not give for a login.
+   */
+  readonly reviewersByLogin: boolean;
+  /**
+   * {@link GitHostWriter.fetchPullRequestRefspec} can name the pull request's head commit. When
+   * false the host has no such ref that this adapter knows to exist (Azure DevOps, plan spike S4).
+   */
+  readonly pullRequestHeadRef: boolean;
 }
 
 export interface GitHostClient {
@@ -177,6 +244,41 @@ export interface GitHostClient {
   setThreadResolved(number: number, threadId: number, resolved: boolean): Promise<void>;
   /** Posts a status on the pull request. A branch policy can require it by `name`. */
   setStatus(number: number, status: NewStatus): Promise<void>;
+}
+
+/**
+ * The write calls the engine makes against a pull request and the repository's git remote.
+ * A caller checks `capabilities` first; an adapter throws {@link HostUnsupportedError} only when
+ * a caller ignored them.
+ */
+export interface GitHostWriter {
+  readonly host: GitHostKind;
+  readonly capabilities: HostCapabilities;
+  createPullRequest(pullRequest: NewPullRequest): Promise<HostCreatedPullRequest>;
+  /** Returns the number and web link of the updated pull request. */
+  updatePullRequest(
+    number: number,
+    update: PullRequestUpdate,
+  ): Promise<{ readonly number: number; readonly url: string }>;
+  /**
+   * Adds labels that already exist (GitHub) or are created on first use (Azure DevOps). Returns the
+   * label names the host reports afterwards, or the ones this call applied when it cannot list them.
+   * Needs `capabilities.labels`.
+   */
+  addLabels(number: number, labels: readonly string[]): Promise<string[]>;
+  /** Asks for review. Names are logins when `capabilities.reviewersByLogin`, identity ids otherwise. */
+  requestReviewers(number: number, reviewers: readonly string[]): Promise<void>;
+  /**
+   * The `git fetch` refspec for the pull request's head commit: `+pull/5/head:pr-5` with `into`,
+   * the bare source `pull/5/head` without. Needs `capabilities.pullRequestHeadRef`.
+   */
+  fetchPullRequestRefspec(number: number, into?: string): string;
+  /**
+   * Remote URL of a repository on this host, for pushing to a fork. No credential in it: git gets
+   * that through its askpass helper. `repository` is `owner/name` on GitHub and `project/name` on
+   * Azure DevOps.
+   */
+  pushUrl(repository: string): string;
 }
 
 /** Where the engine reports to the CI log. The host decides how a message becomes an annotation. */

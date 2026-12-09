@@ -3,20 +3,27 @@
 import {
   AnchorNotInDiffError,
   type GitHostClient,
+  type GitHostWriter,
   type HostCapabilities,
   type HostChangedFile,
   type HostChangeStatus,
+  type HostCreatedPullRequest,
   type HostPullRequest,
   type HostRepository,
   type HostThread,
   HostUnsupportedError,
+  type NewPullRequest,
   type NewStatus,
   type NewThread,
+  type PullRequestUpdate,
 } from "#app/host/types";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 /** GitHub caps a commit status description at 140 characters. */
 const DESCRIPTION_LIMIT = 140;
+
+/** Web base of the hosted service; GitHub Enterprise Server is not mapped by this adapter. */
+const SERVER_URL = "https://github.com";
 
 const STATES = {
   pending: "pending",
@@ -26,19 +33,29 @@ const STATES = {
 } as const;
 
 /**
- * The GitHub side of {@link GitHostClient}, over the Octokit the Action already builds.
+ * The GitHub side of {@link GitHostClient} and {@link GitHostWriter}, over the Octokit the Action
+ * already builds.
  *
  * It covers what the first Azure DevOps milestone needs on both hosts: repository, pull request,
  * changed files, new comments and statuses. Reading and resolving review threads is NOT mapped
  * yet (`capabilities.threads` is false): the existing GraphQL helpers in `mcp/reviewComments.ts`
  * and `phases/resolveFixedThreads.ts` keep that job until a caller moves onto this seam.
  */
-export class GitHubClient implements GitHostClient {
+export class GitHubClient implements GitHostClient, GitHostWriter {
   readonly host = "github" as const;
   readonly capabilities: HostCapabilities = {
     threads: false,
     atomicReview: true,
     threadProperties: false,
+    labels: true,
+    // The GraphQL helpers in `phases/resolveFixedThreads.ts` resolve threads; this adapter does not.
+    resolveThreads: false,
+    commitStatuses: true,
+    // Labels are an issues call, made after the pull request exists.
+    prLabelsOnCreate: false,
+    statusDescriptionMax: DESCRIPTION_LIMIT,
+    reviewersByLogin: true,
+    pullRequestHeadRef: true,
   };
 
   private readonly octokit: OctokitWithPlugins;
@@ -141,6 +158,69 @@ export class GitHubClient implements GitHostClient {
     return Promise.reject(
       new HostUnsupportedError("github", "resolving a review thread (not mapped yet)"),
     );
+  }
+
+  async createPullRequest(pullRequest: NewPullRequest): Promise<HostCreatedPullRequest> {
+    const { data } = await this.octokit.rest.pulls.create({
+      ...this.coords,
+      title: pullRequest.title,
+      body: pullRequest.body,
+      head: pullRequest.head,
+      base: pullRequest.base,
+      draft: pullRequest.draft ?? false,
+    });
+    return {
+      number: data.number,
+      id: data.id,
+      url: data.html_url,
+      title: data.title,
+      head: data.head.ref,
+      base: data.base.ref,
+      nodeId:
+        typeof data.node_id === "string" && data.node_id.length > 0 ? data.node_id : undefined,
+    };
+  }
+
+  async updatePullRequest(
+    number: number,
+    update: PullRequestUpdate,
+  ): Promise<{ readonly number: number; readonly url: string }> {
+    const { data } = await this.octokit.rest.pulls.update({
+      ...this.coords,
+      pull_number: number,
+      ...(update.title === undefined ? {} : { title: update.title }),
+      ...(update.body === undefined ? {} : { body: update.body }),
+      ...(update.state === undefined ? {} : { state: update.state }),
+      ...(update.draft === undefined ? {} : { draft: update.draft }),
+    });
+    return { number: data.number, url: data.html_url };
+  }
+
+  async addLabels(number: number, labels: readonly string[]): Promise<string[]> {
+    const { data } = await this.octokit.rest.issues.addLabels({
+      ...this.coords,
+      issue_number: number,
+      labels: [...labels],
+    });
+    return data.map((label) => label.name);
+  }
+
+  async requestReviewers(number: number, reviewers: readonly string[]): Promise<void> {
+    await this.octokit.rest.pulls.requestReviewers({
+      ...this.coords,
+      pull_number: number,
+      reviewers: [...reviewers],
+    });
+  }
+
+  fetchPullRequestRefspec(number: number, into?: string): string {
+    const source = `pull/${number}/head`;
+    return into === undefined ? source : `+${source}:${into}`;
+  }
+
+  /** The URL carries no token: git authenticates through GIT_ASKPASS. */
+  pushUrl(repository: string): string {
+    return `${SERVER_URL}/${repository}.git`;
   }
 
   /** A commit status on the head commit, named `arkwarden/<name>`, as a required status check refers to it. */

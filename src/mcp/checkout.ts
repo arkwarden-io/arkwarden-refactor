@@ -6,6 +6,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { retry } from "@arkwarden/core/retry";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
+import { writerOf } from "#app/host/writer";
 import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
 import { settleDependencyInstallation } from "#app/mcp/dependencySettle";
 import { rejectIfLeadingDash } from "#app/mcp/git";
@@ -399,6 +400,10 @@ export async function checkoutPrBranch(
   params: CheckoutPrBranchParams,
 ): Promise<{ hookWarning?: string | undefined }> {
   const { octokit, owner, name, gitToken, toolState, beforeSha } = params;
+  const writer = writerOf({ octokit, repo: { owner, name } });
+  if (!writer.capabilities.pullRequestHeadRef) {
+    throw new Error(`Checking out a pull request is not supported on ${writer.host} yet.`);
+  }
   log.info(`» checking out PR #${pr.number}...`);
 
   // SECURITY: PR ref names come from GitHub and are attacker-controlled on
@@ -514,7 +519,7 @@ export async function checkoutPrBranch(
               "--no-tags",
               ...depthArgs(isShallow, sizing?.headDepth),
               "origin",
-              `+pull/${pr.number}/head:${localBranch}`,
+              writer.fetchPullRequestRefspec(pr.number, localBranch),
             ],
             { token: gitToken },
             `PR #${pr.number}`,
@@ -612,7 +617,7 @@ export async function checkoutPrBranch(
           "--no-tags",
           "origin",
           pr.baseRef,
-          `pull/${pr.number}/head`,
+          writer.fetchPullRequestRefspec(pr.number),
         ],
         { token: gitToken },
       );
@@ -636,7 +641,7 @@ export async function checkoutPrBranch(
   if (isFork) {
     const remoteName = `pr-${pr.number}`;
     // SECURITY: fork URL without token - auth is injected via GIT_ASKPASS in $git()
-    const forkUrl = `https://github.com/${pr.headRepoFullName}.git`;
+    const forkUrl = writer.pushUrl(pr.headRepoFullName);
 
     // add fork as a named remote (suppress logging to avoid "error: remote already exists" spam)
     try {
@@ -681,7 +686,7 @@ export async function checkoutPrBranch(
   // update toolState
   toolState.issueNumber = pr.number;
   if (isFork) {
-    toolState.pushUrl = `https://github.com/${pr.headRepoFullName}.git`;
+    toolState.pushUrl = writer.pushUrl(pr.headRepoFullName);
   }
 
   // store push destination so push_branch can use it directly

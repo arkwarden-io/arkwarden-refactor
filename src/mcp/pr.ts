@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { writerOf } from "#app/host/writer";
 import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
@@ -17,6 +18,7 @@ import {
   runMode,
   runStartSha,
 } from "#app/mcp/guardrails";
+import { requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
 import { parseModuleBlocks } from "#app/mcp/modules";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -140,20 +142,17 @@ export function UpdatePullRequestBodyTool(ctx: GitHubWriteToolContext) {
       assertTargetInScope(ctx, params.pull_number, "update the body of");
       const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
 
-      const result = await ctx.octokit.rest.pulls.update({
-        owner: ctx.repo.owner,
-        repo: ctx.repo.name,
-        pull_number: params.pull_number,
+      const result = await writerOf(ctx).updatePullRequest(params.pull_number, {
         body: bodyWithFooter,
       });
-      log.info(`» updated pull request #${result.data.number}`);
+      log.info(`» updated pull request #${result.number}`);
 
       ctx.toolState.wasUpdated = true;
 
       return {
         success: true,
-        number: result.data.number,
-        url: result.data.html_url,
+        number: result.number,
+        url: result.url,
       };
     }),
   });
@@ -244,47 +243,46 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
 
         const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
 
-        const result = await ctx.octokit.rest.pulls.create({
-          owner: ctx.repo.owner,
-          repo: ctx.repo.name,
+        const writer = writerOf(ctx);
+        // a host that takes labels with the create call gets them there; enforceRequiredPrLabels
+        // below still verifies them (adding one that is already on changes nothing)
+        const requiredLabels = writer.capabilities.prLabelsOnCreate ? requiredPrLabels(ctx) : [];
+        const result = await writer.createPullRequest({
           // title bypasses buildPrBodyWithFooter, so redact it on its own (LLM02).
           title: redactSecrets(params.title),
           body: bodyWithFooter,
           head: currentBranch,
           base,
           draft: params.draft ?? false,
+          labels: requiredLabels,
         });
-        log.info(`» created pull request #${result.data.number} (id ${result.data.id})`);
+        log.info(`» created pull request #${result.number} (id ${result.id})`);
 
         // record so the agent may update THIS PR's body / comment on it later even
         // though its number differs from the run's triggering issue_number.
-        recordCreatedTarget(ctx, result.data.number);
+        recordCreatedTarget(ctx, result.number);
         ctx.toolState.createdPullRequests ??= new Set();
-        ctx.toolState.createdPullRequests.add(result.data.number);
+        ctx.toolState.createdPullRequests.add(result.number);
 
         // the labels the run's own evidence requires (needs-human, proposed-unproven) are put on
         // by the engine, not left to the model; a PR that cannot carry them is closed again
-        await enforceRequiredPrLabels(ctx, result.data.number);
+        await enforceRequiredPrLabels(ctx, result.number);
 
         // best-effort: request review from the user who triggered the workflow
+        // (the triggerer is a login; a host that wants identity ids is skipped, not guessed at)
         const reviewer = ctx.payload.triggerer;
-        if (reviewer) {
+        if (reviewer && writer.capabilities.reviewersByLogin) {
           try {
-            log.debug(`requesting review from ${reviewer} on PR #${result.data.number}`);
-            await ctx.octokit.rest.pulls.requestReviewers({
-              owner: ctx.repo.owner,
-              repo: ctx.repo.name,
-              pull_number: result.data.number,
-              reviewers: [reviewer],
-            });
+            log.debug(`requesting review from ${reviewer} on PR #${result.number}`);
+            await writer.requestReviewers(result.number, [reviewer]);
           } catch {
-            log.info(`failed to request review from ${reviewer} on PR #${result.data.number}`);
+            log.info(`failed to request review from ${reviewer} on PR #${result.number}`);
           }
         }
 
-        if (typeof result.data.node_id === "string" && result.data.node_id.length > 0) {
+        if (result.nodeId !== undefined) {
           await patchWorkflowRunFields(ctx, {
-            prNodeId: result.data.node_id,
+            prNodeId: result.nodeId,
           });
         }
 
@@ -293,12 +291,12 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
 
         return {
           success: true,
-          pullRequestId: result.data.id,
-          number: result.data.number,
-          url: result.data.html_url,
-          title: result.data.title,
-          head: result.data.head.ref,
-          base: result.data.base.ref,
+          pullRequestId: result.id,
+          number: result.number,
+          url: result.url,
+          title: result.title,
+          head: result.head,
+          base: result.base,
         };
       }),
     ),
