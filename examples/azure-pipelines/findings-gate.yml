@@ -27,7 +27,7 @@ pool:
 variables:
   # Exact versions: the same pins as the GitHub examples.
   # `assess --report-to` first shipped in 0.1.4; the release PR moves this pin to each new release.
-  ARKWARDEN_VERSION: "0.1.4" # x-release-please-version
+  ARKWARDEN_VERSION: "0.1.5" # x-release-please-version
   TERRAFORM_VERSION: "1.17.3"
   TERRAFORM_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
   TRIVY_VERSION: "0.76.2"
