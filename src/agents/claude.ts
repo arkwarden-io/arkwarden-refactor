@@ -120,7 +120,7 @@ import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "#app/utils/cloud/activity";
 import { saveState } from "#app/utils/github/ghaCore";
-import { cloudEnv, liveEnv, runnerEnv } from "#app/utils/processEnv";
+import { cloudEnv, isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { installFromNpmTarball } from "#app/utils/setup/install";
 import {
@@ -1602,7 +1602,7 @@ export function removeManagedSettings(
  * policy file in /etc for the rest of the job.
  */
 function installManagedSettings(params: ManagedSettingsParams): Disposable {
-  if (runnerEnv.CI !== "true") return { [Symbol.dispose]() {} };
+  if (!isCiRun()) return { [Symbol.dispose]() {} };
 
   const content = JSON.stringify(buildManagedSettings(params), null, 2);
   try {

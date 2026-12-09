@@ -113,6 +113,7 @@ import {
   REMEDIATE_MODE,
   recordRemediationPrOpened,
   resolveAllowedPaths,
+  resolveProtectedPaths,
   runStartSha,
   scanDiffForSecrets,
   TERRATEST_ALLOWED_PATHS,
@@ -398,6 +399,7 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     mode?: string;
     open?: { number: number; ref: string; base?: string; files: string[]; fork?: boolean }[];
     fail?: boolean;
+    failFiles?: boolean;
   }) => {
     const open = opts.open ?? [];
     const list = vi.fn();
@@ -413,6 +415,7 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
             base: BASE,
           }));
       }
+      if (opts.failFiles) throw new Error("secondary rate limit");
       const pr = open.find((p) => p.number === params.pull_number);
       return (pr?.files ?? []).map((filename) => ({ filename }));
     });
@@ -511,12 +514,19 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     expect(paginate).not.toHaveBeenCalled();
   });
 
-  it("fails open, with a warning, when GitHub cannot be asked", async () => {
-    const warning = vi.spyOn(log, "warning").mockImplementation(() => undefined);
+  it("fails closed, surfacing the error, when GitHub cannot be asked", async () => {
     const { ctx } = makeCtx({ fail: true });
-    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
-    expect(warning).toHaveBeenCalledWith(expect.stringMatching(/open PR guardrail skipped/));
-    warning.mockRestore();
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(
+      /open PR guardrail.*could not check whether an open PR already changes these files.*no PR was opened/s,
+    );
+  });
+
+  it("fails closed too when one open PR's files cannot be read", async () => {
+    const { ctx } = makeCtx({
+      open: [{ number: 5, ref: "remediate/other", files: ["env/dev/main.tf"] }],
+      failFiles: true,
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(/secondary rate limit/);
   });
 });
 
@@ -1971,6 +1981,94 @@ describe("docs carve-out at push time (fail-closed)", () => {
     expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
       /push blocked.*docs\/foo\.md/s,
     );
+  });
+});
+
+describe("terratest carve-out at push time (narrow)", () => {
+  const ctx = () => gitCtx({ payload: { terratest: true } });
+
+  it("allows the scaffold's own files", () => {
+    gitStub({
+      diffNames:
+        "test/vpc_test.go\nmodules/vpc/tests/vpc.tftest.hcl\ntest/go.mod\ntest/go.sum\nmain.tf\n",
+    });
+    expect(() => enforceRemediationPaths(ctx())).not.toThrow();
+  });
+
+  it.each([
+    "test/run.sh",
+    "tests/Makefile",
+    "test/helpers/ci.yml",
+    "go.mod",
+    "go.sum",
+    "app/server_test.go",
+    "scripts/deploy_test.go",
+    ".github/workflows/ci.yml",
+  ])("still refuses %s with the input on", (file) => {
+    gitStub({ diffNames: `${file}\n` });
+    expect(() => enforceRemediationPaths(ctx())).toThrow(/push blocked/);
+  });
+});
+
+describe("agent instructions and dot-directories are never admitted by a carve-out", () => {
+  const docs = () => gitCtx({ payload: { docs: true } });
+
+  it.each([
+    "docs/arkwarden/AGENTS.md",
+    "docs/arkwarden/sub/CLAUDE.md",
+    "docs/arkwarden/CLAUDE.local.md",
+    "docs/arkwarden/AGENTS.override.md",
+    "docs/arkwarden/GEMINI.md",
+    "docs/arkwarden/Copilot-Instructions.md",
+    "docs/arkwarden/agent-notes.md",
+    "modules/vpc/GEMINI.md",
+    "modules/vpc/claude.md",
+    "docs/arkwarden/.hidden.md",
+    "docs/arkwarden/.claude/notes.md",
+    "modules/.claude/README.md",
+    "modules/vpc/.cursor/README.md",
+    ".github/copilot-instructions.md",
+    ".github/instructions/tf.instructions.md",
+    ".claude/CLAUDE.md",
+    ".windsurf/rules.md",
+    ".cursorrules",
+    ".clinerules",
+  ])("refuses %s with docs enabled", (file) => {
+    gitStub({ diffNames: `${file}\n` });
+    expect(() => enforceRemediationPaths(docs())).toThrow(/push blocked/);
+  });
+
+  it("refuses the same files at write time: the write gate's protected list holds the denials", () => {
+    const protectedGlobs = resolveProtectedPaths(docs());
+    for (const file of [
+      "docs/arkwarden/AGENTS.md",
+      "docs/arkwarden/CLAUDE.local.md",
+      "modules/.claude/README.md",
+    ]) {
+      expect(
+        isPathAllowed(file, protectedGlobs) || isPathAllowed(file.toLowerCase(), protectedGlobs),
+      ).toBe(true);
+    }
+    expect(resolveProtectedPaths(gitCtx({}))).toEqual([]);
+  });
+
+  it("refuses a dot-directory test file with the Terratest input on", () => {
+    gitStub({ diffNames: "test/.hidden/x_test.go\n" });
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { terratest: true } }))).toThrow(
+      /push blocked/,
+    );
+  });
+
+  it("still allows an ordinary module README and docs page", () => {
+    gitStub({ diffNames: "modules/vpc/README.md\ndocs/arkwarden/vpc.md\n" });
+    expect(() => enforceRemediationPaths(docs())).not.toThrow();
+  });
+
+  it("denies nothing when no carve-out is on, so the operator's own allowed_paths decide", () => {
+    gitStub({ diffNames: "docs/AGENTS.md\n" });
+    expect(() =>
+      enforceRemediationPaths(gitCtx({ payload: { allowedPaths: ["docs/**"] } })),
+    ).not.toThrow();
   });
 });
 

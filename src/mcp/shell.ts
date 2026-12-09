@@ -57,7 +57,7 @@ import { credentialHideCommands } from "#app/mcp/workspaceCredentials";
 import { getTempDir, readTempDir } from "#app/utils/env";
 import { isolatedGitEnv } from "#app/utils/gitExec";
 import { log } from "#app/utils/log";
-import { liveEnv, runnerEnv } from "#app/utils/processEnv";
+import { isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { TRUSTED_PATH, trustedBinary } from "#app/utils/trustedBinary";
 
 export const ShellParams = type({
@@ -119,9 +119,9 @@ function detectSandboxMethod(): SandboxMethod {
   }
 
   // only attempt in CI environments - sandbox has overhead and is primarily for untrusted code
-  if (runnerEnv.CI !== "true") {
+  if (!isCiRun()) {
     detectedSandboxMethod = "none";
-    log.debug("sandbox disabled (CI !== true)");
+    log.debug("sandbox disabled (not a CI run)");
     return "none";
   }
 
@@ -937,7 +937,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
     detached: true,
   };
   const sandboxMethod = detectSandboxMethod();
-  const ci = runnerEnv.CI === "true";
+  const ci = isCiRun();
 
   if (ci && sandboxMethod === "none") {
     throw new Error(
@@ -1400,7 +1400,7 @@ export type SandboxedRun = {
  */
 export function sandboxMode(): "sandboxed" | "unavailable" | "unsandboxed" {
   if (detectSandboxMethod() !== "none") return "sandboxed";
-  return runnerEnv.CI === "true" ? "unavailable" : "unsandboxed";
+  return isCiRun() ? "unavailable" : "unsandboxed";
 }
 
 /**

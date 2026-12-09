@@ -2,6 +2,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
+import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
   checkArgumentsAgainstSchema,
@@ -59,7 +60,7 @@ export async function runValidate(
   // recursive over the whole tree.
   const artefactsBefore = initArtefacts(cwd);
   const fmtOutcome = await scanners.scanFmt(cwd);
-  const validateOutcome = await scanners.scanValidate(cwd, terraformEnv);
+  const validateOutcome = await scanners.scanValidate(cwd, terraformEnv, initUpgradeFor(ctx));
   // the SAME egress directive as terraform_scan: without it, a validate call
   // would spawn tflint (and its network-fetching `--init`, memoised per dir)
   // with open egress under `tools_network: deny` — and whichever call inits

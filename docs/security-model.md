@@ -45,7 +45,7 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
 - **Path allow-list.** Writes are restricted to Terraform sources only:
   `**/*.tf`, `**/*.tfvars`, `**/*.tofu`.
   - With the `terratest` input enabled, the allow-list also permits the Terratest scaffold:
-    `**/*_test.go`, `**/*.tftest.hcl`, `test/**`, `tests/**`, `go.mod`, `go.sum`.
+    `**/test/**/*_test.go`, `**/tests/**/*_test.go`, `**/*.tftest.hcl`, `**/test/go.mod`, `**/test/go.sum`.
   - With the `docs` input enabled, the allow-list also permits documentation:
     `modules/**/README.md`, `docs/arkwarden/**/*.md`.
   - A compliance artefact `terraform_emit_evidence`, `terraform_emit_oscal` or `terraform_emit_vex`

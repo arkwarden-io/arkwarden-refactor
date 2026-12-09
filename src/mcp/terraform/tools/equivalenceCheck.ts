@@ -4,6 +4,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { checkOutDetached } from "#app/mcp/terraform/gitScope";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
+import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { attributePair } from "#app/mcp/terraform/refactor/attribution";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
 import { staleReferenceReason, staleReferences } from "#app/mcp/terraform/refactor/references";
@@ -96,7 +97,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       });
       const artefactsBefore = initArtefacts(cwd);
       const fmtOutcome = await scanFmt(cwd);
-      const validateOutcome = await scanValidate(cwd, terraformEnv);
+      const validateOutcome = await scanValidate(cwd, terraformEnv, initUpgradeFor(ctx));
 
       // Attributed as a PAIR: whether a directory is a module or a root is a
       // property of the change, not of one snapshot. See [[attributePair]].
