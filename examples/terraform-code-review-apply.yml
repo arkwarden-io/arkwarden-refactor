@@ -38,10 +38,11 @@ concurrency:
 
 jobs:
   apply:
-    # Only a PR comment carrying the command, from someone with write access.
+    # Only a PR comment that opens with the command, from someone with write access. A mention
+    # that quotes it, wraps it in code or sits further down a comment starts no run.
     if: >-
       github.event.issue.pull_request &&
-      contains(github.event.comment.body, '@arkwarden apply') &&
+      startsWith(github.event.comment.body, '@arkwarden apply') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 10

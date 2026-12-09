@@ -71,11 +71,28 @@ import {
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { BillingError, formatBillingErrorSummary } from "#app/utils/cloud/billingErrors";
 import { runnerEnv } from "#app/utils/processEnv";
+import { JOB_DEADLINE_ERROR_PREFIX } from "#app/utils/run/jobDeadline";
 
 export type RenderedRunError = {
   summary: string;
   comment: string;
 };
+
+/**
+ * The run ended itself ahead of the job's `timeout-minutes` (see `utils/run/jobDeadline`).
+ * GitHub would have cancelled the job soon after and posted nothing, so this is the one place
+ * the reason reaches the PR: both surfaces get the same body, naming the limit and the fix.
+ */
+function formatJobDeadlineStop(errorMessage: string): string {
+  const minutes = /\((\d+(?:\.\d+)?)\)/.exec(errorMessage)?.[1];
+  return [
+    "**This run stopped ahead of the job's time limit.**",
+    "",
+    `The job sets \`timeout-minutes: ${minutes ?? "…"}\`, and GitHub cancels a job at that limit without letting it post anything. ${PRODUCT_NAME} stopped the run just before, so that this note could be posted. What the run had already posted or pushed stays; nothing after this point was done.`,
+    "",
+    `Raise \`timeout-minutes\` on the job, or lower this action's \`timeout\` input so the run plans for the time there is, then re-trigger ${PRODUCT_NAME}.`,
+  ].join("\n");
+}
 
 function isProviderModelNotFoundError(message: string): boolean {
   return message.includes("ProviderModelNotFoundError");
@@ -276,6 +293,11 @@ export function renderRunError(input: {
   if (billingError) {
     const body = formatBillingErrorSummary(billingError, input.repo.owner);
     return { summary: body, comment: body };
+  }
+
+  if (input.errorMessage.startsWith(JOB_DEADLINE_ERROR_PREFIX)) {
+    const body = formatJobDeadlineStop(input.errorMessage);
+    return { summary: `### ❌ ${PRODUCT_NAME} stopped\n\n${body}`, comment: body };
   }
 
   // gated on isHang because the harness sets `agentDiagnostic` on entry, so

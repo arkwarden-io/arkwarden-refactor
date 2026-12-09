@@ -120,26 +120,28 @@ export function sanitizeForGemini(schema: unknown): unknown {
 // we proxy both entry points so the transform runs regardless of which path
 // xsschema picks.
 
-function wrapJsonSchemaProducer<T extends object>(producer: T): T {
+type SchemaTransform = (schema: unknown) => unknown;
+
+function wrapJsonSchemaProducer<T extends object>(producer: T, transform: SchemaTransform): T {
   return new Proxy(producer, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
       if ((prop === "input" || prop === "output") && typeof value === "function") {
         const fn = value as (...args: unknown[]) => unknown;
-        return (...args: unknown[]) => sanitizeForGemini(fn.apply(target, args));
+        return (...args: unknown[]) => transform(fn.apply(target, args));
       }
       return value;
     },
   });
 }
 
-function wrapStandard<T extends object>(standard: T): T {
+function wrapStandard<T extends object>(standard: T, transform: SchemaTransform): T {
   return new Proxy(standard, {
     get(target, prop, receiver) {
       if (prop === "jsonSchema") {
         const value = Reflect.get(target, prop, receiver);
         if (value && typeof value === "object") {
-          return wrapJsonSchemaProducer(value as object);
+          return wrapJsonSchemaProducer(value as object, transform);
         }
         return value;
       }
@@ -150,29 +152,36 @@ function wrapStandard<T extends object>(standard: T): T {
 
 // thread the schema's own type `S` through instead of collapsing to
 // `StandardSchemaV1<any>`, so callers keep their exact schema type. The Proxy is a
-// transparent sanitizer — it only rewrites the JSON schema emitted for Gemini, leaving
+// transparent rewriter — it only changes the JSON schema emitted for the wire, leaving
 // the value's shape identical — so the single `as S` cast just re-asserts that shape
 // across the Proxy boundary (TS types `new Proxy` loosely through the handler).
-export function wrapSchemaForGemini<S extends StandardSchemaV1<any>>(schema: S): S {
+export function wrapSchemaWith<S extends StandardSchemaV1<any>>(
+  schema: S,
+  transform: SchemaTransform,
+): S {
   return new Proxy(schema, {
     get(target, prop, receiver) {
       if (prop === "~standard") {
         const value = Reflect.get(target, prop, receiver);
         if (value && typeof value === "object") {
-          return wrapStandard(value as object);
+          return wrapStandard(value as object, transform);
         }
         return value;
       }
       if (prop === "toJsonSchema") {
         const method = Reflect.get(target, prop, receiver);
         if (typeof method === "function") {
-          return () => sanitizeForGemini((method as (...args: unknown[]) => unknown).call(target));
+          return () => transform((method as (...args: unknown[]) => unknown).call(target));
         }
         return method;
       }
       return Reflect.get(target, prop, receiver);
     },
   }) as S;
+}
+
+export function wrapSchemaForGemini<S extends StandardSchemaV1<any>>(schema: S): S {
+  return wrapSchemaWith(schema, sanitizeForGemini);
 }
 
 export function sanitizeToolForGemini<T extends Tool<any, any>>(tool: T): T {

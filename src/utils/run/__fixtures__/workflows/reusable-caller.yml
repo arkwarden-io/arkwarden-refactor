@@ -1,0 +1,7 @@
+name: Review
+on: pull_request
+jobs:
+  call:
+    uses: acme/shared/.github/workflows/review.yml@main
+    with:
+      model: x
