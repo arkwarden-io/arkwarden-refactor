@@ -421,22 +421,65 @@ type ChecksListForRef = (args: {
   };
 }>;
 
+/** Minimal shape of `octokit.rest.repos.getCombinedStatusForRef`: the commit statuses
+ * that Terraform Cloud, Atlantis, Spacelift, Azure Pipelines and other external CI post
+ * instead of check runs. Optional for the same reason as {@link ChecksListForRef}. */
+type CombinedStatusForRef = (args: {
+  owner: string;
+  repo: string;
+  ref: string;
+  per_page?: number;
+}) => Promise<{
+  data: {
+    total_count?: number;
+    statuses?: Array<{ state?: string; context?: string }>;
+  };
+}>;
+
 /** What one checks read yields: the state, plus the failing suite's id when
  *  there is one to fetch logs from. */
 interface ChecksRead {
   state: ChecksState;
   failingCheckSuiteId: number | null;
+  /** contexts of the commit statuses that are red (`failure`/`error`), for the ones with no suite to read logs from. */
+  failingStatusContexts: string[];
+  /** why part of the read is missing (an app without `statuses: read`), so the agent says so rather than reads green. */
+  note: string | null;
 }
 
 /** A read that told us nothing. Shared so every degrade path returns the same
  *  shape — an unknown state never carries a suite id. */
-const UNKNOWN_CHECKS: ChecksRead = { state: "unknown", failingCheckSuiteId: null };
+const UNKNOWN_CHECKS: ChecksRead = {
+  state: "unknown",
+  failingCheckSuiteId: null,
+  failingStatusContexts: [],
+  note: null,
+};
+
+const MAX_FAILING_STATUS_CONTEXTS = 5;
+
+/** the missing permission is the same for every PR of the sweep: say it once in the log. */
+let warnedStatusesForbidden = false;
+
+const STATUSES_FORBIDDEN_NOTE =
+  "commit statuses were not read: the token lacks `statuses: read` (add it to the workflow's `permissions:` block, or to the GitHub App), so a red status from external CI (Terraform Cloud, Atlantis, Spacelift, Azure Pipelines) is not reflected in checks_state.";
+
+/** HTTP status of an Octokit failure, when it carries one. */
+function httpStatus(error: unknown): number | undefined {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : undefined;
+}
 
 /**
- * Best-effort read of the latest CI conclusion on a PR head SHA via the Checks
- * API, for self-healing a remediation PR whose own checks are red. A missing
- * `sha`, an absent Checks API, or any read error returns `unknown` — a failed
- * read must never manufacture a refresh.
+ * Best-effort read of the latest CI conclusion on a PR head SHA, for self-healing a
+ * remediation PR whose own checks are red. It reads both places CI reports to: check runs
+ * (GitHub Actions and other Checks API apps) and the combined commit status (external CI that
+ * only posts statuses, which `checks: read` does not show). Either one red makes the state
+ * failing; either one still running makes it pending; green needs one source to have
+ * reported and none to disagree. A missing `sha`, an absent API, or any read error returns
+ * `unknown` for that source — a failed read must never manufacture a refresh. A 403 on the
+ * statuses read (token without `statuses: read`) is reported in `note` instead of
+ * silently ignored.
  */
 async function readChecksState(
   ctx: GitHubToolContext,
@@ -444,15 +487,41 @@ async function readChecksState(
   repo: string,
   sha: string | undefined,
 ): Promise<ChecksRead> {
+  if (!sha) return UNKNOWN_CHECKS;
+  const runs = await readCheckRuns(ctx, owner, repo, sha);
+  const statuses = await readCommitStatuses(ctx, owner, repo, sha);
+
+  const states = [runs.state, statuses.state];
+  const state: ChecksState = states.includes("failing")
+    ? "failing"
+    : states.includes("pending")
+      ? "pending"
+      : states.includes("passing")
+        ? "passing"
+        : "unknown";
+  return {
+    state,
+    failingCheckSuiteId: state === "failing" ? runs.failingCheckSuiteId : null,
+    failingStatusContexts: state === "failing" ? statuses.failingStatusContexts : [],
+    note: statuses.note,
+  };
+}
+
+async function readCheckRuns(
+  ctx: GitHubToolContext,
+  owner: string,
+  repo: string,
+  sha: string,
+): Promise<ChecksRead> {
   const listForRef = (ctx.octokit.rest.checks as { listForRef?: ChecksListForRef } | undefined)
     ?.listForRef;
-  if (!sha || !listForRef) return UNKNOWN_CHECKS;
+  if (!listForRef) return UNKNOWN_CHECKS;
   try {
     const res = await listForRef({ owner, repo, ref: sha, per_page: 100 });
     const runs = res.data?.check_runs ?? [];
     if (runs.length === 0) return UNKNOWN_CHECKS;
     if (runs.some((c) => c.status !== "completed")) {
-      return { state: "pending", failingCheckSuiteId: null };
+      return { ...UNKNOWN_CHECKS, state: "pending" };
     }
     const failing = runs.filter((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? ""));
     if (failing.length > 0) {
@@ -460,11 +529,51 @@ async function readChecksState(
       // and `get_check_suite_logs` reports every failed job inside it, so one id
       // is enough — and picking the first failing run keeps it deterministic.
       const suiteId = failing.find((c) => typeof c.check_suite?.id === "number")?.check_suite?.id;
-      return { state: "failing", failingCheckSuiteId: suiteId ?? null };
+      return { ...UNKNOWN_CHECKS, state: "failing", failingCheckSuiteId: suiteId ?? null };
     }
-    return { state: "passing", failingCheckSuiteId: null };
+    return { ...UNKNOWN_CHECKS, state: "passing" };
   } catch (e) {
     log.info(`» checks read skipped for ${sha.slice(0, 7)}: ${errorMessage(e)}`);
+    return UNKNOWN_CHECKS;
+  }
+}
+
+async function readCommitStatuses(
+  ctx: GitHubToolContext,
+  owner: string,
+  repo: string,
+  sha: string,
+): Promise<ChecksRead> {
+  const combined = (ctx.octokit.rest.repos as { getCombinedStatusForRef?: CombinedStatusForRef })
+    ?.getCombinedStatusForRef;
+  if (!combined) return UNKNOWN_CHECKS;
+  try {
+    const res = await combined({ owner, repo, ref: sha, per_page: 100 });
+    const statuses = res.data?.statuses ?? [];
+    // GitHub reports `pending` for a commit nothing has posted a status on: no statuses is no signal
+    if (statuses.length === 0) return UNKNOWN_CHECKS;
+    const failing = statuses.filter((c) => c.state === "failure" || c.state === "error");
+    if (failing.length > 0) {
+      return {
+        ...UNKNOWN_CHECKS,
+        state: "failing",
+        failingStatusContexts: failing
+          .map((c) => neutralizeMarkup(c.context ?? "").slice(0, 100))
+          .filter(Boolean)
+          .slice(0, MAX_FAILING_STATUS_CONTEXTS),
+      };
+    }
+    if (statuses.some((c) => c.state === "pending")) return { ...UNKNOWN_CHECKS, state: "pending" };
+    return { ...UNKNOWN_CHECKS, state: "passing" };
+  } catch (e) {
+    if (httpStatus(e) === 403) {
+      if (!warnedStatusesForbidden) {
+        warnedStatusesForbidden = true;
+        log.warning(`» commit statuses not readable: ${STATUSES_FORBIDDEN_NOTE}`);
+      }
+      return { ...UNKNOWN_CHECKS, note: STATUSES_FORBIDDEN_NOTE };
+    }
+    log.info(`» commit statuses read skipped for ${sha.slice(0, 7)}: ${errorMessage(e)}`);
     return UNKNOWN_CHECKS;
   }
 }
@@ -487,6 +596,11 @@ interface AssessedRemediationPr {
    * WHY the PR is red instead of blindly re-deriving the same fix. Null when
    * the checks read degraded or nothing is failing. */
   failing_check_suite_id: number | null;
+  /** contexts of the red commit statuses (external CI that posts statuses, not check runs;
+   * there are no logs to fetch for them — open the status's own link). Empty unless a status is red. */
+  failing_status_contexts: string[];
+  /** set when part of the CI read is missing (the token lacks `statuses: read`); null otherwise. */
+  checks_note: string | null;
   /** self-heal attempts already recorded (from the accumulated attempt labels). The
    * sweep stops auto-retrying a red PR once this hits the cap (default 3). */
   self_heal_attempts: number;
@@ -614,6 +728,8 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
               labels,
               checks_state: checksState,
               failing_check_suite_id: checks.failingCheckSuiteId,
+              failing_status_contexts: checks.failingStatusContexts,
+              checks_note: checks.note,
               self_heal_attempts: attempts,
               age_days: Math.round(ageDays),
               status: assessment.status,

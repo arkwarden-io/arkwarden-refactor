@@ -407,7 +407,23 @@ that write to a caller-chosen destination by other means (`checkout-index --pref
 or that shell out to a program the caller names (`instaweb`, `send-email`, `ls-remote`, `archive`, the
 `svn`/`p4` bridges) are refused as whole subcommands — `bundle` takes its destination as a positional
 argument, so no list of flags could catch it. The tool also runs git with hooks disabled and the user
-and system git config ignored, since its spawn sits outside the sandbox. In `restricted` mode the sandboxed shell tool remains
+and system git config ignored, since its spawn sits outside the sandbox. That holds in **every** mode,
+`shell: enabled` included: a hook that an earlier workflow step pointed `core.hooksPath` at (a husky or lefthook
+install) would otherwise run in the action's own PID namespace and could read `/proc/<pid>/environ`. The same
+goes for the git calls the engine makes itself. Both pin the program-naming keys of the repository's `.git/config`
+on the command line, where they win over the repository file (`core.fsmonitor`, `core.sshCommand`, credential
+helpers, signing programs, editors, the pager, `diff.external`), and accept only the `https` transport
+(`GIT_ALLOW_PROTOCOL`) with no proxy program. Programs that a repository names in a subsection of its own
+(a `filter.<name>` clean, smudge or process, a `diff.<name>` textconv or command, a `merge.<name>` driver, in the
+repository's configuration or a file it includes) are found before each call and replaced for that call with a
+pass-through or nothing, and `diff`, `log` and `show` run with `--no-ext-diff --no-textconv`; a file whose merge
+driver the repository defines therefore conflicts instead of being merged by it. Tests plant a hook, a
+`core.fsmonitor` program, a filter (one of them in an included file), a textconv, a diff command, `diff.external` and a
+merge driver, and assert that none runs during the engine's add, status, diff, log, show, commit, checkout and
+merge; the other pinned keys are asserted as pins, not by running a program. A program named by a key outside
+these families is not
+neutralised. Repository hooks run only inside the sandboxed shell.
+In `restricted` mode the sandboxed shell tool remains
 the sanctioned way to run such commands, inside the namespace and the stripped environment.
 `git_fetch` and `push_branch` authenticate to the remote by name, so each first checks that the
 remote still points at the repository setup named, and refuses if it does not.
@@ -437,6 +453,10 @@ If you run ArkWarden on self-hosted infrastructure, prefer **ephemeral (just-in-
 **container jobs** so each run starts from a clean host, and avoid placing long-lived cloud
 credentials on a runner shared with untrusted workflows. ArkWarden itself never needs cloud write
 credentials — read-only credentials are enough for the plan-backed gates.
+
+Ephemeral runners also close what ArkWarden cannot: the action does not restore `.git/config`, `.git/hooks` or the
+workspace at the end of a run (a planted `commondir` would defeat any such restore), so on a reused runner a
+checkout one run left behind is still there for the next. Do not rely on a self-hosted runner being clean.
 
 ### The agent never sees a secret
 

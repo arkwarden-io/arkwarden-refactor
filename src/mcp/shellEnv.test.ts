@@ -125,3 +125,13 @@ describe("shellEnv credential file pointers", () => {
     }
   });
 });
+
+describe("shellEnv credential documents", () => {
+  it("never hands the Vertex service-account key to the shell, in either mode", () => {
+    vi.stubEnv("VERTEX_SERVICE_ACCOUNT_JSON", '{"private_key":"-----BEGIN PRIVATE KEY-----"}');
+    vi.stubEnv("PATH", "/usr/bin");
+    for (const mode of ["restricted", "inherit"] as const) {
+      expect(shellEnv(mode), mode).not.toHaveProperty("VERTEX_SERVICE_ACCOUNT_JSON");
+    }
+  });
+});

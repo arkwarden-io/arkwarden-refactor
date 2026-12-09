@@ -760,8 +760,9 @@ describe("git tool security - only listed subcommands run outside shell: enabled
 });
 
 describe("git tool security - hooks", () => {
-  it("runs no hooks outside shell: enabled", async () => {
-    for (const shellPermission of ["disabled", "restricted"] as const) {
+  it("runs no hooks in any tier, `shell: enabled` included", async () => {
+    for (const shellPermission of ["disabled", "restricted", "enabled"] as const) {
+      spawned.length = 0;
       expect(
         await validateGitCommand({ command: "commit", args: ["-m", "x"], shellPermission }),
       ).toBeNull();
@@ -769,17 +770,6 @@ describe("git tool security - hooks", () => {
         { cmd: "git", args: ["-c", "core.hooksPath=/dev/null", "commit", "-m", "x"] },
       ]);
     }
-  });
-
-  it("leaves hooks alone under shell: enabled", async () => {
-    expect(
-      await validateGitCommand({
-        command: "commit",
-        args: ["-m", "x"],
-        shellPermission: "enabled",
-      }),
-    ).toBeNull();
-    expect(spawned).toEqual([{ cmd: "git", args: ["commit", "-m", "x"] }]);
   });
 });
 

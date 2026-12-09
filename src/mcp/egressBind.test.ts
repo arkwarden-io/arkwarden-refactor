@@ -96,7 +96,8 @@ describe.skipIf(process.platform !== "linux")("binding the egress proxy socket",
     await Promise.all(servers.map((server) => new Promise((done) => server.close(done))));
     servers = [];
     await resetShellNetwork();
-    rmSync(dir, { recursive: true, force: true });
+    // a process of the killed flipper's group may still be exiting; rm retries if it is
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
   it("binds the recorded socket onto the file the run made", async () => {
@@ -217,14 +218,19 @@ describe.skipIf(process.platform !== "linux")("binding the egress proxy socket",
         "-c",
         `while :; do ln -f '${decoy}' '${dir}/flip' && mv -f '${dir}/flip' '${bound}'; ln -f '${real}' '${dir}/flip' && mv -f '${dir}/flip' '${bound}'; done`,
       ],
-      { stdio: "ignore", env: { PATH: "/usr/bin:/bin" } },
+      // its own process group, so the whole group (the loop and the `ln`/`mv` it is running) can be stopped
+      { stdio: "ignore", env: { PATH: "/usr/bin:/bin" }, detached: true },
     );
+    const flipperGone = new Promise((done) => flipper.once("close", done));
     try {
       const codes = new Set<number | null>();
       for (let i = 0; i < 40; i++) codes.add(await run());
       for (const code of codes) expect([0, 125]).toContain(code);
     } finally {
-      flipper.kill("SIGKILL");
+      // killing only the loop's shell would leave the `ln`/`mv` it just started running, free to
+      // create `flip` inside `dir` while the teardown empties it (ENOTEMPTY)
+      if (flipper.pid) process.kill(-flipper.pid, "SIGKILL");
+      await flipperGone;
     }
     // the flipper's links and renames move the run's file's change time, so most runs fail on that
     // alone; what may never happen is a mount onto any other file (compared by device:inode)

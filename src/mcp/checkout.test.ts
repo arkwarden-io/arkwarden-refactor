@@ -249,9 +249,13 @@ function makeParams(over: Partial<Record<string, unknown>> = {}): BranchParams {
 type DollarResponse = string | (() => string);
 
 function dispatch(table: Record<string, DollarResponse | DollarResponse[]>): void {
+  // the engine's git adds these to diff, log and show; a table key reads the same without them
+  const plain = (key: string) =>
+    key.replaceAll(" --no-ext-diff", "").replaceAll(" --no-textconv", "");
+  const normalised = Object.fromEntries(Object.entries(table).map(([key, v]) => [plain(key), v]));
   mocks.$.mockImplementation((cmd, args) => {
-    const key = `${cmd} ${args.join(" ")}`;
-    const entry = table[key];
+    const key = plain(`${cmd} ${args.join(" ")}`);
+    const entry = normalised[key];
     if (entry === undefined) throw new Error(`unexpected $ call: ${key}`);
     const next = Array.isArray(entry) ? entry.shift() : entry;
     if (next === undefined) throw new Error(`exhausted responses for: ${key}`);

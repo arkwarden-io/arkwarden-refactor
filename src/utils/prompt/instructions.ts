@@ -1,4 +1,3 @@
-import { execSync } from "node:child_process";
 import { errorMessage } from "@arkwarden/core/errors";
 import { type AgentId, arkwardenMcpName, formatMcpToolRef, type PayloadEvent } from "#app/external";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
@@ -7,6 +6,7 @@ import { log } from "#app/utils/cli";
 import type { LearningsHeading } from "#app/utils/cloud/runContext";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import { isStandaloneRun, type ResolvedPayload } from "#app/utils/config/payload";
+import { gitExec } from "#app/utils/gitExec";
 import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 import { toonEncode } from "#app/utils/toon";
 
@@ -60,11 +60,8 @@ function buildRuntimeContext(ctx: InstructionsContext): string {
 
   let gitStatus: string | undefined;
   try {
-    gitStatus =
-      execSync("git status --short", {
-        encoding: "utf-8",
-        stdio: "pipe",
-      }).trim() || "(clean)";
+    // the engine's own git: the checkout's hooks, fsmonitor and the like never run here
+    gitStatus = gitExec(["status", "--short"], { log: false }).trim() || "(clean)";
   } catch (error) {
     // surface the degradation (git missing / not a repo) at debug rather than
     // silently dropping repo-state the agent is told to trust in its context.

@@ -46,6 +46,7 @@ permissions:
   contents: write # force-update the remediate/<id> branch
   pull-requests: write # update / close / label the remediation PR
   checks: read # read the PR's check conclusions (which fixes are red)
+  statuses: read # read commit statuses too (Terraform Cloud, Atlantis, Spacelift, Azure Pipelines post those, not checks)
   security-events: write # optional: re-publish arkwarden.sarif
 
 concurrency:

@@ -58,12 +58,20 @@ export function isPublishCredentialName(name: string): boolean {
   return PUBLISH_CREDENTIAL_NAME.test(name);
 }
 
+/**
+ * Variables that hold a credential document itself, under a name the shared secret patterns
+ * do not recognise (`*_JSON`): the Vertex service-account key. `inherit` would hand it to
+ * the shell, which has no use for it (the model runs outside it).
+ */
+const CREDENTIAL_BLOB_NAMES = new Set(["VERTEX_SERVICE_ACCOUNT_JSON"]);
+
 /** The env for the sandboxed shell: `resolveEnv` minus every GitHub and registry credential. */
 export function shellEnv(mode: "inherit" | "restricted"): Record<string, string | undefined> {
   return Object.fromEntries(
     Object.entries(resolveEnv(mode)).filter(
       ([name]) =>
         !isPublishCredentialName(name) &&
+        !CREDENTIAL_BLOB_NAMES.has(name.toUpperCase()) &&
         !isCredentialPointerName(name) &&
         !isFederationEnvName(name),
     ),
