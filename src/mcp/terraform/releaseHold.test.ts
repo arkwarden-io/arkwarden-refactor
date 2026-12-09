@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   applyReleasePolicy,
   DEFAULT_RELEASE_POLICY,
-  HASHICORP_BREACH_HOLD_FROM,
   isHashicorpSource,
   type ReleasePolicy,
 } from "#app/mcp/terraform/releaseHold";
+import { HASHICORP_BREACH_START } from "#app/mcp/terraform/supplyChainIncident";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
 const hold: ReleasePolicy = { hashicorpHold: true, minAgeDays: 0 };
@@ -16,7 +16,7 @@ const off: ReleasePolicy = { hashicorpHold: false, minAgeDays: 0 };
 describe("defaults", () => {
   it("holds HashiCorp releases and waits a week for any new release", () => {
     expect(DEFAULT_RELEASE_POLICY).toEqual({ hashicorpHold: true, minAgeDays: 7 });
-    expect(HASHICORP_BREACH_HOLD_FROM).toBe("2026-12-05T00:00:00Z");
+    expect(HASHICORP_BREACH_START).toBe("2026-12-05T00:00:00Z");
   });
 });
 
