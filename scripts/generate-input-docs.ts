@@ -37,9 +37,27 @@ function cell(text: string | undefined): string {
   return text ? tableCell(text) : "—";
 }
 
+/**
+ * the default an input documents for itself: its `default:` when the manifest
+ * sets one, else the `Default: …` sentence its description ends with. Most
+ * defaults are applied in code rather than in the manifest (so "unset" stays
+ * distinguishable from an explicit value), which makes that sentence the place
+ * they are written down. `none` only when there truly is none.
+ */
+export function inputDefault(input: ActionInput): string {
+  if (input.default !== undefined) return String(input.default);
+  const sentence = /\bDefault: (.+?)(?=\.(?:\s|$)|;|$)/s.exec(input.description ?? "")?.[1];
+  if (sentence === undefined) return "none";
+  const value = sentence.replace(/\s+/g, " ").trim();
+  // "restricted (safe by default; …)" documents the value, the rest is commentary
+  const lead = /^(\S+?),? \(/.exec(value)?.[1] ?? value;
+  // "unset" and "none" both mean no default value is applied
+  return /^(none|unset)\b/.test(lead) ? "none" : lead;
+}
+
 function defaultCell(input: ActionInput): string {
-  if (input.default === undefined) return "—";
-  return `\`${tableCell(String(input.default))}\``;
+  const value = inputDefault(input);
+  return value === "none" ? "none" : `\`${tableCell(value)}\``;
 }
 
 export function renderActionInputDocs(): string {
