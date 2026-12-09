@@ -1009,9 +1009,12 @@ describe("checkout_pr tool", () => {
     const coverage = toolState.diffCoverage as {
       diffPath: string;
       totalLines: number;
+      diffLines?: string[];
     };
     expect(existsSync(coverage.diffPath)).toBe(true);
     expect(readFileSync(coverage.diffPath, "utf-8")).toContain("src/a.ts");
+    // the diff text rides on the state so a shell read of the file can be credited from its output
+    expect(coverage.diffLines?.join("\n")).toBe(readFileSync(coverage.diffPath, "utf-8"));
   });
 
   it("does not write the diff through a link planted at its predictable name", async () => {

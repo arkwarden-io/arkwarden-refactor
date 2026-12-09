@@ -100,7 +100,7 @@
     "@actions/core": "^3.0.1",
     "@anthropic-ai/claude-code": "2.1.334",
     "@arkwarden/attest": "^0.2.1",
-    "@arkwarden/ci": "^0.2.1",
+    "@arkwarden/ci": "^0.2.3",
     "@arkwarden/core": "^0.2.1",
     "@arkwarden/crosswalk": "^0.2.1",
     "@arkwarden/models": "^0.2.2",
