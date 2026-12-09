@@ -81,6 +81,13 @@ export const REPEATED_LITERAL = "repeated-literal";
 export const IDENTIFIER_STYLE = "identifier-style";
 export const NAME_INVALID = "name-invalid";
 export const NAME_OFF_CONVENTION = "name-off-convention";
+export const PROVIDER_VERSION_RANGE = "provider-version-range";
+export const MISSING_PROVIDER_LOCK_FILE = "missing-provider-lock-file";
+export const SINGLE_PLATFORM_LOCK_FILE = "single-platform-lock-file";
+export const CI_INIT_UPGRADE = "ci-init-upgrade";
+export const AUTO_MERGED_PROVIDER_UPDATES = "auto-merged-provider-updates";
+export const LOCK_FILE_POST_BREACH_RELEASE = "lock-file-post-breach-release";
+export const LOCK_FILE_CHANGED_AFTER_BREACH = "lock-file-changed-after-breach";
 
 export const NATIVE_RULES: readonly NativeRule[] = [
   {
@@ -432,6 +439,112 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "that the name is wrong or that renaming is safe: a convention is the team's choice, and " +
       "renaming an existing cloud resource usually replaces it, so the finding is a fix only for a " +
       "resource the plan shows as new",
+  },
+  {
+    id: PROVIDER_VERSION_RANGE,
+    title: "Root provider constraint is a range, not an exact version, and no lock file pins it",
+    band: "advisory",
+    category: "security",
+    asserts:
+      "a ROOT module's `required_providers` constrains a provider to a range inside one major " +
+      "(`~> 6.0`, `>= 6.1, < 6.5`) rather than an exact version, and this root has no " +
+      "`.terraform.lock.hcl` entry for that provider, so the next `terraform init` installs whatever " +
+      "release in the range is newest that day — with no commit in this repository",
+    doesNotAssert:
+      "that a range is wrong in general: with a committed lock file a range is the ecosystem norm, " +
+      "because the lock file is what pins the exact version and its hashes, so a provider the lock " +
+      "file covers is never reported. Constraints that cross a major are the " +
+      "`unpinned-provider-version` rule's, and child modules are out of scope — a module " +
+      "legitimately declares the range it supports and the root decides the version",
+  },
+  {
+    id: MISSING_PROVIDER_LOCK_FILE,
+    title: "Root module has no `.terraform.lock.hcl`",
+    band: "advisory",
+    category: "security",
+    asserts:
+      "this directory is a Terraform ROOT that uses providers and no `.terraform.lock.hcl` sits " +
+      "beside it, so nothing in the repository records which provider release was reviewed or its " +
+      "checksums: every `init` resolves and trusts whatever the registry serves that day",
+    doesNotAssert:
+      "that the lock file does not exist anywhere. Some pipelines generate it per run (Terragrunt " +
+      "does, in its cache directory) or keep it out of git on purpose, and those are decisions this " +
+      "rule cannot see; it reports the fact that the repository holds none. A tree the walk could " +
+      "not finish reading is reported as a coverage gap, never as a missing lock file",
+  },
+  {
+    id: SINGLE_PLATFORM_LOCK_FILE,
+    title: "`.terraform.lock.hcl` records checksums for at most one platform",
+    band: "advisory",
+    category: "security",
+    asserts:
+      "at least one provider entry in this lock file carries at most one `h1:` hash and at most " +
+      "one `zh:` hash, so the checksums cover one platform's package: a runner on another platform " +
+      "installs a provider the lock file has no checksum for, which `init` then adds without review " +
+      "or, under `-lockfile=readonly`, rejects",
+    doesNotAssert:
+      "that the lock file is wrong for a team that runs one platform everywhere, which is why this is " +
+      "advisory. An entry from the registry normally carries one `h1:` and many `zh:` hashes and is " +
+      "not reported; neither is one added with `terraform providers lock` for several platforms",
+  },
+  {
+    id: CI_INIT_UPGRADE,
+    title: "CI pipeline runs `init -upgrade`",
+    band: "review-required",
+    category: "security",
+    asserts:
+      "a CI pipeline file runs `terraform init -upgrade` (or `tofu` / `terragrunt`, or sets " +
+      "`TF_CLI_ARGS_init` to include it), which ignores the lock file and installs the newest " +
+      "release each provider's constraint admits, on every run, with no commit and no review",
+    doesNotAssert:
+      "that the step is wrong: a scheduled job that runs `-upgrade` and opens a pull request " +
+      "carrying the new lock file is the sanctioned way to take updates. What it reports is that the " +
+      "step exists; whether it can reach `plan` or `apply` with credentials is for a reviewer to say",
+  },
+  {
+    id: AUTO_MERGED_PROVIDER_UPDATES,
+    title: "Dependency bot merges Terraform provider updates without a review or a wait",
+    band: "review-required",
+    category: "security",
+    asserts:
+      "a Renovate configuration enables `automerge` for Terraform provider updates, or a workflow " +
+      "merges Dependabot pull requests automatically while Dependabot is configured for Terraform, " +
+      "and neither sets a minimum release age of seven days or more, so a provider release lands on " +
+      "the default branch the moment its checks pass",
+    doesNotAssert:
+      "that a hostile release has been merged, or that auto-merge is wrong for every ecosystem: " +
+      "rules scoped to other managers are not reported, and a `minimumReleaseAge` (Renovate) or " +
+      "`cooldown` (Dependabot) of seven days or more clears the finding. Whether checks alone are an " +
+      "adequate gate for provider code is a governance decision",
+  },
+  {
+    id: LOCK_FILE_POST_BREACH_RELEASE,
+    title: "Lock file pins a HashiCorp provider release from after the 5 December 2026 breach",
+    band: "verified",
+    category: "security",
+    asserts:
+      "this `.terraform.lock.hcl` pins a `hashicorp/*` provider at a version above the last release " +
+      "HashiCorp published before the breach (aws 6.75.0, azurerm 5.16.0, google and google-beta " +
+      "8.12.0, hcp 0.115.0), so that release was published on or after the day HashiCorp's release " +
+      "signing key was stolen, and its signature no longer proves it came from HashiCorp's own pipeline",
+    doesNotAssert:
+      "that the release is malicious: none has been found. It asserts that its provenance cannot be " +
+      "trusted until HashiCorp confirms the keys are rotated, and that the only dates used are the " +
+      "ones shipped here, so a provider outside that table is never reported by this rule",
+  },
+  {
+    id: LOCK_FILE_CHANGED_AFTER_BREACH,
+    title: "Lock file with HashiCorp provider entries was last committed after the breach",
+    band: "advisory",
+    category: "security",
+    asserts:
+      "git's last commit to this `.terraform.lock.hcl` is dated on or after 5 December 2026 and the " +
+      "file pins `hashicorp/*` providers whose release dates this package does not ship, so one of " +
+      "them may have been refreshed to a release published after HashiCorp's release signing key was stolen",
+    doesNotAssert:
+      "that any of those entries is a post-breach release: the commit may have touched another " +
+      "provider, and the file's history is the only evidence used. A lock file git cannot date, or " +
+      "last committed before 5 December, is never reported",
   },
 ];
 

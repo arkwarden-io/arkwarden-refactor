@@ -7,7 +7,7 @@ import type { PrepOptions, PrepResult } from "#app/prep/index";
 import { runPrepPhase } from "#app/prep/index";
 import { planInstall, skippedInstall } from "#app/prep/installPlan";
 import { log } from "#app/utils/cli";
-import { runnerEnv } from "#app/utils/processEnv";
+import { isCiRun } from "#app/utils/processEnv";
 import { packageManagerBinDir } from "#app/utils/setup/packageManager";
 
 // empty schema for tools with no parameters
@@ -92,7 +92,7 @@ export function startInstallation(ctx: ToolContext): void {
   const plan = planInstall({
     untrustedReason: untrustedTreeReason(),
     sandbox: getSandboxMethod(),
-    ci: runnerEnv.CI === "true",
+    ci: isCiRun(),
     shell: ctx.payload.shell,
   });
   if (plan.mode === "skip") {

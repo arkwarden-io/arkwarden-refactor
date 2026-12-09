@@ -24,6 +24,7 @@
  * stays in the module that owns it, next to the tests that pin it down.
  */
 
+import { scanAutoMergedProviderUpdates, scanCiInitUpgrade } from "#app/mcp/terraform/ciSupplyChain";
 import { scanCloudNames } from "#app/mcp/terraform/cloudNames";
 import { scanDialect } from "#app/mcp/terraform/dialect";
 import { scanGovernanceFile } from "#app/mcp/terraform/governance";
@@ -32,6 +33,8 @@ import { scanIdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import { scanInterfaceHygiene } from "#app/mcp/terraform/moduleInterfaceRules";
 import { scanUnpinnedModules } from "#app/mcp/terraform/moduleVersionConstraints";
 import {
+  AUTO_MERGED_PROVIDER_UPDATES,
+  CI_INIT_UPGRADE,
   COMMITTED_STATE_FILE,
   CROSS_DIALECT_SYNTAX,
   DEPRECATED_S3_BUCKET_ARGUMENT,
@@ -42,14 +45,19 @@ import {
   IMPERATIVE_ACTION_TRIGGER,
   LEGACY_BLOCK_ASSIGNMENT,
   LEGACY_INTERPOLATION,
+  LOCK_FILE_CHANGED_AFTER_BREACH,
+  LOCK_FILE_POST_BREACH_RELEASE,
+  MISSING_PROVIDER_LOCK_FILE,
   MISSING_REQUIRED_PROVIDERS,
   MISSING_REQUIRED_VERSION,
   NAME_INVALID,
   NAME_OFF_CONVENTION,
   NATIVE_SOURCE,
+  PROVIDER_VERSION_RANGE,
   REPEATED_LITERAL,
   SECRET_PERSISTED_TO_STATE,
   SHADOWED_CONFIGURATION_FILE,
+  SINGLE_PLATFORM_LOCK_FILE,
   SUPERSEDED_RESOURCE_TYPE,
   UNDOCUMENTED_OUTPUT,
   UNDOCUMENTED_VARIABLE,
@@ -60,6 +68,8 @@ import {
 } from "#app/mcp/terraform/nativeRules";
 import { scanNormalizationRules } from "#app/mcp/terraform/normalization";
 import { scanPlanCloudNames } from "#app/mcp/terraform/planCloudNames";
+import { scanProviderLockFiles } from "#app/mcp/terraform/providerLockFiles";
+import { scanProviderVersionRanges } from "#app/mcp/terraform/providerVersionRange";
 import { scanRepeatedLiterals } from "#app/mcp/terraform/repeatedLiteral";
 import type { NativeRuleScanner } from "#app/mcp/terraform/ruleContext";
 import { scanS3SplitFiles } from "#app/mcp/terraform/s3Split";
@@ -69,6 +79,7 @@ import {
   findDeprecatedStateLocking,
 } from "#app/mcp/terraform/stateLocking";
 import { scanSupersededResources } from "#app/mcp/terraform/supersededResources";
+import { lastCommitDate } from "#app/mcp/terraform/supplyChainInputs";
 import { scanVersionRequirements } from "#app/mcp/terraform/versionRequirements";
 import { scanWriteOnlyFiles } from "#app/mcp/terraform/writeOnly";
 
@@ -233,5 +244,53 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
         ...(planned.gaps.length > 0 ? { gaps: planned.gaps } : {}),
       };
     },
+  },
+  {
+    name: "provider-version-range",
+    rules: [PROVIDER_VERSION_RANGE],
+    // Roots only, and only for a provider the root's own lock file does not record: with a
+    // committed lock file a range is the ecosystem norm. See [[providerVersionRange]].
+    scan: (ctx) => ({
+      concerns: scanProviderVersionRanges({
+        files: ctx.files,
+        lockFiles: ctx.supplyChain.lockFiles,
+        lockWalkTruncated: ctx.supplyChain.lockWalkTruncated,
+      }),
+    }),
+  },
+  {
+    name: "provider-lock-files",
+    rules: [
+      MISSING_PROVIDER_LOCK_FILE,
+      SINGLE_PLATFORM_LOCK_FILE,
+      LOCK_FILE_POST_BREACH_RELEASE,
+      LOCK_FILE_CHANGED_AFTER_BREACH,
+    ],
+    // One parse of each lock file serves all four. The only git call is the lock file's last
+    // commit date, made for a lock file with entries nothing else can date.
+    scan: (ctx) =>
+      scanProviderLockFiles({
+        files: ctx.files,
+        lockFiles: ctx.supplyChain.lockFiles,
+        lockWalkTruncated: ctx.supplyChain.lockWalkTruncated,
+        commitDateOf: (path) => lastCommitDate(ctx.cwd, path),
+      }),
+  },
+  {
+    name: "ci-init-upgrade",
+    rules: [CI_INIT_UPGRADE],
+    // a pipeline file the reader skipped, or text a cap cut, is a coverage gap, never a clean pass
+    scan: (ctx) => scanCiInitUpgrade(ctx.supplyChain.ci, ctx.supplyChain),
+  },
+  {
+    name: "auto-merged-provider-updates",
+    rules: [AUTO_MERGED_PROVIDER_UPDATES],
+    scan: (ctx) =>
+      scanAutoMergedProviderUpdates({
+        updater: ctx.supplyChain.updater,
+        ci: ctx.supplyChain.ci,
+        ciTruncated: ctx.supplyChain.ciTruncated,
+        ciSkipped: ctx.supplyChain.ciSkipped,
+      }),
   },
 ];

@@ -110,14 +110,21 @@ export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars", "**/*.tofu"] as 
 
 /** extra paths the Terratest scaffold writes, allowed only when the
  * `terratest` input is enabled (Go test files + native `*.tftest.hcl` tests fall
- * outside the Terraform-only default). */
+ * outside the Terraform-only default).
+ *
+ * Each entry names a kind of file, never a whole directory. This used to allow
+ * `test/**`, `tests/**`, a root `go.mod` and `go.sum` and `**\/*_test.go` anywhere, so
+ * with the input on the agent could commit a shell script, a Makefile, a CI helper or a Go
+ * module with a `replace` directive under `test/`, or a `_test.go` file in application code,
+ * and have it run the next time anything ran the tests. A Go test file is allowed only inside
+ * a `test`/`tests` directory (where the scaffold writes it), and the Go module files only
+ * beside it. */
 export const TERRATEST_ALLOWED_PATHS = [
-  "**/*_test.go",
+  "**/test/**/*_test.go",
+  "**/tests/**/*_test.go",
   "**/*.tftest.hcl",
-  "test/**",
-  "tests/**",
-  "go.mod",
-  "go.sum",
+  "**/test/go.mod",
+  "**/test/go.sum",
 ] as const;
 
 /** doc paths writable only when the `docs` input is enabled — the
@@ -177,9 +184,61 @@ export function isGuardedMode(ctx: Pick<GuardrailContext, "toolState" | "payload
   return isGuardedModeName(runMode(ctx));
 }
 
-export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
+/**
+ * What a docs or Terratest carve-out never admits, however its glob is spelled: a path with a
+ * dot-directory (`.claude/`, `.cursor/`, `.github/instructions/`, `.windsurf/`, `.terraform/`)
+ * or a dot-file in it, and a markdown file whose name starts like a coding agent's standing
+ * instructions (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.override.md`, `GEMINI.md`,
+ * `copilot-instructions.md`). A write to one is a prompt for the next agent run that opens the
+ * directory, so `docs/arkwarden/**\/*.md` and `modules/**\/README.md` must stay plain
+ * documentation. A deny list rather than a longer allow-list because the dialect has no
+ * negation; it is scoped to the file kinds the carve-outs add, so a Terraform file elsewhere is
+ * unaffected. Matched in both cases, like a protected path.
+ */
+const DOCS_DENIED_PATHS = [
+  "**/.*/**/*.md",
+  "**/.*.md",
+  "**/agent*.md",
+  "**/claude*.md",
+  "**/gemini*.md",
+  "**/copilot*.md",
+] as const;
+const TERRATEST_DENIED_PATHS = [
+  "**/.*/**/*_test.go",
+  "**/.*/**/*.tftest.hcl",
+  "**/.*/**/go.mod",
+  "**/.*/**/go.sum",
+  "**/.*_test.go",
+  "**/.*.tftest.hcl",
+] as const;
+
+/** the denials that go with the carve-outs this run has switched on; empty when none is */
+function carveOutDeniedPaths(ctx: GuardrailContext): string[] {
+  return [
+    ...(ctx.payload.docs ? DOCS_DENIED_PATHS : []),
+    ...(resolveToolSelection(ctx.payload).enabled("terratest") ? TERRATEST_DENIED_PATHS : []),
+  ];
+}
+
+/** Whether `path` matches a glob in either case (a deny list is read the way the write gate reads it). */
+export function matchesDenied(path: string, globs: readonly string[]): boolean {
+  return (
+    isPathAllowed(path, [...globs]) ||
+    isPathAllowed(
+      path.toLowerCase(),
+      globs.map((g) => g.toLowerCase()),
+    )
+  );
+}
+
+/** the paths the operator allowed (or the Terraform default), before any opt-in carve-out */
+function resolveBaseAllowedPaths(ctx: GuardrailContext): string[] {
   const configured = ctx.payload.allowedPaths;
-  const base = configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
+  return configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
+}
+
+export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
+  const base = resolveBaseAllowedPaths(ctx);
   // when Terratest scaffolding is opted in (the `terratest` input OR the
   // unified tools_enabled list), also permit the Go test + example-fixture
   // paths the scaffold writes (they're outside the .tf default).
@@ -335,7 +394,11 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
 
   const allowed = resolveAllowedPaths(ctx);
   const changed = changedFilesSinceRunStart(ctx);
-  const outside = changed.filter((f) => !isPathAllowed(f, allowed));
+  const denied = carveOutDeniedPaths(ctx);
+  // with a carve-out on, an agent's instructions or a file in a dot-directory is refused even
+  // where a glob would admit it (see DOCS_DENIED_PATHS); the same globs are the write gate's
+  // protected list, so the two layers agree
+  const outside = changed.filter((f) => !isPathAllowed(f, allowed) || matchesDenied(f, denied));
   const emitted = outside.filter((f) => isCommittedAsEmitted(ctx, f));
   const violations = outside.filter((f) => !emitted.includes(f));
   if (emitted.length > 0) {
@@ -361,7 +424,7 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
 /** glob patterns marking files the fixer must NEVER auto-modify (prod state,
  * data stores, anything sensitive). The inverse of `allowed_paths`. */
 export function resolveProtectedPaths(ctx: GuardrailContext): string[] {
-  return ctx.payload.protectedPaths ?? [];
+  return [...(ctx.payload.protectedPaths ?? []), ...carveOutDeniedPaths(ctx)];
 }
 
 /**
@@ -386,7 +449,7 @@ export function enforceProtectedPaths(ctx: GuardrailContext): void {
   }
 
   const changed = changedFilesSinceRunStart(ctx);
-  const violations = changed.filter((f) => isPathAllowed(f, protectedGlobs));
+  const violations = changed.filter((f) => matchesDenied(f, protectedGlobs));
   if (violations.length > 0) {
     throw new Error(
       `push blocked (protected-paths guardrail): this run modified files matching the protected_paths globs [${protectedGlobs.join(", ")}], ` +

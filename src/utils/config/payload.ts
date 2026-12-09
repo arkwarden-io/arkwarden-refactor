@@ -326,38 +326,59 @@ function resolveNonPromptInputs() {
   });
 }
 
-/** parse scan_scope; "diff" or "full" (default). */
-function parseScanScope(raw: string | undefined): "diff" | "full" | undefined {
+/**
+ * Read an input that takes one of a fixed set of words. Unset or blank is unset (the
+ * consumer's default applies); a value outside the set fails the run. A typo used to be
+ * dropped and the default applied without a word, so a threshold or scope an operator
+ * believed was in force was not.
+ */
+function parseEnumInput<T extends string>(
+  name: string,
+  raw: string | undefined,
+  allowed: ReadonlySet<string> | readonly T[],
+): T | undefined {
   const v = raw?.trim().toLowerCase();
-  return v === "diff" || v === "full" ? v : undefined;
+  if (!v) return undefined;
+  const set: ReadonlySet<string> =
+    allowed instanceof Set ? allowed : new Set(allowed as readonly T[]);
+  if (set.has(v)) return v as T;
+  throw new Error(
+    `invalid ${name}: "${raw?.trim()}" is not one of ${[...set].join(", ")}. Fix or remove the input — ` +
+      "a value that cannot be read would otherwise be dropped and the default applied without notice.",
+  );
+}
+
+/** parse scan_scope; "diff" or "full" (default). Anything else fails the run. */
+function parseScanScope(raw: string | undefined): "diff" | "full" | undefined {
+  return parseEnumInput("scan_scope", raw, ["diff", "full"] as const);
 }
 
 /** parse the remediation grouping strategy; "file" (default — one PR per file,
  * smaller blast radius) or "rule" (one PR per rule across files — for sweeping,
- * low-risk fixes). undefined when unset/invalid, so the consumer default applies. */
+ * low-risk fixes). undefined when unset, so the consumer default applies; anything
+ * else fails the run. */
 function parseGrouping(raw: string | undefined): "file" | "rule" | undefined {
-  const v = raw?.trim().toLowerCase();
-  return v === "file" || v === "rule" ? v : undefined;
+  return parseEnumInput("grouping", raw, ["file", "rule"] as const);
 }
 
 const SEVERITY_VALUES: ReadonlySet<string> = new Set(SEVERITIES);
 
-/** parse the severity_threshold input; undefined when unset or not a valid level. */
 /**
- * The `repeated_literal_threshold` input as a positive integer.
- *
- * Anything unusable — blank, non-numeric, zero, negative, fractional — falls
- * back to the rule's own default rather than throwing. A malformed number here
- * is a style knob set wrong, and failing the whole run over it would be a worse
- * outcome than reporting on the default. Values below 2 are refused as well as
- * clamped: a threshold of 1 makes every string in the repo a finding, which is
- * not a setting anyone means.
+ * The `repeated_literal_threshold` input as a whole number of at least 2. Unset is the
+ * rule's own default; anything unusable — non-numeric, negative, fractional, or below 2
+ * (a threshold of 1 makes every string in the repo a finding, which is not a setting
+ * anyone means) — fails the run instead of being replaced by the default unannounced.
  */
 function parseRepeatThreshold(raw: string | undefined): number | undefined {
   const text = raw?.trim();
   if (!text) return undefined;
   const n = Number(text);
-  if (!Number.isInteger(n) || n < 2) return undefined;
+  if (!Number.isInteger(n) || n < 2) {
+    throw new Error(
+      `invalid repeated_literal_threshold: "${text}" is not a whole number of at least 2. Fix or remove the input — ` +
+        "a value that cannot be read would otherwise be dropped and the default applied without notice.",
+    );
+  }
   return n;
 }
 
@@ -439,10 +460,8 @@ function parseVarFiles(raw: string | undefined): VarFileMapping[] | undefined {
   return mappings.length > 0 ? mappings : undefined;
 }
 
-function parseSeverityThreshold(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const v = raw.trim().toLowerCase();
-  return SEVERITY_VALUES.has(v) ? v : undefined;
+function parseSeverityThreshold(name: string, raw: string | undefined): string | undefined {
+  return parseEnumInput(name, raw, SEVERITY_VALUES);
 }
 
 const WHOLE_NUMBER = /^\d+$/;
@@ -527,20 +546,13 @@ function parsePathGlobList(name: string, raw: string | undefined): string[] | un
   return globs;
 }
 
-/** parse a boolean-ish action input ("true"/"1"/"yes" → true). undefined/unset
- * and any other value → false. */
-function parseBooleanInput(raw: string | undefined): boolean {
-  if (!raw) return false;
-  return ["true", "1", "yes", "on"].includes(raw.trim().toLowerCase());
-}
-
-/** parseBooleanInput for an input whose silent "false" would weaken a gate: the accepted
- * spellings are the same (true/1/yes/on, and false/0/no/off, any case, trimmed; empty is
- * unset), but anything else fails the run. A typo like "ture" must not switch the gate off. */
-function parseStrictBooleanInput(name: string, raw: string | undefined): boolean {
+/** parse a boolean action input: true/1/yes/on and false/0/no/off, any case, trimmed; unset
+ * or empty is false. Anything else fails the run: a typo like "ture" must not switch an
+ * opt-in scanner or gate off (or an opt-in capability on) without a word. */
+function parseBooleanInput(name: string, raw: string | undefined): boolean {
   const text = raw?.trim().toLowerCase();
   if (!text || ["false", "0", "no", "off"].includes(text)) return false;
-  if (parseBooleanInput(text)) return true;
+  if (["true", "1", "yes", "on"].includes(text)) return true;
   throw new Error(
     `invalid ${name}: "${raw?.trim()}" is not a boolean. Use true or false — an input that cannot be ` +
       "read would otherwise be taken as false and the gate it controls switched off without notice.",
@@ -562,9 +574,7 @@ export function parseReleasePolicy(
 ): ReleasePolicy {
   const holdText = holdRaw?.trim();
   // unset means ON, so the strict parser (unset = false) only sees a value that was written
-  const hashicorpHold = holdText
-    ? parseStrictBooleanInput("hashicorp_release_hold", holdText)
-    : true;
+  const hashicorpHold = holdText ? parseBooleanInput("hashicorp_release_hold", holdText) : true;
   const ageText = ageRaw?.trim();
   let minAgeDays = DEFAULT_RELEASE_POLICY.minAgeDays;
   if (ageText) {
@@ -736,6 +746,8 @@ export function resolvePayload(
     trigger,
     collaboratorPermission,
   });
+  // parsed before the write check so an unreadable value fails the run for every triggerer
+  const prApproveRequested = parseBooleanInput("pr_approve", inputs.pr_approve);
   if (belowWriteReason && inputs.push !== "disabled") {
     log.info(`» push disabled for this run: ${belowWriteReason}`);
   }
@@ -821,11 +833,11 @@ export function resolvePayload(
     // whether a review may submit APPROVE and REQUEST_CHANGES instead of only COMMENT. The
     // workflow file's to set, never the network's (see NETWORK_FORBIDDEN_SETTINGS), and off for a
     // run steered by somebody below write access, like push.
-    prApproveEnabled: !belowWriteReason && parseBooleanInput(inputs.pr_approve),
+    prApproveEnabled: prApproveRequested && !belowWriteReason,
     // whether a review of a pull request carries a diagram of the resources it changes, when
     // the checkout has an ArkWarden Import graph. The workflow file decides: it adds a section to
     // every review, and runs the renderer the workflow installed.
-    diagram: parseBooleanInput(inputs.diagram),
+    diagram: parseBooleanInput("diagram", inputs.diagram),
 
     // Terraform remediation config — consumed by mcp/terraform/ + the
     // Remediate mode. Defaults are applied at the consumer, not here, so
@@ -838,6 +850,7 @@ export function resolvePayload(
     // undefined → "auto" at the consumer. The fix loop ignores this (Terraform-first).
     iacLanguages: (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
     severityThreshold: parseSeverityThreshold(
+      "severity_threshold",
       inputs.severity_threshold ?? fileConfig.severity_threshold,
     ),
     // repo-wide default remediation grouping (input wins, then the
@@ -878,6 +891,7 @@ export function resolvePayload(
     ),
     // minimum severity at which a security concern escalates to a human.
     autonomyThreshold: parseSeverityThreshold(
+      "autonomy_threshold",
       inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
     ),
     // how many copies of a string literal in one directory make it a `local`.
@@ -905,7 +919,7 @@ export function resolvePayload(
     ),
     // fail the step when `findings-gate` or `policy-gate` is inconclusive and no gate
     // failed (input > `.arkwarden.yml`; read from the base ref on a pull request).
-    blockOnInconclusive: parseStrictBooleanInput(
+    blockOnInconclusive: parseBooleanInput(
       "block_on_inconclusive",
       inputs.block_on_inconclusive ??
         // gate settings that could not be read from a reviewed state are the defaults, which
@@ -914,7 +928,7 @@ export function resolvePayload(
     ),
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
-    gitleaks: parseBooleanInput(inputs.gitleaks),
+    gitleaks: parseBooleanInput("gitleaks", inputs.gitleaks),
     // monthly $ increase at/above which a fix is escalated to a
     // human (needs-human). undefined disables cost escalation.
     costIncreaseBlockUsd: parseCostIncreaseBlock(inputs.cost_increase_block_usd),
@@ -925,21 +939,21 @@ export function resolvePayload(
     // opt in to scaffolding a Go Terratest smoke test + a native
     // `*.tftest.hcl` (both plan the module directly) when generating a reusable
     // module; also widens the push allow-list so the test files can be written.
-    terratest: parseBooleanInput(inputs.terratest),
+    terratest: parseBooleanInput("terratest", inputs.terratest),
     // opt in to evidence-backed module README generation on the refactor
     // flow (terraform_module_docs); also widens the push allow-list to the
     // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/arkwarden only).
-    docs: parseBooleanInput(inputs.docs),
+    docs: parseBooleanInput("docs", inputs.docs),
     // opt in to HashiCorp's terraform-mcp-server as a second MCP server
     // for the agent (live Terraform Registry knowledge: current module versions
     // and provider argument shapes). Requires docker on the runner; degrades
     // green with a note when absent. See utils/terraformMcp.ts.
-    terraformMcp: parseBooleanInput(inputs.terraform_mcp),
+    terraformMcp: parseBooleanInput("terraform_mcp", inputs.terraform_mcp),
     // opt in to the OpenTofu Registry MCP server (registry knowledge for an
     // OpenTofu repo) — the permissively-licensed sibling to terraform_mcp,
     // reached at OpenTofu's hosted endpoint (no docker, no credentials). See
     // utils/opentofuMcp.ts.
-    opentofuMcp: parseBooleanInput(inputs.opentofu_mcp),
+    opentofuMcp: parseBooleanInput("opentofu_mcp", inputs.opentofu_mcp),
     // language for user-facing prose the run authors (PR bodies, review text, run
     // summary, dashboard note). Folded into the engine-owned task by
     // withLanguageDirective above; also threaded to the fixed-scaffolding renderers
@@ -951,7 +965,7 @@ export function resolvePayload(
     // same finding-type recurs (still re-scanning ✗→✓ per target, never
     // blind-applying). The fleet library rides the Cloud report/run-context;
     // a local `.arkwarden.fix-library.json` is also read when present.
-    fixMemory: parseBooleanInput(inputs.fix_memory),
+    fixMemory: parseBooleanInput("fix_memory", inputs.fix_memory),
     // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
     // booleans + the licence gate so every consumer agrees on which tools run.
@@ -997,7 +1011,7 @@ export function resolvePayload(
     // trusted-dispatch only (not the untrusted repo file).
     refactorSource,
     // opt in to refactoring `examples/` roots, which Refactor leaves alone by default
-    refactorExamples: parseBooleanInput(inputs.refactor_examples),
+    refactorExamples: parseBooleanInput("refactor_examples", inputs.refactor_examples),
     // a `@arkwarden fix …` command parsed from the triggering comment
     // body (the raw prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.

@@ -944,6 +944,19 @@ const THEME_LOCKED: ReadonlyMap<string, string> = new Map([
   ["committed-state-file", "secrets-management"],
   // a credential in the code is the same CIS 16.4 failure one step earlier than state in git
   ["hardcoded-secret-argument", "secrets-management"],
+  // The supply-chain rules (the 5 December 2026 HashiCorp breach). A provider range with no lock
+  // entry, a missing or thin lock file and a lock file that pins a post-breach release are all the
+  // question `patch-currency` asks: is the version of what you depend on under your control. Their
+  // evidence names no signal word that theme matches, so without a lock they would cite nothing.
+  ["provider-version-range", "patch-currency"],
+  ["missing-provider-lock-file", "patch-currency"],
+  ["single-platform-lock-file", "patch-currency"],
+  ["lock-file-post-breach-release", "patch-currency"],
+  ["lock-file-changed-after-breach", "patch-currency"],
+  // A pipeline that re-resolves providers every run, and a bot that merges them unreviewed, are
+  // change-control facts: a change reaches the deployed baseline with no commit or no reviewer.
+  ["ci-init-upgrade", "change-control"],
+  ["auto-merged-provider-updates", "change-control"],
 ]);
 
 /** the bare rule id, with any `<source>:` namespace stripped. */

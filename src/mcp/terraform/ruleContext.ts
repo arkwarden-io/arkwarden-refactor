@@ -34,6 +34,10 @@
 import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import type { NamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import type { PlanFile } from "#app/mcp/terraform/plan";
+import {
+  NO_SUPPLY_CHAIN_INPUTS,
+  type SupplyChainInputs,
+} from "#app/mcp/terraform/supplyChainInputs";
 import type { SourceFile, TreeTruncation } from "#app/mcp/terraform/tree";
 import type { Concern, CoverageGap } from "#app/mcp/terraform/types";
 
@@ -64,6 +68,11 @@ export interface RuleContext {
    * the cloud-name rules read it, for names a variable builds. See [[suppliedPlan]].
    */
   readonly plan: PlanFile | null;
+  /**
+   * Lock files, CI pipeline files and dependency-bot configuration — what the supply-chain rules
+   * read besides Terraform source. Empty when the caller read none; those rules then report nothing.
+   */
+  readonly supplyChain: SupplyChainInputs;
 }
 
 /** what a rule scanner returns: its findings, and anything it could not see. */
@@ -100,6 +109,7 @@ export interface RuleContextInput {
   identifierStyle?: IdentifierStyle | undefined;
   naming?: NamingPolicy | null | undefined;
   plan?: PlanFile | null | undefined;
+  supplyChain?: SupplyChainInputs | undefined;
 }
 
 export function createRuleContext(input: RuleContextInput): RuleContext {
@@ -113,5 +123,6 @@ export function createRuleContext(input: RuleContextInput): RuleContext {
     identifierStyle: input.identifierStyle ?? "off",
     naming: input.naming ?? null,
     plan: input.plan ?? null,
+    supplyChain: input.supplyChain ?? NO_SUPPLY_CHAIN_INPUTS,
   };
 }

@@ -11,7 +11,7 @@
  *
  * Two independent rules decide what version lookups may offer:
  *
- *  - the HOLD: no HashiCorp release published on or after {@link HASHICORP_BREACH_HOLD_FROM},
+ *  - the HOLD: no HashiCorp release published on or after {@link HASHICORP_BREACH_START},
  *    on by default, lifted by the single `hashicorp_release_hold: false` input once HashiCorp
  *    confirms the keys are rotated;
  *  - a MINIMUM RELEASE AGE: nothing newer than N days (default 7), whoever publishes it, so a
@@ -27,14 +27,17 @@
  */
 
 import { isGreaterThan, normalize } from "verkit";
-
-/** First instant of the hold: HashiCorp releases published at or after this are never offered. */
-export const HASHICORP_BREACH_HOLD_FROM = "2026-12-05T00:00:00Z";
+import {
+  bareProviderSource,
+  HASHICORP_BREACH_START,
+  HASHICORP_BREACH_START_MS,
+  LAST_RELEASE_BEFORE_BREACH,
+} from "#app/mcp/terraform/supplyChainIncident";
 
 export const DEFAULT_MIN_RELEASE_AGE_DAYS = 7;
 
 export interface ReleasePolicy {
-  /** hold every HashiCorp release published on or after {@link HASHICORP_BREACH_HOLD_FROM}. */
+  /** hold every HashiCorp release published on or after {@link HASHICORP_BREACH_START}. */
   hashicorpHold: boolean;
   /** the youngest release a run may offer, in days; 0 disables the rule. */
   minAgeDays: number;
@@ -43,18 +46,6 @@ export interface ReleasePolicy {
 export const DEFAULT_RELEASE_POLICY: ReleasePolicy = {
   hashicorpHold: true,
   minAgeDays: DEFAULT_MIN_RELEASE_AGE_DAYS,
-};
-
-/**
- * The newest release of each provider published BEFORE the breach (StepSecurity, 8 Dec 2026).
- * Only consulted when a release's publish date is unknown. Keyed by `namespace/name`.
- */
-const LAST_RELEASE_BEFORE_BREACH: Readonly<Record<string, string>> = {
-  "hashicorp/aws": "6.75.0",
-  "hashicorp/azurerm": "5.16.0",
-  "hashicorp/google": "8.12.0",
-  "hashicorp/google-beta": "8.12.0",
-  "hashicorp/hcp": "0.115.0",
 };
 
 type SkipReason = "hashicorp-breach-hold" | "too-new" | "publish-date-unknown";
@@ -73,24 +64,14 @@ export interface SkippedRelease {
   message: string;
 }
 
-const PUBLIC_REGISTRY_HOSTS: ReadonlySet<string> = new Set([
-  "registry.terraform.io",
-  "registry.opentofu.org",
-]);
-
 /** `hashicorp/aws`, `registry.terraform.io/hashicorp/consul/aws`: published by the `hashicorp` namespace. */
 export function isHashicorpSource(source: string): boolean {
-  const segments = source.toLowerCase().split("/").filter(Boolean);
-  const first = segments[0];
-  if (first !== undefined && PUBLIC_REGISTRY_HOSTS.has(first)) segments.shift();
+  const segments = bareProviderSource(source).split("/");
   return segments.length >= 2 && segments[0] === "hashicorp";
 }
 
 function bareSource(source: string): string {
-  const segments = source.toLowerCase().split("/").filter(Boolean);
-  const first = segments[0];
-  if (first !== undefined && PUBLIC_REGISTRY_HOSTS.has(first)) segments.shift();
-  return segments.slice(0, 2).join("/");
+  return bareProviderSource(source).split("/").slice(0, 2).join("/");
 }
 
 function parseTime(text: string | null): number | null {
@@ -100,7 +81,6 @@ function parseTime(text: string | null): number | null {
 }
 
 const DAY_MS = 86_400_000;
-const HOLD_FROM_MS = Date.parse(HASHICORP_BREACH_HOLD_FROM);
 
 function atOrBelowLastGood(source: string, version: string): boolean {
   const ceiling = LAST_RELEASE_BEFORE_BREACH[bareSource(source)];
@@ -126,7 +106,7 @@ export function applyReleasePolicy(params: {
   for (const release of releases) {
     const published = parseTime(release.publishedAt);
     if (hashicorp && policy.hashicorpHold) {
-      if (published !== null && published >= HOLD_FROM_MS) {
+      if (published !== null && published >= HASHICORP_BREACH_START_MS) {
         skipped.push(
           skip(
             release,

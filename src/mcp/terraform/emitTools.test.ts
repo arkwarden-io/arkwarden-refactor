@@ -118,7 +118,10 @@ describe("terraform_emit_evidence (signing integration)", () => {
   it("records the operator's severity threshold and the scanned tree in the bundle's scope", async () => {
     vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
     const cwd = workspace();
-    writeFileSync(join(cwd, "main.tf"), 'resource "null_resource" "a" {}\n');
+    // A built-in resource: it names no provider, so no lock file belongs beside it. A
+    // provider-backed one would make the count below depend on whether this machine ran
+    // `terraform init` (which writes the lock file) or not (which fires missing-provider-lock-file).
+    writeFileSync(join(cwd, "main.tf"), 'resource "terraform_data" "a" {}\n');
     const tool = TerraformEmitEvidenceTool(
       buildLocalContext({ cwd, severityThreshold: "medium" }),
     ) as unknown as ExecutableTool;

@@ -501,13 +501,15 @@ const noOutstandingThreadsPage = () => ({
 /** a run bound to pull request #5: the one a binding verdict can land on */
 const BOUND_TO_5 = { event: { trigger: "unknown", issue_number: 5 } };
 
-/** a pull request from this repository by a collaborator: the only kind a binding verdict may land on */
+/** a pull request from this repository by its owner: the only kind a binding verdict may land on
+ *  without a permission lookup (a member or collaborator needs one to confirm write access) */
 function trustedPr(sha: string, over: Record<string, unknown> = {}) {
   return {
     data: {
       head: { sha, repo: { full_name: "octo/repo" } },
       base: { repo: { full_name: "octo/repo" } },
-      author_association: "COLLABORATOR",
+      author_association: "OWNER",
+      user: { login: "alice" },
       ...over,
     },
   };
@@ -1898,6 +1900,7 @@ describe("CreatePullRequestReviewTool", () => {
     const submit = async (
       pr: ReturnType<typeof trustedPr>,
       input: Record<string, unknown> = {},
+      permission: () => Promise<unknown> = () => Promise.reject(new Error("no permission lookup")),
     ) => {
       const createReview = vi.fn().mockResolvedValue({ data: { id: 9 } });
       const submitReview = vi.fn().mockResolvedValue(reviewResponse(9));
@@ -1905,7 +1908,10 @@ describe("CreatePullRequestReviewTool", () => {
         payload: { event: { trigger: "unknown", issue_number: 5 } },
         toolState: snapshotState(),
         octokit: {
-          rest: { pulls: { createReview, submitReview, get: vi.fn().mockResolvedValue(pr) } },
+          rest: {
+            pulls: { createReview, submitReview, get: vi.fn().mockResolvedValue(pr) },
+            repos: { getCollaboratorPermissionLevel: vi.fn(permission) },
+          },
         },
       });
       await runTool(CreatePullRequestReviewTool(ctx), {
@@ -1919,16 +1925,39 @@ describe("CreatePullRequestReviewTool", () => {
       };
     };
 
-    it("approves a pull request from this repository by a collaborator", async () => {
+    it("approves a pull request from this repository by its owner", async () => {
       expect((await submit(trustedPr(FULL_SHA), { approved: true })).event).toBe("APPROVE");
       expect((await submit(trustedPr(FULL_SHA), { request_changes: true })).event).toBe(
         "REQUEST_CHANGES",
       );
     });
 
-    it.each(["OWNER", "MEMBER"])("also lets a %s's pull request through", async (association) => {
-      const pr = trustedPr(FULL_SHA, { author_association: association });
-      expect((await submit(pr, { approved: true })).event).toBe("APPROVE");
+    it.each(["MEMBER", "COLLABORATOR"])(
+      "lets a %s's pull request through once the API confirms write access",
+      async (association) => {
+        const pr = trustedPr(FULL_SHA, { author_association: association });
+        for (const role of ["admin", "maintain", "write"]) {
+          const permission = async () => ({ data: { role_name: role, permission: role } });
+          expect((await submit(pr, { approved: true }, permission)).event).toBe("APPROVE");
+        }
+      },
+    );
+
+    it.each(["MEMBER", "COLLABORATOR"])(
+      "posts a comment on a %s's pull request when the API says read or triage",
+      async (association) => {
+        const pr = trustedPr(FULL_SHA, { author_association: association });
+        for (const role of ["read", "triage", "none"]) {
+          const permission = async () => ({ data: { role_name: role, permission: role } });
+          expect((await submit(pr, { approved: true }, permission)).event).toBe("COMMENT");
+          expect((await submit(pr, { request_changes: true }, permission)).event).toBe("COMMENT");
+        }
+      },
+    );
+
+    it("posts a comment on a member's pull request when the permission cannot be read", async () => {
+      const pr = trustedPr(FULL_SHA, { author_association: "MEMBER" });
+      expect((await submit(pr, { approved: true })).event).toBe("COMMENT");
     });
 
     it("posts a comment instead on a pull request from a fork", async () => {

@@ -9,6 +9,7 @@ import {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
+  enforceRequiredPrLabels,
   recordRemediationPrOpened,
   runStartSha,
 } from "#app/mcp/guardrails";
@@ -44,6 +45,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertUnderOpenPrCaps: vi.fn(async () => undefined),
   assertNotAlreadyProposed: vi.fn(async () => undefined),
   assertHeadPushedThisRun: vi.fn(),
+  enforceRequiredPrLabels: vi.fn(async () => []),
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
@@ -443,6 +445,8 @@ describe("CreatePullRequestTool", () => {
       prNodeId: "PR_NODE",
     });
     expect(recordRemediationPrOpened).toHaveBeenCalledWith(ctx);
+    // the labels the run's evidence requires are put on by the engine, on the PR just opened
+    expect(enforceRequiredPrLabels).toHaveBeenCalledWith(ctx, 12);
     const text = result.content[0].text;
     expect(text).toContain("success: true");
     expect(text).toContain("number: 12");

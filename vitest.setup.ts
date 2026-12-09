@@ -34,3 +34,4 @@ for (const name of ["GITHUB_BASE_REF", "GITHUB_HEAD_REF"]) delete process.env[na
 // checked-out tree, and a runner that can give one would then run every suite that mocks a
 // subprocess in a real namespace. The suites that exercise CI behaviour stub it themselves.
 delete process.env.CI;
+delete process.env.GITHUB_ACTIONS;

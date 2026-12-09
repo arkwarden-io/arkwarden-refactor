@@ -261,6 +261,15 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
+  // what the run's own tools found that a person must look at before merge. STICKY for the
+  // run: a later clean plan or verify never clears what an earlier one found (the agent edits
+  // between calls, and a clean result of a tree it then changed again is no discharge).
+  // `plan` is the union of every reason any `terraform_plan` gave; `regressions` the largest
+  // count any `terraform_verify_remediation` found; `regressionsUnknown` is set while the
+  // latest verify had no baseline to compare against (unknown is not "none"). Read by
+  // `requiredPrLabels`, which turns them into the `needs-human` label no matter what the
+  // model did.
+  escalation?: { plan?: string[]; regressions?: number; regressionsUnknown?: boolean };
   // true once any scan or findings read recorded a non-empty concern set. Lets the combined
   // Remediate+Refactor gate tell a clean-scan pure refactor (nothing to prove ✗→✓) from a
   // run that had a fix to make; a later re-scan that comes back clean must not reset it.

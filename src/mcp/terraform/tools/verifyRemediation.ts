@@ -6,6 +6,7 @@ import { externalProofs } from "#app/mcp/terraform/externalProof";
 import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
+import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
 import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
 import {
@@ -135,6 +136,7 @@ export async function runVerifyRemediation(
       sshKeyDir: ctx.tmpdir,
     }),
     downloadExternalModules: download_external_modules,
+    upgradeInit: initUpgradeFor(ctx),
     toolsNetwork: ctx.payload.toolsNetwork,
     // the SAME threshold everywhere a scan happens. A verifier running on a
     // different one would report a finding resolved because the knob moved.
@@ -289,6 +291,12 @@ export async function runVerifyRemediation(
       ? computeRegressions(baselineIds, currentIds)
       : [];
   const regressionsKnown = hasBaseline(session);
+  // sticky (largest count wins); no baseline means unknown, which needs a person as much as a regression
+  session.escalation = {
+    ...session.escalation,
+    regressions: Math.max(session.escalation?.regressions ?? 0, regressions.length),
+    regressionsUnknown: !regressionsKnown,
+  };
 
   // proven-fix memory: on a CLEAN proof (every requested id resolved AND no
   // regressions introduced), capture the finding-TYPE of each resolved concern as

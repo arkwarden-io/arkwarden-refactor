@@ -26,6 +26,7 @@ import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import type { PlanFile } from "#app/mcp/terraform/plan";
 import { DEFAULT_REPEAT_THRESHOLD } from "#app/mcp/terraform/repeatedLiteral";
 import { createRuleContext, type RuleContext } from "#app/mcp/terraform/ruleContext";
+import { readSupplyChainInputs } from "#app/mcp/terraform/supplyChainInputs";
 import {
   describeOversize,
   describeTruncation,
@@ -104,6 +105,7 @@ export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOu
     identifierStyle: opts.identifierStyle,
     naming: opts.naming,
     plan: opts.plan,
+    supplyChain: readSupplyChainInputs(cwd, opts.snap),
   });
 
   const concerns: Concern[] = [];
