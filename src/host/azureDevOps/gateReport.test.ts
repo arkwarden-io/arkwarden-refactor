@@ -7,7 +7,15 @@ import {
   reportGateToAzureDevOps,
   SUMMARY_PROPERTY,
 } from "#app/host/azureDevOps/gateReport";
-import type { CiLog, GitHostClient, HostThread, NewStatus, NewThread } from "#app/host/types";
+import {
+  type CiLog,
+  type GitHostClient,
+  type HostPullRequest,
+  type HostThread,
+  type NewStatus,
+  type NewThread,
+  StaleStatusError,
+} from "#app/host/types";
 
 const PR_ENV = {
   TF_BUILD: "True",
@@ -27,6 +35,7 @@ const PR_ENV = {
   SYSTEM_PULLREQUEST_SOURCEBRANCH: "refs/heads/feature",
   SYSTEM_PULLREQUEST_TARGETBRANCH: "refs/heads/main",
   SYSTEM_PULLREQUEST_ISFORK: "False",
+  SYSTEM_PULLREQUEST_SOURCECOMMITID: "c".repeat(40),
   SYSTEM_ACCESSTOKEN: "job-token",
 };
 
@@ -38,7 +47,14 @@ const REPORT: GateReport = {
   markdown: "# Assessment\n\n3 concerns",
 };
 
-function recorder(threads: HostThread[] = []) {
+interface RecorderOptions {
+  /** what the host says about the pull request; an Error makes the read fail. */
+  readonly pullRequest?: Partial<HostPullRequest> | Error;
+  /** the host refuses the status (the commit is no longer the pull request's). */
+  readonly staleStatus?: boolean;
+}
+
+function recorder(threads: HostThread[] = [], opts: RecorderOptions = {}) {
   const lines: string[] = [];
   const files: Record<string, string> = {};
   const statuses: NewStatus[] = [];
@@ -71,7 +87,22 @@ function recorder(threads: HostThread[] = []) {
       },
       getRepository: async () => ({ defaultBranch: "main", isPrivate: true }),
       getPullRequest: async () => {
-        throw new Error("unused");
+        if (opts.pullRequest === undefined) throw new Error("unused");
+        if (opts.pullRequest instanceof Error) throw opts.pullRequest;
+        return {
+          number: 22,
+          title: "",
+          body: "",
+          state: "open",
+          draft: false,
+          author: "",
+          baseRef: "main",
+          headRef: "feature",
+          headSha: undefined,
+          isFork: false,
+          labels: [],
+          ...opts.pullRequest,
+        };
       },
       listChangedFiles: async () => [],
       listThreads: async () => threads,
@@ -84,6 +115,7 @@ function recorder(threads: HostThread[] = []) {
         if (r) resolved.push(id);
       },
       setStatus: async (_n, s) => {
+        if (opts.staleStatus) throw new StaleStatusError(s.commitSha ?? "");
         statuses.push(s);
       },
     };
@@ -143,6 +175,7 @@ describe("reportGateToAzureDevOps", () => {
         state: "failure",
         description: REPORT.line,
         targetUrl: "https://dev.azure.com/fabrikam/Fabrikam%20Fiber/_build/results?buildId=4711",
+        commitSha: "c".repeat(40),
       },
     ]);
     expect(r.created).toEqual([
@@ -187,6 +220,59 @@ describe("reportGateToAzureDevOps", () => {
     );
     expect(r.options).toEqual([]);
     expect(r.lines.at(-1)).toMatch(/fork/);
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["unrecognised", "maybe"],
+  ])("asks the host when the fork flag is %s, and posts nothing to a fork", async (_name, flag) => {
+    const r = recorder([], { pullRequest: { isFork: true } });
+    await reportGateToAzureDevOps(REPORT, r.deps({ ...PR_ENV, SYSTEM_PULLREQUEST_ISFORK: flag }));
+    expect(r.statuses).toEqual([]);
+    expect(r.created).toEqual([]);
+    expect(r.lines.at(-1)).toMatch(/fork/);
+  });
+
+  it("posts nothing when the fork flag is unknown and the host cannot say either", async () => {
+    const r = recorder([], { pullRequest: new Error("503") });
+    await reportGateToAzureDevOps(
+      REPORT,
+      r.deps({ ...PR_ENV, SYSTEM_PULLREQUEST_ISFORK: undefined }),
+    );
+    expect(r.statuses).toEqual([]);
+    expect(r.created).toEqual([]);
+    expect(r.lines.some((l) => l.startsWith("warning") && /fork/.test(l))).toBe(true);
+  });
+
+  it("posts when the fork flag is unknown but the host says the pull request is not a fork", async () => {
+    const r = recorder([], { pullRequest: { isFork: false } });
+    await reportGateToAzureDevOps(
+      REPORT,
+      r.deps({ ...PR_ENV, SYSTEM_PULLREQUEST_ISFORK: undefined }),
+    );
+    expect(r.statuses).toHaveLength(1);
+    expect(r.created).toHaveLength(1);
+  });
+
+  it("posts no verdict for a build whose source commit is unknown", async () => {
+    const r = recorder();
+    await reportGateToAzureDevOps(
+      REPORT,
+      r.deps({ ...PR_ENV, SYSTEM_PULLREQUEST_SOURCECOMMITID: undefined }),
+    );
+    expect(r.statuses).toEqual([]);
+    expect(r.created).toEqual([]);
+    expect(r.lines.some((l) => l.startsWith("warning"))).toBe(true);
+  });
+
+  it("posts no status or thread for a commit the pull request has moved past", async () => {
+    const r = recorder([thread(5, { [SUMMARY_PROPERTY]: "4700" })], { staleStatus: true });
+    await reportGateToAzureDevOps({ ...REPORT, verdict: "pass" }, r.deps(PR_ENV));
+    expect(r.statuses).toEqual([]);
+    expect(r.created).toEqual([]);
+    expect(r.resolved).toEqual([]);
+    expect(r.lines.some((l) => l.startsWith("warning") && /newer|superseded/.test(l))).toBe(true);
   });
 
   it("says how to map the token when the step did not", async () => {

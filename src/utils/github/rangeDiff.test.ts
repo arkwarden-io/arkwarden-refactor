@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -94,5 +94,24 @@ describe("computeIncrementalDiff", () => {
     // fallback leaking the base branch's own change into the PR's increment.
     expect(diff ?? "").not.toContain("other.tf");
     expect(base).toBeTruthy();
+  });
+
+  it("does not run a diff driver planted in the repository config", async () => {
+    // a host-mode lifecycle script can leave `diff.<name>.textconv` in .git/config; the
+    // engine's own range-diff must read it as a plain cat, not start the program.
+    const { cwd } = repo();
+    const marker = join(cwd, "..", `range-diff-ran-${process.pid}`);
+    dirs.push(marker);
+    const script = join(cwd, "..", `range-diff-driver-${process.pid}.sh`);
+    dirs.push(script);
+    writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\ncat "$1"\n`, { mode: 0o755 });
+    writeFileSync(join(cwd, ".gitattributes"), "*.tf diff=planted\n");
+    git(cwd, "config", "diff.planted.textconv", script);
+    const before = commit(cwd, RENAMED("acme-access-logs"), "rename");
+    const head = commit(cwd, RENAMED("acme-logs"), "keep the bucket name");
+
+    await computeIncrementalDiff({ baseBranch: "main", beforeSha: before, headSha: head, cwd });
+
+    expect(existsSync(marker)).toBe(false);
   });
 });

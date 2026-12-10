@@ -1901,12 +1901,13 @@ describe("CreatePullRequestReviewTool", () => {
       pr: ReturnType<typeof trustedPr>,
       input: Record<string, unknown> = {},
       permission: () => Promise<unknown> = () => Promise.reject(new Error("no permission lookup")),
+      state: Record<string, unknown> = {},
     ) => {
       const createReview = vi.fn().mockResolvedValue({ data: { id: 9 } });
       const submitReview = vi.fn().mockResolvedValue(reviewResponse(9));
       const ctx = makeCtx({
         payload: { event: { trigger: "unknown", issue_number: 5 } },
-        toolState: snapshotState(),
+        toolState: snapshotState(state),
         octokit: {
           rest: {
             pulls: { createReview, submitReview, get: vi.fn().mockResolvedValue(pr) },
@@ -1929,6 +1930,37 @@ describe("CreatePullRequestReviewTool", () => {
       expect((await submit(trustedPr(FULL_SHA), { approved: true })).event).toBe("APPROVE");
       expect((await submit(trustedPr(FULL_SHA), { request_changes: true })).event).toBe(
         "REQUEST_CHANGES",
+      );
+    });
+
+    it("posts a comment, not a verdict, once the run has read text from someone without write access", async () => {
+      const state = { untrustedTextReason: "this run read a comment written by @mallory" };
+      const none = () => Promise.reject(new Error("no permission lookup"));
+      expect((await submit(trustedPr(FULL_SHA), { approved: true }, none, state)).event).toBe(
+        "COMMENT",
+      );
+      expect(
+        (await submit(trustedPr(FULL_SHA), { request_changes: true }, none, state)).event,
+      ).toBe("COMMENT");
+    });
+
+    it("posts a comment, not an approval, when the Cloud policy did not reach the run", async () => {
+      const state = { scanSession: { policyRules: null } };
+      const none = () => Promise.reject(new Error("no permission lookup"));
+      expect((await submit(trustedPr(FULL_SHA), { approved: true }, none, state)).event).toBe(
+        "COMMENT",
+      );
+      // a blocking verdict stays: it can only hold a merge back
+      expect(
+        (await submit(trustedPr(FULL_SHA), { request_changes: true }, none, state)).event,
+      ).toBe("REQUEST_CHANGES");
+    });
+
+    it("still approves when the policy rules were delivered", async () => {
+      const state = { scanSession: { policyRules: [] } };
+      const none = () => Promise.reject(new Error("no permission lookup"));
+      expect((await submit(trustedPr(FULL_SHA), { approved: true }, none, state)).event).toBe(
+        "APPROVE",
       );
     });
 

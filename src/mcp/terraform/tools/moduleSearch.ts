@@ -3,6 +3,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { searchRegistryModules } from "#app/mcp/terraform/registry";
 import { skipResult } from "#app/mcp/terraform/types";
+import { noteReadThirdPartyText } from "#app/mcp/thirdPartyText";
 
 const TerraformModuleSearchParams = type({
   query: type("string").describe("free-text search, e.g. `vpc`, `eks cluster`, `s3 bucket`."),
@@ -14,7 +15,7 @@ const TerraformModuleSearchParams = type({
   "limit?": type("number").describe("max results (default 10, clamped to 25)."),
 });
 
-export function TerraformModuleSearchTool(_ctx: LocalToolContext) {
+export function TerraformModuleSearchTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_module_search",
     description:
@@ -34,6 +35,10 @@ export function TerraformModuleSearchTool(_ctx: LocalToolContext) {
           `registry search for '${query}' failed — registry.terraform.io unreachable from this runner`,
         );
       }
+      noteReadThirdPartyText(
+        ctx.toolState,
+        "registry module search results (terraform_module_search)",
+      );
       return toolOk({
         query,
         result_count: result.modules.length,

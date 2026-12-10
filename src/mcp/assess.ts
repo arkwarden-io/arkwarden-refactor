@@ -7,7 +7,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
   type BaselineDelta,
   baselineDelta,
-  loadBaselineWithMeta,
+  loadBaselineWithMetaForRun,
 } from "#app/mcp/terraform/baseline";
 import {
   applyScannerAvailability,
@@ -25,7 +25,7 @@ import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
-import { suppressConcerns } from "#app/mcp/terraform/suppressions";
+import { inlineAcceptedForRun, suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
   dedupe,
@@ -40,6 +40,7 @@ import {
   buildVerificationSummary,
   type VerificationSummary,
 } from "#app/mcp/terraform/verification";
+import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -357,10 +358,10 @@ function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
   );
   lines.push("");
   for (const w of waivers) {
-    const loc = w.line !== null ? `\`${w.file}:${w.line}\`` : `\`${w.file}\``;
+    const loc = codeSpan(w.line !== null ? `${w.file}:${w.line}` : w.file);
     const expiry = w.expires ? `expires ${w.expires}` : "no expiry";
     lines.push(
-      `- ${severityEmoji(w.severity)} \`${w.rule_id}\` — ${loc} — ${w.reason} ` +
+      `- ${severityEmoji(w.severity)} ${codeSpan(w.rule_id)} — ${loc} — ${neutralizeCapped(w.reason)} ` +
         `(source: ${w.source}, ${expiry})`,
     );
   }
@@ -472,8 +473,10 @@ export function renderAssessmentMarkdown(
     lines.push("### Top risks");
     lines.push("");
     for (const r of s.top_risks) {
-      const loc = r.line !== null ? `\`${r.file}:${r.line}\`` : `\`${r.file}\``;
-      lines.push(`- ${severityEmoji(r.severity)} \`${r.rule_id}\` — ${loc} — ${r.evidence}`);
+      const loc = codeSpan(r.line !== null ? `${r.file}:${r.line}` : r.file);
+      lines.push(
+        `- ${severityEmoji(r.severity)} ${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
+      );
     }
     lines.push("");
   }
@@ -650,7 +653,9 @@ export async function runAssessmentPipeline(
   // reflect only the OPEN findings (a suppression is an accepted finding — kept
   // out of the posture and surfaced in the waiver audit trail instead); `concerns`
   // stays the full annotated set the Cloud report carries.
-  const concerns = suppressConcerns(scanned, cwd);
+  // On a pull request build the waivers come from the target branch, never from the tree the PR
+  // wrote: the `suppressions:` policy and the inline skips alike.
+  const concerns = suppressConcerns(scanned, cwd, undefined, inlineAcceptedForRun(cwd));
   const open = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.filter((c) => c.suppression);
 
@@ -668,8 +673,10 @@ export async function runAssessmentPipeline(
   const scorecard = buildAssessment(open, crosswalk, verification, suppressed, effectiveScope);
 
   // Run-to-run delta vs the committed baseline checkpoint (the engine's own
-  // reference point); null when no baseline exists — nothing to compare against.
-  const baseline = loadBaselineWithMeta(cwd);
+  // reference point); null when no baseline exists — nothing to compare against. On a pull request
+  // build it is the target branch's, never the one the PR wrote.
+  const { baseline, note: baselineNote } = loadBaselineWithMetaForRun(cwd);
+  if (baselineNote) log.warning(`» ${baselineNote}`);
   const delta = baseline
     ? { delta: baselineDelta(open, baseline.keys), since: baseline.created }
     : null;

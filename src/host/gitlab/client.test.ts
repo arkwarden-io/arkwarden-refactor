@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { GitLabClient, type GitLabClientOptions, inert } from "#app/host/gitlab/client";
-import { AnchorNotInDiffError, HostApiError } from "#app/host/types";
+import { AnchorNotInDiffError, HostApiError, StaleStatusError } from "#app/host/types";
 
 /**
  * Responses are written to the shapes on the GitLab REST reference pages (Discussions, Merge
@@ -400,6 +400,35 @@ describe("GitLabClient writes", () => {
       description: "d",
       target_url: "https://gitlab.com/x/-/jobs/1",
     });
+  });
+});
+
+describe("GitLabClient commit status on a given commit", () => {
+  it("posts on the commit the verdict was reached on, when the merge request still has it", async () => {
+    const { client: c, calls } = client({
+      [`GET ${MR}`]: MR_BODY,
+      [`POST ${PROJECT}/statuses/${"d".repeat(40)}`]: { id: 1 },
+    });
+    await c.setStatus(22, {
+      name: "findings-gate",
+      state: "success",
+      description: "d",
+      commitSha: "D".repeat(40),
+    });
+    expect(calls.at(-1)?.path).toBe(`${PROJECT}/statuses/${"d".repeat(40)}`);
+  });
+
+  it("refuses a commit the merge request no longer has, and posts nothing", async () => {
+    const { client: c, calls } = client({ [`GET ${MR}`]: MR_BODY });
+    await expect(
+      c.setStatus(22, {
+        name: "findings-gate",
+        state: "success",
+        description: "d",
+        commitSha: "e".repeat(40),
+      }),
+    ).rejects.toBeInstanceOf(StaleStatusError);
+    expect(calls.every((x) => x.method === "GET")).toBe(true);
   });
 });
 

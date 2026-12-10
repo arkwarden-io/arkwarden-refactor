@@ -18,12 +18,10 @@ import {
   type PullRequestUpdate,
 } from "#app/host/types";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
+import { gitServerUrl } from "#app/utils/github/serverUrl";
 
 /** GitHub caps a commit status description at 140 characters. */
 const DESCRIPTION_LIMIT = 140;
-
-/** Web base of the hosted service; GitHub Enterprise Server is not mapped by this adapter. */
-const SERVER_URL = "https://github.com";
 
 const STATES = {
   pending: "pending",
@@ -220,7 +218,7 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
 
   /** The URL carries no token: git authenticates through GIT_ASKPASS. */
   pushUrl(repository: string): string {
-    return `${SERVER_URL}/${repository}.git`;
+    return `${gitServerUrl()}/${repository}.git`;
   }
 
   /** A commit status on the head commit, named `arkwarden/<name>`, as a required status check refers to it. */

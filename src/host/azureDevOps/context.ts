@@ -102,13 +102,25 @@ export function azureDevOpsCiContext(env: Env): CiContext {
           baseRef: branchName(prTarget),
           headRef: branchName(prSource),
           headSha: optional(env, "SYSTEM_PULLREQUEST_SOURCECOMMITID"),
-          isFork: fork === undefined ? undefined : fork.toLowerCase() === "true",
+          isFork: forkFlag(fork),
         }
       : undefined,
     actor: optional(env, "BUILD_REQUESTEDFOR") ?? "",
     workspace: required(env, "BUILD_SOURCESDIRECTORY"),
     tempDir: required(env, "AGENT_TEMPDIRECTORY"),
   };
+}
+
+/**
+ * `System.PullRequest.IsFork` is `True` or `False` on a pull request build. Anything else (unset,
+ * empty, a value the agent should not produce) is unknown, never "not a fork": the caller decides
+ * what unknown means, and the gate treats it as a fork until the host says otherwise.
+ */
+function forkFlag(value: string | undefined): boolean | undefined {
+  const flag = value?.trim().toLowerCase();
+  if (flag === "true") return true;
+  if (flag === "false") return false;
+  return undefined;
 }
 
 function positiveInt(value: string | undefined): number | undefined {

@@ -49,6 +49,36 @@ beforeEach(() => {
 });
 
 describe("resolveModelAndAuth", () => {
+  const freeFallback = {
+    model: "free-model",
+    effectiveSlug: "free",
+    agent: fakeAgent,
+    warnings: [],
+    fallback: { from: "claude-sonnet", to: "free" },
+  };
+
+  it("stops a run that would fall back to the free model because the Cloud was unreachable", async () => {
+    vi.mocked(resolveRunModel).mockResolvedValue(freeFallback);
+    const params = makeParams();
+    params.runContext = { ...params.runContext, plan: "none", cloudUnreachable: true };
+    await expect(resolveModelAndAuth(params)).rejects.toThrow(/could not be reached.*not moved/);
+    expect(materializeVertexCredentials).not.toHaveBeenCalled();
+  });
+
+  it("still falls back for a run whose Cloud answered (or none is configured)", async () => {
+    vi.mocked(resolveRunModel).mockResolvedValue(freeFallback);
+    const routed = await resolveModelAndAuth(makeParams());
+    expect(routed.resolvedModel).toBe("free-model");
+  });
+
+  it("does not stop a run with a model of its own when the Cloud was unreachable", async () => {
+    const params = makeParams();
+    params.runContext = { ...params.runContext, cloudUnreachable: true };
+    await expect(resolveModelAndAuth(params)).resolves.toMatchObject({
+      resolvedModel: "claude-sonnet-4",
+    });
+  });
+
   it("returns the routed agent/model and stamps the effective model on toolState", async () => {
     const toolState = {} as ToolState;
     const routed = await resolveModelAndAuth({ ...makeParams(), toolState });

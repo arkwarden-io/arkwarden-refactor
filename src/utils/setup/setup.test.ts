@@ -550,6 +550,25 @@ describe("setupGit (mocked git)", () => {
     expect(params.toolState.initialSha).toBe("abc1234");
   });
 
+  it("points origin and the push URL at GITHUB_SERVER_URL on an Enterprise Server run", async () => {
+    mockGitExec();
+    mockGitShell();
+    vi.stubEnv("GITHUB_SERVER_URL", "https://ghe.example.com");
+    try {
+      const params = makeParams();
+      await setupGit(params);
+      expect($).toHaveBeenCalledWith(
+        "git",
+        ["remote", "set-url", "origin", "https://ghe.example.com/acme/repo.git"],
+        { cwd: process.cwd() },
+      );
+      expect(params.toolState.pushUrl).toBe("https://ghe.example.com/acme/repo.git");
+      expect(params.toolState.originUrl).toBe("https://ghe.example.com/acme/repo.git");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("replaces the generic github-actions bot identity", async () => {
     const commands = mockGitExec({
       currentEmail: "github-actions[bot]@users.noreply.github.com\n",

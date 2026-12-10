@@ -41,7 +41,22 @@ vi.mock("#app/prep/installNodeDependencies", () => ({
 vi.mock("#app/prep/installPythonDependencies", () => ({
   installPythonDependencies: delegate(1),
 }));
-vi.mock("@arkwarden/sandbox/subprocess", () => ({ spawn: spawnMock }));
+// The engine's own git goes through gitExecAsync (program pins, driver neutralisation,
+// restricted env). This stand-in records the call as `{ args, ...options }` on spawnMock and
+// maps the {exitCode, stdout, stderr} answer onto gitExecAsync's resolve/throw contract.
+vi.mock("#app/utils/gitExec", () => ({
+  gitExecAsync: async (args: string[], options: Record<string, unknown> = {}) => {
+    const result = (await spawnMock({ args, ...options })) as {
+      exitCode: number;
+      stdout: string;
+      stderr: string;
+    };
+    if (result.exitCode !== 0) {
+      throw new Error(`Command failed with exit code ${result.exitCode}: ${result.stderr}`);
+    }
+    return result.stdout;
+  },
+}));
 vi.mock("#app/utils/cli", () => ({ log: logMock }));
 
 const { runPrepPhase } = await import("#app/prep/index");
@@ -221,6 +236,23 @@ describe("runPrepPhase — restores only the dirt prep caused", () => {
     const diffArgs = argvOf(spawnMock.mock.calls, 0);
     // `--relative` so the paths suit `git restore` from a subdirectory
     expect(diffArgs).toEqual(["diff", "--name-only", "--relative", "-z", "HEAD"]);
+  });
+});
+
+describe("runPrepPhase — the engine's git", () => {
+  it("restores through gitExecAsync with literal pathspecs and no inherited environment", async () => {
+    gitDiffReturns("", "src/generated.js\n");
+    await runPrepPhase(OPTIONS);
+
+    const [restore] = restoreCalls() as [[{ args: string[]; env?: Record<string, string> }]];
+    expect(restore[0].env).toEqual({ GIT_LITERAL_PATHSPECS: "1" });
+    // none of the run's secrets ride along: no env passed means gitExec's restricted base
+    expect(JSON.stringify(spawnMock.mock.calls)).not.toContain("GITHUB_TOKEN");
+  });
+
+  it("takes the dirty snapshot through gitExecAsync too, with no echo of the file list", async () => {
+    await runPrepPhase(OPTIONS);
+    expect(spawnMock.mock.calls[0]?.[0]).toMatchObject({ log: false });
   });
 });
 

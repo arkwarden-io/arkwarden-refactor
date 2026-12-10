@@ -18,7 +18,9 @@ rest) still run on GitHub only. Only GitLab.com is supported; self-managed GitLa
 - writes the Markdown report to `arkwarden-findings-gate.md`, which the template publishes as a
   job artifact;
 - on a merge request pipeline, posts one summary thread. The previous run's summary thread is
-  resolved, so only the latest stays open. A run that passes resolves its own thread at once, so
+  resolved, so only the latest stays open. A job whose commit is no longer the merge request's head
+  (a newer push replaced it) posts nothing and resolves nothing, and a run never resolves the thread
+  of a newer job; its own result still gates. A run that passes resolves its own thread at once, so
   "All threads must be resolved" holds a merge back only while the gate does not pass.
 
 | Scan result | Exit code | Job |
@@ -39,7 +41,10 @@ Resolving an older thread is housekeeping: if the token may comment but not reso
 still posted and the resolve is named as a warning.
 
 A merge request from a fork is scanned, but nothing is posted to it, and it needs no token. The
-job result still gates it.
+job result still gates it. A merge request counts as from this project only when the pipeline's
+project (`CI_PROJECT_ID`), the merge request's project (`CI_MERGE_REQUEST_PROJECT_ID`) and its
+source project (`CI_MERGE_REQUEST_SOURCE_PROJECT_ID`) are one id; a different or missing id is
+treated as a fork.
 
 ## Set it up
 
@@ -64,6 +69,18 @@ job result still gates it.
    thread to block.
 
 The scanners never see the token: they run with an allow-listed environment that drops it.
+
+On a merge request pipeline, waivers (the `suppressions:` block in `.arkwarden.yml` and inline skip
+comments), the gate settings in `.arkwarden.yml` and the findings baseline
+(`.arkwarden.baseline.json`) come from the target branch, so a merge request cannot waive the
+finding that would block it or rewrite the baseline it is compared with; what it adds applies once
+merged. The job fetches the target branch with `CI_JOB_TOKEN` (the `gitlab-ci-token` user), sent
+only to the host in `CI_SERVER_URL`, so `GIT_DEPTH: "1"` stays as it is. If the target branch
+cannot be fetched, no waiver applies and the report has no baseline, with a warning.
+Only a `push`, `schedule`, `web`, `api` or `trigger` pipeline is read from its own checkout; any
+other pipeline source, or one that carries merge request or external pull request variables, is
+treated as a merge request pipeline. The base is read only from `refs/remotes/origin/<target>`, never
+from a local branch or tag of that name.
 
 ### What the token can do
 

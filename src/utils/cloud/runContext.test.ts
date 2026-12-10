@@ -22,6 +22,19 @@ vi.mock("#app/utils/cli", () => ({
   },
 }));
 
+vi.mock("@arkwarden/core/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/core/retry")>();
+  // the real backoff, with no waiting
+  return {
+    ...actual,
+    retry: ((fn: () => Promise<unknown>, options: { delaysMs?: readonly number[] } = {}) =>
+      actual.retry(fn, {
+        ...options,
+        ...(options.delaysMs ? { delaysMs: options.delaysMs.map(() => 0) } : {}),
+      })) as typeof actual.retry,
+  };
+});
+
 import {
   cloudScopeNotice,
   fetchRunContext,
@@ -504,4 +517,52 @@ describe("parseModuleCredentials", () => {
     expect(parseModuleCredentials({ moduleFetchToken: "  " })).toBeUndefined();
     expect(parseModuleCredentials({ moduleFetchToken: 123 as unknown as string })).toBeUndefined();
   });
+});
+
+describe("fetchRunContext — a transient Cloud failure is retried before policy is dropped", () => {
+  const ok = { ok: true, json: async () => ({ settings: null, requiredControls: ["pci-3.4"] }) };
+
+  it.each([503, 429])("retries HTTP %i and uses the answer that follows", async (status) => {
+    apiFetchMock.mockResolvedValueOnce({ ok: false, status, headers: new Headers() });
+    apiFetchMock.mockResolvedValueOnce(ok);
+
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
+
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    expect(ctx.requiredControls).toEqual(["pci-3.4"]);
+    expect(ctx.policyRulesUnavailable).toBeUndefined();
+  });
+
+  it("retries a network failure", async () => {
+    apiFetchMock.mockRejectedValueOnce(new Error("ECONNRESET"));
+    apiFetchMock.mockResolvedValueOnce(ok);
+
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
+
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    expect(ctx.requiredControls).toEqual(["pci-3.4"]);
+  });
+
+  it("gives up after the last retry and says the Cloud could not be reached", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 503, headers: new Headers() });
+
+    const ctx = await fetchRunContext({ token: "akw_org", repoContext });
+
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+    expect(ctx.policyRulesUnavailable).toBe(true);
+    expect(ctx.cloudUnreachable).toBe(true);
+  });
+
+  it.each([401, 403])(
+    "does not retry HTTP %i, and the Cloud is not 'unreachable'",
+    async (status) => {
+      apiFetchMock.mockResolvedValue({ ok: false, status, json: async () => null });
+
+      const ctx = await fetchRunContext({ token: "akw_org", repoContext });
+
+      expect(apiFetchMock).toHaveBeenCalledTimes(1);
+      expect(ctx.policyRulesUnavailable).toBe(true);
+      expect(ctx.cloudUnreachable).toBeUndefined();
+    },
+  );
 });

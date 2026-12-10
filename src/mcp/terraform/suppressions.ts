@@ -14,6 +14,7 @@ import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { ARKWARDEN_CONFIG_FILENAMES } from "#app/utils/config/arkwardenConfig";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
+import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
 import { gateBase } from "#app/utils/config/gateBaseRef";
 
 type SuppressionSource = ConcernSuppression["source"];
@@ -699,6 +700,52 @@ function defaultRead(cwd: string, rel: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Which inline directives may suppress on this run, for a caller that has no base checkout to
+ * compare against (`assess`, the Azure DevOps gate). On a pull request run an inline directive is
+ * policy the PR wrote, like a `suppressions:` entry, so only the ones the target branch already
+ * carries apply. Undefined (every directive) when the run is not a pull request's. When the target
+ * branch cannot be read, or none is named, no directive applies.
+ */
+export function inlineAcceptedForRun(
+  cwd: string | undefined,
+): ((directive: Suppression) => boolean) | undefined {
+  const root = cwd ?? process.cwd();
+  const gated = gateBase();
+  if (gated.kind === "not-a-pr") return undefined;
+  const baseKeys = new Map<string, Set<string>>();
+  const keysOnBase = (file: string): Set<string> => {
+    const hit = baseKeys.get(file);
+    if (hit) return hit;
+    const keys = new Set<string>();
+    if (gated.kind === "base") {
+      try {
+        const source = readFileAtBaseRef(root, gated.ref, file);
+        if (source.kind === "file") {
+          for (const d of inlineDirectivesOf(source.raw, file)) {
+            keys.add(inlineDirectiveKey(source.raw, d));
+          }
+        }
+      } catch {
+        // the base could not be fetched: nothing on it can vouch for a directive
+      }
+    }
+    baseKeys.set(file, keys);
+    return keys;
+  };
+  return (directive) => {
+    const file = directive.file ?? "";
+    const head = defaultRead(root, file);
+    const accepted = head !== null && keysOnBase(file).has(inlineDirectiveKey(head, directive));
+    if (!accepted) {
+      log.warning(
+        `» ignoring the inline suppression for "${neutralizeMarkup(directive.rule)}" at ${neutralizeMarkup(file)}:${directive.line ?? 0}: this pull request wrote it, so it applies once merged`,
+      );
+    }
+    return accepted;
+  };
 }
 
 export function suppressConcerns(

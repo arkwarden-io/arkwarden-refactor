@@ -57,6 +57,11 @@ describe("azureDevOpsCiContext", () => {
     });
   });
 
+  it.each(["", "maybe"])("leaves the fork flag unknown for %j", (flag) => {
+    const ctx = azureDevOpsCiContext({ ...BASE, SYSTEM_PULLREQUEST_ISFORK: flag });
+    expect(ctx.pullRequest?.isFork).toBeUndefined();
+  });
+
   it("reports a fork pull request", () => {
     const ctx = azureDevOpsCiContext({ ...BASE, SYSTEM_PULLREQUEST_ISFORK: "True" });
     expect(ctx.pullRequest?.isFork).toBe(true);

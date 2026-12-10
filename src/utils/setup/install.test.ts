@@ -5,15 +5,15 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installEnv,
   installFromNpmTarball,
-  tarballFilePath,
   verifyTarballIntegrity,
 } from "#app/utils/setup/install";
 
@@ -26,6 +26,7 @@ vi.mock("node:fs", () => ({
   createWriteStream: vi.fn(() => ({})),
   existsSync: vi.fn(() => false),
   mkdirSync: vi.fn(),
+  mkdtempSync: vi.fn((prefix: string) => `${prefix}RANDOM`),
   readFileSync: vi.fn(),
   rmSync: vi.fn(),
   writeFileSync: vi.fn(),
@@ -223,13 +224,17 @@ describe("installFromNpmTarball", () => {
 
     expect(fetchUrl(fetchMock, 0)).toBe("https://registry.npmjs.org/mytool/1.2.3");
     expect(fetchUrl(fetchMock, 1)).toBe("https://registry.npmjs.org/mytool/-/mytool-1.2.3.tgz");
+    // the tarball goes into a private mkdtemp directory under the run's temp dir, created
+    // exclusively (`wx`: never through a pre-planted symlink) and owner-only
+    const tarball = join(`${TEMP}${sep}npm-tarball-RANDOM`, "mytool-1.2.3.tgz");
+    expect(mkdtempSync).toHaveBeenCalledWith(join(TEMP, "npm-tarball-"));
+    expect(createWriteStream).toHaveBeenCalledWith(tarball, { flags: "wx", mode: 0o600 });
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "tar",
-      ["-xzf", tarballFilePath("mytool", "1.2.3"), "-C", installRoot],
+      ["-xzf", tarball, "-C", installRoot],
       expect.objectContaining({ encoding: "utf-8", timeout: expect.any(Number) }),
     );
     expect(chmodSync).toHaveBeenCalledWith(cliPath, 0o755);
-    expect(createWriteStream).toHaveBeenCalledWith(tarballFilePath("mytool", "1.2.3"));
   });
 
   it("resolves 'latest' through the registry metadata first", async () => {

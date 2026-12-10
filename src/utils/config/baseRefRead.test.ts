@@ -192,3 +192,52 @@ describe("resolveBaseCommitRef", () => {
     expect(() => resolveBaseCommitRef(cwd, "main")).toThrow(BaseRefUnavailableError);
   });
 });
+
+describe("a ref the pull request controls cannot stand in for the base", () => {
+  /** the head's own commit, which a hostile tag or branch would name. */
+  const head = (cwd: string) => git(cwd, "rev-parse", "HEAD");
+
+  it("reads the remote-tracking base even when a tag named origin/main points elsewhere", () => {
+    const o = origin();
+    const cwd = shallowHead(o.dir);
+    ensureBaseRef(cwd, "main", {});
+    git(cwd, "tag", "origin/main", head(cwd));
+    git(cwd, "tag", "main", head(cwd));
+
+    expect(resolveBaseCommitRef(cwd, "main")).toBe(o.base);
+    const source = readFileAtBaseRef(cwd, "main", ".arkwarden.yml");
+    expect(source.kind === "file" ? source.raw : "").toBe("severity_threshold: low\n");
+  });
+
+  it("does not take a local branch or tag named like the base when the base cannot be fetched", () => {
+    const o = origin();
+    const cwd = shallowHead(o.dir);
+    git(cwd, "remote", "set-url", "origin", "file:///nonexistent/origin.git");
+    git(cwd, "branch", "main", head(cwd));
+    git(cwd, "tag", "origin/main", head(cwd));
+
+    expect(() => resolveBaseCommitRef(cwd, "main")).toThrow(BaseRefUnavailableError);
+    expect(() => readFileAtBaseRef(cwd, "main", ".arkwarden.yml")).toThrow(BaseRefUnavailableError);
+  });
+
+  it("does not take a tag that spells the whole remote-tracking name", () => {
+    const o = origin();
+    const cwd = shallowHead(o.dir);
+    git(cwd, "remote", "set-url", "origin", "file:///nonexistent/origin.git");
+    git(cwd, "tag", "refs/remotes/origin/main", head(cwd));
+
+    expect(() => resolveBaseCommitRef(cwd, "main")).toThrow(BaseRefUnavailableError);
+  });
+
+  it("returns the commit it read, so every later read is of one commit", () => {
+    const o = origin();
+    const cwd = shallowHead(o.dir);
+    expect(resolveBaseCommitRef(cwd, "main")).toMatch(/^[0-9a-f]{40,64}$/);
+  });
+
+  it.each(["@{-1}", "main@{1}", "HEAD", "a:b", "a~1", "a^"])("refuses a base named %j", (name) => {
+    const o = origin();
+    const cwd = shallowHead(o.dir);
+    expect(() => ensureBaseRef(cwd, name, {})).toThrow(BaseRefUnavailableError);
+  });
+});

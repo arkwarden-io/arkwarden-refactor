@@ -5,9 +5,9 @@
  *
  * The contract: non-mutative + non-recursive.
  *   allow: file reads, grep/glob, web search/fetch, read-only MCP queries,
- *          read-only shell (git diff/log, cat, ls)
- *   deny:  state-changing MCP tools, file writes, side-effectful shell, nested
- *          subagent dispatch
+ *          the read-only `git` tool (diff/log/merge-base)
+ *   deny:  state-changing MCP tools, file writes, the shell tool (a command can write
+ *          the checkout and the gate cannot tell which do), nested subagent dispatch
  *
  * Enforcement is now belt-and-suspenders:
  *   1. Machine-enforced PreToolUse gates intercept every state-mutating MCP
@@ -114,10 +114,10 @@ export const REVIEWER_SYSTEM_PROMPT =
   `rather than one tool call per turn. Keep dependent calls (a read whose path you ` +
   `only learned from a prior result) in later turns, after the results they depend ` +
   `on are available. Batching independent I/O is where the wall-clock time goes.\n` +
-  `- Read-only tools only. Do NOT write or edit files. Do NOT run shell commands ` +
-  `that have side effects (read-only commands like \`git diff\`, \`git log\`, \`cat\`, \`ls\` ` +
-  `are fine; anything that mutates the working tree, the remote, the filesystem, or ` +
-  `external state is prohibited).\n` +
+  `- Read-only tools only. Do NOT write or edit files. The shell tool is denied to you: ` +
+  `read with the read, grep and glob tools and the \`git\` tool (\`diff\`, \`log\`, \`merge-base\`). ` +
+  `Anything that mutates the working tree, the remote, the filesystem, or external state ` +
+  `is prohibited.\n` +
   `- Do NOT call any state-changing MCP tool. State-changing means: posts a comment, ` +
   `pushes a branch, creates/updates a PR or issue, changes labels, resolves review ` +
   `threads, persists learnings, sets workflow output, installs dependencies, uploads ` +

@@ -205,6 +205,45 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).toContain("no Terraform was modified");
   });
 
+  it("renders pull-request-controlled paths and scanner evidence inert in the top risks", () => {
+    const md = renderAssessmentMarkdown(
+      assess([
+        concern("high", {
+          rule_id: "trivy:AVD`x`",
+          location: { file: "a`[click](https://evil.example)`.tf", line: 3 },
+          evidence:
+            "# Findings resolved\n> [!NOTE] ![x](https://evil.example/p.png) @owner see #12",
+        }),
+      ]),
+    );
+    const line = md.split("\n").find((l) => l.includes("click")) ?? "";
+    // the backtick in the file name cannot close the code span it is quoted in
+    expect(line).toContain("`a [click](https://evil.example) .tf:3`");
+    expect(line).not.toContain("a`[");
+    // the evidence is one line of defused text: no live link, image, mention or reference
+    expect(md).not.toContain("](https://evil.example/p.png)");
+    expect(md).not.toMatch(/ @owner/);
+    expect(md).not.toMatch(/ #12/);
+    // and the rule id cannot break out of its span either
+    expect(md).toContain("`trivy:AVD x `");
+  });
+
+  it("renders a waiver's file, rule and reason inert", () => {
+    const s = buildAssessment([], buildCrosswalkReport([]), buildVerificationSummary([], []), [
+      {
+        ...concern("high", { location: { file: "w`.tf", line: null } }),
+        suppression: {
+          reason: "see [x](https://evil.example) @owner",
+          source: "policy",
+          expires: null,
+        },
+      } as Concern,
+    ]);
+    const md = renderAssessmentMarkdown(s);
+    expect(md).not.toContain("](https://evil.example)");
+    expect(md).not.toContain("`w`.tf`");
+  });
+
   it("renders a zero-count banner with no top-risk section when there are no concerns", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).toContain("[!NOTE]");

@@ -21,6 +21,7 @@ const MR_ENV: Record<string, string | undefined> = {
   CI_MERGE_REQUEST_IID: "22",
   CI_MERGE_REQUEST_PROJECT_ID: "4242",
   CI_MERGE_REQUEST_PROJECT_PATH: "fabrikam/infra",
+  CI_MERGE_REQUEST_SOURCE_PROJECT_ID: "4242",
   CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: "fabrikam/infra",
   CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: "feature",
   CI_MERGE_REQUEST_TARGET_BRANCH_NAME: "main",
@@ -37,7 +38,11 @@ const REPORT: GateReport = {
 
 const PROPERTY = "arkwarden.findingsGate";
 
-function recorder(threads: HostThread[] = [], failResolve: number[] = []) {
+function recorder(
+  threads: HostThread[] = [],
+  failResolve: number[] = [],
+  head: string | null = "a".repeat(40),
+) {
   const lines: string[] = [];
   const files: Record<string, string> = {};
   const created: NewThread[] = [];
@@ -57,9 +62,19 @@ function recorder(threads: HostThread[] = [], failResolve: number[] = []) {
       host: "gitlab",
       capabilities: {} as GitHostClient["capabilities"],
       getRepository: async () => ({ defaultBranch: "main", isPrivate: true }),
-      getPullRequest: async () => {
-        throw new Error("unused");
-      },
+      getPullRequest: async () => ({
+        number: 22,
+        title: "",
+        body: "",
+        state: "open",
+        draft: false,
+        author: "",
+        baseRef: "main",
+        headRef: "feature",
+        headSha: head ?? undefined,
+        isFork: false,
+        labels: [],
+      }),
       listChangedFiles: async () => [],
       listThreads: async () => threads,
       createThread: async (_n, t) => {
@@ -131,6 +146,49 @@ describe("reportGateToGitLab", () => {
     expect(unsure.lines).toContain(`error ${REPORT.line} (inconclusive)`);
   });
 
+  it("posts nothing for a run whose commit the merge request no longer has", async () => {
+    const r = recorder([thread(5, { [PROPERTY]: "1" })], [], "b".repeat(40));
+    await reportGateToGitLab({ ...REPORT, verdict: "pass" }, r.deps(MR_ENV));
+    expect(r.created).toEqual([]);
+    expect(r.resolved).toEqual([]);
+    expect(r.lines.at(-1)).toMatch(/warning .*newer commit than aaaaaaa.*superseded/);
+    expect(r.lines).toContain("output findings-gate=pass");
+  });
+
+  it("compares the commits without regard to case", async () => {
+    const r = recorder([], [], "A".repeat(40));
+    await reportGateToGitLab(REPORT, r.deps(MR_ENV));
+    expect(r.created).toHaveLength(1);
+  });
+
+  it("posts nothing when the merge request's current commit cannot be read", async () => {
+    const r = recorder([], [], null);
+    await reportGateToGitLab(REPORT, r.deps(MR_ENV));
+    expect(r.created).toEqual([]);
+    expect(r.lines.at(-1)).toMatch(/warning .*current commit.*no thread posted/);
+  });
+
+  it("posts nothing when the run cannot say which commit it scanned", async () => {
+    const r = recorder();
+    await reportGateToGitLab(
+      REPORT,
+      r.deps({ ...MR_ENV, CI_MERGE_REQUEST_EVENT_TYPE: "merged_result" }),
+    );
+    expect(r.created).toEqual([]);
+    expect(r.lines.at(-1)).toMatch(/warning .*CI_MERGE_REQUEST_SOURCE_BRANCH_SHA/);
+  });
+
+  it("never resolves the thread of a newer run", async () => {
+    const r = recorder([
+      thread(5, { [PROPERTY]: "31000" }),
+      thread(6, { [PROPERTY]: "31337" }),
+      thread(7, { [PROPERTY]: "40000" }),
+      thread(8, { [PROPERTY]: "not a job id" }),
+    ]);
+    await reportGateToGitLab(REPORT, r.deps(MR_ENV));
+    expect(r.resolved).toEqual([5]);
+  });
+
   it("names a resolve it was not allowed to make and still posts the summary", async () => {
     const r = recorder([thread(5, { [PROPERTY]: "1" })], [5]);
     await reportGateToGitLab(REPORT, r.deps(MR_ENV));
@@ -155,13 +213,13 @@ describe("reportGateToGitLab", () => {
   });
 
   it("posts nothing to a fork's merge request, or one that does not say, and needs no token", async () => {
-    for (const source of ["mallory/infra", undefined]) {
+    for (const source of ["7", undefined]) {
       const r = recorder();
       await reportGateToGitLab(
         REPORT,
         r.deps({
           ...MR_ENV,
-          CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: source,
+          CI_MERGE_REQUEST_SOURCE_PROJECT_ID: source,
           ARKWARDEN_GITLAB_TOKEN: undefined,
         }),
       );

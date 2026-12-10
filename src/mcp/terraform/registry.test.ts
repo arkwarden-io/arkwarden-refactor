@@ -459,3 +459,29 @@ describe("TerraformModuleSearchTool", () => {
     });
   });
 });
+
+describe("registry tools mark the run as having read third-party text", () => {
+  it("terraform_module_lookup marks it when a module came back, not when it did not", async () => {
+    const run = async (status: number) => {
+      stubFetch(() => ({ status, ...(status === 200 ? { body: moduleDetailBody() } : {}) }));
+      const ctx = makeCtx();
+      const fn = TerraformModuleLookupTool(ctx).execute as (
+        p: Record<string, unknown>,
+      ) => Promise<unknown>;
+      await fn({ source: "terraform-aws-modules/vpc/aws" });
+      return ctx.toolState.thirdPartyTextReason;
+    };
+    expect(await run(200)).toMatch(/terraform_module_lookup/);
+    expect(await run(404)).toBeUndefined();
+  });
+
+  it("terraform_module_search marks it when results came back", async () => {
+    stubFetch(() => ({ status: 200, body: { modules: [], meta: { limit: 10 } } }));
+    const ctx = makeCtx();
+    const fn = TerraformModuleSearchTool(ctx).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<unknown>;
+    await fn({ query: "vpc" });
+    expect(ctx.toolState.thirdPartyTextReason).toMatch(/terraform_module_search/);
+  });
+});

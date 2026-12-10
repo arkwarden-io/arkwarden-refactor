@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadAssetsInMarkdown } from "#app/utils/github/assets";
+import { downloadAssetsInMarkdown, resetAssetBudget } from "#app/utils/github/assets";
 
 const TOKEN = "ghs_assets_test_token";
 
@@ -29,6 +29,7 @@ let dir: string;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  resetAssetBudget();
   dir = mkdtempSync(path.join(tmpdir(), "arkwarden-assets-test-"));
   fetchMock = vi.fn(async () => makeResponse());
   vi.stubGlobal("fetch", fetchMock);
@@ -225,5 +226,82 @@ describe("extension resolution", () => {
 
   it("defaults to .png when the response has no content-type header at all", async () => {
     expect(await localPathFor(`${base}/headerless-blob`, null)).toMatch(/\.png$/);
+  });
+
+  it("does not send the installation token to an arbitrary owner/repo assets path", async () => {
+    const url = "https://github.com/attacker/repo/assets/99/deadbeef.gif";
+    await downloadAssetsInMarkdown(`![x](${url})`, dir, TOKEN);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual({});
+  });
+
+  it.each([
+    "https://github.com/user-attachments/assets/../../attacker/repo/assets/x.png",
+    "https://github.com/user-attachments/assets/%2e%2e/%2E%2E/attacker/repo/assets/x.png",
+    "https://github.com/user-attachments/assets/.%2e/..%2F/attacker/x.png",
+  ])(
+    "never sends the token on a dot-segment path that escapes user-attachments: %s",
+    async (url) => {
+      await downloadAssetsInMarkdown(`![x](${url})`, dir, TOKEN);
+      for (const [, init] of fetchMock.mock.calls as [string, RequestInit][]) {
+        expect(init.headers).toEqual({});
+      }
+      for (const [called] of fetchMock.mock.calls as [string, RequestInit][]) {
+        expect(new URL(called).pathname.startsWith("/user-attachments/assets/")).toBe(true);
+      }
+    },
+  );
+
+  it("downloads at most 20 assets from one body", async () => {
+    const urls = Array.from(
+      { length: 30 },
+      (_, i) => `https://camo.githubusercontent.com/hash${i}/x.png`,
+    );
+    const result = await downloadAssetsInMarkdown(
+      urls.map((u) => `![a](${u})`).join("\n"),
+      dir,
+      TOKEN,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(20);
+    expect(result).toContain(urls[29]!);
+    expect(result).not.toContain(urls[0]!);
+  });
+
+  it("stops downloading once the per-run asset count is spent", async () => {
+    for (let b = 0; b < 3; b++) {
+      const urls = Array.from(
+        { length: 20 },
+        (_, i) => `https://camo.githubusercontent.com/b${b}h${i}/x.png`,
+      );
+      await downloadAssetsInMarkdown(urls.map((u) => `![a](${u})`).join("\n"), dir, TOKEN);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(60);
+    fetchMock.mockClear();
+    const extra = "https://camo.githubusercontent.com/extra/x.png";
+    const result = await downloadAssetsInMarkdown(`![a](${extra})`, dir, TOKEN);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result).toContain(extra);
+  });
+
+  it("refuses an asset once the per-run byte budget is spent", async () => {
+    const chunk = new Uint8Array(45 * 1024 * 1024);
+    fetchMock.mockImplementation(
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          arrayBuffer: async () => chunk.buffer.slice(0),
+        }) as unknown as Response,
+    );
+    const outputs: string[] = [];
+    const urls = Array.from(
+      { length: 5 },
+      (_, i) => `https://camo.githubusercontent.com/big${i}/x.png`,
+    );
+    for (const u of urls) outputs.push(await downloadAssetsInMarkdown(`![a](${u})`, dir, TOKEN));
+    // 4 x 45 MiB fits in 200 MiB; the 5th does not
+    expect(outputs.slice(0, 4).every((o, i) => !o.includes(urls[i]!))).toBe(true);
+    expect(outputs[4]).toContain(urls[4]!);
   });
 });

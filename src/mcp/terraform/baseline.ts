@@ -23,7 +23,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BASELINE_FILE } from "#app/brand";
 import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
-import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
+import { BaseRefUnavailableError, readFileAtBaseRef } from "#app/utils/config/baseRefRead";
 import { type GateBase, gateBase } from "#app/utils/config/gateBaseRef";
 
 export const BASELINE_FILENAME = BASELINE_FILE;
@@ -274,6 +274,10 @@ export function loadBaselineWithMeta(cwd: string | undefined): LoadedBaseline | 
   } catch {
     return null;
   }
+  return parseBaselineWithMeta(raw);
+}
+
+function parseBaselineWithMeta(raw: string): LoadedBaseline | null {
   const keys = parseBaseline(raw);
   if (!keys) return null;
   let created: string | null = null;
@@ -284,6 +288,42 @@ export function loadBaselineWithMeta(cwd: string | undefined): LoadedBaseline | 
     // parseBaseline already accepted the file, so this never throws — guard anyway.
   }
   return { keys, created };
+}
+
+/**
+ * The baseline `assess` diffs its report against. Like {@link loadBaselineForRun} it comes from the
+ * BASE ref on a pull-request run, so a PR cannot rewrite the file to shrink the delta it is judged
+ * by; a base that cannot be read means no baseline (never the PR's copy), with a `note` saying why.
+ */
+export function loadBaselineWithMetaForRun(
+  cwd: string,
+  gated: GateBase = gateBase(),
+): { baseline: LoadedBaseline | null; note?: string } {
+  if (gated.kind === "not-a-pr") return { baseline: loadBaselineWithMeta(cwd) };
+  if (gated.kind === "none-trusted") {
+    return {
+      baseline: null,
+      note:
+        `this run checks out a pull request's own code but names no base to read ${BASELINE_FILENAME} ` +
+        "from, so the report has no baseline to compare against.",
+    };
+  }
+  let source: ReturnType<typeof readFileAtBaseRef>;
+  try {
+    source = readFileAtBaseRef(cwd, gated.ref, BASELINE_FILENAME);
+  } catch (err) {
+    if (!(err instanceof BaseRefUnavailableError)) throw err;
+    source = { kind: "unavailable" };
+  }
+  if (source.kind === "unavailable") {
+    return {
+      baseline: null,
+      note:
+        `could not read the base ref (${gated.ref}) to resolve ${BASELINE_FILENAME}, so the report ` +
+        "has no baseline to compare against rather than use the pull request's own copy.",
+    };
+  }
+  return { baseline: source.kind === "file" ? parseBaselineWithMeta(source.raw) : null };
 }
 
 export interface BaselineDelta {

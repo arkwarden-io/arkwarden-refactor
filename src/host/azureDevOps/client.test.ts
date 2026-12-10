@@ -3,7 +3,12 @@
 import { describe, expect, it } from "vitest";
 import { AzureDevOpsClient, type AzureDevOpsClientOptions } from "#app/host/azureDevOps/client";
 import { retryWaitMs } from "#app/host/retry";
-import { AnchorNotInDiffError, HostApiError, HostUnsupportedError } from "#app/host/types";
+import {
+  AnchorNotInDiffError,
+  HostApiError,
+  HostUnsupportedError,
+  StaleStatusError,
+} from "#app/host/types";
 
 /**
  * Responses are the samples printed on the Microsoft Learn REST reference pages for API 7.1
@@ -507,6 +512,46 @@ describe("replies, resolution and status", () => {
       "error",
     ]);
     expect(calls[1]?.body).not.toHaveProperty("targetUrl");
+  });
+
+  it("posts the status on the iteration whose source commit was evaluated", async () => {
+    const A = "a".repeat(40);
+    const B = "b".repeat(40);
+    const { client: c, calls } = client({
+      [`GET ${PR}/iterations`]: {
+        count: 2,
+        value: [
+          { id: 1, sourceRefCommit: { commitId: A } },
+          { id: 2, sourceRefCommit: { commitId: B } },
+        ],
+      },
+      [`POST ${PR}/statuses`]: { id: 1 },
+    });
+    await c.setStatus(22, {
+      name: "findings-gate",
+      state: "success",
+      description: "clean",
+      commitSha: A.toUpperCase(),
+    });
+    expect(calls.at(-1)?.body).toMatchObject({ iterationId: 1, state: "succeeded" });
+  });
+
+  it("refuses to post a status for a commit the pull request no longer has", async () => {
+    const { client: c, calls } = client({
+      [`GET ${PR}/iterations`]: {
+        count: 1,
+        value: [{ id: 1, sourceRefCommit: { commitId: "b".repeat(40) } }],
+      },
+    });
+    await expect(
+      c.setStatus(22, {
+        name: "findings-gate",
+        state: "success",
+        description: "clean",
+        commitSha: "a".repeat(40),
+      }),
+    ).rejects.toBeInstanceOf(StaleStatusError);
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 });
 

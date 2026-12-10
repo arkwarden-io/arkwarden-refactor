@@ -46,10 +46,80 @@ function isSafeBranch(name: string): boolean {
   );
 }
 
-/** the commit a ref names, or undefined when it does not resolve. */
-function revOf(cwd: string, ref: string): string | undefined {
-  const r = run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
-  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+/**
+ * Authorises the one base fetch of an Azure Pipelines build (`persistCredentials: false` leaves no
+ * credential behind) with the job token as a bearer header, as Microsoft documents for `git` in a
+ * script step. Scoped to the collection's host; nothing is written to the git config.
+ */
+function azureFetchAuth(
+  token: string | undefined,
+  collectionUri: string | undefined,
+): Record<string, string> | undefined {
+  if (!token || !collectionUri) return undefined;
+  let host: string;
+  try {
+    host = new URL(collectionUri).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+  if (host !== "dev.azure.com" && !host.endsWith(".visualstudio.com")) return undefined;
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `http.https://${host}/.extraheader`,
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: bearer ${token}`,
+  };
+}
+
+/**
+ * Authorises the one base fetch of a GitLab CI job with the job's own token, as GitLab documents
+ * for git over HTTPS ("Use `gitlab-ci-token` as the user, and the value of the job token as the
+ * password", CI/CD job token page). The header is scoped to the CI server's own host (from
+ * `CI_SERVER_URL`, parsed, https only): git sends it to no other host, and nothing is written to
+ * the git config.
+ */
+function gitlabFetchAuth(
+  token: string | undefined,
+  serverUrl: string | undefined,
+): Record<string, string> | undefined {
+  if (!token || !serverUrl) return undefined;
+  let server: URL;
+  try {
+    server = new URL(serverUrl);
+  } catch {
+    return undefined;
+  }
+  if (server.protocol !== "https:" || server.username !== "" || server.password !== "") {
+    return undefined;
+  }
+  const basic = Buffer.from(`gitlab-ci-token:${token}`).toString("base64");
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `http.https://${server.host}/.extraheader`,
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+  };
+}
+
+/** where the base branch is kept: the one ref the readers trust, fully qualified. */
+const remoteRefOf = (baseRef: string): string => `refs/remotes/origin/${baseRef}`;
+
+const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
+/**
+ * The commit a FULLY QUALIFIED ref names, or undefined when it does not exist. `show-ref --verify`
+ * takes the exact name and none of git's short-name search, so a tag or branch the pull request
+ * made (`origin/main`, `refs/remotes/origin/main` as a tag name) cannot answer in its place.
+ */
+function commitOfRef(cwd: string, fullRef: string): string | undefined {
+  const named = run("git", ["show-ref", "--verify", "--hash", "--", fullRef], cwd);
+  const id = named.stdout.trim();
+  if (named.status !== 0 || !OBJECT_ID.test(id)) return undefined;
+  const peeled = run(
+    "git",
+    ["rev-parse", "--verify", "--quiet", "--end-of-options", `${id}^{commit}`],
+    cwd,
+  );
+  const commit = peeled.stdout.trim();
+  return peeled.status === 0 && OBJECT_ID.test(commit) ? commit : undefined;
 }
 
 // the base is fetched once per (cwd, baseRef) per process.
@@ -78,13 +148,16 @@ export function ensureBaseRef(
 ): void {
   const key = `${cwd}::${baseRef}`;
   if (ensured.has(key)) return;
-  if (!isSafeBranch(baseRef)) {
+  if (
+    !isSafeBranch(baseRef) ||
+    run("git", ["check-ref-format", "--branch", baseRef], cwd).status !== 0
+  ) {
     throw new BaseRefUnavailableError(baseRef, "not a valid branch name");
   }
-  const ref = `refs/remotes/origin/${baseRef}`;
+  const ref = remoteRefOf(baseRef);
   const event = readPullRequestEvent(env)?.pr;
   const eventBase = event?.baseRef === baseRef ? event.baseSha.toLowerCase() : undefined;
-  const have = revOf(cwd, ref);
+  const have = commitOfRef(cwd, ref);
   if (have && (!eventBase || have.toLowerCase() === eventBase)) {
     ensured.add(key);
     return;
@@ -94,17 +167,19 @@ export function ensureBaseRef(
   // the job's own token authorises this one fetch through the process env, as
   // module fetching does: nothing is written to the git config.
   const token = (env.GITHUB_TOKEN || env.GH_TOKEN || "").trim();
-  const auth = token ? buildModuleFetchGitEnv(token, moduleFetchHosts()) : undefined;
+  const auth = token
+    ? buildModuleFetchGitEnv(token, moduleFetchHosts())
+    : (azureFetchAuth(env.SYSTEM_ACCESSTOKEN?.trim(), env.SYSTEM_COLLECTIONURI) ??
+      gitlabFetchAuth(env.CI_JOB_TOKEN?.trim(), env.CI_SERVER_URL?.trim()));
   const fetched = run(
     "git",
     ["fetch", "--no-tags", "--quiet", ...depth, "origin", `+refs/heads/${baseRef}:${ref}`],
     cwd,
     auth,
   );
-  // a failed fetch is only fatal when nothing resolves: the local branch of the
-  // same name (`checkout_pr` creates it from origin/<base>) is the last candidate
-  // the readers accept, so it counts as available.
-  if (fetched.status !== 0 && !revOf(cwd, ref) && !revOf(cwd, `refs/heads/${baseRef}`)) {
+  // a failed fetch is only fatal when the remote-tracking ref does not exist: one that does was
+  // written by the checkout, not by the pull request. No local branch or tag stands in for it.
+  if (fetched.status !== 0 && !commitOfRef(cwd, ref)) {
     const why =
       (fetched.stderr || fetched.stdout).trim().split("\n")[0] || `exit ${fetched.status}`;
     throw new BaseRefUnavailableError(baseRef, why);
@@ -118,24 +193,15 @@ export function showAtRef(cwd: string, ref: string, path: string): string | null
   return r.status === 0 ? r.stdout : null;
 }
 
-/** Candidate git refs for the PR's base, most-specific first. */
-function baseRefCandidates(baseRef: string): string[] {
-  return [`origin/${baseRef}`, `refs/remotes/origin/${baseRef}`, baseRef];
-}
-
 /**
- * The first candidate for the PR's base that resolves to a commit. The base is
- * fetched first when it is not there ({@link ensureBaseRef}), which throws when
- * it can be neither found nor fetched, so null only means no candidate resolved.
+ * The commit the PR's base resolves to, as an object id, or null when it does not resolve. The
+ * base is fetched first when it is not there ({@link ensureBaseRef}), which throws when it can be
+ * neither found nor fetched. Only `refs/remotes/origin/<base>` is consulted, and every read after
+ * this one is of the returned id, so the base cannot change or be replaced between reads.
  */
 export function resolveBaseCommitRef(cwd: string, baseRef: string): string | null {
   ensureBaseRef(cwd, baseRef);
-  for (const ref of baseRefCandidates(baseRef)) {
-    if (run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd).status === 0) {
-      return ref;
-    }
-  }
-  return null;
+  return commitOfRef(cwd, remoteRefOf(baseRef)) ?? null;
 }
 
 /**

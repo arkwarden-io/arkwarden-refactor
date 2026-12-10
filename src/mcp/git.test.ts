@@ -78,6 +78,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: mocks.assertRemediationVerified,
   assertThirdPartyAdoptionOptIn: vi.fn(),
+  enforceCiPathBaseline: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
   isGuardedModeName: (mode: string | undefined) =>

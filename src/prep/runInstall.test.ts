@@ -91,6 +91,8 @@ describe("runInstall on the host", () => {
       env: { PATH: "/bin" },
       timeout: 15 * 60_000,
       activityTimeout: 0,
+      // a timeout must reach the lifecycle scripts the package manager started, not just it
+      killGroup: true,
     });
     expect(outcome).toEqual({ exitCode: 0, stdout: "out", stderr: "err" });
   });

@@ -17,6 +17,7 @@ import {
   assertRefactorEquivalence,
   assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
+  enforceCiPathBaseline,
   enforceProtectedPaths,
   enforceRemediationPaths,
   isBranchPerChangeMode,
@@ -572,6 +573,10 @@ export function PushBranchTool(ctx: GitToolContext) {
         // Remediate-mode guardrail: refuse to push if the run touched files
         // outside the Terraform allow-list. No-op in every other mode.
         enforceRemediationPaths(ctx);
+
+        // every other committing mode: no workflow or agent-instruction file, unless the operator
+        // named it in `allowed_paths`. No-op in a guarded mode, which has its own allow-list.
+        enforceCiPathBaseline(ctx);
 
         // Remediate-mode guardrail: refuse to push if terraform_plan showed the
         // change would destroy/replace a stateful (data-bearing) resource, unless

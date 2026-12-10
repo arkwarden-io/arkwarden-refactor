@@ -10,6 +10,7 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import * as core from "#app/utils/github/ghaCore";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
+import { gitServerUrl } from "#app/utils/github/serverUrl";
 import { isInsideDocker } from "#app/utils/globals";
 import { actionEnv, readRawEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";
 import { TEMP_DIR_STATE_KEY } from "#app/utils/setup/tempDirCleanup";
@@ -314,7 +315,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
   // 2. setup authentication
   // remove existing git auth headers that actions/checkout might have set
   try {
-    execSync("git config --local --unset-all http.https://github.com/.extraheader", {
+    execSync(`git config --local --unset-all http.${gitServerUrl()}/.extraheader`, {
       cwd: repoDir,
       stdio: "pipe",
     });
@@ -331,7 +332,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
 
   // SECURITY: set origin URL without token - auth is injected via GIT_ASKPASS
   // in $git() calls. this prevents token leakage to git hooks and subprocesses.
-  const originUrl = `https://github.com/${params.owner}/${params.name}.git`;
+  const originUrl = `${gitServerUrl()}/${params.owner}/${params.name}.git`;
   $("git", ["remote", "set-url", "origin", originUrl], { cwd: repoDir });
 
   // `set-url` writes remote.origin.url only, but push_branch reads `get-url --push`,

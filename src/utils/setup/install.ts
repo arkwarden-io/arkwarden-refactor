@@ -5,18 +5,18 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { errorMessage } from "@arkwarden/core/errors";
 import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
-import { actionEnv, liveEnv, runnerEnv } from "#app/utils/processEnv";
+import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import {
   cpuinfoHasAvx2,
   isCompatiblePlatformPackage,
@@ -203,20 +203,6 @@ export function verifyTarballIntegrity(
 }
 
 /**
- * Where a package's tarball is written on the runner. `RUNNER_TEMP` is the runner's
- * own scratch space (emptied between jobs on a hosted runner); the OS temp
- * directory stands in off Actions.
- */
-export function tarballFilePath(packageName: string, version: string): string {
-  const safe = packageName.replace(/[@/]/g, "-").replace(/^-/, "");
-  return join(
-    runnerEnv.RUNNER_TEMP || tmpdir(),
-    "arkwarden-npm-tarballs",
-    `${safe}-${version}.tgz`,
-  );
-}
-
-/**
  * Download a tarball and verify it against the digest the registry published.
  *
  * Always downloaded, never restored from the Actions cache: the toolkit restore unpacks
@@ -233,8 +219,14 @@ async function fetchVerifiedTarball(params: {
   timeoutMs: number;
 }): Promise<string> {
   const descriptor = `${params.packageName}@${params.version}`;
-  const path = tarballFilePath(params.packageName, params.version);
-  mkdirSync(dirname(path), { recursive: true });
+  // A fresh owner-only directory under the run's own temp dir, and an exclusive create inside
+  // it: nothing another user planted (a directory, a symlink at a predictable name) is followed,
+  // and the file that is verified is the file that is later extracted.
+  const safe = params.packageName.replace(/[@/]/g, "-").replace(/^-/, "");
+  const path = join(
+    mkdtempSync(join(getTempDir(), "npm-tarball-")),
+    `${safe}-${params.version}.tgz`,
+  );
 
   log.debug(`» downloading from ${params.tarballUrl}...`);
   const response = await fetch(params.tarballUrl, {
@@ -246,7 +238,7 @@ async function fetchVerifiedTarball(params: {
 
   // Write tarball to file
   if (!response.body) throw new Error("Response body is null");
-  const fileStream = createWriteStream(path);
+  const fileStream = createWriteStream(path, { flags: "wx", mode: 0o600 });
   await pipeline(response.body, fileStream);
   log.debug(`» downloaded tarball to ${path}`);
 

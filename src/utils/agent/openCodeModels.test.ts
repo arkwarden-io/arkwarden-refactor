@@ -30,6 +30,38 @@ beforeEach(() => {
 });
 
 describe("captureBaselineModels / captureAuthorizedModels", () => {
+  it("runs `models` from an engine-owned empty directory, outside the checkout, with project config off and the engine's secrets withheld", async () => {
+    const { existsSync, readdirSync } = await import("node:fs");
+    vi.stubEnv("GITHUB_TOKEN", "ghs_secret");
+    vi.stubEnv("GH_TOKEN", "ghs_secret2");
+    vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "oidc");
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-kept");
+    let cwdAtCall: string | undefined;
+    let emptyAtCall = false;
+    spawnSync.mockImplementation((_cmd: string, _args: string[], opts: { cwd?: string }) => {
+      cwdAtCall = opts.cwd;
+      emptyAtCall = !!opts.cwd && readdirSync(opts.cwd).length === 0;
+      return ok("anthropic/claude-opus-5\n");
+    });
+    try {
+      const m = await fresh();
+      m.captureBaselineModels("/usr/bin/opencode");
+      const opts = spawnSync.mock.calls[0]![2] as { cwd?: string; env: NodeJS.ProcessEnv };
+      expect(cwdAtCall).toBeTruthy();
+      expect(cwdAtCall).not.toBe(process.cwd());
+      expect(emptyAtCall).toBe(true);
+      expect(opts.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
+      expect(opts.env.GITHUB_TOKEN).toBeUndefined();
+      expect(opts.env.GH_TOKEN).toBeUndefined();
+      expect(opts.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
+      expect(opts.env.ANTHROPIC_API_KEY).toBe("sk-ant-kept");
+      // the scratch directory is removed afterwards
+      expect(existsSync(cwdAtCall!)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("shells out to `<cli> models` with stderr captured, not inherited, and parses one model per line", async () => {
     const m = await fresh();
     spawnSync.mockReturnValue(ok("anthropic/claude-opus-5\n  openai/gpt-5 \n\n"));

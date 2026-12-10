@@ -4,6 +4,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { splitModuleAddress } from "#app/mcp/terraform/currency";
 import { fetchModuleDetail } from "#app/mcp/terraform/registry";
 import { skipResult } from "#app/mcp/terraform/types";
+import { noteReadThirdPartyText } from "#app/mcp/thirdPartyText";
 import { registryHosts } from "#app/utils/setup/registryAuth";
 
 const TerraformModuleLookupParams = type({
@@ -67,6 +68,7 @@ export function TerraformModuleLookupTool(ctx: LocalToolContext) {
           `registry lookup for '${source}' failed — the registry was unreachable from this runner`,
         );
       }
+      noteReadThirdPartyText(ctx.toolState, "registry module details (terraform_module_lookup)");
       const required = module.inputs.filter((i) => i.required);
       const optional = module.inputs.filter((i) => !i.required);
       return toolOk({

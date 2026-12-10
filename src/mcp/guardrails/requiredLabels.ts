@@ -7,7 +7,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 
 /** the label a pull request carries when the run's own evidence says a person must look at it */
-const NEEDS_HUMAN_LABEL = "needs-human";
+export const NEEDS_HUMAN_LABEL = "needs-human";
 
 /**
  * The labels a pull request opened by this run MUST carry, derived from what the engine

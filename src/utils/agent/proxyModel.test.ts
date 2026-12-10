@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Agent } from "#app/agents/index";
 import type { ModelGateResult } from "#app/utils/agent/agent";
 import {
@@ -8,6 +8,7 @@ import {
   hasManagedProxySession,
   managedProxyEnv,
   managedProxyModel,
+  mintProxyToken,
   type ProxyMint,
   type ProxyMintResult,
   refreshManagedProxyToken,
@@ -265,13 +266,12 @@ describe("applyManagedProxy", () => {
     expect(bare).toMatchObject({ code: "router_requires_card", fromCloud: false });
   });
 
-  it("keeps the free fallback when the proxy is unconfigured, unavailable or transient", async () => {
+  it("keeps the free fallback when the proxy is unconfigured or does not serve the model", async () => {
     // The note is prose, not the enum: a reader looking at a run that quietly
     // changed model needs to know WHICH of these happened.
     const notes = {
       unconfigured: /not configured/i,
       model_unavailable: /does not serve that model/i,
-      transient: /could not be reached/i,
     } as const;
 
     for (const [reason, note] of Object.entries(notes)) {
@@ -288,6 +288,56 @@ describe("applyManagedProxy", () => {
       expect(out.warnings.some((w) => note.test(w))).toBe(true);
       expect(out.warnings.some((w) => w.includes(reason))).toBe(false);
     }
+  });
+});
+
+describe("applyManagedProxy — a transient mint failure", () => {
+  it("fails a PAYG run instead of quietly moving it to the free model", async () => {
+    await expect(
+      applyManagedProxy({
+        gate: fallbackGate(),
+        plan: "payg",
+        credential: "akw_x",
+        resolveAgent,
+        mint: async () => ({ ok: false, reason: "transient" }),
+      }),
+    ).rejects.toThrow(/managed-model proxy could not be reached.*free fallback/i);
+  });
+});
+
+describe("mintProxyToken", () => {
+  const response = (status: number, body: unknown = null, headers: Record<string, string> = {}) =>
+    ({
+      status,
+      ok: status < 300,
+      headers: new Headers(headers),
+      json: async () => body,
+    }) as Response;
+  const good = { token: "tmpx_ok", endpoint: "https://proxy.example" };
+
+  it("retries a 503 and a dropped connection, then uses the token", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(response(503))
+      .mockRejectedValueOnce(new Error("ECONNRESET"))
+      .mockResolvedValueOnce(response(200, good));
+    const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
+    expect(result).toMatchObject({ ok: true, token: "tmpx_ok" });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up as transient after the last retry", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(429, null, { "retry-after": "0" }));
+    const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
+    expect(result).toEqual({ ok: false, reason: "transient" });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry a billing refusal", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(402, { message: "no card" }));
+    const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
+    expect(result).toMatchObject({ ok: false, reason: "requires_card" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 

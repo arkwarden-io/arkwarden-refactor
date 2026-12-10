@@ -19,6 +19,7 @@ export {
   changedFilesSinceRunStart,
   DEFAULT_ALLOWED_PATHS,
   DOCS_ALLOWED_PATHS,
+  enforceCiPathBaseline,
   enforceProtectedPaths,
   enforceRemediationPaths,
   GUARDED_MODE_NAMES,

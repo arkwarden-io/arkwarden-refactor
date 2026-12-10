@@ -139,7 +139,7 @@ describe("guardOutwardWrite through the served registry", () => {
     const ctx = makeCtx();
     const t = served(ctx).get("add_labels") as ArkwardenTool;
     ctx.toolState.untrustedTextReason = REASON;
-    expect((await call(t, { issue_number: 1, labels: ["bug"] })).isError).toBe(true);
+    expect((await call(t, { issue_number: 1, labels: ["needs-human"] })).isError).toBe(true);
   });
 
   it.each([...EXPECTED_REACH["github-exempt"], ...EXPECTED_REACH.git, ...EXPECTED_REACH.local])(
@@ -172,7 +172,7 @@ describe("guardOutwardWrite before any outsider text was read", () => {
     (ctx as unknown as { octokit: unknown }).octokit = { rest: { issues: { addLabels } } };
     const result = await call(served(ctx).get("add_labels") as ArkwardenTool, {
       issue_number: 3,
-      labels: ["bug"],
+      labels: ["needs-human"],
     });
     expect(result.isError).toBeUndefined();
     expect(addLabels).toHaveBeenCalledOnce();
@@ -251,7 +251,7 @@ describe("a run started by text from somebody without write access", () => {
     expect(ctx.toolState.untrustedTextReason).toBeUndefined();
     const result = await call(served(ctx).get("add_labels") as ArkwardenTool, {
       issue_number: 3,
-      labels: ["bug"],
+      labels: ["needs-human"],
     });
     expect(result.isError).toBeUndefined();
     expect(addLabels).toHaveBeenCalledOnce();
@@ -293,6 +293,19 @@ describe("review tools stay on the run's pull request once outsider text was rea
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("this run is scoped to #7; refusing to");
     }
+    expect(graphql).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to resolve a thread of its own pull request once outsider text was read", async () => {
+    const graphql = vi.fn(async () => ({ node: { pullRequest: { number: 7 } } }));
+    const ctx = markedStandaloneCtx();
+    (ctx as unknown as { octokit: unknown }).octokit = { graphql };
+    const result = await call(served(ctx).get("resolve_review_thread") as ArkwardenTool, {
+      thread_id: "T_1",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain(`resolve_review_thread blocked: ${REASON}`);
+    // only the scope lookup ran, never the resolve mutation
     expect(graphql).toHaveBeenCalledOnce();
   });
 

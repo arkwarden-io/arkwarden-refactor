@@ -15,6 +15,7 @@ import {
   type HostThread,
   type NewStatus,
   type NewThread,
+  StaleStatusError,
 } from "#app/host/types";
 
 /**
@@ -251,10 +252,15 @@ export class GitLabClient implements GitHostClient {
   /**
    * Commits - Set commit pipeline status, on the merge request's head commit. Not used by the
    * gate (plan decision D7: the job result is the gate), kept so a caller that wants a named status
-   * has one.
+   * has one. With `commitSha` the status goes on exactly that commit, and a commit the merge
+   * request no longer has as its head throws {@link StaleStatusError}: a status for an older push
+   * must not land on the newer code.
    */
   async setStatus(number: number, status: NewStatus): Promise<void> {
     const { head } = await this.diffRefs(number);
+    if (status.commitSha !== undefined && status.commitSha.toLowerCase() !== head.toLowerCase()) {
+      throw new StaleStatusError(status.commitSha);
+    }
     const payload: Json = {
       state: STATUS_STATES[status.state],
       name: `${PRODUCT_SLUG}/${status.name}`,

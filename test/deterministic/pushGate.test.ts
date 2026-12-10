@@ -35,6 +35,8 @@ function makeCtx(push: Push, shell: Shell): ToolContext {
   const toolState = initToolState({ progressComment: undefined });
   toolState.pushUrl = remote.bare;
   toolState.originUrl = remote.bare;
+  // set-up records where the run started; the CI-path guardrail judges the push against it
+  toolState.initialHead = { kind: "branch", name: "main" };
   return {
     agentId: "claude",
     repo: {
