@@ -355,10 +355,28 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
  * run here ("executed") and one a credentials job handed over ("bundle") — so the
  * session and the answer are the same whichever it was.
  */
+/**
+ * A gitignored path Terraform reads: configuration, variable files, the lock file and the
+ * modules `init` fetched. Ignored files are invisible to a plain `git status`, yet they feed a
+ * plan values no commit holds (`*.tfvars`, `*.auto.tfvars`, `*_override.tf`, `.terraform/modules`).
+ * Provider binaries and other `init` artefacts do not count.
+ */
+const IGNORED_TERRAFORM_INPUT =
+  /(?:^|\/)(?:[^/]+\.(?:tf|tf\.json|tfvars|tfvars\.json)|\.terraform\.lock\.hcl)$|(?:^|\/)\.terraform\/modules\//;
+
 /** HEAD when the working tree is exactly that commit; undefined when anything differs or git cannot say. */
 function cleanHeadCommit(cwd: string): string | undefined {
-  const status = run("git", ["status", "--porcelain", "--untracked-files=all"], cwd);
-  if (status.status !== 0 || status.stdout.trim() !== "") return undefined;
+  const status = run(
+    "git",
+    ["status", "--porcelain", "--ignored", "--untracked-files=all", "-z"],
+    cwd,
+  );
+  if (status.status !== 0) return undefined;
+  for (const entry of status.stdout.split("\0")) {
+    if (entry === "") continue;
+    // an ignored path is `!! path`; anything else listed is a change or an untracked file
+    if (!entry.startsWith("!! ") || IGNORED_TERRAFORM_INPUT.test(entry.slice(3))) return undefined;
+  }
   const head = run("git", ["rev-parse", "HEAD"], cwd);
   const sha = head.stdout.trim();
   return head.status === 0 && sha ? sha : undefined;

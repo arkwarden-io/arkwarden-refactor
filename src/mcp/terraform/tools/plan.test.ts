@@ -505,4 +505,44 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
     await runPlanForRun({ ...ctx(), planExecutes: true } as LocalToolContext, runners);
     expect(session()?.lastPlanCommit).toBeUndefined();
   });
+
+  it("covers no commit when a gitignored file Terraform reads sits in the tree", async () => {
+    planOneRoot.mockReset();
+    planOneRoot.mockResolvedValue({
+      ran: true,
+      summary: {
+        add: 0,
+        change: 0,
+        destroy: 0,
+        changed: [],
+        destructive: [],
+        hasDestroyOrReplace: false,
+        moved: [],
+      },
+      stable: true,
+    });
+    writeFileSync(join(dir, ".gitignore"), "*.tfvars\n*.log\n.terraform/\n");
+    git("add", ".gitignore");
+    git("commit", "-qm", "ignore");
+    const local = { ...ctx(), planExecutes: true } as LocalToolContext;
+
+    // an ignored file Terraform never reads leaves the tree the commit
+    writeFileSync(join(dir, "notes.log"), "x\n");
+    mkdirSync(join(dir, ".terraform", "providers"), { recursive: true });
+    writeFileSync(join(dir, ".terraform", "providers", "p"), "x\n");
+    await runPlanForRun(local, runners);
+    expect(session()?.lastPlanCommit).toBe(git("rev-parse", "HEAD"));
+
+    // an ignored *.tfvars feeds the plan values no commit holds
+    writeFileSync(join(dir, "prod.tfvars"), 'size = "big"\n');
+    await runPlanForRun(local, runners);
+    expect(session()?.lastPlanCommit).toBeUndefined();
+    rmSync(join(dir, "prod.tfvars"));
+
+    // so do module sources fetched into .terraform/modules
+    mkdirSync(join(dir, ".terraform", "modules", "vpc"), { recursive: true });
+    writeFileSync(join(dir, ".terraform", "modules", "vpc", "main.tf"), "# fetched\n");
+    await runPlanForRun(local, runners);
+    expect(session()?.lastPlanCommit).toBeUndefined();
+  });
 });
