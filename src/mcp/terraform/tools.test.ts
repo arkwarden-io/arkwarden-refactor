@@ -7,6 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Mock the subprocess boundary: every scanner / terraform / git / infracost
 // invocation funnels through `spawnSync` (via `run()` in terraform/types.ts and
 // `loadProvidersSchema`), so one dispatcher fakes the whole toolchain.
+// the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
+// the name stands for "found", so the dispatch below can key on it
+const workspaceToolMock = vi.hoisted(() => vi.fn((name: string): string | undefined => name));
+vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: workspaceToolMock }));
+
 const spawnSyncMock = vi.hoisted(() => vi.fn());
 // The read-only scanners run concurrently now, so they reach the boundary
 // through `spawn` rather than `spawnSync`. Both are faked from the SAME

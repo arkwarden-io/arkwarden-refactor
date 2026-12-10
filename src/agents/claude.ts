@@ -105,7 +105,7 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { shSingleQuote, writeHarnessFile } from "#app/mcp/sandboxSeal";
 import {
   hasAnthropicFederationSession,
   refreshAnthropicFederationToken,
@@ -135,6 +135,7 @@ import {
 import { OPENTOFU_MCP_SERVER_NAME } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
 import { getDevDependencyVersion } from "#app/utils/setup/version";
+import { requireTrustedBinary, trustedBinary } from "#app/utils/trustedBinary";
 
 async function installClaudeCli(): Promise<string> {
   return await installFromNpmTarball({
@@ -1510,8 +1511,15 @@ const STOP_HOOK_GATE_TOKEN_ENV = "ARKWARDEN_GATE_TOKEN";
  * last-line backstop.
  */
 export function buildStopHookScript(): string {
+  // the hook runs with the agent's full environment and the shell can write PATH entries inside
+  // the checkout, so the interpreter and both programs are named by absolute path, from
+  // root-owned directories, not looked up as `env bash`, `jq` and `curl`. A program that is
+  // missing becomes an empty path, which the script treats as it always treated an absent jq or
+  // a failed curl: allow the stop, say why.
+  const jq = shSingleQuote(trustedBinary("jq") ?? "");
+  const curl = shSingleQuote(trustedBinary("curl") ?? "");
   return [
-    "#!/usr/bin/env bash",
+    `#!${trustedBinary("bash") ?? "/bin/bash"}`,
     "set -euo pipefail",
     `url="\${${STOP_HOOK_GATE_URL_ENV}:-}"`,
     `tok="\${${STOP_HOOK_GATE_TOKEN_ENV}:-}"`,
@@ -1521,20 +1529,22 @@ export function buildStopHookScript(): string {
     // silent allow). fail the same way, but say why — the gate server's
     // delivery accounting (commit-on-flush) keeps its state consistent either
     // way, this is purely for operator visibility.
-    'command -v jq >/dev/null 2>&1 || { echo "arkwarden-stop-hook: jq not found — allowing stop" >&2; exit 0; }',
+    `jq=${jq}`,
+    `curl=${curl}`,
+    'if [ ! -x "$jq" ]; then echo "arkwarden-stop-hook: jq not found — allowing stop" >&2; exit 0; fi',
     "cat >/dev/null",
     // a curl failure (timeout, refused) falls back to an allow. the gate
     // server only commits budget/one-shot state once the response has flushed
     // to this curl, so an undelivered decision is re-decided on the next stop
     // rather than silently lost.
-    'response=$(curl -fsS --max-time 30 -H "Authorization: Bearer $tok" "$url" 2>/dev/null || printf \'{"block":false}\')',
+    'response=$("$curl" -fsS --max-time 30 -H "Authorization: Bearer $tok" "$url" 2>/dev/null || printf \'{"block":false}\')',
     // tolerate an unparseable body (proxy interference, truncation): fall
     // back to an allow with a stderr note instead of dying under `set -e`.
-    'block=$(printf "%s" "$response" | jq -r ".block // false" 2>/dev/null || { echo "arkwarden-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
+    'block=$(printf "%s" "$response" | "$jq" -r ".block // false" 2>/dev/null || { echo "arkwarden-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
     'if [ "$block" != "true" ]; then exit 0; fi',
-    'reason=$(printf "%s" "$response" | jq -r ".reason // \\"\\"")',
+    'reason=$(printf "%s" "$response" | "$jq" -r ".reason // \\"\\"")',
     'if [ -z "$reason" ]; then exit 0; fi',
-    'jq -n --arg reason "$reason" \'{decision: "block", reason: $reason}\'',
+    '"$jq" -n --arg reason "$reason" \'{decision: "block", reason: $reason}\'',
     "",
   ].join("\n");
 }
@@ -1660,8 +1670,10 @@ function installManagedSettings(params: ManagedSettingsParams): Disposable {
 
   const content = JSON.stringify(buildManagedSettings(params), null, 2);
   try {
-    execFileSync("sudo", ["mkdir", "-p", MANAGED_SETTINGS_DIR]);
-    execFileSync("sudo", ["tee", MANAGED_SETTINGS_PATH], {
+    // absolute: a bare `sudo` is looked up on a PATH that can hold a directory inside the checkout
+    const sudo = requireTrustedBinary("sudo");
+    execFileSync(sudo, ["mkdir", "-p", MANAGED_SETTINGS_DIR]);
+    execFileSync(sudo, ["tee", MANAGED_SETTINGS_PATH], {
       input: content,
       stdio: ["pipe", "ignore", "pipe"],
     });

@@ -60,6 +60,12 @@ vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return { ...actual, execFileSync: vi.fn() };
 });
+// the programs the engine's own spawns name by absolute path, from root-owned directories: the
+// answer on this machine is not the point
+vi.mock("#app/utils/trustedBinary", () => ({
+  trustedBinary: (name: string) => `/usr/bin/${name}`,
+  requireTrustedBinary: (name: string) => `/usr/bin/${name}`,
+}));
 // the harness shells out via spawn() — fake it so tests stay subprocess-free
 // and we can feed scripted NDJSON event streams. error classes stay real.
 vi.mock("@arkwarden/sandbox/subprocess", async (importOriginal) => {
@@ -507,7 +513,7 @@ describe("stripProviderPrefix", () => {
 describe("buildStopHookScript", () => {
   it("reads the gate URL/token from env and emits a block decision", () => {
     const script = buildStopHookScript();
-    expect(script.startsWith("#!/usr/bin/env bash")).toBe(true);
+    expect(script.startsWith("#!/usr/bin/bash\n")).toBe(true);
     expect(script).toContain("ARKWARDEN_GATE_URL");
     expect(script).toContain("ARKWARDEN_GATE_TOKEN");
     expect(script).toContain('{decision: "block", reason: $reason}');
@@ -520,9 +526,21 @@ describe("buildStopHookScript", () => {
     // pipeline as an unexplained exit 1 — a silent allow. both paths must
     // fall back to allowing the stop WITH a stderr note.
     const script = buildStopHookScript();
-    expect(script).toContain("command -v jq");
+    expect(script).toContain('if [ ! -x "$jq" ]');
     expect(script).toContain("jq not found — allowing stop");
     expect(script).toContain("unparseable gate response — allowing stop");
+  });
+});
+
+describe("buildStopHookScript: the programs it runs", () => {
+  it("names bash, jq and curl by absolute path, never through PATH", () => {
+    const script = buildStopHookScript();
+    expect(script).toContain("jq='/usr/bin/jq'");
+    expect(script).toContain("curl='/usr/bin/curl'");
+    expect(script).not.toContain("env bash");
+    // every use of either program goes through the variable
+    expect(script).not.toMatch(/(^|[|(\s])jq\s+-/m);
+    expect(script).not.toMatch(/(^|[|(\s])curl\s+-/m);
   });
 });
 
@@ -1910,7 +1928,11 @@ describe("claude.run", () => {
 
     await claude.run(makeRunCtx());
 
-    expect(execFileSyncMock).toHaveBeenCalledWith("sudo", ["mkdir", "-p", "/etc/claude-code"]);
+    expect(execFileSyncMock).toHaveBeenCalledWith("/usr/bin/sudo", [
+      "mkdir",
+      "-p",
+      "/etc/claude-code",
+    ]);
     const teeCall = execFileSyncMock.mock.calls.find((call) => call[1]?.[0] === "tee");
     expect(teeCall?.[1]).toEqual(["tee", "/etc/claude-code/managed-settings.json"]);
     const teeOptions = teeCall?.[2] as { input: string };
@@ -1931,7 +1953,7 @@ describe("claude.run", () => {
     const removed = calls.findIndex((c) => (c[1] as string[]).includes("rm"));
     expect(written).toBeGreaterThanOrEqual(0);
     expect(calls[removed]).toEqual([
-      "sudo",
+      "/usr/bin/sudo",
       ["-n", "rm", "-f", "/etc/claude-code/managed-settings.json"],
     ]);
     // removed AFTER the agent ran, not before

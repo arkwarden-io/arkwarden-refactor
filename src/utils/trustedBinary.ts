@@ -115,3 +115,63 @@ export function trustedBinary(name: string): string | undefined {
   if (!resolved.has(name)) resolved.set(name, findTrustedBinary(name));
   return resolved.get(name);
 }
+
+/**
+ * {@link trustedBinary}, or an error naming the program. For the engine's own unsandboxed
+ * spawns, where a program that cannot be found in a root-owned directory must stop the step
+ * rather than be looked up on a `PATH` that can hold a directory inside the checkout.
+ */
+export function requireTrustedBinary(name: string): string {
+  const path = trustedBinary(name);
+  if (path === undefined) {
+    throw new Error(
+      `${name} was not found in a root-owned directory (${TRUSTED_DIRS.join(", ")}), and is not looked up on PATH`,
+    );
+  }
+  return path;
+}
+
+function isWithin(child: string, parent: string): boolean {
+  return child === parent || child.startsWith(parent.endsWith("/") ? parent : `${parent}/`);
+}
+
+/**
+ * The absolute path of a program the workflow installs (terraform, conftest: not root-owned, so
+ * {@link findTrustedBinary} cannot name it) found on `pathValue`, skipping every entry that is
+ * relative, or that is, holds or resolves into one of `roots` (the checkout and the run's temp
+ * dir, which the agent's shell can write). Such an entry is how a command planted in
+ * `node_modules/.bin` would be picked over the real tool. A program that resolves into a root
+ * is passed over too. Undefined when no other entry has it.
+ */
+export function findBinaryOutsideRoots(
+  name: string,
+  pathValue: string | undefined,
+  roots: readonly string[],
+  probe?: TrustProbe,
+): string | undefined {
+  if (name.includes("/") || name === "" || name === "." || name === "..") return undefined;
+  const { realpath, stat, isExecutable } = defaults(probe);
+  const realRoots = roots.flatMap((root) => {
+    try {
+      return [realpath(root)];
+    } catch {
+      return [root];
+    }
+  });
+  for (const entry of (pathValue ?? "").split(":")) {
+    if (!entry.startsWith("/")) continue;
+    const candidate = join(entry, name);
+    try {
+      const realEntry = realpath(entry);
+      if (realRoots.some((root) => isWithin(realEntry, root) || isWithin(root, realEntry)))
+        continue;
+      const real = realpath(candidate);
+      if (realRoots.some((root) => isWithin(real, root))) continue;
+      if (!stat(real).isFile() || !isExecutable(real)) continue;
+      return candidate;
+    } catch {
+      // not in this directory
+    }
+  }
+  return undefined;
+}

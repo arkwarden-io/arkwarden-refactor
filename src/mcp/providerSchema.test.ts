@@ -10,6 +10,11 @@ import {
 } from "#app/mcp/providerSchema";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 
+// the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
+// the name stands for "found", so the dispatch below can key on it
+const workspaceToolMock = vi.hoisted(() => vi.fn((name: string): string | undefined => name));
+vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: workspaceToolMock }));
+
 const cp = vi.hoisted(() => ({ spawnSync: vi.fn() }));
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();

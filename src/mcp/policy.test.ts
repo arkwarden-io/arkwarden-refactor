@@ -7,6 +7,11 @@ import { PolicyCheckTool, parseConftestOutput } from "#app/mcp/policy";
 import type { ToolContext } from "#app/mcp/server";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 
+// the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
+// the name stands for "found", so the dispatch below can key on it
+const workspaceToolMock = vi.hoisted(() => vi.fn((name: string): string | undefined => name));
+vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: workspaceToolMock }));
+
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return { ...actual, default: actual, existsSync: vi.fn(() => false) };
@@ -234,6 +239,15 @@ describe("PolicyCheckTool", () => {
     const result = await runTool(PolicyCheckTool(makeCtx()), {});
 
     expect(result.content[0].text).toContain("unknown error");
+  });
+
+  it("reports conftest as not installed when only a PATH entry inside the checkout has it", async () => {
+    filesExist(join(CWD, "policy"), join(CWD, "plan.json"));
+    workspaceToolMock.mockReturnValueOnce(undefined);
+    const result = await runTool(PolicyCheckTool(makeCtx()), {});
+
+    expect(spawnSyncMock).not.toHaveBeenCalled();
+    expect(result.content[0].text).toContain("code: conftest_not_installed");
   });
 
   it("passes a clean evaluation and reports the resolved dir + target", async () => {

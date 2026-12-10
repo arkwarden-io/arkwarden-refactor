@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import * as core from "#app/utils/github/ghaCore";
+import { requireTrustedBinary } from "#app/utils/trustedBinary";
 
 export const MANAGED_SETTINGS_DIR = "/etc/claude-code";
 export const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
@@ -44,7 +45,10 @@ export function removeManagedSettingsFile(
     }
   }
   try {
-    execFileSync("sudo", ["-n", "rm", "-f", path], { stdio: "ignore", timeout: 10_000 });
+    execFileSync(requireTrustedBinary("sudo"), ["-n", "rm", "-f", path], {
+      stdio: "ignore",
+      timeout: 10_000,
+    });
     return { outcome: "removed" };
   } catch (error) {
     return { outcome: "failed", error };

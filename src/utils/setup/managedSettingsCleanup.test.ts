@@ -9,6 +9,12 @@ import {
   removeManagedSettingsFile,
 } from "#app/utils/setup/managedSettingsCleanup";
 
+// the programs the engine's own spawns name by absolute path, from root-owned directories: the
+// answer on this machine is not the point
+vi.mock("#app/utils/trustedBinary", () => ({
+  trustedBinary: (name: string) => `/usr/bin/${name}`,
+  requireTrustedBinary: (name: string) => `/usr/bin/${name}`,
+}));
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return { ...actual, execFileSync: vi.fn() };
@@ -56,7 +62,7 @@ describe("cleanupManagedSettings (post step)", () => {
     cleanupManagedSettings();
 
     expect(removeCalls()).toEqual([
-      ["sudo", ["-n", "rm", "-f", MANAGED_SETTINGS_PATH], expect.anything()],
+      ["/usr/bin/sudo", ["-n", "rm", "-f", MANAGED_SETTINGS_PATH], expect.anything()],
     ]);
   });
 

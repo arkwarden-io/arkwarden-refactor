@@ -44,6 +44,7 @@ import { WRITE_GATE_HELPERS_SOURCE } from "@arkwarden/sandbox/writeGateSource";
 import { GATE_CORE_SOURCE } from "#app/agents/gateCore";
 import { DEFAULT_WEB_FETCH_HOSTS, WEB_FETCH_GATE_HELPERS_SOURCE } from "#app/agents/webFetchPolicy";
 import { PRODUCT_NAME } from "#app/brand";
+import { trustedBinary } from "#app/utils/trustedBinary";
 
 /**
  * opencode's native file-writing tools (it lower-cases tool names). The Claude
@@ -159,7 +160,10 @@ function hasOpencodeCode(opencodeDir: string): boolean {
 
 function isGitIgnored(cwd: string, name: string): boolean {
   try {
-    execFileSync("git", ["check-ignore", "-q", "--", name], { cwd, stdio: "ignore" });
+    // absolute: this runs in the checkout, whose PATH entries the shell can write
+    const git = trustedBinary("git");
+    if (git === undefined) return false;
+    execFileSync(git, ["check-ignore", "-q", "--", name], { cwd, stdio: "ignore" });
     return true;
   } catch {
     return false;
