@@ -483,4 +483,82 @@ describe("inert", () => {
     expect(body).toContain("see a/b");
     expect(body).not.toContain("<!--");
   });
+
+  it("breaks the GitLab references that would link or mention from merge-request text", () => {
+    const refs = [
+      "@user",
+      "@all",
+      "#12",
+      "GL-12",
+      "!12",
+      "$12",
+      "&12",
+      "~bug",
+      '~"priority::high"',
+      "%v1.2",
+      '%"release candidate"',
+      "*iteration:plan",
+      "^alert#7",
+      "ns/proj!12",
+      "ns/proj>",
+      "[issue:12]",
+      "[work_item:12]",
+      "[[Home]]",
+    ];
+    for (const ref of refs) {
+      const out = inert(`see ${ref} here`);
+      expect(out, ref).not.toBe(`see ${ref} here`);
+      expect(out.replace(/\u200b/g, ""), ref).toBe(`see ${ref} here`);
+    }
+  });
+
+  it("leaves ordinary text, URLs, anchors, strikethrough and entities alone", () => {
+    const plain = [
+      "50% of ~/.ssh and ~~old~~ cost $ 5, a & b, x &lt;b> y, a=1&b=2",
+      "[docs](https://example.com/a%20b~c?x=1&y=2#frag) and [top](#section)",
+      "## Verdict",
+    ].join("\n");
+    expect(inert(plain)).toBe(plain);
+  });
+
+  it("breaks references spelled with an HTML entity", () => {
+    for (const ref of [
+      "&#64;user",
+      "&#x40;user",
+      "&#X40;user",
+      "&commat;user",
+      "&#126;label",
+      "&#x7E;label",
+      "&num;12",
+      "&excl;12",
+      "&amp;12",
+      "&AMP;12",
+    ]) {
+      const out = inert(`see ${ref} here`).replace(/\u200b/g, "");
+      expect(out, ref).toBe(`see &amp;${ref.slice(1)} here`);
+    }
+  });
+
+  it("neutralises a reference that follows a link terminator", () => {
+    for (const text of [
+      "https://x)@user",
+      "https://x<b>~label",
+      "(https://x)!12",
+      "[a](https://x)#12",
+      "https://x]%v1",
+      'https://x"@user',
+      "https://x'$12",
+      "https://x`&12",
+    ]) {
+      const out = inert(text).replace(/\u200b/g, "");
+      expect(inert(text), text).not.toBe(text);
+      expect(out, text).toBe(text);
+    }
+    expect(inert("https://x/a%20b~c?q=1&r=2#frag")).toBe("https://x/a%20b~c?q=1&r=2#frag");
+  });
+
+  it("is stable when applied twice", () => {
+    const once = inert("@user #1 !2 $3 &4 ~l %m GL-5");
+    expect(inert(once)).toBe(once);
+  });
 });
