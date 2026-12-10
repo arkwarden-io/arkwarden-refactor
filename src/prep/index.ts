@@ -1,13 +1,12 @@
 import { performance } from "node:perf_hooks";
-import { spawn } from "@arkwarden/sandbox/subprocess";
+import { errorMessage } from "@arkwarden/core/errors";
 import { installNodeDependencies } from "#app/prep/installNodeDependencies";
 import { skippedInstall } from "#app/prep/installPlan";
 import { installPythonDependencies } from "#app/prep/installPythonDependencies";
 import { InstallNotRunError } from "#app/prep/treeGuard";
 import type { PrepDefinition, PrepOptions, PrepResult } from "#app/prep/types";
 import { log } from "#app/utils/cli";
-import { isolatedGitEnv } from "#app/utils/gitExec";
-import { liveEnv } from "#app/utils/processEnv";
+import { gitExecAsync } from "#app/utils/gitExec";
 
 export type { PrepOptions, PrepResult } from "#app/prep/types";
 
@@ -22,18 +21,15 @@ const prepSteps: PrepDefinition[] = [installNodeDependencies, installPythonDepen
  * `-z` keeps a non-ASCII path unquoted.
  */
 async function dirtyTrackedPaths(): Promise<Set<string>> {
-  const result = await spawn({
-    cmd: "git",
-    args: ["diff", "--name-only", "--relative", "-z", "HEAD"],
-    env: { ...liveEnv(), ...isolatedGitEnv() },
-    activityTimeout: 0,
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `git diff --name-only HEAD failed (exit ${result.exitCode}): ${result.stderr.trim() || "(no stderr)"}`,
-    );
+  let stdout: string;
+  try {
+    stdout = await gitExecAsync(["diff", "--name-only", "--relative", "-z", "HEAD"], {
+      log: false,
+    });
+  } catch (err) {
+    throw new Error(`git diff --name-only HEAD failed: ${errorMessage(err)}`);
   }
-  return new Set(result.stdout.split("\0").filter(Boolean));
+  return new Set(stdout.split("\0").filter(Boolean));
 }
 
 /**
@@ -56,15 +52,15 @@ async function dirtyTrackedPaths(): Promise<Set<string>> {
 async function restorePrepDirtiedFiles(preDirty: Set<string>): Promise<void> {
   const dirtied = [...(await dirtyTrackedPaths())].filter((path) => !preDirty.has(path));
   if (dirtied.length === 0) return;
-  const result = await spawn({
-    cmd: "git",
-    args: ["restore", "--staged", "--worktree", "--", ...dirtied],
-    env: { ...liveEnv(), ...isolatedGitEnv() },
-    activityTimeout: 0,
-  });
-  if (result.exitCode !== 0) {
+  try {
+    // GIT_LITERAL_PATHSPECS: a tracked file named like `:(glob)**` is a path, not pathspec magic
+    await gitExecAsync(["restore", "--staged", "--worktree", "--", ...dirtied], {
+      log: false,
+      env: { GIT_LITERAL_PATHSPECS: "1" },
+    });
+  } catch (err) {
     log.warning(
-      `» failed to restore ${dirtied.length} tracked file(s) modified by prep: ${result.stderr.trim() || "(no stderr)"}`,
+      `» failed to restore ${dirtied.length} tracked file(s) modified by prep: ${errorMessage(err)}`,
     );
     return;
   }
