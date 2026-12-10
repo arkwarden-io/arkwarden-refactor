@@ -109,9 +109,27 @@ describe("emitActivity", () => {
     for (let i = 0; i < MAX_EVENTS + 5; i++) {
       emitActivity(target, { phase: "progress", message: `n${i}` });
     }
-    expect(posted).toHaveBeenCalledTimes(MAX_EVENTS);
+    // the last slot is reserved for the terminal event, so progress stops one short
+    expect(posted).toHaveBeenCalledTimes(MAX_EVENTS - 1);
     expect(emitActivity(target, { phase: "progress", message: "over" })).toBeNull();
   });
+
+  it.each(["completed", "failed"] as const)(
+    "still sends the terminal %s event after a progress loop hit the cap",
+    (phase) => {
+      for (let i = 0; i < MAX_EVENTS + 5; i++) {
+        emitActivity(target, { phase: "progress", message: `n${i}` });
+      }
+      const before = posted.mock.calls.length;
+      const seq = emitActivity(target, { phase, message: "done" });
+      expect(seq).toBe(MAX_EVENTS - 1);
+      expect(posted).toHaveBeenCalledTimes(before + 1);
+      expect(lastBody().events[0]).toMatchObject({ phase, seq: MAX_EVENTS - 1 });
+      // and the hard bound still holds
+      expect(emitActivity(target, { phase: "failed", message: "again" })).toBeNull();
+      expect(posted.mock.calls.length).toBe(MAX_EVENTS);
+    },
+  );
 
   it("truncates an over-long message rather than dropping the event", () => {
     emitActivity(target, { phase: "progress", message: "x".repeat(5000) });
