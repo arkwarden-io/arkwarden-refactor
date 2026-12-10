@@ -103,28 +103,64 @@ export async function runCodexWriteback(): Promise<CodexWritebackOutcome> {
     return "unchanged";
   }
 
-  try {
-    const response = await cloudFetch({
-      path: "/api/runtime/secret",
-      method: "PUT",
-      headers: {
-        authorization: `Bearer ${state.apiToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        name: "CODEX_AUTH_JSON",
-        value: refreshedCodexJson,
-      }),
-    });
-    if (!response.ok) {
+  return putWithRetry(refreshedCodexJson, state.apiToken);
+}
+
+const WRITEBACK_ATTEMPTS = 3;
+const WRITEBACK_BACKOFF_MS = [500, 1_500];
+/** A server's Retry-After is honoured, but a post hook must not sit on it for long. */
+const MAX_RETRY_AFTER_MS = 10_000;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** 429 and 5xx are the server saying "not now"; every other status is an answer. */
+const isTransientStatus = (status: number) => status === 429 || status >= 500;
+
+function retryDelayMs(attempt: number, response: Response | undefined): number {
+  const backoff = WRITEBACK_BACKOFF_MS[attempt - 1] ?? 1_500;
+  const seconds = Number(response?.headers?.get("retry-after"));
+  if (!Number.isFinite(seconds) || seconds <= 0) return backoff;
+  return Math.min(Math.max(backoff, seconds * 1_000), MAX_RETRY_AFTER_MS);
+}
+
+/**
+ * PUT the rotated chain, retrying a transient failure. The old refresh token is already dead
+ * at the provider, so one lost request would strand the org on a token nobody can use.
+ * Stdlib-only on purpose (this graph runs with no node_modules), so no shared retry helper.
+ */
+async function putWithRetry(
+  refreshedCodexJson: string,
+  apiToken: string,
+): Promise<CodexWritebackOutcome> {
+  let outcome: CodexWritebackOutcome = "request-failed";
+  for (let attempt = 1; attempt <= WRITEBACK_ATTEMPTS; attempt++) {
+    let response: Response | undefined;
+    try {
+      response = await cloudFetch({
+        path: "/api/runtime/secret",
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${apiToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          name: "CODEX_AUTH_JSON",
+          value: refreshedCodexJson,
+        }),
+      });
+      if (response.ok) {
+        core.info(`codex post-hook: refreshed CODEX_AUTH_JSON persisted to ${PRODUCT_NAME}`);
+        return "persisted";
+      }
       const body = (await response.text().catch(() => "")).slice(0, 200);
       core.warning(`codex post-hook: writeback returned ${response.status}: ${body}`);
-      return "rejected";
+      outcome = "rejected";
+      if (!isTransientStatus(response.status)) return outcome;
+    } catch (err) {
+      core.warning(`codex post-hook: writeback failed — ${err}`);
+      outcome = "request-failed";
     }
-    core.info(`codex post-hook: refreshed CODEX_AUTH_JSON persisted to ${PRODUCT_NAME}`);
-    return "persisted";
-  } catch (err) {
-    core.warning(`codex post-hook: writeback failed — ${err}`);
-    return "request-failed";
+    if (attempt < WRITEBACK_ATTEMPTS) await sleep(retryDelayMs(attempt, response));
   }
+  return outcome;
 }

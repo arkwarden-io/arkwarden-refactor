@@ -63,19 +63,28 @@ function arrangeRefreshed(): void {
   cloud.cloudFetch.mockResolvedValue(okResponse());
 }
 
+/** Run the write-back, fast-forwarding its retry back-off. */
+async function settle() {
+  const pending = runCodexWriteback();
+  await vi.runAllTimersAsync();
+  return pending;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers();
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe("runCodexWriteback — the write path", () => {
   it("PUTs the rotated chain to the runtime-secret endpoint", async () => {
     arrangeRefreshed();
 
-    expect(await runCodexWriteback()).toBe("persisted");
+    expect(await settle()).toBe("persisted");
 
     expect(cloud.cloudFetch).toHaveBeenCalledTimes(1);
     const sent = cloud.cloudFetch.mock.calls[0]?.[0];
@@ -85,7 +94,7 @@ describe("runCodexWriteback — the write path", () => {
 
   it("authenticates with the token from state, as a bearer", async () => {
     arrangeRefreshed();
-    await runCodexWriteback();
+    await settle();
 
     const sent = cloud.cloudFetch.mock.calls[0]?.[0];
     expect(sent.headers.authorization).toBe("Bearer akw_test_token");
@@ -96,7 +105,7 @@ describe("runCodexWriteback — the write path", () => {
     // The conversion is the whole point: OpenCode's `{openai:{access,refresh}}`
     // is not a shape the Codex CLI can load back.
     arrangeRefreshed();
-    await runCodexWriteback();
+    await settle();
 
     const body = JSON.parse(cloud.cloudFetch.mock.calls[0]?.[0].body);
     expect(body.name).toBe("CODEX_AUTH_JSON");
@@ -112,14 +121,14 @@ describe("runCodexWriteback — the write path", () => {
     // Writing the OLD chain back would be worse than doing nothing: it would
     // overwrite a good stored credential with a spent one.
     arrangeRefreshed();
-    await runCodexWriteback();
+    await settle();
 
     expect(cloud.cloudFetch.mock.calls[0]?.[0].body).not.toContain(ORIGINAL_REFRESH);
   });
 
   it("reads the auth file named by state, not a guessed default", async () => {
     arrangeRefreshed();
-    await runCodexWriteback();
+    await settle();
 
     expect(fs.readFileSync).toHaveBeenCalledWith(AUTH_PATH, "utf8");
   });
@@ -129,7 +138,7 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
   it("skips silently when the main step saved no state", async () => {
     gha.getState.mockReturnValue("");
 
-    expect(await runCodexWriteback()).toBe("no-state");
+    expect(await settle()).toBe("no-state");
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
     // A run that never used Codex is the common case — it must not warn.
     expect(gha.warning).not.toHaveBeenCalled();
@@ -138,7 +147,7 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
   it("warns and stops on malformed state rather than throwing", async () => {
     gha.getState.mockReturnValue("{not json");
 
-    expect(await runCodexWriteback()).toBe("malformed-state");
+    expect(await settle()).toBe("malformed-state");
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
     expect(gha.warning).toHaveBeenCalledTimes(1);
   });
@@ -150,7 +159,7 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
   ])("refuses to proceed when state is missing %s", async (_field, over) => {
     gha.getState.mockReturnValue(state(over));
 
-    expect(await runCodexWriteback()).toBe("incomplete-state");
+    expect(await settle()).toBe("incomplete-state");
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
   });
 
@@ -160,7 +169,7 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
       throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     });
 
-    expect(await runCodexWriteback()).toBe("auth-file-missing");
+    expect(await settle()).toBe("auth-file-missing");
     expect(fs.readFileSync).toHaveBeenCalledTimes(1);
     expect(gha.warning).not.toHaveBeenCalled();
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
@@ -172,7 +181,7 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
       throw Object.assign(new Error("EACCES"), { code: "EACCES" });
     });
 
-    expect(await runCodexWriteback()).toBe("auth-file-unreadable");
+    expect(await settle()).toBe("auth-file-unreadable");
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
   });
 
@@ -182,7 +191,7 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
       throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
     });
 
-    expect(await runCodexWriteback()).toBe("auth-file-unreadable");
+    expect(await settle()).toBe("auth-file-unreadable");
     expect(gha.warning).toHaveBeenCalledWith(expect.stringContaining("cannot read"));
     expect(gha.warning).toHaveBeenCalledWith(expect.stringContaining("EACCES"));
   });
@@ -194,7 +203,7 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
     gha.getState.mockReturnValue(state());
     fs.readFileSync.mockReturnValue(authFile(ORIGINAL_REFRESH));
 
-    expect(await runCodexWriteback()).toBe("unchanged");
+    expect(await settle()).toBe("unchanged");
     expect(cloud.cloudFetch).not.toHaveBeenCalled();
   });
 
@@ -209,9 +218,67 @@ describe("runCodexWriteback — the no-op paths write nothing", () => {
     ]) {
       cloud.cloudFetch.mockClear();
       fs.readFileSync.mockReturnValue(content);
-      expect(await runCodexWriteback(), content.slice(0, 40)).toBe("unchanged");
+      expect(await settle(), content.slice(0, 40)).toBe("unchanged");
       expect(cloud.cloudFetch).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("runCodexWriteback — a lost request is retried, because the rotated token is unrecoverable", () => {
+  const fail = (status: number, headers: Record<string, string> = {}) => ({
+    ok: false,
+    status,
+    headers: new Headers(headers),
+    text: async () => "",
+  });
+
+  it("retries a 503 and persists once Cloud recovers", async () => {
+    arrangeRefreshed();
+    cloud.cloudFetch.mockResolvedValueOnce(fail(503)).mockResolvedValueOnce(okResponse());
+
+    expect(await settle()).toBe("persisted");
+    expect(cloud.cloudFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a 429 and a network failure", async () => {
+    arrangeRefreshed();
+    cloud.cloudFetch
+      .mockResolvedValueOnce(fail(429))
+      .mockRejectedValueOnce(new Error("fetch failed"))
+      .mockResolvedValueOnce(okResponse());
+
+    expect(await settle()).toBe("persisted");
+    expect(cloud.cloudFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up after three attempts and reports the last failure", async () => {
+    arrangeRefreshed();
+    cloud.cloudFetch.mockResolvedValue(fail(503));
+
+    expect(await settle()).toBe("rejected");
+    expect(cloud.cloudFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry a definitive rejection", async () => {
+    arrangeRefreshed();
+    cloud.cloudFetch.mockResolvedValue(fail(401));
+
+    expect(await settle()).toBe("rejected");
+    expect(cloud.cloudFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("honours Retry-After before the next attempt", async () => {
+    arrangeRefreshed();
+    cloud.cloudFetch
+      .mockResolvedValueOnce(fail(429, { "retry-after": "4" }))
+      .mockResolvedValueOnce(okResponse());
+
+    const pending = runCodexWriteback();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(cloud.cloudFetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(cloud.cloudFetch).toHaveBeenCalledTimes(2);
+    expect(await pending).toBe("persisted");
   });
 });
 
@@ -226,7 +293,7 @@ describe("runCodexWriteback — failures stay best-effort", () => {
       text: async () => "forbidden",
     });
 
-    expect(await runCodexWriteback()).toBe("rejected");
+    expect(await settle()).toBe("rejected");
     expect(gha.warning.mock.calls.at(-1)?.[0]).toContain("403");
   });
 
@@ -238,7 +305,7 @@ describe("runCodexWriteback — failures stay best-effort", () => {
       text: async () => "x".repeat(5000),
     });
 
-    await runCodexWriteback();
+    await settle();
     expect(String(gha.warning.mock.calls.at(-1)?.[0]).length).toBeLessThan(300);
   });
 
@@ -252,14 +319,14 @@ describe("runCodexWriteback — failures stay best-effort", () => {
       },
     });
 
-    expect(await runCodexWriteback()).toBe("rejected");
+    expect(await settle()).toBe("rejected");
   });
 
   it("survives a transport failure", async () => {
     arrangeRefreshed();
     cloud.cloudFetch.mockRejectedValue(new Error("ECONNRESET"));
 
-    expect(await runCodexWriteback()).toBe("request-failed");
+    expect(await settle()).toBe("request-failed");
     expect(gha.warning.mock.calls.at(-1)?.[0]).toContain("ECONNRESET");
   });
 
@@ -267,7 +334,7 @@ describe("runCodexWriteback — failures stay best-effort", () => {
     // Post-hook logs land in the job log, which is public on a public repo.
     arrangeRefreshed();
     cloud.cloudFetch.mockRejectedValue(new Error("ECONNRESET"));
-    await runCodexWriteback();
+    await settle();
 
     const logged = [...gha.warning.mock.calls, ...gha.info.mock.calls]
       .map((c) => String(c[0]))
