@@ -5,6 +5,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,6 +138,16 @@ describe("TreeSnapshot", () => {
     ]);
     expect(snap.filesIn(cwd, suffixes)).toBe(snap.filesIn(cwd, suffixes));
     expect(lists).toEqual([cwd]);
+  });
+
+  it("skips a symlinked configuration file the way the tree walks do, broken or not", () => {
+    const cwd = tree({ "a.tf": "", "real.tf": "" });
+    symlinkSync(join(cwd, "nowhere.tf"), join(cwd, "dangling.tf"));
+    symlinkSync(join(cwd, "real.tf"), join(cwd, "link.tf"));
+    const snap = new TreeSnapshot();
+    // a dangling link used to empty the whole listing, hiding every module call in the directory
+    expect(snap.filesIn(cwd, [".tf"])).toEqual([join(cwd, "a.tf"), join(cwd, "real.tf")]);
+    expect(walkFilesBySuffixDetailed(cwd, ".tf").files.sort()).toEqual(["a.tf", "real.tf"]);
   });
 
   it("lists nothing in a directory that does not exist", () => {
