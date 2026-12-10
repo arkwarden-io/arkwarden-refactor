@@ -21,6 +21,7 @@ import {
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
 import { maskNonCode, stringEnd } from "#app/mcp/terraform/hcl";
+import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import {
@@ -224,23 +225,36 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
   const base = runStartSha(ctx);
   if (!base) return;
 
-  const changed = changedFilesSinceRunStart(ctx).filter(
-    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
-  );
+  const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return;
 
+  const unreadable = new Set<string>();
   const readAt = (ref: string): SourceFile[] => {
     const out: SourceFile[] = [];
-    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
+    for (const [path, text] of gitShowManyOrNull(ref, changed)) {
       // a file added or deleted this run has no content at one of the two refs;
       // an absent side is simply omitted, which the constraint diff already
       // treats as "no constraint there".
-      if (hcl !== null) out.push({ path, hcl });
+      if (text === null) continue;
+      // a JSON configuration is read as the HCL it stands for; one that cannot be is not "no constraint"
+      const hcl = isTfJsonPath(path) && text.trim() !== "" ? tfJsonToHcl(text) : text;
+      if (hcl === null) unreadable.add(path);
+      else out.push({ path, hcl });
     }
     return out;
   };
 
-  const verdict = guardVersionConstraints(readAt(base), readAt("HEAD"));
+  const baseFiles = readAt(base);
+  const headFiles = readAt("HEAD");
+  if (unreadable.size > 0) {
+    throw new Error(
+      `push blocked (Terraform-only guardrail): ${[...unreadable].sort().join(", ")} could not be read ` +
+        `as a Terraform JSON configuration, so the version constraints in it cannot be checked. Fix the ` +
+        `file, or revert it.`,
+    );
+  }
+
+  const verdict = guardVersionConstraints(baseFiles, headFiles);
   if (verdict.floating.length > 0) {
     throw new Error(
       `push blocked (Terraform-only guardrail): this change makes ${verdict.floating.length} version ` +
@@ -496,9 +510,7 @@ function removedStatefulResources(
 ): string[] {
   const base = runStartSha(ctx);
   if (!base) return [];
-  const changed = changedFilesSinceRunStart(ctx).filter(
-    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
-  );
+  const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return [];
   const place = repoPlacement();
 
@@ -515,10 +527,16 @@ function removedStatefulResources(
       string,
       Map<string, { call: ModuleBlock; multi: Multiplicity | null }>
     >();
-    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
-      if (!hcl) continue;
+    for (const [path, text] of gitShowManyOrNull(ref, changed)) {
+      if (!text) continue;
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+      // a JSON configuration is read as the HCL it stands for
+      const hcl = isTfJsonPath(path) ? tfJsonToHcl(text) : text;
       // a file this reader cannot follow to its end hides whatever follows the break
+      if (hcl === null) {
+        unreadable.set(path, dir);
+        continue;
+      }
       if (!bracesBalance(hcl)) unreadable.set(path, dir);
       if (OVERRIDE_FILE.test(path)) overrides.set(path, { dir, hcl });
       const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
@@ -571,7 +589,7 @@ function removedStatefulResources(
   }
   for (const [path, dir] of unreadable) {
     if (!inScope(dir, place) || isReplaceAllowed(path, allow)) continue;
-    out.push(`${path} (changed file could not be read with confidence: unbalanced braces)`);
+    out.push(`${path} (changed file could not be read with confidence)`);
   }
   for (const [dir, beforeTypes] of before.byDir) {
     if (!inScope(dir, place)) continue;
@@ -765,6 +783,10 @@ function provablyAtLeastOne(m: Multiplicity): boolean {
   }
   return (enumerateInstanceKeys(m)?.length ?? 0) > 0;
 }
+
+/** a file Terraform loads: HCL or JSON, either dialect. */
+const isTerraformSource = (f: string): boolean =>
+  f.endsWith(".tf") || f.endsWith(".tofu") || isTfJsonPath(f);
 
 /** Terraform's override files: `override.tf`, `*_override.tf` and the OpenTofu spellings. */
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;

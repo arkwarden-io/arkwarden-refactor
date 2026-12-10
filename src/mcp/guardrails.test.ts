@@ -746,6 +746,33 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       });
     });
 
+    describe("a `.tf.json` file is read like HCL", () => {
+      const jsonDb = (extra: Record<string, unknown> = {}) =>
+        JSON.stringify({
+          resource: { aws_db_instance: { main: { engine: "postgres", ...extra } } },
+        });
+
+      it("sees a stateful resource removed from it", () => {
+        withTrees({ "cdk.tf.json": jsonDb() }, { "cdk.tf.json": "{}" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("sees a count that shrinks", () => {
+        withTrees({ "cdk.tf.json": jsonDb({ count: 3 }) }, { "cdk.tf.json": jsonDb({ count: 1 }) });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("leaves an unchanged resource alone", () => {
+        withTrees({ "cdk.tf.json": jsonDb({ count: 3 }) }, { "cdk.tf.json": jsonDb({ count: 3 }) });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("fails closed on a changed file it cannot read", () => {
+        withTrees({ "cdk.tf.json": jsonDb() }, { "cdk.tf.json": "{ oops" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/cdk\.tf\.json.*confidence/);
+      });
+    });
+
     describe("a removed or emptied module call may destroy what the module holds", () => {
       const LOCAL = 'module "db" {\n  source = "./modules/db"\n}';
       const REGISTRY =
@@ -3349,6 +3376,45 @@ ${constraint === null ? "" : `      version = "${constraint}"\n`}    }
     expect(() =>
       assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", ">= 5.0", ["*"], "main.tofu")),
     ).toThrow(/MORE THAN ONE MAJOR/);
+  });
+
+  describe("a `.tf.json` file is read like HCL, and one that cannot be read blocks", () => {
+    const json = (constraint: string) =>
+      JSON.stringify({
+        terraform: {
+          required_providers: { aws: { source: "hashicorp/aws", version: constraint } },
+        },
+      });
+    const withJson = (before: string, after: string) => {
+      shellMock.mockImplementation((_bin: string, args: string[]) => {
+        if (args[0] === "rev-parse") return "basesha";
+        if (args[0] === "diff") return "cdk.tf.json";
+        if (args[0] === "show") return args[1]?.startsWith("basesha:") ? before : after;
+        return "";
+      });
+      return {
+        toolState: { selectedMode: REMEDIATE_MODE, initialHead: { kind: "branch", name: "main" } },
+        payload: {},
+      } as unknown as ToolContext;
+    };
+
+    it("blocks a bump that crosses a major", () => {
+      expect(() => assertNoUnreviewedMajorBump(withJson(json("~> 5.0"), json("~> 6.0")))).toThrow(
+        /ACROSS A MAJOR/,
+      );
+    });
+
+    it("lets an unchanged constraint through", () => {
+      expect(() =>
+        assertNoUnreviewedMajorBump(withJson(json("~> 5.0"), json("~> 5.0"))),
+      ).not.toThrow();
+    });
+
+    it("blocks when the changed file is not JSON it can read", () => {
+      expect(() => assertNoUnreviewedMajorBump(withJson(json("~> 5.0"), "{ oops"))).toThrow(
+        /cdk\.tf\.json.*could not be read/,
+      );
+    });
   });
 
   it("still ignores a `.tfvars` change — values, never version constraints", () => {
