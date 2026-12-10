@@ -9,6 +9,8 @@ import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { SEVERITIES, type Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
 
+/** How long a signalled `arkwarden mcp` waits for the server to stop before it exits anyway. */
+const MCP_SHUTDOWN_DEADLINE_MS = 5_000;
 const SCAN_SCOPES = ["full", "diff"] as const;
 type ScanScopeFlag = (typeof SCAN_SCOPES)[number];
 
@@ -140,7 +142,14 @@ export async function runMcpCli(params: McpCliParams): Promise<void> {
     moduleCatalogue: parsed["--module-catalogue"],
   });
 
+  // A stop() that never settles must not make the server unkillable but by SIGKILL: a second
+  // signal exits at once, and the first gives stop() a bounded time. The timer is unref'd so it
+  // never holds the event loop open by itself.
+  let stopping = false;
   const shutdown = (): void => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    setTimeout(() => process.exit(1), MCP_SHUTDOWN_DEADLINE_MS).unref();
     void server.stop().finally(() => process.exit(0));
   };
   process.on("SIGINT", shutdown);
