@@ -147,8 +147,16 @@ describe("parseMode", () => {
     }
   });
 
-  it("falls back to undefined (agent auto-selects) for an unknown mode", () => {
-    expect(parseMode("definitely-not-a-mode")).toBeUndefined();
+  it("fails the run on an unknown mode instead of leaving it unpinned", () => {
+    expect(() => parseMode("definitely-not-a-mode")).toThrow(
+      /invalid mode: "definitely-not-a-mode".*Remediate/s,
+    );
+  });
+
+  it("reads the hyphenated spelling the mode docs use", () => {
+    expect(parseMode("terraform-code-review")).toBe("TerraformCodeReview");
+    expect(parseMode("Terraform_Code_Review")).toBe("TerraformCodeReview");
+    expect(parseMode("update-dependencies")).toBe("UpdateDependencies");
   });
 });
 
