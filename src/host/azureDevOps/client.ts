@@ -21,6 +21,7 @@ import {
   type NewStatus,
   type NewThread,
   type PullRequestUpdate,
+  StaleStatusError,
 } from "#app/host/types";
 
 /**
@@ -257,8 +258,10 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
 
   /**
    * Pull Request Statuses - Create. A branch policy ("Status checks") names the status as
-   * `<genre>/<name>`. Posted on the pull request, not on an iteration, so a push does not
-   * orphan it; the policy's reset condition decides whether a new push clears it.
+   * `<genre>/<name>`. With `commitSha` the status goes on the iteration whose source commit that
+   * is ("Customize and extend pull request workflows with pull request status": a status on an
+   * iteration applies only to the code that was evaluated), and a commit the pull request no
+   * longer has throws {@link StaleStatusError}. Without it the status is the pull request's own.
    */
   async setStatus(number: number, status: NewStatus): Promise<void> {
     const payload: Json = {
@@ -267,6 +270,9 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
       context: { name: status.name, genre: STATUS_GENRE },
     };
     if (status.targetUrl !== undefined) payload.targetUrl = status.targetUrl;
+    if (status.commitSha !== undefined) {
+      payload.iterationId = await this.iterationOfCommit(number, status.commitSha);
+    }
     await this.send("POST", this.repoPath(`/pullRequests/${id(number)}/statuses`), payload);
   }
 
@@ -385,6 +391,18 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
   }
 
   /** One read of the latest iteration's change list per pull request per client. */
+  /** Pull Request Iterations - List: the newest iteration whose source commit is `sha`. */
+  private async iterationOfCommit(number: number, sha: string): Promise<number> {
+    const body = await this.get(this.repoPath(`/pullRequests/${id(number)}/iterations`));
+    const wanted = sha.toLowerCase();
+    const ids = arr(body.value)
+      .filter((it) => str(rec(rec(it).sourceRefCommit).commitId).toLowerCase() === wanted)
+      .map((it) => Number(rec(it).id))
+      .filter((n) => Number.isInteger(n) && n >= 1);
+    if (ids.length === 0) throw new StaleStatusError(sha);
+    return Math.max(...ids);
+  }
+
   private latestChanges(number: number): Promise<LatestChanges> {
     const cached = this.changesCache.get(number);
     if (cached !== undefined) return cached;

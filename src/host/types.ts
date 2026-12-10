@@ -187,6 +187,13 @@ export interface NewStatus {
   readonly state: HostStatusState;
   readonly description: string;
   readonly targetUrl?: string;
+  /**
+   * The commit the verdict was reached on. A host whose status belongs to the pull request and
+   * not to a commit (Azure DevOps) attaches it to the iteration for that commit, and throws
+   * {@link StaleStatusError} when the pull request has none, so a build that was overtaken by a
+   * push cannot speak for the newer code.
+   */
+  readonly commitSha?: string;
 }
 
 export interface HostRepository {
@@ -318,6 +325,17 @@ export class AnchorNotInDiffError extends Error {
   constructor(anchor: HostAnchor) {
     super(`${anchor.path} is not part of this pull request's changes`);
     this.anchor = anchor;
+  }
+}
+
+/** A status was refused because its commit is no longer one the pull request holds (a newer push replaced it). */
+export class StaleStatusError extends Error {
+  override readonly name = "StaleStatusError";
+  readonly commitSha: string;
+
+  constructor(commitSha: string) {
+    super(`pull request has no iteration for commit ${commitSha}: a newer push replaced it`);
+    this.commitSha = commitSha;
   }
 }
 

@@ -6,7 +6,7 @@ import { AzureDevOpsClient, type AzureDevOpsClientOptions } from "#app/host/azur
 import { azureDevOpsCiContext } from "#app/host/azureDevOps/context";
 import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
 import type { Env } from "#app/host/env";
-import type { CiLog, GitHostClient, NewStatus } from "#app/host/types";
+import { type CiLog, type GitHostClient, type NewStatus, StaleStatusError } from "#app/host/types";
 
 /**
  * Reports an `assess` verdict to Azure Pipelines and, on a pull request build, to the pull
@@ -19,7 +19,13 @@ import type { CiLog, GitHostClient, NewStatus } from "#app/host/types";
  *   latest stays active.
  *
  * A fork's pull request is scanned but nothing is posted to it (plan: "a fork PR is scan-only").
- * The build's own result still gates it.
+ * The build's own result still gates it. A fork flag the agent did not set is not a "no": the
+ * host is asked, and a pull request it cannot vouch for is treated as a fork.
+ *
+ * The status is posted on the pull request iteration whose source commit this build scanned
+ * (`System.PullRequest.SourceCommitId`), so a slow build for an older push cannot speak for the
+ * newer code. A build whose commit is unknown, or that a newer push has replaced, posts neither
+ * the status nor the thread: the build's own result still gates it, and the newer build posts.
  */
 
 export type GateVerdict = "pass" | "fail" | "inconclusive";
@@ -107,13 +113,33 @@ export async function reportGateToAzureDevOps(
     auth: { type: "bearer", token },
   });
 
+  if (pr.isFork === undefined && (await hostSaysFork(client, pr.number, log))) {
+    log.info("pull request from a fork, or not known to be from this repository: nothing posted");
+    return;
+  }
+  if (pr.headSha === undefined) {
+    log.warning(
+      "System.PullRequest.SourceCommitId is not set, so the verdict cannot be tied to the commit it was reached on: no status or thread posted",
+    );
+    return;
+  }
+
   // The status first: it is what the branch policy gates on.
-  await client.setStatus(pr.number, {
-    name: FINDINGS_GATE_STATUS,
-    state: STATUS_STATE[report.verdict],
-    description: shorten(report.line, MAX_DESCRIPTION),
-    targetUrl: ctx.run.url,
-  });
+  try {
+    await client.setStatus(pr.number, {
+      name: FINDINGS_GATE_STATUS,
+      state: STATUS_STATE[report.verdict],
+      description: shorten(report.line, MAX_DESCRIPTION),
+      targetUrl: ctx.run.url,
+      commitSha: pr.headSha,
+    });
+  } catch (error) {
+    if (!(error instanceof StaleStatusError)) throw error;
+    log.warning(
+      `the pull request has a newer commit than ${pr.headSha.slice(0, 7)} (superseded): no status or thread posted for this build`,
+    );
+    return;
+  }
 
   const previous = (await client.listThreads(pr.number)).filter(
     (thread) => thread.state === "open" && thread.properties[SUMMARY_PROPERTY] !== undefined,
@@ -127,6 +153,18 @@ export async function reportGateToAzureDevOps(
     properties: { [SUMMARY_PROPERTY]: ctx.run.id },
   });
   for (const thread of previous) await client.setThreadResolved(pr.number, thread.id, true);
+}
+
+/** True unless the host itself reports a pull request that is not from a fork. */
+async function hostSaysFork(client: GitHostClient, number: number, log: CiLog): Promise<boolean> {
+  try {
+    return (await client.getPullRequest(number)).isFork;
+  } catch (error) {
+    log.warning(
+      `System.PullRequest.IsFork is not set and the pull request could not be read to check for a fork: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return true;
+  }
 }
 
 function shorten(text: string, max: number, tail = "…"): string {

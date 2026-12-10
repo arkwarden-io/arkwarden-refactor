@@ -47,7 +47,9 @@ it.
    - Add a **Status check** policy for `arkwarden/findings-gate`. Set it to **Required** and
      **Apply by default**, so a pull request whose build never ran stays blocked. Set the
      **Authorized identity** to the project Build Service, so no one else can post a passing
-     status. Keep **Reset status whenever there are new changes** on.
+     status. Keep **Reset status whenever there are new changes** on: the status is posted on the
+     pull request iteration whose commit the build scanned, so a slower build for an older push
+     cannot pass the newer one.
 
 The step needs the job token, mapped explicitly:
 
