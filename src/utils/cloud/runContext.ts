@@ -1,4 +1,5 @@
 import { errorMessageOr } from "@arkwarden/core/errors";
+import { parseRetryAfter, retry } from "@arkwarden/core/retry";
 import { PRODUCT_NAME, TOKEN_PREFIX } from "#app/brand";
 import type { PushPermission, ShellPermission } from "#app/external";
 import { log } from "#app/utils/cli";
@@ -108,6 +109,9 @@ export interface RunContext {
    *  `policyRules` and `requiredControls` are unknown rather than empty. Engine-side
    *  only; never on the wire. */
   policyRulesUnavailable?: boolean;
+  /** true when the run-context request kept failing for a transient reason (5xx, 429, network)
+   *  after its retries, so the org's plan is unknown. Engine-side only; never on the wire. */
+  cloudUnreachable?: boolean;
   /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
    *  when none are stored for this repo. */
   moduleCredentials?: ModuleCredentials;
@@ -307,7 +311,7 @@ function summaryText(reason: string): string {
  * than letting the gate read an empty list as "this org requires nothing". With no
  * Cloud configured (`API_URL` unset) there is no org policy and nothing to flag.
  */
-function fellBackToDefaults(reason: string): RunContext {
+function fellBackToDefaults(reason: string, unreachable = false): RunContext {
   if (!isBackendConfigured()) return defaultRunContext;
   const message =
     `${PRODUCT_NAME} Cloud policy was not applied to this run (${summaryText(reason)}). The org's mandatory ` +
@@ -316,7 +320,11 @@ function fellBackToDefaults(reason: string): RunContext {
     `» repo settings unavailable (${reason}); using defaults — Cloud policy (required controls, modes, model) is NOT applied for this run`,
   );
   scopeNotice = ["### Cloud policy was not applied", "", message].join("\n");
-  return { ...defaultRunContext, policyRulesUnavailable: true };
+  return {
+    ...defaultRunContext,
+    policyRulesUnavailable: true,
+    ...(unreachable ? { cloudUnreachable: true } : {}),
+  };
 }
 
 /**
@@ -362,10 +370,14 @@ export function parseModuleCredentials(
   return out.moduleFetchToken || out.registryToken ? out : undefined;
 }
 
+/** the waits before the second and third attempt at the run-context request */
+const RUN_CONTEXT_RETRY_DELAYS_MS = [1_000, 3_000] as const;
+
 /**
  * fetch run context from ArkWarden API
  * returns settings + API token for subsequent calls
- * returns defaults if fetch fails (warns when a backend was configured)
+ * returns defaults if fetch fails (warns when a backend was configured), after retrying a
+ * transient failure (5xx, 429, network)
  */
 export async function fetchRunContext(params: {
   /** the org `api_token`, when one was given. Never the workflow's job token: that
@@ -394,12 +406,32 @@ export async function fetchRunContext(params: {
       headers["X-GitHub-OIDC-Token"] = params.oidcToken;
     }
 
-    const response = await apiFetch({
-      path: `/api/repo/${params.repoContext.owner}/${params.repoContext.name}/run-context${
-        params.fixMemory === false ? "?fix_memory=0" : ""
-      }`,
-      headers,
-    });
+    // a 5xx, a 429 or a dropped connection is retried: one blip must not cost the run the org's
+    // policy (and the plan that decides which model it may use). The read is idempotent.
+    let response: Awaited<ReturnType<typeof apiFetch>>;
+    try {
+      response = await retry(
+        async () => {
+          const res = await apiFetch({
+            path: `/api/repo/${params.repoContext.owner}/${params.repoContext.name}/run-context${
+              params.fixMemory === false ? "?fix_memory=0" : ""
+            }`,
+            headers,
+          });
+          if (res.status >= 500 || res.status === 429) {
+            const error = new Error(`run-context HTTP ${res.status}`) as Error & {
+              retryAfterMs?: number | undefined;
+            };
+            error.retryAfterMs = parseRetryAfter(res.headers?.get?.("retry-after"));
+            throw error;
+          }
+          return res;
+        },
+        { delaysMs: RUN_CONTEXT_RETRY_DELAYS_MS, label: "run-context" },
+      );
+    } catch (err) {
+      return fellBackToDefaults(errorMessageOr(err, "request failed"), true);
+    }
 
     if (!response.ok) {
       const refusal = response.status === 403 ? await readScopeRefusal(response) : undefined;

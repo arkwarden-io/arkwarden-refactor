@@ -1,4 +1,5 @@
 import type { Agent } from "#app/agents/shared";
+import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
 import { resolveRunModel } from "#app/utils/agent/modelResolver";
 import { materializeVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
@@ -55,6 +56,14 @@ export async function resolveModelAndAuth(params: {
     authorized: params.authorizedModels,
     repo: { owner: runContext.repo.owner, name: runContext.repo.name },
   });
+  // The free fallback engaged and the run-context request kept failing: the org's plan is
+  // unknown, and the org may be pay-as-you-go with a managed model it chose. Moving it to a free
+  // third-party model on one outage is not a degradation it agreed to, so the run stops.
+  if (routed.fallback && runContext.cloudUnreachable) {
+    throw new Error(
+      `${PRODUCT_NAME} Cloud could not be reached after retries, so this run's plan is unknown and it is not moved to the free fallback model (${routed.fallback.to}). Run it again once ${PRODUCT_NAME} Cloud is reachable, or give it a provider key of your own.`,
+    );
+  }
   for (const warning of routed.warnings) {
     log.warning(warning);
   }

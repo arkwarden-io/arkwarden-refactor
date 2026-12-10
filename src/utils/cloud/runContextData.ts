@@ -42,6 +42,8 @@ export interface RunContextData {
   policyRules: unknown[];
   /** the Cloud is configured but did not answer — `policyRules` is unknown. */
   policyRulesUnavailable?: boolean;
+  /** the run-context request kept failing transiently, so the org's plan is unknown. */
+  cloudUnreachable?: boolean;
   /** Cloud-managed module credentials for this repo (a read-only module-repo PAT /
    *  a private-registry token), entered in the dashboard's Refactor dialog. A
    *  fallback for the matching action inputs; an explicit input still wins.
@@ -137,6 +139,7 @@ export async function resolveRunContextData(
     noiseProfile: runContext.noiseProfile,
     policyRules: runContext.policyRules,
     ...(runContext.policyRulesUnavailable ? { policyRulesUnavailable: true } : {}),
+    ...(runContext.cloudUnreachable ? { cloudUnreachable: true } : {}),
     ...(runContext.moduleCredentials ? { moduleCredentials: runContext.moduleCredentials } : {}),
   };
 }

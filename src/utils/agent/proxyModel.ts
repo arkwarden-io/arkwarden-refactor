@@ -1,6 +1,8 @@
 import * as core from "@actions/core";
+import { parseRetryAfter, retry } from "@arkwarden/core/retry";
 import { resolveModelSlug } from "@arkwarden/models/catalog";
 import type { Agent } from "#app/agents/index";
+import { PRODUCT_NAME } from "#app/brand";
 import type { ModelGateResult } from "#app/utils/agent/agent";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { BillingError } from "#app/utils/cloud/billingErrors";
@@ -173,24 +175,42 @@ export function applyModelEnv(env: Record<string, string>): void {
   for (const [key, value] of Object.entries(env)) setEnvVar(key, value);
 }
 
+const MINT_RETRY_DELAYS_MS = [1_000, 3_000] as const;
+
 /** Mint a managed-model proxy token from the Cloud. Never throws — network/parse
  *  failures classify as `transient` so the caller can fall back to the free model. */
-async function mintProxyToken(opts: {
+export async function mintProxyToken(opts: {
   credential: string;
   model?: string | undefined;
   fetchImpl?: typeof apiFetch;
+  /** the waits before each retry of a 5xx, a 429 or a dropped connection */
+  delaysMs?: readonly number[];
 }): Promise<ProxyMintResult> {
   const doFetch = opts.fetchImpl ?? apiFetch;
   try {
-    const res = await doFetch({
-      path: "/api/proxy-token",
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${opts.credential}`,
-        "content-type": "application/json",
+    // a blip must not move a paying run to another model, so a transient answer is retried
+    const res = await retry(
+      async () => {
+        const r = await doFetch({
+          path: "/api/proxy-token",
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${opts.credential}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(opts.model ? { model: opts.model } : {}),
+        });
+        if (r.status >= 500 || r.status === 429) {
+          const error = new Error(`proxy-token HTTP ${r.status}`) as Error & {
+            retryAfterMs?: number | undefined;
+          };
+          error.retryAfterMs = parseRetryAfter(r.headers?.get?.("retry-after"));
+          throw error;
+        }
+        return r;
       },
-      body: JSON.stringify(opts.model ? { model: opts.model } : {}),
-    });
+      { delaysMs: opts.delaysMs ?? MINT_RETRY_DELAYS_MS, label: "proxy token" },
+    );
     // `code` is carried too: it is what separates the two 501s (see classifyProxyMint).
     let body: Parameters<typeof classifyProxyMint>[1] = null;
     try {
@@ -390,6 +410,14 @@ export async function applyManagedProxy(input: {
         code: result.cloudCode ?? "router_requires_upgrade",
         fromCloud: result.cloudMessage !== undefined,
       },
+    );
+  }
+
+  if (result.reason === "transient") {
+    // the plan is PAYG and a managed route was wanted: another model, another provider and region
+    // is not a degradation the customer chose, so the run stops and can be started again
+    throw new Error(
+      `${PROXY_FALLBACK_NOTES.transient} after retries, so this pay-as-you-go run is not moved to the free fallback model. Run it again once ${PRODUCT_NAME} Cloud is reachable, or give it a provider key of your own.`,
     );
   }
 
