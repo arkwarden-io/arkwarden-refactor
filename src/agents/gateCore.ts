@@ -14,8 +14,8 @@
  * It is source text for the reason the write-policy helpers are: the scripts run
  * with no module resolution, so nothing here may import. It relies on three
  * helpers the scripts already embed before it, `webFetchRefusal`,
- * `readWritePolicy` and `refuseWrite`, and on the path primitives next to them
- * (`realDeepest`, `realWithDotDot`, `SEPARATOR`). It must stay free of backslashes,
+ * `readWritePolicy` and `refuseWrite`, and on the primitives next to them (`realDeepest`,
+ * `realWithDotDot`, `SEPARATOR`, `lstatSync`). It must stay free of backslashes,
  * backticks and template placeholders, because it is spliced into another
  * template literal.
  */
@@ -88,6 +88,24 @@ function refuseEngineOwnedWrite(rawPath, roots, cwd) {
   return null;
 }
 
+/**
+ * Refusal text when the write policy path is not a plain, singly linked file, or null. The file
+ * sits in a directory the shell can write; the engine creates it before any shell starts and
+ * publishes into it in place, so anything else at that name is tampering. A FIFO there would
+ * block the policy read until the hook times out, which the CLI treats as a non-blocking error
+ * and lets the write through, so it is refused before it is opened. Missing is not refused: the
+ * policy has not been published yet.
+ */
+function writePolicyFileRefusal(policyPath) {
+  const refusal = "write blocked (write-policy guardrail): the write policy file is not a plain file with a single link, so no write can be checked. No write is allowed until the policy is restored.";
+  try {
+    const info = lstatSync(policyPath);
+    return info.isFile() && info.nlink === 1 ? null : refusal;
+  } catch (err) {
+    return err && err.code === "ENOENT" ? null : refusal;
+  }
+}
+
 function createGateHooks(config) {
   const deniedTools = new Set(config.deniedTools);
   return {
@@ -130,6 +148,8 @@ function createGateHooks(config) {
           const owned = refuseEngineOwnedWrite(rawPath, config.engineOwnedPaths, event.cwd);
           if (owned) return gateDeny(owned);
         }
+        const unusable = writePolicyFileRefusal(config.writePolicyPath);
+        if (unusable) return gateDeny(unusable);
         const policy = readWritePolicy(config.writePolicyPath);
         if (!policy) return gateAllow();
         // a patch whose targets cannot be read must not sail through unchecked
