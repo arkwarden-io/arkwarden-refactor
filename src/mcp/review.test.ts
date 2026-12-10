@@ -1072,7 +1072,7 @@ describe("CreatePullRequestReviewTool", () => {
 
       await runTool(CreatePullRequestReviewTool(ctx), params);
       const posted = createReview.mock.calls[0]?.[0] as { comments: { body: string }[] };
-      expect(posted.comments[0]?.body).toBe("🚨 unverified claim");
+      expect(posted.comments[0]?.body).toBe("🚨 unverified claim\n\n<!-- arkwarden:judgement -->");
     });
 
     it("recalibrates an audited finding and withholds an incoherent one into the body", async () => {
@@ -1094,7 +1094,9 @@ describe("CreatePullRequestReviewTool", () => {
 
       const posted = createReview.mock.calls[0]?.[0] as { comments: { body: string }[] };
       // (2 + 2) × 0.8 = 3.2 → medium
-      expect(posted.comments.map((c) => c.body)).toEqual(["⚠️ inflated"]);
+      expect(posted.comments.map((c) => c.body)).toEqual([
+        "⚠️ inflated\n\n<!-- arkwarden:judgement -->",
+      ]);
       const submitted = submitReview.mock.calls[0]?.[0] as { body: string };
       expect(submitted.body).toContain("Withheld by the pre-post audit (1)");
       expect(submitted.body).toContain("`src/foo.ts:12`");

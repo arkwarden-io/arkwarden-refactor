@@ -1186,6 +1186,11 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             reviewerMarker: leadingMarker(comment.body ?? ""),
           });
           commentBody = `${commentBody}\n\n${provenance}\n${marker}`;
+        } else {
+          // a review with no scan delta still marks its comments: the workflow-token bot's comments count as
+          // the engine's only with a marker, and the approval hold, the duplicate check and the re-proof
+          // all read the engine's threads that way
+          commentBody = `${commentBody}\n\n${renderCommentMarker({ kind: "judgement" })}`;
         }
         const side = comment.side || "RIGHT";
         const reviewComment: ReviewComment = {

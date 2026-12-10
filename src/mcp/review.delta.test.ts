@@ -678,8 +678,16 @@ describe("create_pull_request_review without a scan delta", () => {
     await run({
       comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit", suggestion: '  bucket = "x"' }],
     });
-    expect(posted()?.[0]?.body).toBe('ℹ️ nit\n\n```suggestion\n  bucket = "x"\n```');
+    expect(posted()?.[0]?.body).toBe(
+      `ℹ️ nit\n\n\`\`\`suggestion\n  bucket = "x"\n\`\`\`\n\n${renderCommentMarker({ kind: "judgement" })}`,
+    );
     expect(body()).not.toContain("| Introduced |");
     expect(proveSuggestions).not.toHaveBeenCalled();
+  });
+
+  it("marks every inline comment as the engine's, so a later run recognises its threads without a delta", async () => {
+    const { run, posted } = setup({ scanSession: {} });
+    await run({ comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit" }] });
+    expect(parseCommentMarker(posted()?.[0]?.body)).toEqual({ kind: "judgement" });
   });
 });
