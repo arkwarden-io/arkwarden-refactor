@@ -85,7 +85,8 @@ const MAX_HELD_LINE = 64 * 1024;
  * {@link neutraliseWorkflowCommands} for a raw stream (a subprocess's stdout) that arrives in
  * arbitrary chunks. A command can be split across chunks, so only COMPLETE lines are released;
  * the partial tail waits for its newline or for `flush()`. A line that never ends is released
- * past 64 KiB, holding back its last three characters so a `##[` straddling the cut is still seen.
+ * past 64 KiB with a zero-width space at the cut, so no marker can straddle it: the runner sees
+ * the joined line, and `#`/`:` either side of the cut must not rejoin into `##[` or `::`.
  */
 export function neutralisingLineWriter(write: (text: string) => void): {
   push(chunk: string): void;
@@ -101,8 +102,8 @@ export function neutralisingLineWriter(write: (text: string) => void): {
         pending = pending.slice(start);
       }
       if (pending.length > MAX_HELD_LINE) {
-        write(neutraliseWorkflowCommands(pending.slice(0, -3)));
-        pending = pending.slice(-3);
+        write(`${neutraliseWorkflowCommands(pending)}\u200b`);
+        pending = "";
       }
     },
     flush() {

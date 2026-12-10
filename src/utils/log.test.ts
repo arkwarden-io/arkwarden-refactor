@@ -577,4 +577,21 @@ describe("neutralisingLineWriter", () => {
     w.push("#[error]x\n");
     expect(out.join("")).not.toContain("##[");
   });
+
+  it.each([
+    ["a legacy marker", `${"a".repeat(70_000)}##[error]x\n`, "##["],
+    [
+      "a line-start command after long whitespace",
+      `${" ".repeat(70_000)}::save-state name=a::b\n`,
+      " ::save-state",
+    ],
+  ])("never lets the 64 KiB cut split %s", (_label, text, marker) => {
+    for (let cut = text.length - 12; cut <= text.length - 2; cut++) {
+      const { out, w } = collect();
+      w.push(text.slice(0, cut));
+      w.push(text.slice(cut));
+      w.flush();
+      expect(out.join("")).not.toContain(marker);
+    }
+  });
 });
