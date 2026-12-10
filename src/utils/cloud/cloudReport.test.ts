@@ -735,6 +735,44 @@ describe("reportToCloud durability", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ["a fetch failure", () => new TypeError("fetch failed")],
+    ["a reset connection", () => new Error("read ECONNRESET")],
+    ["a request timeout", () => new DOMException("The operation timed out.", "TimeoutError")],
+    ["an abort", () => new DOMException("aborted", "AbortError")],
+  ])("retries %s, which has no status, with the same idempotency key", async (_name, makeError) => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(makeError())
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "akw_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const keys = fetchMock.mock.calls.map(
+      (call) => ((call[1] as RequestInit).headers as Record<string, string>)["idempotency-key"],
+    );
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("does not retry an error that is neither a status nor a network failure", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi.fn().mockRejectedValue(new Error("boom"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "akw_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("resends the SAME idempotency key on every attempt", async () => {
     // The property the Cloud's replay check depends on. A key regenerated per
     // attempt would look like a different report and be ingested again.
