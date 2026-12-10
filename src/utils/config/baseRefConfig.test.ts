@@ -61,6 +61,11 @@ describe("resolveConfigAcrossRefs", () => {
     expect(r.notes).toEqual([]);
   });
 
+  it("fails the run when the base ref's own config is misspelt or unparseable", () => {
+    expect(() => resolve({}, base("required_control: [CE]"))).toThrow(/required_control/);
+    expect(() => resolve({}, base("tools_enabled: [unterminated"))).toThrow(/not valid YAML/);
+  });
+
   it("takes the BASE value when a PR raises severity_threshold to hide findings", () => {
     const r = resolve({ severity_threshold: "critical" }, base("severity_threshold: low"));
     expect(r.values.severity_threshold).toBe("low");

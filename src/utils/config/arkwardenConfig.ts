@@ -21,14 +21,17 @@
  * required substrate. A workflow author who needs to *enforce* a policy sets the
  * action input, which wins over the file.
  *
- * Degrade-green: a missing file is silent; malformed YAML, a non-mapping
- * document, an unknown key, or a value of the wrong shape yields a warning and is
- * ignored — never a hard failure.
+ * Fail closed: a missing file is silent, but a file that is there and cannot be
+ * trusted — malformed YAML, a non-mapping document, an unknown (misspelt) key, a
+ * value of the wrong shape, an unknown preset, a symlink, a non-regular file or an
+ * oversized one — stops the run with an error naming the file. A gate setting that
+ * silently fell back to its default would report a pass for a gate that is off.
+ * (`parseArkwardenConfig` itself stays pure and returns the problems as `warnings`
+ * for callers that only describe, such as `explain`.)
  */
 
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { errorMessage } from "@arkwarden/core/errors";
 import { parse as parseYaml } from "yaml";
 import { CONFIG_FILE, CONFIG_FILE_JSON, CONFIG_FILE_YAML } from "#app/brand";
 import { log } from "#app/utils/cli";
@@ -131,19 +134,27 @@ export function parseArkwardenConfig(
     if (raw.trim() === "") return { values: {}, warnings: [] };
     try {
       doc = JSON.parse(raw);
-    } catch (err) {
-      return {
-        values: {},
-        warnings: [`${label} is not valid JSON — ignored (${errorMessage(err)})`],
-      };
+    } catch {
+      // the parser's message quotes the offending source text, which must not reach the log
+      return { values: {}, warnings: [`${label} is not valid JSON — ignored`] };
     }
   } else {
     try {
       doc = parseYaml(raw);
     } catch (err) {
+      // the parser's message quotes the offending source text, which must not reach the log:
+      // name the error code and line only
+      const code = (err as { code?: unknown }).code;
+      const line = (err as { linePos?: [{ line?: unknown }] }).linePos?.[0]?.line;
+      const where = [
+        typeof code === "string" ? code : undefined,
+        typeof line === "number" ? `line ${line}` : undefined,
+      ].filter(Boolean);
       return {
         values: {},
-        warnings: [`${label} is not valid YAML — ignored (${errorMessage(err)})`],
+        warnings: [
+          `${label} is not valid YAML — ignored${where.length > 0 ? ` (${where.join(", ")})` : ""}`,
+        ],
       };
     }
   }
@@ -180,29 +191,67 @@ export function parseArkwardenConfig(
   return { values, warnings };
 }
 
+/** The most a config file may weigh; real ones are a few hundred bytes. */
+const MAX_CONFIG_BYTES = 256 * 1024;
+
+/**
+ * Read one config file from a tree that may be a pull request's own: never through a
+ * symlink (`.arkwarden.yml -> /dev/zero` would block the read forever), only a regular
+ * file, and no larger than {@link MAX_CONFIG_BYTES}. Null when there is no such file;
+ * throws, naming the file and never quoting it, when there is one that cannot be used.
+ */
+export function readConfigFile(path: string, name: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    if (code === "ELOOP") {
+      throw new Error(`${name} is a symbolic link: the config must be a regular file in the repo`);
+    }
+    throw new Error(`${name} could not be read (${code ?? "unknown error"})`);
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new Error(`${name} is not a regular file`);
+    if (stat.size > MAX_CONFIG_BYTES) {
+      throw new Error(`${name} is larger than ${MAX_CONFIG_BYTES} bytes`);
+    }
+    return readFileSync(fd, "utf-8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * Read + parse the repo's `.arkwarden.yml` (first of the supported filenames
- * found under `cwd`). Returns the normalized values, logging any warnings. A
- * missing file resolves to `{}` silently — the common, valid case.
+ * found under `cwd`). Returns the normalized values. A missing file resolves to
+ * `{}` silently — the common, valid case. A file that is there but unusable
+ * (see the header) throws: the run stops instead of judging with defaults.
  */
 export function loadArkwardenConfig(cwd: string | undefined): ArkwardenFileValues {
   const root = cwd ?? process.cwd();
   for (const name of ARKWARDEN_CONFIG_FILENAMES) {
-    let raw: string;
-    try {
-      raw = readFileSync(join(root, name), "utf-8");
-    } catch {
-      continue; // not this filename — try the next, or fall through to {}.
-    }
+    const raw = readConfigFile(join(root, name), name);
+    if (raw === null) continue; // not this filename — try the next, or fall through to {}.
     const { values, warnings } = parseArkwardenConfig(
       raw,
       name.endsWith(".json") ? "json" : "yaml",
     );
-    for (const w of warnings) log.warning(`» ${w}`);
+    if (warnings.length > 0) throw invalidConfigError(name, warnings);
     if (Object.keys(values).length > 0) {
       log.info(`» loaded ${name} (${Object.keys(values).join(", ")})`);
     }
     return values;
   }
   return {};
+}
+
+/** The error for a config whose parse produced problems: the run must not continue on defaults. */
+export function invalidConfigError(name: string, warnings: readonly string[]): Error {
+  return new Error(
+    `${name} is invalid, so the run stops instead of falling back to defaults that would switch ` +
+      `gate settings off: ${warnings.join("; ")}`,
+  );
 }
