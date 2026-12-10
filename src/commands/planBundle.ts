@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { resolveRoots } from "#app/mcp/terraform/paths";
@@ -10,6 +12,7 @@ import { run } from "#app/mcp/terraform/subprocess";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { collectCloudCredentials, planOneRoot } from "#app/mcp/terraform/tools/plan";
 import { isUnfingerprintable, planTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /**
  * `arkwarden-refactor plan-bundle <dir> --trust-tree --out <bundle.json>` — the plan
@@ -130,10 +133,16 @@ export async function runPlanBundleCli(params: {
     }
     const bundle = buildPlanBundle({ sha, fingerprint, roots });
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, serializePlanBundle(bundle));
+    const text = serializePlanBundle(bundle);
+    writeFileSync(out, text);
+    // the agent job verifies the bundle against this digest (ARKWARDEN_PLAN_BUNDLE_SHA256), so the
+    // workflow must carry it from this job's output, not from the artifact it travels in
+    const digest = createHash("sha256").update(text).digest("hex");
     console.log(
       `plan-bundle: ${bundle.roots.length} root(s) planned at ${sha.slice(0, 12)}, written to ${out}`,
     );
+    console.log(`plan-bundle: sha256 ${digest}`);
+    if (runnerEnv.GITHUB_ACTIONS === "true") core.setOutput("bundle-sha256", digest);
   } catch (error) {
     rmSync(out, { force: true });
     console.error(`plan-bundle: ${errorMessage(error)}`);

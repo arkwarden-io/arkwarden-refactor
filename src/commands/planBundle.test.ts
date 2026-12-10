@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -9,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const planOneRootMock = vi.hoisted(() => vi.fn());
@@ -91,6 +92,28 @@ const run = (...args: string[]) =>
   runPlanBundleCli({ args: [repo, ...args], prog: "arkwarden-refactor" });
 
 describe("plan-bundle", () => {
+  it("reports the sha256 of the file it wrote, and sets it as an Actions output", async () => {
+    planOneRootMock.mockResolvedValue(planned());
+    const outputs = join(mkdtempSync(join(tmpdir(), "plan-bundle-gh-")), "output");
+    writeFileSync(outputs, "");
+    const saved = { a: process.env.GITHUB_ACTIONS, o: process.env.GITHUB_OUTPUT };
+    process.env.GITHUB_ACTIONS = "true";
+    process.env.GITHUB_OUTPUT = outputs;
+    try {
+      await run("--trust-tree", "--out", out);
+    } finally {
+      if (saved.a === undefined) delete process.env.GITHUB_ACTIONS;
+      else process.env.GITHUB_ACTIONS = saved.a;
+      if (saved.o === undefined) delete process.env.GITHUB_OUTPUT;
+      else process.env.GITHUB_OUTPUT = saved.o;
+    }
+    const digest = createHash("sha256").update(readFileSync(out)).digest("hex");
+    expect(readFileSync(outputs, "utf8")).toContain(`bundle-sha256<<`);
+    expect(readFileSync(outputs, "utf8")).toContain(digest);
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain(`sha256 ${digest}`);
+    rmSync(dirname(outputs), { recursive: true, force: true });
+  });
+
   it("refuses without --trust-tree: it runs the tree's terraform with the job's credentials", async () => {
     await run("--out", out);
     expect(process.exitCode).toBe(2);

@@ -1,5 +1,6 @@
-import { readFileSync, rmSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
 import { isGuardedModeName, runMode } from "#app/mcp/guardrails";
@@ -36,7 +37,7 @@ import { skipResult } from "#app/mcp/terraform/types";
 import { noteModulesFetched } from "#app/mcp/thirdPartyText";
 import { FEDERATION_ENV_NAMES } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
-import { actionEnv, readRawEnv } from "#app/utils/processEnv";
+import { actionEnv, readRawEnv, runnerEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
@@ -575,9 +576,7 @@ async function runPlanFromBundle(ctx: LocalToolContext) {
   if (!configured) return planInCredentialsJob("No plan bundle was supplied to this job.");
   let bundle: ReturnType<typeof parsePlanBundle>;
   try {
-    const path = resolve(cwd, configured);
-    if (statSync(path).size > MAX_BUNDLE_BYTES) throw new Error("the plan bundle is far too large");
-    bundle = parsePlanBundle(readFileSync(path, "utf8"));
+    bundle = parsePlanBundle(readAuthenticatedBundle(ctx, cwd, configured));
   } catch (error) {
     // the kind of problem only: a parser message can quote the document
     const why =
@@ -605,6 +604,49 @@ async function runPlanFromBundle(ctx: LocalToolContext) {
     }
   }
   return reportPlan(ctx, cwd, perRoot, "bundle");
+}
+
+/** where the agent can write: a bundle found there could have been written by the agent itself. */
+function agentWritableRoots(ctx: LocalToolContext, cwd: string): string[] {
+  const roots: string[] = [];
+  for (const dir of [cwd, runnerEnv.GITHUB_WORKSPACE, ctx.tmpdir]) {
+    if (!dir) continue;
+    try {
+      roots.push(realpathSync(resolve(dir)));
+    } catch {
+      // a root that does not exist holds nothing
+    }
+  }
+  return roots;
+}
+
+/**
+ * The bundle's text, once it is known to be the file the credentials job produced: the
+ * path leads outside everything the agent can write, is a regular file (no symlink), and its
+ * bytes hash to the digest the workflow passed from the plan job
+ * (`ARKWARDEN_PLAN_BUNDLE_SHA256`). Without a digest nothing is read: a bundle the agent
+ * could have forged binds nothing. The bytes read are the bytes hashed, so the file cannot
+ * change between the check and the parse.
+ */
+function readAuthenticatedBundle(ctx: LocalToolContext, cwd: string, configured: string): string {
+  const expected = actionEnv.ARKWARDEN_PLAN_BUNDLE_SHA256?.trim().toLowerCase();
+  if (!expected || !/^[0-9a-f]{64}$/.test(expected)) {
+    throw new Error("no sha256 digest of the plan bundle was supplied to verify it against");
+  }
+  const path = resolve(cwd, configured);
+  if (!lstatSync(path).isFile()) throw new Error("the plan bundle is not a regular file");
+  const real = realpathSync(path);
+  for (const root of agentWritableRoots(ctx, cwd)) {
+    if (real === root || real.startsWith(root.endsWith(sep) ? root : root + sep)) {
+      throw new Error("the plan bundle sits where the agent can write, so it cannot be trusted");
+    }
+  }
+  const bytes = readFileSync(real);
+  if (bytes.length > MAX_BUNDLE_BYTES) throw new Error("the plan bundle is far too large");
+  if (createHash("sha256").update(bytes).digest("hex") !== expected) {
+    throw new Error("the plan bundle does not match the digest the plan job reported");
+  }
+  return bytes.toString("utf8");
 }
 
 /**

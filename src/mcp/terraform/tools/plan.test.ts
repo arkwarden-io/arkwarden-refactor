@@ -4,7 +4,8 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -182,6 +183,13 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
   let dir: string;
   let toolState: Record<string, any>;
   const savedBundle = process.env.ARKWARDEN_PLAN_BUNDLE_PATH;
+  const savedDigest = process.env.ARKWARDEN_PLAN_BUNDLE_SHA256;
+  const digestOf = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+  /** point the environment at a bundle file, with the digest the plan job would have reported. */
+  const point = (path: string, digest: string = digestOf(path)) => {
+    process.env.ARKWARDEN_PLAN_BUNDLE_PATH = path;
+    process.env.ARKWARDEN_PLAN_BUNDLE_SHA256 = digest;
+  };
   const ctx = () =>
     ({
       payload: { cwd: dir, allowReplace: [] },
@@ -218,7 +226,7 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
     });
     const path = join(dir, "..", `bundle-${Math.random().toString(36).slice(2)}.json`);
     writeFileSync(path, serializePlanBundle(bundle));
-    process.env.ARKWARDEN_PLAN_BUNDLE_PATH = path;
+    point(path);
     return path;
   };
 
@@ -230,10 +238,13 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
     git("commit", "-qm", "init");
     toolState = {};
     delete process.env.ARKWARDEN_PLAN_BUNDLE_PATH;
+    delete process.env.ARKWARDEN_PLAN_BUNDLE_SHA256;
   });
   afterEach(() => {
     if (savedBundle === undefined) delete process.env.ARKWARDEN_PLAN_BUNDLE_PATH;
     else process.env.ARKWARDEN_PLAN_BUNDLE_PATH = savedBundle;
+    if (savedDigest === undefined) delete process.env.ARKWARDEN_PLAN_BUNDLE_SHA256;
+    else process.env.ARKWARDEN_PLAN_BUNDLE_SHA256 = savedDigest;
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -342,21 +353,121 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
   });
 
   it("refuses a file that is not a bundle, a missing one, and a plan that was not redacted", async () => {
+    point(join(dir, "..", "x"), "0".repeat(64));
     process.env.ARKWARDEN_PLAN_BUNDLE_PATH = join(dir, "nope.json");
     expect((await runPlanForRun(ctx(), runners)).ran).toBe(false);
 
     const junk = join(dir, "..", "junk.json");
     writeFileSync(junk, "{}");
-    process.env.ARKWARDEN_PLAN_BUNDLE_PATH = junk;
+    point(junk);
     expect((await runPlanForRun(ctx(), runners)).ran).toBe(false);
 
     const path = supplyBundle();
     const doc = JSON.parse(readFileSync(path, "utf8"));
     delete doc.roots[0].plan.arkwarden_redacted;
     writeFileSync(path, JSON.stringify(doc));
+    point(path);
     const r = await runPlanForRun(ctx(), runners);
     expect(r.ran).toBe(false);
     expect(JSON.stringify(r)).toMatch(/not redacted/);
+  });
+
+  describe("authentication of the bundle", () => {
+    const refused = async () => {
+      planOneRoot.mockClear();
+      const r = await runPlanForRun(ctx(), runners);
+      expect(r.ran).toBe(false);
+      expect(JSON.stringify(r)).toContain("plan_in_credentials_job");
+      expect(planOneRoot).not.toHaveBeenCalled();
+      expect(session()?.plannedDestroy).toBeUndefined();
+      expect(session()?.lastPlanRoots).toBeUndefined();
+      expect(session()?.lastPlanFromBundle).toBeUndefined();
+      return JSON.stringify(r);
+    };
+
+    it("refuses a bundle with no digest to verify it against, however well it binds", async () => {
+      supplyBundle();
+      delete process.env.ARKWARDEN_PLAN_BUNDLE_SHA256;
+      expect(await refused()).toMatch(/digest/);
+    });
+
+    it("refuses a digest that is not a sha256", async () => {
+      const path = supplyBundle();
+      point(path, "abc123");
+      expect(await refused()).toMatch(/digest/);
+    });
+
+    it("refuses a bundle whose bytes do not hash to the digest the plan job reported", async () => {
+      const path = supplyBundle();
+      point(
+        path,
+        digestOf(path).replace(/^./, (c) => (c === "0" ? "1" : "0")),
+      );
+      expect(await refused()).toMatch(/does not match the digest/);
+    });
+
+    it("refuses a bundle swapped after the digest was taken", async () => {
+      const path = supplyBundle([rc("aws_sqs_queue.q", ["create"])]);
+      const digest = digestOf(path);
+      const forged = JSON.parse(readFileSync(path, "utf8"));
+      forged.roots[0].plan.resource_changes = [];
+      writeFileSync(path, JSON.stringify(forged));
+      point(path, digest);
+      expect(await refused()).toMatch(/does not match the digest/);
+    });
+
+    it("compares the digest case-insensitively and ignoring whitespace", async () => {
+      const path = supplyBundle();
+      point(path, `  ${digestOf(path).toUpperCase()}\n`);
+      expect((await runPlanForRun(ctx(), runners)).ran).toBe(true);
+    });
+
+    it("refuses a bundle inside the workspace, even one with the right digest", async () => {
+      supplyBundle();
+      const inside = join(dir, "bundle.json");
+      writeFileSync(inside, readFileSync(process.env.ARKWARDEN_PLAN_BUNDLE_PATH as string));
+      point(inside);
+      expect(await refused()).toMatch(/where the agent can write/);
+    });
+
+    it("refuses a bundle inside GITHUB_WORKSPACE or the run's scratch directory", async () => {
+      const path = supplyBundle();
+      const other = mkdtempSync(join(tmpdir(), "plan-bundle-ws-"));
+      const saved = process.env.GITHUB_WORKSPACE;
+      try {
+        process.env.GITHUB_WORKSPACE = other;
+        const inWs = join(other, "b.json");
+        writeFileSync(inWs, readFileSync(path));
+        point(inWs);
+        expect(await refused()).toMatch(/where the agent can write/);
+
+        delete process.env.GITHUB_WORKSPACE;
+        const scratch = join(other, "scratch");
+        mkdirSync(scratch);
+        const inScratch = join(scratch, "b.json");
+        writeFileSync(inScratch, readFileSync(path));
+        point(inScratch);
+        const scratchCtx = { ...ctx(), tmpdir: scratch } as unknown as LocalToolContext;
+        const r = await runPlanForRun(scratchCtx, runners);
+        expect(r.ran).toBe(false);
+        expect(JSON.stringify(r)).toMatch(/where the agent can write/);
+      } finally {
+        if (saved === undefined) delete process.env.GITHUB_WORKSPACE;
+        else process.env.GITHUB_WORKSPACE = saved;
+        rmSync(other, { recursive: true, force: true });
+      }
+    });
+
+    it("refuses a symlink to a bundle, and a directory", async () => {
+      const path = supplyBundle();
+      const link = join(dir, "..", `link-${Math.random().toString(36).slice(2)}.json`);
+      symlinkSync(path, link);
+      point(link, digestOf(path));
+      expect(await refused()).toMatch(/regular file/);
+
+      point(dir, "a".repeat(64));
+      expect(await refused()).toMatch(/regular file/);
+    });
   });
 
   it("leaves an earlier plan's facts alone when a later bundle is refused", async () => {
