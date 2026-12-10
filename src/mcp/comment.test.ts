@@ -13,12 +13,15 @@ import { parseCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
 import { initToolState, type ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
+import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
 vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
   patchWorkflowRunFields: vi.fn(async () => undefined),
 }));
+
+vi.mock("#app/utils/cloud/activityFeed", () => ({ emitActivity: vi.fn(() => 0) }));
 
 type ToolResultShape = {
   content: [{ type: "text"; text: string }];
@@ -946,6 +949,18 @@ describe("ReportProgressTool", () => {
       body: string;
     };
     expect(createBody.body).not.toContain("<details>");
+  });
+
+  it("sends the Cloud activity feed the same redacted text as the PR comment", async () => {
+    const { ctx } = makeCtx({ event: { issue_number: 7 } });
+    await runTool(ReportProgressTool(ctx), {
+      body: "the runner printed ghs_0123456789abcdefABCDEF",
+    });
+
+    const sent = vi.mocked(emitActivity).mock.calls.at(-1)?.[1];
+    expect(sent?.phase).toBe("progress");
+    expect(sent?.message).not.toContain("ghs_0123456789abcdefABCDEF");
+    expect(sent?.message).toContain("ghs_***");
   });
 
   it("returns the no-comment message when reporting is skipped", async () => {
