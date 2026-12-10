@@ -2,6 +2,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { githubContext } from "#app/utils/env";
+import { redactSecrets } from "#app/utils/redact";
 
 /**
  * ACT-1 — the engine→Cloud live activity feed.
@@ -108,7 +109,9 @@ export function emitActivity(
       {
         seq,
         phase: event.phase,
-        message: event.message.slice(0, MAX_MESSAGE),
+        // redacted before it is cut, so a secret straddling the cap is not left half-visible;
+        // a failure line carries the agent's own error text, which can echo tool output
+        message: redactSecrets(event.message).slice(0, MAX_MESSAGE),
         occurred_at: new Date().toISOString(),
       },
     ],

@@ -10,6 +10,7 @@ import {
   resetActivityFeed,
 } from "#app/utils/cloud/activityFeed";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { _resetRegisteredSecrets, registerSecret } from "#app/utils/redact";
 
 vi.mock("#app/utils/cloud/cloudClient", () => ({ cloudRequest: vi.fn() }));
 
@@ -128,6 +129,22 @@ describe("emitActivity", () => {
       // and the hard bound still holds
       expect(emitActivity(target, { phase: "failed", message: "again" })).toBeNull();
       expect(posted.mock.calls.length).toBe(MAX_EVENTS);
+    },
+  );
+
+  it.each(["progress", "failed"] as const)(
+    "redacts secrets from a %s message before it is sent",
+    (phase) => {
+      const secret = "s3cr3t-value-1234567890abcdef";
+      registerSecret(secret);
+      try {
+        emitActivity(target, { phase, message: `tool said token=${secret} and died` });
+        const sent = lastBody().events[0]?.message ?? "";
+        expect(sent).not.toContain(secret);
+        expect(sent).toContain("tool said");
+      } finally {
+        _resetRegisteredSecrets();
+      }
     },
   );
 

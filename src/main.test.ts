@@ -1217,6 +1217,42 @@ describe("main – closing the activity trail", () => {
     },
   );
 
+  // a run the agent FAILED (or that a gate then failed) must close its trail as `failed`: a
+  // `completed` line would also make the post hook stand down and leave a red job reading as done.
+  it.each([
+    ["the agent failed", "agent failed"],
+    ["block_on_inconclusive fails an otherwise successful run", "block_on_inconclusive: gate"],
+  ])("closes the trail as failed when %s", async (label, error) => {
+    vi.mocked(emitActivity).mockReturnValue(3);
+    if (label === "the agent failed") {
+      agent = makeAgent("opencode", async () => ({ success: false, error }));
+      vi.mocked(handleAgentResult).mockResolvedValueOnce({ success: false, error });
+    } else {
+      vi.mocked(resolvePayload).mockReturnValue(makePayload({ blockOnInconclusive: true }));
+      vi.mocked(inconclusiveGateFailure).mockReturnValueOnce(error);
+    }
+
+    const result = await main();
+
+    expect(result.success).toBe(false);
+    const phases = vi.mocked(emitActivity).mock.calls.map(([, event]) => event.phase);
+    expect(phases.filter((phase) => phase === "completed")).toEqual([]);
+    expect(vi.mocked(emitActivity).mock.calls.at(-1)?.[1]).toEqual({
+      phase: "failed",
+      message: expect.stringContaining(error),
+    });
+    expect(markRunTerminalReported).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not stand the post hook down when the failed event was not sent", async () => {
+    vi.mocked(emitActivity).mockReturnValue(null);
+    vi.mocked(handleAgentResult).mockResolvedValueOnce({ success: false, error: "agent failed" });
+
+    await main();
+
+    expect(markRunTerminalReported).not.toHaveBeenCalled();
+  });
+
   it("leaves the trail to the post hook when the run dies before a tool context exists", async () => {
     vi.mocked(emitActivity).mockReturnValue(1);
     vi.mocked(setupGit).mockRejectedValueOnce(new Error("git setup failed"));

@@ -372,14 +372,6 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       cloudApiToken: built.toolContext.apiToken || payload.cloudApiToken,
     });
 
-    const closed = emitActivity(built.toolContext, {
-      phase: "completed",
-      message: "Run finished — the report and any pull request are on the way.",
-    });
-    // The engine closed its own trail, so the post hook must not add a second,
-    // contradictory terminal line. An event that was never sent closed nothing.
-    if (closed !== null) markRunTerminalReported();
-
     const handled = await handleAgentResult({
       result,
       toolContext: built.toolContext,
@@ -387,10 +379,24 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     });
     // an inconclusive gate fails a run that otherwise succeeded, when asked to.
     const blocked = inconclusiveGateFailure(toolState, payload.blockOnInconclusive);
-    if (handled.success && blocked) {
-      return { ...handled, success: false, error: blocked };
-    }
-    return handled;
+    const final: MainResult =
+      handled.success && blocked ? { ...handled, success: false, error: blocked } : handled;
+
+    // Close the live trail with the verdict the job will actually have: a failed agent, a
+    // failed delivery or a failed gate must not read "completed".
+    const closed = emitActivity(
+      built.toolContext,
+      final.success
+        ? {
+            phase: "completed",
+            message: "Run finished — the report and any pull request are on the way.",
+          }
+        : { phase: "failed", message: final.error || "Agent execution failed" },
+    );
+    // The engine closed its own trail, so the post hook must not add a second,
+    // contradictory terminal line. An event that was never sent closed nothing.
+    if (closed !== null) markRunTerminalReported();
+    return final;
   } catch (error) {
     // NOT `errorMessage()` from @arkwarden/core/errors: this string is
     // both classified by `renderRunError` (startsWith/substring matches) and
