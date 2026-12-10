@@ -43,6 +43,7 @@ import {
   validateInlineComments,
 } from "#app/mcp/review";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
+import { findingKeysIn, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
 
 describe("commentableLinesForFile", () => {
@@ -207,6 +208,24 @@ describe("formatDroppedCommentsNote", () => {
     expect(note).toContain("**Note:** 1 inline comment(s) dropped");
     expect(note).toContain("`src/foo.ts:42` (RIGHT)");
     expect(note).toContain("line 42 (RIGHT) is not inside a diff hunk");
+  });
+
+  it("keeps a dropped scanner finding's first line and marker, so a later approval is held for it", () => {
+    const key = "trivy|AVD-AWS-0088|main.tf|aws_s3_bucket.logs";
+    const result = validateInlineComments(
+      [
+        {
+          path: "src/foo.ts",
+          line: 500,
+          side: "RIGHT",
+          body: `🚨 bucket is not encrypted\n\n${renderCommentMarker({ kind: "finding", key, proven: false })}`,
+        },
+      ],
+      buildMap([["src/foo.ts", ["@@ -10,2 +10,3 @@", " ctx", "-old", "+new", "+new2"].join("\n")]]),
+    );
+    const note = formatDroppedCommentsNote(result.dropped);
+    expect(note).toContain("bucket is not encrypted");
+    expect(findingKeysIn(note)).toEqual([key]);
   });
 
   it("renders multi-line dropped entries with `path:start-end`", () => {

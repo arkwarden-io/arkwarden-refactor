@@ -222,6 +222,7 @@ export async function listOpenArkwardenThreads(input: {
           side: thread.diffSide === "LEFT" ? "LEFT" : "RIGHT",
           startLine: thread.startLine ?? thread.line,
           line: thread.line,
+          ...(marker?.kind === "finding" ? { key: marker.key } : {}),
         };
       }
       open.push(entry);

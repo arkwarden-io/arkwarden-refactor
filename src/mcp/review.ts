@@ -39,10 +39,11 @@ import { listOpenArkwardenThreads, type OpenArkwardenThread } from "#app/mcp/rev
 import {
   type DuplicateComment,
   formatDuplicateCommentsNote,
+  gistOf,
   partitionDuplicateComments,
   type ThreadSpan,
 } from "#app/mcp/reviewDedup";
-import { neutralizeEngineSyntax, renderCommentMarker } from "#app/mcp/reviewMarkers";
+import { findingKeysIn, neutralizeEngineSyntax, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import {
   type CommentKind,
   classifyComments,
@@ -156,6 +157,10 @@ export interface DroppedComment {
   startLine?: number | undefined;
   side: "LEFT" | "RIGHT";
   reason: string;
+  /** a scanner finding's comment that could not be posted: what it said first, and the marker(s) it
+   *  carried, so the note keeps the finding and a later approval is held for it */
+  gist?: string | undefined;
+  findingKeys?: string[] | undefined;
 }
 
 export function validateInlineComments(
@@ -172,6 +177,12 @@ export function validateInlineComments(
     const record = (reason: string): void => {
       const entry: DroppedComment = { path: c.path, line, side, reason };
       if (c.start_line != null) entry.startLine = c.start_line;
+      const keys = findingKeysIn(c.body ?? "");
+      if (keys.length > 0) {
+        entry.findingKeys = keys;
+        const gist = gistOf(c.body);
+        if (gist) entry.gist = gist;
+      }
       dropped.push(entry);
     };
     if (!lines) {
@@ -449,7 +460,12 @@ export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
   const renderEntry = (d: DroppedComment): string => {
     const range =
       d.startLine != null && d.startLine !== d.line ? `${d.startLine}-${d.line}` : `${d.line}`;
-    return `- \`${d.path}:${range}\` (${d.side}) — ${d.reason}`;
+    const finding = d.findingKeys?.length
+      ? `${d.gist ? `\n      finding: ${d.gist}` : ""} ${d.findingKeys
+          .map((key) => renderCommentMarker({ kind: "finding", key, proven: false }))
+          .join(" ")}`
+      : "";
+    return `- \`${d.path}:${range}\` (${d.side}) — ${d.reason}${finding}`;
   };
   const shown = dropped.slice(0, MAX_DROPPED_COMMENT_LINES).map(renderEntry);
   const remainder = dropped.length - shown.length;

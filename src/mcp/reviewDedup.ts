@@ -16,11 +16,15 @@
  * finding.
  */
 
+import { findingKeysIn } from "#app/mcp/reviewMarkers";
+
 export type ThreadSpan = {
   path: string;
   side: "LEFT" | "RIGHT";
   startLine: number;
   line: number;
+  /** the scanner finding the thread's root comment is about, when it carries one */
+  key?: string;
 };
 
 /**
@@ -127,10 +131,15 @@ export function partitionDuplicateComments<
     }
     const side = comment.side === "LEFT" ? "LEFT" : "RIGHT";
     const span = { startLine: comment.start_line ?? comment.line, line: comment.line };
+    // two comments on the same lines about DIFFERENT scanner findings (another rule, another
+    // resource) are not the same finding: only a comment naming the thread's finding, or one
+    // with no finding to compare, is withheld on the lines alone
+    const keys = findingKeysIn(comment.body ?? "");
     const hit = openThreads.find(
       (thread) =>
         thread.path === comment.path &&
         thread.side === side &&
+        (thread.key === undefined || keys.length === 0 || keys.includes(thread.key)) &&
         spanIou(span, thread) >= DUPLICATE_SPAN_IOU_THRESHOLD,
     );
     if (hit) {

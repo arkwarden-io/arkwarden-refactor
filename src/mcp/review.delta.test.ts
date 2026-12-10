@@ -308,6 +308,28 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     expect(judgement).toEqual({ kind: "judgement" });
   });
 
+  it("keeps a scanner finding whose comment is dropped off the diff in the body, marker included", async () => {
+    // only the audit bucket's lines are in the diff, so the logs bucket's comment cannot anchor
+    const { run, body } = setup({
+      commentableLinesByFile: new Map([
+        ["main.tf", commentableLinesForFile("@@ -0,0 +5,3 @@\n+a\n+b\n+c")],
+      ]),
+    });
+    await run({
+      comments: [
+        { path: "main.tf", line: 2, body: "🚨 not encrypted", finding_id: LOGS.id, audit },
+      ],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    });
+    expect(body()).toContain("line 2 (RIGHT) is not inside a diff hunk");
+    expect(body()).toContain("not encrypted");
+    expect(parseCommentMarker(body())).toEqual({
+      kind: "finding",
+      key: findingKey({ concern: LOGS, address: "aws_s3_bucket.logs" }),
+      proven: false,
+    });
+  });
+
   it("says what it posted when a blocking verdict was downgraded", async () => {
     // the agent's summary otherwise reports the verdict it asked for.
     const { run } = setup();
@@ -466,7 +488,7 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
                   nodes: [
                     {
                       databaseId: 1,
-                      body: "🚨 not encrypted\n<!-- arkwarden:finding key=k proven=1 -->",
+                      body: `🚨 not encrypted\n${renderCommentMarker({ kind: "finding", key: findingKey({ concern: LOGS, address: "aws_s3_bucket.logs" }), proven: true })}`,
                       author: { login: "github-actions", __typename: "Bot" },
                     },
                   ],
