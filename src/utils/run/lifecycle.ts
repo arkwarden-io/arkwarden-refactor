@@ -8,6 +8,7 @@ import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
 import { capOutput, runSandboxed } from "#app/mcp/shell";
 import { shellEnv } from "#app/mcp/shellEnv";
 import { log } from "#app/utils/cli";
+import { neutralisingLineWriter } from "#app/utils/log";
 
 export interface ExecuteLifecycleHookParams {
   event: string;
@@ -131,14 +132,18 @@ export async function executeLifecycleHook(
     // non-zero exit — otherwise an unsandboxable self-hosted runner turns a
     // best-effort hook into a dead run.
     let sandboxed: Awaited<ReturnType<typeof runSandboxed>>;
+    // the hook's output is repo-controlled text on the runner's own stdout/stderr: break any line
+    // that would be read as a workflow command (`::save-state`, `::stop-commands::`)
+    const stdout = neutralisingLineWriter((text) => process.stdout.write(text));
+    const stderr = neutralisingLineWriter((text) => process.stderr.write(text));
     try {
       sandboxed = await runSandboxed({
         command: params.script,
         env: shellEnv(params.shell === "enabled" ? "inherit" : "restricted"),
         cwd: process.cwd(),
         timeout: LIFECYCLE_HOOK_TIMEOUT_MS,
-        onStdout: (chunk) => process.stdout.write(chunk),
-        onStderr: (chunk) => process.stderr.write(chunk),
+        onStdout: (chunk) => stdout.push(chunk),
+        onStderr: (chunk) => stderr.push(chunk),
       });
     } catch (err) {
       const msg = errorMessage(err);
@@ -146,6 +151,9 @@ export async function executeLifecycleHook(
         failure: { kind: "spawn", spawnError: msg },
         warning: `lifecycle hook '${params.event}' could not be sandboxed, so it did not run: ${msg}`,
       };
+    } finally {
+      stdout.flush();
+      stderr.flush();
     }
 
     if (sandboxed.timedOut) {

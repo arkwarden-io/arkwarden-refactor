@@ -231,6 +231,31 @@ describe("executeLifecycleHook", () => {
     }
   });
 
+  it("keeps the hook's output from forming runner workflow commands", async () => {
+    const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      sandboxMock.mockImplementationOnce(async (opts) => {
+        opts?.onStdout?.("ok\n:");
+        opts?.onStdout?.(":save-state name=a::b\n");
+        opts?.onStderr?.("  ::add-mask::x\n");
+        opts?.onStdout?.("no newline ::1 ##[error]");
+        return hook("", 0);
+      });
+      await executeLifecycleHook({ event: "setup", script: "x", shell: "restricted" });
+      const written = out.mock.calls.map((c) => String(c[0])).join("");
+      const errWritten = err.mock.calls.map((c) => String(c[0])).join("");
+      expect(written).not.toMatch(/(^|\n)\s*::/);
+      expect(written).not.toContain("##[");
+      expect(written).toContain("save-state name=a::b");
+      expect(written).toContain("no newline");
+      expect(errWritten).not.toMatch(/(^|\n)\s*::/);
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
+  });
+
   it("caps a failed hook's output the way the shell tool does", async () => {
     vi.stubEnv("ARKWARDEN_TEMP_DIR", mkdtempSync(join(tmpdir(), "arkwarden-hook-")));
     sandboxMock.mockResolvedValue(hook(`${"x".repeat(MAX_OUTPUT_CHARS)}TAIL`, 1));

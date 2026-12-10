@@ -47,6 +47,13 @@ describe("GitHubLog", () => {
     expect(core.setOutput).toHaveBeenCalledWith("policy-gate", "failed");
   });
 
+  it("keeps a multi-line info message from forming a workflow command", () => {
+    new GitHubLog().info("scan said:\n::save-state name=a::b\n##[error]x");
+    const line = String(vi.mocked(core.info).mock.calls.at(-1)?.[0]);
+    expect(line).not.toMatch(/(^|\n)\s*::/);
+    expect(line).not.toContain("##[");
+  });
+
   it("appends a summary file to the job summary and refuses a relative path", () => {
     const dir = mkdtempSync(join(tmpdir(), "gh-log-"));
     const file = join(dir, "summary.md");

@@ -7,6 +7,7 @@ import {
   formatJsonValue,
   formatUsageSummary,
   log,
+  neutralisingLineWriter,
   setLogSink,
   withLogPrefix,
   writeSummary,
@@ -497,5 +498,83 @@ describe("log — secret redaction is applied at the sink (not just available)",
     vi.stubEnv("GITHUB_STEP_SUMMARY", "/tmp/step-summary");
     await writeSummary(`run used ${TOKEN}`);
     expect(vi.mocked(core.summary.addRaw).mock.calls.at(-1)?.[0]).toBe("run used ghs_***");
+  });
+});
+
+describe("workflow-command neutralising at the info sink", () => {
+  const COMMANDS = [
+    "::save-state name=arkwarden_temp_dir::/tmp/arkwarden-x",
+    "::stop-commands::abc",
+    "::error::fake",
+    "##[error]fake",
+  ];
+
+  it.each(COMMANDS)("keeps a leading %s line from reaching stdout as a runner command", (cmd) => {
+    log.info(`tool error\n${cmd}\nmore`);
+    const lines = lastInfoMessage().split("\n");
+    for (const line of lines) expect(line.trimStart()).not.toMatch(/^(::|##\[)/);
+    expect(lines).toHaveLength(3);
+    // the text is still readable in the log, only the command framing is broken
+    expect(lastInfoMessage()).toContain(cmd.slice(3));
+  });
+
+  it("also neutralises a command after a bare carriage return or leading whitespace", () => {
+    log.info("a\r::save-state name=x::y\n   ::warning::z");
+    for (const line of lastInfoMessage().split(/\r\n|\r|\n/)) {
+      expect(line.trimStart()).not.toMatch(/^(::|##\[)/);
+    }
+  });
+
+  it("neutralises a command behind any leading whitespace and a legacy form anywhere in a line", () => {
+    const hostile = [
+      " ::save-state name=x::y",
+      "\u00a0::add-mask::secret",
+      "\u0085::stop-commands::t",
+      "\r\n\t ::warning::z",
+      "foo ##[set-output name=x;]y",
+      "##[a] and ##[b]",
+    ];
+    log.info(hostile.join("\n"));
+    const out = lastInfoMessage();
+    for (const line of out.split(/[\r\n\u0085\u2028\u2029]/)) {
+      expect(line.trim()).not.toMatch(/^::/);
+      expect(line.trimStart()).not.toMatch(/^::/);
+    }
+    expect(out).not.toContain("##[");
+    expect(out).toContain("set-output name=x;]y");
+  });
+
+  it("leaves ordinary text, mid-line colons and IPv6 addresses untouched", () => {
+    log.info("ping ::1 and a::b and 'x ::y'");
+    expect(lastInfoMessage()).toBe("ping ::1 and a::b and 'x ::y'");
+  });
+});
+
+describe("neutralisingLineWriter", () => {
+  function collect() {
+    const out: string[] = [];
+    return { out, w: neutralisingLineWriter((text) => out.push(text)) };
+  }
+
+  it("passes complete lines through at once, neutralised", () => {
+    const { out, w } = collect();
+    w.push("building\n::save-state name=a::b\n");
+    expect(out.join("")).toBe("building\n:\u200b:save-state name=a::b\n");
+  });
+
+  it("sees a command split across chunks, and holds a partial line until flush", () => {
+    const { out, w } = collect();
+    w.push("x\n:");
+    w.push(":save-state name=a::b");
+    expect(out.join("")).toBe("x\n");
+    w.flush();
+    expect(out.join("")).toBe("x\n:\u200b:save-state name=a::b");
+  });
+
+  it("does not hold an endless line back, and still never lets a split marker through", () => {
+    const { out, w } = collect();
+    w.push(`${"a".repeat(70_000)}#`);
+    w.push("#[error]x\n");
+    expect(out.join("")).not.toContain("##[");
   });
 });

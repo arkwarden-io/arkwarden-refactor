@@ -58,6 +58,61 @@ export function setLogSink(next: LogSink): void {
 }
 
 /**
+ * Break the framing of any line that the runner would read as a workflow command.
+ *
+ * The runner parses stdout line by line and `core.info` does not escape. A tool result that
+ * spans several lines (a failing shell command echoing attacker-chosen text) could otherwise
+ * carry `::save-state`, `::stop-commands::` or `::add-mask::`. The runner trims the line with
+ * .NET's whitespace rules before it looks for `::`, so any Unicode whitespace may lead it, and
+ * the legacy `##[` form is found ANYWHERE in a line. A zero-width space inside the marker
+ * leaves the text readable and the line inert. Other mid-line `::` (`a::b`, an IPv6 address)
+ * is not a command and stays as it was.
+ */
+export function neutraliseWorkflowCommands(text: string): string {
+  return (
+    text
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters ARE the point — .NET trims them as whitespace
+      .replace(/(^|[\r\n\u0085\u2028\u2029])([\s\u0085\u001c-\u001f]*)::/g, "$1$2:\u200b:")
+      .replace(/##\[/g, "#\u200b#[")
+  );
+}
+
+// the characters the runner (.NET) ends a line at
+const TRAILING_PARTIAL_LINE = /[^\r\n\u0085\u2028\u2029]*$/;
+const MAX_HELD_LINE = 64 * 1024;
+
+/**
+ * {@link neutraliseWorkflowCommands} for a raw stream (a subprocess's stdout) that arrives in
+ * arbitrary chunks. A command can be split across chunks, so only COMPLETE lines are released;
+ * the partial tail waits for its newline or for `flush()`. A line that never ends is released
+ * past 64 KiB, holding back its last three characters so a `##[` straddling the cut is still seen.
+ */
+export function neutralisingLineWriter(write: (text: string) => void): {
+  push(chunk: string): void;
+  flush(): void;
+} {
+  let pending = "";
+  return {
+    push(chunk) {
+      pending += chunk;
+      const start = pending.search(TRAILING_PARTIAL_LINE);
+      if (start > 0) {
+        write(neutraliseWorkflowCommands(pending.slice(0, start)));
+        pending = pending.slice(start);
+      }
+      if (pending.length > MAX_HELD_LINE) {
+        write(neutraliseWorkflowCommands(pending.slice(0, -3)));
+        pending = pending.slice(-3);
+      }
+    },
+    flush() {
+      if (pending) write(neutraliseWorkflowCommands(pending));
+      pending = "";
+    },
+  };
+}
+
+/**
  * info-level line via the active sink.
  *
  * Scrub secret-shaped substrings here, at the single sink primitive, so redaction
@@ -69,7 +124,7 @@ export function setLogSink(next: LogSink): void {
  * double-pass on the already-redacted lines is cheap.
  */
 function emitInfo(line: string): void {
-  const safe = redactSecrets(line);
+  const safe = neutraliseWorkflowCommands(redactSecrets(line));
   if (sink === "stderr") {
     process.stderr.write(`${safe}\n`);
     return;

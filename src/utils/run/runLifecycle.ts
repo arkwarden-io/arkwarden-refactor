@@ -209,7 +209,8 @@ export async function finalizeSuccessRun(input: {
   }
 
   if (input.toolState.output) {
-    log.info(`::arkwarden-output::${Buffer.from(input.toolState.output).toString("base64")}`);
+    // deliberate marker line from trusted code: the log sink neutralises a leading `::`, so go direct
+    core.info(`::arkwarden-output::${Buffer.from(input.toolState.output).toString("base64")}`);
     core.setOutput("result", input.toolState.output);
   }
 

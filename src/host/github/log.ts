@@ -4,11 +4,13 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import * as core from "@actions/core";
 import type { CiLog } from "#app/host/types";
+import { neutraliseWorkflowCommands } from "#app/utils/log";
 
 /** {@link CiLog} over `@actions/core`, which already escapes workflow commands. */
 export class GitHubLog implements CiLog {
   info(message: string): void {
-    core.info(message);
+    // `core.info` does not escape, and a message can carry scanner or tool text
+    core.info(neutraliseWorkflowCommands(message));
   }
 
   warning(message: string, at?: { path: string; line?: number }): void {
