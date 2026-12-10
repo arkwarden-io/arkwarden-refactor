@@ -49,7 +49,7 @@ describe("fullyScannedDelta", () => {
     introduced: [],
     resolved: [],
     unchanged: [],
-  } as unknown as ScanSession["gateDelta"];
+  } as unknown as NonNullable<ScanSession["gateDelta"]>;
 
   it("returns the delta only when the scan covered everything", () => {
     expect(fullyScannedDelta({ gateDelta: delta, gateCoverage: { gaps: [] } })).toBe(delta);

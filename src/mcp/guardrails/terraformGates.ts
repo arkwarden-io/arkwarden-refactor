@@ -14,7 +14,7 @@ import {
   runMode,
   runStartSha,
 } from "#app/mcp/guardrails/paths";
-import { parseModuleBlocks, walkFilesBySuffixDetailed } from "#app/mcp/modules";
+import { type ModuleBlock, parseModuleBlocks, walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import {
   type DialectMarker,
   findDialectMarkers,
@@ -32,6 +32,7 @@ import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/m
 import {
   enumerateInstanceKeys,
   type Multiplicity,
+  moduleCallMultiplicity,
   parseResourcesWithArgs,
 } from "#app/mcp/terraform/refactor/resources";
 import { planTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
@@ -505,6 +506,11 @@ function removedStatefulResources(
     // each block's `count` / `for_each`, by directory and `<type>.<name>` (null: a single instance)
     const multi = new Map<string, Map<string, Multiplicity | null>>();
     const moved = new Map<string, MovedBlock[]>();
+    // each directory's `module` calls, with their `count` / `for_each`
+    const modules = new Map<
+      string,
+      Map<string, { call: ModuleBlock; multi: Multiplicity | null }>
+    >();
     for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
       if (!hcl) continue;
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
@@ -519,8 +525,14 @@ function removedStatefulResources(
       }
       byDir.set(dir, byType);
       moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
+      const multiOfCall = moduleCallMultiplicity(hcl);
+      const calls = modules.get(dir) ?? new Map();
+      for (const call of parseModuleBlocks(hcl)) {
+        calls.set(call.name, { call, multi: multiOfCall.get(call.name) ?? null });
+      }
+      modules.set(dir, calls);
     }
-    return { byDir, moved, multi };
+    return { byDir, moved, multi, modules };
   };
   const before = treeAt(base);
   const after = treeAt("HEAD");
@@ -556,7 +568,123 @@ function removedStatefulResources(
       }
     }
   }
+  out.push(...removedModuleCalls(base, before, after, allow, inScope, place));
   return out;
+}
+
+/**
+ * Module calls this run REMOVED, or gave a `count` / `for_each` that may leave them no instance,
+ * where the module may hold stateful resources: the next apply destroys what the module
+ * managed as surely as deleting a resource block would, and the diff shows only the call. A
+ * local module is read at the base ref ({@link moduleMayHoldState}); one whose contents cannot
+ * be read here (registry, git, a computed source, a path outside the repository) is
+ * unverifiable and counts as stateful. Excused like a resource: `allow_replace` naming
+ * `module.<name>`, or a `moved {}` block this run added from the call to a call that is declared.
+ */
+function removedModuleCalls(
+  base: string,
+  before: {
+    modules: Map<string, Map<string, { call: ModuleBlock; multi: Multiplicity | null }>>;
+    moved: Map<string, MovedBlock[]>;
+  },
+  after: {
+    modules: Map<string, Map<string, { call: ModuleBlock; multi: Multiplicity | null }>>;
+    moved: Map<string, MovedBlock[]>;
+  },
+  allow: string[],
+  inScope: (dir: string, place: { top: string; prefix: string }) => boolean,
+  place: { top: string; prefix: string },
+): string[] {
+  const out: string[] = [];
+  for (const [dir, calls] of before.modules) {
+    if (!inScope(dir, place)) continue;
+    const afterCalls = after.modules.get(dir);
+    const hadMoves = new Set((before.moved.get(dir) ?? []).map((m) => `${m.from}=>${m.to}`));
+    for (const [name, was] of [...calls].sort(([a], [b]) => a.localeCompare(b))) {
+      const now = afterCalls?.get(name);
+      // a call that stays but points at another module (`source`, a version or git ref bump of
+      // the same module aside) is a replacement: what the old module managed is destroyed
+      // unless the new one declares it again, which is not readable here
+      const replaced = now !== undefined && moduleIdentity(now.call) !== moduleIdentity(was.call);
+      const disabled = now !== undefined && mayLeaveNoInstance(was.multi, now.multi);
+      if (now !== undefined && !disabled && !replaced) continue;
+      const address = `module.${name}`;
+      const qualified = dir === "." ? address : `${dir}/${address}`;
+      if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
+      // a `moved {}` block this run added relocates the call: the same module under another name
+      const relocated = (after.moved.get(dir) ?? []).some((m) => {
+        if (hadMoves.has(`${m.from}=>${m.to}`) || stripIndices(m.from) !== address) return false;
+        const target = /^module\.([^.]+)$/.exec(stripIndices(m.to))?.[1];
+        const landed = target === undefined ? undefined : afterCalls?.get(target);
+        return landed !== undefined && moduleIdentity(landed.call) === moduleIdentity(was.call);
+      });
+      if (relocated && now === undefined) continue;
+      if (!moduleMayHoldState(base, dir, was.call, 0)) continue;
+      out.push(
+        replaced
+          ? `${qualified} (module call now points at another source)`
+          : disabled
+            ? `${qualified} (module call: count / for_each added or changed, not provably one or more)`
+            : `${qualified} (module call removed)`,
+      );
+    }
+  }
+  return out;
+}
+
+/** What a call points at, without the version a bump moves: the source with any git `?ref=`
+ *  dropped, and the `//subdir`. A version or ref bump of one module is an update, not a swap. */
+function moduleIdentity(call: ModuleBlock): string {
+  return `${call.source.replace(/\?ref=[^&]*&?/, "?").replace(/\?$/, "")}`;
+}
+
+const MAX_MODULE_DEPTH = 5;
+
+/**
+ * May the module a call points at hold a stateful resource, judged from the BASE ref (the
+ * call's files may be gone from the tree being pushed)? True unless every file of a local
+ * module could be read and none holds one: a registry, git, computed or out-of-repository
+ * source, a directory that lists no `.tf` file, a symlink or submodule anywhere in it, and
+ * `.tf.json` files (not parsed here) all count as stateful.
+ */
+function moduleMayHoldState(base: string, dir: string, call: ModuleBlock, depth: number): boolean {
+  if (call.kind !== "local" || depth >= MAX_MODULE_DEPTH) return true;
+  // a Windows drive or a backslash is not a path git can resolve against the repository
+  if (/^[A-Za-z]:|\\/.test(call.source)) return true;
+  const target = posix.normalize(posix.join(dir === "." ? "" : dir, call.source));
+  if (target === "." || target === ".." || target.startsWith("../") || posix.isAbsolute(target)) {
+    return true;
+  }
+  const ls = (path: string) =>
+    gitExec(["ls-tree", "--full-tree", base, "--", path], { log: false })
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => /^(\d{6}) (\w+) [0-9a-f]+\t(.+)$/.exec(l));
+  // the directory itself: it must be a plain tree, not a symlink or a submodule
+  const self = ls(target);
+  if (self.length !== 1 || self[0]?.[1] !== "040000") return true;
+  const listed: string[] = [];
+  for (const entry of ls(`${target}/`)) {
+    if (!entry) return true; // a line this cannot read
+    const [, mode, , path] = entry;
+    if (path === undefined || posix.dirname(path) !== target) continue;
+    const isTf = path.endsWith(".tf") || path.endsWith(".tofu");
+    const isJson = path.endsWith(".tf.json") || path.endsWith(".tofu.json");
+    if (isJson) return true;
+    if (!isTf) continue;
+    if (mode !== "100644" && mode !== "100755") return true; // a symlink or submodule
+    listed.push(path);
+  }
+  if (listed.length === 0) return true;
+  for (const hcl of gitShowManyOrNull(base, listed).values()) {
+    if (hcl === null) return true;
+    if (parseResourcesWithArgs(hcl).some((r) => STATEFUL_RESOURCE_TYPES.has(r.type))) return true;
+    for (const inner of parseModuleBlocks(hcl)) {
+      if (moduleMayHoldState(base, target, inner, depth + 1)) return true;
+    }
+  }
+  return false;
 }
 
 /**

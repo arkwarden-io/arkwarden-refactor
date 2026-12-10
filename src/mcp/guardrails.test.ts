@@ -613,10 +613,32 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
   });
 
   describe("with no plan, the diff itself is the evidence", () => {
+    // a mode other than a regular file for a path at the base ref (symlink 120000, submodule 160000)
+    const treeModes: Record<string, string> = {};
+    afterEach(() => {
+      for (const key of Object.keys(treeModes)) delete treeModes[key];
+    });
     const withTrees = (base: Record<string, string>, head: Record<string, string>) =>
       shellMock.mockImplementation((_bin: string, args: string[]) => {
         if (args[0] === "rev-parse") return revParse(args);
         if (args[0] === "diff") return `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+        if (args.includes("ls-tree")) {
+          // `git ls-tree --full-tree <ref> -- <path>`: a path with a trailing slash lists the
+          // directory's immediate children, one without it names the entry itself
+          const target = args[args.length - 1] ?? "";
+          const line = (mode: string, type: string, path: string) =>
+            `${mode} ${type} 0123abc\t${path}`;
+          if (target.endsWith("/")) {
+            return Object.keys(base)
+              .filter((p) => p.startsWith(target) && !p.slice(target.length).includes("/"))
+              .map((p) => line(treeModes[p] ?? "100644", "blob", p))
+              .join("\n");
+          }
+          if (treeModes[target]) return line(treeModes[target], "commit", target);
+          return Object.keys(base).some((p) => p.startsWith(`${target}/`))
+            ? line("040000", "tree", target)
+            : "";
+        }
         const spec = args[1] ?? "";
         const ref = spec.slice(0, spec.indexOf(":"));
         const path = spec.slice(spec.indexOf(":") + 1);
@@ -644,6 +666,159 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
       withTrees({ "sg.tf": SG }, { "sg.tf": "" });
       expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+    });
+
+    describe("a removed or emptied module call may destroy what the module holds", () => {
+      const LOCAL = 'module "db" {\n  source = "./modules/db"\n}';
+      const REGISTRY =
+        'module "db" {\n  source = "terraform-aws-modules/rds/aws"\n  version = "6.0.0"\n}';
+      // the head tree keeps every file the change does not touch
+      const onTrees = (base: Record<string, string>, change: Record<string, string>) =>
+        withTrees(base, { ...base, ...change });
+      const withCount = (call: string, body: string) => call.replace("{\n", `{\n  ${body}\n`);
+      const refusedModule = () =>
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/module\.db/);
+
+      it("refuses deleting a call to a local module that holds a stateful resource", () => {
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": DB }, { "main.tf": "" });
+        refusedModule();
+      });
+
+      it("refuses count = 0 added to such a call", () => {
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB },
+          { "main.tf": withCount(LOCAL, "count = 0") },
+        );
+        refusedModule();
+      });
+
+      it("refuses an unverifiable (registry) module removed, and a local one wrapping a registry module", () => {
+        onTrees({ "main.tf": REGISTRY }, { "main.tf": "" });
+        refusedModule();
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": REGISTRY }, { "main.tf": "" });
+        refusedModule();
+      });
+
+      it("follows a nested local module", () => {
+        const inner = 'module "inner" {\n  source = "./inner"\n}';
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": inner, "modules/db/inner/main.tf": DB },
+          { "main.tf": "" },
+        );
+        refusedModule();
+      });
+
+      it("allows removing a local module that holds nothing stateful", () => {
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": SG }, { "main.tf": "" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("is excused by allow_replace naming the module, or by a positive count", () => {
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": DB }, { "main.tf": "" });
+        expect(() => assertNoBlockedDestroy(gitCtx(["module.db"]))).not.toThrow();
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB },
+          { "main.tf": withCount(LOCAL, "count = 2") },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("is excused by a moved block this run added for the call, when its target is declared", () => {
+        const renamed = LOCAL.replace('"db"', '"database"');
+        const moved = "moved {\n  from = module.db\n  to   = module.database\n}";
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB },
+          { "main.tf": `${renamed}\n${moved}` },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+        // a rename with no moved block is a destroy and a create
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": DB }, { "main.tf": renamed });
+        refusedModule();
+      });
+
+      it("treats a call whose source changed as a replacement of what the old module held", () => {
+        const other = LOCAL.replace("./modules/db", "./modules/db-v2");
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB, "modules/db-v2/main.tf": DB },
+          { "main.tf": other },
+        );
+        refusedModule();
+        const regOther = REGISTRY.replace("rds/aws", "rds-aurora/aws");
+        onTrees({ "main.tf": REGISTRY }, { "main.tf": regOther });
+        refusedModule();
+        // allow_replace excuses it
+        expect(() => assertNoBlockedDestroy(gitCtx(["module.db"]))).not.toThrow();
+      });
+
+      it("does not read a version or git ref bump of the same module as a replacement", () => {
+        onTrees({ "main.tf": REGISTRY }, { "main.tf": REGISTRY.replace("6.0.0", "6.1.0") });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+        const git = (ref: string) =>
+          `module "db" {\n  source = "git::https://example.com/org/db.git?ref=${ref}"\n}`;
+        onTrees({ "main.tf": git("v1.0.0") }, { "main.tf": git("v1.1.0") });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("refuses a moved block to a call with another source", () => {
+        const renamed = LOCAL.replace('"db"', '"database"').replace(
+          "./modules/db",
+          "./modules/other",
+        );
+        const moved = "moved {\n  from = module.db\n  to   = module.database\n}";
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB, "modules/other/main.tf": SG },
+          { "main.tf": `${renamed}\n${moved}` },
+        );
+        refusedModule();
+      });
+
+      describe("fails closed when the module cannot be fully read", () => {
+        it("refuses a module directory with no .tf files (missing, or not in the base tree)", () => {
+          onTrees({ "main.tf": LOCAL }, { "main.tf": "" });
+          refusedModule();
+        });
+
+        it("refuses a symlinked .tf file, a symlinked or submodule module directory", () => {
+          treeModes["modules/db/extra.tf"] = "120000";
+          onTrees(
+            { "main.tf": LOCAL, "modules/db/main.tf": SG, "modules/db/extra.tf": "../real.tf" },
+            { "main.tf": "" },
+          );
+          refusedModule();
+          delete treeModes["modules/db/extra.tf"];
+          treeModes["modules/db"] = "120000";
+          onTrees({ "main.tf": LOCAL, "modules/db/main.tf": SG }, { "main.tf": "" });
+          refusedModule();
+          treeModes["modules/db"] = "160000";
+          onTrees({ "main.tf": LOCAL, "modules/db/main.tf": SG }, { "main.tf": "" });
+          refusedModule();
+        });
+
+        it("refuses a module that carries .tf.json files", () => {
+          onTrees(
+            { "main.tf": LOCAL, "modules/db/main.tf": SG, "modules/db/db.tf.json": "{}" },
+            { "main.tf": "" },
+          );
+          refusedModule();
+        });
+
+        it.each([
+          ["a Windows drive", "C:/work/modules/db"],
+          ["backslashes", ".\\modules\\db"],
+          ["a path outside the repository", "../../elsewhere"],
+        ])("refuses a source with %s", (_label, source) => {
+          onTrees({ "main.tf": `module "db" {\n  source = "${source}"\n}` }, { "main.tf": "" });
+          refusedModule();
+        });
+      });
+
+      it("leaves an unchanged call alone", () => {
+        onTrees(
+          { "main.tf": withCount(LOCAL, "count = 0"), "modules/db/main.tf": DB },
+          { "main.tf": withCount(LOCAL, "count = 0") },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
     });
 
     describe("a block left in place with a count or for_each not provably one or more is a possible removal", () => {
