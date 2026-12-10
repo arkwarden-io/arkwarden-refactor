@@ -204,6 +204,24 @@ function isGithubHost(host: string): boolean {
   );
 }
 
+/**
+ * A host a run of the tree's code must not reach whatever the repo listed: the GitHub domains
+ * and the other places a token takes publishes (container images, pages, package indexes).
+ * `init` downloads from a repo-listed one; `plan` runs the code with the cloud credentials.
+ */
+function isPublishHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    isGithubHost(h) ||
+    h === "ghcr.io" ||
+    h === "github.io" ||
+    h.endsWith(".github.io") ||
+    h === "registry.npmjs.org" ||
+    h === "registry.yarnpkg.com" ||
+    h === "upload.pypi.org"
+  );
+}
+
 /** the Terraform subcommands that download code (providers, modules); every other one runs it. */
 export function terraformFetchesCode(args: readonly string[]): boolean {
   const [sub, second] = args.filter((a) => !a.startsWith("-"));
@@ -218,8 +236,9 @@ export function terraformFetchesCode(args: readonly string[]): boolean {
  * the GitHub defaults, plus the GitHub hosts its configuration needs; a GitHub host the repo
  * itself put in `shell_network_allow` stays. Any other command (`plan` above all) runs the
  * tree's code while it holds the cloud credentials, and everything it needs was fetched by
- * `init`, so it gets no GitHub host at all, not even one the repo listed: a `data "external"`
- * or a provider could otherwise write to GitHub with a token of the attacker's.
+ * `init`, so it gets no GitHub host at all, not even one the repo listed, and no other host that
+ * takes publishes (`ghcr.io`, `*.github.io`, the npm and PyPI upload hosts): a `data "external"`
+ * or a provider could otherwise write there with a token of the attacker's.
  */
 export function terraformEgressHosts(
   policy: Pick<ShellNetworkPolicy, "hosts" | "extra">,
@@ -228,7 +247,7 @@ export function terraformEgressHosts(
   args: readonly string[] = ["init"],
 ): string[] {
   const withheld = new Set(GITHUB_SHELL_NETWORK_HOSTS);
-  if (!terraformFetchesCode(args)) return policy.hosts.filter((h) => !isGithubHost(h));
+  if (!terraformFetchesCode(args)) return policy.hosts.filter((h) => !isPublishHost(h));
   const hosts = policy.hosts.filter((h) => !withheld.has(h) || (policy.extra ?? []).includes(h));
   for (const host of terraformGithubHosts(rootDir, cli))
     if (!hosts.includes(host)) hosts.push(host);

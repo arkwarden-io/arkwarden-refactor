@@ -183,6 +183,27 @@ describe("the allow-list a sandboxed init, and a plan, gets", () => {
     expect(tofu.filter((h) => /github/i.test(h))).toEqual([]);
   });
 
+  it("gives plan no host that takes package or page publishes, even one the repo listed", () => {
+    const { policy } = resolveShellNetwork(
+      "ghcr.io, registry.npmjs.org, registry.yarnpkg.com, upload.pypi.org, acme.github.io, *.github.io, artifacts.corp.example.com",
+      undefined,
+    );
+    const hosts = terraformEgressHosts(policy, dir, "terraform", ["plan"]);
+    expect(hosts).toContain("artifacts.corp.example.com");
+    for (const host of [
+      "ghcr.io",
+      "registry.npmjs.org",
+      "registry.yarnpkg.com",
+      "upload.pypi.org",
+      "acme.github.io",
+      "*.github.io",
+    ]) {
+      expect(hosts).not.toContain(host);
+    }
+    // init may still download from them when the repo listed them
+    expect(terraformEgressHosts(policy, dir, "terraform", ["init"])).toContain("ghcr.io");
+  });
+
   it("tells the commands that download code from the ones that run it", () => {
     expect(terraformFetchesCode(["init", "-input=false"])).toBe(true);
     expect(terraformFetchesCode(["get"])).toBe(true);
