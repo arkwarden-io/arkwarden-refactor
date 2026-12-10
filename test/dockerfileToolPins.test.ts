@@ -59,6 +59,37 @@ describe("Dockerfile scanner pins match every other place they are written", () 
   });
 });
 
+describe("the image installs nothing by piping a remote script into a shell", () => {
+  // The Dockerfile runs as root at build time and the resulting image mounts the developer's
+  // ~/.ssh under --privileged, so every download is a pinned release asset with a pinned or
+  // published sha256, never `curl | sh`.
+  const executable = dockerfile
+    .split("\n")
+    .filter((l) => !l.trimStart().startsWith("#"))
+    .join("\n");
+
+  it("has no `curl ... | sh` or `| bash` anywhere", () => {
+    expect(executable).not.toMatch(/\|\s*(?:sudo\s+)?(?:ba|da|z)?sh\b/);
+  });
+
+  it("pins a 64-hex sha256 for each architecture of node, gh and trivy", () => {
+    for (const tool of ["NODE", "GH", "TRIVY"]) {
+      for (const arch of ["AMD64", "ARM64"]) {
+        expect(dockerArg(`${tool}_SHA256_${arch}`), `${tool}_SHA256_${arch}`).toMatch(
+          /^[0-9a-f]{64}$/,
+        );
+      }
+    }
+    expect(executable).toContain("sha256sum -c -");
+  });
+
+  it("installs the node major the package requires", () => {
+    const engines = (JSON.parse(read("package.json")) as { engines: { node: string } }).engines
+      .node;
+    expect(dockerArg("NODE_VERSION").split(".")[0]).toBe(/\d+/.exec(engines)?.[0]);
+  });
+});
+
 describe("setup-terraform and setup-tflint in the shipped templates", () => {
   // a SHA-pinned action still installs floating-latest unless the tool version is pinned too
   const templates = [
