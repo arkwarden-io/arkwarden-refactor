@@ -296,6 +296,19 @@ describe("review tools stay on the run's pull request once outsider text was rea
     expect(graphql).toHaveBeenCalledOnce();
   });
 
+  it("refuses to resolve a thread of its own pull request once outsider text was read", async () => {
+    const graphql = vi.fn(async () => ({ node: { pullRequest: { number: 7 } } }));
+    const ctx = markedStandaloneCtx();
+    (ctx as unknown as { octokit: unknown }).octokit = { graphql };
+    const result = await call(served(ctx).get("resolve_review_thread") as ArkwardenTool, {
+      thread_id: "T_1",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain(`resolve_review_thread blocked: ${REASON}`);
+    // only the scope lookup ran, never the resolve mutation
+    expect(graphql).toHaveBeenCalledOnce();
+  });
+
   it("keeps the first checked-out pull request when the model checks out another", async () => {
     const graphql = vi.fn(async () => ({ node: { pullRequest: { number: 9 } } }));
     const ctx = markedStandaloneCtx();

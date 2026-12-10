@@ -740,7 +740,7 @@ type KindedComment = SubmittedComment & {
 export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
-    // exempt: the review is the output of a review mode on the pull request under review (bound by assertTargetInScope); those modes read outsider text by design.
+    // exempt: the review is the output of a review mode on the pull request under review (bound by assertTargetInScope); those modes read outsider text by design. Once outsider text was read the review is still posted, but never as a binding verdict (see mayBind).
     reach: "github-exempt",
     name: "create_pull_request_review",
     description:
@@ -946,8 +946,33 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           `this run is bound to no pull request: no binding verdict on #${pull_number}, the review is posted as a comment`,
         );
       }
+      // A run that read text from someone without write access (an outsider's comment, a
+      // description they wrote) gives no verdict either way: that text can talk the model into
+      // approving or into blocking a merge. And an APPROVE needs the org's policy: when the
+      // Cloud was configured but did not deliver it (`policyRules` is null), the required
+      // controls are unknown, so the review is a comment and says so.
+      let policyHeldBack = false;
+      const untrustedText = ctx.toolState.untrustedTextReason;
+      const policyUnknown = ctx.toolState.scanSession?.policyRules === null;
+      if (wantsBinding && ctx.prApproveEnabled && untrustedText !== undefined) {
+        log.info(`no binding verdict (${untrustedText}): the review is posted as a comment`);
+      }
+      if (approved && ctx.prApproveEnabled && policyUnknown) {
+        log.info(
+          `the org's  Cloud policy was not applied to this run: no approval, the review is posted as a comment`,
+        );
+        policyHeldBack = true;
+      }
+      if (policyHeldBack) {
+        body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the org's ${PRODUCT_NAME} Cloud policy (required controls) was not available to this run, so this review is a comment only.`;
+      }
       const mayBind =
-        wantsBinding && ctx.prApproveEnabled && !openedByThisRun && bound === pull_number
+        wantsBinding &&
+        ctx.prApproveEnabled &&
+        untrustedText === undefined &&
+        !(approved && policyUnknown) &&
+        !openedByThisRun &&
+        bound === pull_number
           ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number, async (username) => {
               try {
                 const { data } = await ctx.octokit.rest.repos.getCollaboratorPermissionLevel({

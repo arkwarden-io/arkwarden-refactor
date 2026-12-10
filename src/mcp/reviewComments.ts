@@ -3,6 +3,7 @@ import { isTransientServerError, retry } from "@arkwarden/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { fenceThirdParty, noteReadFrom, onceThreadAuthor } from "#app/mcp/outsiderText";
 import type { ThreadSpan } from "#app/mcp/reviewDedup";
 import { type CommentMarker, isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
@@ -1111,7 +1112,8 @@ const ResolveReviewThread = type({
 export function ResolveReviewThreadTool(ctx: GitHubToolContext) {
   return tool({
     mutates: true,
-    // exempt: review output on the pull request under review, bound by assertTargetInScope; review modes read outsider text by design.
+    // exempt from the generic outward-write guard because the run may read outsider text by
+    // design, but a thread is closed only while no such text was read: the check is in execute.
     reach: "github-exempt",
     name: "resolve_review_thread",
     description:
@@ -1121,6 +1123,13 @@ export function ResolveReviewThreadTool(ctx: GitHubToolContext) {
     parameters: ResolveReviewThread,
     execute: execute(async (params) => {
       await assertThreadInScope(ctx, params.thread_id);
+      // resolving a thread is a write the text can steer (a human reviewer's thread on a
+      // "resolve conversations" branch): closed once outsider text was read
+      assertNoOutsiderText(
+        ctx.toolState,
+        "resolve_review_thread",
+        "No review thread is resolved for the rest of this run; leave it open for a maintainer.",
+      );
       try {
         const response = await ctx.octokit.graphql<{
           resolveReviewThread: {
