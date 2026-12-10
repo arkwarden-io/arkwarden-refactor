@@ -79,3 +79,24 @@ describe("gateBaseRef", () => {
     });
   });
 });
+
+describe("gateBase on an Azure Pipelines pull request build", () => {
+  const ADO = { BUILD_REASON: "PullRequest", SYSTEM_PULLREQUEST_PULLREQUESTID: "22" };
+
+  it("names the target branch, with its refs/heads/ prefix removed", () => {
+    const env = { ...ADO, SYSTEM_PULLREQUEST_TARGETBRANCH: "refs/heads/release/1" };
+    expect(gateBaseRef(env)).toBe("release/1");
+    expect(gateBase(env)).toEqual({ kind: "base", ref: "release/1" });
+  });
+
+  it("trusts nothing from the tree when a pull request build names no target", () => {
+    expect(gateBase(ADO)).toEqual({ kind: "none-trusted" });
+    expect(gateBase({ BUILD_REASON: "PullRequest" })).toEqual({ kind: "none-trusted" });
+  });
+
+  it("is not a pull request on a CI or manual build", () => {
+    expect(gateBase({ BUILD_REASON: "IndividualCI", TF_BUILD: "True" })).toEqual({
+      kind: "not-a-pr",
+    });
+  });
+});

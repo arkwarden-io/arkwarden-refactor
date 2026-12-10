@@ -60,6 +60,11 @@ env:
 
 The scanners never see it: they run with an allow-listed environment that drops every token.
 
+On a pull request build, waivers (the `suppressions:` block in `.arkwarden.yml` and inline skip
+comments) and the gate settings come from the target branch, so a pull request cannot waive the
+finding that would block it; what it adds applies once merged. The step fetches the target branch
+with the same job token, so `fetchDepth: 1` and `persistCredentials: false` stay as they are.
+
 ## Reading the verdict in a later job
 
 ```yaml

@@ -4,7 +4,6 @@ import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
 import {
   type BaselineDelta,
   baselineDelta,
@@ -26,7 +25,7 @@ import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
-import { suppressConcerns } from "#app/mcp/terraform/suppressions";
+import { inlineAcceptedForRun, suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
   dedupe,
@@ -41,6 +40,7 @@ import {
   buildVerificationSummary,
   type VerificationSummary,
 } from "#app/mcp/terraform/verification";
+import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -653,7 +653,9 @@ export async function runAssessmentPipeline(
   // reflect only the OPEN findings (a suppression is an accepted finding — kept
   // out of the posture and surfaced in the waiver audit trail instead); `concerns`
   // stays the full annotated set the Cloud report carries.
-  const concerns = suppressConcerns(scanned, cwd);
+  // On a pull request build the waivers come from the target branch, never from the tree the PR
+  // wrote: the `suppressions:` policy and the inline skips alike.
+  const concerns = suppressConcerns(scanned, cwd, undefined, inlineAcceptedForRun(cwd));
   const open = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.filter((c) => c.suppression);
 

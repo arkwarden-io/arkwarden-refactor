@@ -46,6 +46,30 @@ function isSafeBranch(name: string): boolean {
   );
 }
 
+/**
+ * Authorises the one base fetch of an Azure Pipelines build (`persistCredentials: false` leaves no
+ * credential behind) with the job token as a bearer header, as Microsoft documents for `git` in a
+ * script step. Scoped to the collection's host; nothing is written to the git config.
+ */
+function azureFetchAuth(
+  token: string | undefined,
+  collectionUri: string | undefined,
+): Record<string, string> | undefined {
+  if (!token || !collectionUri) return undefined;
+  let host: string;
+  try {
+    host = new URL(collectionUri).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+  if (host !== "dev.azure.com" && !host.endsWith(".visualstudio.com")) return undefined;
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `http.https://${host}/.extraheader`,
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: bearer ${token}`,
+  };
+}
+
 /** the commit a ref names, or undefined when it does not resolve. */
 function revOf(cwd: string, ref: string): string | undefined {
   const r = run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
@@ -94,7 +118,9 @@ export function ensureBaseRef(
   // the job's own token authorises this one fetch through the process env, as
   // module fetching does: nothing is written to the git config.
   const token = (env.GITHUB_TOKEN || env.GH_TOKEN || "").trim();
-  const auth = token ? buildModuleFetchGitEnv(token, moduleFetchHosts()) : undefined;
+  const auth = token
+    ? buildModuleFetchGitEnv(token, moduleFetchHosts())
+    : azureFetchAuth(env.SYSTEM_ACCESSTOKEN?.trim(), env.SYSTEM_COLLECTIONURI);
   const fetched = run(
     "git",
     ["fetch", "--no-tags", "--quiet", ...depth, "origin", `+refs/heads/${baseRef}:${ref}`],

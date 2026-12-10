@@ -61,10 +61,28 @@ function baseRefFromEvent(eventName: string, eventPath: string | undefined): str
   return str(obj(obj(root?.pull_request)?.base)?.ref);
 }
 
+/**
+ * An Azure Pipelines build a Git branch policy started for a pull request. `System.PullRequest.*`
+ * is initialised only for those, so either variable marks the build's tree as the PR's own code.
+ */
+function isAzurePullRequestBuild(env: NodeJS.ProcessEnv): boolean {
+  return (
+    str(env.BUILD_REASON) === "PullRequest" ||
+    str(env.SYSTEM_PULLREQUEST_PULLREQUESTID) !== undefined
+  );
+}
+
+/** `System.PullRequest.TargetBranch` is `refs/heads/main` on Azure Repos. */
+function azureTargetBranch(env: NodeJS.ProcessEnv): string | undefined {
+  const target = str(env.SYSTEM_PULLREQUEST_TARGETBRANCH);
+  return target?.startsWith("refs/heads/") ? str(target.slice("refs/heads/".length)) : target;
+}
+
 /** The PR's base branch, or undefined when this run is not acting on a PR's code. */
 export function gateBaseRef(env: NodeJS.ProcessEnv = liveEnv()): string | undefined {
   const fromEnv = str(env.GITHUB_BASE_REF);
   if (fromEnv) return fromEnv;
+  if (isAzurePullRequestBuild(env)) return azureTargetBranch(env);
   if (checkedOutPrBase) return checkedOutPrBase;
   const eventName = str(env.GITHUB_EVENT_NAME);
   if (eventName && PR_CHECKOUT_EVENTS.has(eventName)) {
@@ -95,6 +113,7 @@ export type GateBase =
 export function gateBase(env: NodeJS.ProcessEnv = liveEnv()): GateBase {
   const ref = gateBaseRef(env);
   if (ref) return { kind: "base", ref };
+  if (isAzurePullRequestBuild(env)) return { kind: "none-trusted" };
   const eventName = str(env.GITHUB_EVENT_NAME);
   return eventName !== undefined && PR_CHECKOUT_EVENTS.has(eventName)
     ? { kind: "none-trusted" }
