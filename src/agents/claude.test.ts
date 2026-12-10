@@ -775,6 +775,7 @@ describe("runClaude", () => {
             ],
           },
         }),
+        line({ type: "result", subtype: "success", session_id: "ses_1" }),
       ],
     });
 
@@ -1009,6 +1010,7 @@ describe("runClaude", () => {
             content: [{ type: "tool_use", id: "tu_3", name: "TodoWrite", input: todos }],
           },
         }),
+        line({ type: "result", subtype: "success", session_id: "ses_1" }),
       ],
     });
 
@@ -1048,7 +1050,7 @@ describe("runClaude", () => {
     expect(todoTracker.cancel).toHaveBeenCalled();
   });
 
-  it("accumulates per-message usage when no result event arrives", async () => {
+  it("fails an exit 0 that never reported a result, but still keeps the usage it saw", async () => {
     scriptSpawn({
       stdout: [
         line({
@@ -1070,7 +1072,8 @@ describe("runClaude", () => {
 
     const result = await runClaude(runParams());
 
-    expect(result.success).toBe(true);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Claude CLI exited 0 without reporting a result");
     expect(result.output).toBe("partial");
     expect(result.usage).toEqual({
       agent: "claude",
@@ -1080,6 +1083,15 @@ describe("runClaude", () => {
       cacheWriteTokens: 13,
       costUsd: undefined,
     });
+  });
+
+  it("fails an exit 0 that produced no events at all", async () => {
+    scriptSpawn({ stdout: [] });
+
+    const result = await runClaude(runParams());
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Claude CLI exited 0 without reporting a result");
   });
 
   it("classifies a synthetic-stop result (is_error + subtype success) as a failure", async () => {

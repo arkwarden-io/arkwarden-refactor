@@ -639,6 +639,8 @@ interface ClaudeRunState {
   finalOutput: string;
   sessionId: string | undefined;
   resultErrorSubtype: string | null;
+  /** a `result` event arrived: the CLI's own terminal verdict. Exit 0 without one proves nothing. */
+  sawResult: boolean;
   // captures the structured error string from a result event with
   // `is_error: true` (e.g. mid-stream provider auth failures the CLI
   // surfaces as `subtype: "success"` synthetic-stop events, or the
@@ -709,6 +711,7 @@ function newClaudeRunState(params: RunParams): ClaudeRunState {
     finalOutput: "",
     sessionId: undefined,
     resultErrorSubtype: null,
+    sawResult: false,
     lastResultError: null,
     syntheticStopFailure: false,
     lastApiErrorStatus: null,
@@ -965,6 +968,7 @@ function onUserEvent(state: ClaudeRunState, event: ClaudeUserEvent): void {
 
 function onResultEvent(state: ClaudeRunState, event: ClaudeResultEvent): void {
   const { params } = state;
+  state.sawResult = true;
   if (event.session_id) state.sessionId = event.session_id;
   const subtype = event.subtype || "unknown";
   const numTurns = event.num_turns || 0;
@@ -1271,6 +1275,18 @@ function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
       sessionId,
       retryableTransient,
       authFailure,
+    };
+  }
+
+  // exit 0 is not a verdict by itself: without the CLI's own `result` event the run may have
+  // done nothing (killed stream, crashed before reporting), and a green job would say it worked
+  if (!state.sawResult) {
+    return {
+      success: false,
+      output: state.finalOutput || state.output.toString(),
+      error: "Claude CLI exited 0 without reporting a result",
+      usage,
+      sessionId,
     };
   }
 
