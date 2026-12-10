@@ -75,6 +75,9 @@ itself is not claimed to be preventable.
    server refuses to start** if that set resolves empty — a refactor that silently disabled the
    gate fails the run instead of shipping an ungated one. In a read-only mode there is no write
    tool to reach for, however convincing the text.
+   The shell tool carries no `mutates` flag, because the gate cannot tell which commands write the
+   checkout, so the same function denies it to read-only subagents by name; they read through the
+   native read, grep and glob tools and the read-only `git` tool.
 2. **Deterministic.** Externally-authored short text is stripped of Markdown and HTML control
    structure as it enters the data model, in
    [`src/mcp/untrustedContent.ts`](src/mcp/untrustedContent.ts). This removes a class outright:
@@ -85,6 +88,20 @@ itself is not claimed to be preventable.
 3. **Framing.** Every ingestion point states the same rule from one shared constant — the
    orchestrator prompt, the reviewer subagent, and each tool that returns outside text. Framing
    only the subagent would not be a boundary, which is why the constant is shared.
+
+**Writes that close once untrusted text was read.** Two run-level marks stop the writes that text
+could steer, rather than the model being asked to resist it.
+
+- *Outsider text.* Once the run has read text from someone without write access (a comment, a
+  description), `create_pull_request_review` posts an APPROVE or REQUEST_CHANGES as a comment review
+  and `resolve_review_thread` refuses. An approval is also posted as a comment when the Cloud was
+  configured but did not deliver the organisation's policy, because the required controls are then
+  unknown (`mayBind` in [`src/mcp/review.ts`](src/mcp/review.ts)).
+- *Third-party text.* Modules installed by the engine's own `terraform init` or plan in any root, the
+  module lookup and search tools, and a bounded fallback walk over the workspace mark the run as
+  having read text a third party wrote ([`src/mcp/thirdPartyText.ts`](src/mcp/thirdPartyText.ts)). Such
+  a run saves no learnings and writes no PR summary, both of which later runs are seeded with. Pushes
+  and pull requests stay open, because a refactor legitimately adopts registry modules.
 
 **What would have to fail.** The `mutates` tagging on a new tool. A tool that mutates state and is
 not tagged is reachable by a subagent. `src/mcp/server.test.ts` pins the expected deny set and flags
@@ -115,6 +132,13 @@ Separately, the run-shape inputs — `mode`, `push`, `shell`, `max_run_tokens`, 
 the `*_instructions` blocks — are **workflow-input only** and are not readable from repository
 config at all, so a pull request cannot raise its own spend limit or widen its own shell.
 
+The same holds for the findings gate on Azure DevOps and GitLab. An Azure DevOps pull request build,
+and a GitLab pipeline whose source is not push, schedule, web, api or trigger, read the
+`suppressions:` block and inline skip comments, the `.arkwarden.yml` gate settings and the findings
+baseline from the target branch (`gateBase` in
+[`src/utils/config/gateBaseRef.ts`](src/utils/config/gateBaseRef.ts)). A target branch that cannot be
+read yields no waiver and no baseline, never the pull request's copy.
+
 **What would have to fail.** A new gate-relevant key misclassified as cosmetic. Every config key
 must be placed in exactly one of the two lists — `baseRefConfig.test.ts` fails on a key that is in
 neither — but the choice of list is a human judgement no test checks.
@@ -138,6 +162,14 @@ hole rather than duplication.
 
 `publishWritePolicy` takes a thunk so policy derivation runs inside its own try/catch: repo-root
 resolution can throw, and mode selection must never fail a run.
+
+Two grants are narrowed at the source. `add_labels` accepts only labels the engine itself sets
+(`needs-human`, `proposed-unproven`, `arkwarden-self-heal-attempt-<N>`) and refuses any other name,
+because a label can trigger a repository's own automation and GitHub creates a label that does not
+exist ([`src/mcp/labels.ts`](src/mcp/labels.ts)). The git token is minted without the `workflows`
+permission unless `allowed_paths` names a workflow path, and never with it for a fork's pull request
+or a triggerer below write access (`operatorAllowsWorkflowPaths` in
+[`src/mcp/guardrails/paths.ts`](src/mcp/guardrails/paths.ts), used in `src/main.ts`).
 
 **What would have to fail.** The pre-tool gate reads `agent_id` above its write branch to refuse
 write tools for subagents. If the agent CLI stopped populating `agent_id`, that check **fails
