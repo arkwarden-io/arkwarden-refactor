@@ -20,6 +20,37 @@ const HTML_IMAGE = new RegExp(String.raw`<img[^>]+src=["'](https:\/\/${ASSET_HOS
 // url: a hung or oversized response must not stall the run or exhaust memory.
 const ASSET_FETCH_TIMEOUT_MS = 20_000;
 const MAX_ASSET_BYTES = 50 * 1024 * 1024;
+// Budgets for the whole run, since the bodies are outsider-authored: how many assets one
+// body may pull, and how many assets / bytes every body in this process may pull together.
+const MAX_ASSETS_PER_BODY = 20;
+const MAX_ASSETS_PER_RUN = 60;
+const MAX_ASSET_BYTES_PER_RUN = 200 * 1024 * 1024;
+const budget = { assets: 0, bytes: 0 };
+
+/** Resets the per-run asset budget. Test seam; a run is one process. */
+export function resetAssetBudget(): void {
+  budget.assets = 0;
+  budget.bytes = 0;
+}
+
+// Only this host path takes the installation token. `github.com/<owner>/<repo>/assets/` is
+// attacker-nameable (any repo), so it is fetched anonymously like the signed CDN hosts.
+const TOKEN_PATH_PREFIX = "/user-attachments/assets/";
+
+/** A dot segment (`..`, `%2e`, in any case or mix) that the fetch URL parser would resolve. */
+const DOT_SEGMENT = /\.\.|%2e/i;
+
+/** True only for the exact https://github.com/user-attachments/assets/ path the token may ride to. */
+function takesInstallationToken(parsed: URL): boolean {
+  return (
+    parsed.protocol === "https:" &&
+    parsed.hostname === "github.com" &&
+    parsed.port === "" &&
+    parsed.username === "" &&
+    parsed.password === "" &&
+    parsed.pathname.startsWith(TOKEN_PATH_PREFIX)
+  );
+}
 
 const ALLOWED_EXTENSIONS = new Set([
   ".png",
@@ -50,10 +81,25 @@ export async function downloadAssetsInMarkdown(
 
   if (urls.size === 0) return markdown;
 
+  let ordered = [...urls];
+  if (ordered.length > MAX_ASSETS_PER_BODY) {
+    log.warning(
+      `[assets] ${ordered.length} assets in one body; downloading the first ${MAX_ASSETS_PER_BODY}`,
+    );
+    ordered = ordered.slice(0, MAX_ASSETS_PER_BODY);
+  }
+  const runRoom = Math.max(0, MAX_ASSETS_PER_RUN - budget.assets);
+  if (ordered.length > runRoom) {
+    log.warning(`[assets] per-run asset budget (${MAX_ASSETS_PER_RUN}) reached; skipping the rest`);
+    ordered = ordered.slice(0, runRoom);
+  }
+  budget.assets += ordered.length;
+  if (ordered.length === 0) return markdown;
+
   const assetsDir = path.join(tmpdir, "assets");
   fs.mkdirSync(assetsDir, { recursive: true });
 
-  log.debug(`[assets] found ${urls.size} asset(s) to download`);
+  log.debug(`[assets] found ${urls.size} asset(s), downloading ${ordered.length}`);
 
   // Downloads run concurrently, bounded. Serially, a PR body with a dozen
   // screenshots cost the SUM of a dozen fetches before the agent could start, and
@@ -61,7 +107,6 @@ export async function downloadAssetsInMarkdown(
   // assets could hold the whole run at the starting line for minutes. The
   // downloads are independent (distinct urls, content-addressed filenames), so
   // nothing about the result depends on their order.
-  const ordered = [...urls];
   const downloaded = await mapWithConcurrency(ordered, ASSET_DOWNLOAD_CONCURRENCY, (url) =>
     downloadAsset(url, assetsDir, githubToken),
   );
@@ -108,13 +153,21 @@ async function downloadAsset(
   assetsDir: string,
   githubToken: string,
 ): Promise<string | null> {
-  // only github.com itself needs the installation token; the githubusercontent CDN
-  // urls carry their own signature. `redirect: "follow"` (undici default) strips the
+  // only user-attachments needs the installation token; the githubusercontent CDN urls
+  // carry their own signature and `github.com/<owner>/<repo>/assets/` is not ours to
+  // authenticate. The decision is made on the PARSED url and exactly that href is fetched,
+  // so a dot-segment path cannot pass a string check and then resolve elsewhere. A raw url
+  // with a dot segment is never fetched. `redirect: "follow"` (undici default) strips the
   // Authorization header on cross-origin hops, so the token never reaches S3/the CDN.
-  const needsAuth = new URL(url).hostname === "github.com";
+  const parsed = new URL(url);
+  if (DOT_SEGMENT.test(parsed.pathname) || DOT_SEGMENT.test(url.split(/[?#]/, 1)[0]!)) {
+    log.warning(`[assets] skipping ${url}: dot segment in path`);
+    return null;
+  }
+  const needsAuth = takesInstallationToken(parsed);
 
   try {
-    const res = await fetch(url, {
+    const res = await fetch(parsed.href, {
       headers: needsAuth ? { Authorization: `Bearer ${githubToken}` } : {},
       signal: AbortSignal.timeout(ASSET_FETCH_TIMEOUT_MS),
     });
@@ -123,17 +176,19 @@ async function downloadAsset(
       return null;
     }
 
+    const remaining = MAX_ASSET_BYTES_PER_RUN - budget.bytes;
     const declared = Number(res.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared > MAX_ASSET_BYTES) {
+    if (Number.isFinite(declared) && declared > Math.min(MAX_ASSET_BYTES, remaining)) {
       log.warning(`[assets] skipping ${url}: ${declared} bytes exceeds ${MAX_ASSET_BYTES} cap`);
       return null;
     }
 
     const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.length > MAX_ASSET_BYTES) {
-      log.warning(`[assets] skipping ${url}: body exceeds ${MAX_ASSET_BYTES} cap`);
+    if (buffer.length > Math.min(MAX_ASSET_BYTES, MAX_ASSET_BYTES_PER_RUN - budget.bytes)) {
+      log.warning(`[assets] skipping ${url}: body exceeds the asset byte budget`);
       return null;
     }
+    budget.bytes += buffer.length;
     const ext = resolveExtension(url, res.headers.get("content-type"));
     const filename = `${crypto.createHash("sha256").update(url).digest("hex").slice(0, 16)}${ext}`;
     const localPath = path.join(assetsDir, filename);
