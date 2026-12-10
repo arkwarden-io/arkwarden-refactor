@@ -104,6 +104,8 @@ export function parseGitleaksReport(json: string): SecretHit[] {
  * `--exit-code 0` so a leak doesn't make the process exit non-zero — we read the
  * JSON report instead. Restricted env, so no secret leaks into the subprocess.
  */
+const GITLEAKS_TIMEOUT_MS = 120_000;
+
 function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | null {
   const reportPath = join(ctx.tmpdir, `gitleaks-report-${process.pid}.json`);
   const cwd = ctx.payload.cwd ?? process.cwd();
@@ -129,6 +131,7 @@ function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | nu
       encoding: "utf-8",
       env: resolveEnv("restricted") as NodeJS.ProcessEnv,
       maxBuffer: 64 * 1024 * 1024,
+      timeout: GITLEAKS_TIMEOUT_MS,
     },
   );
   if (result.error) {
@@ -140,12 +143,23 @@ function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | nu
     );
     return null;
   }
+  // `--exit-code 0` means a finished scan exits 0 whether or not it found anything: any other
+  // status (a bad config, git refusing the repository, a kill on the timeout) is a run that
+  // did not scan, and its missing report is not a clean result
+  if (result.status !== 0) {
+    log.warning(
+      `» gitleaks exited ${result.status ?? `on signal ${result.signal ?? "unknown"}`} without scanning — built-in secret scanner still enforced, gitleaks coverage NOT applied`,
+    );
+    return null;
+  }
   try {
     const report = readFileSync(reportPath, "utf8");
     return parseGitleaksReport(report);
   } catch {
-    // no report file written usually means a clean scan; treat as no hits.
-    return [];
+    log.warning(
+      "» gitleaks wrote no report, so it did not scan — built-in secret scanner still enforced, gitleaks coverage NOT applied",
+    );
+    return null;
   } finally {
     try {
       rmSync(reportPath, { force: true });
@@ -182,9 +196,13 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
   // via the `gitleaks` input OR by naming "gitleaks" in the unified tools_enabled
   // list; an explicit `-gitleaks` there turns it back off.
   const gitleaksEnabled = resolveToolSelection(ctx.payload).enabled("gitleaks");
+  let gitleaksScanned = false;
   if (gitleaksEnabled) {
     const gitleaksHits = scanWithGitleaks(ctx, base);
-    if (gitleaksHits) hits.push(...gitleaksHits);
+    if (gitleaksHits) {
+      gitleaksScanned = true;
+      hits.push(...gitleaksHits);
+    }
   }
 
   if (hits.length > 0) {
@@ -195,6 +213,6 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
     );
   }
   log.info(
-    `» secret-scan guardrail ok (no inlined secrets in the diff${gitleaksEnabled ? ", built-in + gitleaks" : ""})`,
+    `» secret-scan guardrail ok (no inlined secrets in the diff${gitleaksScanned ? ", built-in + gitleaks" : ""})`,
   );
 }

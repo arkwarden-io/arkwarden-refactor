@@ -2575,20 +2575,78 @@ describe("assertNoSecretsInDiff (at push time)", () => {
     }
   });
 
-  it("treats a gitleaks run with no report file as a clean scan", () => {
-    gitStub({ diff: cleanDiff });
-    spawnSyncMock.mockImplementation(() => ({
-      status: 0,
-      stdout: "",
-      stderr: "",
-    }));
-    const dir = mkdtempSync(join(tmpdir(), "arkwarden-gitleaks-"));
-    try {
-      const ctx = gitCtx({ payload: { gitleaks: true }, tmpdir: dir });
-      expect(() => assertNoSecretsInDiff(ctx)).not.toThrow();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  describe("a gitleaks run that produced no report did not scan", () => {
+    const withDir = (run: (dir: string) => void) => {
+      const dir = mkdtempSync(join(tmpdir(), "arkwarden-gitleaks-"));
+      try {
+        run(dir);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const infoLines = () => vi.mocked(log.info).mock.calls.map((c) => String(c[0]));
+
+    beforeEach(() => {
+      vi.spyOn(log, "info").mockImplementation(() => {});
+      vi.spyOn(log, "warning").mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("does not claim gitleaks ran when it exited non-zero with no report", () => {
+      gitStub({ diff: cleanDiff });
+      spawnSyncMock.mockImplementation(() => ({ status: 1, stdout: "", stderr: "bad config" }));
+      withDir((dir) => {
+        const ctx = gitCtx({ payload: { gitleaks: true }, tmpdir: dir });
+        expect(() => assertNoSecretsInDiff(ctx)).not.toThrow();
+      });
+      expect(
+        vi
+          .mocked(log.warning)
+          .mock.calls.map((c) => String(c[0]))
+          .join("\n"),
+      ).toMatch(/gitleaks.*(exited|could not run)/);
+      expect(infoLines().join("\n")).not.toContain("built-in + gitleaks");
+    });
+
+    it("does not claim gitleaks ran when it was killed (timeout) or wrote no report", () => {
+      gitStub({ diff: cleanDiff });
+      for (const result of [{ status: null, signal: "SIGTERM" }, { status: 0 }]) {
+        spawnSyncMock.mockImplementation(() => ({ stdout: "", stderr: "", ...result }));
+        withDir((dir) => {
+          expect(() =>
+            assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir })),
+          ).not.toThrow();
+        });
+      }
+      expect(infoLines().join("\n")).not.toContain("built-in + gitleaks");
+    });
+
+    it("bounds the run with a timeout", () => {
+      gitStub({ diff: cleanDiff });
+      withDir((dir) => {
+        assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir }));
+      });
+      expect(spawnSyncMock).toHaveBeenCalledWith(
+        "gitleaks",
+        expect.anything(),
+        expect.objectContaining({ timeout: expect.any(Number) }),
+      );
+    });
+
+    it("claims it only when a clean report was written", () => {
+      gitStub({ diff: cleanDiff });
+      spawnSyncMock.mockImplementation((_cmd: unknown, args: unknown) => {
+        const argv = args as string[];
+        writeFileSync(argv[argv.indexOf("--report-path") + 1] ?? "", "[]");
+        return { status: 0, stdout: "", stderr: "" };
+      });
+      withDir((dir) => {
+        expect(() =>
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir })),
+        ).not.toThrow();
+      });
+      expect(infoLines().join("\n")).toContain("built-in + gitleaks");
+    });
   });
 });
 
