@@ -70,6 +70,7 @@ function makeCtx(
     review?: { id: number; nodeId: string; reviewedSha: string | undefined } | undefined;
     issueNumber?: number | undefined;
     authorPermission?: string | undefined;
+    untrustedTextReason?: string | undefined;
   } = {},
 ) {
   // Explicit `in` checks, not destructuring defaults: `{ issueNumber: undefined }`
@@ -79,7 +80,10 @@ function makeCtx(
   const issueNumber = "issueNumber" in opts ? opts.issueNumber : 42;
   const { authorPermission } = opts;
   return {
-    toolState: { review },
+    toolState: {
+      review,
+      ...(opts.untrustedTextReason ? { untrustedTextReason: opts.untrustedTextReason } : {}),
+    },
     repo: { owner: "acme", name: "infra" },
     octokit: { rest: { pulls: { get: pullsGet }, actions: { createWorkflowDispatch } } },
     payload: {
@@ -171,6 +175,12 @@ describe("postReviewCleanup — when NOT to dispatch a follow-up", () => {
   it("skips a closed PR", async () => {
     pullsGet.mockImplementationOnce(async () => makePr({ state: "closed" }));
     await postReviewCleanup(makeCtx());
+    expect(createWorkflowDispatch).not.toHaveBeenCalled();
+  });
+
+  it("skips a run that read text from someone without write access: the dispatch would drop that mark", async () => {
+    await postReviewCleanup(makeCtx({ untrustedTextReason: "read a comment by @mallory" }));
+    expect(pullsGet).not.toHaveBeenCalled();
     expect(createWorkflowDispatch).not.toHaveBeenCalled();
   });
 

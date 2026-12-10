@@ -48,6 +48,12 @@ async function bestEffort(fn: () => Promise<unknown>, label: string): Promise<vo
 async function dispatchFollowUpReReview(ctx: ToolContext, reviewedSha: string): Promise<void> {
   const issueNumber = ctx.payload.event.issue_number;
   if (!issueNumber) return;
+  // a dispatched run is read as one nobody outside the repository steers, and the payload carries
+  // none of this run's trust marks: a run that read outsider text must not start one
+  if (ctx.toolState.untrustedTextReason !== undefined) {
+    log.info(`follow-up re-review not dispatched (${ctx.toolState.untrustedTextReason})`);
+    return;
+  }
 
   const pr = await ctx.octokit.rest.pulls.get({
     owner: ctx.repo.owner,
