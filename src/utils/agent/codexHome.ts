@@ -45,6 +45,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/agent/codexOAuth";
 import { log } from "#app/utils/cli";
 import { isCiRun, readRawEnv, setEnvVar } from "#app/utils/processEnv";
+import { ARKWARDEN_DATA_DIR } from "#app/utils/setup/stateGuard";
 
 const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
 
@@ -55,7 +56,7 @@ const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
  *
  * not used for codex auth in local dev — the sandbox is no-op there, so
  * the path doesn't matter. local dev keeps the existing $HOME path. */
-export const ARKWARDEN_DATA_DIR = "/var/lib/arkwarden";
+export { ARKWARDEN_DATA_DIR };
 
 interface OpenCodeAuthFile {
   openai: {

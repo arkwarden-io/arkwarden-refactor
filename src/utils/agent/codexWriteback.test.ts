@@ -11,7 +11,10 @@
  * So these pin the decisions, the payload, and — for the paths that must NOT
  * write — that no request was made at all.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fs, gha, cloud } = vi.hoisted(() => ({
   fs: { readFileSync: vi.fn() },
@@ -32,7 +35,17 @@ vi.mock("#app/utils/cloud/cloudFetchCore", () => cloud);
 const { runCodexWriteback } = await import("#app/utils/agent/codexWriteback");
 
 const ORIGINAL_REFRESH = "refresh-token-v1";
-const AUTH_PATH = "/home/runner/.local/share/opencode/auth.json";
+// A real directory, because the hook resolves the saved path (symlinks followed) and only
+// reads one that sits under RUNNER_TEMP or the engine's data dir. Reads are still faked.
+const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), "iw-codex-wb-")));
+const RUNNER_TEMP = join(SCRATCH, "runner-temp");
+const OUTSIDE = join(SCRATCH, "outside");
+mkdirSync(join(RUNNER_TEMP, "opencode"), { recursive: true });
+mkdirSync(OUTSIDE);
+const AUTH_PATH = join(RUNNER_TEMP, "opencode", "auth.json");
+writeFileSync(AUTH_PATH, "{}");
+process.env.RUNNER_TEMP = RUNNER_TEMP;
+afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
 
 const state = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
@@ -130,7 +143,47 @@ describe("runCodexWriteback — the write path", () => {
     arrangeRefreshed();
     await settle();
 
-    expect(fs.readFileSync).toHaveBeenCalledWith(AUTH_PATH, "utf8");
+    expect(fs.readFileSync).toHaveBeenCalledWith(realpathSync(AUTH_PATH), "utf8");
+  });
+});
+
+describe("runCodexWriteback — a saved path that is not ours is never read", () => {
+  it("refuses an auth path outside RUNNER_TEMP and the data dir, without reading or writing", async () => {
+    const stray = join(OUTSIDE, "auth.json");
+    writeFileSync(stray, "{}");
+    gha.getState.mockReturnValue(state({ authPath: stray }));
+
+    expect(await settle()).toBe("untrusted-path");
+    expect(fs.readFileSync).not.toHaveBeenCalled();
+    expect(cloud.cloudFetch).not.toHaveBeenCalled();
+    expect(gha.warning).toHaveBeenCalledWith(expect.stringContaining("outside"));
+  });
+
+  it("refuses a symlink under RUNNER_TEMP that leads out of it", async () => {
+    const stray = join(OUTSIDE, "secret.json");
+    writeFileSync(stray, "{}");
+    const link = join(RUNNER_TEMP, "link.json");
+    symlinkSync(stray, link);
+    gha.getState.mockReturnValue(state({ authPath: link }));
+
+    expect(await settle()).toBe("untrusted-path");
+    expect(fs.readFileSync).not.toHaveBeenCalled();
+    expect(cloud.cloudFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a relative path", async () => {
+    gha.getState.mockReturnValue(state({ authPath: "opencode/auth.json" }));
+
+    expect(await settle()).toBe("untrusted-path");
+    expect(fs.readFileSync).not.toHaveBeenCalled();
+  });
+
+  it("treats a missing file under RUNNER_TEMP as nothing to write back, without reading", async () => {
+    gha.getState.mockReturnValue(state({ authPath: join(RUNNER_TEMP, "opencode", "gone.json") }));
+
+    expect(await settle()).toBe("auth-file-missing");
+    expect(fs.readFileSync).not.toHaveBeenCalled();
+    expect(gha.warning).not.toHaveBeenCalled();
   });
 });
 

@@ -29,6 +29,8 @@ import { PRODUCT_NAME } from "#app/brand";
 import { detectCodexRefresh } from "#app/utils/agent/codexRefreshDetect";
 import { cloudFetch } from "#app/utils/cloud/cloudFetchCore";
 import * as core from "#app/utils/github/ghaCore";
+import { runnerEnv } from "#app/utils/processEnv";
+import { ARKWARDEN_DATA_DIR, resolveInside } from "#app/utils/setup/stateGuard";
 
 /**
  * What the write-back did. Every value except `persisted` is a no-op — the
@@ -39,6 +41,7 @@ export type CodexWritebackOutcome =
   | "no-state"
   | "malformed-state"
   | "incomplete-state"
+  | "untrusted-path"
   | "auth-file-missing"
   | "auth-file-unreadable"
   | "unchanged"
@@ -78,13 +81,28 @@ export async function runCodexWriteback(): Promise<CodexWritebackOutcome> {
     return "incomplete-state";
   }
 
+  // The saved path is re-checked, not trusted: it must resolve (symlinks followed) under
+  // RUNNER_TEMP or the engine's data dir, or it is never read. The main step only ever
+  // writes auth.json to the data dir (CI) or the user's home (local, where there is no post hook).
+  const inside = resolveInside(state.authPath, [runnerEnv.RUNNER_TEMP, ARKWARDEN_DATA_DIR]);
+  if (!inside.ok && inside.reason === "outside") {
+    core.warning(
+      "codex post-hook: saved auth path is outside the runner temp and data dirs — skipping",
+    );
+    return "untrusted-path";
+  }
+  if (!inside.ok) {
+    core.info(`codex post-hook: ${state.authPath} not found — nothing to write back`);
+    return "auth-file-missing";
+  }
+
   // ONE read, and only ENOENT means there is nothing to write back. A separate
   // `existsSync` first reads EACCES (a directory another runner user owns, a
   // chmod 700 parent) as "not found" and logs it at info level, so a rotated
   // refresh chain was lost with nothing to say why.
   let authFileContent: string;
   try {
-    authFileContent = readFileSync(state.authPath, "utf8");
+    authFileContent = readFileSync(inside.real, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       core.info(`codex post-hook: ${state.authPath} not found — nothing to write back`);
