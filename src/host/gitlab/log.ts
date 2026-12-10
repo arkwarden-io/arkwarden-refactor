@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { CiLog } from "#app/host/types";
 
@@ -27,6 +27,16 @@ export function neutralizeControl(text: string): string {
   return text.replace(UNSAFE_ESC, "");
 }
 
+/**
+ * Writes a file in the checkout, which the merge request supplies: whatever is at the path (a
+ * committed file, or a symbolic link that would send the write elsewhere) is removed first, and the
+ * file is created afresh, failing rather than following a link that appears in between.
+ */
+export function writeOwnFile(path: string, text: string): void {
+  rmSync(path, { force: true });
+  writeFileSync(path, text, { encoding: "utf8", flag: "wx" });
+}
+
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export interface GitLabLogOptions {
@@ -50,7 +60,7 @@ export class GitLabLog implements CiLog {
     }
     this.outputsPath = options.outputsPath;
     this.write = options.write ?? ((line) => console.log(line));
-    this.writeFile = options.writeFile ?? ((path, text) => writeFileSync(path, text, "utf8"));
+    this.writeFile = options.writeFile ?? writeOwnFile;
   }
 
   info(message: string): void {

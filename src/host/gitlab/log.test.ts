@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GitLabLog, neutralizeControl } from "#app/host/gitlab/log";
+import { GitLabLog, neutralizeControl, writeOwnFile } from "#app/host/gitlab/log";
 
 const ESC = String.fromCharCode(27);
 
@@ -63,5 +66,23 @@ describe("GitLabLog", () => {
     const { lines, log } = logger();
     log.uploadSummary("/builds/p/report.md");
     expect(lines[0]).toContain("/builds/p/report.md");
+  });
+});
+
+describe("writeOwnFile", () => {
+  it("replaces a committed symbolic link instead of writing through it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "akw-gl-"));
+    try {
+      const outside = join(dir, "outside.txt");
+      writeFileSync(outside, "untouched");
+      const path = join(dir, "arkwarden.env");
+      symlinkSync(outside, path);
+      writeOwnFile(path, "findings_gate=failed\n");
+      expect(readFileSync(outside, "utf8")).toBe("untouched");
+      expect(lstatSync(path).isSymbolicLink()).toBe(false);
+      expect(readFileSync(path, "utf8")).toBe("findings_gate=failed\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

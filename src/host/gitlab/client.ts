@@ -235,7 +235,7 @@ export class GitLabClient implements GitHostClient {
       this.mrPath(number, `/discussions/${discussion}/notes`),
       {},
       {
-        body: cap(body),
+        body: cap(inert(body)),
       },
     );
   }
@@ -443,7 +443,18 @@ function withMarkers(
   const markers = Object.entries(properties ?? {}).map(
     ([key, value]) => `<!-- ${PRODUCT_SLUG}:prop key=${enc(key)} value=${enc(value)} -->`,
   );
-  return cap(markers.length === 0 ? body : `${body}\n\n${markers.join("\n")}`);
+  const text = inert(body);
+  return cap(markers.length === 0 ? text : `${text}\n\n${markers.join("\n")}`);
+}
+
+/**
+ * Makes text from the merge request inert in a note. GitLab runs a quick action (`/approve`,
+ * `/merge`, `/label`) for a line that starts with `/`, with the rights of the token that posts the
+ * note, so a zero-width space goes in front of such a line. An HTML comment opened in the text could
+ * hide the rest of the note, so `<!--` is escaped; the markers are added after this.
+ */
+export function inert(body: string): string {
+  return body.replace(/<!--/g, "&lt;!--").replace(/^(\s*)\//gm, "$1\u200b/");
 }
 
 /** Cuts a body at the API limit. Markers sit at the end, so a cut body loses them: callers shorten first. */

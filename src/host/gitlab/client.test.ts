@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { GitLabClient, type GitLabClientOptions } from "#app/host/gitlab/client";
+import { GitLabClient, type GitLabClientOptions, inert } from "#app/host/gitlab/client";
 import { AnchorNotInDiffError, HostApiError } from "#app/host/types";
 
 /**
@@ -443,5 +443,15 @@ describe("GitLabClient errors and limits", () => {
     const { client: c } = client({});
     await expect(c.getPullRequest(0)).rejects.toThrow(/not a valid id/);
     await expect(c.getPullRequest(1.5)).rejects.toThrow(/not a valid id/);
+  });
+});
+
+describe("inert", () => {
+  it("stops a line from running a GitLab quick action and an HTML comment from hiding the note", () => {
+    const body = inert("finding\n/approve\n  /merge\nsee a/b\n<!-- hidden");
+    expect(body).not.toMatch(/^\s*\//m);
+    expect(body).toContain("​/approve");
+    expect(body).toContain("see a/b");
+    expect(body).not.toContain("<!--");
   });
 });

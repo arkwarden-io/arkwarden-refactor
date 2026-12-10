@@ -37,6 +37,8 @@ arkwarden-findings-gate:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   before_script:
+    # A committed arkwarden.env or report must never be published as this job's output.
+    - rm -f arkwarden.env arkwarden-findings-gate.md
     - |
       set -euo pipefail
       apt-get update -qq

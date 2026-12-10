@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GateReport } from "#app/host/azureDevOps/gateReport";
 import type { Env } from "#app/host/env";
 import { GitLabClient, type GitLabClientOptions } from "#app/host/gitlab/client";
 import { gitlabCiContext } from "#app/host/gitlab/context";
-import { GitLabLog, OUTPUTS_FILE } from "#app/host/gitlab/log";
+import { GitLabLog, OUTPUTS_FILE, writeOwnFile } from "#app/host/gitlab/log";
 import type { CiLog, GitHostClient } from "#app/host/types";
 
 /**
@@ -73,10 +72,7 @@ export async function reportGateToGitLab(
   log.setOutput("concerns", String(report.concerns));
 
   const summaryPath = join(ctx.tempDir, SUMMARY_FILE);
-  (deps.writeFile ?? ((path, text) => writeFileSync(path, text, "utf8")))(
-    summaryPath,
-    report.markdown,
-  );
+  (deps.writeFile ?? writeOwnFile)(summaryPath, report.markdown);
   log.uploadSummary(summaryPath);
 
   if (report.verdict === "fail") log.error(report.line);
