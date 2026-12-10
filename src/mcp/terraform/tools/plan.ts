@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { type } from "arktype";
 import { isGuardedModeName, partitionStatefulDestroy, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { redactForModel } from "#app/mcp/terraform/egressRedaction";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
@@ -268,6 +270,16 @@ const realRunners: PlanRunners = { planOneRoot, hasCloudCredentials };
 
 export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = realRunners) {
   const cwd = ctx.payload.cwd ?? process.cwd();
+  // plan runs what the agent wrote, with the cloud credentials, and its output goes back to the
+  // model: once the run has read text from somebody without write access that text may be
+  // steering the code it just wrote, so the way plan is refused is the way an outward write is
+  assertNoOutsiderText(
+    ctx.toolState,
+    "terraform_plan",
+    "`terraform plan` runs the workspace's code with this run's cloud credentials and shows the " +
+      "model what it printed; it does not run for the rest of this run. The push-time destroy gate " +
+      "still reads the diff. Ask a maintainer to start a new run if a plan is needed.",
+  );
   // plan loads the tree's providers and evaluates its data sources (`external`
   // runs any program), with every cloud credential in its environment: never on
   // a tree the engine does not trust. Checked before the credentials, so the
@@ -416,7 +428,11 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     .map((p) =>
       ran.length > 1 ? `### Root: ${p.dir}\n${p.outcome.planText}` : p.outcome.planText,
     );
-  const planText = planTextParts.length ? planTextParts.join("\n\n").slice(0, 20_000) : undefined;
+  // scrubbed BEFORE the cut, so a secret is never left half-visible at the edge; the text goes to
+  // the model, and plan code (a `data "external"`, a provider) can put an env value in an attribute
+  const planText = planTextParts.length
+    ? redactForModel(planTextParts.join("\n\n")).slice(0, 20_000)
+    : undefined;
   const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome.stabilityReason;
 
   // deterministic escalation to human review.

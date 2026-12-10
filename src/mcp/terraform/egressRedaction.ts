@@ -137,6 +137,20 @@ export function redactEgress<T extends string | null | undefined>(text: T): T {
   return (typeof text === "string" ? redactSecrets(text) : text) as T;
 }
 
+/**
+ * Text that leaves a tool for the model (a plan's human-readable output): secret-shaped
+ * substrings masked and the value of every credential-named assignment replaced, since a
+ * provider need not mark such a value sensitive. Errs toward masking too much.
+ */
+export function redactForModel(text: string): string {
+  // a changed attribute reads `"old" -> "new"`: the mask took the old value, the new one follows it
+  const masked = maskCredentialAssignments(text).replace(
+    /"\*\*\*"\s*->\s*"(?:[^"\\\n]|\\.)*"/g,
+    '"***" -> "***"',
+  );
+  return redactEgress(masked);
+}
+
 /** The flagged source line(s), dropped for a secret finding and scrubbed otherwise. */
 export function snippetForEgress(
   c: Pick<Concern, "source" | "rule_id" | "code_snippet">,

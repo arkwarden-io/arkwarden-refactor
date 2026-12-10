@@ -394,6 +394,40 @@ describe("runPlan (injected runners)", () => {
     });
   });
 
+  it("refuses to run once the run has read text from somebody without write access", async () => {
+    const planOneRoot = vi.fn(async () => ({ ran: true, summary: summary(), stable: true }));
+    const ctx = makeCtx({ untrustedTextReason: "it read an issue from an outsider" });
+    await expect(runPlan(ctx, runners({ planOneRoot }))).rejects.toThrow(
+      /terraform_plan blocked: it read an issue from an outsider/,
+    );
+    expect(planOneRoot).not.toHaveBeenCalled();
+  });
+
+  it("scrubs secrets out of the plan text it hands the model", async () => {
+    const text = [
+      "  # aws_db_instance.main will be updated in-place",
+      '      ~ password            = "hunter2-literal" -> "correct-horse-battery"',
+      '      ~ engine_version      = "15.3" -> "15.4"',
+      "      + token               = ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+    ].join("\n");
+    const result = await runPlan(
+      makeCtx(),
+      runners({
+        planOneRoot: async () => ({
+          ran: true,
+          summary: summary({ change: 1 }),
+          stable: true,
+          planText: text,
+        }),
+      }),
+    );
+    expect(result.plan_text).toContain("engine_version");
+    expect(result.plan_text).toContain("15.4");
+    expect(result.plan_text).not.toContain("hunter2-literal");
+    expect(result.plan_text).not.toContain("correct-horse-battery");
+    expect(result.plan_text).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+  });
+
   it("aggregates a clean plan and records blast tier + idempotency on toolState", async () => {
     const ctx = makeCtx();
 
