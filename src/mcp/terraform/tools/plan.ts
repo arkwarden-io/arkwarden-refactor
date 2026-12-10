@@ -1,7 +1,8 @@
-import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, rmSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
-import { isGuardedModeName, partitionStatefulDestroy, runMode } from "#app/mcp/guardrails";
+import { isGuardedModeName, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -9,16 +10,19 @@ import { redactForModel } from "#app/mcp/terraform/egressRedaction";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
-  aggregatePlans,
-  classifyDestructive,
   comparePlanStability,
-  computeBlastRadius,
   isPureMovePlan,
   type PlanSummary,
   parseTerraformPlanFile,
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
+import {
+  bundleBindingProblem,
+  bundleRootFacts,
+  parsePlanBundle,
+} from "#app/mcp/terraform/planBundle";
+import { judgePlans } from "#app/mcp/terraform/planJudgement";
 import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
 import {
   planTreeFingerprint,
@@ -26,13 +30,13 @@ import {
   workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { runTfAsync } from "#app/mcp/terraform/subprocess";
+import { run, runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { skipResult } from "#app/mcp/terraform/types";
 import { noteModulesFetched } from "#app/mcp/thirdPartyText";
 import { FEDERATION_ENV_NAMES } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
-import { readRawEnv } from "#app/utils/processEnv";
+import { actionEnv, readRawEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
@@ -340,6 +344,22 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
       outcome: await runners.planOneRoot(r.absDir, creds, ctx.tmpdir, initUpgradeFor(ctx)),
     });
   }
+  return reportPlan(ctx, cwd, perRoot, "executed");
+}
+
+/**
+ * Everything that follows a plan: the per-root outcomes are aggregated, judged
+ * ([[judgePlans]]), RECORDED in the run's session for the push-time and proof gates,
+ * and turned into the tool's answer. The one path for both sources of a plan — one
+ * run here ("executed") and one a credentials job handed over ("bundle") — so the
+ * session and the answer are the same whichever it was.
+ */
+async function reportPlan(
+  ctx: LocalToolContext,
+  cwd: string,
+  perRoot: { dir: string; outcome: RootPlanOutcome }[],
+  source: "executed" | "bundle",
+) {
   const ran = perRoot.filter((p) => p.outcome.ran);
   if (ran.length === 0) {
     // every root skipped — surface the first reason (e.g. not installed / init failed).
@@ -357,9 +377,11 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     summary: p.outcome.summary!,
     stable: p.outcome.stable!,
   }));
-  const agg = aggregatePlans(rootPlans);
-  const classified = classifyDestructive(agg.destructive);
-  const blastRadius = computeBlastRadius(agg.changed);
+  const allowReplace = ctx.payload.allowReplace ?? [];
+  const { agg, classified, blastRadius, blockedDestructive, escalationReasons } = judgePlans(
+    rootPlans,
+    allowReplace,
+  );
   // record the UNION across roots so the push-time destroy-block guardrail
   // blocks if ANY root would destroy/replace a stateful resource.
   const session = scanSessionOf(ctx.toolState);
@@ -374,11 +396,6 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // round-trip rather than discovering the block at push. `push_will_block`
   // is the same predicate the guardrail uses (guarded mode + uncovered
   // stateful destroy); read-only modes never push, so it is false there.
-  const allowReplace = ctx.payload.allowReplace ?? [];
-  const { blocked: blockedDestructive } = partitionStatefulDestroy(
-    classified.stateful,
-    allowReplace,
-  );
   const pushWillBlock = isGuardedModeName(runMode(ctx)) && blockedDestructive.length > 0;
   // record the blast tier + idempotency for the confidence label.
   session.lastBlastTier = blastRadius.tier;
@@ -443,6 +460,9 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // contemporaneous with it: a plan produced before terraform_provider_upgrade
   // ran describes the pre-migration configuration and proves nothing about it.
   session.planFollowedUpgradeDetection = session.upgradeIntent !== undefined;
+  // where this plan came from: a plan handed over by a credentials job cannot be re-run in this
+  // job, so once the tree moves on from it the push-time destroy gate reads the git diff instead
+  session.lastPlanFromBundle = source === "bundle";
 
   // per-root human-readable plans, headed by root, for the PR <details>.
   const planTextParts = ran
@@ -457,19 +477,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     : undefined;
   const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome.stabilityReason;
 
-  // deterministic escalation to human review.
-  const escalationReasons: string[] = [];
-  if (blastRadius.tier === "high") {
-    escalationReasons.push(
-      `high blast radius (${blastRadius.resourceCount} resources / ${blastRadius.modules.length} modules)`,
-    );
-  }
-  if (classified.stateful.length > 0) {
-    escalationReasons.push(
-      `${classified.stateful.length} stateful resource(s) would be destroyed/replaced`,
-    );
-  }
-  if (!agg.idempotent) escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
+  // deterministic escalation to human review (the reasons come from judgePlans).
   // sticky: a later clean plan of an edited tree does not clear what an earlier one found
   session.escalation = {
     ...session.escalation,
@@ -530,11 +538,93 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   });
 }
 
+/** The largest bundle read: it is parsed whole, so one far beyond this is a hole, not a bundle. */
+const MAX_BUNDLE_BYTES = 256 * 1024 * 1024;
+
+/** the answer when no plan can be had in this job; one code, whatever the reason. */
+function planInCredentialsJob(why: string) {
+  return skipResult(
+    "plan_in_credentials_job",
+    "terraform_plan did not run terraform: in an Action run the plan is taken by a separate job that " +
+      "holds the cloud role (`plan-bundle`) and judged by a `plan-verdict` job, so this job holds no cloud " +
+      `credentials and plans nothing. ${why} The push-time destroy gate reads the git diff instead, and a ` +
+      "pull request opened from a run with no plan of its tree is a draft until the verdict job passes. " +
+      "Do not call terraform_plan again.",
+  );
+}
+
+/**
+ * `terraform_plan` in an Action run. It NEVER executes terraform, whatever credentials
+ * are in the environment: a plan needs a cloud role, and the agent job must not hold one.
+ *
+ * What it can do is read the plan another job took. When the workflow supplied a plan
+ * bundle (`$ARKWARDEN_PLAN_BUNDLE_PATH`, written by `plan-bundle` in the credentials
+ * job) AND the bundle was taken of this very checkout (same commit, same tree
+ * fingerprint), it fills the same session fields a plan run here would and returns the
+ * same answer, without `plan_text` (the bundle carries redacted structure, not the
+ * rendered plan). Otherwise it skips with `plan_in_credentials_job` and records nothing:
+ * a bundle of other code says nothing about this code, and an earlier plan's facts are
+ * left as they were.
+ *
+ * No outsider-text or untrusted-tree refusal applies: nothing from the tree is executed
+ * and nothing is read from it but the files the fingerprint covers.
+ */
+async function runPlanFromBundle(ctx: LocalToolContext) {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  const configured = actionEnv.ARKWARDEN_PLAN_BUNDLE_PATH;
+  if (!configured) return planInCredentialsJob("No plan bundle was supplied to this job.");
+  let bundle: ReturnType<typeof parsePlanBundle>;
+  try {
+    const path = resolve(cwd, configured);
+    if (statSync(path).size > MAX_BUNDLE_BYTES) throw new Error("the plan bundle is far too large");
+    bundle = parsePlanBundle(readFileSync(path, "utf8"));
+  } catch (error) {
+    // the kind of problem only: a parser message can quote the document
+    const why =
+      error instanceof SyntaxError ? "the plan bundle is not valid JSON" : errorMessage(error);
+    return planInCredentialsJob(`The plan bundle could not be used (${why}).`);
+  }
+  const head = run("git", ["rev-parse", "HEAD"], cwd);
+  const binding = bundleBindingProblem(bundle, {
+    sha: head.status === 0 && head.stdout.trim() ? head.stdout.trim() : undefined,
+    fingerprint: planTreeFingerprint(cwd),
+  });
+  if (binding !== undefined)
+    return planInCredentialsJob(`The plan bundle does not apply: ${binding}.`);
+
+  const perRoot: { dir: string; outcome: RootPlanOutcome }[] = bundle.roots.map((root) => ({
+    dir: root.dir,
+    outcome: { ran: true, ...bundleRootFacts(root) },
+  }));
+  // a root the working tree has and the bundle does not is a root nobody planned: say so, so the
+  // push-time gate reads the git diff for it
+  for (const r of resolveRoots(cwd)) {
+    const dir = r.relDir || ".";
+    if (!perRoot.some((p) => p.dir === dir)) {
+      perRoot.push({ dir, outcome: { ran: false, skipReason: "not covered by the plan bundle" } });
+    }
+  }
+  return reportPlan(ctx, cwd, perRoot, "bundle");
+}
+
+/**
+ * The plan for this run: executed here when the surface is a local session on a tree its
+ * operator trusts (`planExecutes`, set only by the local server), read from a bundle
+ * otherwise. Absent the flag, nothing is executed.
+ */
+export async function runPlanForRun(ctx: LocalToolContext, runners?: PlanRunners) {
+  return ctx.planExecutes === true ? runPlan(ctx, runners) : runPlanFromBundle(ctx);
+}
+
 export function TerraformPlanTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_plan",
     description:
-      "Run `terraform plan` and report the planned change summary (resources to add / change / destroy), " +
+      "Report the planned change of the tree: in a local session (`--trust-tree`) it RUNS `terraform plan`; in an " +
+      "Action run it NEVER runs terraform (the job holds no cloud credentials) and reads the plan bundle a separate " +
+      "credentials job took of this exact commit and tree, answering the same fields without `plan_text`, or skipping " +
+      "with `plan_in_credentials_job` when there is none (the skip is final: do not call it again; the " +
+      "pull request opens as a draft and a verdict job judges the plan). What it reports: the planned change summary (resources to add / change / destroy), " +
       "any resource that would be DESTROYED or REPLACED, a blast-radius score (how much the fix touches), " +
       "and a plan-stability check (a second plan must match the first — a perpetual-diff smell otherwise). " +
       "Opt-in and degrades green — it auto-skips (returns `ran: false`, never fails the run) when no cloud " +
@@ -552,6 +642,6 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
       "zero add/change/destroy) — if a modularization PR's plan is NOT refactor_safe, fix the moved blocks " +
       "rather than accepting resource churn.",
     parameters: TerraformPlanParams,
-    execute: execute(async () => runPlan(ctx)),
+    execute: execute(async () => runPlanForRun(ctx)),
   });
 }

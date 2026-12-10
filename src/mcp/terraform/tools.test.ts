@@ -1081,6 +1081,9 @@ describe("TerraformEmitSarifTool", () => {
 });
 
 describe("TerraformPlanTool", () => {
+  // the local stdio surface: the one place the tool executes terraform (an Action run reads a bundle)
+  const executes = <T extends object>(ctx: T): T => ({ ...ctx, planExecutes: true });
+
   const CRED_KEYS = [
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
@@ -1126,7 +1129,7 @@ describe("TerraformPlanTool", () => {
   ].join("\n");
 
   it("auto-skips when no cloud credentials are detected", async () => {
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
+    const result = await runTool(TerraformPlanTool(executes(makeCtx(makeDir({ "main.tf": "x" })))));
     expect(result).toMatchObject({
       ok: false,
       code: "no_cloud_credentials",
@@ -1137,7 +1140,7 @@ describe("TerraformPlanTool", () => {
   it("auto-skips when terraform is not installed", async () => {
     process.env.AWS_ACCESS_KEY_ID = "akia";
     dispatch = () => MISSING;
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
+    const result = await runTool(TerraformPlanTool(executes(makeCtx(makeDir({ "main.tf": "x" })))));
     expect(result).toMatchObject({
       ok: false,
       code: "terraform_not_installed",
@@ -1150,7 +1153,7 @@ describe("TerraformPlanTool", () => {
       cmd === "terraform" && args[0] === "init"
         ? { status: 1, stderr: "backend init error" }
         : MISSING;
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
+    const result = await runTool(TerraformPlanTool(executes(makeCtx(makeDir({ "main.tf": "x" })))));
     expect(result).toMatchObject({ ok: false, code: "terraform_init_failed" });
     expect(result.detail).toMatch(/backend init error/);
   });
@@ -1162,7 +1165,7 @@ describe("TerraformPlanTool", () => {
       if (cmd === "terraform" && args[0] === "plan") return { status: 1, stderr: "no backend" };
       return MISSING;
     };
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
+    const result = await runTool(TerraformPlanTool(executes(makeCtx(makeDir({ "main.tf": "x" })))));
     expect(result).toMatchObject({ ok: false, code: "terraform_plan_failed" });
   });
 
@@ -1183,7 +1186,7 @@ describe("TerraformPlanTool", () => {
     };
     const ctx = makeCtx(makeDir({ "main.tf": "x" }));
 
-    const result = await runTool(TerraformPlanTool(ctx));
+    const result = await runTool(TerraformPlanTool(executes(ctx)));
 
     expect(result).toMatchObject({
       ok: true,
@@ -1251,7 +1254,7 @@ describe("TerraformPlanTool", () => {
     };
     const ctx = makeCtx(makeDir({ "main.tf": "x" }));
 
-    const result = await runTool(TerraformPlanTool(ctx));
+    const result = await runTool(TerraformPlanTool(executes(ctx)));
 
     expect(result).toMatchObject({
       ran: true,
@@ -1287,7 +1290,7 @@ describe("TerraformPlanTool", () => {
     };
     const ctx = makeCtx(cwd);
 
-    const result = await runTool(TerraformPlanTool(ctx));
+    const result = await runTool(TerraformPlanTool(executes(ctx)));
 
     expect(result).toMatchObject({
       ran: true,

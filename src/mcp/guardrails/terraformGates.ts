@@ -310,7 +310,13 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
 export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const session = scanSessionOf(ctx.toolState);
-  const planned = session.plannedDestroy;
+  // A plan a credentials job handed over cannot be re-run in this job, so once the tree moved on
+  // from the one it described it is not evidence about what is being pushed, and the "re-run
+  // terraform_plan" below could never be done. The git diff answers instead, as when no plan ran.
+  const planned =
+    session.lastPlanFromBundle && !planDescribesPushedTree(session)
+      ? undefined
+      : session.plannedDestroy;
   const allow = resolveAllowReplace(ctx);
 
   if (planned && planned.stateful.length > 0) {

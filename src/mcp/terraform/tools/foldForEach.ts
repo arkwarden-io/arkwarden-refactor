@@ -16,7 +16,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { arkwardenImportFolder, type Folder, type FoldGroup } from "#app/mcp/terraform/folder";
 import { blame, describeChanges, foldSummary } from "#app/mcp/terraform/foldPlan";
-import { runPlan } from "#app/mcp/terraform/tools/plan";
+import { runPlanForRun } from "#app/mcp/terraform/tools/plan";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 
@@ -51,7 +51,7 @@ export interface FoldRunners {
 
 const realRunners: FoldRunners = {
   folder: arkwardenImportFolder(),
-  plan: (ctx) => runPlan(ctx),
+  plan: (ctx) => runPlanForRun(ctx),
 };
 
 type PathPolicyContext = Parameters<typeof resolveAllowedPaths>[0];

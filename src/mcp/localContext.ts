@@ -79,6 +79,11 @@ export interface LocalToolContext {
   >;
   toolState: ToolState;
   tmpdir: string;
+  /** `terraform_plan` may EXECUTE terraform here, with the ambient cloud credentials. Set only by
+   *  the local stdio server, whose operator pointed it at their own tree on their own machine.
+   *  Absent everywhere else — the Action's context never carries it — and absent means the plan
+   *  tool executes nothing and reads a bundle another job took (see `runPlanFromBundle`). */
+  planExecutes?: boolean | undefined;
   /** resolved upstream model specifier driving this run's agent (e.g.
    * "anthropic/claude-opus-4-8"). The Action's full `ToolContext` carries it
    * (structurally assignable); a local `arkwarden-refactor mcp` session has no agent of

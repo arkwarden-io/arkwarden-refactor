@@ -675,6 +675,43 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
     const DB = 'resource "aws_db_instance" "main" {\n  engine = "postgres"\n}';
     const SG = 'resource "aws_security_group" "web" {\n  name = "x"\n}';
 
+    describe("a plan a credentials job handed over, once the tree has moved on", () => {
+      const handedOver = (fingerprint: string | undefined) =>
+        ({
+          toolState: {
+            selectedMode: REMEDIATE_MODE,
+            initialHead: { kind: "branch", name: "main" },
+            scanSession: {
+              lastPlanFromBundle: true,
+              plannedDestroy: statefulDestroy,
+              lastPlanFingerprint: fingerprint,
+            },
+          },
+          payload: { allowReplace: [] },
+        }) as unknown as ToolContext;
+
+      it("is no longer evidence: its stateful verdict is dropped and the diff answers", () => {
+        withTrees({ "sg.tf": SG }, { "sg.tf": SG });
+        // the agent fixed what the plan flagged and edited since; it cannot re-plan in this job
+        expect(() =>
+          assertNoBlockedDestroy(handedOver("fingerprint-of-an-earlier-tree")),
+        ).not.toThrow();
+      });
+
+      it("still blocks a stateful block the diff removes", () => {
+        withTrees({ "db.tf": DB }, { "db.tf": "" });
+        expect(() => assertNoBlockedDestroy(handedOver("fingerprint-of-an-earlier-tree"))).toThrow(
+          /aws_db_instance\.main/,
+        );
+      });
+
+      it("keeps standing when the tree is the one the plan described", () => {
+        expect(() => assertNoBlockedDestroy(handedOver(CURRENT_TREE))).toThrow(
+          /DESTROY or REPLACE 1 stateful/,
+        );
+      });
+    });
+
     it("refuses deleting a stateful resource block", () => {
       withTrees({ "db.tf": DB, "sg.tf": SG }, { "db.tf": "", "sg.tf": SG });
       expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);

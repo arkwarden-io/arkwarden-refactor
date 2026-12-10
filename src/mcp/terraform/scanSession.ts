@@ -368,6 +368,11 @@ export interface ScanSession {
   // top). Read by the push-time destroy gate, which derives the
   // removed-resource answer from git for every directory the plan did not cover.
   lastPlanRoots?: { planned: string[]; all: string[] };
+  // the last plan was read from a bundle a credentials job handed over, not run here. Such a
+  // plan cannot be re-run in this job, so once the tree moves on from the one it described the
+  // push-time destroy gate stops treating it as evidence and reads the git diff instead (a plan
+  // run here is re-run on the final tree, which is what that gate asks for).
+  lastPlanFromBundle?: boolean;
   // the create/delete pairing the last plan implied, with a fingerprint of the
   // tree that plan SAW. Set by terraform_plan (per root, then concatenated);
   // read by terraform_equivalence_check, which folds it into the verdict only

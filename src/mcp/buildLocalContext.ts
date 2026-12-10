@@ -98,5 +98,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
     },
     toolState: initToolState({ progressComment: undefined }),
     tmpdir: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-mcp-`)),
+    // the one surface where terraform_plan executes terraform: the operator's own tree, machine and
+    // credentials, and only once they passed --trust-tree (runPlan refuses an untrusted tree)
+    planExecutes: true,
   };
 }
