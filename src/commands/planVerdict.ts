@@ -5,6 +5,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { GitHubClient } from "#app/host/github/client";
 import { NEEDS_HUMAN_LABEL } from "#app/mcp/guardrails/requiredLabels";
+import { isEngineBot } from "#app/mcp/outsiderText";
 import { parsePlanBundle } from "#app/mcp/terraform/planBundle";
 import { buildVerdict, VERDICT_MARKER, verdictMarkdown } from "#app/mcp/terraform/planVerdict";
 import { createOctokit, type OctokitWithPlugins } from "#app/utils/github/github";
@@ -167,7 +168,15 @@ async function post(input: {
       issue_number: input.pr,
       per_page: 100,
     })
-  ).find((c) => typeof c.body === "string" && c.body.includes(VERDICT_MARKER));
+  ).find(
+    (c) =>
+      typeof c.body === "string" &&
+      c.body.includes(VERDICT_MARKER) &&
+      // only a comment the engine's own identity wrote: the marker is public, so anybody could
+      // plant one and have it edited
+      c.user?.type === "Bot" &&
+      isEngineBot(c.user.login),
+  );
   if (existing) {
     await octokit.rest.issues.updateComment({
       ...coords,

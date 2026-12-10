@@ -135,8 +135,14 @@ describe("plan-verdict --post", () => {
       ...over,
     },
   });
+  const ENGINE = { login: "github-actions[bot]", type: "Bot" };
+  const ME_NOT = { login: "mallory", type: "User" };
   const fake = (
-    over: { head?: Record<string, unknown>; existing?: { id: number; body: string }[] } = {},
+    over: {
+      head?: Record<string, unknown>;
+      existing?: { id: number; body: string; user?: { login: string; type: string } }[];
+      headAfter?: string;
+    } = {},
   ) => {
     const calls: Record<string, any[]> = {};
     const rec = (name: string, result: unknown = {}) =>
@@ -147,10 +153,21 @@ describe("plan-verdict --post", () => {
     const octokit = {
       rest: {
         pulls: {
-          get: rec(
-            "pulls.get",
-            pull(over.head ? { head: { ref: "x", sha: SHA, ...over.head } } : {}),
-          ),
+          get: (() => {
+            const first = rec(
+              "pulls.get",
+              pull(over.head ? { head: { ref: "x", sha: SHA, ...over.head } } : {}),
+            );
+            // a push lands after the first look at the pull request
+            return over.headAfter === undefined
+              ? first
+              : vi
+                  .fn()
+                  .mockImplementationOnce(first)
+                  .mockResolvedValue(
+                    pull({ head: { ref: "x", sha: over.headAfter, repo: { full_name: "o/r" } } }),
+                  );
+          })(),
         },
         issues: {
           listComments: "listComments",
@@ -188,13 +205,43 @@ describe("plan-verdict --post", () => {
   it("updates its earlier comment instead of posting another", async () => {
     const d = fake({
       existing: [
-        { id: 5, body: "<!-- arkwarden-plan-verdict -->\nold" },
-        { id: 6, body: "other" },
+        { id: 4, body: "<!-- arkwarden-plan-verdict -->\nplanted", user: ME_NOT },
+        { id: 5, body: "<!-- arkwarden-plan-verdict -->\nold", user: ENGINE },
+        { id: 6, body: "other", user: ENGINE },
       ],
     });
     await post(bundleFile([]), [], d);
     expect(d.calls.updateComment?.[0]).toMatchObject({ comment_id: 5 });
     expect(d.calls.createComment).toBeUndefined();
+  });
+
+  it("never edits a comment somebody else planted with the marker: it posts its own", async () => {
+    const d = fake({
+      existing: [
+        { id: 4, body: "<!-- arkwarden-plan-verdict -->\nplanted", user: ME_NOT },
+        {
+          id: 8,
+          body: "<!-- arkwarden-plan-verdict -->\nbot of another app",
+          user: { login: "evil-app[bot]", type: "Bot" },
+        },
+        { id: 9, body: "<!-- arkwarden-plan-verdict -->\nno author" },
+        {
+          id: 10,
+          body: "<!-- arkwarden-plan-verdict -->\nspoof",
+          user: { login: "github-actions", type: "User" },
+        },
+      ],
+    });
+    await post(bundleFile([]), [], d);
+    expect(d.calls.updateComment).toBeUndefined();
+    expect(d.calls.createComment).toHaveLength(1);
+  });
+
+  it("puts the status on the planned commit even when a push lands between the check and the post", async () => {
+    const d = fake({ headAfter: "e".repeat(40) });
+    await post(bundleFile([rc("aws_sqs_queue.q", ["create"])]), [], d);
+    expect(d.calls.createCommitStatus).toHaveLength(1);
+    expect(d.calls.createCommitStatus?.[0]).toMatchObject({ sha: SHA });
   });
 
   it("fails the status and labels needs-human on a fail verdict", async () => {
