@@ -600,6 +600,12 @@ export interface RunnerContext {
     | undefined;
   /** current per-turn aggregator; nullable between turns. */
   currentTurn: TurnAccumulator | null;
+  /**
+   * Set once this harness asked the server to abort the session (`abortServerTurn`). The server
+   * then publishes a `MessageAbortedError` `session.error` for the turn we cut off, possibly
+   * after the next turn has begun; that error is ours, not a failure of the turn that follows.
+   */
+  ownAbortRequested?: boolean | undefined;
   /** monotonic event count for diagnostics. */
   eventCount: number;
   /** last activity timestamp (event-stream silence detector). */
@@ -795,6 +801,10 @@ export async function dispatchEvent(
     const sessionID = event.properties.sessionID;
     if (sessionID !== ctx.orchestratorSessionID) return;
     const err = event.properties.error;
+    if (ctx.ownAbortRequested && err?.name === "MessageAbortedError") {
+      log.debug(`» ${ctx.label} ignoring the abort error from our own session.abort`);
+      return;
+    }
     const message = err ? extractErrorMessage(err) : "(no error payload)";
     if (ctx.currentTurn) ctx.currentTurn.sessionError = message;
     log.info(`» ${ctx.label} session error: ${message}`);
@@ -1073,6 +1083,7 @@ const SESSION_ABORT_TIMEOUT_MS = 5_000;
  * that cannot answer is no worse off than before.
  */
 async function abortServerTurn(ctx: RunnerContext): Promise<void> {
+  ctx.ownAbortRequested = true;
   const stopTimer = new AbortController();
   try {
     const timeout = sleep(SESSION_ABORT_TIMEOUT_MS, undefined, { signal: stopTimer.signal }).catch(
@@ -1083,6 +1094,30 @@ async function abortServerTurn(ctx: RunnerContext): Promise<void> {
     log.debug(`» opencode session abort failed: ${errorMessage(err)}`);
   } finally {
     stopTimer.abort();
+  }
+}
+
+/**
+ * Prompt for a transport retry once the server is known to hold the interrupted turn's user
+ * message: the task is already in the session, so repeating it would put it there twice and
+ * invite the model to redo work that was applied.
+ */
+export const TRANSPORT_RESUME_PROMPT =
+  "SESSION INTERRUPTED — the connection to the model server dropped during the previous turn, not because of anything you did. " +
+  "Continue the task from where you left off. Re-check the result of your last action before repeating it — it may or may not have completed.";
+
+/**
+ * Whether the server recorded a user message at or after `sinceMs`, i.e. accepted the prompt of
+ * the turn whose transport then failed. Fails toward `false`: resending the full task is the safe
+ * side of not knowing, a continue prompt for a task the session never received is not.
+ */
+async function promptWasAccepted(ctx: RunnerContext, sinceMs: number): Promise<boolean> {
+  try {
+    const resp = await ctx.client.session.messages({ sessionID: ctx.sessionID });
+    if (resp.error || !resp.data) return false;
+    return resp.data.some((m) => m.info.role === "user" && m.info.time.created >= sinceMs);
+  } catch {
+    return false;
   }
 }
 
@@ -1112,7 +1147,7 @@ export async function runPromptTurn(
   ctx.currentTurn = newTurn();
   const turn = ctx.currentTurn;
 
-  const part: TextPartInput = { type: "text", text: params.text };
+  let part: TextPartInput = { type: "text", text: params.text };
 
   // re-arm the pre-first-token budget for every turn: a resumed turn waits on
   // the provider exactly the way the first one does.
@@ -1139,6 +1174,11 @@ export async function runPromptTurn(
     assistant = undefined;
     returnedParts = undefined;
     networkError = null;
+    // a failed attempt's error and partial text belong to that attempt, not to the retry's
+    // verdict; tokens and cost stay, they were spent (and metered under this turn's quota key)
+    turn.sessionError = null;
+    turn.lastToolError = null;
+    turn.finalText = "";
     try {
       const response = await ctx.client.session.prompt(
         {
@@ -1178,6 +1218,10 @@ export async function runPromptTurn(
     // the first prompt may have reached the server before the connection failed:
     // stop it so the retry is the only turn running on the session.
     await abortServerTurn(ctx);
+    // the server may already hold the task: then say "continue", not the whole task again
+    if (await promptWasAccepted(ctx, turnStartMs)) {
+      part = { type: "text", text: TRANSPORT_RESUME_PROMPT };
+    }
   }
   const durationMs = performance.now() - start;
 

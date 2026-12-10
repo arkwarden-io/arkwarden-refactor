@@ -34,6 +34,7 @@ import {
   runPromptTurn,
   runTurnGuarded,
   startInnerActivityWatchdog,
+  TRANSPORT_RESUME_PROMPT,
 } from "#app/agents/opencode";
 import { ARKWARDEN_OPENCODE_GATE_PLUGIN_FILENAME } from "#app/agents/opencodePlugin";
 import { runPostRunRetryLoop } from "#app/agents/postRun";
@@ -1691,6 +1692,93 @@ describe("runPromptTurn", () => {
     expect(result.success).toBe(true);
     expect(order).toEqual(["prompt", "abort", "prompt"]);
     expect(client.session.abort).toHaveBeenCalledWith({ sessionID: ORCH_SESSION });
+  });
+
+  it("does not fail a retried turn that succeeded because of the abort error our own abort caused", async () => {
+    const client = makeClient();
+    const ctx = makeRunnerCtx(client);
+    client.session.prompt
+      .mockImplementationOnce(async () => {
+        // an error recorded during the first attempt, before the transport dropped
+        await dispatchEvent(ctx, sessionErrorEvent(ORCH_SESSION, { name: "UnknownError" }));
+        throw new Error("fetch failed: ECONNRESET");
+      })
+      .mockImplementationOnce(async () => {
+        // the server's reply to our session.abort, arriving during the retry
+        await dispatchEvent(ctx, sessionErrorEvent(ORCH_SESSION, { name: "MessageAbortedError" }));
+        return {
+          data: { info: assistantInfo(), parts: [sdkTextPart("recovered", ORCH_SESSION, 9)] },
+        };
+      });
+
+    const result = await runPromptTurn(ctx, {
+      text: "go",
+      model: sdkModel,
+      signal: new AbortController().signal,
+    });
+
+    expect(result).toMatchObject({ success: true, output: "recovered" });
+  });
+
+  it("still fails a turn on a real session error after a retry", async () => {
+    const client = makeClient();
+    const ctx = makeRunnerCtx(client);
+    client.session.prompt
+      .mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"))
+      .mockImplementationOnce(async () => {
+        await dispatchEvent(ctx, sessionErrorEvent(ORCH_SESSION, { name: "ProviderAuthError" }));
+        return { data: { info: assistantInfo(), parts: [] } };
+      });
+
+    const result = await runPromptTurn(ctx, {
+      text: "go",
+      model: sdkModel,
+      signal: new AbortController().signal,
+    });
+
+    expect(result).toMatchObject({ success: false, error: "session error: ProviderAuthError" });
+  });
+
+  it("re-posts the original task after a retry when the server never recorded the prompt", async () => {
+    const client = makeClient();
+    client.session.prompt
+      .mockRejectedValueOnce(new Error("fetch failed: ECONNREFUSED"))
+      .mockResolvedValueOnce({ data: { info: assistantInfo(), parts: [] } });
+    const ctx = makeRunnerCtx(client);
+
+    await runPromptTurn(ctx, {
+      text: "do the whole task",
+      model: sdkModel,
+      signal: new AbortController().signal,
+    });
+
+    const texts = client.session.prompt.mock.calls.map(
+      (call) => (call[0] as { parts: { text: string }[] }).parts[0]?.text,
+    );
+    expect(texts).toEqual(["do the whole task", "do the whole task"]);
+  });
+
+  it("sends a continue prompt, not the task again, when the server already holds the prompt", async () => {
+    const client = makeClient();
+    client.session.prompt
+      .mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"))
+      .mockResolvedValueOnce({ data: { info: assistantInfo(), parts: [] } });
+    client.session.messages.mockResolvedValue({
+      data: [{ info: { role: "user", time: { created: Date.now() + 1 } }, parts: [] }],
+    });
+    const ctx = makeRunnerCtx(client);
+
+    await runPromptTurn(ctx, {
+      text: "do the whole task",
+      model: sdkModel,
+      signal: new AbortController().signal,
+    });
+
+    const texts = client.session.prompt.mock.calls.map(
+      (call) => (call[0] as { parts: { text: string }[] }).parts[0]?.text,
+    );
+    expect(texts[0]).toBe("do the whole task");
+    expect(texts[1]).toBe(TRANSPORT_RESUME_PROMPT);
   });
 
   it("goes on with the retry when the server cannot abort the session", async () => {
