@@ -50,6 +50,9 @@ export async function runInstall(
       // build) is not stuck, and a kill must not reject the whole prep phase
       timeout: INSTALL_TIMEOUT_MS,
       activityTimeout: 0,
+      // host mode has no PID namespace to reap what a lifecycle script forked, so the
+      // timeout signals the whole process group
+      killGroup: true,
     });
     return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
   }
