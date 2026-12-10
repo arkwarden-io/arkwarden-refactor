@@ -17,7 +17,8 @@ import { githubContext } from "#app/utils/env";
  *    failure propagates. A progress line is a VIEW of the run; the report is the
  *    record. A feed that could fail a customer's CI would be a downgrade over
  *    having no feed at all.
- * 2. **Bounded.** At most {@link MAX_EVENTS} events per run reach the wire. A
+ * 2. **Bounded.** At most {@link MAX_EVENTS} events per run reach the wire, the last slot
+ *    reserved for the terminal event. A
  *    pathological agent loop calling `report_progress` in a cycle must not turn
  *    into unbounded rows in someone's database, and the cap is here rather than
  *    only server-side so the engine does not even generate the traffic.
@@ -90,7 +91,10 @@ export function emitActivity(
 ): number | null {
   const externalRunId = activityRunId();
   if (!externalRunId || !target.apiToken) return null;
-  if (state.seq >= MAX_EVENTS) {
+  // The last slot belongs to the terminal event: a run that spent the cap on progress lines
+  // must still close its own trail, or the dashboard shows it running until the staleness cutoff.
+  const terminal = event.phase === "completed" || event.phase === "failed";
+  if (state.seq >= (terminal ? MAX_EVENTS : MAX_EVENTS - 1)) {
     if (!state.capped) {
       state.capped = true;
       log.debug(`» activity feed capped at ${MAX_EVENTS} events for this run`);

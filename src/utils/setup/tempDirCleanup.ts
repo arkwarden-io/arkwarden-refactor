@@ -2,8 +2,11 @@
 // stdlib-only — `entryPost.stdlibOnly.test.ts` walks the transitive graph.
 
 import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { PRODUCT_SLUG } from "#app/brand";
 import * as core from "#app/utils/github/ghaCore";
+import { runnerEnv } from "#app/utils/processEnv";
+import { resolveInside } from "#app/utils/setup/stateGuard";
 
 /** `$GITHUB_STATE` key `createTempDirectory()` writes and `cleanupTempDir()` reads. */
 export const TEMP_DIR_STATE_KEY = "arkwarden_temp_dir";
@@ -22,6 +25,10 @@ export const TEMP_DIR_STATE_KEY = "arkwarden_temp_dir";
  * Runs from `post:` rather than a `finally` in the main step so it also fires
  * on cancellation, timeout, and unhandled errors — the paths that leak most.
  * Best-effort by design: a failure here must never fail the job.
+ *
+ * The saved path is checked again here rather than trusted: its real path (symlinks followed)
+ * must sit inside `$RUNNER_TEMP` or the OS temp dir, where `createTempDirectory()` makes it.
+ * Anything else is left alone with a warning.
  */
 export function cleanupTempDir(): void {
   const dir = core.getState(TEMP_DIR_STATE_KEY);
@@ -29,8 +36,20 @@ export function cleanupTempDir(): void {
   // hand rather than with `basename` to keep the import surface at `node:fs`.
   const leaf = dir.split(/[\\/]/).pop() ?? "";
   if (!dir || !leaf.startsWith(`${PRODUCT_SLUG}-`)) return;
+  const inside = resolveInside(dir, [runnerEnv.RUNNER_TEMP, tmpdir()]);
+  if (!inside.ok) {
+    // "missing" is the normal case where the main step already removed it
+    if (inside.reason === "outside") {
+      core.warning(
+        `${PRODUCT_SLUG} post-hook: ignoring temp dir state outside the runner temp dir`,
+      );
+    }
+    return;
+  }
+  // the leaf is checked on the real path too, so a link cannot rename what gets removed
+  if (!(inside.real.split(/[\\/]/).pop() ?? "").startsWith(`${PRODUCT_SLUG}-`)) return;
   try {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(inside.real, { recursive: true, force: true });
     core.info(`${PRODUCT_SLUG} post-hook: removed temp dir ${dir}`);
   } catch (err) {
     core.warning(`${PRODUCT_SLUG} post-hook: temp dir cleanup failed — ${err}`);

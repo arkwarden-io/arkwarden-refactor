@@ -154,6 +154,7 @@ export const Inputs = type({
   "allow_replace?": type.string.or("undefined"),
   "allow_major_upgrade?": type.string.or("undefined"),
   "protected_paths?": type.string.or("undefined"),
+  "allowed_labels?": type.string.or("undefined"),
   "autonomy_threshold?": type.string.or("undefined"),
   "repeated_literal_threshold?": type.string.or("undefined"),
   "identifier_style?": type.string.or("undefined"),
@@ -290,6 +291,7 @@ function resolveNonPromptInputs() {
     allow_replace: core.getInput("allow_replace") || undefined,
     allow_major_upgrade: core.getInput("allow_major_upgrade") || undefined,
     protected_paths: core.getInput("protected_paths") || undefined,
+    allowed_labels: core.getInput("allowed_labels") || undefined,
     autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
     repeated_literal_threshold: core.getInput("repeated_literal_threshold") || undefined,
     identifier_style: core.getInput("identifier_style") || undefined,
@@ -889,6 +891,10 @@ export function resolvePayload(
       "protected_paths",
       inputs.protected_paths ?? fileConfig.protected_paths,
     ),
+    // extra labels the add_labels tool may add, on top of the ones the engine sets. Action-input
+    // only, never the repo file: a label can trigger the repository's automation, so the list
+    // that widens it must come from the workflow, not from a ref a pull request can edit.
+    allowedLabels: parseGlobList(inputs.allowed_labels),
     // minimum severity at which a security concern escalates to a human.
     autonomyThreshold: parseSeverityThreshold(
       "autonomy_threshold",

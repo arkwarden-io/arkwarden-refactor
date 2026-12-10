@@ -11,7 +11,7 @@ import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
 import { DIAGRAM_GRAPH_PATH, prepareDiagramRenderer } from "#app/mcp/terraform/reviewDiagram";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { fullyScannedDelta, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runApplyCommand } from "#app/phases/applySuggestions";
 import { prepareRuntime } from "#app/phases/prepareRuntime";
 import { resolveFixedFindingThreads } from "#app/phases/resolveFixedThreads";
@@ -302,9 +302,10 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       payload.diagram && reviewEntry.kind === "review" && existsSync(DIAGRAM_GRAPH_PATH),
     );
 
-    // a finding the PR no longer introduces closes its thread here, from the
+    // a finding the PR no longer introduces closes its thread here (only when the scan covered
+    // everything, so a scanner that did not run is never read as "fixed"), from the
     // delta alone — before the agent reads the threads, never by its judgement.
-    const delta = scanSessionOf(toolState).gateDelta;
+    const delta = fullyScannedDelta(scanSessionOf(toolState));
     if (reviewEntry.kind === "review" && delta) {
       toolState.fixedThreads = await resolveFixedFindingThreads({
         octokit,
@@ -371,13 +372,13 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       cloudApiToken: built.toolContext.apiToken || payload.cloudApiToken,
     });
 
-    emitActivity(built.toolContext, {
+    const closed = emitActivity(built.toolContext, {
       phase: "completed",
       message: "Run finished — the report and any pull request are on the way.",
     });
     // The engine closed its own trail, so the post hook must not add a second,
-    // contradictory terminal line.
-    markRunTerminalReported();
+    // contradictory terminal line. An event that was never sent closed nothing.
+    if (closed !== null) markRunTerminalReported();
 
     const handled = await handleAgentResult({
       result,
@@ -419,9 +420,9 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     // dashboard would show a run stuck mid-progress forever, which reads as
     // "still going" rather than "this failed" — the more misleading of the two.
     if (toolContext) {
-      emitActivity(toolContext, { phase: "failed", message });
-      // Handled failure IS a closed trail — the hook stands down.
-      markRunTerminalReported();
+      const closed = emitActivity(toolContext, { phase: "failed", message });
+      // A handled failure whose terminal event went out IS a closed trail — the hook stands down.
+      if (closed !== null) markRunTerminalReported();
     }
 
     // best-effort cleanup: review dispatch, summary persist, learnings persist.

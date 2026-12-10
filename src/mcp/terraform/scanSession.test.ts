@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createScanSession,
+  fullyScannedDelta,
   hasBaseline,
   type ScanSession,
   scanSessionOf,
@@ -40,5 +41,38 @@ describe("hasBaseline", () => {
   it("is true once either the line-independent keys or the raw ids are present", () => {
     expect(hasBaseline({ baselineConcernKeys: [] })).toBe(true);
     expect(hasBaseline({ baselineConcernIds: [] })).toBe(true);
+  });
+});
+
+describe("fullyScannedDelta", () => {
+  const delta = {
+    introduced: [],
+    resolved: [],
+    unchanged: [],
+  } as unknown as NonNullable<ScanSession["gateDelta"]>;
+
+  it("returns the delta only when the scan covered everything", () => {
+    expect(fullyScannedDelta({ gateDelta: delta, gateCoverage: { gaps: [] } })).toBe(delta);
+  });
+
+  it("returns nothing when a scanner did not run, even on both sides", () => {
+    expect(
+      fullyScannedDelta({ gateDelta: delta, gateCoverage: { gaps: ["trivy did not run"] } }),
+    ).toBeUndefined();
+  });
+
+  it("returns nothing when coverage was never recorded or the gate is inconclusive", () => {
+    expect(fullyScannedDelta({ gateDelta: delta })).toBeUndefined();
+    expect(
+      fullyScannedDelta({
+        gateDelta: delta,
+        gateCoverage: { gaps: [] },
+        gateInconclusive: ["findings scan failed: x"],
+      }),
+    ).toBeUndefined();
+  });
+
+  it("returns nothing without a delta", () => {
+    expect(fullyScannedDelta({ gateCoverage: { gaps: [] } })).toBeUndefined();
   });
 });

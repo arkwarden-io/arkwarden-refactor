@@ -9,7 +9,7 @@ async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolR
   return exec(params, {});
 }
 
-function makeCtx() {
+function makeCtx(allowedLabels?: string[]) {
   const addLabels = vi.fn(async (_p: unknown) => ({
     data: [{ name: "needs-human" }, { name: "proposed-unproven" }],
   }));
@@ -17,6 +17,7 @@ function makeCtx() {
     octokit: { rest: { issues: { addLabels } } },
     repo: { owner: "octo", name: "repo" },
     toolState: {},
+    payload: { allowedLabels },
   } as unknown as ToolContext;
   return { ctx, addLabels };
 }
@@ -64,6 +65,34 @@ describe("AddLabelsTool", () => {
     });
     expect(result.isError).toBeUndefined();
     expect(addLabels).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a label the operator named in allowed_labels, and still refuses the rest", async () => {
+    const { ctx, addLabels } = makeCtx(["ready-to-merge"]);
+    const ok = await runTool(AddLabelsTool(ctx), {
+      issue_number: 12,
+      labels: ["needs-human", "ready-to-merge"],
+    });
+    expect(ok.isError).toBeUndefined();
+    expect(addLabels).toHaveBeenCalledOnce();
+
+    addLabels.mockClear();
+    const refused = await runTool(AddLabelsTool(ctx), {
+      issue_number: 12,
+      labels: ["ready-to-merge", "automerge"],
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain('"automerge"');
+    expect(addLabels).not.toHaveBeenCalled();
+  });
+
+  it("matches an allowed label exactly, not by case or prefix", async () => {
+    const { ctx, addLabels } = makeCtx(["ready-to-merge"]);
+    for (const label of ["Ready-To-Merge", "ready-to-merge-now"]) {
+      const result = await runTool(AddLabelsTool(ctx), { issue_number: 12, labels: [label] });
+      expect(result.isError).toBe(true);
+    }
+    expect(addLabels).not.toHaveBeenCalled();
   });
 
   it("surfaces API failures as tool errors", async () => {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { errorMessage } from "@arkwarden/core/errors";
-import { parseRetryAfter, retry } from "@arkwarden/core/retry";
+import { isTransientServerError, parseRetryAfter, retry } from "@arkwarden/core/retry";
 import type { ReviewBlock } from "@arkwarden/report-contract/contract";
 import type {
   Posture as CloudPosture,
@@ -670,9 +670,12 @@ export async function reportToCloud(input: {
         // how you get a duplicate. This request carries an idempotency key, so
         // repeating it is free — and a 500 from a Cloud mid-deploy is exactly the
         // transient the retry exists for.
+        // A network-class failure (timeout, reset, "fetch failed") carries no status
+        // but is the case the key exists for: the server may have committed already.
         shouldRetry: (error) => {
           const status = (error as { status?: number } | null)?.status;
-          return status !== undefined && (status >= 500 || status === 429);
+          if (status !== undefined) return status >= 500 || status === 429;
+          return isTransientServerError(error) || (error as Error)?.name === "TimeoutError";
         },
       },
     );

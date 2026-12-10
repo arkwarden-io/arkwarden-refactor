@@ -113,6 +113,31 @@ describe("getUnsubmittedReview", () => {
     ).toBeNull();
   });
 
+  it("fires for a native pull_request Terraform review that has no progress comment", () => {
+    const pr = { number: 7 };
+    expect(
+      getUnsubmittedReview(makeToolState({ hadProgressComment: false }), "TerraformCodeReview", pr),
+    ).toBe("TerraformCodeReview");
+    // a submitted review satisfies it
+    expect(
+      getUnsubmittedReview(
+        makeToolState({
+          hadProgressComment: false,
+          review: { id: 1, nodeId: "n", reviewedSha: undefined },
+        }),
+        "TerraformCodeReview",
+        pr,
+      ),
+    ).toBeNull();
+    // no pull request, or another mode: still silent
+    expect(
+      getUnsubmittedReview(makeToolState({ hadProgressComment: false }), "TerraformCodeReview"),
+    ).toBeNull();
+    expect(
+      getUnsubmittedReview(makeToolState({ hadProgressComment: false }), "Review", pr),
+    ).toBeNull();
+  });
+
   it("returns the selected mode when the gate should fire", () => {
     expect(getUnsubmittedReview(makeToolState({ selectedMode: "Review" }))).toBe("Review");
     expect(getUnsubmittedReview(makeToolState({ selectedMode: "IncrementalReview" }))).toBe(
@@ -415,6 +440,19 @@ describe("finalizeAgentResult", () => {
     });
     expect(result.success).toBe(false);
     expect(result.error).toBe("Review mode finished without calling create_pull_request_review");
+  });
+
+  it("fails a native pull_request Terraform review that posted nothing, with no progress comment", async () => {
+    const ctx = {
+      toolState: makeToolState({ hadProgressComment: false }),
+      payload: { mode: "TerraformCodeReview", pullRequest: { number: 7 } },
+    } as unknown as AgentRunContext;
+    const input: AgentResult = { success: true, output: "done" };
+    const result = await finalizeAgentResult({ ctx, result: input });
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      "TerraformCodeReview mode finished without calling create_pull_request_review",
+    );
   });
 
   it("mentions the report_progress exit for IncrementalReview", async () => {

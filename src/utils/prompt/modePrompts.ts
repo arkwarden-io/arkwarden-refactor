@@ -302,23 +302,24 @@ const MODE_ALIASES: Readonly<Record<string, string>> = {
 
 /**
  * Canonicalize the `mode` input against the built-in mode names
- * (case-insensitive), resolving any control-plane alias first. Returns the
- * canonical name (e.g. "remediate" → "Remediate", "refresh" →
- * "RefreshRemediation") when it matches a built-in mode, letting CI pin a mode
- * deterministically. Unknown non-empty values warn and return undefined so the
- * agent falls back to prompt-driven `select_mode` — mirroring how an unknown
- * `model` slug degrades to auto-select rather than hard-failing the run.
+ * (case-insensitive, and with or without the hyphens the mode docs write), resolving any
+ * control-plane alias first. Returns the canonical name (e.g. "remediate" → "Remediate",
+ * "refresh" → "RefreshRemediation", "terraform-code-review" → "TerraformCodeReview") when it
+ * matches a built-in mode, letting CI pin a mode deterministically. An unknown non-empty value
+ * fails the run: left unpinned, a fork PR would lose the scan-only and delta-gate path the
+ * pinned review mode carries, and an agent would pick its own mode from PR-controlled text.
  */
 export function parseMode(raw: string | undefined): string | undefined {
   const v = raw?.trim();
   if (!v) return undefined;
-  const canonical = MODE_ALIASES[v.toLowerCase()] ?? v;
+  const key = v.toLowerCase().replace(/[-_\s]/g, "");
+  const canonical = MODE_ALIASES[key] ?? key;
   const match = BUILTIN_MODE_NAMES.find((name) => name.toLowerCase() === canonical.toLowerCase());
   if (!match) {
-    log.warning(
-      `» unknown mode "${v}" — agent will select a mode (valid: ${BUILTIN_MODE_NAMES.join(", ")})`,
+    throw new Error(
+      `invalid mode: "${v}" is not one of ${BUILTIN_MODE_NAMES.join(", ")}. Fix or remove the input — ` +
+        "an unpinned run would pick its own mode and lose the checks the pinned mode carries.",
     );
-    return undefined;
   }
   return match;
 }

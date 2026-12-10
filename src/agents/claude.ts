@@ -1984,7 +1984,11 @@ export const claude = agent({
     // session is the one the loop last saw.
     const graceSessionId = resumeSessionId ?? result.sessionId;
     if (ctx.toolState.reviewSubmitFailure) await ctx.adoptLandedReview?.();
-    const unsubmitted = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
+    const unsubmitted = getUnsubmittedReview(
+      ctx.toolState,
+      ctx.payload?.mode,
+      ctx.payload?.pullRequest,
+    );
     // Built only now, from what the run actually spent: cost lands on a spawn's
     // terminal event, so the main run can have overshot its working ceiling —
     // even the operator's — and a reserve sized in advance would spend past it.
@@ -2042,7 +2046,7 @@ export const claude = agent({
       // the same predicate that decided the turn, so an IncrementalReview that
       // delivered via `report_progress` is not logged as a miss
       log.info(
-        getUnsubmittedReview(ctx.toolState, ctx.payload?.mode) === null
+        getUnsubmittedReview(ctx.toolState, ctx.payload?.mode, ctx.payload?.pullRequest) === null
           ? "» grace turn delivered the review"
           : "» grace turn did not produce a review; the run stands as incomplete",
       );

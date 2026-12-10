@@ -8,6 +8,8 @@ import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { resolveApiUrl } from "#app/utils/cloud/cloudFetchCore";
+import { storageUrl } from "#app/utils/cloud/evidenceUpload";
 import { liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/setup/moduleFetch";
 
@@ -149,7 +151,16 @@ export function UploadFileTool(ctx: CloudToolContext & { tmpdir?: string }) {
         contentDisposition?: string | undefined;
       };
 
-      const uploadResponse = await fetch(uploadUrl, {
+      // the signed URL is the Cloud's word, not ours: the same storage-host check the evidence
+      // upload applies (https, no user info, an allowed host), and no redirect is followed.
+      const target = storageUrl(uploadUrl, new URL(resolveApiUrl()));
+      if (!target) {
+        throw new Error(
+          "upload_file: the Cloud returned an upload URL that is not an allowed storage host; the file was not sent.",
+        );
+      }
+
+      const uploadResponse = await fetch(target, {
         method: "PUT",
         headers: {
           "Content-Type": contentType,
@@ -158,6 +169,8 @@ export function UploadFileTool(ctx: CloudToolContext & { tmpdir?: string }) {
           ...(contentDisposition && { "Content-Disposition": contentDisposition }),
         },
         body: buffer,
+        // a redirect would be an answer, never a hop to another host
+        redirect: "manual",
         // sized for a large artifact on a slow uplink; without it a stalled
         // signed-URL PUT hangs the tool call (and the run) indefinitely.
         signal: AbortSignal.timeout(120_000),

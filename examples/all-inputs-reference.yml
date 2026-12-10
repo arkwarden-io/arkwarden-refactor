@@ -84,6 +84,7 @@ jobs:
           # ── safety / scoping guardrails ──────────────────────────────────────
           allowed_paths: "**/*.tf,**/*.tfvars" # globs the agent may modify
           protected_paths: "" # globs the fixer must NEVER touch (inverse of allowed_paths), e.g. "**/prod/**"
+          allowed_labels: "" # extra labels add_labels may add beyond the engine's own, e.g. "ready-to-merge"
           base_branch: "" # branch the PR targets (default: the repo default branch)
           allow_replace: "" # resource addresses (or globs, or */all) permitted to be destroyed/replaced
           autonomy_threshold: high # min severity at which a SECURITY fix is escalated to needs-human

@@ -81,7 +81,12 @@ vi.mock("#app/mcp/terraform/findings", () => ({
 }));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
 vi.mock("#app/mcp/sandboxSeal", () => ({ writeHarnessFile: vi.fn() }));
-vi.mock("@actions/core", () => ({ setOutput: vi.fn(), error: vi.fn(), warning: vi.fn() }));
+vi.mock("@actions/core", () => ({
+  setOutput: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+}));
 
 const REPO = { owner: "acme", name: "infra" };
 
@@ -315,6 +320,10 @@ describe("finalizeSuccessRun — job summary and outputs", () => {
   it("emits the structured output marker base64-encoded", async () => {
     await finalizeSuccessRun(finalizeInput({ output: "structured" }));
     expect(core.setOutput).toHaveBeenCalledWith("result", "structured");
+    // straight to core.info: the log sink would neutralise a leading `::`
+    expect(core.info).toHaveBeenCalledWith(
+      `::arkwarden-output::${Buffer.from("structured").toString("base64")}`,
+    );
   });
 
   it("emits no marker when the run produced no structured output", async () => {

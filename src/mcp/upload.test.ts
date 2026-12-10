@@ -39,7 +39,7 @@ beforeEach(() => {
   signed.mockResolvedValue({
     ok: true,
     json: async () => ({
-      uploadUrl: "https://bucket.example/signed",
+      uploadUrl: "https://abc.supabase.co/storage/v1/object/upload/sign/f",
       publicUrl: "https://cdn.example/f/main.tf",
       contentDisposition: 'attachment; filename="main.tf"',
     }),
@@ -166,7 +166,7 @@ describe("upload_file — the upload", () => {
   it("PUTs the bytes to the signed URL with the signed headers and a timeout", async () => {
     await run(join(repo, "main.tf"));
     const put = vi.mocked(globalThis.fetch).mock.calls[0]!;
-    expect(put[0]).toBe("https://bucket.example/signed");
+    expect(String(put[0])).toBe("https://abc.supabase.co/storage/v1/object/upload/sign/f");
     const init = put[1] as RequestInit;
     expect(init.method).toBe("PUT");
     expect(init.headers).toMatchObject({
@@ -175,6 +175,30 @@ describe("upload_file — the upload", () => {
       "Content-Disposition": 'attachment; filename="main.tf"',
     });
     expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("never follows a redirect from the storage host", async () => {
+    await run(join(repo, "main.tf"));
+    const init = vi.mocked(globalThis.fetch).mock.calls[0]![1] as RequestInit;
+    expect(init.redirect).toBe("manual");
+  });
+
+  it.each([
+    ["a host the operator never allowed", "https://attacker.example/put"],
+    ["plain http to a remote host", "http://abc.supabase.co/put"],
+    ["a URL with user info", "https://user:pw@abc.supabase.co/put"],
+    ["a non-http scheme", "file:///etc/passwd"],
+    ["a malformed URL", "not a url"],
+  ])("refuses to PUT the file to %s", async (_name, uploadUrl) => {
+    signed.mockResolvedValue({
+      ok: true,
+      json: async () => ({ uploadUrl, publicUrl: "https://cdn.example/f/main.tf" }),
+    } as unknown as Response);
+    const r = await run(join(repo, "main.tf"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/not an allowed storage host/);
+    expect(r.text).not.toContain(uploadUrl);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it("reports a signed-URL refusal with the Cloud's body", async () => {

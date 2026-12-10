@@ -462,3 +462,19 @@ export function recordConcernKeys(session: ScanSession, concerns: Concern[]): vo
 export function hasBaseline(session: ScanSession): boolean {
   return session.baselineConcernKeys !== undefined || session.baselineConcernIds !== undefined;
 }
+
+/**
+ * The review's scan delta, but only when the scan covered everything. A scanner
+ * missing on BOTH the base and the head still yields a delta (the sides agree),
+ * with no findings from that scanner: acting on "the PR no longer introduces
+ * this" (closing a finding thread as fixed) would then be judging a scan that
+ * never looked. Undefined when coverage has a gap, was not recorded, or the gate
+ * is inconclusive.
+ */
+export function fullyScannedDelta(
+  session: Pick<ScanSession, "gateDelta" | "gateCoverage" | "gateInconclusive">,
+): GateDelta | undefined {
+  if (!session.gateDelta || session.gateInconclusive) return undefined;
+  if (!session.gateCoverage || session.gateCoverage.gaps.length > 0) return undefined;
+  return session.gateDelta;
+}

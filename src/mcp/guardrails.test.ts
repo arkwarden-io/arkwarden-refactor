@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -9,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setEnvAllowlist } from "@arkwarden/core/secrets";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COST_FILE } from "#app/brand";
@@ -471,6 +473,23 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(/#5 /);
   });
 
+  it("fails closed when more open PRs than the compared window could hide an overlap", async () => {
+    const engine = Array.from({ length: 31 }, (_, i) => ({
+      number: 200 - i,
+      ref: `arkwarden/refactor-other-${i}`,
+      files: i === 30 ? ["env/dev/main.tf"] : ["elsewhere.tf"],
+    }));
+    const { ctx } = makeCtx({ open: engine });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(
+      /31 open .* PRs.*cannot be checked|too many open/i,
+    );
+    // an overlap inside the window is still named
+    const { ctx: ctx2 } = makeCtx({
+      open: [{ ...engine[0]!, files: ["env/dev/main.tf"] }, ...engine.slice(1)],
+    });
+    await expect(assertNotAlreadyProposed(ctx2, NEW)).rejects.toThrow(/#200 /);
+  });
+
   it("allows a change to other files, a PR against another base, and an update of its own PR", async () => {
     const { ctx } = makeCtx({
       open: [
@@ -613,10 +632,32 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
   });
 
   describe("with no plan, the diff itself is the evidence", () => {
+    // a mode other than a regular file for a path at the base ref (symlink 120000, submodule 160000)
+    const treeModes: Record<string, string> = {};
+    afterEach(() => {
+      for (const key of Object.keys(treeModes)) delete treeModes[key];
+    });
     const withTrees = (base: Record<string, string>, head: Record<string, string>) =>
       shellMock.mockImplementation((_bin: string, args: string[]) => {
         if (args[0] === "rev-parse") return revParse(args);
         if (args[0] === "diff") return `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+        if (args.includes("ls-tree")) {
+          // `git ls-tree --full-tree <ref> -- <path>`: a path with a trailing slash lists the
+          // directory's immediate children, one without it names the entry itself
+          const target = args[args.length - 1] ?? "";
+          const line = (mode: string, type: string, path: string) =>
+            `${mode} ${type} 0123abc\t${path}`;
+          if (target.endsWith("/")) {
+            return Object.keys(base)
+              .filter((p) => p.startsWith(target) && !p.slice(target.length).includes("/"))
+              .map((p) => line(treeModes[p] ?? "100644", "blob", p))
+              .join("\n");
+          }
+          if (treeModes[target]) return line(treeModes[target], "commit", target);
+          return Object.keys(base).some((p) => p.startsWith(`${target}/`))
+            ? line("040000", "tree", target)
+            : "";
+        }
         const spec = args[1] ?? "";
         const ref = spec.slice(0, spec.indexOf(":"));
         const path = spec.slice(spec.indexOf(":") + 1);
@@ -644,6 +685,159 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
       withTrees({ "sg.tf": SG }, { "sg.tf": "" });
       expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+    });
+
+    describe("a removed or emptied module call may destroy what the module holds", () => {
+      const LOCAL = 'module "db" {\n  source = "./modules/db"\n}';
+      const REGISTRY =
+        'module "db" {\n  source = "terraform-aws-modules/rds/aws"\n  version = "6.0.0"\n}';
+      // the head tree keeps every file the change does not touch
+      const onTrees = (base: Record<string, string>, change: Record<string, string>) =>
+        withTrees(base, { ...base, ...change });
+      const withCount = (call: string, body: string) => call.replace("{\n", `{\n  ${body}\n`);
+      const refusedModule = () =>
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/module\.db/);
+
+      it("refuses deleting a call to a local module that holds a stateful resource", () => {
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": DB }, { "main.tf": "" });
+        refusedModule();
+      });
+
+      it("refuses count = 0 added to such a call", () => {
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB },
+          { "main.tf": withCount(LOCAL, "count = 0") },
+        );
+        refusedModule();
+      });
+
+      it("refuses an unverifiable (registry) module removed, and a local one wrapping a registry module", () => {
+        onTrees({ "main.tf": REGISTRY }, { "main.tf": "" });
+        refusedModule();
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": REGISTRY }, { "main.tf": "" });
+        refusedModule();
+      });
+
+      it("follows a nested local module", () => {
+        const inner = 'module "inner" {\n  source = "./inner"\n}';
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": inner, "modules/db/inner/main.tf": DB },
+          { "main.tf": "" },
+        );
+        refusedModule();
+      });
+
+      it("allows removing a local module that holds nothing stateful", () => {
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": SG }, { "main.tf": "" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("is excused by allow_replace naming the module, or by a positive count", () => {
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": DB }, { "main.tf": "" });
+        expect(() => assertNoBlockedDestroy(gitCtx(["module.db"]))).not.toThrow();
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB },
+          { "main.tf": withCount(LOCAL, "count = 2") },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("is excused by a moved block this run added for the call, when its target is declared", () => {
+        const renamed = LOCAL.replace('"db"', '"database"');
+        const moved = "moved {\n  from = module.db\n  to   = module.database\n}";
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB },
+          { "main.tf": `${renamed}\n${moved}` },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+        // a rename with no moved block is a destroy and a create
+        onTrees({ "main.tf": LOCAL, "modules/db/main.tf": DB }, { "main.tf": renamed });
+        refusedModule();
+      });
+
+      it("treats a call whose source changed as a replacement of what the old module held", () => {
+        const other = LOCAL.replace("./modules/db", "./modules/db-v2");
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB, "modules/db-v2/main.tf": DB },
+          { "main.tf": other },
+        );
+        refusedModule();
+        const regOther = REGISTRY.replace("rds/aws", "rds-aurora/aws");
+        onTrees({ "main.tf": REGISTRY }, { "main.tf": regOther });
+        refusedModule();
+        // allow_replace excuses it
+        expect(() => assertNoBlockedDestroy(gitCtx(["module.db"]))).not.toThrow();
+      });
+
+      it("does not read a version or git ref bump of the same module as a replacement", () => {
+        onTrees({ "main.tf": REGISTRY }, { "main.tf": REGISTRY.replace("6.0.0", "6.1.0") });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+        const git = (ref: string) =>
+          `module "db" {\n  source = "git::https://example.com/org/db.git?ref=${ref}"\n}`;
+        onTrees({ "main.tf": git("v1.0.0") }, { "main.tf": git("v1.1.0") });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("refuses a moved block to a call with another source", () => {
+        const renamed = LOCAL.replace('"db"', '"database"').replace(
+          "./modules/db",
+          "./modules/other",
+        );
+        const moved = "moved {\n  from = module.db\n  to   = module.database\n}";
+        onTrees(
+          { "main.tf": LOCAL, "modules/db/main.tf": DB, "modules/other/main.tf": SG },
+          { "main.tf": `${renamed}\n${moved}` },
+        );
+        refusedModule();
+      });
+
+      describe("fails closed when the module cannot be fully read", () => {
+        it("refuses a module directory with no .tf files (missing, or not in the base tree)", () => {
+          onTrees({ "main.tf": LOCAL }, { "main.tf": "" });
+          refusedModule();
+        });
+
+        it("refuses a symlinked .tf file, a symlinked or submodule module directory", () => {
+          treeModes["modules/db/extra.tf"] = "120000";
+          onTrees(
+            { "main.tf": LOCAL, "modules/db/main.tf": SG, "modules/db/extra.tf": "../real.tf" },
+            { "main.tf": "" },
+          );
+          refusedModule();
+          delete treeModes["modules/db/extra.tf"];
+          treeModes["modules/db"] = "120000";
+          onTrees({ "main.tf": LOCAL, "modules/db/main.tf": SG }, { "main.tf": "" });
+          refusedModule();
+          treeModes["modules/db"] = "160000";
+          onTrees({ "main.tf": LOCAL, "modules/db/main.tf": SG }, { "main.tf": "" });
+          refusedModule();
+        });
+
+        it("refuses a module that carries .tf.json files", () => {
+          onTrees(
+            { "main.tf": LOCAL, "modules/db/main.tf": SG, "modules/db/db.tf.json": "{}" },
+            { "main.tf": "" },
+          );
+          refusedModule();
+        });
+
+        it.each([
+          ["a Windows drive", "C:/work/modules/db"],
+          ["backslashes", ".\\modules\\db"],
+          ["a path outside the repository", "../../elsewhere"],
+        ])("refuses a source with %s", (_label, source) => {
+          onTrees({ "main.tf": `module "db" {\n  source = "${source}"\n}` }, { "main.tf": "" });
+          refusedModule();
+        });
+      });
+
+      it("leaves an unchanged call alone", () => {
+        onTrees(
+          { "main.tf": withCount(LOCAL, "count = 0"), "modules/db/main.tf": DB },
+          { "main.tf": withCount(LOCAL, "count = 0") },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
     });
 
     describe("a block left in place with a count or for_each not provably one or more is a possible removal", () => {
@@ -2383,20 +2577,219 @@ describe("assertNoSecretsInDiff (at push time)", () => {
     }
   });
 
-  it("treats a gitleaks run with no report file as a clean scan", () => {
-    gitStub({ diff: cleanDiff });
-    spawnSyncMock.mockImplementation(() => ({
-      status: 0,
-      stdout: "",
-      stderr: "",
-    }));
-    const dir = mkdtempSync(join(tmpdir(), "arkwarden-gitleaks-"));
-    try {
-      const ctx = gitCtx({ payload: { gitleaks: true }, tmpdir: dir });
-      expect(() => assertNoSecretsInDiff(ctx)).not.toThrow();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  describe("a gitleaks run that produced no report did not scan", () => {
+    const withDir = (run: (dir: string) => void) => {
+      const dir = mkdtempSync(join(tmpdir(), "arkwarden-gitleaks-"));
+      try {
+        run(dir);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const infoLines = () => vi.mocked(log.info).mock.calls.map((c) => String(c[0]));
+
+    beforeEach(() => {
+      vi.spyOn(log, "info").mockImplementation(() => {});
+      vi.spyOn(log, "warning").mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("does not claim gitleaks ran when it exited non-zero with no report", () => {
+      gitStub({ diff: cleanDiff });
+      spawnSyncMock.mockImplementation(() => ({ status: 1, stdout: "", stderr: "bad config" }));
+      withDir((dir) => {
+        const ctx = gitCtx({ payload: { gitleaks: true }, tmpdir: dir });
+        expect(() => assertNoSecretsInDiff(ctx)).not.toThrow();
+      });
+      expect(
+        vi
+          .mocked(log.warning)
+          .mock.calls.map((c) => String(c[0]))
+          .join("\n"),
+      ).toMatch(/gitleaks.*(exited|could not run)/);
+      expect(infoLines().join("\n")).not.toContain("built-in + gitleaks");
+    });
+
+    it("does not claim gitleaks ran when it was killed (timeout) or wrote no report", () => {
+      gitStub({ diff: cleanDiff });
+      for (const result of [{ status: null, signal: "SIGTERM" }, { status: 0 }]) {
+        spawnSyncMock.mockImplementation(() => ({ stdout: "", stderr: "", ...result }));
+        withDir((dir) => {
+          expect(() =>
+            assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir })),
+          ).not.toThrow();
+        });
+      }
+      expect(infoLines().join("\n")).not.toContain("built-in + gitleaks");
+    });
+
+    it("bounds the run with a timeout", () => {
+      gitStub({ diff: cleanDiff });
+      withDir((dir) => {
+        assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir }));
+      });
+      expect(spawnSyncMock).toHaveBeenCalledWith(
+        "gitleaks",
+        expect.anything(),
+        expect.objectContaining({ timeout: expect.any(Number) }),
+      );
+    });
+
+    // the checked-out tree is the PR's: a .gitleaks.toml in it (or GITLEAKS_CONFIG in the
+    // environment) would otherwise let a change allowlist its own secrets
+    describe("runs with the engine's own config, never the repository's", () => {
+      type Spawn = {
+        argv: string[];
+        env: Record<string, string | undefined>;
+        cfg: string;
+        ignoreDir: string[];
+      };
+      const captured: Spawn[] = [];
+      const saved = {
+        a: process.env.GITLEAKS_CONFIG,
+        b: process.env.GITLEAKS_CONFIG_TOML,
+      };
+
+      beforeEach(() => {
+        captured.length = 0;
+        process.env.GITLEAKS_CONFIG = "/repo/.gitleaks.toml";
+        process.env.GITLEAKS_CONFIG_TOML = "[allowlist]\nregexes = ['.*']";
+        setEnvAllowlist("GITLEAKS_CONFIG\nGITLEAKS_CONFIG_TOML");
+        spawnSyncMock.mockImplementation((_cmd: unknown, args: unknown, opts: unknown) => {
+          const argv = args as string[];
+          const path = argv[argv.indexOf("--config") + 1] ?? "";
+          captured.push({
+            argv,
+            env: (opts as { env: Record<string, string | undefined> }).env,
+            // read while the scan is running: the file is gone afterwards
+            cfg: existsSync(path) ? readFileSync(path, "utf8") : "",
+            ignoreDir: readdirSync(argv[argv.indexOf("--gitleaks-ignore-path") + 1] ?? "."),
+          });
+          writeFileSync(argv[argv.indexOf("--report-path") + 1] ?? "", "[]");
+          return { status: 0, stdout: "", stderr: "" };
+        });
+      });
+      afterEach(() => {
+        for (const [k, v] of [
+          ["GITLEAKS_CONFIG", saved.a],
+          ["GITLEAKS_CONFIG_TOML", saved.b],
+        ] as const) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+        setEnvAllowlist("");
+      });
+
+      it("passes --config with the default ruleset, from a file outside the repository", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          const cwd = join(dir, "repo");
+          mkdirSync(cwd);
+          writeFileSync(join(cwd, ".gitleaks.toml"), "[allowlist]\nregexes = ['.*']");
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd }, tmpdir: dir }));
+          expect(captured).toHaveLength(1);
+          const path = captured[0]?.argv[captured[0].argv.indexOf("--config") + 1] ?? "";
+          expect(path).not.toBe("");
+          expect(path.startsWith(cwd)).toBe(false);
+          expect(captured[0]?.cfg).toMatch(/\[extend\]\s+useDefault = true/);
+          expect(captured[0]?.cfg).not.toContain("allowlist");
+          // removed once the scan is over
+          expect(existsSync(path)).toBe(false);
+        });
+      });
+
+      it("scans the repository's git directory from an engine-owned working directory, not the working tree", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          const cwd = join(dir, "repo");
+          mkdirSync(cwd);
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd }, tmpdir: dir }));
+          const argv = captured[0]?.argv ?? [];
+          expect(shellMock).toHaveBeenCalledWith(
+            "git",
+            expect.arrayContaining(["rev-parse", "--absolute-git-dir"]),
+            expect.objectContaining({ cwd }),
+          );
+          // gitStub answers every rev-parse with "base-sha"
+          expect(argv[argv.indexOf("--source") + 1]).toBe("base-sha");
+          expect(spawnSyncMock.mock.calls[0]?.[2]).toMatchObject({
+            cwd: expect.not.stringMatching(new RegExp(`^${cwd}`)),
+          });
+        });
+      });
+
+      it("does not scan, and says so, when the git directory cannot be found", () => {
+        shellMock.mockImplementation((_cmd: string, args: string[]) => {
+          if (args.includes("--absolute-git-dir")) throw new Error("fatal: not a git repository");
+          if (args[0] === "rev-parse") return "base-sha";
+          return cleanDiff;
+        });
+        const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+        withDir((dir) => {
+          expect(() =>
+            assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir })),
+          ).not.toThrow();
+        });
+        expect(captured).toHaveLength(0);
+        expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(
+          /git directory.*NOT applied/,
+        );
+      });
+
+      it("reads no .gitleaksignore from the repository and ignores inline gitleaks:allow", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          const cwd = join(dir, "repo");
+          mkdirSync(cwd);
+          writeFileSync(join(cwd, ".gitleaksignore"), "abc:main.tf:aws-access-token:3\n");
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd }, tmpdir: dir }));
+          const argv = captured[0]?.argv ?? [];
+          const ignorePath = argv[argv.indexOf("--gitleaks-ignore-path") + 1] ?? "";
+          expect(ignorePath).not.toBe("");
+          expect(ignorePath.startsWith(cwd)).toBe(false);
+          // an engine-owned location holding no .gitleaksignore, so the repository's is not read
+          expect(captured[0]?.ignoreDir).not.toContain(".gitleaksignore");
+          expect(argv).toContain("--ignore-gitleaks-allow");
+          expect(existsSync(ignorePath)).toBe(false);
+        });
+      });
+
+      it("drops GITLEAKS_CONFIG and GITLEAKS_CONFIG_TOML from its environment, even if allowlisted", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir }));
+        });
+        expect(captured[0]?.env).not.toHaveProperty("GITLEAKS_CONFIG");
+        expect(captured[0]?.env).not.toHaveProperty("GITLEAKS_CONFIG_TOML");
+      });
+
+      it("does not scan, and says so, when the engine config cannot be written", () => {
+        gitStub({ diff: cleanDiff });
+        const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+        assertNoSecretsInDiff(
+          gitCtx({ payload: { gitleaks: true }, tmpdir: join(tmpdir(), "no-such-dir-iw", "x") }),
+        );
+        expect(captured).toHaveLength(0);
+        expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(
+          /gitleaks.*NOT applied/,
+        );
+      });
+    });
+
+    it("claims it only when a clean report was written", () => {
+      gitStub({ diff: cleanDiff });
+      spawnSyncMock.mockImplementation((_cmd: unknown, args: unknown) => {
+        const argv = args as string[];
+        writeFileSync(argv[argv.indexOf("--report-path") + 1] ?? "", "[]");
+        return { status: 0, stdout: "", stderr: "" };
+      });
+      withDir((dir) => {
+        expect(() =>
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir })),
+        ).not.toThrow();
+      });
+      expect(infoLines().join("\n")).toContain("built-in + gitleaks");
+    });
   });
 });
 
@@ -2736,7 +3129,7 @@ describe("scanWithGitleaks subprocess contract", () => {
     );
   });
 
-  it("runs from payload.cwd (falling back to process.cwd()) with the capped buffer", () => {
+  it("finds the repository from payload.cwd, and runs from the engine's own directory with the capped buffer", () => {
     gitStub({
       diff: ["+++ b/main.tf", "@@ -0,0 +1 @@", "+  bucket = var.b"].join("\n"),
     });
@@ -2747,7 +3140,7 @@ describe("scanWithGitleaks subprocess contract", () => {
         "gitleaks",
         expect.arrayContaining(["detect"]),
         expect.objectContaining({
-          cwd: process.cwd(),
+          cwd: expect.stringContaining("gitleaks-config-"),
           encoding: "utf-8",
           maxBuffer: 64 * 1024 * 1024,
         }),
@@ -2756,9 +3149,9 @@ describe("scanWithGitleaks subprocess contract", () => {
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("not installed"));
 
       assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd: "/custom/dir" } }));
-      expect(spawnSyncMock).toHaveBeenLastCalledWith(
-        "gitleaks",
-        expect.anything(),
+      expect(shellMock).toHaveBeenLastCalledWith(
+        "git",
+        expect.arrayContaining(["--absolute-git-dir"]),
         expect.objectContaining({ cwd: "/custom/dir" }),
       );
     } finally {

@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { errorMessage } from "@arkwarden/core/errors";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import arg from "arg";
 import { parse as parseYaml } from "yaml";
@@ -12,6 +12,7 @@ import {
   type ArkwardenConfigKey,
   type ArkwardenFileValues,
   parseArkwardenConfig,
+  readConfigFile,
 } from "#app/utils/config/arkwardenConfig";
 import { normalizeExtends, resolvePresets } from "#app/utils/config/presets";
 
@@ -85,12 +86,20 @@ function readConfig(cwd: string): {
   warnings: string[];
 } | null {
   for (const name of ARKWARDEN_CONFIG_FILENAMES) {
-    let raw: string;
+    let raw: string | null;
     try {
-      raw = readFileSync(join(cwd, name), "utf-8");
-    } catch {
-      continue;
+      raw = readConfigFile(join(cwd, name), name);
+    } catch (err) {
+      // a symlink, a non-regular or an oversized file: the run would stop on it, so say so
+      return {
+        filename: name,
+        values: {},
+        ownKeys: new Set(),
+        extendsList: [],
+        warnings: [errorMessage(err)],
+      };
     }
+    if (raw === null) continue;
     const format = name.endsWith(".json") ? "json" : "yaml";
     const { values, warnings } = parseArkwardenConfig(raw, format);
     // `parseArkwardenConfig` returns presets MERGED with the file's own keys,

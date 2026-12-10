@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -198,5 +198,53 @@ describe("loadArkwardenConfig", () => {
   it("returns {} when no config file is present", () => {
     const dir = makeDir({ "main.tf": "" });
     expect(loadArkwardenConfig(dir)).toEqual({});
+  });
+
+  it("fails the run on a misspelt key instead of falling back to defaults", () => {
+    const dir = makeDir({ ".arkwarden.yml": 'required_control: ["Cyber Essentials"]' });
+    expect(() => loadArkwardenConfig(dir)).toThrow(/required_control/);
+  });
+
+  it("fails the run on a gate key with the wrong shape", () => {
+    const dir = makeDir({ ".arkwarden.yml": "block_on_inconclusive:\n  nested: true" });
+    expect(() => loadArkwardenConfig(dir)).toThrow(/block_on_inconclusive/);
+  });
+
+  it("fails the run on an unknown preset and on an unparseable file", () => {
+    expect(() =>
+      loadArkwardenConfig(makeDir({ ".arkwarden.yml": "extends: [arkwarden:ukcyberessentials]" })),
+    ).toThrow(/unknown preset/);
+    expect(() =>
+      loadArkwardenConfig(makeDir({ ".arkwarden.yml": "scan_scope: a\nscan_scope: b" })),
+    ).toThrow(/not valid YAML/);
+  });
+
+  it("names the file in the error and never echoes its text", () => {
+    const dir = makeDir({ ".arkwarden.yml": "tools_enabled: [SECRET-VALUE-123" });
+    let message = "";
+    try {
+      loadArkwardenConfig(dir);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/\.arkwarden\.yml/);
+    expect(message).not.toContain("SECRET-VALUE-123");
+  });
+
+  it("refuses a symlinked config instead of following it", () => {
+    const dir = makeDir({ "real.yml": "scan_scope: diff" });
+    symlinkSync(join(dir, "real.yml"), join(dir, ".arkwarden.yml"));
+    expect(() => loadArkwardenConfig(dir)).toThrow(/symbolic link/);
+  });
+
+  it("refuses a config that is not a regular file", () => {
+    const dir = makeDir({});
+    symlinkSync("/dev/zero", join(dir, ".arkwarden.yml"));
+    expect(() => loadArkwardenConfig(dir)).toThrow(/symbolic link|regular file/);
+  });
+
+  it("refuses an oversized config without reading it", () => {
+    const dir = makeDir({ ".arkwarden.yml": `# ${"x".repeat(300 * 1024)}\nscan_scope: diff` });
+    expect(() => loadArkwardenConfig(dir)).toThrow(/larger than/);
   });
 });

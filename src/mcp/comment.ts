@@ -537,7 +537,8 @@ export function ReportProgressTool(ctx: GitHubWriteToolContext) {
       // comment shows, and adding it here needs no new prompt surface. The plan
       // comment is excluded — a plan is a document being revised, not progress.
       if (!params.target_plan_comment) {
-        emitActivity(ctx, { phase: "progress", message: params.body });
+        // the same scrub the PR comment gets: the feed is stored and shown to org members
+        emitActivity(ctx, { phase: "progress", message: redactSecrets(params.body) });
       }
 
       return {

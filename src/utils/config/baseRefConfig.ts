@@ -68,6 +68,7 @@ import {
   ARKWARDEN_CONFIG_FILENAMES,
   type ArkwardenConfigKey,
   type ArkwardenFileValues,
+  invalidConfigError,
   parseArkwardenConfig,
 } from "#app/utils/config/arkwardenConfig";
 import { resolveBaseCommitRef, showAtRef } from "#app/utils/config/baseRefRead";
@@ -356,8 +357,16 @@ export function resolveConfigAcrossRefs(args: {
     return { values, notes };
   }
 
-  const baseValues =
-    source.kind === "file" ? parseArkwardenConfig(source.raw, source.format).values : {};
+  // the base ref's file is authoritative for the gate keys: one that does not parse cleanly
+  // (a misspelt key, an unknown preset) would silently default them, so it stops the run
+  let baseValues: ArkwardenFileValues = {};
+  if (source.kind === "file") {
+    const parsed = parseArkwardenConfig(source.raw, source.format);
+    if (parsed.warnings.length > 0) {
+      throw invalidConfigError(`${CONFIG_FILE} at ${source.ref}`, parsed.warnings);
+    }
+    baseValues = parsed.values;
+  }
   const values: ArkwardenFileValues = { ...headValues };
   const changed: string[] = [];
   for (const key of GATE_RELEVANT_CONFIG_KEYS) {

@@ -30,15 +30,22 @@ import * as core from "#app/utils/github/ghaCore";
 import { cleanupManagedSettings } from "#app/utils/setup/managedSettingsCleanup";
 import { cleanupTempDir } from "#app/utils/setup/tempDirCleanup";
 
-// Independent and unordered: neither depends on the other, and one failing must
-// not skip the other. `allSettled` (not `all`) is what guarantees that — a
-// rejected write-back would otherwise swallow the terminal report, which is
-// exactly the run that most needs it. The temp-dir removal runs LAST so nothing
-// the other two read can be pulled out from under them.
+// `allSettled` (not `all`) is what guarantees one failing job never skips another — a
+// rejected write-back would otherwise swallow the terminal report, which is exactly the run
+// that most needs it. Two orderings hold:
+//   - the run-token revoke waits for BOTH the Codex write-back and the terminal report, since
+//     both authenticate with that token: a revoke that lands first turns the write-back into
+//     a 401 and strands a refresh token the provider has already rotated.
+//   - the temp-dir removal runs LAST so nothing the others read is pulled out from under them.
+const writeback = runCodexWriteback().catch((err) => {
+  core.warning(`codex post-hook: unexpected error — ${err}`);
+});
+const terminal = reportTerminalStatus().catch((err) => {
+  core.warning(`terminal post-hook: unexpected error — ${err}`);
+});
+
 void Promise.allSettled([
-  runCodexWriteback().catch((err) => {
-    core.warning(`codex post-hook: unexpected error — ${err}`);
-  }),
+  writeback,
   // a cancelled or crashed main step never reaches its own removal of the Claude
   // managed settings, which would otherwise stay in /etc for the next job.
   Promise.resolve()
@@ -46,12 +53,7 @@ void Promise.allSettled([
     .catch((err) => {
       core.warning(`managed-settings post-hook: unexpected error — ${err}`);
     }),
-  // The revoke authenticates with the token the terminal report also uses, so it
-  // goes second in the same chain: closing the trail first, revoking after.
-  reportTerminalStatus()
-    .catch((err) => {
-      core.warning(`terminal post-hook: unexpected error — ${err}`);
-    })
+  Promise.all([writeback, terminal])
     .then(() => revokeRunToken())
     .catch((err) => {
       core.warning(`run-token revoke: unexpected error — ${err}`);
