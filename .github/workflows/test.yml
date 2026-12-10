@@ -181,3 +181,8 @@ jobs:
       # broken build is caught here rather than at release-publish time.
       - if: env.FORK_PR != 'true'
         run: pnpm build
+      # THIRD_PARTY_NOTICES.md ships in the npm tarball and is generated from the
+      # bundle just built, so a dependency bump that is not followed by
+      # `pnpm build && pnpm notices` fails here instead of shipping stale notices.
+      - if: env.FORK_PR != 'true'
+        run: pnpm notices -- --check
