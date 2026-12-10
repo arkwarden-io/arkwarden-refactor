@@ -106,6 +106,7 @@ describe("terraform_advise", () => {
       git("config", "user.name", "t");
       git("add", "-A");
       git("commit", "-q", "-m", "base");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
       git("checkout", "-q", "-b", "pr");
       vi.stubEnv("GITHUB_BASE_REF", "main");
     });
@@ -140,6 +141,7 @@ describe("terraform_advise", () => {
       );
       git("checkout", "-q", "main");
       git("commit", "-qam", "waiver");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
       git("checkout", "-q", "pr");
       git("merge", "-q", "--ff-only", "main");
       // the line moves on the PR, which is not a new decision

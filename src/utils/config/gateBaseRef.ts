@@ -78,11 +78,64 @@ function azureTargetBranch(env: NodeJS.ProcessEnv): string | undefined {
   return target?.startsWith("refs/heads/") ? str(target.slice("refs/heads/".length)) : target;
 }
 
+/**
+ * `CI_PIPELINE_SOURCE` values that never check out a merge request's code ("Predefined CI/CD
+ * variables reference" and "Pipeline source" in the job rules page, read 2026-12-10). Deny by
+ * default: any other value, or none, on a GitLab run is a pull request pipeline, so a source GitLab
+ * adds later (or one this list does not know) is not read as the reviewed state.
+ */
+const GITLAB_NON_PR_SOURCES: ReadonlySet<string> = new Set([
+  "push",
+  "schedule",
+  "web",
+  "api",
+  "trigger",
+]);
+
+const GITLAB_PR_VARIABLES = [
+  "CI_MERGE_REQUEST_IID",
+  "CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
+  "CI_EXTERNAL_PULL_REQUEST_IID",
+  "CI_EXTERNAL_PULL_REQUEST_TARGET_BRANCH_NAME",
+] as const;
+
+/** A GitLab CI job (`GITLAB_CI` or `CI_SERVER`, or a pipeline source only GitLab sets). */
+function isGitLabJob(env: NodeJS.ProcessEnv): boolean {
+  return (
+    str(env.GITLAB_CI) !== undefined ||
+    str(env.CI_SERVER) !== undefined ||
+    str(env.CI_PIPELINE_SOURCE) !== undefined ||
+    GITLAB_PR_VARIABLES.some((name) => str(env[name]) !== undefined)
+  );
+}
+
+/**
+ * A GitLab CI pipeline on a merge request's code: a merge request event (a detached, merged results
+ * or merge train pipeline alike), an external pull request event, any pipeline carrying
+ * `CI_MERGE_REQUEST_*` or `CI_EXTERNAL_PULL_REQUEST_*`, and every pipeline whose source is not a
+ * known non-pull-request one.
+ */
+function isGitLabPullRequestPipeline(env: NodeJS.ProcessEnv): boolean {
+  if (!isGitLabJob(env)) return false;
+  if (GITLAB_PR_VARIABLES.some((name) => str(env[name]) !== undefined)) return true;
+  const source = str(env.CI_PIPELINE_SOURCE);
+  return source === undefined || !GITLAB_NON_PR_SOURCES.has(source);
+}
+
+/** The target branch of a GitLab merge request, or of an external pull request. */
+function gitlabTargetBranch(env: NodeJS.ProcessEnv): string | undefined {
+  return (
+    str(env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME) ??
+    str(env.CI_EXTERNAL_PULL_REQUEST_TARGET_BRANCH_NAME)
+  );
+}
+
 /** The PR's base branch, or undefined when this run is not acting on a PR's code. */
 export function gateBaseRef(env: NodeJS.ProcessEnv = liveEnv()): string | undefined {
   const fromEnv = str(env.GITHUB_BASE_REF);
   if (fromEnv) return fromEnv;
   if (isAzurePullRequestBuild(env)) return azureTargetBranch(env);
+  if (isGitLabPullRequestPipeline(env)) return gitlabTargetBranch(env);
   if (checkedOutPrBase) return checkedOutPrBase;
   const eventName = str(env.GITHUB_EVENT_NAME);
   if (eventName && PR_CHECKOUT_EVENTS.has(eventName)) {
@@ -113,7 +166,9 @@ export type GateBase =
 export function gateBase(env: NodeJS.ProcessEnv = liveEnv()): GateBase {
   const ref = gateBaseRef(env);
   if (ref) return { kind: "base", ref };
-  if (isAzurePullRequestBuild(env)) return { kind: "none-trusted" };
+  if (isAzurePullRequestBuild(env) || isGitLabPullRequestPipeline(env)) {
+    return { kind: "none-trusted" };
+  }
   const eventName = str(env.GITHUB_EVENT_NAME);
   return eventName !== undefined && PR_CHECKOUT_EVENTS.has(eventName)
     ? { kind: "none-trusted" }

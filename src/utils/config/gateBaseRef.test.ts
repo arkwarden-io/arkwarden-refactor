@@ -100,3 +100,67 @@ describe("gateBase on an Azure Pipelines pull request build", () => {
     });
   });
 });
+
+describe("gateBase on a GitLab merge request pipeline", () => {
+  const GITLAB = {
+    GITLAB_CI: "true",
+    CI_PIPELINE_SOURCE: "merge_request_event",
+    CI_MERGE_REQUEST_IID: "22",
+  };
+
+  it("names the target branch", () => {
+    const env = { ...GITLAB, CI_MERGE_REQUEST_TARGET_BRANCH_NAME: "release/1" };
+    expect(gateBaseRef(env)).toBe("release/1");
+    expect(gateBase(env)).toEqual({ kind: "base", ref: "release/1" });
+  });
+
+  it("trusts nothing from the tree when a merge request pipeline names no target", () => {
+    expect(gateBase(GITLAB)).toEqual({ kind: "none-trusted" });
+    expect(gateBase({ CI_PIPELINE_SOURCE: "merge_request_event" })).toEqual({
+      kind: "none-trusted",
+    });
+    expect(gateBase({ CI_MERGE_REQUEST_IID: "22" })).toEqual({ kind: "none-trusted" });
+    expect(
+      gateBase({
+        CI_PIPELINE_SOURCE: "merge_request_event",
+        CI_MERGE_REQUEST_TARGET_BRANCH_NAME: " ",
+      }),
+    ).toEqual({ kind: "none-trusted" });
+  });
+
+  it("reads the base of an external pull request pipeline, and trusts nothing when it names none", () => {
+    const external = { GITLAB_CI: "true", CI_PIPELINE_SOURCE: "external_pull_request_event" };
+    expect(gateBase(external)).toEqual({ kind: "none-trusted" });
+    expect(
+      gateBase({ ...external, CI_EXTERNAL_PULL_REQUEST_TARGET_BRANCH_NAME: "release/2" }),
+    ).toEqual({ kind: "base", ref: "release/2" });
+    expect(gateBase({ CI_EXTERNAL_PULL_REQUEST_IID: "5" })).toEqual({ kind: "none-trusted" });
+  });
+
+  it("fails closed for a pipeline source it does not know, or none", () => {
+    for (const source of ["chat", "pipeline", "parent_pipeline", "merge_train", "somethingnew"]) {
+      const env = { GITLAB_CI: "true", CI_PIPELINE_SOURCE: source };
+      expect(gateBase(env), source).toEqual({ kind: "none-trusted" });
+      expect(gateBase({ ...env, CI_MERGE_REQUEST_TARGET_BRANCH_NAME: "main" }), source).toEqual({
+        kind: "base",
+        ref: "main",
+      });
+    }
+    expect(gateBase({ GITLAB_CI: "true" })).toEqual({ kind: "none-trusted" });
+    expect(gateBase({ CI_SERVER: "yes" })).toEqual({ kind: "none-trusted" });
+  });
+
+  it("carries a merge request's variables through a source it lists as not a pull request", () => {
+    expect(
+      gateBase({ CI_PIPELINE_SOURCE: "push", CI_MERGE_REQUEST_TARGET_BRANCH_NAME: "main" }),
+    ).toEqual({ kind: "base", ref: "main" });
+  });
+
+  it("is not a merge request on a branch, tag or scheduled pipeline", () => {
+    for (const source of ["push", "schedule", "web", "api", "trigger"]) {
+      expect(gateBase({ GITLAB_CI: "true", CI_PIPELINE_SOURCE: source })).toEqual({
+        kind: "not-a-pr",
+      });
+    }
+  });
+});

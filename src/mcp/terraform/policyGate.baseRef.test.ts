@@ -45,6 +45,8 @@ function prRepo(
   write({ "README.md": "base\n", ...base });
   git("add", "-A");
   git("commit", "-q", "-m", "base");
+  // as a CI checkout has it: the base is read from the remote-tracking ref, never a local branch
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("checkout", "-q", "-b", "pr");
   write(head);
   if (opts.commitHead !== false) {

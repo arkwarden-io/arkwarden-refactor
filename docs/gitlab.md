@@ -65,6 +65,18 @@ job result still gates it.
 
 The scanners never see the token: they run with an allow-listed environment that drops it.
 
+On a merge request pipeline, waivers (the `suppressions:` block in `.arkwarden.yml` and inline skip
+comments), the gate settings in `.arkwarden.yml` and the findings baseline
+(`.arkwarden.baseline.json`) come from the target branch, so a merge request cannot waive the
+finding that would block it or rewrite the baseline it is compared with; what it adds applies once
+merged. The job fetches the target branch with `CI_JOB_TOKEN` (the `gitlab-ci-token` user), sent
+only to the host in `CI_SERVER_URL`, so `GIT_DEPTH: "1"` stays as it is. If the target branch
+cannot be fetched, no waiver applies and the report has no baseline, with a warning.
+Only a `push`, `schedule`, `web`, `api` or `trigger` pipeline is read from its own checkout; any
+other pipeline source, or one that carries merge request or external pull request variables, is
+treated as a merge request pipeline. The base is read only from `refs/remotes/origin/<target>`, never
+from a local branch or tag of that name.
+
 ### What the token can do
 
 The `api` scope is broad, and it cannot be narrowed per run. Anyone who can edit the pipeline file
