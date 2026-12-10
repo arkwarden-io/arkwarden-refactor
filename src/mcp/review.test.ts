@@ -45,6 +45,7 @@ import {
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { findingKeysIn, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 
 describe("commentableLinesForFile", () => {
   it("returns empty sets for missing patches (binary or no changes)", () => {
@@ -608,7 +609,11 @@ describe("clearStrandedPendingReview", () => {
       octokit: {
         paginate: vi.fn().mockResolvedValue([
           { id: 1, state: "COMMENTED" },
-          { id: 9, state: "PENDING" },
+          {
+            id: 9,
+            state: "PENDING",
+            body: `${ARKWARDEN_DIVIDER}\n<!-- ARKWARDEN_REVIEW_SUBMISSION:ab -->`,
+          },
         ]),
         rest: { pulls: { listReviews: vi.fn(), deletePendingReview } },
       },
@@ -619,6 +624,21 @@ describe("clearStrandedPendingReview", () => {
     expect(deletePendingReview).toHaveBeenCalledWith(
       expect.objectContaining({ pull_number: 7, review_id: 9 }),
     );
+  });
+
+  it("leaves a pending draft the engine did not write, and surfaces the original error", async () => {
+    // github-actions[bot] is shared by every workflow that uses the job token: another workflow's
+    // staged review is not ours to delete
+    const deletePendingReview = vi.fn();
+    const ctx = makeCtx({
+      octokit: {
+        paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING", body: "lint results" }]),
+        rest: { pulls: { listReviews: vi.fn(), deletePendingReview } },
+      },
+    });
+    const original = octokitErr(422, "already has a pending review");
+    await expect(clearStrandedPendingReview(ctx, params(original))).rejects.toBe(original);
+    expect(deletePendingReview).not.toHaveBeenCalled();
   });
 
   it("rethrows the original when no PENDING leftover exists", async () => {
@@ -647,7 +667,9 @@ describe("clearStrandedPendingReview", () => {
     const mk = (deleteErr: Error) =>
       makeCtx({
         octokit: {
-          paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING" }]),
+          paginate: vi
+            .fn()
+            .mockResolvedValue([{ id: 9, state: "PENDING", body: ARKWARDEN_DIVIDER }]),
           rest: {
             pulls: {
               listReviews: vi.fn(),
@@ -696,7 +718,7 @@ describe("createReviewWithStrandedRecovery", () => {
     const deletePendingReview = vi.fn().mockResolvedValue({});
     const ctx = makeCtx({
       octokit: {
-        paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING" }]),
+        paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING", body: ARKWARDEN_DIVIDER }]),
         rest: {
           pulls: { createReview, listReviews: vi.fn(), deletePendingReview },
         },

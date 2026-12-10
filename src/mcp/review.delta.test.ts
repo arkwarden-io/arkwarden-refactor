@@ -28,6 +28,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern } from "#app/mcp/terraform/types";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 
 const TF = [
   'resource "aws_s3_bucket" "logs" {',
@@ -343,6 +344,17 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     });
     expect(result.skipped).toBeUndefined();
     expect(body()).toContain("Blocks merge");
+  });
+
+  it("stages the pending draft with the engine's divider, so only its own stranded draft is cleaned up", async () => {
+    const { ctx, run } = setup({ scanSession: {} });
+    await run({ comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit" }] });
+    const created = (
+      ctx.octokit as unknown as {
+        rest: { pulls: { createReview: { mock: { calls: unknown[][] } } } };
+      }
+    ).rest.pulls.createReview.mock.calls[0]?.[0] as { body?: string };
+    expect(created.body).toContain(ARKWARDEN_DIVIDER);
   });
 
   it("says what it posted when a blocking verdict was downgraded", async () => {

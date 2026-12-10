@@ -1971,8 +1971,9 @@ export function isAmbiguousSubmitFailure(err: unknown): boolean {
  * GitHub enforces one-pending-review-per-user-per-PR. if the previous process
  * died between createReview(PENDING) and submitReview, the draft remains and
  * the next run's createReview 422s with "already has a pending review".
- * listReviews only exposes PENDING reviews to their author, so filtering on
- * state === "PENDING" is already scoped to the authed token's own draft.
+ * listReviews only exposes PENDING reviews to their author, but under the job token that
+ * author is shared by every workflow, so only a draft carrying the engine's own divider
+ * (stamped on the draft when it is staged) is deleted.
  *
  * if `originalErr` is not a pending-review 422, or no leftover is found, this
  * function rethrows `originalErr` so the caller surfaces the original failure.
@@ -1980,7 +1981,7 @@ export function isAmbiguousSubmitFailure(err: unknown): boolean {
  * concurrent caller) are swallowed — the caller's retry will succeed in both
  * cases. any other delete error is rethrown unchanged.
  *
- * known limitation: if two runs on the SAME PR share the authed token and
+ * known limitation: if two runs of this engine on the SAME PR share the authed token and
  * overlap in time, the loser's createReview 422s on the winner's still-active
  * draft. recovery would then delete the winner's active draft and the
  * winner's submitReview would 404. this is not distinguishable from a
@@ -2021,7 +2022,11 @@ export async function clearStrandedPendingReview(
       );
       throw originalErr;
     });
-  const leftover = reviews.find((r) => r.state === "PENDING");
+  // only a draft the engine staged (see createAndSubmitWithFooter): under the job token every
+  // workflow shares one bot identity, and another workflow's pending review is not ours
+  const leftover = reviews.find(
+    (r) => r.state === "PENDING" && (r.body ?? "").includes(ARKWARDEN_DIVIDER),
+  );
   if (!leftover?.id) throw originalErr;
   log.info(
     `» clearing leftover pending review ${leftover.id} (likely stranded by a killed prior run)`,
@@ -2072,7 +2077,13 @@ async function createAndSubmitWithFooter(
   opts: FooterOpts,
 ) {
   // create as PENDING (strip event) so we get the review ID before publishing
-  const { event: _, ...pendingParams } = params;
+  const { event: _, ...stagedParams } = params;
+  // the draft is stamped as the engine's, so a later run can tell a draft it stranded from one
+  // another workflow staged under the same bot identity
+  const pendingParams = {
+    ...stagedParams,
+    body: `${ARKWARDEN_DIVIDER}\n${submissionMarker(opts.nonce)}`,
+  };
   let pending: Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>;
   try {
     pending = await ctx.octokit.rest.pulls.createReview(pendingParams);
