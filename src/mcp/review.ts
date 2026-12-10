@@ -890,7 +890,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             pull_number,
             per_page: 100,
           });
-          const folded = foldedFindingsStillIntroduced({ reviews, delta, dismissed });
+          const folded = foldedFindingsStillIntroduced({ reviews, delta });
           if (folded.length > 0) {
             throw new Error(
               `cannot approve: ${folded.length} introduced finding(s) an earlier ${PRODUCT_NAME} review listed in its body (past \`review_comment_limit\`, so with no thread to resolve) are still introduced by this head: ` +
@@ -901,7 +901,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
                       `${f.concern.id} (${f.concern.rule_id} at ${f.concern.location.file}:${f.concern.location.line ?? "?"})`,
                   )
                   .join(", ") +
-                `. approval requires every prior ${PRODUCT_NAME} finding to be addressed. if one genuinely needs no change, list it in \`dismissed\` with the reason and retry; otherwise do NOT approve — submit a non-approving review that covers it.`,
+                `. approval requires every prior ${PRODUCT_NAME} finding to be addressed, and a dismissal does not lift this hold. do NOT approve — submit a non-approving review that covers it.`,
             );
           }
         }
@@ -963,6 +963,19 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         );
         policyHeldBack = true;
       }
+      // The scanners' own verdict on this head decides, not the model's `approved`: an
+      // approval on a change the gate says blocks merge is a comment, however many of its
+      // findings the model dismissed. A blocking verdict stays: it can only hold a merge back.
+      const gateBlocks =
+        delta !== undefined && !deltaVerdict(delta, ctx.payload.requiredControls ?? []).pass;
+      let gateHeldBack = false;
+      if (approved && ctx.prApproveEnabled && gateBlocks) {
+        log.info(
+          "the scanner gate fails on this head: no approval, the review is posted as a comment",
+        );
+        gateHeldBack = true;
+        body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the scanner gate fails on this head, so this review is a comment only.`;
+      }
       if (policyHeldBack) {
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the org's ${PRODUCT_NAME} Cloud policy (required controls) was not available to this run, so this review is a comment only.`;
       }
@@ -971,6 +984,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         ctx.prApproveEnabled &&
         untrustedText === undefined &&
         !(approved && policyUnknown) &&
+        !gateHeldBack &&
         !openedByThisRun &&
         bound === pull_number
           ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number, async (username) => {

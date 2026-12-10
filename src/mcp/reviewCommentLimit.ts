@@ -30,7 +30,6 @@ import {
   renderCommentMarker,
   splitMarkers,
 } from "#app/mcp/reviewMarkers";
-import type { Dismissal } from "#app/mcp/reviewProvenance";
 import { type DeltaFinding, findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import type { Severity } from "#app/mcp/terraform/types";
 
@@ -259,9 +258,10 @@ export function formatOverflowNote<T extends LimitableComment>(
 
 /**
  * The introduced findings an earlier review of this PR folded into its body —
- * so they never became threads — that this head still introduces and this
- * review does not dismiss. An approval past one would pass a finding the
- * open-thread check cannot see. Markers count only in the engine's own reviews;
+ * so they never became threads — that this head still introduces. An approval
+ * past one would pass a finding the open-thread check cannot see. The reviewing
+ * model's own `dismissed` list does not lift the hold: it is model text that
+ * the PR's content can steer. Markers count only in the engine's own reviews;
  * one pasted elsewhere can only add a finding to this list, never remove one.
  */
 export function foldedFindingsStillIntroduced(input: {
@@ -270,7 +270,6 @@ export function foldedFindingsStillIntroduced(input: {
     body?: string | null;
   }[];
   delta: GateDelta;
-  dismissed: readonly Dismissal[];
 }): DeltaFinding[] {
   const folded = new Set(
     input.reviews.flatMap((r) =>
@@ -278,8 +277,5 @@ export function foldedFindingsStillIntroduced(input: {
     ),
   );
   if (folded.size === 0) return [];
-  const dismissed = new Set(input.dismissed.map((d) => d.finding_id));
-  return input.delta.introduced.filter(
-    (f) => folded.has(findingKey(f)) && !dismissed.has(f.concern.id),
-  );
+  return input.delta.introduced.filter((f) => folded.has(findingKey(f)));
 }

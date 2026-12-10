@@ -603,19 +603,19 @@ describe("create_pull_request_review past review_comment_limit", () => {
       expect(posted()).toBeUndefined();
     });
 
-    it("approves once this review dismisses it, or when no review of the engine's carries it", async () => {
+    it("refuses even when this review dismisses it: the model cannot waive the hold itself", async () => {
       const both = [
         { finding_id: LOGS.id, reason: "module default" },
         { finding_id: AUDIT.id, reason: "module default" },
       ];
-      const dismissedRun = withReviews(earlier(bot));
-      await dismissedRun.run({
-        approved: true,
-        body: "> ✅ No new issues found.",
-        dismissed: both,
-      });
-      expect(dismissedRun.body()).toContain("No new issues found");
+      const { run, posted } = withReviews(earlier(bot));
+      await expect(
+        run({ approved: true, body: "> ✅ No new issues found.", dismissed: both }),
+      ).rejects.toThrow(/cannot approve: 1 introduced finding\(s\) an earlier ArkWarden review/);
+      expect(posted()).toBeUndefined();
+    });
 
+    it("does not hold an approval when no review of the engine's carries it", async () => {
       const human = withReviews(earlier({ login: "someone", type: "User" }));
       await human.run({
         approved: true,
@@ -623,6 +623,51 @@ describe("create_pull_request_review past review_comment_limit", () => {
         dismissed: [{ finding_id: LOGS.id, reason: "module default" }],
       });
       expect(human.body()).toContain("No new issues found");
+    });
+  });
+
+  describe("approving while the scanners say the change blocks merge", () => {
+    // a run that may bind: a pull request by its owner from this repository, the run bound to it
+    const binding = () => {
+      const s = setup({ findingAuditNudged: true, deltaCoverageNudged: true });
+      const ctx = s.ctx as unknown as {
+        prApproveEnabled: boolean;
+        payload: Record<string, unknown>;
+        octokit: { paginate: unknown; rest: { pulls: Record<string, unknown> } };
+      };
+      ctx.octokit.paginate = vi.fn(async () => []);
+      ctx.octokit.rest.pulls.listReviews = vi.fn();
+      ctx.prApproveEnabled = true;
+      ctx.payload = { requiredControls: [], event: { trigger: "unknown", issue_number: 5 } };
+      ctx.octokit.rest.pulls.get = vi.fn().mockResolvedValue({
+        data: {
+          head: { sha: "a".repeat(40), repo: { full_name: "octo/repo" } },
+          base: { repo: { full_name: "octo/repo" } },
+          author_association: "OWNER",
+          user: { login: "alice" },
+        },
+      });
+      return s;
+    };
+    const dismissAll = [
+      { finding_id: LOGS.id, reason: "false positive" },
+      { finding_id: AUDIT.id, reason: "false positive" },
+    ];
+
+    it("posts a comment, not an approval, when every blocking finding was dismissed", async () => {
+      const { run, body } = binding();
+      const result = await run({ approved: true, body: "> ✅ looks fine", dismissed: dismissAll });
+      expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "APPROVE" });
+      expect(body()).toContain("Not approved");
+    });
+
+    it("still approves when the delta passes the gate", async () => {
+      const { run, ctx } = binding();
+      (ctx.toolState as { scanSession: unknown }).scanSession = {
+        gateDelta: { ...delta, introduced: [] },
+      };
+      const result = await run({ approved: true, body: "> ✅ looks fine" });
+      expect(result).toMatchObject({ posted_as: "APPROVE" });
     });
   });
 });
