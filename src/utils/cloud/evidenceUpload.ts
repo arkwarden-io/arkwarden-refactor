@@ -159,7 +159,7 @@ function storageHostPatterns(apiHost: string): string[] {
 }
 
 /** The URL if it is one a signed upload may go to, else undefined. */
-function storageUrl(value: string, apiUrl: URL): URL | undefined {
+export function storageUrl(value: string, apiUrl: URL): URL | undefined {
   let url: URL;
   try {
     url = new URL(value);
