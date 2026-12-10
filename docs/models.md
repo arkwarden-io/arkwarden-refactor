@@ -212,32 +212,29 @@ model id, they read the concrete id from a per-run env var —
 id). Anthropic ids route to the Claude Code harness; everything else goes
 through OpenCode's `amazon-bedrock` / `google-vertex` provider.
 
-### Amazon Bedrock without a stored key
+### Amazon Bedrock authentication
 
-Prefer short-lived AWS credentials from GitHub's OIDC token over a long-lived
-`AWS_BEARER_TOKEN_BEDROCK`. [`aws-actions/configure-aws-credentials`](https://github.com/aws-actions/configure-aws-credentials)
-assumes an IAM role that trusts your repository and exports
-`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, which the harness
-reads as they are. Nothing is stored in GitHub, and the keys lapse with the job. The
-bearer token is the fallback for when you cannot assume a role.
+A Bedrock model authenticates with `AWS_BEARER_TOKEN_BEDROCK` (an Amazon Bedrock API key),
+kept in a repository secret and set on the Action step with `AWS_REGION` and `BEDROCK_MODEL_ID`.
+**Do not log in to AWS in the job that runs the agent.** The agent job holds no cloud
+credentials, and a run fails at start if its environment carries `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` or `AWS_ROLE_ARN`, as a
+`aws-actions/configure-aws-credentials` step would leave. Terraform's AWS role belongs to a
+separate credentials job (see `examples/remediate-advanced.yml`).
 
 ```yaml
 permissions:
   contents: read
-  id-token: write # lets the job assume the AWS role
 steps:
   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-  - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-    with:
-      role-to-assume: arn:aws:iam::123456789012:role/arkwarden-bedrock
-      aws-region: eu-west-2
   - uses: arkwarden-io/arkwarden-refactor@v0.1
     env:
+      AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
       AWS_REGION: eu-west-2
       BEDROCK_MODEL_ID: eu.anthropic.claude-opus-5-5
 ```
 
-The role needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the
+The key's identity needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the
 model's inference profile and its underlying foundation models.
 
 ## Keyless Anthropic (workload identity federation)
