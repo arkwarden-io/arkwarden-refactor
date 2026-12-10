@@ -317,9 +317,14 @@ export function orchestratorToolNames(ctx: ToolContext, outputSchema?: JsonSchem
   return buildOrchestratorTools(ctx, outputSchema).map((t) => t.name);
 }
 
+const SHELL_TOOL_NAME = "shell";
+
 export function subagentDeniedToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
+  // The shell is denied too though it carries no `mutates` flag: whether a command writes is
+  // not something the gate can see, and the checkout is writable from it. A subagent reads with
+  // the native read, grep and glob tools and the `git` tool, none of which write.
   const names = buildOrchestratorTools(ctx, outputSchema)
-    .filter((t) => t.mutates)
+    .filter((t) => t.mutates || t.name === SHELL_TOOL_NAME)
     .map((t) => t.name);
   if (names.length === 0) {
     throw new Error(

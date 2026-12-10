@@ -207,6 +207,9 @@ describe("subagentDeniedToolNames", () => {
     "resolve_review_thread",
     "select_mode",
     "set_output",
+    // not marked mutating, but a command can write the checkout and the gate cannot tell which
+    // do: subagents read with read, grep, glob and the git tool.
+    "shell",
     "start_dependency_installation",
     // writes cost.md into the working tree (part of the PR diff) — orchestrator-only.
     "terraform_emit_cost",
