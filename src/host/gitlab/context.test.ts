@@ -22,6 +22,7 @@ const MR: Record<string, string | undefined> = {
   CI_MERGE_REQUEST_IID: "22",
   CI_MERGE_REQUEST_PROJECT_ID: "4242",
   CI_MERGE_REQUEST_PROJECT_PATH: "fabrikam/platform/infra",
+  CI_MERGE_REQUEST_SOURCE_PROJECT_ID: "4242",
   CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: "fabrikam/platform/infra",
   CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: "feature",
   CI_MERGE_REQUEST_TARGET_BRANCH_NAME: "main",
@@ -70,8 +71,7 @@ describe("gitlabCiContext", () => {
   it("calls a merge request from another project a fork, from either side", () => {
     // the pipeline runs in the parent project
     expect(
-      gitlabCiContext({ ...MR, CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: "mallory/infra" }).pullRequest
-        ?.isFork,
+      gitlabCiContext({ ...MR, CI_MERGE_REQUEST_SOURCE_PROJECT_ID: "7" }).pullRequest?.isFork,
     ).toBe(true);
     // the pipeline runs in the fork itself
     expect(
@@ -79,14 +79,35 @@ describe("gitlabCiContext", () => {
         ...MR,
         CI_PROJECT_ID: "7",
         CI_PROJECT_PATH: "mallory/infra",
+        CI_MERGE_REQUEST_SOURCE_PROJECT_ID: "7",
         CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: "mallory/infra",
       }).pullRequest?.isFork,
     ).toBe(true);
-    // the environment does not say
+  });
+
+  it("decides fork-ness from the project ids, not the paths", () => {
+    // a source path that reads as this project does not make it one
     expect(
-      gitlabCiContext({ ...MR, CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: undefined }).pullRequest
+      gitlabCiContext({ ...MR, CI_MERGE_REQUEST_SOURCE_PROJECT_ID: "7" }).pullRequest?.isFork,
+    ).toBe(true);
+    expect(
+      gitlabCiContext({ ...MR, CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: "renamed/infra" }).pullRequest
         ?.isFork,
-    ).toBeUndefined();
+    ).toBe(false);
+  });
+
+  it("does not call a merge request a non-fork unless the environment says so", () => {
+    for (const missing of ["CI_MERGE_REQUEST_SOURCE_PROJECT_ID", "CI_MERGE_REQUEST_PROJECT_ID"]) {
+      expect(
+        gitlabCiContext({ ...MR, [missing]: undefined }).pullRequest?.isFork,
+        missing,
+      ).toBeUndefined();
+    }
+    for (const bad of ["", " ", "abc"]) {
+      expect(
+        gitlabCiContext({ ...MR, CI_MERGE_REQUEST_SOURCE_PROJECT_ID: bad }).pullRequest?.isFork,
+      ).toBeUndefined();
+    }
   });
 
   it("reads a branch pipeline and a tag pipeline", () => {

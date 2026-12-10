@@ -82,8 +82,7 @@ export function gitlabCiContext(env: Env): CiContext {
     },
     commit: { sha: required(env, "CI_COMMIT_SHA"), ref },
     event: { kind: SOURCES[source] ?? "other", name: source },
-    pullRequest:
-      mrIid === undefined ? undefined : pullRequestOf(env, mrIid, projectId, projectPath),
+    pullRequest: mrIid === undefined ? undefined : pullRequestOf(env, mrIid, projectId),
     actor: optional(env, "GITLAB_USER_LOGIN") ?? "",
     workspace,
     // GitLab has no temp directory variable, and a job artifact must live inside the project dir.
@@ -95,23 +94,24 @@ function pullRequestOf(
   env: Env,
   iid: string,
   projectId: string,
-  projectPath: string,
 ): NonNullable<CiContext["pullRequest"]> {
   const number = /^\d+$/.test(iid) && Number(iid) > 0 ? Number(iid) : undefined;
   if (number === undefined)
     throw new CiContextError(`CI_MERGE_REQUEST_IID is not a number: ${iid}`);
-  const sourcePath = optional(env, "CI_MERGE_REQUEST_SOURCE_PROJECT_PATH");
-  const targetPath = optional(env, "CI_MERGE_REQUEST_PROJECT_PATH");
-  const targetId = optional(env, "CI_MERGE_REQUEST_PROJECT_ID");
-  // A merge request from a fork can run in the fork's own project (then `CI_PROJECT_*` is the
-  // fork and `CI_MERGE_REQUEST_PROJECT_*` the target) or in the parent's (then the source path
-  // differs from `CI_PROJECT_PATH`). Either way one of these pairs differs.
-  const isFork =
-    sourcePath === undefined
-      ? undefined
-      : sourcePath !== projectPath ||
-        (targetPath !== undefined && sourcePath !== targetPath) ||
-        (targetId !== undefined && targetId !== projectId);
+  // Project ids, not paths: they survive a rename and cannot be mistaken for each other. A merge
+  // request from a fork runs either in the fork (then `CI_PROJECT_ID` is the fork and
+  // `CI_MERGE_REQUEST_PROJECT_ID` the target) or in the parent's project (then the source id
+  // differs from `CI_PROJECT_ID`). Not a fork only when all three name one project; a variable the
+  // environment does not give, or gives as anything but a number, leaves it unknown (the gate treats
+  // unknown as a fork).
+  const ids = [
+    projectId,
+    optional(env, "CI_MERGE_REQUEST_PROJECT_ID"),
+    optional(env, "CI_MERGE_REQUEST_SOURCE_PROJECT_ID"),
+  ].map((id) => id?.trim());
+  const isFork = ids.some((id) => id === undefined || !/^\d+$/.test(id))
+    ? undefined
+    : new Set(ids).size > 1;
   return {
     number,
     baseRef: required(env, "CI_MERGE_REQUEST_TARGET_BRANCH_NAME"),

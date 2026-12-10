@@ -39,7 +39,10 @@ Resolving an older thread is housekeeping: if the token may comment but not reso
 still posted and the resolve is named as a warning.
 
 A merge request from a fork is scanned, but nothing is posted to it, and it needs no token. The
-job result still gates it.
+job result still gates it. A merge request counts as from this project only when the pipeline's
+project (`CI_PROJECT_ID`), the merge request's project (`CI_MERGE_REQUEST_PROJECT_ID`) and its
+source project (`CI_MERGE_REQUEST_SOURCE_PROJECT_ID`) are one id; a different or missing id is
+treated as a fork.
 
 ## Set it up
 

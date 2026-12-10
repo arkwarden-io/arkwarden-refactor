@@ -21,6 +21,7 @@ const MR_ENV: Record<string, string | undefined> = {
   CI_MERGE_REQUEST_IID: "22",
   CI_MERGE_REQUEST_PROJECT_ID: "4242",
   CI_MERGE_REQUEST_PROJECT_PATH: "fabrikam/infra",
+  CI_MERGE_REQUEST_SOURCE_PROJECT_ID: "4242",
   CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: "fabrikam/infra",
   CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: "feature",
   CI_MERGE_REQUEST_TARGET_BRANCH_NAME: "main",
@@ -155,13 +156,13 @@ describe("reportGateToGitLab", () => {
   });
 
   it("posts nothing to a fork's merge request, or one that does not say, and needs no token", async () => {
-    for (const source of ["mallory/infra", undefined]) {
+    for (const source of ["7", undefined]) {
       const r = recorder();
       await reportGateToGitLab(
         REPORT,
         r.deps({
           ...MR_ENV,
-          CI_MERGE_REQUEST_SOURCE_PROJECT_PATH: source,
+          CI_MERGE_REQUEST_SOURCE_PROJECT_ID: source,
           ARKWARDEN_GITLAB_TOKEN: undefined,
         }),
       );
