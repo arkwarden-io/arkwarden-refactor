@@ -84,11 +84,14 @@ RUN ARCH="$(dpkg --print-architecture)" \
 # and tests have terraform/tflint/trivy/checkov on PATH. The tools degrade
 # gracefully (reported "skipped") when absent, so this block is only required
 # for the local/dogfood path, not for the action to load.
-# Versions are pinned and the terraform and tflint zips are checksum-verified
-# against the release's published SHA256SUMS / checksums.txt. trivy's release
-# tarball is verified against a sha256 pinned below (one per architecture), so no
-# upstream install script runs as root at build time. tflint dropped its install
-# script from v0.65.0 on, so its release zip is fetched and verified directly.
+# Versions are pinned and every release asset (terraform, tflint, trivy) is verified
+# against a sha256 written below, one per architecture, so a download re-pointed at the
+# origin (zip AND a sums file served from the same place) fails the build and no upstream
+# install script runs as root at build time. tflint dropped its install script from v0.65.0
+# on, so its release zip is fetched and verified directly. To bump terraform or tflint, take
+# the new sums from the release (HashiCorp signs SHA256SUMS: check the .sig against the key
+# with fingerprint C874 011F 0AB4 0511 0D02 1055 3436 5D94 72D7 468F; tflint publishes
+# checksums.txt with a cosign keyless signature, and GitHub shows each asset's digest).
 # (This is the local dogfood image only — see the SECURITY BOUNDARY NOTE below —
 # but pinning costs nothing and keeps the build reproducible.)
 #
@@ -106,23 +109,30 @@ RUN ARCH="$(dpkg --print-architecture)" \
 # TRIVY_VERSION must stay in step with the `version:` pin the templates ship
 # (README.md, docs/i18n/README.<lang>.md, examples/**); update both together.
 ARG TF_VERSION=1.17.3
+ARG TF_SHA256_AMD64=c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+ARG TF_SHA256_ARM64=f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db
 ARG TFLINT_VERSION=v0.66.0
+ARG TFLINT_SHA256_AMD64=22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e
+ARG TFLINT_SHA256_ARM64=1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e
 ARG TRIVY_VERSION=v0.76.2
 ARG TRIVY_SHA256_AMD64=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
 ARG TRIVY_SHA256_ARM64=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 ARG CHECKOV_VERSION=3.3.22
 
 RUN ARCH="$(dpkg --print-architecture)" \
-    && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${ARCH}.zip" -o "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" \
-    && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_SHA256SUMS" -o /tmp/terraform.sums \
-    && (cd /tmp && grep "terraform_${TF_VERSION}_linux_${ARCH}.zip" terraform.sums | sha256sum -c -) \
-    && unzip -q "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" -d /usr/local/bin \
-    && rm "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" /tmp/terraform.sums \
-    && curl -fsSL "https://github.com/terraform-linters/tflint/releases/download/${TFLINT_VERSION}/tflint_linux_${ARCH}.zip" -o "/tmp/tflint_linux_${ARCH}.zip" \
-    && curl -fsSL "https://github.com/terraform-linters/tflint/releases/download/${TFLINT_VERSION}/checksums.txt" -o /tmp/tflint.sums \
-    && (cd /tmp && grep " tflint_linux_${ARCH}.zip\$" tflint.sums | sha256sum -c -) \
-    && unzip -q "/tmp/tflint_linux_${ARCH}.zip" -d /usr/local/bin \
-    && rm "/tmp/tflint_linux_${ARCH}.zip" /tmp/tflint.sums \
+    && case "${ARCH}" in \
+        amd64) TF_SHA256="${TF_SHA256_AMD64}"; TFLINT_SHA256="${TFLINT_SHA256_AMD64}" ;; \
+        arm64) TF_SHA256="${TF_SHA256_ARM64}"; TFLINT_SHA256="${TFLINT_SHA256_ARM64}" ;; \
+        *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${ARCH}.zip" -o /tmp/terraform.zip \
+    && echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c - \
+    && unzip -q /tmp/terraform.zip -d /usr/local/bin \
+    && rm /tmp/terraform.zip \
+    && curl -fsSL "https://github.com/terraform-linters/tflint/releases/download/${TFLINT_VERSION}/tflint_linux_${ARCH}.zip" -o /tmp/tflint.zip \
+    && echo "${TFLINT_SHA256}  /tmp/tflint.zip" | sha256sum -c - \
+    && unzip -q /tmp/tflint.zip -d /usr/local/bin \
+    && rm /tmp/tflint.zip \
     && case "${ARCH}" in \
         amd64) TRIVY_ASSET="Linux-64bit"; TRIVY_SHA256="${TRIVY_SHA256_AMD64}" ;; \
         arm64) TRIVY_ASSET="Linux-ARM64"; TRIVY_SHA256="${TRIVY_SHA256_ARM64}" ;; \

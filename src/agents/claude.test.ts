@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleepMock } from "node:timers/promises";
 import { modelAliases } from "@arkwarden/models/catalog";
 import { CostQuotaExceededError } from "@arkwarden/models/costQuota";
 import { TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
@@ -774,6 +775,7 @@ describe("runClaude", () => {
             ],
           },
         }),
+        line({ type: "result", subtype: "success", session_id: "ses_1" }),
       ],
     });
 
@@ -1008,6 +1010,7 @@ describe("runClaude", () => {
             content: [{ type: "tool_use", id: "tu_3", name: "TodoWrite", input: todos }],
           },
         }),
+        line({ type: "result", subtype: "success", session_id: "ses_1" }),
       ],
     });
 
@@ -1047,7 +1050,7 @@ describe("runClaude", () => {
     expect(todoTracker.cancel).toHaveBeenCalled();
   });
 
-  it("accumulates per-message usage when no result event arrives", async () => {
+  it("fails an exit 0 that never reported a result, but still keeps the usage it saw", async () => {
     scriptSpawn({
       stdout: [
         line({
@@ -1069,7 +1072,8 @@ describe("runClaude", () => {
 
     const result = await runClaude(runParams());
 
-    expect(result.success).toBe(true);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Claude CLI exited 0 without reporting a result");
     expect(result.output).toBe("partial");
     expect(result.usage).toEqual({
       agent: "claude",
@@ -1079,6 +1083,15 @@ describe("runClaude", () => {
       cacheWriteTokens: 13,
       costUsd: undefined,
     });
+  });
+
+  it("fails an exit 0 that produced no events at all", async () => {
+    scriptSpawn({ stdout: [] });
+
+    const result = await runClaude(runParams());
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Claude CLI exited 0 without reporting a result");
   });
 
   it("classifies a synthetic-stop result (is_error + subtype success) as a failure", async () => {
@@ -1601,6 +1614,33 @@ describe("claude.run", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBe("invalid x-api-key");
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("spawns nothing more once the run has ended during the backoff", async () => {
+    spawnMock.mockReset();
+    const ended = new AbortController();
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    // the sleep is instant in these tests; the run ends while the loop is "waiting"
+    vi.mocked(sleepMock).mockImplementationOnce(async () => {
+      ended.abort();
+    });
+
+    const result = await claude.run(makeRunCtx({ signal: ended.signal }));
+
+    expect(result.success).toBe(false);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start a resume when the run had already ended", async () => {
+    spawnMock.mockReset();
+    const ended = new AbortController();
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    ended.abort();
+
+    const result = await claude.run(makeRunCtx({ signal: ended.signal }));
+
+    expect(result.success).toBe(false);
     expect(spawnMock).toHaveBeenCalledTimes(1);
   });
 

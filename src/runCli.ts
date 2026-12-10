@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, mkdtempSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -164,15 +164,18 @@ function createRuntimeContext(): RuntimeContext {
 // `npx --yes --package=@arkwarden/refactor@<version> arkwarden-refactor` resolution. a fresh per-invocation
 // subdirectory is mode 0700 and not pre-writable by anything earlier in
 // the job.
-function runCommand(params: {
+async function runCommand(params: {
   context: RuntimeContext;
   command: string;
   args: string[];
 }): Promise<void> {
-  return runChild(params.command, params.args, {
-    cwd: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-bootstrap-`)),
-    env: params.context.env,
-  });
+  const cwd = mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-bootstrap-`));
+  try {
+    return await runChild(params.command, params.args, { cwd, env: params.context.env });
+  } finally {
+    // empty by design; one per run would pile up on a self-hosted runner
+    rmSync(cwd, { recursive: true, force: true });
+  }
 }
 
 const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM"] as const;

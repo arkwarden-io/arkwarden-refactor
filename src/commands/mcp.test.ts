@@ -287,4 +287,35 @@ describe("arkwarden mcp — shutdown", () => {
       process.removeAllListeners(signal);
     }
   });
+  describe("when stop() never settles", () => {
+    async function startHung(): Promise<{ handler: () => void; exits: number[] }> {
+      startServer.mockResolvedValue({ stop: vi.fn(() => new Promise<void>(() => {})) });
+      const exits: number[] = [];
+      vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+        exits.push(code ?? 0);
+      }) as never);
+      await run(["--cwd", workspace()]);
+      return { handler: process.listeners("SIGTERM").at(-1) as () => void, exits };
+    }
+
+    it("exits on a second signal instead of waiting on the same pending stop", async () => {
+      const { handler, exits } = await startHung();
+      handler();
+      expect(exits).toEqual([]);
+      handler();
+      expect(exits).toEqual([1]);
+    });
+
+    it("exits after a bounded wait on a single signal", async () => {
+      vi.useFakeTimers();
+      try {
+        const { handler, exits } = await startHung();
+        handler();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(exits).toEqual([1]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

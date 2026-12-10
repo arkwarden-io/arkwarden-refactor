@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +16,7 @@ import {
   isForwardedToContainer,
   loadActionDotenv,
   selectContainerEnv,
+  writePrivateEnvFile,
 } from "#app/utils/dockerEnv";
 import { actionEnv, cloudEnv, runnerEnv } from "#app/utils/processEnv";
 
@@ -123,6 +132,7 @@ describe("the allow-list", () => {
   it("covers every variable processEnv.ts lists, except those the container owns", () => {
     const owned = new Set(["HOME", "PATH"]);
     const outerRun = new Set([
+      "GITHUB_ACTION",
       "GITHUB_REF",
       "GITHUB_BASE_REF",
       "GITHUB_RUN_ID",
@@ -145,5 +155,37 @@ describe("the allow-list", () => {
     }
     expect(DOCKER_ENV_ALLOW_NAMES.has("HOME")).toBe(false);
     expect(DOCKER_ENV_ALLOW_NAMES.has("PATH")).toBe(false);
+  });
+});
+
+describe("writePrivateEnvFile", () => {
+  it("writes the content to a file only this user can open, inside a private directory", () => {
+    const { file, remove } = writePrivateEnvFile("KEY=value\n");
+    try {
+      expect(readFileSync(file, "utf8")).toBe("KEY=value\n");
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(statSync(join(file, "..")).mode & 0o777).toBe(0o700);
+    } finally {
+      remove();
+    }
+  });
+
+  it("uses a fresh directory each time, so a planted name is never reused", () => {
+    const a = writePrivateEnvFile("A=1\n");
+    const b = writePrivateEnvFile("B=2\n");
+    try {
+      expect(a.file).not.toBe(b.file);
+    } finally {
+      a.remove();
+      b.remove();
+    }
+  });
+
+  it("removes the whole directory, and removing twice is harmless", () => {
+    const { file, remove } = writePrivateEnvFile("KEY=value\n");
+    remove();
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(join(file, ".."))).toBe(false);
+    expect(() => remove()).not.toThrow();
   });
 });

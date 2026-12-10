@@ -72,8 +72,8 @@ describe("the image installs nothing by piping a remote script into a shell", ()
     expect(executable).not.toMatch(/\|\s*(?:sudo\s+)?(?:ba|da|z)?sh\b/);
   });
 
-  it("pins a 64-hex sha256 for each architecture of node, gh and trivy", () => {
-    for (const tool of ["NODE", "GH", "TRIVY"]) {
+  it("pins a 64-hex sha256 for each architecture of node, gh, terraform, tflint and trivy", () => {
+    for (const tool of ["NODE", "GH", "TF", "TFLINT", "TRIVY"]) {
       for (const arch of ["AMD64", "ARM64"]) {
         expect(dockerArg(`${tool}_SHA256_${arch}`), `${tool}_SHA256_${arch}`).toMatch(
           /^[0-9a-f]{64}$/,
@@ -81,6 +81,10 @@ describe("the image installs nothing by piping a remote script into a shell", ()
       }
     }
     expect(executable).toContain("sha256sum -c -");
+  });
+
+  it("takes no checksum from the host that serves the zip (no SHA256SUMS / checksums.txt fetch)", () => {
+    expect(executable).not.toMatch(/SHA256SUMS|checksums\.txt|\.sums/);
   });
 
   it("installs the node major the package requires", () => {

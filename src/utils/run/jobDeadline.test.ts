@@ -12,6 +12,7 @@ import {
   remainingUntil,
   resolveJobDeadline,
   runnerProcessStartMs,
+  stepTimeoutMinutes,
 } from "#app/utils/run/jobDeadline";
 
 vi.mock("#app/utils/cli", () => ({
@@ -97,6 +98,70 @@ describe("jobTimeoutMinutes", () => {
     expect(jobTimeoutMinutes(workflow("not-yaml.yml"), "review")).toEqual({
       reason: expect.stringContaining("does not parse"),
     });
+  });
+});
+
+describe("a step's own timeout-minutes", () => {
+  const yaml = (extra: string) =>
+    `jobs:\n  review:\n    timeout-minutes: 60\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - id: refactor\n        uses: ./\n${extra}`;
+
+  it("reads the limit of the step with the given id", () => {
+    expect(stepTimeoutMinutes(yaml("        timeout-minutes: 15\n"), "review", "refactor")).toBe(
+      15,
+    );
+  });
+
+  it("is undefined for a step that sets none, is not found, or uses an expression", () => {
+    expect(stepTimeoutMinutes(yaml(""), "review", "refactor")).toBeUndefined();
+    expect(
+      stepTimeoutMinutes(yaml("        timeout-minutes: 15\n"), "review", "other"),
+    ).toBeUndefined();
+    expect(
+      stepTimeoutMinutes(
+        yaml("        timeout-minutes: $" + "{{ inputs.m }}\n"),
+        "review",
+        "refactor",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("ends the run at the step's limit, counted from the step's start, when that comes first", async () => {
+    const stepStart = NOW - 2 * MINUTE;
+    const deadline = await resolveJobDeadline({
+      env: { ...ENV, GITHUB_ACTION: "refactor" },
+      octokit: client({ file: yaml("        timeout-minutes: 15\n") }),
+      now: () => NOW,
+      runnerStartMs: () => NOW - 10 * MINUTE,
+      stepStartMs: () => stepStart,
+    });
+    expect(deadline).toMatchObject({
+      atMs: stepStart + 15 * MINUTE - JOB_DEADLINE_RESERVE_MS,
+      timeoutMinutes: 15,
+    });
+  });
+
+  it("keeps the job's limit when it is the shorter one", async () => {
+    const started = NOW - 10 * MINUTE;
+    const deadline = await resolveJobDeadline({
+      env: { ...ENV, GITHUB_ACTION: "refactor" },
+      octokit: client({ file: yaml("        timeout-minutes: 500\n") }),
+      now: () => NOW,
+      runnerStartMs: () => started,
+      stepStartMs: () => NOW - 2 * MINUTE,
+    });
+    expect(deadline).toMatchObject({
+      atMs: started + 60 * MINUTE - JOB_DEADLINE_RESERVE_MS,
+      timeoutMinutes: 60,
+    });
+  });
+
+  it("does not take a caller job's entry for the running job (a reusable workflow)", () => {
+    expect(
+      jobTimeoutMinutes(
+        "jobs:\n  review:\n    uses: org/repo/.github/workflows/x.yml@v1\n",
+        "review",
+      ),
+    ).toEqual({ reason: expect.stringContaining("reusable workflow") });
   });
 });
 
