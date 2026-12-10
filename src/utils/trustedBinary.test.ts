@@ -12,8 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  findBinaryOutsideRoots,
   findTrustedBinary,
   isRootControlled,
+  requireTrustedBinary,
   TRUSTED_DIRS,
   TRUSTED_PATH,
   type TrustProbe,
@@ -191,5 +193,45 @@ describe("the programs a shell on this machine would actually use", () => {
     if (bash !== undefined) {
       expect(TRUSTED_DIRS.some((dir) => bash.startsWith(`${dir}/`))).toBe(true);
     }
+  });
+});
+
+describe("requireTrustedBinary", () => {
+  it("names the program it could not find, and does not fall back to PATH", () => {
+    expect(() => requireTrustedBinary("no-such-program-here")).toThrow(
+      /no-such-program-here was not found in a root-owned directory/,
+    );
+  });
+});
+
+describe("findBinaryOutsideRoots", () => {
+  function tool(dir: string, name: string): string {
+    return program(dir, name);
+  }
+
+  it("passes over a PATH entry inside the checkout and takes the real one after it", () => {
+    const repo = join(work, "repo");
+    const planted = join(repo, "node_modules", ".bin");
+    tool(planted, "terraform");
+    const real = tool(join(work, "tools"), "terraform");
+    const path = `${planted}:${join(work, "tools")}`;
+    expect(findBinaryOutsideRoots("terraform", path, [repo], probe)).toBe(real);
+  });
+
+  it("passes over a relative entry, an entry that holds a root, and a program that links into a root", () => {
+    const repo = join(work, "repo2");
+    mkdirSync(repo, { recursive: true });
+    const inside = tool(join(repo, "bin"), "conftest");
+    const linkDir = join(work, "links");
+    mkdirSync(linkDir);
+    symlinkSync(inside, join(linkDir, "conftest"));
+    expect(
+      findBinaryOutsideRoots("conftest", `bin:${work}:${linkDir}`, [repo], probe),
+    ).toBeUndefined();
+  });
+
+  it("finds nothing when no entry outside the roots has the program", () => {
+    expect(findBinaryOutsideRoots("terraform", undefined, [work], probe)).toBeUndefined();
+    expect(findBinaryOutsideRoots("../terraform", work, [], probe)).toBeUndefined();
   });
 });

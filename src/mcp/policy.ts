@@ -13,6 +13,7 @@ import {
   treeToolRoute,
 } from "#app/mcp/terraform/treeTools";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { workspaceToolBinary } from "#app/mcp/workspaceTool";
 import { log } from "#app/utils/cli";
 
 /**
@@ -172,18 +173,27 @@ export function runConftest(
   if (route === "refused") {
     return { ok: false, code: "conftest_failed", message: treeToolRefusal("conftest") };
   }
+  // on the host, by absolute path from outside the checkout (see workspaceTool.ts)
+  const hostConftest = route === "sandbox" ? undefined : workspaceToolBinary("conftest");
   const r =
     route === "sandbox"
       ? sandboxedConftest(args, cwd)
-      : spawnSync("conftest", args, {
-          cwd,
-          encoding: "utf-8",
-          env: resolveEnv("restricted") as NodeJS.ProcessEnv,
-          stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: 64 * 1024 * 1024,
-          // bound a hung conftest (e.g. a policy that pulls a remote bundle).
-          timeout: SUBPROCESS_TIMEOUT_MS,
-        });
+      : hostConftest === undefined
+        ? {
+            status: null,
+            stdout: "",
+            stderr: "",
+            error: Object.assign(new Error("ENOENT"), { code: "ENOENT" }),
+          }
+        : spawnSync(hostConftest, args, {
+            cwd,
+            encoding: "utf-8",
+            env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: 64 * 1024 * 1024,
+            // bound a hung conftest (e.g. a policy that pulls a remote bundle).
+            timeout: SUBPROCESS_TIMEOUT_MS,
+          });
   if (r.error && (r.error as NodeJS.ErrnoException).code === "ENOENT") {
     return {
       ok: false,

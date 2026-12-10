@@ -111,6 +111,29 @@ describe("classifyDestructive (stateful vs ephemeral destroy/replace)", () => {
   });
 });
 
+describe("classifyDestructive: data-bearing types the first list missed", () => {
+  it.each([
+    "aws_kms_key",
+    "aws_secretsmanager_secret",
+    "aws_msk_cluster",
+    "aws_kinesis_stream",
+    "azurerm_storage_container",
+    "azurerm_key_vault",
+    "azurerm_mssql_server",
+    "azurerm_redis_cache",
+    "azurerm_cosmosdb_mongo_database",
+    "google_bigquery_table",
+    "google_sql_database",
+    "google_firestore_database",
+    "google_spanner_instance",
+    "google_pubsub_topic",
+    "google_kms_crypto_key",
+  ])("treats a destroyed %s as stateful", (type) => {
+    const out = classifyDestructive([{ address: `${type}.x`, action: "delete" }]);
+    expect(out.stateful.map((r) => r.type)).toEqual([type]);
+  });
+});
+
 describe("parseTerraformPlanJson", () => {
   const lines = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join("\n");
 

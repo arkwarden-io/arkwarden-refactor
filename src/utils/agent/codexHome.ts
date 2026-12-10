@@ -46,6 +46,7 @@ import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/agent/codexOAuth"
 import { log } from "#app/utils/cli";
 import { isCiRun, readRawEnv, setEnvVar } from "#app/utils/processEnv";
 import { ARKWARDEN_DATA_DIR } from "#app/utils/setup/stateGuard";
+import { requireTrustedBinary } from "#app/utils/trustedBinary";
 
 const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
 
@@ -176,7 +177,7 @@ export function bootstrapArkwardenDataDir(): void {
   // user" assumption.
   let primaryGroup: string;
   try {
-    primaryGroup = execFileSync("id", ["-gn", user], {
+    primaryGroup = execFileSync(requireTrustedBinary("id"), ["-gn", user], {
       stdio: "pipe",
       encoding: "utf-8",
     }).trim();
@@ -186,13 +187,14 @@ export function bootstrapArkwardenDataDir(): void {
   // `-n` (non-interactive) makes sudo fail-fast on locked-down runners
   // instead of prompting and timing out.
   try {
-    execFileSync("sudo", ["-n", "mkdir", "-p", ARKWARDEN_DATA_DIR], {
+    const sudo = requireTrustedBinary("sudo");
+    execFileSync(sudo, ["-n", "mkdir", "-p", ARKWARDEN_DATA_DIR], {
       stdio: "pipe",
     });
-    execFileSync("sudo", ["-n", "chown", `${user}:${primaryGroup}`, ARKWARDEN_DATA_DIR], {
+    execFileSync(sudo, ["-n", "chown", `${user}:${primaryGroup}`, ARKWARDEN_DATA_DIR], {
       stdio: "pipe",
     });
-    execFileSync("sudo", ["-n", "chmod", "700", ARKWARDEN_DATA_DIR], {
+    execFileSync(sudo, ["-n", "chmod", "700", ARKWARDEN_DATA_DIR], {
       stdio: "pipe",
     });
   } catch (err) {

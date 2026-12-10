@@ -1270,7 +1270,29 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
       expect(shellNetwork.mode).toBe("allowlist");
       expect(shellNetwork.hosts).toContain("artifacts.corp.example.com");
       expect(shellNetwork.hosts).toContain("*.cdn.example.com");
+      expect(shellNetwork.hosts).toContain("codeload.github.com");
+      expect(shellNetwork.hosts).not.toContain("github.com");
+    });
+
+    it("puts github.com and pypi.org back from the shell_network_restore input only", () => {
+      withConfig("scan_scope: diff");
+      setInputs({ shell_network_restore: "github.com\npypi.org" });
+      const { shellNetwork } = resolvePayload("p", makeRepoSettings());
       expect(shellNetwork.hosts).toContain("github.com");
+      expect(shellNetwork.hosts).toContain("pypi.org");
+    });
+
+    it("does not let .arkwarden.yml put github.com back", () => {
+      const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+      try {
+        withConfig(["shell_network_allow:", "  - github.com"].join("\n"));
+        setInputs({});
+        const { shellNetwork } = resolvePayload("p", makeRepoSettings());
+        expect(shellNetwork.hosts).not.toContain("github.com");
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("shell_network_restore"));
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it("validates the hosts: an IP, a URL or a bare * is warned about and not admitted", () => {

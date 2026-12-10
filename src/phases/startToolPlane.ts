@@ -5,7 +5,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
 import type { Agent } from "#app/agents/shared";
-import { refreshWritePolicy } from "#app/agents/writePolicy";
+import { refreshWritePolicy, seedWritePolicy } from "#app/agents/writePolicy";
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
 import { prepareHarnessSeal } from "#app/mcp/sandboxSeal";
@@ -92,6 +92,8 @@ export async function buildToolContext(params: {
   // (the post-checkout script, the setup hook, the background install), so each of those
   // launches seals them and none can plant or link a file at the name first
   if (agent.name === "claude") prepareHarnessSeal(params.tmpdir, CLAUDE_HARNESS_ROOT_FILES);
+  // the write-time policy file too, for both agents: later published in place (see refreshWritePolicy)
+  seedWritePolicy(params.tmpdir);
 
   await setupGit({
     gitToken: tokenRef.gitToken,

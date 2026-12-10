@@ -20,6 +20,7 @@
 
 import {
   MODULE_HEADER,
+  maskNonCode,
   matchBraceBody,
   RESOURCE_HEADER,
   stripTrailingComment,
@@ -82,9 +83,11 @@ function parseProvider(body: string): string | null {
 export function moduleCallProviders(hcl: string): Map<string, Map<string, string> | null> {
   const out = new Map<string, Map<string, string> | null>();
   const re = new RegExp(MODULE_HEADER, "g");
+  // headers are found in the masked text: a commented-out or heredoc'd block is not a declaration
+  const masked = maskNonCode(hcl);
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
-  while ((m = re.exec(hcl)) !== null) {
+  while ((m = re.exec(masked)) !== null) {
     const name = m[1] === undefined ? undefined : unquoteLabel(m[1]);
     if (name === undefined) continue;
     const braceStart = hcl.indexOf("{", m.index);
@@ -181,9 +184,11 @@ export function parseMultiplicity(body: string): Multiplicity | null {
 export function moduleCallMultiplicity(hcl: string): Map<string, Multiplicity | null> {
   const out = new Map<string, Multiplicity | null>();
   const re = new RegExp(MODULE_HEADER, "g");
+  // headers are found in the masked text: a commented-out or heredoc'd block is not a declaration
+  const masked = maskNonCode(hcl);
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
-  while ((m = re.exec(hcl)) !== null) {
+  while ((m = re.exec(masked)) !== null) {
     const name = m[1] === undefined ? undefined : unquoteLabel(m[1]);
     if (name === undefined) continue;
     const braceStart = hcl.indexOf("{", m.index);
@@ -469,9 +474,11 @@ export function parseResourcesWithArgs(hcl: string): {
     provider: string | null;
   }[] = [];
   const re = new RegExp(RESOURCE_HEADER, "g");
+  // headers are found in the masked text: a commented-out or heredoc'd block is not a declaration
+  const masked = maskNonCode(hcl);
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
-  while ((m = re.exec(hcl)) !== null) {
+  while ((m = re.exec(masked)) !== null) {
     const resourceType = unquoteLabel(m[1] ?? "");
     const name = unquoteLabel(m[2] ?? "");
     const braceStart = hcl.indexOf("{", m.index);

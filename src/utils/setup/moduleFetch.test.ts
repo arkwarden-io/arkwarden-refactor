@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildModuleFetchGitEnv,
@@ -81,6 +84,21 @@ describe("resolveModuleFetchEnv", () => {
     // the key is written (0600 in the real writer), with a trailing newline ssh needs.
     expect(writes).toHaveLength(1);
     expect(writes[0]?.contents).toBe("PRIVATE-KEY-BODY\n");
+  });
+
+  it("writes the key out of the run's tmpdir, which the agent shell can read", () => {
+    const work = mkdtempSync(join(tmpdir(), "mf-key-"));
+    try {
+      const env = resolveModuleFetchEnv({ moduleFetchSshKey: "KEY" }, { sshKeyDir: work });
+      const path = /ssh -i "([^"]+)"/.exec(env?.GIT_SSH_COMMAND ?? "")?.[1] ?? "";
+      expect(path).not.toBe("");
+      expect(path.startsWith(work)).toBe(false);
+      expect(readFileSync(path, "utf8")).toBe("KEY\n");
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      expect(readdirSync(work)).toEqual([]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 
   it("combines HTTPS token + SSH key in one env (independent transports)", () => {

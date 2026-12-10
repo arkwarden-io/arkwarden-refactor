@@ -1,3 +1,4 @@
+import { globToRegex } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -44,9 +45,19 @@ const realScanners: ValidateScanners = {
   initFailures,
 };
 
+/** does `file` (relative to the workspace) fall under one of `paths`: a glob, a file or a directory? */
+function underPaths(file: string, paths: readonly string[]): boolean {
+  const rel = file.replace(/\\/g, "/").replace(/^\.\//, "");
+  return paths.some((p) => {
+    const path = p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+    return rel === path || rel.startsWith(`${path}/`) || globToRegex(path).test(rel);
+  });
+}
+
 export async function runValidate(
   ctx: LocalToolContext,
   scanners: ValidateScanners = realScanners,
+  paths?: readonly string[],
 ) {
   const cwd = ctx.payload.cwd ?? process.cwd();
   // honour the same licence gate + module-fetch credential as
@@ -76,16 +87,25 @@ export async function runValidate(
   // and kept out of the `passed` gate; only NEW drift (a file the agent's
   // edit left unformatted) gates. With no baseline captured (validate called
   // before any scan), fall back to gating on all drift — pre-change behaviour.
+  // `paths` limits fmt and lint, as its description says; `terraform validate` is per root and not narrowed
+  const inScope = (c: (typeof fmtOutcome.concerns)[number]) =>
+    !paths || paths.length === 0 || underPaths(c.location.file, paths);
   const baselineDrift = scanSessionOf(ctx.toolState).baselineFmtDriftFiles;
   const isPreexisting = (c: (typeof fmtOutcome.concerns)[number]) =>
     baselineDrift?.includes(c.location.file) ?? false;
-  const gatingFmtConcerns = fmtOutcome.concerns.filter((c) => !isPreexisting(c));
+  const gatingFmtConcerns = fmtOutcome.concerns.filter((c) => !isPreexisting(c) && inScope(c));
   const preexistingFmtDrift = [
-    ...new Set(fmtOutcome.concerns.filter(isPreexisting).map((c) => c.location.file)),
+    ...new Set(
+      fmtOutcome.concerns.filter((c) => isPreexisting(c) && inScope(c)).map((c) => c.location.file),
+    ),
   ];
 
   const remaining = sortConcerns(
-    dedupe([...gatingFmtConcerns, ...validateOutcome.concerns, ...tflintOutcome.concerns]),
+    dedupe([
+      ...gatingFmtConcerns,
+      ...validateOutcome.concerns,
+      ...tflintOutcome.concerns.filter(inScope),
+    ]),
   );
   const ran = [fmtOutcome, validateOutcome, tflintOutcome]
     .filter((c) => c.ran)
@@ -95,6 +115,12 @@ export async function runValidate(
   // those roots are valid, so `passed` must fail closed below rather than
   // silently treating an un-validated root as passing.
   const unvalidatedRoots = validateOutcome.unvalidated ?? 0;
+  // tflint was asked for (not switched off by `tools_enabled`) and did not run: not installed,
+  // crashed, or no readable report. A lint pass that never happened is not a clean one.
+  const tflintNotRun =
+    selection.enabled("tflint") && !tflintOutcome.ran
+      ? (tflintOutcome.skipped_reason ?? "tflint did not run")
+      : undefined;
   // roots whose init failed validated without their modules and providers, so
   // a clean list there checked almost nothing — a module bump the provider pin
   // cannot satisfy reads exactly like a pass unless this is said
@@ -119,7 +145,11 @@ export async function runValidate(
     // parse), surfaced separately so a parser edge case can never wrongly
     // block a valid fix. Fails closed when a root ran but couldn't be
     // validated: an un-validated root is "unknown", not "clean".
-    passed: remaining.length === 0 && unvalidatedRoots === 0 && initFailed.length === 0,
+    passed:
+      remaining.length === 0 &&
+      unvalidatedRoots === 0 &&
+      initFailed.length === 0 &&
+      tflintNotRun === undefined,
     checks_ran: ran,
     // true when ≥1 Terraform root could not be validated (terraform ran but
     // its `-json` output was unparseable). When set, `passed` is false even
@@ -132,6 +162,8 @@ export async function runValidate(
     ...(validateOutcome.skipped_reason?.startsWith("not run:")
       ? { validate_not_run: validateOutcome.skipped_reason }
       : {}),
+    // set when tflint was asked for and did not run: `passed` is false then, never a pass by absence
+    ...(tflintNotRun === undefined ? {} : { tflint_not_run: tflintNotRun }),
     // the roots whose `terraform init` failed, with init's error — fix what it
     // names (often a version constraint the change made unsatisfiable) before
     // anything else; their validate result means nothing until then.
@@ -172,6 +204,6 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
       "provider majors, and a 'correct' fix for the wrong major just breaks `plan`. Call this AFTER " +
       "applying a fix and BEFORE opening a PR — never open a PR whose `terraform_validate` did not pass.",
     parameters: TerraformValidateParams,
-    execute: execute(async () => runValidate(ctx)),
+    execute: execute(async ({ paths }) => runValidate(ctx, undefined, paths)),
   });
 }

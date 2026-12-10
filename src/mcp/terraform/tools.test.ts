@@ -7,6 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Mock the subprocess boundary: every scanner / terraform / git / infracost
 // invocation funnels through `spawnSync` (via `run()` in terraform/types.ts and
 // `loadProvidersSchema`), so one dispatcher fakes the whole toolchain.
+// the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
+// the name stands for "found", so the dispatch below can key on it
+const workspaceToolMock = vi.hoisted(() => vi.fn((name: string): string | undefined => name));
+vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: workspaceToolMock }));
+
 const spawnSyncMock = vi.hoisted(() => vi.fn());
 // The read-only scanners run concurrently now, so they reach the boundary
 // through `spawn` rather than `spawnSync`. Both are faked from the SAME
@@ -619,7 +624,7 @@ describe("TerraformValidateTool", () => {
     expect(result.untrusted_data).toBe(UNTRUSTED_DATA_NOTICE);
   });
 
-  it("degrades green when no tool is installed, still reporting pinned providers", async () => {
+  it("does not pass when tflint is not installed, but still reports pinned providers", async () => {
     const cwd = makeDir({
       "versions.tf": versionsTf,
       "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n',
@@ -631,7 +636,9 @@ describe("TerraformValidateTool", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      passed: true,
+      // a lint pass that never ran is not a clean one
+      passed: false,
+      tflint_not_run: "tflint not installed",
       checks_ran: [],
       remaining_issues: [],
       schema_checked: false,

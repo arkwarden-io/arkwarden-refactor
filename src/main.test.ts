@@ -258,6 +258,11 @@ vi.mock("#app/utils/setup/setup", () => ({
   setupGit: vi.fn(async () => {}),
   wipeRunnerLeakSurface: vi.fn(),
 }));
+// the temp dir above is a name, not a directory: the policy file is created in a real one by its own tests
+vi.mock("#app/agents/writePolicy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/agents/writePolicy")>()),
+  seedWritePolicy: vi.fn(),
+}));
 vi.mock("@arkwarden/sandbox/subprocess", () => ({ killTrackedChildren: vi.fn() }));
 vi.mock("#app/utils/prompt/todoTracking", () => ({
   createTodoTracker: vi.fn(() => ({

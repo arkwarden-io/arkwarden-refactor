@@ -29,6 +29,10 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
+// the host run names conftest by absolute path from outside the checkout (workspaceTool.ts); here the
+// name stands for "found", and nothing else is spawned to work that out
+vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: (name: string) => name }));
+
 vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/treeTools")>();
   return {

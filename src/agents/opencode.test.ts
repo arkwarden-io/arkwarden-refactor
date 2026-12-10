@@ -2147,6 +2147,9 @@ describe("opencode.run", () => {
     // the fresh HOME gets the live model catalogue before the server starts
     expect(seedModelsCatalog).toHaveBeenCalledWith(join(ctx.tmpdir, ".cache"));
     expect(spawnOptions.env.PWD).toBe(process.cwd());
+    // the checkout's opencode.json (its mcp.*.command entries), .opencode plugins and project
+    // instructions are not loaded: the engine's config arrives in OPENCODE_CONFIG_CONTENT
+    expect(spawnOptions.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
     // a repo-local plugin install that still starts is bounded: short fetches, one retry, no
     // audit or fund request
     expect(spawnOptions.env.npm_config_fetch_timeout).toBe("30000");
@@ -2167,7 +2170,15 @@ describe("opencode.run", () => {
     const permission = JSON.parse(spawnOptions.env.OPENCODE_PERMISSION ?? "{}") as {
       external_directory: Record<string, string>;
       read: Record<string, string>;
+      edit: Record<string, string>;
     };
+    // the gate plugin, the write policy and the CLI's config trees are never written natively,
+    // whatever mode runs: the run's tmpdir is under /tmp, which external_directory allows
+    expect(permission.edit[`${ctx.tmpdir}/.config/opencode`]).toBe("deny");
+    expect(permission.edit[`${ctx.tmpdir}/.config/opencode/*`]).toBe("deny");
+    expect(permission.edit[join(ctx.tmpdir, "arkwarden-write-policy.json")]).toBe("deny");
+    expect(permission.edit[`${ctx.tmpdir}/.opencode/*`]).toBe("deny");
+    expect(permission.edit[`${ctx.tmpdir}/arkwarden-summary.md`]).toBeUndefined();
     expect(permission.external_directory["*"]).toBe("deny");
     expect(permission.external_directory["/tmp/*"]).toBe("allow");
     // native reads stay open except Terraform state (and the runner's own files)

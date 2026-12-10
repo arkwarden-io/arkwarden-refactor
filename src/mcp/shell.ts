@@ -1172,7 +1172,7 @@ Use this tool to:
 - Execute build tools (npm, pnpm, cargo, make, etc.)
 - Run tests and linters
 
-Network access is limited to an allow-list (PyPI, the Terraform and OpenTofu registries, GitHub; not the npm or yarn registries) reached through a proxy; any other host is refused and logged, and the repo owner adds hosts to the repo config. Do not try to route around it.
+Network access is limited to an allow-list (the Terraform and OpenTofu registries, PyPI's file host, GitHub's download hosts such as codeload.github.com; not the npm or yarn registries) reached through a proxy; any other host is refused and logged, and the repo owner adds hosts to the repo config. github.com is not reachable from here, and neither is pypi.org, unless the workflow opted in: fetch a GitHub archive from codeload.github.com, and use the git and push tools for git. Do not try to route around it.
 
 Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is returned and the captured output is saved to a tempfile (path included in the response). Re-read the tempfile with cat/tail/grep when you need more.
 

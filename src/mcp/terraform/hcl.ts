@@ -114,6 +114,32 @@ export function commentOrHeredocEnd(s: string, i: number): number | null {
 }
 
 /**
+ * `hcl` with every comment and heredoc body blanked to spaces, newlines kept, so
+ * each offset and line number is unchanged. Strings are left as they are (a block
+ * header's labels are strings). A reader that finds block HEADERS with a line-start
+ * regex runs it over this, so a `resource` written inside a comment or a heredoc is
+ * not a declaration, and `/* note *\/ resource "x" "y" {}` on one line is one.
+ */
+export function maskNonCode(hcl: string): string {
+  if (!/[#/<]/.test(hcl)) return hcl;
+  let out = "";
+  let last = 0;
+  for (let i = 0; i < hcl.length; i++) {
+    if (hcl[i] === '"') {
+      i = stringEnd(hcl, i);
+      continue;
+    }
+    const end = commentOrHeredocEnd(hcl, i);
+    if (end === null) continue;
+    const stop = Math.min(end, hcl.length - 1);
+    out += hcl.slice(last, i) + hcl.slice(i, stop + 1).replace(/[^\n]/g, " ");
+    last = stop + 1;
+    i = stop;
+  }
+  return out + hcl.slice(last);
+}
+
+/**
  * Brace-match from an opening `{` at `open`; returns the inner text + end index
  * (the matching `}`), string/comment/heredoc-aware so interpolation braces, a
  * commented `}`, or a heredoc body don't fool it. null when the block never

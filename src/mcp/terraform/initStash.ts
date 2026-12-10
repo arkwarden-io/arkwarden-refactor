@@ -8,22 +8,31 @@
  * the lock file copied — and put back, in place of an init, when the next scan finds
  * the root's configuration unchanged. The checkout is left exactly as clean as before.
  *
- * Private to the process (a fresh `mkdtemp`), removed on exit.
+ * Private to the process and kept where the agent's shell cannot reach it
+ * ({@link fencedScratchDir}): what is read back out of here is trusted again, so
+ * a file the agent could swap there would be written into the checkout. Every
+ * file crossing the boundary is a regular file, never a symlink, and is written
+ * by exclusive create + rename, so a link planted at the destination is replaced
+ * rather than followed. Removed on exit.
  */
 import { createHash } from "node:crypto";
 import {
-  copyFileSync,
+  closeSync,
+  constants,
   cpSync,
   existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
-  mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  writeSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
 
 const TERRAFORM_DIR = ".terraform";
 const LOCK_FILE = ".terraform.lock.hcl";
@@ -58,6 +67,52 @@ function readLock(root: string): string | null {
   }
 }
 
+/** a real directory: not a symlink to one, which a rename would carry across as a link. */
+function isRealDir(path: string): boolean {
+  const st = lstatSync(path);
+  return st.isDirectory() && !st.isSymbolicLink();
+}
+
+/**
+ * Copy one regular file without following a symlink at either end. The source must be a
+ * regular file (opened `O_NOFOLLOW`, then checked on the descriptor, so it cannot change
+ * between check and read); the destination is written to a fresh exclusive temp file beside
+ * it and renamed over, which replaces whatever stands there, a link included, instead of
+ * writing through it. A destination that is a link or other non-file is refused outright.
+ */
+function copyRegularFile(from: string, to: string): void {
+  try {
+    const dest = lstatSync(to);
+    if (!dest.isFile()) throw new Error(`${to} is not a regular file`);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const src = openSync(from, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    if (!fstatSync(src).isFile()) throw new Error(`${from} is not a regular file`);
+    const bytes = readFileSync(src);
+    const tmp = `${to}.${process.pid}.${createHash("sha256").update(`${Date.now()}${Math.random()}`).digest("hex").slice(0, 8)}.tmp`;
+    const out = openSync(
+      tmp,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o644,
+    );
+    try {
+      writeSync(out, bytes);
+    } finally {
+      closeSync(out);
+    }
+    try {
+      renameSync(tmp, to);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      throw e;
+    }
+  } finally {
+    closeSync(src);
+  }
+}
+
 function moveTree(from: string, to: string): void {
   try {
     renameSync(from, to);
@@ -71,7 +126,10 @@ function moveTree(from: string, to: string): void {
 
 function slotFor(key: string): string {
   if (!stashRoot) {
-    const dir = mkdtempSync(join(tmpdir(), "iw-init-stash-"));
+    // undefined: nowhere the agent cannot reach, so nothing is set aside (the throw is caught
+    // by `stashInit`, which then reports it could not)
+    const dir = fencedScratchDir("iw-init-stash-");
+    if (!dir) throw new Error("no private place to set init output aside");
     stashRoot = dir;
     process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
   }
@@ -106,24 +164,27 @@ export function hasStashedInit(root: string): boolean {
 export function stashInit(root: string, what: { dir: boolean; lock: boolean }): boolean {
   const key = keyOf(root);
   dropStashedInit(root);
-  const slot = slotFor(key);
+  let slot: string | undefined;
   try {
-    mkdirSync(slot, { recursive: true });
+    slot = slotFor(key);
+    mkdirSync(slot, { recursive: true, mode: 0o700 });
     let hasDir = false;
     if (what.dir && existsSync(join(root, TERRAFORM_DIR))) {
+      // a link here is not init output: refuse rather than carry it (and what it points at) around
+      if (!isRealDir(join(root, TERRAFORM_DIR))) throw new Error(".terraform is not a directory");
       moveTree(join(root, TERRAFORM_DIR), join(slot, TERRAFORM_DIR));
       hasDir = true;
     }
     let hasLock = false;
     if (what.lock && existsSync(join(root, LOCK_FILE))) {
-      copyFileSync(join(root, LOCK_FILE), join(slot, LOCK_FILE));
+      copyRegularFile(join(root, LOCK_FILE), join(slot, LOCK_FILE));
       hasLock = true;
     }
     stashed.set(key, { slot, hasDir, hasLock, lockAfter: null });
     return true;
   } catch {
     // part may have moved: put nothing back, and leave the root to be re-initialised
-    rmSync(slot, { recursive: true, force: true });
+    if (slot) rmSync(slot, { recursive: true, force: true });
     return false;
   }
 }
@@ -147,9 +208,10 @@ export function restoreStashedInit(root: string): boolean {
   try {
     if (readLock(root) !== s.lockAfter) return false;
     if (s.hasDir && !existsSync(join(root, TERRAFORM_DIR))) {
+      if (!isRealDir(join(s.slot, TERRAFORM_DIR))) return false;
       moveTree(join(s.slot, TERRAFORM_DIR), join(root, TERRAFORM_DIR));
     }
-    if (s.hasLock) copyFileSync(join(s.slot, LOCK_FILE), join(root, LOCK_FILE));
+    if (s.hasLock) copyRegularFile(join(s.slot, LOCK_FILE), join(root, LOCK_FILE));
     return true;
   } catch {
     rmSync(join(root, TERRAFORM_DIR), { recursive: true, force: true });

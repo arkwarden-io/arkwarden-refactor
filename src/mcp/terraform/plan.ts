@@ -132,7 +132,8 @@ export function isPureMovePlan(plan: {
  * means data loss, not just recreation. A remediation that would delete or
  * replace one is hard-blocked at push time unless the operator opts in via the
  * `allow_replace` input. Not exhaustive: it covers the common managed
- * datastores across AWS / Azure / GCP; extend as new ones come up.
+ * datastores, key and secret stores across AWS / Azure / GCP; extend as new ones come up.
+ * Every name here is a resource in the current provider registry (checked 2026-12-10).
  */
 export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   // AWS
@@ -151,6 +152,15 @@ export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   "aws_neptune_cluster",
   "aws_opensearch_domain",
   "aws_elasticsearch_domain",
+  // keys and secrets cannot be recreated with their contents; logs, streams and
+  // images hold data the configuration does not
+  "aws_kms_key",
+  "aws_secretsmanager_secret",
+  "aws_msk_cluster",
+  "aws_kinesis_stream",
+  "aws_memorydb_cluster",
+  "aws_cloudwatch_log_group",
+  "aws_ecr_repository",
   // Azure
   "azurerm_sql_database",
   "azurerm_mssql_database",
@@ -171,6 +181,14 @@ export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   "azurerm_storage_share_directory",
   "azurerm_storage_table_entity",
   "azurerm_managed_disk",
+  "azurerm_storage_container",
+  "azurerm_key_vault",
+  "azurerm_key_vault_key",
+  "azurerm_mssql_server",
+  "azurerm_mssql_managed_instance",
+  "azurerm_redis_cache",
+  "azurerm_cosmosdb_mongo_database",
+  "azurerm_recovery_services_vault",
   // GCP
   "google_sql_database_instance",
   "google_storage_bucket",
@@ -180,6 +198,15 @@ export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   "google_redis_instance",
   "google_filestore_instance",
   "google_compute_disk",
+  "google_bigquery_table",
+  "google_sql_database",
+  "google_firestore_database",
+  "google_spanner_instance",
+  "google_pubsub_topic",
+  "google_kms_crypto_key",
+  "google_secret_manager_secret",
+  "google_bigtable_table",
+  "google_alloydb_cluster",
 ]);
 
 /**

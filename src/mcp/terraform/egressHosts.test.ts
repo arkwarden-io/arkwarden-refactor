@@ -142,6 +142,20 @@ describe("the allow-list a sandboxed init, and a plan, gets", () => {
       "github.com",
     ]);
     expect(hosts).not.toContain("api.github.com");
+    expect(hosts).not.toContain("pypi.org");
+  });
+
+  it("gives init github.com for a tree that names it though the shell's defaults no longer hold it", () => {
+    write("main.tf", mod("git::https://github.com/acme/mod.git"));
+    const { policy } = resolveShellNetwork(undefined, undefined);
+    expect(policy.hosts).not.toContain("github.com");
+    expect(terraformEgressHosts(policy, dir, "terraform")).toContain("github.com");
+  });
+
+  it("keeps github.com for init when the workflow restored it, and still gives plan none", () => {
+    const { policy } = resolveShellNetwork(undefined, undefined, "github.com");
+    expect(terraformEgressHosts(policy, dir, "terraform")).toContain("github.com");
+    expect(terraformEgressHosts(policy, dir, "terraform", ["plan"])).not.toContain("github.com");
   });
 
   it("keeps a GitHub host the repo listed in shell_network_allow", () => {
@@ -155,8 +169,9 @@ describe("the allow-list a sandboxed init, and a plan, gets", () => {
   it("gives plan no GitHub host at all, whatever the tree names or the repo listed", () => {
     write("main.tf", mod("git::https://github.com/acme/mod.git"));
     const { policy } = resolveShellNetwork(
-      "api.github.com, github.com, raw.githubusercontent.com, artifacts.corp.example.com",
+      "api.github.com, raw.githubusercontent.com, artifacts.corp.example.com",
       undefined,
+      "github.com",
     );
     for (const args of [["plan", "-input=false"], ["apply"], ["refresh"], ["destroy"]]) {
       const hosts = terraformEgressHosts(policy, dir, "terraform", args);
@@ -166,6 +181,27 @@ describe("the allow-list a sandboxed init, and a plan, gets", () => {
     }
     const tofu = terraformEgressHosts(policy, dir, "tofu", ["plan"]);
     expect(tofu.filter((h) => /github/i.test(h))).toEqual([]);
+  });
+
+  it("gives plan no host that takes package or page publishes, even one the repo listed", () => {
+    const { policy } = resolveShellNetwork(
+      "ghcr.io, registry.npmjs.org, registry.yarnpkg.com, upload.pypi.org, acme.github.io, *.github.io, artifacts.corp.example.com",
+      undefined,
+    );
+    const hosts = terraformEgressHosts(policy, dir, "terraform", ["plan"]);
+    expect(hosts).toContain("artifacts.corp.example.com");
+    for (const host of [
+      "ghcr.io",
+      "registry.npmjs.org",
+      "registry.yarnpkg.com",
+      "upload.pypi.org",
+      "acme.github.io",
+      "*.github.io",
+    ]) {
+      expect(hosts).not.toContain(host);
+    }
+    // init may still download from them when the repo listed them
+    expect(terraformEgressHosts(policy, dir, "terraform", ["init"])).toContain("ghcr.io");
   });
 
   it("tells the commands that download code from the ones that run it", () => {

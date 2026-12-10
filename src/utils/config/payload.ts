@@ -175,6 +175,7 @@ export const Inputs = type({
   "tools_enabled?": type.string.or("undefined"),
   "tools_network?": type.string.or("undefined"),
   "web_fetch_allow?": type.string.or("undefined"),
+  "shell_network_restore?": type.string.or("undefined"),
   "hashicorp_release_hold?": type.string.or("undefined"),
   "minimum_release_age_days?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
@@ -312,6 +313,7 @@ function resolveNonPromptInputs() {
     tools_enabled: core.getInput("tools_enabled") || undefined,
     tools_network: core.getInput("tools_network") || undefined,
     web_fetch_allow: core.getInput("web_fetch_allow") || undefined,
+    shell_network_restore: core.getInput("shell_network_restore") || undefined,
     hashicorp_release_hold: core.getInput("hashicorp_release_hold") || undefined,
     minimum_release_age_days: core.getInput("minimum_release_age_days") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
@@ -447,8 +449,9 @@ function resolveWebFetch(raw: string | undefined): string[] {
 function resolveShellNetworkSetting(
   hostsRaw: string | undefined,
   modeRaw: string | undefined,
+  restoreRaw: string | undefined,
 ): ShellNetworkPolicy {
-  const { policy, warnings } = resolveShellNetwork(hostsRaw, modeRaw);
+  const { policy, warnings } = resolveShellNetwork(hostsRaw, modeRaw, restoreRaw);
   for (const warning of warnings) log.warning(`» ${warning}`);
   return policy;
 }
@@ -988,10 +991,13 @@ export function resolvePayload(
     // the repo's `shell_network_allow`, or `shell_network: open` to lift it. From
     // `.arkwarden.yml` only, and from the BASE ref on a PR run (a gate key in
     // baseRefConfig.ts), so a PR cannot widen its own run's egress. Like `shell`
-    // itself it is never read from the Cloud run-context.
+    // itself it is never read from the Cloud run-context. The two hosts the defaults
+    // withhold (github.com, pypi.org) come back only from the INPUT-ONLY
+    // `shell_network_restore`, never from the file.
     shellNetwork: resolveShellNetworkSetting(
       fileConfig.shell_network_allow,
       fileConfig.shell_network,
+      inputs.shell_network_restore,
     ),
     // scoped credential to FETCH private cross-repo `git::` modules at
     // terraform init/plan (e.g. from a private GitHub organisation). Injected per-subprocess via

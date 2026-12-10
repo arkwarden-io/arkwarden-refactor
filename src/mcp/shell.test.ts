@@ -216,6 +216,18 @@ describe("getSandboxMethod", () => {
   });
 });
 
+describe("shell tool description", () => {
+  it("tells the agent github.com and pypi.org are not reachable unless the workflow opted in", async () => {
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const text = String((shell.ShellTool(ctx) as { description?: string }).description);
+    expect(text).toMatch(/github\.com is not reachable/);
+    expect(text).toMatch(/pypi\.org/);
+    expect(text).toMatch(/opted in/);
+    expect(text).toMatch(/codeload\.github\.com/);
+  });
+});
+
 describe("shell tool git-command rejection", () => {
   it("rejects git invocations in all the shapes it detects", async () => {
     const shell = await loadShell();

@@ -5,6 +5,7 @@ import {
   isStringLiteral,
   lineMapFor,
   lineOf,
+  maskNonCode,
   matchBraceBody,
   parseBlocks,
   stripTrailingComment,
@@ -417,5 +418,19 @@ describe("block comments", () => {
     // prose, which is worse than seeing nothing.
     const body = `\n  name = "a"\n  ${OPEN} bucket = "b"\n`;
     expect(names(body)).toEqual(["name"]);
+  });
+});
+
+describe("maskNonCode", () => {
+  it("blanks comments and heredoc bodies, keeps strings and every offset", () => {
+    const hcl = `# resource "a" "b" {\n/* resource "c" "d" {} */ resource "e" "f" {}\nx = <<EOF\nresource "g" "h" {\nEOF\ny = "# not a comment"\n`;
+    const masked = maskNonCode(hcl);
+    expect(masked).toHaveLength(hcl.length);
+    expect(masked.split("\n")).toHaveLength(hcl.split("\n").length);
+    expect(masked).not.toContain('"a"');
+    expect(masked).not.toContain('"c"');
+    expect(masked).not.toContain('"g"');
+    expect(masked).toContain('resource "e" "f" {}');
+    expect(masked).toContain('"# not a comment"');
   });
 });

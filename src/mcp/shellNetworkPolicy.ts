@@ -7,12 +7,12 @@
  */
 
 /**
- * the registries the shell reaches by default: the Python index and the Terraform / OpenTofu
+ * the registries the shell reaches by default: the Python wheel host and the Terraform / OpenTofu
  * registries. `registry.npmjs.org` is not one, nor is its alias `registry.yarnpkg.com` (`yarn publish`
- * uses it): a repo that installs from npm or yarn adds the one it needs.
+ * uses it): a repo that installs from npm or yarn adds the one it needs. `pypi.org` is not one either
+ * (see `WITHHELD_SHELL_NETWORK_HOSTS`).
  */
 const NON_GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
-  "pypi.org",
   "files.pythonhosted.org",
   "registry.terraform.io",
   "releases.hashicorp.com",
@@ -21,15 +21,23 @@ const NON_GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
 
 /**
  * the GitHub hosts of the defaults: the shell gets all of them, the engine's Terraform only what
- * its tree names. `api.github.com` is not one: it takes writes (comments, issues, gists) with
- * any token, so a repo that needs it lists it in `shell_network_allow`.
+ * its tree names. They are the read-only download hosts. `github.com` is not one (`git push`
+ * and the web write endpoints take any token the attacker supplies), nor is `api.github.com`
+ * (comments, issues, gists): see `WITHHELD_SHELL_NETWORK_HOSTS` and `shell_network_allow`.
  */
 export const GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
-  "github.com",
   "codeload.github.com",
   "objects.githubusercontent.com",
   "release-assets.githubusercontent.com",
 ];
+
+/**
+ * Hosts that are NOT in the defaults because text injected into the agent could steer the shell to
+ * write to them with a token the attacker supplies: `github.com` (`git push` of the checkout) and
+ * `pypi.org` (a package publish). A workflow puts one back with the `shell_network_restore` action
+ * input; `.arkwarden.yml` cannot, so an entry naming one in `shell_network_allow` is ignored.
+ */
+export const WITHHELD_SHELL_NETWORK_HOSTS: readonly string[] = ["github.com", "pypi.org"];
 
 /**
  * Hosts the shell may reach with no configuration: what the package managers and
@@ -40,13 +48,15 @@ export const GITHUB_SHELL_NETWORK_HOSTS: readonly string[] = [
  *    publishes with any token, and `registry.yarnpkg.com` is the same registry under
  *    another name; a repo that installs with npm, yarn or pnpm, or has corepack
  *    fetch pnpm, adds the host with `shell_network_allow`.
- *  - pip: the index and the file host its wheels come from.
+ *  - pip: the file host its wheels come from. The index, `pypi.org`, is withheld
+ *    (`WITHHELD_SHELL_NETWORK_HOSTS`), so a `pip install` needs the workflow's `shell_network_restore`.
  *  - Terraform / OpenTofu: service discovery and the provider listing
  *    (`registry.*`) and the HashiCorp provider binaries (`releases.hashicorp.com`).
- *  - GitHub (`GITHUB_SHELL_NETWORK_HOSTS`): `git::https://github.com` module
- *    sources, GitHub-hosted provider releases and archives, and what the shell's
- *    own tools fetch. `api.github.com` is NOT a default: a repo that needs the
- *    REST API from the shell adds it with `shell_network_allow`.
+ *  - GitHub (`GITHUB_SHELL_NETWORK_HOSTS`): the archive and release-asset download hosts, for
+ *    what the shell's own tools fetch. `github.com` (a `git push` goes there) and `api.github.com`
+ *    are NOT defaults: `github.com` comes back only with the workflow's `shell_network_restore`,
+ *    the REST API with `shell_network_allow`. `terraform init` still reaches `github.com` where
+ *    the tree's own module sources and providers name it (`terraform/egressHosts.ts`).
  *
  * Every one of these is read-only to an unauthenticated client, and the shell's
  * environment carries no GitHub or registry token (`shellEnv`). That limits what
@@ -131,16 +141,42 @@ export function parseShellNetworkHosts(raw: string | undefined): {
 }
 
 /**
- * Resolve the two repo settings into a policy, plus the warnings to log. An
- * unusable `shell_network` keeps the restrictive default: a typo must not open
- * the network.
+ * Resolve the repo settings and the workflow's `shell_network_restore` input into a policy, plus
+ * the warnings to log. An unusable `shell_network` keeps the restrictive default: a typo must
+ * not open the network. A withheld host is put back only by `restoreRaw` (the action input);
+ * naming one in `hostsRaw` (the file) is ignored with a warning, and `restoreRaw` takes no
+ * other host.
  */
 export function resolveShellNetwork(
   hostsRaw: string | undefined,
   modeRaw: string | undefined,
+  restoreRaw?: string,
 ): { policy: ShellNetworkPolicy; warnings: string[] } {
   const warnings: string[] = [];
-  const { hosts, ignored } = parseShellNetworkHosts(hostsRaw);
+  const parsed = parseShellNetworkHosts(hostsRaw);
+  const { ignored } = parsed;
+  const hosts = parsed.hosts.filter((host) => {
+    if (!WITHHELD_SHELL_NETWORK_HOSTS.includes(host)) return true;
+    warnings.push(
+      `shell_network_allow: "${host}" is withheld from the shell by default and is put back only by the shell_network_restore input of the workflow, not by a file in the checkout — ignored`,
+    );
+    return false;
+  });
+  const restored: string[] = [];
+  const restore = parseShellNetworkHosts(restoreRaw);
+  for (const entry of restore.ignored) {
+    warnings.push(
+      `shell_network_restore: "${entry}" is not a hostname or *.hostname (no scheme, port or path; not an IP) — ignored`,
+    );
+  }
+  for (const host of restore.hosts) {
+    if (WITHHELD_SHELL_NETWORK_HOSTS.includes(host)) restored.push(host);
+    else {
+      warnings.push(
+        `shell_network_restore: "${host}" is not one of ${WITHHELD_SHELL_NETWORK_HOSTS.join(", ")} — ignored (other hosts go in shell_network_allow)`,
+      );
+    }
+  }
   for (const entry of ignored) {
     warnings.push(
       `shell_network_allow: "${entry}" is not a hostname or *.hostname (no scheme, port or path; not an IP) — ignored`,
@@ -155,6 +191,7 @@ export function resolveShellNetwork(
     );
   }
   const merged = [...DEFAULT_SHELL_NETWORK_HOSTS];
-  for (const host of hosts) if (!merged.includes(host)) merged.push(host);
-  return { policy: { mode, hosts: merged, extra: [...hosts] }, warnings };
+  const extra = [...restored, ...hosts];
+  for (const host of extra) if (!merged.includes(host)) merged.push(host);
+  return { policy: { mode, hosts: merged, extra }, warnings };
 }

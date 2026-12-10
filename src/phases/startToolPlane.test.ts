@@ -7,10 +7,10 @@
  * token getters are live rather than mint-time snapshots (#891/#964), and the
  * learnings/summary seeds fire only on their documented gates.
  */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Agent } from "#app/agents/shared";
 import type { ToolContext } from "#app/mcp/server";
@@ -112,12 +112,16 @@ function makeBuildParams(over: Record<string, unknown> = {}) {
     agent,
     resolvedModel: "claude-sonnet-4",
     runId: "run-1" as never,
-    tmpdir: "/tmp/run",
+    tmpdir: planeTmp,
     timer,
     publish: vi.fn(),
     ...over,
   };
 }
+
+// the run's temp dir must exist: the harness's files are created in it before the first sandboxed command
+const planeTmp = mkdtempSync(join(tmpdir(), "arkwarden-plane-shared-"));
+afterAll(() => rmSync(planeTmp, { recursive: true, force: true }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -162,6 +166,24 @@ describe("buildToolContext", () => {
       expect(presentAtFirstLaunch).toEqual([true, true, true]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("creates the write policy file, holding no restriction, before the first sandboxed command, whatever the agent", async () => {
+    for (const name of ["claude", "opencode"]) {
+      const dir = mkdtempSync(join(tmpdir(), "arkwarden-plane-"));
+      try {
+        let atFirstLaunch: string | undefined;
+        vi.mocked(setupGit).mockImplementationOnce(async () => {
+          atFirstLaunch = readFileSync(join(dir, "arkwarden-write-policy.json"), "utf8");
+        });
+        await buildToolContext(
+          makeBuildParams({ tmpdir: dir, agent: { name } as unknown as Agent }),
+        );
+        expect(atFirstLaunch).toBe('{"mode":""}');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   });
 

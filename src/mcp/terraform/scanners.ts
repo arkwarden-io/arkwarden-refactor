@@ -95,6 +95,7 @@ import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import { isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
+import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
 
 // dirs already `terraform init`-ed this process, each with the module calls and
 // provider requirements it was initialised for, so repeated scans don't re-init
@@ -184,7 +185,10 @@ function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
       mkdirSync(kept, { recursive: true });
       pluginCacheDir = kept;
     } else {
-      const dir = mkdtempSync(join(tmpdir(), "iw-tf-plugins-"));
+      // out of the agent's reach: provider binaries cached here run later, so a swap would run
+      // there. No such place (CI without the data dir): no cache, init downloads as it must.
+      const dir = fencedScratchDir("iw-tf-plugins-");
+      if (!dir) return { ...extraEnv };
       pluginCacheDir = dir;
       process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
     }
@@ -1837,8 +1841,11 @@ async function scanCheckov(
     downloadExternalModules ? DEFAULT_SHELL_NETWORK_HOSTS : [],
   );
   assertToolchainIntegrity("checkov", cwd, probeUnder("checkov", egress));
+  // the fenced dir when there is one; else the temp dir, since without a download directory the
+  // scan would silently stop looking inside the modules it was asked to adopt
   const downloadDir = downloadExternalModules
-    ? mkdtempSync(join(tmpdir(), "iw-checkov-modules-"))
+    ? (fencedScratchDir("iw-checkov-modules-") ??
+      mkdtempSync(join(tmpdir(), "iw-checkov-modules-")))
     : undefined;
   try {
     return await checkovRuns(

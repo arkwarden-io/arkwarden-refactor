@@ -6,6 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARKWARDEN_DATA_DIR, installCodexAuth } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 
+// the programs the engine's own spawns name by absolute path, from root-owned directories: the
+// answer on this machine is not the point
+vi.mock("#app/utils/trustedBinary", () => ({
+  trustedBinary: (name: string) => `/usr/bin/${name}`,
+  requireTrustedBinary: (name: string) => `/usr/bin/${name}`,
+}));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return { ...actual, mkdirSync: vi.fn(), writeFileSync: vi.fn() };
@@ -146,7 +152,7 @@ describe("installCodexAuth", () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("CODEX_AUTH_JSON", codexAuthJson({ access_token: "a", refresh_token: "r-3" }));
     vi.mocked(execFileSync).mockImplementation(((cmd: string) =>
-      cmd === "id" ? "runners\n" : "") as typeof execFileSync);
+      cmd.endsWith("/id") ? "runners\n" : "") as typeof execFileSync);
 
     const result = installCodexAuth();
 
@@ -158,7 +164,7 @@ describe("installCodexAuth", () => {
     expect(process.env.XDG_DATA_HOME).toBe(ARKWARDEN_DATA_DIR);
     const user = userInfo().username;
     expect(vi.mocked(execFileSync)).toHaveBeenCalledWith(
-      "sudo",
+      "/usr/bin/sudo",
       ["-n", "chown", `${user}:runners`, ARKWARDEN_DATA_DIR],
       { stdio: "pipe" },
     );
@@ -168,7 +174,7 @@ describe("installCodexAuth", () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("CODEX_AUTH_JSON", codexAuthJson({ access_token: "a", refresh_token: "r-4" }));
     vi.mocked(execFileSync).mockImplementation(((cmd: string) => {
-      if (cmd === "id") throw new Error("id: command not found");
+      if (cmd.endsWith("/id")) throw new Error("id: command not found");
       return "";
     }) as typeof execFileSync);
 
@@ -176,7 +182,7 @@ describe("installCodexAuth", () => {
 
     const user = userInfo().username;
     expect(vi.mocked(execFileSync)).toHaveBeenCalledWith(
-      "sudo",
+      "/usr/bin/sudo",
       ["-n", "chown", `${user}:${user}`, ARKWARDEN_DATA_DIR],
       { stdio: "pipe" },
     );

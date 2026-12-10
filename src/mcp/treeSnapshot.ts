@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_TF_FILE_BYTES, type WalkResult, walkFilesBySuffixDetailed } from "#app/mcp/modules";
 
@@ -36,7 +36,7 @@ export interface TreeSnapshotIo {
   read(path: string): Buffer | null;
   /** the names directly in `dir`; null when it cannot be listed. */
   list(dir: string): string[] | null;
-  /** whether `path` is a regular file; throws when it cannot be statted. */
+  /** whether `path` is itself a regular file (a symlink is not); throws when it cannot be statted. */
   isFile(path: string): boolean;
 }
 
@@ -63,7 +63,7 @@ const fsIo: TreeSnapshotIo = {
       return null;
     }
   },
-  isFile: (path) => statSync(path).isFile(),
+  isFile: (path) => lstatSync(path).isFile(),
 };
 
 export class TreeSnapshot {
@@ -134,8 +134,10 @@ export class TreeSnapshot {
 
   /**
    * The regular files directly in `dir` whose names end in one of `suffixes`,
-   * as paths, sorted. Empty when `dir` cannot be listed, and — as it always was —
-   * when any matching entry cannot be statted (a broken symlink).
+   * as paths, sorted. Empty when `dir` cannot be listed. A symlink is skipped, as
+   * {@link walkFilesBySuffixDetailed} skips one: every reader of the tree sees the
+   * same files, and a dangling link cannot blank the directory for the ones that
+   * would have followed it.
    */
   filesIn(dir: string, suffixes: readonly string[]): string[] {
     const key = `${dir}\0${suffixes.join("\0")}`;

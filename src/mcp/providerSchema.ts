@@ -10,6 +10,7 @@ import { execute, tool } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { runTerraformSandboxedSync, terraformRoute } from "#app/mcp/terraform/tfSandbox";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { workspaceToolBinary } from "#app/mcp/workspaceTool";
 import { log } from "#app/utils/cli";
 
 /**
@@ -187,7 +188,10 @@ function providersSchemaOutput(root: string): { status: number; stdout: string }
     const r = runTerraformSandboxedSync("terraform", args, root, SUBPROCESS_TIMEOUT_MS);
     return r.status === 0 ? { status: 0, stdout: r.stdout } : null;
   }
-  const r = spawnSync("terraform", args, {
+  // by absolute path, from outside the checkout: see workspaceTool.ts
+  const terraform = workspaceToolBinary("terraform");
+  if (terraform === undefined) return null;
+  const r = spawnSync(terraform, args, {
     cwd: root,
     encoding: "utf-8",
     env: resolveEnv("restricted") as NodeJS.ProcessEnv,

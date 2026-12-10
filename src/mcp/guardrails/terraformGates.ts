@@ -20,6 +20,8 @@ import {
   findDialectMarkers,
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
+import { maskNonCode, stringEnd } from "#app/mcp/terraform/hcl";
+import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import {
@@ -223,23 +225,36 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
   const base = runStartSha(ctx);
   if (!base) return;
 
-  const changed = changedFilesSinceRunStart(ctx).filter(
-    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
-  );
+  const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return;
 
+  const unreadable = new Set<string>();
   const readAt = (ref: string): SourceFile[] => {
     const out: SourceFile[] = [];
-    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
+    for (const [path, text] of gitShowManyOrNull(ref, changed)) {
       // a file added or deleted this run has no content at one of the two refs;
       // an absent side is simply omitted, which the constraint diff already
       // treats as "no constraint there".
-      if (hcl !== null) out.push({ path, hcl });
+      if (text === null) continue;
+      // a JSON configuration is read as the HCL it stands for; one that cannot be is not "no constraint"
+      const hcl = isTfJsonPath(path) && text.trim() !== "" ? tfJsonToHcl(text) : text;
+      if (hcl === null) unreadable.add(path);
+      else out.push({ path, hcl });
     }
     return out;
   };
 
-  const verdict = guardVersionConstraints(readAt(base), readAt("HEAD"));
+  const baseFiles = readAt(base);
+  const headFiles = readAt("HEAD");
+  if (unreadable.size > 0) {
+    throw new Error(
+      `push blocked (Terraform-only guardrail): ${[...unreadable].sort().join(", ")} could not be read ` +
+        `as a Terraform JSON configuration, so the version constraints in it cannot be checked. Fix the ` +
+        `file, or revert it.`,
+    );
+  }
+
+  const verdict = guardVersionConstraints(baseFiles, headFiles);
   if (verdict.floating.length > 0) {
     throw new Error(
       `push blocked (Terraform-only guardrail): this change makes ${verdict.floating.length} version ` +
@@ -495,12 +510,13 @@ function removedStatefulResources(
 ): string[] {
   const base = runStartSha(ctx);
   if (!base) return [];
-  const changed = changedFilesSinceRunStart(ctx).filter(
-    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
-  );
+  const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return [];
   const place = repoPlacement();
 
+  // changed files that cannot be read with confidence, and the override files among them
+  const unreadable = new Map<string, string>();
+  const overrides = new Map<string, { dir: string; hcl: string }>();
   const treeAt = (ref: string) => {
     const byDir = new Map<string, Map<string, Set<string>>>();
     // each block's `count` / `for_each`, by directory and `<type>.<name>` (null: a single instance)
@@ -511,9 +527,18 @@ function removedStatefulResources(
       string,
       Map<string, { call: ModuleBlock; multi: Multiplicity | null }>
     >();
-    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
-      if (!hcl) continue;
+    for (const [path, text] of gitShowManyOrNull(ref, changed)) {
+      if (!text) continue;
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+      // a JSON configuration is read as the HCL it stands for
+      const hcl = isTfJsonPath(path) ? tfJsonToHcl(text) : text;
+      // a file this reader cannot follow to its end hides whatever follows the break
+      if (hcl === null) {
+        unreadable.set(path, dir);
+        continue;
+      }
+      if (!bracesBalance(hcl)) unreadable.set(path, dir);
+      if (OVERRIDE_FILE.test(path)) overrides.set(path, { dir, hcl });
       const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
       for (const r of parseResourcesWithArgs(hcl)) {
         const names = byType.get(r.type) ?? new Set<string>();
@@ -535,9 +560,37 @@ function removedStatefulResources(
     return { byDir, moved, multi, modules };
   };
   const before = treeAt(base);
+  // override files count at HEAD only: one the base carried is the state the repo already applies
+  overrides.clear();
   const after = treeAt("HEAD");
 
   const out: string[] = [];
+  const excused = (address: string, dir: string) =>
+    isReplaceAllowed(address, allow) ||
+    isReplaceAllowed(dir === "." ? address : `${dir}/${address}`, allow);
+  // Terraform merges an override file into the declarations of its directory: a `count = 0`
+  // there empties a resource the file never declares anew, and a diff of declared blocks does
+  // not show it. So any resource or call an added or changed override file names may be
+  // altered or emptied, and is read as possibly destroyed.
+  for (const [path, { dir, hcl }] of overrides) {
+    if (!inScope(dir, place)) continue;
+    const names = [
+      ...parseResourcesWithArgs(hcl)
+        .filter((r) => STATEFUL_RESOURCE_TYPES.has(r.type))
+        .map((r) => `${r.type}.${r.name}`),
+      ...[...moduleCallMultiplicity(hcl).keys()].map((n) => `module.${n}`),
+    ];
+    for (const address of names) {
+      if (excused(address, dir)) continue;
+      out.push(
+        `${dir === "." ? address : `${dir}/${address}`} (named in override file ${path}, which may alter or empty it)`,
+      );
+    }
+  }
+  for (const [path, dir] of unreadable) {
+    if (!inScope(dir, place) || isReplaceAllowed(path, allow)) continue;
+    out.push(`${path} (changed file could not be read with confidence)`);
+  }
   for (const [dir, beforeTypes] of before.byDir) {
     if (!inScope(dir, place)) continue;
     const afterTypes = after.byDir.get(dir);
@@ -688,18 +741,39 @@ function moduleMayHoldState(base: string, dir: string, call: ModuleBlock, depth:
 }
 
 /**
- * Did this run give a block a `count` / `for_each` that may leave it with no instance? Only a
- * new or changed expression counts (an unchanged one is the state the repo already applies), and
- * only one that is not PROVABLY one or more: a positive integer `count` (quoted or not) or a
- * `for_each` over a non-empty literal collection. Anything else (`1 - 1`, a conditional, a
- * variable, a local) is read as possibly empty, because nothing here evaluates it.
+ * Did this run give a block a `count` / `for_each` that may leave it with fewer instances than it
+ * had, or none? A block that had none gains one only when it is PROVABLY one or more: a positive
+ * integer `count` (quoted or not) or a `for_each` over a non-empty literal collection. One that
+ * had one loses instances unless the new expression provably keeps every old key (a larger
+ * literal `count`, a literal `for_each` holding all the old keys): `count = 3` to `1` or a key
+ * swapped for another destroys instances as surely as a deleted block, and dropping the
+ * repetition re-addresses them. An unchanged expression is the state the repo already applies.
+ * Anything not literal (`1 - 1`, a conditional, a variable, a local) is read as possibly
+ * smaller, because nothing here evaluates it.
  */
 function mayLeaveNoInstance(before: Multiplicity | null, after: Multiplicity | null): boolean {
-  if (after === null) return false;
-  if (before !== null && before.kind === after.kind && before.expression === after.expression) {
-    return false;
+  if (before === null) return after !== null && !provablyAtLeastOne(after);
+  if (after === null) return true;
+  if (before.kind === after.kind && before.expression === after.expression) return false;
+  return !keepsEveryInstance(before, after);
+}
+
+/** the instance keys a literal repetition makes, or null when it is not a literal */
+function literalKeys(m: Multiplicity): string[] | null {
+  if (m.kind === "count") {
+    const n = /^"?(\d+)"?$/.exec(m.expression.trim())?.[1];
+    return n === undefined ? null : enumerateInstanceKeys({ kind: "count", expression: n });
   }
-  return !provablyAtLeastOne(after);
+  return enumerateInstanceKeys(m);
+}
+
+function keepsEveryInstance(before: Multiplicity, after: Multiplicity): boolean {
+  if (before.kind !== after.kind) return false;
+  const was = literalKeys(before);
+  const now = literalKeys(after);
+  if (was === null || now === null) return false;
+  const kept = new Set(now);
+  return was.every((k) => kept.has(k));
 }
 
 function provablyAtLeastOne(m: Multiplicity): boolean {
@@ -708,6 +782,28 @@ function provablyAtLeastOne(m: Multiplicity): boolean {
     return literal?.[1] !== undefined && Number(literal[1]) > 0;
   }
   return (enumerateInstanceKeys(m)?.length ?? 0) > 0;
+}
+
+/** a file Terraform loads: HCL or JSON, either dialect. */
+const isTerraformSource = (f: string): boolean =>
+  f.endsWith(".tf") || f.endsWith(".tofu") || isTfJsonPath(f);
+
+/** Terraform's override files: `override.tf`, `*_override.tf` and the OpenTofu spellings. */
+const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
+
+/** do the braces of a file pair up, outside strings, comments and heredocs? */
+function bracesBalance(hcl: string): boolean {
+  const code = maskNonCode(hcl);
+  let depth = 0;
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '"') {
+      i = stringEnd(code, i);
+      continue;
+    }
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth < 0) return false;
+  }
+  return depth === 0;
 }
 
 /**

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { WALK_SKIP_DIRS, walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { runnerEnv } from "#app/utils/processEnv";
+import { trustedBinary } from "#app/utils/trustedBinary";
 
 /**
  * Fingerprints of the Terraform tree on disk. Kept apart from `workspace.ts` (re-exported
@@ -147,7 +148,10 @@ function gitEnv(): NodeJS.ProcessEnv {
  * module stays light: the Cloud report and the evidence tools import it.
  */
 function gitIn(cwd: string, args: string[]): { status: number; stdout: string } {
-  const r = spawnSync("git", args, {
+  // by absolute path from a root-owned directory: a PATH entry inside the checkout can hold a planted `git`
+  const git = trustedBinary("git");
+  if (git === undefined) return { status: -1, stdout: "" };
+  const r = spawnSync(git, args, {
     cwd,
     encoding: "utf8",
     env: gitEnv(),

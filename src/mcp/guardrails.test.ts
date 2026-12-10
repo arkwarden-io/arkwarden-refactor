@@ -687,6 +687,92 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
     });
 
+    describe("what the reader cannot see", () => {
+      it("sees a resource commented out, in a block comment or in a heredoc, as removed", () => {
+        withTrees({ "db.tf": DB }, { "db.tf": `/*\n${DB}\n*/` });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+        withTrees({ "db.tf": DB }, { "db.tf": `locals {\n  t = <<EOT\n${DB}\nEOT\n}` });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+        withTrees({ "db.tf": DB }, { "db.tf": `# ${DB.replace(/\n/g, "\n# ")}` });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("sees a block that opens right after a comment on its line", () => {
+        const head = `/* keep */ ${DB}`;
+        withTrees({ "db.tf": head }, { "db.tf": "" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("does not credit a commented-out moved block", () => {
+        const head = `${SG}\n/*\nmoved {\n  from = aws_db_instance.main\n  to = aws_db_instance.other\n}\n*/\n${DB.replace("main", "other")}`;
+        withTrees({ "db.tf": DB, "sg.tf": SG }, { "db.tf": head, "sg.tf": SG });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("treats an added override file naming a stateful resource as a possible destroy", () => {
+        const override = 'resource "aws_db_instance" "main" {\n  count = 0\n}';
+        withTrees({ "db.tf": DB }, { "db.tf": DB, "override.tf": override });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/override\.tf/);
+        withTrees({ "db.tf": DB }, { "db.tf": DB, "x_override.tf": override });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/x_override\.tf/);
+        withTrees({ "db.tf": DB }, { "db.tf": DB, "override.tf": override });
+        expect(() => assertNoBlockedDestroy(gitCtx(["aws_db_instance.main"]))).not.toThrow();
+      });
+
+      it("treats an override file emptying a module call as a possible destroy", () => {
+        withTrees(
+          { "main.tf": 'module "db" {\n  source = "./modules/db"\n}' },
+          {
+            "main.tf": 'module "db" {\n  source = "./modules/db"\n}',
+            "override.tf": 'module "db" {\n  count = 0\n}',
+          },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/module\.db/);
+      });
+
+      it("ignores an override file that names nothing stateful", () => {
+        withTrees(
+          { "sg.tf": SG },
+          { "sg.tf": SG, "override.tf": SG.replace("{\n", "{\n  count = 0\n") },
+        );
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("fails closed on a changed file whose braces do not pair", () => {
+        withTrees({ "db.tf": DB }, { "db.tf": `${DB}\nresource "aws_s3_bucket" "b" {\n` });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/db\.tf.*confidence/);
+        withTrees({ "db.tf": DB }, { "db.tf": `${DB}\nresource "aws_s3_bucket" "b" {\n` });
+        expect(() => assertNoBlockedDestroy(gitCtx(["db.tf"]))).not.toThrow();
+      });
+    });
+
+    describe("a `.tf.json` file is read like HCL", () => {
+      const jsonDb = (extra: Record<string, unknown> = {}) =>
+        JSON.stringify({
+          resource: { aws_db_instance: { main: { engine: "postgres", ...extra } } },
+        });
+
+      it("sees a stateful resource removed from it", () => {
+        withTrees({ "cdk.tf.json": jsonDb() }, { "cdk.tf.json": "{}" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("sees a count that shrinks", () => {
+        withTrees({ "cdk.tf.json": jsonDb({ count: 3 }) }, { "cdk.tf.json": jsonDb({ count: 1 }) });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+      });
+
+      it("leaves an unchanged resource alone", () => {
+        withTrees({ "cdk.tf.json": jsonDb({ count: 3 }) }, { "cdk.tf.json": jsonDb({ count: 3 }) });
+        expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
+      });
+
+      it("fails closed on a changed file it cannot read", () => {
+        withTrees({ "cdk.tf.json": jsonDb() }, { "cdk.tf.json": "{ oops" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/cdk\.tf\.json.*confidence/);
+      });
+    });
+
     describe("a removed or emptied module call may destroy what the module holds", () => {
       const LOCAL = 'module "db" {\n  source = "./modules/db"\n}';
       const REGISTRY =
@@ -879,6 +965,29 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         ["a non-empty literal list", 'for_each = toset(["a", "b"])'],
       ])("accepts %s added to a block that had none", (_label, body) => {
         allowed(withBody(body));
+      });
+
+      it.each([
+        ["a smaller count", "count = 3", "count = 1"],
+        ["a count dropped", "count = 2", ""],
+        ["a for_each dropped", 'for_each = toset(["a"])', ""],
+        ["a for_each key swapped", 'for_each = toset(["a"])', 'for_each = toset(["b"])'],
+        ["a for_each key removed", 'for_each = toset(["a", "b"])', 'for_each = toset(["a"])'],
+        ["a count turned into a for_each", "count = 1", 'for_each = toset(["a"])'],
+        ["a literal count turned into a reference", "count = 2", "count = var.n"],
+      ])("refuses %s on a block that already repeated", (_label, was, now) => {
+        refused(withBody(now), withBody(was));
+      });
+
+      it.each([
+        ["a larger count", "count = 1", "count = 3"],
+        [
+          "a for_each that keeps every key",
+          'for_each = toset(["a"])',
+          'for_each = toset(["a", "b"])',
+        ],
+      ])("accepts %s", (_label, was, now) => {
+        allowed(withBody(now), withBody(was));
       });
 
       it("leaves an unchanged expression alone, whatever it says", () => {
@@ -3267,6 +3376,45 @@ ${constraint === null ? "" : `      version = "${constraint}"\n`}    }
     expect(() =>
       assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", ">= 5.0", ["*"], "main.tofu")),
     ).toThrow(/MORE THAN ONE MAJOR/);
+  });
+
+  describe("a `.tf.json` file is read like HCL, and one that cannot be read blocks", () => {
+    const json = (constraint: string) =>
+      JSON.stringify({
+        terraform: {
+          required_providers: { aws: { source: "hashicorp/aws", version: constraint } },
+        },
+      });
+    const withJson = (before: string, after: string) => {
+      shellMock.mockImplementation((_bin: string, args: string[]) => {
+        if (args[0] === "rev-parse") return "basesha";
+        if (args[0] === "diff") return "cdk.tf.json";
+        if (args[0] === "show") return args[1]?.startsWith("basesha:") ? before : after;
+        return "";
+      });
+      return {
+        toolState: { selectedMode: REMEDIATE_MODE, initialHead: { kind: "branch", name: "main" } },
+        payload: {},
+      } as unknown as ToolContext;
+    };
+
+    it("blocks a bump that crosses a major", () => {
+      expect(() => assertNoUnreviewedMajorBump(withJson(json("~> 5.0"), json("~> 6.0")))).toThrow(
+        /ACROSS A MAJOR/,
+      );
+    });
+
+    it("lets an unchanged constraint through", () => {
+      expect(() =>
+        assertNoUnreviewedMajorBump(withJson(json("~> 5.0"), json("~> 5.0"))),
+      ).not.toThrow();
+    });
+
+    it("blocks when the changed file is not JSON it can read", () => {
+      expect(() => assertNoUnreviewedMajorBump(withJson(json("~> 5.0"), "{ oops"))).toThrow(
+        /cdk\.tf\.json.*could not be read/,
+      );
+    });
   });
 
   it("still ignores a `.tfvars` change — values, never version constraints", () => {

@@ -30,17 +30,21 @@ function loadCore(stubs: {
   webFetchRefusal?: (url: unknown, hosts: string[]) => { host: string; message: string } | null;
   readWritePolicy?: (path: string) => { root: string } | null;
   refuseWrite?: (policy: unknown, path: string, root: string) => string | null;
+  lstatSync?: (path: string) => { isFile(): boolean; nlink: number };
 }): Core {
   const factory = new Function(
     "webFetchRefusal",
     "readWritePolicy",
     "refuseWrite",
+    "lstatSync",
     `${GATE_CORE_SOURCE}\nreturn { settleGateDecision, createGateHooks };`,
   );
   return factory(
     stubs.webFetchRefusal ?? (() => null),
     stubs.readWritePolicy ?? (() => null),
     stubs.refuseWrite ?? (() => null),
+    // the policy path is a plain, singly linked file unless a test says otherwise
+    stubs.lstatSync ?? (() => ({ isFile: () => true, nlink: 1 })),
   ) as Core;
 }
 
@@ -161,6 +165,27 @@ describe("the pre-tool gate's decisions", () => {
     expect(decision.kind).toBe("deny");
     expect((decision as { reason: string }).reason).toContain("via 'Write'");
     expect(readWritePolicy).not.toHaveBeenCalled();
+  });
+
+  it("refuses every write, whatever the policy says, when the policy path is not a plain single-link file", () => {
+    const gate = loadCore({
+      lstatSync: () => ({ isFile: () => true, nlink: 2 }),
+    }).createGateHooks(CONFIG);
+    const decision = gate.beforeTool(event({ kind: "write", writePaths: ["main.tf"] }));
+    expect(decision.kind).toBe("deny");
+    const fifo = loadCore({
+      lstatSync: () => ({ isFile: () => false, nlink: 1 }),
+    }).createGateHooks(CONFIG);
+    expect(fifo.beforeTool(event({ kind: "write", writePaths: ["main.tf"] })).kind).toBe("deny");
+  });
+
+  it("defers to the policy when no policy file has been published yet", () => {
+    const absent = loadCore({
+      lstatSync: () => {
+        throw Object.assign(new Error("gone"), { code: "ENOENT" });
+      },
+    }).createGateHooks(CONFIG);
+    expect(absent.beforeTool(event({ kind: "write", writePaths: ["main.tf"] })).kind).toBe("allow");
   });
 
   it("lets the orchestrator write when no policy applies", () => {

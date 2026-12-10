@@ -37,7 +37,6 @@ import { type RunTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/t
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
-  harnessTmpdirWriteDenyClaude,
   runnerHomeReadDenyClaude,
   runnerHomeWriteDenyClaude,
 } from "@arkwarden/sandbox/nativeFsDenies";
@@ -53,10 +52,13 @@ import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
   CLAUDE_FLAG_SETTINGS_FILENAME,
+  CLAUDE_HARNESS_ROOT_FILES,
   CLAUDE_PRETOOL_GATE_FILENAME,
   CLAUDE_STOP_HOOK_FILENAME,
+  CLAUDE_WRITE_TOOL_NAMES,
 } from "#app/agents/claudePretoolGate";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import { engineOwnedPaths, engineOwnedWriteDenyClaude } from "#app/agents/engineOwnedPaths";
 import { startGateServer } from "#app/agents/gateServer";
 import {
   announceSubagentDispatch,
@@ -103,7 +105,7 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { shSingleQuote, writeHarnessFile } from "#app/mcp/sandboxSeal";
 import {
   hasAnthropicFederationSession,
   refreshAnthropicFederationToken,
@@ -133,6 +135,7 @@ import {
 import { OPENTOFU_MCP_SERVER_NAME } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
 import { getDevDependencyVersion } from "#app/utils/setup/version";
+import { requireTrustedBinary, trustedBinary } from "#app/utils/trustedBinary";
 
 async function installClaudeCli(): Promise<string> {
   return await installFromNpmTarball({
@@ -302,6 +305,25 @@ function logWebFetchRefusals(logPath: string): void {
   }
 }
 
+/**
+ * Everything the native write tools must never reach in a Claude run, in every mode: the
+ * harness's own files in the run's temp dir, the agent CLI's config trees there, and the
+ * action's own code (see engineOwnedPaths.ts). The gate script refuses them and the managed
+ * settings deny them, from this one list.
+ */
+function claudeEngineOwnedPaths(ctx: AgentRunContext): string[] {
+  const { tmpdir } = ctx;
+  if (!tmpdir) return [];
+  return engineOwnedPaths({
+    tmpdir,
+    files: [
+      ...CLAUDE_HARNESS_ROOT_FILES.map((name) => join(tmpdir, name)),
+      writePolicyPath(tmpdir),
+      webFetchRefusalLogPath(tmpdir),
+    ],
+  });
+}
+
 function writePretoolGateAssets(
   ctx: AgentRunContext,
   stopHookPath?: string,
@@ -312,19 +334,28 @@ function writePretoolGateAssets(
   const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
   writeHarnessFile(
     scriptPath,
-    buildClaudePretoolGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir), {
-      hosts: webFetchHostsOf(ctx),
-      refusalLogPath: webFetchRefusalLogPath(ctx.tmpdir),
-    }),
+    buildClaudePretoolGateSource(
+      ctx.subagentDeniedTools,
+      writePolicyPath(ctx.tmpdir),
+      {
+        hosts: webFetchHostsOf(ctx),
+        refusalLogPath: webFetchRefusalLogPath(ctx.tmpdir),
+      },
+      claudeEngineOwnedPaths(ctx),
+    ),
     0o755,
   );
   const settingsPath = join(ctx.tmpdir, CLAUDE_FLAG_SETTINGS_FILENAME);
   const settings = buildClaudePretoolGateSettings(scriptPath, CLAUDE_EXEC_TOOL_DENY_RULES);
-  // the harness-owned tmpdir files (this gate script, the Stop hook, the
-  // write-policy JSON) are executed/re-read during the run, so a native write
-  // to any of them is command execution — deny in the flag settings too so
-  // non-CI runs (no managed settings) carry the same fence.
-  settings.permissions.deny.push(...harnessTmpdirWriteDenyClaude(ctx.tmpdir, "arkwarden-"));
+  // the harness-owned files (this gate script, the Stop hook, the write-policy JSON, the
+  // agent's config trees, the action's code) are executed or re-read during the run, so a
+  // native write to any of them is command execution. Denied here for non-CI runs (no managed
+  // settings); in CI `allowManagedPermissionRulesOnly` makes the CLI ignore these flag rules,
+  // so the same list is in buildManagedSettings and in the gate script above. Exact names, not
+  // an `arkwarden-*` prefix: the agent's own summary and learnings files carry that prefix.
+  settings.permissions.deny.push(
+    ...engineOwnedWriteDenyClaude(claudeEngineOwnedPaths(ctx), CLAUDE_WRITE_TOOL_NAMES),
+  );
   if (stopHookPath) {
     // register the Stop hook here as well as in managed settings: in CI
     // `allowManagedHooksOnly` filters this flag-settings copy (no double
@@ -1496,8 +1527,15 @@ const STOP_HOOK_GATE_TOKEN_ENV = "ARKWARDEN_GATE_TOKEN";
  * last-line backstop.
  */
 export function buildStopHookScript(): string {
+  // the hook runs with the agent's full environment and the shell can write PATH entries inside
+  // the checkout, so the interpreter and both programs are named by absolute path, from
+  // root-owned directories, not looked up as `env bash`, `jq` and `curl`. A program that is
+  // missing becomes an empty path, which the script treats as it always treated an absent jq or
+  // a failed curl: allow the stop, say why.
+  const jq = shSingleQuote(trustedBinary("jq") ?? "");
+  const curl = shSingleQuote(trustedBinary("curl") ?? "");
   return [
-    "#!/usr/bin/env bash",
+    `#!${trustedBinary("bash") ?? "/bin/bash"}`,
     "set -euo pipefail",
     `url="\${${STOP_HOOK_GATE_URL_ENV}:-}"`,
     `tok="\${${STOP_HOOK_GATE_TOKEN_ENV}:-}"`,
@@ -1507,20 +1545,22 @@ export function buildStopHookScript(): string {
     // silent allow). fail the same way, but say why — the gate server's
     // delivery accounting (commit-on-flush) keeps its state consistent either
     // way, this is purely for operator visibility.
-    'command -v jq >/dev/null 2>&1 || { echo "arkwarden-stop-hook: jq not found — allowing stop" >&2; exit 0; }',
+    `jq=${jq}`,
+    `curl=${curl}`,
+    'if [ ! -x "$jq" ]; then echo "arkwarden-stop-hook: jq not found — allowing stop" >&2; exit 0; fi',
     "cat >/dev/null",
     // a curl failure (timeout, refused) falls back to an allow. the gate
     // server only commits budget/one-shot state once the response has flushed
     // to this curl, so an undelivered decision is re-decided on the next stop
     // rather than silently lost.
-    'response=$(curl -fsS --max-time 30 -H "Authorization: Bearer $tok" "$url" 2>/dev/null || printf \'{"block":false}\')',
+    'response=$("$curl" -fsS --max-time 30 -H "Authorization: Bearer $tok" "$url" 2>/dev/null || printf \'{"block":false}\')',
     // tolerate an unparseable body (proxy interference, truncation): fall
     // back to an allow with a stderr note instead of dying under `set -e`.
-    'block=$(printf "%s" "$response" | jq -r ".block // false" 2>/dev/null || { echo "arkwarden-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
+    'block=$(printf "%s" "$response" | "$jq" -r ".block // false" 2>/dev/null || { echo "arkwarden-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
     'if [ "$block" != "true" ]; then exit 0; fi',
-    'reason=$(printf "%s" "$response" | jq -r ".reason // \\"\\"")',
+    'reason=$(printf "%s" "$response" | "$jq" -r ".reason // \\"\\"")',
     'if [ -z "$reason" ]; then exit 0; fi',
-    'jq -n --arg reason "$reason" \'{decision: "block", reason: $reason}\'',
+    '"$jq" -n --arg reason "$reason" \'{decision: "block", reason: $reason}\'',
     "",
   ].join("\n");
 }
@@ -1577,6 +1617,11 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(runnerEnv.HOME),
+        // what the engine and the agent CLI run with the run's secrets: the hook and gate
+        // scripts, the CLI's config trees, the action's own code. The tmpdir fence used to
+        // live only in the flag settings, which allowManagedPermissionRulesOnly makes the CLI
+        // ignore here, and the PreToolUse write gate allows every write outside the guarded modes.
+        ...engineOwnedWriteDenyClaude(claudeEngineOwnedPaths(params.ctx), CLAUDE_WRITE_TOOL_NAMES),
         // private keys and credential files in the runner home (ssh, cloud CLIs,
         // gh, docker, package-manager tokens). canonical: nativeFsDenies.
         ...runnerHomeReadDenyClaude(runnerEnv.HOME),
@@ -1641,8 +1686,10 @@ function installManagedSettings(params: ManagedSettingsParams): Disposable {
 
   const content = JSON.stringify(buildManagedSettings(params), null, 2);
   try {
-    execFileSync("sudo", ["mkdir", "-p", MANAGED_SETTINGS_DIR]);
-    execFileSync("sudo", ["tee", MANAGED_SETTINGS_PATH], {
+    // absolute: a bare `sudo` is looked up on a PATH that can hold a directory inside the checkout
+    const sudo = requireTrustedBinary("sudo");
+    execFileSync(sudo, ["mkdir", "-p", MANAGED_SETTINGS_DIR]);
+    execFileSync(sudo, ["tee", MANAGED_SETTINGS_PATH], {
       input: content,
       stdio: ["pipe", "ignore", "pipe"],
     });
@@ -1768,6 +1815,15 @@ export const claude = agent({
       "--dangerously-skip-permissions",
       "--mcp-config",
       mcpConfigPath,
+      // only the engine's MCP config: a `.mcp.json` in the checkout is auto-approved when the
+      // session is non-interactive, and its stdio server would start with the agent's environment
+      "--strict-mcp-config",
+      // only the user source (the run's own HOME, sealed against the shell). The checkout's
+      // .claude/settings.json and settings.local.json carry env (ANTHROPIC_BASE_URL),
+      // apiKeyHelper and statusLine commands that allowManagedHooksOnly does not cover. The
+      // managed and --settings layers load whatever this says.
+      "--setting-sources",
+      "user",
       "--settings",
       pretoolGate.settingsPath,
       "--verbose",

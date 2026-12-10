@@ -34,11 +34,13 @@
  * (`tool.execute.before`).
  *
  * What lives here is the POLICY CONTENT — which globs this product allows, and
- * the branded filename. The record shape and the atomic publish are shared.
+ * the branded filename. The record shape is shared; the publish is local (in place, into a file
+ * created before any shell starts), which the shared rename-based publish cannot be.
  */
 
+import { errorMessage } from "@arkwarden/core/errors";
+import { validateGlob } from "@arkwarden/sandbox/glob";
 import {
-  publishWritePolicy,
   writePolicyPath as sharedWritePolicyPath,
   type WritePolicy,
 } from "@arkwarden/sandbox/writePolicy";
@@ -50,7 +52,9 @@ import {
   runMode,
   VENDORED_MODULE_PATHS,
 } from "#app/mcp/guardrails";
+import { prepareHarnessSeal, writeHarnessFile } from "#app/mcp/sandboxSeal";
 import { resolveRepoRoot } from "#app/mcp/shell";
+import { log } from "#app/utils/cli";
 
 const WRITE_POLICY_FILENAME = "arkwarden-write-policy.json" as const;
 
@@ -76,17 +80,72 @@ export function writePolicyPath(tmpdir: string): string {
   return sharedWritePolicyPath(tmpdir, WRITE_POLICY_FILENAME);
 }
 
+/** What the file holds while no guarded mode is selected: an absent mode means "no restriction". */
+const NO_RESTRICTION = JSON.stringify({ mode: "" });
+
 /**
- * Publish (or clear) the policy for the gates to read. Best-effort: the
- * push-time guardrails remain the authoritative, fail-closed backstop, so a
- * failure to publish is logged rather than thrown.
+ * Create the policy file, holding the no-restriction record, before ANY sandboxed command runs
+ * (the harness's own files get the same treatment, see `prepareHarnessSeal`). Every shell launch
+ * then seals it read-only, and a name that is a mount point cannot be unlinked, renamed over or
+ * swapped for a link from inside; without it the file does not exist when the first shell starts,
+ * and a `background` shell, which has no timeout, keeps it writable. A name that already exists
+ * must be a plain, singly linked file or this throws.
+ */
+export function seedWritePolicy(tmpdir: string): void {
+  prepareHarnessSeal(tmpdir, [WRITE_POLICY_FILENAME]);
+  writeHarnessFile(writePolicyPath(tmpdir), NO_RESTRICTION, 0o644);
+}
+
+/**
+ * Warn about a glob this dialect would match literally (`{a,b}`, `[ab]`, `!x`, `prod/`): a
+ * pattern that matches nothing is silent on a protected list, which fails open. The policy is
+ * still published as given.
+ */
+function warnOnUnsupportedGlobs(policy: WritePolicy): void {
+  for (const [name, globs] of [
+    ["allowed", policy.allowed],
+    ["protected", policy.protected],
+    ["vendored", policy.vendored],
+  ] as const) {
+    if (!Array.isArray(globs)) continue;
+    for (const glob of globs) {
+      const reason = typeof glob === "string" ? validateGlob(glob) : null;
+      if (reason !== null) {
+        log.warning(
+          `the ${name} path glob \`${glob}\` ${reason}; it is matched literally, so it may not cover what you meant`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Publish (or clear) the policy for the gates to read.
+ *
+ * Written IN PLACE (`writeHarnessFile`: no link followed, a plain singly linked file only), not
+ * through a staging file and a rename. The file sits in a directory the sandboxed shell can write,
+ * and shells launched before this point hold it as a read-only mount: renaming a new file over it
+ * would detach that mount in their namespaces and leave the new file writable there, and a
+ * predictable staging name is one the shell can occupy. A reader that lands between the truncate
+ * and the write sees an empty file, which the gate refuses as unreadable (fail closed), never as
+ * "no restriction".
+ *
+ * Best-effort: the push-time guardrails remain the authoritative, fail-closed backstop, so a
+ * failure to publish is logged rather than thrown. The derivation is a thunk inside the try
+ * because `resolveRepoRoot()` can throw and `select_mode` must never fail a run.
  */
 export function refreshWritePolicy(ctx: GuardrailContext): void {
-  publishWritePolicy({
-    tmpdir: ctx.tmpdir,
-    filename: WRITE_POLICY_FILENAME,
-    // passed as a thunk so deriving the policy is inside the shared try/catch —
-    // resolveRepoRoot() can throw, and select_mode must not fail because of it.
-    buildPolicy: () => buildWritePolicy(ctx),
-  });
+  try {
+    const policy = buildWritePolicy(ctx);
+    if (policy) warnOnUnsupportedGlobs(policy);
+    writeHarnessFile(
+      writePolicyPath(ctx.tmpdir),
+      policy ? JSON.stringify(policy) : NO_RESTRICTION,
+      0o644,
+    );
+  } catch (err) {
+    log.warning(
+      `could not publish the write policy — write-time path enforcement is disabled for this run (push-time guardrails still apply): ${errorMessage(err)}`,
+    );
+  }
 }

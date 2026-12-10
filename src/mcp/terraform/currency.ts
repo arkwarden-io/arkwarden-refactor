@@ -323,6 +323,11 @@ export function splitModuleAddress(source: string): { host: string | null; path:
   const segments = source.split("/").filter(Boolean);
   const first = segments[0];
   const host = first?.includes(".") ? first.toLowerCase() : null;
+  // every segment is a plain name: `..`, `.`, an encoded slash or a query would let the address
+  // walk to another endpoint of the registry it is joined onto, with the token it carries
+  if (!segments.every((s) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s))) {
+    return { host, path: null };
+  }
   if (segments.length === 4 && host !== null) {
     return { host, path: segments.slice(1).join("/") };
   }

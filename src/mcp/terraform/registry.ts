@@ -134,6 +134,8 @@ async function fetchModuleDetailFrom(
   path: string,
   opts: { version?: string | undefined; token?: string | undefined },
 ): Promise<{ status: LookupStatus; module: ModuleDetail | null }> {
+  // `encodeURIComponent` leaves `..` alone, and a version of it would climb out of the module's path
+  if (opts.version === "." || opts.version === "..") return { status: "not_found", module: null };
   const suffix = opts.version ? `/${encodeURIComponent(opts.version)}` : "";
   const headers = opts.token ? { Authorization: `Bearer ${opts.token}` } : undefined;
   const { status, body } = await fetchRegistryJson(`${base}/${path}${suffix}`, headers);

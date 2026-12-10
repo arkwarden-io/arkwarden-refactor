@@ -60,12 +60,28 @@ to an allow-list of hostnames and refuses everything else: IP addresses, plain `
 ports, and any name that resolves to a private, loopback or link-local address (the cloud metadata
 endpoint included). See the [security model](security-model.md) for how it works.
 
-The allow-list starts with the yarn registry, PyPI and `files.pythonhosted.org`,
-`registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, GitHub (`github.com`,
-`codeload.github.com` and the release-asset hosts). `api.github.com` and `registry.npmjs.org` are **not**
-on it: the first takes GitHub API writes and the second `npm` publishes. A repository that needs the GitHub
-API from the shell, or installs with npm or pnpm (corepack fetches pnpm from `registry.npmjs.org` too), opts in
-by listing them under `shell_network_allow`. Terraform and OpenTofu are given less of
+The allow-list starts with `files.pythonhosted.org`, `registry.terraform.io`,
+`releases.hashicorp.com`, `registry.opentofu.org` and GitHub's read-only download hosts
+(`codeload.github.com` and the release-asset hosts). `github.com`, `pypi.org`, `api.github.com` and
+`registry.npmjs.org` are **not** on it: each takes a write with any token (a `git push`, a package
+publish, a GitHub API write, an `npm` publish), and text injected into the agent could steer the shell
+to make one with a token the attacker supplies. The agent is told that `github.com` is not reachable
+from its shell unless the workflow opted in.
+
+`github.com` and `pypi.org` come back only from the **`shell_network_restore` action input**, set in the
+workflow (comma- or newline-separated; only those two hosts are accepted):
+
+```yaml
+- uses: arkwarden-io/arkwarden-refactor@v0.1
+  with:
+    shell_network_restore: pypi.org # the shell runs pip install
+```
+
+It is never read from `.arkwarden.yml`: a `shell_network_allow` entry naming either host is ignored with a
+warning, because a security posture belongs to the workflow, not to a file in the checkout. Note that a Python
+dependency install (`pip install`) needs `pypi.org`. A repository that needs `api.github.com` from the shell, or
+installs with npm or pnpm (corepack fetches pnpm from `registry.npmjs.org` too), opts in by listing them under
+`shell_network_allow`. Terraform and OpenTofu are given less of
 GitHub than that: `init` reaches `github.com` only where the tree's own `git::https://github.com`
 module sources, public-registry modules and non-`hashicorp` providers need it (with the release-asset hosts for
 the providers and `codeload.github.com` for a repository archive), and `api.github.com` only if listed here; `plan` reaches no
@@ -81,9 +97,9 @@ shell_network_allow:
   - "*.cdn.example.com"          # every subdomain of cdn.example.com (not the apex)
 ```
 
-**The allow-list limits destinations, not what is done at them.** GitHub's git and download hosts stay in the shell's defaults because
-the tools it runs fetch from them, and an authenticated upload to an allowed service (a `git push`, a
-PyPI publish, or once you opt in a GitHub API write or an `npm` publish) would go through if the agent held a token for it. So the
+**The allow-list limits destinations, not what is done at them.** GitHub's download hosts stay in the shell's defaults because
+the tools it runs fetch from them, and an authenticated upload to an allowed service (a `git push` or a
+PyPI publish once you restore `github.com` or `pypi.org`, or a GitHub API write or an `npm` publish once you opt in) would go through if the agent held a token for it. So the
 shell's environment carries no GitHub or package-registry token: `GITHUB_TOKEN`, `GH_TOKEN`,
 `NPM_TOKEN`, `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and similar are removed by name, even if the
 workflow's env allow-list names one. Do not hand the shell such a credential some other way.
@@ -117,7 +133,7 @@ the **base ref**, so a PR cannot allow-list the host it wants to send to, or swi
 off, for the run that reviews it. If the event has no base ref (`issue_comment`,
 `pull_request_review`, `pull_request_review_comment`, `workflow_run`), the repository's own values are
 ignored, the default policy applies and the run log says so. Neither is an action input, and neither
-is read from Cloud. The Action does not chain to an upstream (corporate) proxy: a runner that must use
+is read from Cloud (the separate `shell_network_restore` input above is the only way to restore `github.com` or `pypi.org`). The Action does not chain to an upstream (corporate) proxy: a runner that must use
 one sets `shell_network: open`.
 
 ## Zero-credential ingestion paths
