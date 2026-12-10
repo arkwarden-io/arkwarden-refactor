@@ -25,6 +25,7 @@ import {
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
 import { DEFAULT_SHELL_NETWORK_HOSTS } from "#app/mcp/shellNetworkPolicy";
 import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
+import { fencedScratchDir } from "#app/mcp/terraform/fencedScratch";
 import { relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { matchBraceBody, RESOURCE_HEADER, skipNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
@@ -184,7 +185,10 @@ function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
       mkdirSync(kept, { recursive: true });
       pluginCacheDir = kept;
     } else {
-      const dir = mkdtempSync(join(tmpdir(), "iw-tf-plugins-"));
+      // out of the agent's reach: provider binaries cached here run later, so a swap would run
+      // there. No such place (CI without the data dir): no cache, init downloads as it must.
+      const dir = fencedScratchDir("iw-tf-plugins-");
+      if (!dir) return { ...extraEnv };
       pluginCacheDir = dir;
       process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
     }
@@ -1837,8 +1841,11 @@ async function scanCheckov(
     downloadExternalModules ? DEFAULT_SHELL_NETWORK_HOSTS : [],
   );
   assertToolchainIntegrity("checkov", cwd, probeUnder("checkov", egress));
+  // the fenced dir when there is one; else the temp dir, since without a download directory the
+  // scan would silently stop looking inside the modules it was asked to adopt
   const downloadDir = downloadExternalModules
-    ? mkdtempSync(join(tmpdir(), "iw-checkov-modules-"))
+    ? (fencedScratchDir("iw-checkov-modules-") ??
+      mkdtempSync(join(tmpdir(), "iw-checkov-modules-")))
     : undefined;
   try {
     return await checkovRuns(
