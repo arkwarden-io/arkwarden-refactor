@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { branchName } from "#app/host/env";
+import { MAX_RETRIES, retryWaitMs } from "#app/host/retry";
 import {
   AnchorNotInDiffError,
   type GitHostClient,
@@ -39,18 +40,6 @@ const ALLOWED_HOST = /^(dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)$/i;
 /** Pages of changes to read before giving up (2000 per page, so 100 000 files). */
 const MAX_CHANGE_PAGES = 50;
 const CHANGES_PAGE_SIZE = 2000;
-
-/**
- * Throttled requests (429, and 503 with a `Retry-After`) are tried again after the wait the
- * server asks for, at most this many extra times. Source: "Rate and usage limits" on
- * learn.microsoft.com (Azure DevOps sends `Retry-After` in seconds once a caller is delayed or
- * blocked).
- */
-const MAX_RETRIES = 3;
-/** Used when a 429 carries no usable `Retry-After`. */
-const DEFAULT_RETRY_MS = 5_000;
-/** Longest single wait. A longer `Retry-After` fails the request instead of stalling the job. */
-const MAX_RETRY_WAIT_MS = 60_000;
 
 // CommentThreadStatus and CommentType as numbers, the form the "Pull Request Threads - Create"
 // sample sends (`"status": 1`, `"commentType": 1`); responses come back as the names.
@@ -558,24 +547,6 @@ function anchorOf(context: Json): HostAnchor | undefined {
  * Source: the PropertiesCollection definition and the "With properties" sample on the Pull Request
  * Statuses - Create page.
  */
-/**
- * How long to wait before trying a throttled request again, or `undefined` when it should not be
- * retried. 429 is always throttling; 503 only when the server names a wait. `Retry-After` is
- * either seconds or an HTTP date.
- */
-export function retryWaitMs(response: Response, now: number = Date.now()): number | undefined {
-  if (response.status !== 429 && response.status !== 503) return undefined;
-  const header = response.headers.get("Retry-After")?.trim();
-  let wait: number | undefined;
-  if (header !== undefined && /^\d+$/.test(header)) wait = Number(header) * 1000;
-  else if (header !== undefined && header !== "") {
-    const at = Date.parse(header);
-    if (!Number.isNaN(at)) wait = Math.max(0, at - now);
-  }
-  if (wait === undefined) return response.status === 429 ? DEFAULT_RETRY_MS : undefined;
-  return wait > MAX_RETRY_WAIT_MS ? undefined : wait;
-}
-
 function wrapProperties(properties: Readonly<Record<string, string>>): Json {
   const wrapped: Json = {};
   for (const [key, value] of Object.entries(properties)) {

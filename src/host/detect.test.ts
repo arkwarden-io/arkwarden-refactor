@@ -34,8 +34,7 @@ describe("detectHost", () => {
     expect(ciContextFromEnv({ CI: "true" })).toBeUndefined();
   });
 
-  it("refuses GitLab and Bitbucket by name until they have an adapter", () => {
-    expect(() => ciContextFromEnv({ GITLAB_CI: "true" })).toThrow(/GitLab CI is detected/);
+  it("refuses Bitbucket by name until it has an adapter", () => {
     expect(() => ciContextFromEnv({ BITBUCKET_PIPELINE_UUID: "{u}" })).toThrow(
       /Bitbucket Pipelines is detected/,
     );
@@ -44,5 +43,6 @@ describe("detectHost", () => {
   it("builds the context of the detected host", () => {
     expect(() => ciContextFromEnv({ GITHUB_ACTIONS: "true" })).toThrow(/GITHUB_REPOSITORY/);
     expect(() => ciContextFromEnv({ TF_BUILD: "True" })).toThrow(/Build.Repository.Provider/);
+    expect(() => ciContextFromEnv({ GITLAB_CI: "true" })).toThrow(/CI_SERVER_URL/);
   });
 });

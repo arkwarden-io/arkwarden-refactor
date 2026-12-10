@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import {
-  AzureDevOpsClient,
-  type AzureDevOpsClientOptions,
-  retryWaitMs,
-} from "#app/host/azureDevOps/client";
+import { AzureDevOpsClient, type AzureDevOpsClientOptions } from "#app/host/azureDevOps/client";
+import { retryWaitMs } from "#app/host/retry";
 import { AnchorNotInDiffError, HostApiError, HostUnsupportedError } from "#app/host/types";
 
 /**
