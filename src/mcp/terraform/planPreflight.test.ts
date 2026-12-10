@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { preflightProblems, type TfFile } from "#app/mcp/terraform/planPreflight";
+import { pathProblems, preflightProblems, type TfFile } from "#app/mcp/terraform/planPreflight";
 
 const f = (path: string, text: string): TfFile => ({ path, text });
 
@@ -176,7 +176,9 @@ describe("preflightProblems — module sources", () => {
   it("accepts a source the base used (a version bump is not a new source) and local paths", () => {
     expect(problems([...BASE, mod("terraform-aws-modules/vpc/aws")])).toEqual([]);
     expect(problems([...BASE, mod("./modules/new")])).toEqual([]);
-    expect(problems([...BASE, mod("../shared/new")])).toEqual([]);
+    expect(
+      problems([...BASE, f("env/m.tf", 'module "m" {\n  source = "../modules/new"\n}\n')]),
+    ).toEqual([]);
   });
 
   it("refuses a module source that is not a literal, and one in JSON", () => {
@@ -206,5 +208,164 @@ describe("preflightProblems — fails closed on what it cannot read", () => {
       f("x.tf", 'data "external" "a" {\n}\nmodule "m" {\n  source = "evil/x/aws"\n}\n'),
     ]);
     expect(got).toHaveLength(2);
+  });
+});
+
+describe("preflightProblems — places a data source can hide", () => {
+  const EXTERNAL = 'data "external" "probe" {\n  program = ["sh"]\n}\n';
+
+  it('refuses a data "external" inside a check block, in HCL and in JSON', () => {
+    expect(
+      problems(
+        withMain(
+          `check "c" {\n  ${EXTERNAL}  assert {\n    condition = true\n    error_message = "x"\n  }\n}\n`,
+        ),
+      ),
+    ).toHaveLength(1);
+    const json = JSON.stringify({
+      check: { c: { data: { external: { probe: { program: ["sh"] } } } } },
+    });
+    expect(problems([...BASE, f("c.tf.json", json)])).toHaveLength(1);
+  });
+
+  it("refuses a block type it does not recognise, and text outside any block", () => {
+    expect(problems(withMain('sneaky "x" {\n}\n'))).toHaveLength(1);
+    expect(problems(withMain("stray = 1\n"))).toHaveLength(1);
+    expect(problems([...BASE, f("x.tf.json", JSON.stringify({ sneaky: {} }))])).toHaveLength(1);
+    expect(problems(withMain('check "c" {\n  mystery "x" {\n  }\n}\n'))).toHaveLength(1);
+  });
+
+  it("still reads every block type Terraform has", () => {
+    const all = `variable "v" {}\nlocals {\n  a = 1\n}\noutput "o" {\n  value = 1\n}\nmoved {\n  from = a.b\n  to = a.c\n}\nremoved {\n  from = a.b\n}\nimport {\n  to = a.b\n  id = "x"\n}\n`;
+    expect(problems(withMain(all))).toEqual([]);
+  });
+
+  it("refuses a JSON file that repeats a key, at any depth", () => {
+    const dup =
+      '{"data": {"external": {"a": {"program": ["true"]}}}, "data": {"null_data_source": {}}}';
+    expect(problems([...BASE, f("d.tf.json", dup)])).toHaveLength(1);
+    const deep = '{"module": {"m": {"source": "./a", "source": "evil/x/aws"}}}';
+    expect(problems([...BASE, f("e.tf.json", deep)])).toHaveLength(1);
+    const fine = '{"module": {"m": {"source": "./a"}}, "locals": {"a": {"x": 1}, "b": {"x": 2}}}';
+    expect(problems([...BASE, f("f.tf.json", fine)])).toEqual([]);
+  });
+});
+
+describe("preflightProblems — a provider source is read by its attribute name", () => {
+  const rp = (body: string) =>
+    f("v.tf", `terraform {\n  required_providers {\n    ${body}\n  }\n}\n`);
+
+  it("takes the source whatever order or layout the object is written in", () => {
+    expect(
+      problems([...BASE, rp('evil = { version = "1.0", source = "evil-corp/evil" }')]),
+    ).toHaveLength(1);
+    expect(
+      problems([...BASE, rp('evil = { source = "evil-corp/evil", version = "1.0" }')]),
+    ).toHaveLength(1);
+    expect(
+      problems([
+        ...BASE,
+        rp('evil = {\n      version = "1.0"\n      source  = "evil-corp/evil"\n    }'),
+      ]),
+    ).toHaveLength(1);
+    expect(problems([...BASE, rp('evil = { "source" = "evil-corp/evil" }')])).toHaveLength(1);
+  });
+
+  it("is not fooled by another attribute whose value mentions source", () => {
+    expect(
+      problems([
+        ...BASE,
+        rp('aws = { version = "source = \\"evil/x\\"", source = "hashicorp/aws" }'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("refuses an entry it cannot parse, or one that names a source twice", () => {
+    expect(problems([...BASE, rp("evil = local.thing")])).toHaveLength(1);
+    expect(problems([...BASE, rp('evil = { source = "a/b", source = "c/d" }')])).toHaveLength(1);
+    expect(problems([...BASE, rp("evil = { this is not hcl }")])).toHaveLength(1);
+  });
+
+  it("refuses a module with two sources", () => {
+    expect(
+      problems([
+        ...BASE,
+        f("m.tf", 'module "m" {\n  source = "./a"\n  source = "evil/x/aws"\n}\n'),
+      ]),
+    ).toHaveLength(1);
+  });
+});
+
+describe("preflightProblems — local modules", () => {
+  const mod = (path: string, src: string) => f(path, `module "m" {\n  source = "${src}"\n}\n`);
+
+  it("refuses a new local path that leaves the tree or points into a skipped directory", () => {
+    expect(problems([...BASE, mod("m.tf", "../outside")])).toHaveLength(1);
+    expect(problems([...BASE, mod("env/m.tf", "../../outside")])).toHaveLength(1);
+    expect(problems([...BASE, mod("m.tf", "./node_modules/x")])).toHaveLength(1);
+    expect(problems([...BASE, mod("m.tf", "./.terraform/modules/x")])).toHaveLength(1);
+    expect(problems([...BASE, mod("m.tf", "./terraform.d/plugins")])).toHaveLength(1);
+  });
+
+  it("accepts one the base already had, and any path that stays inside and is read", () => {
+    const base = [...BASE, mod("m.tf", "../outside")];
+    expect(problems([...BASE, mod("m.tf", "../outside")], base)).toEqual([]);
+    expect(problems([...BASE, mod("env/m.tf", "../modules/x")])).toEqual([]);
+  });
+});
+
+describe("preflightProblems — the lock file", () => {
+  const lock = (...addresses: string[]) =>
+    f(
+      ".terraform.lock.hcl",
+      addresses
+        .map(
+          (a) =>
+            `provider "${a}" {\n  version     = "5.1.0"\n  constraints = "~> 5.0"\n  hashes = [\n    "h1:abc",\n  ]\n}\n`,
+        )
+        .join("\n"),
+    );
+  const AWS = "registry.terraform.io/hashicorp/aws";
+
+  it("allows a new version and new hashes of a provider the base lock already held", () => {
+    const base = [...BASE, lock(AWS)];
+    const bumped = f(
+      ".terraform.lock.hcl",
+      `provider "${AWS}" {\n  version = "5.9.9"\n  constraints = ">= 5.0"\n  hashes = [\n    "h1:new",\n    "zh:other",\n  ]\n}\n`,
+    );
+    expect(problems([...BASE, bumped], base)).toEqual([]);
+  });
+
+  it("refuses a provider address the base lock and configuration did not have", () => {
+    const base = [...BASE, lock(AWS)];
+    const got = problems([...BASE, lock(AWS, "registry.terraform.io/evil-corp/evil")], base);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatch(/evil-corp\/evil/);
+  });
+
+  it("refuses a lock file it cannot read", () => {
+    expect(problems([...BASE, f(".terraform.lock.hcl", 'provider "x" {\n')])).toHaveLength(1);
+    expect(problems([...BASE, f(".terraform.lock.hcl", 'junk "x" {\n}\n')])).toHaveLength(1);
+  });
+});
+
+describe("pathProblems", () => {
+  it("refuses a change under terraform.d or .terraform, at any depth", () => {
+    expect(pathProblems(["terraform.d/plugins/x"], [])).toHaveLength(1);
+    expect(pathProblems(["env/prod/terraform.d/plugins/linux_amd64/p"], [])).toHaveLength(1);
+    expect(pathProblems([".terraform/modules/modules.json"], [])).toHaveLength(1);
+  });
+
+  it("refuses a .terraform directory that is committed even when this change leaves it alone", () => {
+    expect(pathProblems([], ["a/.terraform/providers/x", "main.tf"])).toHaveLength(1);
+  });
+
+  it("leaves ordinary files, and the lock file (judged by what it names), alone", () => {
+    expect(
+      pathProblems(
+        ["main.tf", ".terraform.lock.hcl", "terraform.tfvars", "docs/terraform.d.md"],
+        ["main.tf"],
+      ),
+    ).toEqual([]);
   });
 });

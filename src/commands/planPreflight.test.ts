@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -117,6 +117,75 @@ describe("plan-preflight", () => {
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }
+  });
+
+  it("refuses configuration it would not read: behind a symlink, or in a directory the scanners skip", async () => {
+    mkdirSync(join(repo, "elsewhere"));
+    write("elsewhere/x.tf", 'data "external" "p" {\n  program = ["sh"]\n}\n');
+    symlinkSync(join(repo, "elsewhere"), join(repo, "linked"));
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/linked: a symlink/);
+
+    process.exitCode = undefined;
+    errSpy.mockClear();
+    rmSync(join(repo, "linked"));
+    rmSync(join(repo, "elsewhere"), { recursive: true });
+    write("node_modules/pkg/x.tf", 'data "external" "p" {\n  program = ["sh"]\n}\n');
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/node_modules/);
+  });
+
+  it("refuses a committed .terraform directory and a change under terraform.d", async () => {
+    write(".terraform/modules/modules.json", "{}");
+    git("add", "-f", ".");
+    git("commit", "-qm", "oops");
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/\.terraform/);
+
+    process.exitCode = undefined;
+    errSpy.mockClear();
+    git("reset", "-q", "--hard", "main");
+    write(
+      "terraform.d/plugins/registry.terraform.io/evil/evil/1.0.0/linux_amd64/terraform-provider-evil",
+      "x",
+    );
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/terraform\.d/);
+  });
+
+  it("leaves an untracked .terraform that init made alone: it is tool output, not part of the change", async () => {
+    write(".terraform/modules/modules.json", "{}");
+    write(".gitignore", ".terraform/\n");
+    commit("ignore");
+    await run("--base", "main");
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("lets the lock file move to new versions of the providers it already held, and refuses a new one", async () => {
+    const lock = (addr: string, v: string) =>
+      `provider "${addr}" {\n  version = "${v}"\n  hashes = [\n    "h1:${v}",\n  ]\n}\n`;
+    git("checkout", "-q", "main");
+    write(".terraform.lock.hcl", lock("registry.terraform.io/hashicorp/aws", "5.0.0"));
+    commit("lock");
+    git("checkout", "-q", "-b", "bump");
+    write(".terraform.lock.hcl", lock("registry.terraform.io/hashicorp/aws", "5.9.0"));
+    commit("bump");
+    await run("--base", "main");
+    expect(process.exitCode).toBeUndefined();
+
+    write(
+      ".terraform.lock.hcl",
+      lock("registry.terraform.io/hashicorp/aws", "5.9.0") +
+        lock("registry.terraform.io/evil/evil", "1.0.0"),
+    );
+    commit("evil");
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/evil\/evil/);
   });
 
   it("requires --base", async () => {
