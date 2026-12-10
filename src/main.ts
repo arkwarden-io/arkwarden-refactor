@@ -11,7 +11,7 @@ import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
 import { DIAGRAM_GRAPH_PATH, prepareDiagramRenderer } from "#app/mcp/terraform/reviewDiagram";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { fullyScannedDelta, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runApplyCommand } from "#app/phases/applySuggestions";
 import { prepareRuntime } from "#app/phases/prepareRuntime";
 import { resolveFixedFindingThreads } from "#app/phases/resolveFixedThreads";
@@ -302,9 +302,10 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       payload.diagram && reviewEntry.kind === "review" && existsSync(DIAGRAM_GRAPH_PATH),
     );
 
-    // a finding the PR no longer introduces closes its thread here, from the
+    // a finding the PR no longer introduces closes its thread here (only when the scan covered
+    // everything, so a scanner that did not run is never read as "fixed"), from the
     // delta alone — before the agent reads the threads, never by its judgement.
-    const delta = scanSessionOf(toolState).gateDelta;
+    const delta = fullyScannedDelta(scanSessionOf(toolState));
     if (reviewEntry.kind === "review" && delta) {
       toolState.fixedThreads = await resolveFixedFindingThreads({
         octokit,

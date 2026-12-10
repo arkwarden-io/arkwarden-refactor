@@ -21,7 +21,8 @@ import { LEARNINGS_SHRINK_BUDGET } from "#app/utils/cloud/learningsTruncate";
  * should fire, `null` otherwise — pure read, no side effects, safe to invoke
  * after every agent attempt.
  *
- * the gate is anchored to `hadProgressComment` so silent runs (non-issue
+ * the gate is anchored to `hadProgressComment` (or, for a native pull_request
+ * Terraform review, the pull request itself) so silent runs (non-issue
  * events, dispatcher skipped seeding) don't fire a nudge there's no UI for.
  *
  * `Review` and `IncrementalReview` have different valid exits:
@@ -59,9 +60,14 @@ export function effectiveMode(ctx: {
 export function getUnsubmittedReview(
   toolState: ToolState,
   dispatchedMode?: string | undefined,
+  pullRequest?: unknown,
 ): "Review" | "IncrementalReview" | "TerraformCodeReview" | null {
   const mode = toolState.selectedMode ?? dispatchedMode;
-  if (!toolState.hadProgressComment) return null;
+  // a native `pull_request` Terraform review has no dispatcher-seeded progress comment, but it
+  // is a review of a real pull request all the same: the pull request anchors the gate, so a
+  // run that ends without a review is not a green run with nothing posted.
+  const nativePrReview = mode === "TerraformCodeReview" && pullRequest !== undefined;
+  if (!toolState.hadProgressComment && !nativePrReview) return null;
   // Review and TerraformCodeReview share the same hard contract: only
   // `create_pull_request_review` counts (their mode prompts forbid a
   // `report_progress` exit), so an unsubmitted run must be nudged.
@@ -176,10 +182,17 @@ export async function collectPostRunIssues(
     if (stale) issues.summaryStale = { filePath: summaryFilePath };
   }
   // a submit that threw may still have posted the review: look before calling it missing
-  if (getUnsubmittedReview(ctx.toolState, ctx.payload?.mode) && ctx.toolState.reviewSubmitFailure) {
+  if (
+    getUnsubmittedReview(ctx.toolState, ctx.payload?.mode, ctx.payload?.pullRequest) &&
+    ctx.toolState.reviewSubmitFailure
+  ) {
     await ctx.adoptLandedReview?.();
   }
-  const unsubmittedMode = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
+  const unsubmittedMode = getUnsubmittedReview(
+    ctx.toolState,
+    ctx.payload?.mode,
+    ctx.payload?.pullRequest,
+  );
   if (unsubmittedMode) issues.unsubmittedReview = unsubmittedMode;
   if (!options.skipMissingOutput && ctx.toolState.outputRequired && !ctx.toolState.output) {
     issues.missingOutput = true;
