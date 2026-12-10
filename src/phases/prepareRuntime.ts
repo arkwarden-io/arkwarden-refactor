@@ -32,6 +32,7 @@ import {
 } from "#app/utils/importHandoff";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { actionEnv, liveEnv } from "#app/utils/processEnv";
+import { assertNoCloudCredentials } from "#app/utils/run/cloudCredentialGuard";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
 
@@ -79,6 +80,11 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
       );
     }
   }
+
+  // the agent job holds no cloud credential (terraform runs in a separate credentials job), and
+  // this is checked on the environment the workflow handed over, after any override and before
+  // anything the engine sets for itself (the Vertex route writes its own credentials file later)
+  assertNoCloudCredentials();
 
   // a split job passes `api_token` as a one-time claim (`claim:<id>`) rather than a token,
   // which a job output could not mask. Redeem it before anything reads the input: this
