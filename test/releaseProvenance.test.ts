@@ -41,6 +41,15 @@ const executableLines = workflow
   .filter((l) => !l.trimStart().startsWith("#"))
   .join("\n");
 
+/** The executable text of one top-level job (comments dropped), up to the next job or EOF. */
+function job(name: string): string {
+  const start = executableLines.indexOf(`\n  ${name}:\n`);
+  expect(start, `job ${name} must exist`).toBeGreaterThan(-1);
+  const rest = executableLines.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}[a-z][a-z-]*:\n/);
+  return next === -1 ? rest : rest.slice(0, next + 1);
+}
+
 /** Files listed on the `gh release upload` line (and its continuations). */
 function releaseAssets(): string[] {
   const start = workflow.indexOf("gh release upload");
@@ -70,7 +79,9 @@ function attestedSubjects(): string[] {
     if (!t || t.startsWith("- ") || t.startsWith("#") || /^[a-z-]+:/.test(t)) break;
     out.push(t);
   }
-  return out;
+  // `publish` attests files it unpacked from the verified tarball (unpacked/package/) and
+  // the release assets it downloaded (release-out/); the shipped path is what matters.
+  return out.map((t) => t.replace(/^(?:unpacked\/package|release-out)\//, ""));
 }
 
 describe("release.yml provenance chain", () => {
@@ -101,11 +112,52 @@ describe("release.yml provenance chain", () => {
     expect(attestedSubjects()).toContain("dist/chunk-*.js");
   });
 
+  it("attests the exact tarball that npm publish ships", () => {
+    expect(
+      attestedSubjects().some(
+        (t) => t.endsWith(".tgz") || t.includes("steps.files.outputs.tarball"),
+      ),
+    ).toBe(true);
+  });
+
   it("keeps the OIDC + attestation permissions the chain depends on", () => {
     // Dropping either silently disables provenance: the attest step fails soft
     // in some configurations, and npm trusted publishing needs id-token too.
-    expect(workflow).toMatch(/id-token:\s*write/);
-    expect(workflow).toMatch(/attestations:\s*write/);
+    const publish = job("publish");
+    expect(publish).toMatch(/id-token:\s*write/);
+    expect(publish).toMatch(/attestations:\s*write/);
+  });
+
+  it("keeps install and build out of every job that can mint an OIDC token", () => {
+    // Any step of a job holding `id-token: write` can read the OIDC request variables, so a
+    // compromised dependency lifecycle script or build tool in that job could mint a token
+    // carrying the repo, workflow and npm-environment claims. Install, build, SBOM and
+    // signing therefore live in `build` (read-only), and `publish` only verifies, attests
+    // and publishes what `build` handed over.
+    const jobNames = [...executableLines.matchAll(/\n {2}([a-z][a-z-]*):\n/g)].map(
+      (m) => m[1] ?? "",
+    );
+    expect(jobNames).toEqual(expect.arrayContaining(["build", "publish"]));
+    for (const name of jobNames) {
+      const body = job(name);
+      const hasOidc = /id-token:\s*write/.test(body) || /attestations:\s*write/.test(body);
+      if (!hasOidc) continue;
+      expect(body, `job ${name} holds OIDC`).not.toMatch(
+        /pnpm[ \t]+(install|build|run|exec)|npm[ \t]+(ci|install|run|pack)|actions\/checkout|pnpm\/action-setup/,
+      );
+    }
+    const build = job("build");
+    expect(build).not.toMatch(/id-token|attestations|environment:|contents:\s*write/);
+    expect(build).toMatch(/pnpm install --frozen-lockfile/);
+    expect(build).toMatch(/npm pack --ignore-scripts/);
+  });
+
+  it("publishes the checksummed tarball build handed over, not a rebuild", () => {
+    const publish = job("publish");
+    expect(publish).toContain("needs.build.outputs.sums_sha256");
+    expect(publish).toContain("sha256sum --check --strict SHA256SUMS");
+    expect(publish).toMatch(/npm publish "\$TARBALL"/);
+    expect(publish).not.toMatch(/npm publish --/);
   });
 
   it("gates the two public-repo-only links on visibility, and only those", () => {

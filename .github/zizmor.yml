@@ -28,18 +28,15 @@ rules:
     ignore:
       - cla.yml
 
-  # arkwarden.yml is the dogfood workflow: it runs OUR OWN action from `main`
-  # on purpose, so a release can't silently skip being exercised against this
-  # repo. First-party, not third-party supply chain — the same carve-out
-  # .pinact.yaml makes, kept in sync with it.
+  # Every action, first-party or not, must be pinned to a full commit SHA. The
+  # dogfood workflow (arkwarden.yml) runs the checked-out Action as `uses: ./`,
+  # which is a local path and needs no pin.
   #
   # `policies` REPLACES the default policy set rather than extending it, so the
-  # `*: hash-pin` catch-all is what keeps every third-party action under the
-  # blanket SHA-pinning rule.
+  # `*: hash-pin` catch-all is what puts actions/* under the SHA-pinning rule too.
   unpinned-uses:
     config:
       policies:
-        arkwarden-io/*: ref-pin
         "*": hash-pin
 
   # setup-trivy takes its version from `env.TRIVY_VERSION`, which zizmor cannot

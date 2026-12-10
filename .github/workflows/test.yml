@@ -7,13 +7,14 @@ name: Test
 # run is also what makes docs/RELEASING.md true: merging the release PR runs
 # this gate set on the released SHA.
 #
-# A pull request from a fork runs only the part of the gate that needs no
-# secrets: lint, the line-ending, entrypoint
-# and README checks, and the token-free tests (vitest.fork.config.ts). The
-# private-package steps are skipped with a notice. This stays on the plain
-# `pull_request` event: the fork's code runs with a read-only token and no
-# secrets. Never switch it to `pull_request_target` — that event hands a
-# fork's code the base repository's secrets.
+# A pull request from a fork runs the same gate as any other pull request. Every
+# dependency, including the @arkwarden/* packages, installs from public npm with no
+# registry auth, so nothing here needs a secret. Only the steps that read one (the
+# sibling-repo checkout for the Cloud contract tests) are skipped for a fork. The
+# fork's install ignores lifecycle scripts, because the fork controls the lockfile.
+# This stays on the plain `pull_request` event: the fork's code runs with a
+# read-only token and no secrets. Never switch it to `pull_request_target` — that
+# event hands a fork's code the base repository's secrets.
 on:
   pull_request:
   push:
@@ -55,38 +56,19 @@ jobs:
           node-version: "24"
           cache: "pnpm"
 
-      - name: Fork pull request notice
-        if: env.FORK_PR == 'true'
-        run: |
-          echo "::notice title=Limited run for a fork pull request::Lint, line endings, entrypoints, README i18n and the token-free tests run here. Typecheck, docs, knip, the coverage suite and the build are skipped. The full suite runs when a maintainer re-runs from a trusted branch."
-          echo "Fork pull request: this is the token-free subset. The full suite runs when a maintainer re-runs from a trusted branch." >> "$GITHUB_STEP_SUMMARY"
-
       - if: env.FORK_PR != 'true'
         run: pnpm install --frozen-lockfile
-      # Fork runs install everything except the private packages: drop them from
-      # package.json in this throwaway checkout and let pnpm prune them from the
-      # lockfile, so no request ever reaches the restricted registry. No token is
-      # passed, and lifecycle scripts stay off because the fork controls them.
-      - name: Install without the private packages (fork pull request)
+      # A fork controls package.json and the lockfile, so its dependency lifecycle
+      # scripts stay off. The lockfile is still frozen: a PR that edits package.json
+      # without the matching lockfile change fails here.
+      - name: Install (fork pull request, no lifecycle scripts)
         if: env.FORK_PR == 'true'
-        run: |
-          node --input-type=module -e '
-            import { readFileSync, writeFileSync } from "node:fs";
-            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-            for (const name of Object.keys(pkg.devDependencies ?? {})) {
-              if (name.startsWith("@arkwarden/")) delete pkg.devDependencies[name];
-            }
-            writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
-          '
-          pnpm install --no-frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
       # Everything installed is bundled into the action or its CLI, so a dependency advisory
       # is a vulnerability the action ships. High and critical ones stop the run; lower ones
-      # are reviewed in the audit output. A fork run installs without the private packages
-      # and its lockfile is rewritten, so it is not audited.
-      - if: env.FORK_PR != 'true'
-        run: pnpm audit --audit-level high
-      - if: env.FORK_PR != 'true'
-        run: pnpm typecheck
+      # are reviewed in the audit output.
+      - run: pnpm audit --audit-level high
+      - run: pnpm typecheck
       # Lint and formatting in one gate (`biome ci`). The Biome version is
       # exact-pinned in package.json and the lockfile is frozen, so CI runs the
       # same binary as a local `pnpm lint:ci`.
@@ -113,21 +95,13 @@ jobs:
       # should fail on its own pull request), and the generated reference docs
       # must match the code that generates them.
       - run: pnpm check:readme-i18n
-      # The tests that never reach a private package: all a fork can run. Their
-      # list, and the guard that keeps it honest, are in vitest.fork.config.ts
-      # and test/forkSafeSuite.test.ts.
-      - name: Token-free tests (fork pull request)
-        if: env.FORK_PR == 'true'
-        run: pnpm test:fork
-      - if: env.FORK_PR != 'true'
-        run: pnpm check:docs
+      - run: pnpm check:docs
       # Dead-code / dead-dependency gate. Scoped (knip.json `exclude`) to the
       # high-signal categories — unused FILES, unused and unlisted DEPENDENCIES,
       # unlisted BINARIES — and green today. This is the check that would have
       # caught the five unused devDependencies the updater had been bumping for
       # nothing.
-      - if: env.FORK_PR != 'true'
-        run: pnpm knip
+      - run: pnpm knip
       # Unused EXPORTS stay out of `pnpm knip` above (knip.json `exclude`) because
       # the backlog is 251 symbols, mostly types and constants held for tests or
       # the internal API surface: gating on all of them would red-wall unrelated
@@ -137,8 +111,7 @@ jobs:
       # knip-baseline.json, failing ONLY on an increase. Shrinking is free (and
       # `pnpm check:unused-exports --update` locks the smaller number in); raising
       # the baseline is a hand edit with a stated reason.
-      - if: env.FORK_PR != 'true'
-        run: pnpm check:unused-exports
+      - run: pnpm check:unused-exports
       # The contract tests compare fixtures and the generated input manifest with the private
       # arkwarden-cloud. Once the read-only cross-repo App exists (client id in the
       # CROSS_REPO_APP_CLIENT_ID org variable, key in the CROSS_REPO_APP_KEY org secret), CI
@@ -173,11 +146,13 @@ jobs:
         run: ln -s "$PWD/.siblings/arkwarden-cloud" ../arkwarden-cloud
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
-      - if: env.FORK_PR != 'true'
-        run: pnpm test:coverage
+      - run: pnpm test:coverage
         env:
           CROSS_REPO_REQUIRED: ${{ steps.siblings.outcome == 'success' && '1' || '' }}
       # Verify the esbuild bundle + type-declaration emit on every PR, so a
       # broken build is caught here rather than at release-publish time.
-      - if: env.FORK_PR != 'true'
-        run: pnpm build
+      - run: pnpm build
+      # THIRD_PARTY_NOTICES.md ships in the npm tarball and is generated from the
+      # bundle just built, so a dependency bump that is not followed by
+      # `pnpm build && pnpm notices` fails here instead of shipping stale notices.
+      - run: pnpm notices -- --check

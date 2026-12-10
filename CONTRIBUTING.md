@@ -59,17 +59,14 @@ make a feature work**.
 
 ### Pull requests from a fork
 
-A fork PR runs only the part of the `Test` workflow that needs no secrets: lint, the
-line-ending, entrypoint and README checks, and the token-free tests
-(`pnpm test:fork`). Typecheck, the generated-docs check, knip, the coverage suite
-and the build are skipped, with a notice on the run. The full suite runs when a
-maintainer re-runs from a trusted branch, so a green fork run is not yet a full
-pass. Fork runs never see secrets; the workflow stays on `pull_request`, never
+A fork PR runs the same `Test` workflow gate as any other PR: audit, typecheck, lint,
+the line-ending, entrypoint, README and generated-docs checks, knip, the coverage
+suite, the build and the notices check. The @arkwarden packages install from public
+npm, so none of it needs a secret. The install ignores dependency lifecycle scripts
+(`--frozen-lockfile --ignore-scripts`), because a fork controls its own lockfile. Only
+the Cloud contract tests, which read a sibling checkout through a GitHub App key, are
+skipped. Fork runs never see secrets; the workflow stays on `pull_request`, never
 `pull_request_target`.
-
-If you add a test whose import graph never reaches an `@arkwarden/*` package,
-add it to `vitest.fork.config.ts`; `test/forkSafeSuite.test.ts` fails if a listed
-suite starts depending on one.
 
 For maintainers setting up branch protection: every workflow starts on every
 pull request, so any of these jobs can be a required status check. The heavy
@@ -135,12 +132,11 @@ prefixes every commit `deps:`:
   packages (`@anthropic-ai/claude-code`, `opencode-ai`, `@modelcontextprotocol/sdk`,
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
 - **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
-  the trailing `# vX` comment. The dogfood workflow's own
-  `arkwarden-io/arkwarden-refactor@main` stays unpinned on purpose — it tracks the
-  default branch so a release can't skip being exercised against this repo, and it's
-  first-party, not third-party supply chain. Both `.pinact.yaml` and
-  `.github/zizmor.yml` carve it out. Note this is the OPPOSITE of what we tell
-  consumers: they pin `@v0.3` (see the README), because they want release-gated code
+  the trailing `# vX` comment. The dogfood workflow runs the
+  Action as `uses: $/` (this repository at the running commit), not a remote ref, so this repo
+  exercises its own unreleased code and no mutable `@main` is resolved at run time.
+  Note this is the OPPOSITE of what we tell consumers: they pin a release (a full
+  commit SHA, or `@v0.1`, see the README), because they want release-gated code
   and we want the unreleased kind.
 - Security advisories are raised at any time and bypass the weekly window.
 

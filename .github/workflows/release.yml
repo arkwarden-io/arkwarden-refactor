@@ -12,8 +12,11 @@ run-name: "Release · ${{ github.ref_name }}"
 #                        release_created=true.
 #   2. verify          — only on a real release. Asserts the tag matches
 #                        package.json; the tests run on the PRs (test.yml).
-#   3. publish         — only after verify is green. Builds, generates + signs the
-#                        SBOM, attests provenance, publishes to npm via OIDC
+#   3. publish         — only after verify is green. Split in two jobs: `build`
+#                        (install, build, SBOM, sign, pack; read-only token) hands
+#                        the tarball over as a checksummed artifact to `publish`
+#                        (no install, no build; the only job with OIDC), which
+#                        attests provenance, publishes to npm via OIDC
 #                        trusted publishing (a bootstrap NPM_TOKEN is used only for
 #                        the very first publish — see SECURITY note on the publish
 #                        step), attaches the SBOM to the Release and
@@ -39,12 +42,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to verify and publish, e.g. v0.3.1"
+        description: "Existing release tag to verify and publish, e.g. v0.1.6"
         required: true
 
 # Least-privilege by default: no token scope at the workflow level, each job
-# requests exactly what it needs. `verify` only reads the checkout; the other two
-# jobs get write, and `publish` alone gets OIDC.
+# requests exactly what it needs. `verify` and `build` only read the checkout;
+# `release-please` and `publish` get write, and `publish` alone gets OIDC.
 permissions: {}
 
 # Never cancel a release mid-flight — an interrupted publish can leave a tag
@@ -160,8 +163,91 @@ jobs:
         id: pin
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  publish:
+  # BUILD. Everything that runs third-party code (dependency install scripts, the
+  # esbuild bundle, the SBOM generator and the SBOM signer) lives HERE, in a job
+  # with read-only token scopes and no `npm` environment. Any step of a job holding
+  # `id-token: write` can read the OIDC request variables and mint a token that
+  # carries this repo, this workflow and the npm environment, so a compromised
+  # dependency must never share a job with that permission. The job hands the
+  # tarball and the release assets to `publish` as one artifact, and the sha256 of
+  # their checksum manifest through a job OUTPUT, a channel the artifact store
+  # does not control, so a tampered artifact fails the check in `publish`.
+  build:
     needs: [release-please, verify]
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        needs.release-please.outputs.release_created == 'true' ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      # sha256 of release-out/SHA256SUMS, which lists the tarball and every asset.
+      sums_sha256: ${{ steps.pack.outputs.sums_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit `verify` approved, not a name that can move or be made up.
+          ref: ${{ needs.verify.outputs.sha }}
+          # No step in this job uses git, so the runner token is not left behind
+          # in .git/config for the install and build steps to read.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          # No dependency cache: a cache any pull-request run can populate must not
+          # feed the code that produces the published tarball.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # CycloneDX SBOM of the locked dependency tree (pnpm-lock.yaml is what CI
+      # installed from — `npm sbom` can't read a pnpm layout, so this is our own
+      # deterministic generator). Shipped as a release asset + provenance-attested
+      # by `publish`, the companion to the customer-facing VEX the action emits.
+      - run: pnpm run sbom
+      # Ed25519-sign the SBOM so a consumer can verify the inventory offline with
+      # only the public key. Writes the detached arkwarden.cdx.json.sig plus a
+      # .sig.json carrying the public key + sha256 fingerprint. Fail-closed: a
+      # release with ARKWARDEN_SIGNING_KEY unset aborts here rather than ship an
+      # unsigned SBOM (pass --allow-unsigned locally to skip). npm provenance
+      # still attests the build; this adds the key-based signature on top. The
+      # key is a signing key only: it cannot publish, and this job holds no
+      # OIDC or write capability.
+      - name: Sign the SBOM
+        run: pnpm run sign:sbom
+        env:
+          ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
+      # `--ignore-scripts`: pack must not run a lifecycle script of its own. The
+      # tarball is the exact artefact `publish` ships, so nothing is rebuilt after
+      # this point.
+      - name: Pack the tarball and checksum everything handed to publish
+        id: pack
+        run: |
+          set -euo pipefail
+          mkdir release-out
+          npm pack --ignore-scripts --pack-destination release-out
+          cp arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json release-out/
+          cd release-out
+          tarballs=(*.tgz)
+          [ "${#tarballs[@]}" = "1" ] || { echo "expected exactly one tarball"; exit 1; }
+          sha256sum -- *.tgz arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json > SHA256SUMS
+          cat SHA256SUMS
+          echo "sums_sha256=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-out
+          path: release-out/
+          if-no-files-found: error
+          retention-days: 7
+
+  # PUBLISH. Holds the npm OIDC and attestation capability, so it runs NO
+  # dependency install, NO build and NO repository code: it checks the checksums
+  # of what `build` handed over, attests those exact bytes and publishes that exact
+  # tarball. Keep it that way (test/releaseProvenance.test.ts asserts it).
+  publish:
+    needs: [release-please, verify, build]
     # Redundant with the skip that propagates from `verify`, but stated so the
     # gate survives anyone later adding an `always()`-flavoured condition here.
     # Main only: the recovery dispatch also has to be run from main.
@@ -180,22 +266,38 @@ jobs:
       id-token: write # npm OIDC trusted publishing AND the provenance attestation
       attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # The commit `verify` approved, not a name that can move or be made up.
-          ref: ${{ needs.verify.outputs.sha }}
-          # No step in this job uses git — the float tags are moved through the
-          # refs API below, not `git push` — so the runner token must not be left
-          # behind in .git/config where every later step (build, SBOM, publish)
-          # could read it.
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          name: release-out
+          path: release-out
+      # The artifact store is not trusted to be what `build` uploaded: the manifest
+      # must hash to the value `build` published as a job output, every listed file
+      # must match it, and nothing may sit beside the listed files.
+      - name: Verify the handed-over files against the build's checksums
+        id: files
+        env:
+          EXPECTED_SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        run: |
+          set -euo pipefail
+          cd release-out
+          [ -n "$EXPECTED_SUMS_SHA256" ] || { echo "build published no checksum"; exit 1; }
+          [ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_SUMS_SHA256" ] \
+            || { echo "SHA256SUMS does not match the build job's checksum"; exit 1; }
+          sha256sum --check --strict SHA256SUMS
+          files=(*)
+          [ "${#files[@]}" = "5" ] || { echo "unexpected files in the artifact: ${files[*]}"; exit 1; }
+          tarballs=(*.tgz)
+          [ "${#tarballs[@]}" = "1" ] || { echo "expected exactly one tarball"; exit 1; }
+          tarball="${tarballs[0]}"
+          echo "tarball=${PWD}/${tarball}" >> "$GITHUB_OUTPUT"
+          # Unpack the verified tarball so the attestation covers the very bytes
+          # npm will serve, not a second build of them.
+          mkdir ../unpacked
+          tar -xzf "$tarball" -C ../unpacked --no-same-owner
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-          # No dependency cache here: this job holds write tokens, and a cache any
-          # pull-request run can populate must not feed the code it runs.
-          # Required for OIDC: it writes the .npmrc that points npm at the
+          # Required for OIDC: it writes the npm config that points npm at the
           # registry whose trusted-publisher config we are authenticating against.
           registry-url: "https://registry.npmjs.org"
       # npm's OIDC exchange landed in 11.5.1. Node 24 has shipped a newer npm
@@ -215,44 +317,25 @@ jobs:
             }
             console.log(`npm ${have} supports OIDC trusted publishing`);
           ' "$(npm --version)"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # CycloneDX SBOM of the locked dependency tree (pnpm-lock.yaml is what CI
-      # installed from — `npm sbom` can't read a pnpm layout, so this is our own
-      # deterministic generator). Shipped as a release asset + provenance-attested
-      # below, the companion to the customer-facing VEX the action emits.
-      - run: pnpm run sbom
-      # Ed25519-sign the SBOM so a consumer can verify the inventory offline with
-      # only the public key. Writes the detached arkwarden.cdx.json.sig plus a
-      # .sig.json carrying the public key + sha256 fingerprint. Fail-closed: a
-      # release with ARKWARDEN_SIGNING_KEY unset aborts here rather than ship an
-      # unsigned SBOM (pass --allow-unsigned locally to skip). npm provenance
-      # still attests the build below; this adds the key-based signature on top.
-      - name: Sign the SBOM
-        run: pnpm run sign:sbom
-        env:
-          ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
-      # PRIVATE-REPO GATE. GitHub artifact attestations are free only on PUBLIC
-      # repos; on Free/Pro/Team a private or internal repo cannot attest at all
-      # (it needs Enterprise Cloud). This repo is private today, so the step is
-      # skipped rather than failing every release — and it switches itself back on
-      # automatically the moment the repo goes public, with no edit here.
-      #
-      # What is NOT lost while private: `pnpm run sign:sbom` above still produces
-      # the Ed25519 detached signature over the SBOM, so the dependency inventory
-      # remains offline-verifiable from the public key. Only the sigstore build
-      # attestation is unavailable.
+      # GitHub artifact attestations are free on PUBLIC repos only (a private or
+      # internal repo needs Enterprise Cloud), so this step is gated on visibility.
+      # If the repo is ever made private it is skipped rather than failing every
+      # release, and it switches itself back on when the repo is public again.
+      # What is NOT lost either way: `pnpm run sign:sbom` in `build` still produces
+      # the Ed25519 detached signature, so the dependency inventory stays
+      # offline-verifiable from the public key. Only the sigstore attestation goes.
       - if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            dist/cli.mjs
-            dist/index.js
-            dist/internal.js
-            dist/chunk-*.js
-            arkwarden.cdx.json
-            arkwarden.cdx.json.sig
-            arkwarden.cdx.json.sig.json
+            ${{ steps.files.outputs.tarball }}
+            unpacked/package/dist/cli.mjs
+            unpacked/package/dist/index.js
+            unpacked/package/dist/internal.js
+            unpacked/package/dist/chunk-*.js
+            release-out/arkwarden.cdx.json
+            release-out/arkwarden.cdx.json.sig
+            release-out/arkwarden.cdx.json.sig.json
       # SECURITY: npm authenticates via OIDC trusted publishing — the runner mints a
       # short-lived, workflow-scoped id-token that npm exchanges for a publish grant,
       # so this repo holds no long-lived npm credential to leak or rotate. The one
@@ -268,15 +351,15 @@ jobs:
       #
       # Split on repo visibility for the same reason as the attestation step
       # above: npm has not supported provenance from a PRIVATE source repository
-      # since 2023-07-25, so `--provenance` here would fail every release while
-      # this repo is private. Trusted publishing itself is unaffected — OIDC auth
+      # since 2023-07-25, so `--provenance` here would fail every release if the
+      # repo were private. Trusted publishing itself is unaffected — OIDC auth
       # does not depend on visibility, only the provenance statement does.
       #
       # On a public repo the flag is technically redundant (trusted publishing
       # generates provenance automatically) but is passed explicitly so a publish
       # that CANNOT produce provenance fails loudly instead of silently shipping
-      # an unattested tarball. Going public flips this over with no edit here.
-      # BOOTSTRAP ONLY, and set only after install and build so no dependency script can read it. A trusted publisher can only be configured on a package that
+      # an unattested tarball.
+      # BOOTSTRAP ONLY. A trusted publisher can only be configured on a package that
       # already exists, so the very first publish needs a token. When the NPM_TOKEN
       # secret is set it is used; when it is unset or empty NODE_AUTH_TOKEN is left
       # alone and npm authenticates through OIDC. It has to be written conditionally:
@@ -303,7 +386,7 @@ jobs:
         id: npm_state
         run: |
           set -euo pipefail
-          ver="$(node -p "require('./package.json').version")"
+          ver="$(node -p "require('./unpacked/package/package.json').version")"
           if [ "$(npm view "@arkwarden/refactor@${ver}" version 2>/dev/null || true)" = "$ver" ]; then
             echo "already published: @arkwarden/refactor@${ver}"
             echo "published=true" >> "$GITHUB_OUTPUT"
@@ -312,31 +395,44 @@ jobs:
           fi
       - name: Publish to npm (with provenance)
         if: github.event.repository.visibility == 'public' && steps.npm_state.outputs.published != 'true'
-        run: npm publish --provenance --access public
+        run: npm publish "$TARBALL" --provenance --access public
+        env:
+          TARBALL: ${{ steps.files.outputs.tarball }}
       - name: Publish to npm (no provenance — private source repo)
         if: github.event.repository.visibility != 'public' && steps.npm_state.outputs.published != 'true'
-        run: npm publish --access public
+        run: npm publish "$TARBALL" --access public
+        env:
+          TARBALL: ${{ steps.files.outputs.tarball }}
       # release-please already created the Release and wrote the notes from the
       # Conventional Commits; this only attaches the artefacts to it.
       - name: Attach the SBOM to the GitHub Release
+        working-directory: release-out
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
         run: |
           set -euo pipefail
           gh release upload "$TAG_NAME" \
             arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json \
             --clobber
-      # Consumers pin `arkwarden-io/arkwarden-refactor@v0` (or @v0.3), so those
-      # float tags must follow the exact version tag. Last step on purpose: only
-      # move them once npm and the Release are both good.
+      # Consumers pin `arkwarden-io/arkwarden-refactor@v0.1` (the minor float; `@v0`
+      # also exists), so those float tags must follow the newest exact version tag
+      # in their line. Last step on purpose: only move them once npm and the Release
+      # are both good.
+      #
+      # A float only moves FORWARD. The recovery dispatch can re-drive an older tag
+      # (to re-attach the SBOM, say); moving `v0`/`v0.N` to it would silently roll
+      # every consumer back to code without the later fixes. So each float moves only
+      # when the released tag is the highest released x.y.z tag in that scope, and is
+      # left alone otherwise.
       #
       # Done through the refs API rather than `git tag -f && git push -f`: a push
       # needs the runner token persisted in .git/config for the whole job, which
       # is precisely the credential-persistence hole this job avoids (and which
       # zizmor's `artipacked` audit flags). PATCH moves an existing float tag,
       # POST creates it the first time a new major/minor appears.
-      - name: Move the major + minor float tags
+      - name: Move the major + minor float tags (never backwards)
         env:
           # GITHUB_TOKEN can only move a ref to the branch HEAD; on a recovery
           # dispatch the tag commit is usually NOT head any more, so the move
@@ -345,17 +441,30 @@ jobs:
           # normal merge-triggered path works either way.
           GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
-          SHA: ${{ needs.release-please.outputs.sha }}
+          # The commit `verify` approved, which is the tagged commit on both paths.
+          SHA: ${{ needs.verify.outputs.sha }}
         run: |
           set -euo pipefail
-          # On dispatch there are no release-please outputs; the checkout above
-          # is AT the tag, so HEAD is the released commit.
-          SHA="${SHA:-$(git rev-parse HEAD)}"
           ver="${TAG_NAME#v}"
-          for float in "v${ver%%.*}" "v${ver%.*}"; do
+          major="${ver%%.*}"
+          minor="${ver#*.}"
+          minor="${minor%%.*}"
+          # Every released x.y.z tag, plus this one in case the listing lags.
+          released="$( { gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v" --jq '.[].ref' \
+            | sed -n 's#^refs/tags/##p'; echo "$TAG_NAME"; } \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV)"
+          move_if_newest() {
+            float="$1"
+            newest="$(printf '%s\n' "$released" | grep -E "$2" | sort -V | tail -n 1 || true)"
+            if [ "$newest" != "$TAG_NAME" ]; then
+              echo "→ $float stays: $TAG_NAME is not the newest in its line (newest: ${newest:-none})"
+              return 0
+            fi
             echo "→ $float -> $SHA"
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${float}" \
               -f sha="$SHA" -F force=true >/dev/null \
             || gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
               -f ref="refs/tags/${float}" -f sha="$SHA" >/dev/null
-          done
+          }
+          move_if_newest "v${major}" "^v${major}\.[0-9]+\.[0-9]+$"
+          move_if_newest "v${major}.${minor}" "^v${major}\.${minor}\.[0-9]+$"

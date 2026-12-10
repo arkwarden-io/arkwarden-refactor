@@ -60,11 +60,18 @@ jobs:
         with:
           node-version: "24"
       - name: Run agent
-        # Pin to a release tag (auto-updates within the major) or, for stricter
-        # supply-chain control, a full commit SHA. NEVER use @main: it is a
-        # mutable ref, so a compromise of the branch would run arbitrary code
-        # here with the credential(s) below.
-        uses: arkwarden-io/arkwarden-refactor@main
+        # Dogfood: this repo runs its OWN, possibly unreleased, code on itself, so
+        # the Action is the checkout above (`./`, action.yml runs src/entry.ts), not a
+        # remote ref. That keeps the code and this workflow file at the same commit,
+        # where `@main` would resolve a mutable branch at run time. The federation
+        # rule is limited to this repository on main, so a dispatch from another
+        # branch gets no model token.
+        #
+        # DO NOT COPY THIS LINE into another repo. Consumers pin a release: a full
+        # commit SHA with a version comment, or the `@v0.1` minor float tag. NEVER
+        # `@main`, which is a mutable ref and would run arbitrary code with the
+        # credentials below.
+        uses: $/
         with:
           mode: ${{ inputs.mode }}
         env:

@@ -7,11 +7,11 @@
 # rebuild is content-hash gated by docker.ts (Dockerfile + docker-entrypoint.sh).
 # bump anything in this file or the entrypoint and the next `pnpm docker` rebuilds.
 
-# Pinned by digest (the :24.04 tag is for humans, the @sha256 is the authoritative
+# Pinned by digest (the :26.04 tag is for humans, the @sha256 is the authoritative
 # pin) so a re-tagged/compromised upstream image can't be substituted. This is the
 # local dogfood/test container (not the prod security boundary — see the note below),
 # but pinning costs nothing and keeps the build reproducible. Bump both together:
-# `docker buildx imagetools inspect ubuntu:24.04` (or the Docker Hub tags API).
+# `docker buildx imagetools inspect ubuntu:26.04` (or the Docker Hub tags API).
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -38,22 +38,45 @@ RUN apt-get update -qq \
         xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# node 24 from nodesource + corepack (provides pnpm without a global install).
-RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
-    && apt-get install -y nodejs \
-    && rm -rf /var/lib/apt/lists/* \
+# Node and gh are installed from the upstream release tarballs at a pinned version
+# and a pinned sha256 per architecture, so no remote script runs as root at build
+# time and a re-pointed download fails the build. The hashes were taken from the
+# release's published checksum file (nodejs.org SHASUMS256.txt, gh_<v>_checksums.txt).
+# Bump a version and its two hashes together; the build stops on any mismatch.
+
+# node 24 + corepack (provides pnpm without a global install). Keep the major in
+# step with package.json `engines` and the workflows' setup-node.
+ARG NODE_VERSION=24.24.0
+ARG NODE_SHA256_AMD64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+ARG NODE_SHA256_ARM64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) NODE_ARCH=x64; NODE_SHA256="${NODE_SHA256_AMD64}" ;; \
+        arm64) NODE_ARCH=arm64; NODE_SHA256="${NODE_SHA256_ARM64}" ;; \
+        *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" -o /tmp/node.tar.xz \
+    && echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
+    && rm /tmp/node.tar.xz \
+    && node --version | grep -qxF "v${NODE_VERSION}" \
     && corepack enable
 
 # gh cli (matches GHA pre-installed tooling).
-RUN mkdir -p /etc/apt/keyrings \
-    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-        | gpg --dearmor -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-    && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
-        > /etc/apt/sources.list.d/github-cli.list \
-    && apt-get update -qq \
-    && apt-get install -qq -y gh \
-    && rm -rf /var/lib/apt/lists/*
+ARG GH_VERSION=2.106.1
+ARG GH_SHA256_AMD64=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
+ARG GH_SHA256_ARM64=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
+RUN ARCH="$(dpkg --print-architecture)" \
+    && case "${ARCH}" in \
+        amd64) GH_SHA256="${GH_SHA256_AMD64}" ;; \
+        arm64) GH_SHA256="${GH_SHA256_ARM64}" ;; \
+        *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/gh.tar.gz \
+    && echo "${GH_SHA256}  /tmp/gh.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/gh.tar.gz -C /tmp \
+    && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${ARCH}/bin/gh" /usr/local/bin/gh \
+    && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${ARCH}" \
+    && gh --version | head -1 | grep -qF "${GH_VERSION}"
 
 # Terraform best-practice toolchain — the scanners the Remediator's
 # `terraform_scan` / `terraform_validate` tools shell out to. Mirrors what a
@@ -62,22 +85,19 @@ RUN mkdir -p /etc/apt/keyrings \
 # gracefully (reported "skipped") when absent, so this block is only required
 # for the local/dogfood path, not for the action to load.
 # Versions are pinned and the terraform and tflint zips are checksum-verified
-# against the release's published SHA256SUMS / checksums.txt. trivy is installed
-# via its upstream script fetched at a RELEASE TAG (not master/main) so a
-# compromise of the upstream default branch can't inject code that runs as root
-# at build time. tflint dropped its install script from v0.65.0 on, so its
-# release zip is fetched and verified directly.
+# against the release's published SHA256SUMS / checksums.txt. trivy's release
+# tarball is verified against a sha256 pinned below (one per architecture), so no
+# upstream install script runs as root at build time. tflint dropped its install
+# script from v0.65.0 on, so its release zip is fetched and verified directly.
 # (This is the local dogfood image only — see the SECURITY BOUNDARY NOTE below —
 # but pinning costs nothing and keeps the build reproducible.)
 #
-# PINNING THE SCRIPT IS NOT PINNING THE TOOL. trivy's upstream installer defaults
-# to floating-latest and takes the tag as a trailing POSITIONAL argument. Without
-# it, this RUN installs whatever shipped today —
-# exactly the exposure that made the March 2026 backdoored-trivy window dangerous.
-# checkov is pinned with `==` for the same reason, and lives in its own venv
+# The tool version has to be pinned, not just fetched: trivy's old upstream installer
+# defaulted to floating-latest (the exposure behind the March 2026 backdoored-trivy
+# window), which is why the build-time assertion below stays. checkov is pinned with `==` for the same reason, and lives in its own venv
 # (/opt/checkov): Ubuntu 26.04 ships python3-packaging, which pip cannot replace.
 #
-# These four pins are HAND-MAINTAINED. Renovate's custom regex manager used to
+# These pins are HAND-MAINTAINED. Renovate's custom regex manager used to
 # bump them in place; Dependabot has no equivalent (its Docker support covers
 # `FROM` images, not ARG-shaped version pins), so bumping them is a manual step —
 # and a hand-maintained pin rots, as this one already did once. The build-time
@@ -88,6 +108,8 @@ RUN mkdir -p /etc/apt/keyrings \
 ARG TF_VERSION=1.17.3
 ARG TFLINT_VERSION=v0.66.0
 ARG TRIVY_VERSION=v0.76.2
+ARG TRIVY_SHA256_AMD64=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+ARG TRIVY_SHA256_ARM64=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 ARG CHECKOV_VERSION=3.3.22
 
 RUN ARCH="$(dpkg --print-architecture)" \
@@ -101,7 +123,15 @@ RUN ARCH="$(dpkg --print-architecture)" \
     && (cd /tmp && grep " tflint_linux_${ARCH}.zip\$" tflint.sums | sha256sum -c -) \
     && unzip -q "/tmp/tflint_linux_${ARCH}.zip" -d /usr/local/bin \
     && rm "/tmp/tflint_linux_${ARCH}.zip" /tmp/tflint.sums \
-    && curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_VERSION}/contrib/install.sh" | sh -s -- -b /usr/local/bin "${TRIVY_VERSION}" \
+    && case "${ARCH}" in \
+        amd64) TRIVY_ASSET="Linux-64bit"; TRIVY_SHA256="${TRIVY_SHA256_AMD64}" ;; \
+        arm64) TRIVY_ASSET="Linux-ARM64"; TRIVY_SHA256="${TRIVY_SHA256_ARM64}" ;; \
+        *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/trivy_${TRIVY_VERSION#v}_${TRIVY_ASSET}.tar.gz" -o /tmp/trivy.tar.gz \
+    && echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy \
+    && rm /tmp/trivy.tar.gz \
     && apt-get update -qq \
     && apt-get install -qq -y --no-install-recommends python3-venv \
     && python3 -m venv /opt/checkov \
@@ -118,7 +148,7 @@ RUN terraform version | head -1 | grep -qF "v${TF_VERSION}" \
     && trivy --version | head -1 | grep -qF "${TRIVY_VERSION#v}" \
     && checkov --version | tail -1 | grep -qF "${CHECKOV_VERSION}"
 
-# ubuntu:24.04 ships a default `ubuntu` user at uid 1000 — remove it so we
+# ubuntu ships a default `ubuntu` user at uid 1000 — remove it so we
 # can place `testuser` at 1000 (the typical macOS dev uid). the entrypoint
 # remaps to the host uid/gid at runtime if they differ.
 #

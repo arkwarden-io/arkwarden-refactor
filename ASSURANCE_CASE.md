@@ -173,7 +173,7 @@ residue before the agent starts.
 
 **Evidence.** `test/crossagent/tokenExfil.ts`, `test/crossagent/fsExfil.ts`,
 `test/adhoc/askpassIntercept.ts`, `test/adhoc/requirementsTxtAttack.ts`. `src/utils/github/token.ts`
-is one of the twelve modules under mutation testing.
+is one of the security-critical modules under mutation testing.
 
 ### T5 — A compromised scanner or agent CLI executes on the runner
 
@@ -295,11 +295,17 @@ someone could over-read the product.
   the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
   present even when unsigned, because an omitted section is ambiguous.
 - **We do not claim the mutation score currently protects the guardrails.** Two Stryker
-  configurations cover the same security-critical modules. The Vitest runner path reported a false
+  configurations cover the same forty-four security-critical source files; the thirteen added most
+  recently (the egress allow-list and proxy, fork detection, triggerer permission, the outsider-text
+  gate and the workspace-credential and write-policy modules) have not been scored yet. The Vitest runner path reported a false
   0.00% against Vitest 5 until a two-line fix to its test-name separator was committed as a pnpm
   patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
   it is not claimed as a control until it has.
 - **We do not claim network containment of scanners.** See T5.
+- **We do not claim the Azure DevOps adapter has been verified live.** It has not yet run against
+  a live Azure DevOps organisation; only recorded payloads stand behind it (see
+  [`docs/azure-devops.md`](docs/azure-devops.md)). The controls described here were exercised on
+  GitHub.
 - **We do not claim the agent-hardening properties are test-protected.** Some — the pre-tool
   gate's `agent_id` ordering among them — are verified by reading the code, and no test fails if
   they are removed. Named here so a reader does not assume a suite stands behind them. (The gate
@@ -328,7 +334,7 @@ The rules the code is held to, stated once because they explain the shape of the
 | --- | --- | --- |
 | Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
 | Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
-| Mutation | Stryker over twenty-six security-critical modules — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
+| Mutation | Stryker over forty-four security-critical source files (the guardrails, shell and egress, outsider-text and trigger-trust modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
 | Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
 | Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |
 | Dependency CVEs | merge-base vs branch Trivy diff blocks a newly-vulnerable dependency | `scripts/dep-cve-gate.ts` |

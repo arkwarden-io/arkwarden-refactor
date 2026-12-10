@@ -30,8 +30,11 @@ name: Mutation tests
 # since grown to 26 modules, 7511 mutants (7421 tested once static ones are
 # ignored). On ubuntu-latest that run tested ~107 mutants a minute after a
 # 2-minute dry run and was at 87% when the old 60-minute timeout cancelled it,
-# so a full run is ~75 minutes end to end. `timeout-minutes` is 120 to leave
-# headroom for a slower runner; raise it (or shard `mutate` across matrix
+# so a full run is ~75 minutes end to end. The list has since grown to 44 source
+# files (13 more, ~2 700 lines, covering the egress, fork-detection, trigger-trust and
+# outsider-text modules), which should lengthen the run noticeably and has not been
+# timed yet. `timeout-minutes` is 180 to leave
+# headroom for that and a slower runner; raise it (or shard `mutate` across matrix
 # jobs) when the list grows again, rather than letting the job time out with
 # no report. One job, not shards: every shard pays install + dry run again,
 # and `thresholds.break` is meant to judge the whole surface, not each slice.
@@ -58,7 +61,7 @@ concurrency:
 jobs:
   mutation:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
