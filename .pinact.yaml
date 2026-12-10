@@ -4,11 +4,6 @@
 version: 3
 
 ignore_actions:
-  # arkwarden-io/arkwarden-refactor@main is OUR OWN action — the dogfood workflow
-  # tracks the default branch deliberately, so a SHA pin would defeat the
-  # purpose. First-party, not third-party supply chain.
-  - name: arkwarden-io/arkwarden-refactor
-    ref: main
   # The `aquasecurity` org turned on a GitHub IP allow list, so `--verify`'s API
   # lookup of the tag behind the comment 403s from every hosted runner. Skipped
   # ONLY while pinned to a full SHA — a tag or branch ref still fails the check.

@@ -135,12 +135,11 @@ prefixes every commit `deps:`:
   packages (`@anthropic-ai/claude-code`, `opencode-ai`, `@modelcontextprotocol/sdk`,
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
 - **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
-  the trailing `# vX` comment. The dogfood workflow's own
-  `arkwarden-io/arkwarden-refactor@main` stays unpinned on purpose — it tracks the
-  default branch so a release can't skip being exercised against this repo, and it's
-  first-party, not third-party supply chain. Both `.pinact.yaml` and
-  `.github/zizmor.yml` carve it out. Note this is the OPPOSITE of what we tell
-  consumers: they pin `@v0.3` (see the README), because they want release-gated code
+  the trailing `# vX` comment. The dogfood workflow runs the
+  Action as `uses: $/` (this repository at the running commit), not a remote ref, so this repo
+  exercises its own unreleased code and no mutable `@main` is resolved at run time.
+  Note this is the OPPOSITE of what we tell consumers: they pin a release (a full
+  commit SHA, or `@v0.1`, see the README), because they want release-gated code
   and we want the unreleased kind.
 - Security advisories are raised at any time and bypass the weekly window.
 
