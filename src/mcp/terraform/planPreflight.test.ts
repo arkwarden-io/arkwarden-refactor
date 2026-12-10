@@ -369,3 +369,48 @@ describe("pathProblems", () => {
     ).toEqual([]);
   });
 });
+
+describe("preflightProblems — a source with an escape or a template is not classified", () => {
+  const mod = (src: string) => f("m.tf", `module "m" {\n  source = "${src}"\n}\n`);
+  const prov = (src: string) =>
+    f("v.tf", `terraform {\n  required_providers {\n    x = { source = "${src}" }\n  }\n}\n`);
+
+  it.each([
+    ["a backslash escape", "hashicorp\\/aws"],
+    ["an escaped quote", 'hashicorp/a\\"ws'],
+    ["a unicode escape", "hashicorp/\\u0061ws"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: HCL template text under test
+    ["a template", "hashicorp/${var.p}"],
+    ["a directive", "hashicorp/%{ if true }aws%{ endif }"],
+    ["an escaped template", "hashicorp/$${aws}"],
+    ["an escaped directive", "hashicorp/%%{aws}"],
+  ])("refuses a provider source with %s", (_n, src) => {
+    expect(problems([...BASE, prov(src)])).toHaveLength(1);
+  });
+
+  it.each([
+    ["a backslash escape", "./mod\\u002e\\u002e/x"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: HCL template text under test
+    ["a template", "./${var.dir}/x"],
+    ["an escaped template", "terraform-aws-modules/vpc/aws$${x}"],
+  ])("refuses a module source with %s", (_n, src) => {
+    expect(problems([...BASE, mod(src)])).toHaveLength(1);
+  });
+
+  it("refuses an escape or a template in a JSON source after it is decoded", () => {
+    const m = JSON.stringify({ module: { m: { source: "./a\\b" } } });
+    expect(problems([...BASE, f("m.tf.json", m)])).toHaveLength(1);
+    const t = JSON.stringify({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: HCL template text under test
+      terraform: { required_providers: { x: { source: "hashicorp/${x}" } } },
+    });
+    expect(problems([...BASE, f("t.tf.json", t)])).toHaveLength(1);
+  });
+});
+
+describe("pathProblems — terragrunt's cache is tool-owned like .terraform", () => {
+  it("refuses a change to it and a committed copy of it", () => {
+    expect(pathProblems(["env/.terragrunt-cache/x/main.tf"], [])).toHaveLength(1);
+    expect(pathProblems([], ["env/.terragrunt-cache/x/main.tf"])).toHaveLength(1);
+  });
+});

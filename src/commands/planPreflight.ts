@@ -8,6 +8,7 @@ import {
   pathProblems,
   preflightProblems,
   type TfFile,
+  TOOL_OWNED_DIRS,
 } from "#app/mcp/terraform/planPreflight";
 import { readTreeAtRef } from "#app/mcp/terraform/refactor/workspace";
 import { run } from "#app/mcp/terraform/subprocess";
@@ -45,8 +46,6 @@ options:
 const HEAD_FILE_CAP = 20_000;
 /** the most directory entries looked at; a tree beyond it is refused, not sampled. */
 const HEAD_ENTRY_CAP = 2_000_000;
-/** directories `terraform init` owns: their contents are tool output unless committed (checked separately). */
-const TOOL_OWNED_DIRS = new Set([".terraform", ".terragrunt-cache"]);
 
 export async function runPlanPreflightCli(params: {
   args: string[];

@@ -113,10 +113,19 @@ function normaliseProviderSource(source: string): string {
 
 const isLocalModuleSource = (s: string) => s.startsWith("./") || s.startsWith("../");
 
+/**
+ * A source written as a plain string. One with a backslash (an escape: `\n`, `\"`, `\u0041`) or a
+ * template sequence (`${`, `%{`, and their escapes `${`, `%%{`) is not read as plain text: Terraform
+ * decodes those before it uses the source, and this reader would classify the undecoded text. Refused,
+ * not decoded: a source with any of them has no honest reason to.
+ */
+const plainText = (s: string): boolean => !/[\\]|\$\{|%\{/.test(s);
+
 function literalOf(value: string): string | undefined {
   if (!isStringLiteral(value)) return undefined;
   const v = stripTrailingComment(value).trim();
-  return v.slice(1, -1);
+  const text = v.slice(1, -1);
+  return plainText(text) ? text : undefined;
 }
 
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
@@ -513,8 +522,8 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
     for (const [name, calls] of Object.entries(asObj(group) ?? {})) {
       for (const call of asList(calls)) {
         const source = asObj(call)?.source;
-        if (typeof source === "string") noteModule(d, path, source);
-        else unreadable(`module "${name}" has a source that is not a string`);
+        if (typeof source === "string" && plainText(source)) noteModule(d, path, source);
+        else unreadable(`module "${name}" has a source that is not a plain string`);
       }
     }
   }
@@ -533,8 +542,8 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
         }
         const source = fields.source;
         if (source === undefined) noteProvider(d, path, `hashicorp/${name}`);
-        else if (typeof source === "string") noteProvider(d, path, source);
-        else unreadable(`provider "${name}" has a source that is not a string`);
+        else if (typeof source === "string" && plainText(source)) noteProvider(d, path, source);
+        else unreadable(`provider "${name}" has a source that is not a plain string`);
       }
     }
   }
@@ -602,6 +611,9 @@ export function preflightProblems(base: readonly TfFile[], head: readonly TfFile
   return problems;
 }
 
+/** directories `terraform init` (or terragrunt) owns: tool output when untracked, refused when committed or changed. */
+export const TOOL_OWNED_DIRS: ReadonlySet<string> = new Set([".terraform", ".terragrunt-cache"]);
+
 /**
  * Paths a diff may not touch, whatever they hold: `terraform.d/` is an implicit provider
  * mirror (a provider found there is installed without the registry), and `.terraform/` is
@@ -612,17 +624,21 @@ export function preflightProblems(base: readonly TfFile[], head: readonly TfFile
  */
 export function pathProblems(changed: readonly string[], tracked: readonly string[]): string[] {
   const problems: string[] = [];
-  const inDir = (p: string, dir: string) => p.split("/").slice(0, -1).includes(dir);
+  const dirsOf = (p: string) => p.split("/").slice(0, -1);
+  const inDir = (p: string, dir: string) => dirsOf(p).includes(dir);
+  const inToolDir = (p: string) => dirsOf(p).some((d) => TOOL_OWNED_DIRS.has(d));
   for (const p of changed) {
-    if (inDir(p, "terraform.d") || inDir(p, ".terraform")) {
+    if (inDir(p, "terraform.d") || inToolDir(p)) {
       problems.push(
-        `${p}: the change touches a directory Terraform trusts (terraform.d or .terraform)`,
+        `${p}: the change touches a directory Terraform trusts (terraform.d, .terraform or .terragrunt-cache)`,
       );
     }
   }
   for (const p of tracked) {
-    if (inDir(p, ".terraform") && !changed.includes(p)) {
-      problems.push(`${p}: a .terraform directory is committed; init would trust what it holds`);
+    if (inToolDir(p) && !changed.includes(p)) {
+      problems.push(
+        `${p}: a tool-owned directory (.terraform or .terragrunt-cache) is committed; init would trust what it holds`,
+      );
     }
   }
   return problems;
