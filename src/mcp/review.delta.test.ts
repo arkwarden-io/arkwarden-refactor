@@ -330,6 +330,21 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     });
   });
 
+  it("posts the engine's verdict when the call carries no text of its own", async () => {
+    // the verdict and the delta are written after the skip check would have run: an empty call on
+    // a pull request with findings is not "nothing to post"
+    const { run, body } = setup({ findingAuditNudged: true, deltaCoverageNudged: true });
+    const result = await run({
+      body: "",
+      dismissed: [
+        { finding_id: LOGS.id, reason: "module default" },
+        { finding_id: AUDIT.id, reason: "module default" },
+      ],
+    });
+    expect(result.skipped).toBeUndefined();
+    expect(body()).toContain("Blocks merge");
+  });
+
   it("says what it posted when a blocking verdict was downgraded", async () => {
     // the agent's summary otherwise reports the verdict it asked for.
     const { run } = setup();

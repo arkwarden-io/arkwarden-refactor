@@ -368,9 +368,11 @@ export function reviewSkipDecision(params: {
   requestChanges?: boolean;
   body: string | null | undefined;
   hasComments: boolean;
+  /** the engine writes the review's verdict and summary itself (a customer-PR review with a scan delta) */
+  hasEngineBody?: boolean;
   prApproveEnabled: boolean;
 }): ReviewSkipDecision | null {
-  if (params.body || params.hasComments) return null;
+  if (params.body || params.hasComments || params.hasEngineBody) return null;
   if (params.requestChanges) {
     return {
       kind: "empty-request-changes",
@@ -1025,6 +1027,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         requestChanges: request_changes ?? false,
         body,
         hasComments: comments.length > 0,
+        // the verdict and the delta are appended to the body further down, so a call with no text of
+        // its own still posts a review there
+        hasEngineBody: delta !== undefined,
         prApproveEnabled: mayBind,
       });
       if (skip) {
