@@ -91,6 +91,7 @@ function makeCtx(overrides?: {
   toolState?: Partial<ToolState>;
   event?: Record<string, unknown>;
   importHandoff?: { branch: string; pr: number; stage: string };
+  prComment?: { number: number };
 }): {
   ctx: ToolContext;
   octokit: ReturnType<typeof makeOctokit>;
@@ -104,7 +105,11 @@ function makeCtx(overrides?: {
   const ctx = {
     octokit,
     repo: { owner: "octo", name: "repo" },
-    payload: { event: { ...overrides?.event }, importHandoff: overrides?.importHandoff },
+    payload: {
+      event: { ...overrides?.event },
+      importHandoff: overrides?.importHandoff,
+      prComment: overrides?.prComment,
+    },
     toolState,
     runId: 1,
     apiToken: "jwt",
@@ -431,6 +436,26 @@ describe("EditCommentTool", () => {
     expect(updateComment).not.toHaveBeenCalled();
   });
 
+  it("refuses to edit a comment outside the pull request a comment-triggered run is bound to", async () => {
+    const getComment = vi.fn(async () => ({
+      data: { id: 7, issue_url: "https://api.github.com/repos/octo/repo/issues/1", ...OWN },
+    }));
+    const updateComment = vi.fn();
+    const ctx = {
+      octokit: { rest: { issues: { getComment, updateComment } } },
+      repo: { owner: "octo", name: "repo" },
+      payload: { event: { trigger: "unknown" }, prComment: { number: 5 } },
+      toolState: { createdTargets: new Set<number>() },
+      runId: 1,
+      apiToken: "jwt",
+      tmpdir: "/tmp",
+    } as unknown as ToolContext;
+    const result = await runTool(EditCommentTool(ctx), { commentId: 7, body: "x" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/scoped to #5; refusing to edit a comment on #1/);
+    expect(updateComment).not.toHaveBeenCalled();
+  });
+
   it("allows editing a comment that belongs to the run's scoped issue", async () => {
     const getComment = vi.fn(async () => ({
       data: { id: 101, issue_url: "https://api.github.com/repos/octo/repo/issues/5", ...OWN },
@@ -640,6 +665,24 @@ describe("reportProgress", () => {
     expect(octokit.rest.issues.createComment).toHaveBeenCalledWith(
       expect.objectContaining({ issue_number: 41 }),
     );
+  });
+
+  it("reports a run started by a pull-request comment on that pull request, whatever the agent read last", async () => {
+    const { ctx, octokit } = makeCtx({ prComment: { number: 5 }, toolState: { issueNumber: 1 } });
+    await reportProgress(ctx, { body: "done" });
+    expect(octokit.rest.issues.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 5 }),
+    );
+  });
+
+  it("does not write to an issue the agent read when the run is bound to something else", async () => {
+    // outsider text was read, no number was scoped: only the bound pull request may be written to
+    const { ctx, octokit } = makeCtx({
+      toolState: { issueNumber: 1, untrustedTextReason: "read a comment by @mallory" },
+    });
+    const result = await reportProgress(ctx, { body: "steered" });
+    expect(result.action).toBe("skipped");
+    expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
   it("creates a fresh comment and retargets tool state when none exists", async () => {

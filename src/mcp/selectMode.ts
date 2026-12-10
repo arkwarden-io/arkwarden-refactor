@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import { refreshWritePolicy } from "#app/agents/writePolicy";
 import { formatMcpToolRef } from "#app/external";
+import { isTargetInScope, scopedTarget } from "#app/mcp/scope";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { type AssembledPrompt, assemblePrompt, type Mode } from "#app/modes";
@@ -170,7 +171,11 @@ export function SelectModeTool(ctx: ToolContext) {
       refreshWritePolicy(ctx);
 
       if (selectedMode.name === "Plan") {
-        const issueNumber = params.issue_number ?? ctx.payload.event.issue_number;
+        // the run's scoped issue decides; the agent's own number counts only where a bound run may write
+        const named = params.issue_number;
+        const issueNumber =
+          scopedTarget(ctx) ??
+          (named !== undefined && isTargetInScope(ctx, named) ? named : undefined);
         if (issueNumber !== undefined) {
           const existing = await fetchExistingPlanComment(ctx, issueNumber);
           if (existing !== null) {

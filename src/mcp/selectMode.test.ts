@@ -183,6 +183,23 @@ describe("SelectModeTool", () => {
       );
     });
 
+    it("reads the plan comment of the issue the run is scoped to, not one the agent names", async () => {
+      apiFetchMock.mockResolvedValue(planCommentResponse({ commentId: 9, body: "B" }));
+      const { ctx } = makeCtx({ issueNumber: 7 });
+      await runTool(SelectModeTool(ctx), { mode: "Plan", issue_number: 42 });
+      expect(apiFetchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "/api/repo/octo/repo/issue/7/plan-comment" }),
+      );
+    });
+
+    it("does not bind another issue's plan comment on a run that read outsider text", async () => {
+      apiFetchMock.mockResolvedValue(planCommentResponse({ commentId: 9, body: "B" }));
+      const { ctx, toolState } = makeCtx({ toolState: { untrustedTextReason: "outsider" } });
+      await runTool(SelectModeTool(ctx), { mode: "Plan", issue_number: 42 });
+      expect(apiFetchMock).not.toHaveBeenCalled();
+      expect(toolState.existingPlanCommentId).toBeUndefined();
+    });
+
     it("returns plain Plan guidance when the API has no plan comment", async () => {
       const { ctx, toolState } = makeCtx();
       const result = await runTool(SelectModeTool(ctx), { mode: "Plan", issue_number: 42 });
