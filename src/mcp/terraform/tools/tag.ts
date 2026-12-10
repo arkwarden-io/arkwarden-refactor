@@ -272,7 +272,7 @@ export function TerraformTagTool(ctx: LocalToolContext) {
       "unless `keep_existing` is false. Bounded by the run's allowed_paths BEFORE it writes: refuses if " +
       "any `.tf` terratag would rewrite (`dir`'s own `.tf` files plus every module directory " +
       "`terraform init` recorded) is outside them, outside the workspace, or under `.terraform/`. " +
-      "Needs the directory `terraform init`-ed (call terraform_validate or terraform_plan first) " +
+      "Needs the directory `terraform init`-ed (call terraform_validate first) " +
       "because terratag reads the installed provider schema to know which types take tags. Returns the " +
       "files it changed — verify with terraform_validate before opening the PR.",
     parameters: TerraformTagParams,

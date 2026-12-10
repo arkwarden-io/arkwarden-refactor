@@ -53,11 +53,10 @@ function hasClaudeCodeAuth(): boolean {
   );
 }
 
+// the bearer token only: the agent job holds no cloud credential, so AWS access keys are not
+// a Bedrock credential (validateBedrockSetup names the bearer token when they are all it finds)
 function hasBedrockAuth(): boolean {
-  return (
-    hasEnvVar("AWS_BEARER_TOKEN_BEDROCK") ||
-    (hasEnvVar("AWS_ACCESS_KEY_ID") && hasEnvVar("AWS_SECRET_ACCESS_KEY"))
-  );
+  return hasEnvVar("AWS_BEARER_TOKEN_BEDROCK");
 }
 
 function hasVertexAuth(): boolean {

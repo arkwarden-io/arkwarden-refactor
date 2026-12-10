@@ -57,7 +57,7 @@ export function TerraformGenerateMovedTool(ctx: LocalToolContext) {
         expected_moves,
         hcl,
         note:
-          "paste `hcl` into a root .tf file, then prove the refactor with terraform_equivalence_check (and terraform_plan when cloud creds are available)." +
+          "paste `hcl` into a root .tf file, then prove the refactor with terraform_equivalence_check (and terraform_plan when a plan bundle was supplied)." +
           (instance_keys?.length
             ? ""
             : " If the resource's `count`/`for_each` is moving onto the module call, these blocks are NOT sufficient — re-run with `instance_keys` and `repetition` so each instance is covered."),

@@ -384,7 +384,7 @@ export function computeConfidence(signals: ConfidenceSignals): ConfidenceResult 
   if (signals.costDirection === "increase") capMedium("the fix increases monthly cost");
   if (signals.idempotent === undefined || signals.blastTier === undefined) {
     capMedium(
-      "no terraform plan evidence (no cloud credentials) — idempotency and blast radius unproven",
+      "no terraform plan evidence (no plan bundle was supplied) — idempotency and blast radius unproven",
     );
   }
   if (signals.costDirection === undefined) {

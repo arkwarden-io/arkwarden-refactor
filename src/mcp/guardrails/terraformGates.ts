@@ -995,8 +995,8 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
  *     false there by construction — so the honest marker is its proof of
  *     honesty, and requiring it before the push is what stops a b.4 change
  *     reaching a reviewer with neither a proof nor a disclaimer;
- *   - `refactorReviewedPlan` (b.4's opt-in variant): where read-only credentials
- *     were supplied, the reviewed plan delta replaces the proposed-unproven
+ *   - `refactorReviewedPlan` (b.4's opt-in variant): where a plan bundle
+ *     was supplied, the reviewed plan delta replaces the proposed-unproven
  *     marker — recorded via `terraform_emit_evidence` `reviewed_plan: true`,
  *     which refuses the claim unless a plan actually ran;
  *   - a recorded plan that was PURELY `moved` operations (`lastPlanPureMove`) —
@@ -1326,8 +1326,8 @@ export function assertRefactorProofExists(ctx: GuardrailContext): void {
       "terraform_equivalence_check and reach `equivalent: true` before pushing;\n" +
       "  - a third-party module adoption (b.4) → equivalence is false by construction, so " +
       "call terraform_emit_evidence with `proposed_unproven: true` (and label + banner the PR) " +
-      "before pushing, so the change asserts nothing about runtime — or, where read-only " +
-      "credentials were supplied, run terraform_plan AND record the reviewed-plan outcome via " +
+      "before pushing, so the change asserts nothing about runtime — or, where a plan " +
+      "bundle of this tree was supplied, call terraform_plan AND record the reviewed-plan outcome via " +
       "terraform_emit_evidence `reviewed_plan: true` before pushing.\n" +
       "A plan alone no longer discharges this gate unless it was PURELY `moved` operations " +
       "(refactor_safe: true) — a plan that adds, changes or destroys anything proves the " +

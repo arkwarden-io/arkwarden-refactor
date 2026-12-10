@@ -11,7 +11,7 @@
  *     hard-fails on a single uncovered move: a missed `moved {}` is a silent
  *     destroy/create on live infrastructure (a sin of commission), so the gate
  *     must refuse rather than warn.
- *   - the OPTIONAL stronger proof (cloud creds present): a real `terraform plan`
+ *   - the OPTIONAL stronger proof (a plan bundle supplied): a real `terraform plan`
  *     that is a pure-move plan (`isPureMovePlan` in plan.ts). That is corroboration
  *     layered on top of this floor, never a substitute for it.
  *

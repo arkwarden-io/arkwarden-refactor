@@ -32,7 +32,7 @@ const TerraformEmitEvidenceParams = type({
     "set true when emitting evidence for a behaviour-altering change shipped WITHOUT a plan (a refactor b.4 third-party-module adoption, a module or provider-major bump, a deprecated-pattern migration), so the bundle records the unmissable `proposed — unproven` marker (it asserts nothing about runtime behaviour). Ignored when a keys-free equivalence proof was already recorded this run.",
   ),
   "reviewed_plan?": type("boolean").describe(
-    "refactor b.4 with credentials only: set true when the adoption ships with a REVIEWED PLAN DELTA — terraform_plan must have run this session (refused otherwise), and the bundle records that the claim rests on a human reviewing that plan. This is the marker the push gate accepts in place of an equivalence proof for a behaviour-altering adoption.",
+    "refactor b.4 with a plan bundle only: set true when the adoption ships with a REVIEWED PLAN DELTA — terraform_plan must have reported a plan this session (refused otherwise), and the bundle records that the claim rests on a human reviewing that plan. This is the marker the push gate accepts in place of an equivalence proof for a behaviour-altering adoption.",
   ),
 });
 
@@ -59,7 +59,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       if (reviewed_plan && !session.lastPlanTotals) {
         throw new Error(
           "reviewed_plan: true was passed but NO terraform plan ran this session — a reviewed-plan " +
-            "claim needs the plan it reviews. Run terraform_plan first, or (without credentials) use " +
+            "claim needs the plan it reviews. Call terraform_plan first, or (when it reports no plan) use " +
             "proposed_unproven: true instead.",
         );
       }
