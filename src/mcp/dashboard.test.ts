@@ -123,6 +123,7 @@ describe("UpsertRemediationDashboardTool", () => {
         number: 7,
         body: `state\n${DASHBOARD_MARKER}`,
         labels: [{ name: DASHBOARD_LABEL }],
+        user: { login: "github-actions[bot]", type: "Bot" },
       },
     ];
     const { ctx, create, update } = makeCtx({ existing });
@@ -141,6 +142,32 @@ describe("UpsertRemediationDashboardTool", () => {
     await runTool(UpsertRemediationDashboardTool(ctx), data);
     expect(create).toHaveBeenCalledTimes(1);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it("does not take over a marked issue a person wrote, and files its own", async () => {
+    const existing = [
+      {
+        number: 9,
+        body: `mine\n${DASHBOARD_MARKER}`,
+        user: { login: "mallory", type: "User" },
+      },
+      { number: 10, body: DASHBOARD_MARKER, user: { login: "other-app[bot]", type: "Bot" } },
+    ];
+    const { ctx, create, update } = makeCtx({ existing });
+    await runTool(UpsertRemediationDashboardTool(ctx), data);
+    expect(update).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("redacts a credential a pending item echoes before it is published", async () => {
+    const key = `AKIA${"IOSFODNN7EXAMPLE"}`;
+    const { ctx, create } = makeCtx({ existing: [] });
+    await runTool(UpsertRemediationDashboardTool(ctx), {
+      open_prs: [],
+      pending: [{ title: "x", reason: `found ${key} in main.tf` }],
+    });
+    const sent = create.mock.calls[0]?.[0] as { body: string };
+    expect(sent.body).not.toContain(key);
   });
 
   it("is blocked under push: disabled (read-only)", async () => {

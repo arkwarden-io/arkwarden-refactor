@@ -126,6 +126,21 @@ export function neutralizeEngineSyntax(text: string): string {
 const WORKFLOW_TOKEN_BOT = "github-actions";
 
 /**
+ * Whether an account is one the engine posts as: the ArkWarden app, or the workflow-token bot.
+ * A Bot account only (a person can hold the bare names), and it says nothing about what the
+ * account wrote: text that must be the engine's own also carries its marker.
+ */
+export function isEngineBot(
+  author:
+    | { login?: string | null | undefined; type?: string | null | undefined }
+    | null
+    | undefined,
+): boolean {
+  if (author?.type !== "Bot") return false;
+  return isArkwarden(author.login) || author.login?.replace("[bot]", "") === WORKFLOW_TOKEN_BOT;
+}
+
+/**
  * A review comment the engine wrote: by the ArkWarden app, or by the
  * workflow-token bot when it carries the marker. Another installed bot that
  * repeats user text with the marker in it is not ours, so a "proven" suggestion
