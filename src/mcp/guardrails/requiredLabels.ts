@@ -80,7 +80,16 @@ export async function enforceRequiredPrLabels(
     log.info(`» labelled #${pullNumber} [${required.join(", ")}] from the run's own evidence`);
     return required;
   } catch (error) {
-    await writer.updatePullRequest(pullNumber, { state: "closed" }).catch(() => {});
+    try {
+      await writer.updatePullRequest(pullNumber, { state: "closed" });
+    } catch (closeError) {
+      // neither the label nor the close landed: say so, instead of claiming a close that did not happen
+      throw new Error(
+        `pull request #${pullNumber} is still open and unlabelled: it needs the label(s) ${required.join(", ")} ` +
+          `(the run's evidence requires them), they could not be applied (${errorMessage(error)}) and it ` +
+          `could not be closed either (${errorMessage(closeError)}). Close it by hand, or label it, before it is reviewed.`,
+      );
+    }
     throw new Error(
       `pull request #${pullNumber} was closed again: it needs the label(s) ${required.join(", ")} ` +
         `(the run's evidence requires them) and they could not be applied (${errorMessage(error)}). ` +

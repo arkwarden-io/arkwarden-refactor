@@ -10,7 +10,9 @@ type Session = Record<string, unknown>;
 
 function ctx(session: Session, mode: string | undefined = "Remediate") {
   const addLabels = vi.fn(async (_: unknown) => ({ data: [] }));
-  const update = vi.fn(async (_: unknown) => ({}));
+  const update = vi.fn(async (_: unknown) => ({
+    data: { number: 1, html_url: "https://example.test/pull/1" },
+  }));
   const value = {
     payload: {},
     toolState: { selectedMode: mode, scanSession: session },
@@ -99,6 +101,16 @@ describe("enforceRequiredPrLabels", () => {
       /#7 was closed again.*needs-human.*Resource not accessible/s,
     );
     expect(update).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 7, state: "closed" });
+  });
+
+  it("says the PR is still open and unlabelled when the close fails too", async () => {
+    const { ctx: c, addLabels, update } = ctx({ escalation: { plan: ["stateful replace"] } });
+    addLabels.mockRejectedValueOnce(new Error("secondary rate limit"));
+    update.mockRejectedValueOnce(new Error("HttpError: 502"));
+    const failure = enforceRequiredPrLabels(c, 7);
+    await expect(failure).rejects.toThrow(/#7 is still open and unlabelled/);
+    await expect(failure).rejects.toThrow(/secondary rate limit.*502/s);
+    await expect(failure).rejects.not.toThrow(/was closed again/);
   });
 });
 
