@@ -29,9 +29,11 @@ import {
 } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { createProcessOutputActivityTimeout } from "#app/utils/cloud/activity";
+import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { persistLearnings, seedLearningsFile } from "#app/utils/cloud/learnings";
 import { type RunContextData, resolveRunContextData } from "#app/utils/cloud/runContextData";
+import { markRunTerminalReported } from "#app/utils/cloud/runTerminalStatus";
 import { applyOverrides } from "#app/utils/config/overrides";
 import {
   type ResolvedPayload,
@@ -107,6 +109,15 @@ vi.mock("#app/utils/cloud/activity", () => ({
     stop: vi.fn(),
     forceReject: vi.fn(),
   })),
+}));
+// null is what the real emitter returns when nothing was sent (no run id, no token, capped)
+vi.mock("#app/utils/cloud/activityFeed", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/utils/cloud/activityFeed")>()),
+  emitActivity: vi.fn(() => null),
+}));
+vi.mock("#app/utils/cloud/runTerminalStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/utils/cloud/runTerminalStatus")>()),
+  markRunTerminalReported: vi.fn(),
 }));
 vi.mock("#app/utils/agent/agent", () => ({ resolveAgent: vi.fn() }));
 vi.mock("#app/utils/agent/anthropicFederation", () => ({
@@ -1158,6 +1169,62 @@ describe("main – error path", () => {
     const result = await main();
 
     expect(result).toEqual({ success: false, error: "unknown error occurred" });
+  });
+});
+
+// the post hook stands down only when the engine's own terminal event actually went out.
+// `emitActivity` returns the event's seq, and seq 0 is a sent event, so the check is
+// `!== null`, not truthiness.
+describe("main – closing the activity trail", () => {
+  it.each([
+    ["seq 0", 0, true],
+    ["a later seq", 7, true],
+    ["null (the event was not sent)", null, false],
+  ])(
+    "on success, stands the post hook down only if the completed event was sent: %s",
+    async (_label, seq, marked) => {
+      vi.mocked(emitActivity).mockReturnValue(seq);
+
+      await main();
+
+      expect(emitActivity).toHaveBeenCalledWith(getToolContext(), {
+        phase: "completed",
+        message: expect.any(String),
+      });
+      expect(markRunTerminalReported).toHaveBeenCalledTimes(marked ? 1 : 0);
+    },
+  );
+
+  it.each([
+    ["seq 0", 0, true],
+    ["a later seq", 7, true],
+    ["null (the event was not sent)", null, false],
+  ])(
+    "on a handled failure, stands the post hook down only if the failed event was sent: %s",
+    async (_label, seq, marked) => {
+      vi.mocked(emitActivity).mockReturnValue(seq);
+      agent = makeAgent("opencode", async () => {
+        throw new Error("agent exploded");
+      });
+
+      await main();
+
+      expect(emitActivity).toHaveBeenCalledWith(getToolContext(), {
+        phase: "failed",
+        message: "agent exploded",
+      });
+      expect(markRunTerminalReported).toHaveBeenCalledTimes(marked ? 1 : 0);
+    },
+  );
+
+  it("leaves the trail to the post hook when the run dies before a tool context exists", async () => {
+    vi.mocked(emitActivity).mockReturnValue(1);
+    vi.mocked(setupGit).mockRejectedValueOnce(new Error("git setup failed"));
+
+    await main();
+
+    expect(emitActivity).not.toHaveBeenCalled();
+    expect(markRunTerminalReported).not.toHaveBeenCalled();
   });
 });
 
