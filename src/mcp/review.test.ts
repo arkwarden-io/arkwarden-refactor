@@ -1939,9 +1939,9 @@ describe("CreatePullRequestReviewTool", () => {
       expect((await submit(trustedPr(FULL_SHA), { approved: true }, none, state)).event).toBe(
         "COMMENT",
       );
-      expect((await submit(trustedPr(FULL_SHA), { request_changes: true }, none, state)).event).toBe(
-        "COMMENT",
-      );
+      expect(
+        (await submit(trustedPr(FULL_SHA), { request_changes: true }, none, state)).event,
+      ).toBe("COMMENT");
     });
 
     it("posts a comment, not an approval, when the Cloud policy did not reach the run", async () => {
@@ -1951,9 +1951,9 @@ describe("CreatePullRequestReviewTool", () => {
         "COMMENT",
       );
       // a blocking verdict stays: it can only hold a merge back
-      expect((await submit(trustedPr(FULL_SHA), { request_changes: true }, none, state)).event).toBe(
-        "REQUEST_CHANGES",
-      );
+      expect(
+        (await submit(trustedPr(FULL_SHA), { request_changes: true }, none, state)).event,
+      ).toBe("REQUEST_CHANGES");
     });
 
     it("still approves when the policy rules were delivered", async () => {

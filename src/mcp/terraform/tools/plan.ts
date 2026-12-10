@@ -27,6 +27,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { skipResult } from "#app/mcp/terraform/types";
+import { noteModulesFetched } from "#app/mcp/thirdPartyText";
 import { FEDERATION_ENV_NAMES } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
 import { readRawEnv } from "#app/utils/processEnv";
@@ -109,6 +110,7 @@ export async function planOneRoot(
     creds,
   );
   if (init.missing) return { ran: false, skipReason: "terraform (or tofu) not installed" };
+  noteModulesFetched(absDir);
   if (init.status !== 0) {
     return {
       ran: false,

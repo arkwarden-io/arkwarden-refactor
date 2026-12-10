@@ -243,6 +243,9 @@ export interface ToolState {
   // comment, PR body or review thread read mid-run, or the trigger itself), when it does:
   // it then persists no learnings and writes nothing to GitHub
   untrustedTextReason?: string;
+  // why this run read text a third party wrote that is not a GitHub user (a registry module's
+  // description, a provider's schema): it persists no learnings or PR summary, but pushes
+  thirdPartyTextReason?: string;
   // ids of the comments create_issue_comment posted this session: the run's own,
   // so edit_issue_comment may change them whatever account the token posts as
   ownCommentIds?: Set<number>;

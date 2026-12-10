@@ -6,6 +6,7 @@ import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { thirdPartyTextReason } from "#app/mcp/thirdPartyText";
 import { log } from "#app/utils/cli";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
@@ -115,7 +116,10 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
   // The agent that edited this file read attacker-controlled text (a fork's pull
   // request, a comment from a non-collaborator), and what it writes is served to
   // later runs of the repository. Nothing from such a run is persisted.
-  const untrusted = untrustedTreeReason() ?? ctx.toolState.untrustedTextReason;
+  const untrusted =
+    untrustedTreeReason() ??
+    ctx.toolState.untrustedTextReason ??
+    thirdPartyTextReason(ctx.toolState, ctx.payload?.cwd ?? process.cwd());
   if (untrusted) {
     log.info(`» learnings not saved: ${untrusted}`);
     return;

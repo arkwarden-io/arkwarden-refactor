@@ -6,6 +6,7 @@ import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { thirdPartyTextReason } from "#app/mcp/thirdPartyText";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
@@ -132,7 +133,10 @@ export async function persistSummary(ctx: ToolContext): Promise<void> {
   ctx.toolState.summaryPersistAttempted = true;
   // The snapshot is seeded into the next run on this pull request, so what an agent
   // wrote after reading outsider text must not be stored (as for learnings).
-  const untrusted = untrustedTreeReason() ?? ctx.toolState.untrustedTextReason;
+  const untrusted =
+    untrustedTreeReason() ??
+    ctx.toolState.untrustedTextReason ??
+    thirdPartyTextReason(ctx.toolState, ctx.payload?.cwd ?? process.cwd());
   if (untrusted) {
     log.info(`» pr summary not saved: ${untrusted}`);
     return;

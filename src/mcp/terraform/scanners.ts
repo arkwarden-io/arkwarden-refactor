@@ -88,6 +88,7 @@ import {
   type Severity,
   skipped,
 } from "#app/mcp/terraform/types";
+import { noteModulesFetched } from "#app/mcp/thirdPartyText";
 import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 import { ARKWARDEN_DATA_DIR, bootstrapArkwardenDataDir } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
@@ -220,6 +221,8 @@ function recordInit(dir: string, fingerprint: string, r: RunResult): void {
   // module calls or provider requirements change, and we don't want to re-run
   // it for every scanner call.
   initedDirs.set(dir, fingerprint);
+  // even a failed init may have installed some modules before it stopped
+  noteModulesFetched(dir);
   if (r.status !== 0 && !r.missing) {
     initFailedDirs.set(dir, initErrorOf(r));
     log.info(`» terraform init (for validate) did not complete cleanly — validate may be shallow`);
