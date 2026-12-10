@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.6](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.5...v0.1.6) (2026-12-10)
+
+
+### Features
+
+* **cloud:** report the AI model a run used in run.model ([#90](https://github.com/arkwarden-io/arkwarden-refactor/issues/90)) ([0e9382c](https://github.com/arkwarden-io/arkwarden-refactor/commit/0e9382cde0f032fbf6912540b5a2282330fe079400a3af8a21cc0858d200e63e))
+* **host:** route pull request writes through a host writer, with an Azure DevOps adapter ([#88](https://github.com/arkwarden-io/arkwarden-refactor/issues/88)) ([9f1ad54](https://github.com/arkwarden-io/arkwarden-refactor/commit/9f1ad5463b961e212a71a364b7ba4927327ca207fa6d6146de9c76ca14a9ac00))
+
+
+### Bug Fixes
+
+* **ci:** credit shell reads of the PR diff toward review coverage ([#91](https://github.com/arkwarden-io/arkwarden-refactor/issues/91)) ([e160168](https://github.com/arkwarden-io/arkwarden-refactor/commit/e16016810755578aa9717e7d5c68292430f863a899a83648b5d3d584e856c81e))
+
 ## [0.1.5](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.4...v0.1.5) (2026-12-09)
 
 
