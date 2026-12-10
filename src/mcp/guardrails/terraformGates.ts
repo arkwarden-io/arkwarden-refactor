@@ -792,7 +792,7 @@ const isTerraformSource = (f: string): boolean =>
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
 
 /** do the braces of a file pair up, outside strings, comments and heredocs? */
-function bracesBalance(hcl: string): boolean {
+export function bracesBalance(hcl: string): boolean {
   const code = maskNonCode(hcl);
   let depth = 0;
   for (let i = 0; i < code.length; i++) {
