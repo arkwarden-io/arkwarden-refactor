@@ -16,6 +16,8 @@
  * Nothing in this file reads `process.env`: `selectContainerEnv` takes the
  * environment as an argument, and `loadActionDotenv` takes its target.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { config } from "dotenv";
 import { actionEnv, cloudEnv, runnerEnv } from "#app/utils/processEnv";
@@ -162,4 +164,17 @@ export function selectContainerEnv(env: NodeJS.ProcessEnv): Record<string, strin
  */
 export function loadActionDotenv(actionDir: string, target: NodeJS.ProcessEnv): void {
   config({ path: join(actionDir, ".env"), processEnv: target, quiet: true });
+}
+
+/**
+ * Write the container's `--env-file` (model keys, tokens) where only this user can reach it:
+ * a fresh 0700 directory from `mkdtemp`, so a name another user planted in the shared temp
+ * dir is never opened or followed, and the file itself is created exclusively with mode 0600.
+ * `remove` deletes the whole directory and is safe to call twice.
+ */
+export function writePrivateEnvFile(content: string): { file: string; remove: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "arkwarden-docker-"));
+  const file = join(dir, "env.list");
+  writeFileSync(file, content, { mode: 0o600, flag: "wx" });
+  return { file, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }

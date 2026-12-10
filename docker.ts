@@ -30,11 +30,11 @@
 //
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { platform, tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
+import { platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadActionDotenv, selectContainerEnv } from "#app/utils/dockerEnv";
+import { loadActionDotenv, selectContainerEnv, writePrivateEnvFile } from "#app/utils/dockerEnv";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const actionDir = __dirname;
@@ -322,12 +322,9 @@ function initVolumeOwnership(ctx: { ref: ImageRef; uid: number; gid: number }): 
   );
 }
 
-type EnvParts = { envFile: string; multiLineFlags: string[] };
+type EnvParts = { envFile: string; multiLineFlags: string[]; remove: () => void };
 
 function buildEnvParts(env: NodeJS.ProcessEnv): EnvParts {
-  const dir = join(tmpdir(), "arkwarden-docker");
-  mkdirSync(dir, { recursive: true });
-  const envFile = join(dir, `env-${process.pid}-${Date.now()}.list`);
   const lines: string[] = [];
   const multiLineFlags: string[] = [];
   for (const [key, value] of Object.entries(selectContainerEnv(env))) {
@@ -339,8 +336,8 @@ function buildEnvParts(env: NodeJS.ProcessEnv): EnvParts {
       lines.push(`${key}=${value}`);
     }
   }
-  writeFileSync(envFile, `${lines.join("\n")}\n`, { mode: 0o600 });
-  return { envFile, multiLineFlags };
+  const { file, remove } = writePrivateEnvFile(`${lines.join("\n")}\n`);
+  return { envFile: file, multiLineFlags, remove };
 }
 
 function buildSshFlags(home: string | undefined): string[] {
@@ -459,16 +456,20 @@ function main(): void {
     runArgs.push("node", script, ...rest);
   }
 
+  // Ctrl-C reaches this process as well as the container. With no handler node dies on the
+  // spot and the env file (model keys, tokens) stays behind; a handler lets spawnSync return
+  // and the `finally` run. The `exit` hook covers any other way out.
+  const keepAlive = (): void => {};
+  process.on("SIGINT", keepAlive);
+  process.on("SIGTERM", keepAlive);
+  process.on("exit", envParts.remove);
+
   let exitCode = 1;
   try {
     const result = spawnSync("docker", runArgs, { stdio: "inherit" });
     exitCode = result.status ?? 1;
   } finally {
-    try {
-      unlinkSync(envParts.envFile);
-    } catch {
-      // best-effort; tmpdir is GC'd by the OS regardless.
-    }
+    envParts.remove();
   }
   process.exit(exitCode);
 }
