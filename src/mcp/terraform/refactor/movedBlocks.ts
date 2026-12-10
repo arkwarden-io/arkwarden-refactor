@@ -15,7 +15,7 @@
  * Pure: HCL in, blocks out; blocks in, HCL out.
  */
 
-import { matchBraceBody } from "#app/mcp/terraform/hcl";
+import { maskNonCode, matchBraceBody } from "#app/mcp/terraform/hcl";
 import { normaliseAddress, stripModuleHops } from "#app/mcp/terraform/refactor/addresses";
 
 export interface MovedBlock {
@@ -38,9 +38,11 @@ export interface MovedBlock {
 export function parseMovedBlocks(hcl: string): MovedBlock[] {
   const out: MovedBlock[] = [];
   const re = /(?:^|\n)\s*moved\s*\{/g;
+  // a commented-out or heredoc'd `moved` block relocates nothing
+  const masked = maskNonCode(hcl);
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
-  while ((m = re.exec(hcl)) !== null) {
+  while ((m = re.exec(masked)) !== null) {
     const braceStart = hcl.indexOf("{", m.index);
     if (braceStart === -1) break;
     const body = matchBraceBody(hcl, braceStart);

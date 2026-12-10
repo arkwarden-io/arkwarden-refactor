@@ -4,7 +4,7 @@ import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { MODULE_HEADER, unquoteLabel } from "#app/mcp/terraform/hcl";
+import { MODULE_HEADER, maskNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { log } from "#app/utils/cli";
 
 /**
@@ -465,8 +465,10 @@ export function isExactVersion(version: string | null | undefined): boolean {
  * (git modules), so a git-pinned module isn't reported as unpinned. `declaredIn`
  * is filled by the caller; here it's "".
  */
-export function parseModuleBlocks(hcl: string): ModuleBlock[] {
+export function parseModuleBlocks(text: string): ModuleBlock[] {
   const out: ModuleBlock[] = [];
+  // comments and heredoc bodies blanked (offsets unchanged): a commented-out call is not a call
+  const hcl = maskNonCode(text);
   const re = new RegExp(MODULE_HEADER, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
