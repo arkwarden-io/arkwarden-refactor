@@ -33,6 +33,8 @@ export default defineConfig({
       "src/utils/normalizeEnv.test.ts",
       "src/utils/agent/agent.test.ts",
       "src/utils/setup/setup.test.ts",
+      // checks out real shallow clones and chdirs into each, which worker threads refuse
+      "src/mcp/checkout.git.test.ts",
     ],
   },
 });
