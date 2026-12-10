@@ -33,7 +33,20 @@
     "src/mcp/terraform/deltaSummary.ts",
     "src/mcp/reviewDedup.ts",
     "src/mcp/reviewCommentLimit.ts",
-    "src/mcp/reviewMarkers.ts"
+    "src/mcp/reviewMarkers.ts",
+    "src/mcp/outsiderText.ts",
+    "src/mcp/outsiderGuard.ts",
+    "src/mcp/scope.ts",
+    "src/mcp/untrustedContent.ts",
+    "src/utils/config/triggerTrust.ts",
+    "src/utils/config/baseRefConfig.ts",
+    "src/mcp/shellNetworkPolicy.ts",
+    "src/mcp/shellNetwork.ts",
+    "src/mcp/shellEgressProxy.ts",
+    "src/mcp/workspaceCredentials.ts",
+    "src/agents/writePolicy.ts",
+    "src/utils/github/pullRequestEvent.ts",
+    "src/utils/github/triggererPermission.ts"
   ],
   "thresholds": {
     "high": 80,
