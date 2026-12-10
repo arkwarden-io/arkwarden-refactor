@@ -346,6 +346,32 @@ describe("phase 4 — the job's own deadline", () => {
     handles.activityTimeout?.stop();
   });
 
+  it("aborts the agent's signal once the deadline ends the run, so a stranded agent spawns nothing", async () => {
+    const now = Date.now();
+    vi.mocked(resolveJobDeadline).mockResolvedValueOnce({
+      atMs: now + 18 * MINUTE,
+      timeoutMinutes: 20,
+      startedAtMs: now - 3 * MINUTE,
+      startedFrom: "runner-process",
+    });
+    const handles = freshHandles();
+    const params = makeParams({
+      handles,
+      payload: { timeout: "1h" } as unknown as ResolvedPayload,
+      agent: makeAgent(() => new Promise(() => {})),
+    });
+
+    const run = runAgentWithWatchdogs(params);
+    const assertion = expect(run).rejects.toThrow(/^run stopped ahead of the job/);
+    await vi.advanceTimersByTimeAsync(0);
+    const signal = runCtx?.signal;
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(18 * MINUTE);
+    await assertion;
+    expect(signal?.aborted).toBe(true);
+    handles.activityTimeout?.stop();
+  });
+
   it("leaves the run timer alone when the deadline cannot be found", async () => {
     const handles = freshHandles();
     const params = makeParams({ handles, agent: makeAgent(async () => ({ success: true })) });

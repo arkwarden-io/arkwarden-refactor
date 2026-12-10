@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleepMock } from "node:timers/promises";
 import { modelAliases } from "@arkwarden/models/catalog";
 import { CostQuotaExceededError } from "@arkwarden/models/costQuota";
 import { TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
@@ -1601,6 +1602,33 @@ describe("claude.run", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBe("invalid x-api-key");
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("spawns nothing more once the run has ended during the backoff", async () => {
+    spawnMock.mockReset();
+    const ended = new AbortController();
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    // the sleep is instant in these tests; the run ends while the loop is "waiting"
+    vi.mocked(sleepMock).mockImplementationOnce(async () => {
+      ended.abort();
+    });
+
+    const result = await claude.run(makeRunCtx({ signal: ended.signal }));
+
+    expect(result.success).toBe(false);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start a resume when the run had already ended", async () => {
+    spawnMock.mockReset();
+    const ended = new AbortController();
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    ended.abort();
+
+    const result = await claude.run(makeRunCtx({ signal: ended.signal }));
+
+    expect(result.success).toBe(false);
     expect(spawnMock).toHaveBeenCalledTimes(1);
   });
 

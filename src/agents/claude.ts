@@ -1921,7 +1921,11 @@ export const claude = agent({
     // One re-mint per 401: a token the Cloud keeps refusing (the org is over its cap, the
     // run token was revoked) must not be retried again and again.
     let authRetried = false;
+    // The run's timer or the job deadline may fire while this loop is stranded in a backoff;
+    // nothing is spawned after that, since the MCP server is gone and the checkout is not ours.
+    const runEnded = () => ctx.signal?.aborted === true;
     for (const delayMs of TRANSIENT_RESUME_RETRY_DELAYS_MS) {
+      if (runEnded()) break;
       const authRetry = result.authFailure === true && !authRetried;
       if (
         result.success ||
@@ -1954,9 +1958,13 @@ export const claude = agent({
         log.info(
           `» transient provider failure (${result.error ?? "unknown"}) — resuming session ${resumeSessionId} in ${Math.round(delayMs / 1000)}s`,
         );
-        await sleep(delayMs);
+        await sleep(delayMs, undefined, ctx.signal ? { signal: ctx.signal } : undefined).catch(
+          () => {},
+        );
+        if (runEnded()) break;
         await refreshManagedProxyToken();
         await refreshAnthropicFederationToken();
+        if (runEnded()) break;
       }
       const attempt = await runClaude({
         ...runParams,
@@ -2000,6 +2008,7 @@ export const claude = agent({
       );
     }
     if (
+      !runEnded() &&
       shouldRunGraceTurn({
         stopReason: result.stopReason,
         hasReserve: graceQuotas != null,

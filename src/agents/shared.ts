@@ -218,6 +218,12 @@ export interface AgentRunContext {
    * IGNORED, rather than force-exiting a run mid-salvage.
    */
   onTurnRecovered?: (() => void) | undefined;
+  /**
+   * Aborted when the run's timer, the job deadline or the activity watchdog has ended the run
+   * (the race has already rejected and the children are killed). A harness that loops must
+   * not start another process, or wake from a backoff and spawn one, once it is aborted.
+   */
+  signal?: AbortSignal | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
   /** called with each orchestrator tool call's output once it succeeds */
   onToolResult?: ((event: AgentToolResultEvent) => void) | undefined;

@@ -250,7 +250,11 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     log.info("» inner activity safety net stood down — turn recovered");
   };
 
+  // Aborted once the race below rejects: the stranded agent must not spawn another process.
+  const runEnded = new AbortController();
+
   const agentPromise = params.agent.run({
+    signal: runEnded.signal,
     payload: params.payload,
     resolvedModel: params.resolvedModel,
     mcpServerUrl: params.mcpServerUrl,
@@ -311,12 +315,18 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
   // `--notimeout`. The activity watchdog bounds idleness either way, and the
   // stranded-promise handling that keeps a lost race from killing the process
   // mid-cleanup lives with the race itself.
-  const result = await raceAgentRun({
-    agentPromise,
-    activityTimeout,
-    timeout: params.payload.timeout,
-    jobDeadline,
-  });
+  let result: AgentResult;
+  try {
+    result = await raceAgentRun({
+      agentPromise,
+      activityTimeout,
+      timeout: params.payload.timeout,
+      jobDeadline,
+    });
+  } catch (error) {
+    runEnded.abort();
+    throw error;
+  }
 
   return { result };
 }
