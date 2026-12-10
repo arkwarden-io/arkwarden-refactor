@@ -287,6 +287,16 @@ describe("GitHubClient", () => {
       expect(client.pushUrl("fork/r")).toBe("https://github.com/fork/r.git");
     });
 
+    it("derives the fork's remote URL from GITHUB_SERVER_URL on an Enterprise Server run", () => {
+      vi.stubEnv("GITHUB_SERVER_URL", "https://ghe.example.com/");
+      try {
+        const { client } = setup();
+        expect(client.pushUrl("fork/r")).toBe("https://ghe.example.com/fork/r.git");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("reports what it can do", () => {
       const { capabilities } = setup().client;
       expect(capabilities).toMatchObject({
