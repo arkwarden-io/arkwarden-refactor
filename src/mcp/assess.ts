@@ -7,7 +7,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
   type BaselineDelta,
   baselineDelta,
-  loadBaselineWithMeta,
+  loadBaselineWithMetaForRun,
 } from "#app/mcp/terraform/baseline";
 import {
   applyScannerAvailability,
@@ -673,8 +673,10 @@ export async function runAssessmentPipeline(
   const scorecard = buildAssessment(open, crosswalk, verification, suppressed, effectiveScope);
 
   // Run-to-run delta vs the committed baseline checkpoint (the engine's own
-  // reference point); null when no baseline exists — nothing to compare against.
-  const baseline = loadBaselineWithMeta(cwd);
+  // reference point); null when no baseline exists — nothing to compare against. On a pull request
+  // build it is the target branch's, never the one the PR wrote.
+  const { baseline, note: baselineNote } = loadBaselineWithMetaForRun(cwd);
+  if (baselineNote) log.warning(`» ${baselineNote}`);
   const delta = baseline
     ? { delta: baselineDelta(open, baseline.keys), since: baseline.created }
     : null;
