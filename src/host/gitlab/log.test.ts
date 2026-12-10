@@ -19,10 +19,12 @@ function logger() {
 }
 
 describe("neutralizeControl", () => {
-  it("removes the sequence that makes a section marker work, and nothing else", () => {
+  it("removes every escape that isn't a colour code, so no section marker survives", () => {
     const fake = `before${ESC}[0Ksection_start:1700000000:fake[collapsed=true]\r${ESC}[0Kheader`;
     expect(neutralizeControl(fake)).not.toContain(`${ESC}[0K`);
-    expect(neutralizeControl(`${ESC}[K${ESC}[0K`)).toBe("");
+    expect(neutralizeControl(`${ESC}[K${ESC}[0K`)).toBe("[K[0K");
+    expect(neutralizeControl(`${ESC}${ESC}[0K[0Ksection_start:1:x`)).not.toContain(ESC);
+    expect(neutralizeControl(`${ESC}[${ESC}[0K0K`)).not.toContain(ESC);
     expect(neutralizeControl(`${ESC}[31mred${ESC}[0m`)).toBe(`${ESC}[31mred${ESC}[0m`);
   });
 });
@@ -41,7 +43,7 @@ describe("GitLabLog", () => {
     log.setSecret("glpat-secret");
     log.setSecret("");
     log.info(`token glpat-secret ${ESC}[0Ksection_end:1:x`);
-    expect(lines[0]).toBe("token [masked] section_end:1:x");
+    expect(lines[0]).toBe("token [masked] [0Ksection_end:1:x");
   });
 
   it("writes outputs as a dotenv file with underscore names", () => {

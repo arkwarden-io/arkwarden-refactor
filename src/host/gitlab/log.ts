@@ -9,18 +9,22 @@ import type { CiLog } from "#app/host/types";
  * plain lines and writes outputs to a dotenv file the job publishes as `artifacts:reports:dotenv`
  * (docs.gitlab.com/ci/yaml, read 2026-12-10): later jobs that `needs:` this one get each line as a
  * variable. The one in-band control a job log does have is the collapsible-section marker
- * (`ESC[0K` then `section_start:` or `section_end:`); {@link neutralizeControl} removes the
- * `ESC[0K` that makes a marker work, so scanned text cannot fake or close a section.
+ * (`ESC[0K` then `section_start:` or `section_end:`); {@link neutralizeControl} removes every escape
+ * byte but those of colour codes, so scanned text cannot fake or close a section.
  */
 
 /** The file the outputs go to, relative to the project directory. The template publishes it. */
 export const OUTPUTS_FILE = "arkwarden.env";
 
-const CLEAR_LINE = new RegExp(`${String.fromCharCode(27)}\\[0?K`, "g");
+const ESC = String.fromCharCode(27);
 
-/** Removes the sequence the runner needs in front of a section marker. */
+// Every ESC byte except one that starts a colour code (`ESC[<digits;>m`). One pass is enough:
+// removing a byte cannot make a new ESC, and a kept ESC is followed by `[...m`, never by `K`.
+const UNSAFE_ESC = new RegExp(`${ESC}(?!\\[[0-9;]*m)`, "g");
+
+/** Removes every escape byte but those of colour codes, so no section marker can survive. */
 export function neutralizeControl(text: string): string {
-  return text.replace(CLEAR_LINE, "");
+  return text.replace(UNSAFE_ESC, "");
 }
 
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
