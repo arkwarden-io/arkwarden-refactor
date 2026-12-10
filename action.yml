@@ -89,6 +89,9 @@ inputs:
   protected_paths:
     description: "Terraform remediation: comma-separated globs the fixer must NEVER auto-modify (e.g. prod state, data-store modules). A push that touched any matching file is blocked — the inverse of allowed_paths. Default: none."
     required: false
+  allowed_labels:
+    description: "Comma- or newline-separated label names the add_labels tool may add, on top of the labels the engine itself sets (needs-human, proposed-unproven, arkwarden-self-heal-attempt-N). A label can trigger the repository's own automation (a merge bot, a workflow on `labeled`), so any other label is refused unless named here. Exact names, matched case-sensitively. Action input only: not read from .arkwarden.yml. Default: none."
+    required: false
   autonomy_threshold:
     description: "Terraform remediation: minimum severity at which a SECURITY finding is escalated to human review (needs-human label) rather than auto-fixed (critical|high|medium|low|info). A high blast radius always escalates. Default: high."
     required: false

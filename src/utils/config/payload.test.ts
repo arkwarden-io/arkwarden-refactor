@@ -742,6 +742,22 @@ describe("resolvePayload — review_comment_limit", () => {
   });
 });
 
+describe("resolvePayload — allowed_labels", () => {
+  it("is unset by default", () => {
+    setInputs({});
+    expect(resolvePayload("x", makeRepoSettings()).allowedLabels).toBeUndefined();
+  });
+
+  it("reads a comma or newline list from the Action input", () => {
+    setInputs({ allowed_labels: "ready-to-merge, area/infra\nautomerge\n" });
+    expect(resolvePayload("x", makeRepoSettings()).allowedLabels).toEqual([
+      "ready-to-merge",
+      "area/infra",
+      "automerge",
+    ]);
+  });
+});
+
 describe("resolvePayload — path globs this dialect reads literally", () => {
   it("warns about each unsupported glob and still returns the list as written", () => {
     const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
@@ -1102,6 +1118,15 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
   };
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it("is not read from the repository's config file, which the scanned ref can edit", () => {
+    // not a config-file key: naming it there stops the run rather than widening the labels
+    withConfig("allowed_labels:\n  - automerge");
+    setInputs({});
+    expect(() => resolvePayload("x", makeRepoSettings())).toThrow(
+      /unrecognised key "allowed_labels"/,
+    );
   });
 
   it("uses the file value when the matching input is unset", () => {
