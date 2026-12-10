@@ -594,10 +594,9 @@ a CycloneDX SBOM (`arkwarden.cdx.json`) alongside a signed build-provenance atte
 detached **Ed25519** signature (`arkwarden.cdx.json.sig`, public key + fingerprint in the sibling
 `.sig.json`) so the inventory is verifiable offline with only the public key — the same primitive as
 `arkwarden-refactor verify-evidence`. The guardrail surface itself is covered by the unit and contract
-suites, gated on every PR. A Stryker mutation-testing workflow that would prove those tests
-actually CATCH a broken guardrail exists but is **not currently running** — Stryker does not yet
-support TypeScript 7 (see `.github/workflows/mutation.yml`), so it is parked rather than pinned to
-an old toolchain that would report a score without earning it.
+suites, gated on every PR. A Stryker mutation-testing workflow (`.github/workflows/mutation.yml`)
+runs weekly to check those tests actually CATCH a broken guardrail. Its score is not yet claimed as
+a control: see the non-claim in `ASSURANCE_CASE.md` section 4.
 
 ---
 

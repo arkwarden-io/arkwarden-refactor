@@ -12,21 +12,21 @@ Conventional-Commit prefixes DERIVE the version — merging the release PR on `m
 cuts the tag, publishes to npm via OIDC trusted publishing, and moves the `vN` /
 `vN.M` float tags. Never hand-edit `version` in package.json, `CHANGELOG.md` or
 `.release-please-manifest.json`; release-please owns all three. Consumers pin
-`@v0.3` (the MINOR float) — pre-1.0 a breaking change bumps the minor, so `@v0`
-would drag them across breaking changes. Only the dogfood workflow uses `@main`.
+`@v0.1` (the MINOR float; a `v0` float exists too) — pre-1.0 a breaking change bumps the minor, so `@v0`
+would drag them across breaking changes. The dogfood workflow runs the Action as `uses: ./`
+(the checked-out commit), never `@main`. The release's `build` job (install, build, SBOM, pack) has
+read-only scopes; only `publish` holds the OIDC capability and it runs no install or build.
 Dependencies come from **Dependabot** (`.github/dependabot.yml`), not Renovate.
 Required secrets/PATs and the recovery lever for stuck releases: `docs/RELEASING.md`.
 
-**`biome lint` is enforced in CI; the FORMATTER is not yet.** The tree was reformatted
-in #136, so `biome ci` no longer reports hundreds of
-formatting errors (`.gitattributes` sets `eol=lf`, so a CRLF checkout is not the
-cause of any). Until CI runs `biome ci`, format only what you changed.
+**`biome ci` (`pnpm lint:ci`) is enforced in CI, formatting included.** `.gitattributes` sets
+`eol=lf`, so a CRLF checkout is not a cause of formatting errors. Format only what you changed;
+never run a tree-wide formatter.
 
-**Pins that must actually pin.** The Dockerfile's scanner installers default to
-floating-latest and take their version out-of-band: tflint reads `$TFLINT_VERSION`
-from the ENVIRONMENT (it must be `export`ed onto the child), trivy takes the tag as a
-trailing positional arg, checkov needs `==`. Pinning the install SCRIPT is not
-pinning the TOOL. A build-time assertion now fails the image if any tool resolves
+**Pins that must actually pin.** The Dockerfile installs node, gh, terraform, tflint and trivy from
+release assets with a pinned version AND a sha256 check, never `curl | sh` (the test rejects a
+script pipe); checkov needs `==`. Fetching a pinned URL is not always pinning the TOOL (a floating
+installer silently yields latest), so a build-time assertion fails the image if any tool resolves
 off-pin; keep it. `.github/workflows/docker-build.yml` builds the image when the Dockerfile changes, and `test/dockerfileToolPins.test.ts` keeps its versions equal to the CI workflows and the README template.
 
 **Shared code lives in `../arkwarden-packages` (`@arkwarden/*`).** Import it DIRECTLY, by
@@ -116,8 +116,9 @@ develop against unreleased package changes, temporarily flip a specifier back to
   After a release, `pnpm docs:ui-inputs` also moves the UI's `ACTION_REF` pin to the
   new tag's commit (see `docs/RELEASING.md`).
 
-**Mutation testing.** Both configs cover the same twenty-six security-critical modules
-(≈7 500 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's
+**Mutation testing.** Both configs cover the same forty-four security-critical source
+files (forty `mutate` entries; the guardrails glob is five files). The first forty-four-file run is
+unmeasured: the thirty-one files before it were ≈7 500 mutants, and `mutation.yml`'s timeout was raised for the growth. `tsconfigFile` names a file that does not exist in both, because Stryker's
 tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
 `vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;
 the report is in `reports/mutation/`.

@@ -74,8 +74,8 @@ that is worth reporting too.
 
 Releases are cut from `main` by the release workflow. Each one is a `vX.Y.Z`
 tag with a GitHub Release (the signed SBOM attached), the same version published
-to npm as `arkwarden`, and two float tags moved onto it: `vX` and `vX.Y`.
-Workflows normally pin the minor float, `@v0.3` — before 1.0 a breaking change
+to npm as `@arkwarden/refactor`, and two float tags moved onto it: `vX` and `vX.Y`.
+Workflows normally pin the minor float, `@v0.1` today — before 1.0 a breaking change
 bumps the minor, so `@v0` would carry a workflow across one. The
 [README](README.md#versioning-and-pinning) sets out the pinning trade-offs.
 
@@ -126,7 +126,8 @@ It does **not** inventory anything the lockfile does not pin:
 - the agent CLIs' contents. Claude Code and opencode appear as the npm packages
   the lockfile pins, but what those packages contain, such as Claude Code's
   prebuilt native binary, is not broken down;
-- the Docker image's base (`ubuntu:24.04`) and its OS packages, the GitHub
+- the repository's local dogfooding Docker image (it is not shipped): its base
+  (`ubuntu:26.04`) and OS packages, the GitHub
   runner image, or the Node.js runtime the action runs on;
 - Terraform providers and modules fetched while scanning a repository.
 
