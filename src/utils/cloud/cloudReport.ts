@@ -427,6 +427,16 @@ type ReportFinding =
       [K in Exclude<keyof ConcernFinding, keyof CloudOnlyFinding>]?: undefined;
     });
 
+/**
+ * The AI model the run resolved, capped to the contract's `run_model` limit; absent when the
+ * run named none (a scan-only run, or a harness that picked nothing). The harnesses write the
+ * model they actually ran back onto `toolState.model`, auto-selected picks included.
+ */
+function runModelOf(model: string | undefined): string | undefined {
+  const name = model?.trim();
+  return name ? capWire(name, WIRE_CAPS.run_model) : undefined;
+}
+
 /** Build the `/report` request body from the finished run's tool state. Exported
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
@@ -532,6 +542,7 @@ export function buildReportBody(toolState: ToolState) {
       // this run belongs to the repo's posture rather than to a pull request.
       pr_number: prNumber,
       trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
+      model: runModelOf(toolState.model),
       status: "success" as const,
       // The engine crosswalk revision each finding's `compliance[]` was computed
       // against — stamped so a historical run's verdicts stay reproducible after
@@ -552,7 +563,7 @@ export function buildReportBody(toolState: ToolState) {
  * and must not replace the repository's snapshot or posture with it. The mode
  * is named explicitly: any other mode takes the Cloud's full repository path.
  */
-export function buildReviewReportBody(review: ReviewBlock) {
+export function buildReviewReportBody(review: ReviewBlock, model?: string) {
   const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   return {
     commit_sha: runnerEnv.GITHUB_SHA || undefined,
@@ -563,6 +574,7 @@ export function buildReviewReportBody(review: ReviewBlock) {
       mode: "terraformcodereview",
       pr_number: pullRequestNumber(runnerEnv.GITHUB_REF),
       trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
+      model: runModelOf(model),
       status: "success" as const,
       engine_crosswalk_version: ENGINE_CROSSWALK_VERSION,
       review,
@@ -603,7 +615,9 @@ export async function reportToCloud(input: {
   try {
     // Inside the try: a throw here (e.g. malformed concern) must surface as a
     // visible warning, not unwind into finalizeSuccessRun's catch and vanish.
-    const body = review ? buildReviewReportBody(review) : buildReportBody(input.toolState);
+    const body = review
+      ? buildReviewReportBody(review, input.toolState.model)
+      : buildReportBody(input.toolState);
 
     // One key for this report, generated ONCE and resent on every attempt — that
     // is the whole mechanism. The Cloud recognises the resend and answers from the

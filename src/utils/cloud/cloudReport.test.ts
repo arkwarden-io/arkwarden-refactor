@@ -192,6 +192,17 @@ describe("buildReportBody", () => {
     expect(body.run.engine_crosswalk_version).toBe(ENGINE_CROSSWALK_VERSION);
   });
 
+  it("reports the model the run used, and omits it when none resolved", () => {
+    const withModel = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], model: " anthropic/claude-opus-5-5 " }),
+    );
+    expect(withModel.run.model).toBe("anthropic/claude-opus-5-5");
+    for (const model of [undefined, "", "  "]) {
+      const body = buildReportBody(toolState({ lastScanConcerns: [concern()], model }));
+      expect(body.run.model).toBeUndefined();
+    }
+  });
+
   it("drops a URL-only remediation_hint (keeping it as doc_url) but preserves a text hint", () => {
     // Checkov's `guideline` is a docs URL, not guidance: it must surface as `doc_url`
     // (via ruleDocUrl), never as a bare-URL `remediation_hint` the dashboard renders
@@ -887,6 +898,29 @@ describe("review runs — PR-scoped report", () => {
     expect(body.findings).toEqual([]);
     expect(body).not.toHaveProperty("posture");
     expect(body.run).toMatchObject({ mode: "terraformcodereview", pr_number: 42, review: block });
+    expect(body.run.model).toBeUndefined();
+  });
+
+  it("names the model on a review report, and posts it on the wire", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const block = buildReviewBlock(reviewState());
+    expect(
+      buildReviewReportBody(block as NonNullable<typeof block>, "openai/gpt-6-sol").run,
+    ).toMatchObject({
+      model: "openai/gpt-6-sol",
+    });
+    const fetchMock = stubFetch();
+    const state = reviewState();
+    state.model = "openai/gpt-6-sol";
+    await reportToCloud({
+      toolState: state,
+      repo: { owner: "acme", name: "infra" },
+      apiToken: "akw_x",
+    });
+    const posted = JSON.parse(
+      String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body),
+    );
+    expect(posted.run.model).toBe("openai/gpt-6-sol");
   });
 
   it("posts the review report even when the agent ran no scan of its own", async () => {

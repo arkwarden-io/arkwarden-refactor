@@ -244,6 +244,7 @@ describe("report wire contract — emitted body", () => {
         cloudFindings: CLOUD,
         selectedMode: "Remediate",
         remediationPrsOpened: 1,
+        model: "anthropic/claude-opus-5-5",
       }),
     );
   }
@@ -260,6 +261,32 @@ describe("report wire contract — emitted body", () => {
     for (const key of Object.keys(widestBody().run)) {
       expect(allowed.has(key), `report.run key "${key}" is not in the contract`).toBe(true);
     }
+  });
+
+  it("emits the model the run resolved, which the contract declares", () => {
+    expect(contract.fields.run).toContain("model");
+    expect(widestBody().run.model).toBe("anthropic/claude-opus-5-5");
+  });
+
+  it("caps the run model at the contract limit, in the full report and the review report", () => {
+    const long = `anthropic/${"m".repeat(500)}`;
+    const full = buildReportBody(toolState({ lastScanConcerns: [concern()], model: long }));
+    expect(full.run.model?.length).toBe(contract.limits.run_model);
+    const review = buildReviewReportBody(
+      {
+        gate: null,
+        introduced: 0,
+        resolved: 0,
+        unchanged: 0,
+        introduced_findings: [],
+        comments_posted: 0,
+        comments_withheld: 0,
+        suggestions_proven: 0,
+        suggestions_unproven: 0,
+      } as unknown as Parameters<typeof buildReviewReportBody>[0],
+      long,
+    );
+    expect(review.run.model?.length).toBe(contract.limits.run_model);
   });
 
   it("emits no finding key the Cloud schema does not carry", () => {
