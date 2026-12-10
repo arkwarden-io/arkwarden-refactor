@@ -558,3 +558,72 @@ export function movedAddresses(plan: PlanFile): { address: string; previousAddre
   }
   return out;
 }
+
+/**
+ * The action a plan file's `change.actions` list amounts to, in the vocabulary the
+ * event stream uses (`create`, `update`, `delete`, `replace`); undefined when the
+ * entry changes no live infrastructure.
+ *
+ * Terraform spells a replacement as `["delete","create"]` (or `["create","delete"]`
+ * under `create_before_destroy`). An action list this does not recognise reads as
+ * the worst thing it could be: anything naming `delete` is destructive, so a
+ * Terraform that grows a new action never turns a destroy into "nothing".
+ */
+function changeActionOf(actions: readonly string[]): string | undefined {
+  const deletes = actions.includes("delete");
+  const creates = actions.includes("create");
+  if (deletes && creates) return "replace";
+  if (deletes) return "delete";
+  if (creates) return "create";
+  if (actions.includes("update")) return "update";
+  return undefined;
+}
+
+/**
+ * A {@link PlanSummary} from `terraform show -json` output, the shape the gates
+ * already read from the event stream ([[parseTerraformPlanJson]]).
+ *
+ * The plan FILE is what a credentials job can hand over redacted ([[redactPlan]]),
+ * and the event stream is not kept anywhere: this derives the same counts from the
+ * file so a verdict reached from a handed-over plan and one reached from a plan run
+ * in-process are the same verdict. The totals follow `change_summary`: a replace is
+ * one add and one remove. Data sources, reads, no-ops and forgets change no
+ * infrastructure and stay out of `changed`; a relocation (`previous_address`) is
+ * listed in `moved`, and a resource moved AND edited appears in both, as the stream
+ * reports it.
+ *
+ * It is a parse, not a claim: callers that need the document to BE a plan check
+ * `formatVersion` first (an empty one is not `terraform show -json` output).
+ */
+export function summaryFromPlanFile(plan: PlanFile): PlanSummary {
+  let add = 0;
+  let change = 0;
+  let destroy = 0;
+  const changed: PlanSummary["changed"] = [];
+  const destructive: PlanSummary["destructive"] = [];
+  const moved: PlanSummary["moved"] = [];
+  for (const rc of plan.resourceChanges) {
+    if (rc.mode !== "managed") continue;
+    if (rc.previousAddress !== null) {
+      moved.push({ address: rc.address, previousAddress: rc.previousAddress });
+    }
+    const action = changeActionOf(rc.actions);
+    if (action === undefined) continue;
+    changed.push({ address: rc.address, action });
+    if (action === "create" || action === "replace") add++;
+    if (action === "update") change++;
+    if (action === "delete" || action === "replace") {
+      destroy++;
+      destructive.push({ address: rc.address, action });
+    }
+  }
+  return {
+    add,
+    change,
+    destroy,
+    changed,
+    destructive,
+    hasDestroyOrReplace: destructive.length > 0,
+    moved,
+  };
+}
