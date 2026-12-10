@@ -16,9 +16,15 @@ Three gated stages on every push to `main`:
 2. **verify** — asserts the tag matches `package.json`. The tests are not
    re-run here: merging the release PR is a push to `main`, so test.yml already
    runs its full gate set on the released SHA.
-3. **publish** — build, SBOM (signed), npm publish via **OIDC trusted
-   publishing** (no npm token exists anywhere), attach SBOM to the Release,
-   move the `vN` / `vN.M` float tags consumers pin.
+3. **build** then **publish** — `build` has read-only scopes: it installs, builds,
+   generates and signs the SBOM and packs the tarball, then hands everything over as
+   an artifact with a checksum passed as a job output. `publish` (the only job with
+   the OIDC and attestation capability) runs no install and no build: it verifies the
+   checksums, attests the tarball and the release assets, publishes that exact tarball
+   to npm via **OIDC trusted publishing** (no npm token exists anywhere), attaches the
+   SBOM to the Release and moves the `vN` / `vN.M` float tags consumers pin. A float
+   tag only moves forward: it is left alone when the released tag is not the newest in
+   its line.
 
 ## After a release: move the web app's Action pin
 
@@ -88,10 +94,12 @@ gh workflow run release.yml --repo arkwarden-io/arkwarden-refactor -f tag=vX.Y.Z
 It runs verify + publish at that tag using the workflow from `main` (a plain
 re-run would use the tagged commit's possibly-broken workflow — that
 distinction has mattered). `verify` refuses anything that is not a `vX.Y.Z` tag
-reachable from `main` with a GitHub Release, and `publish` builds the SHA `verify`
-approved, so a branch or an unreleased tag cannot be published through the lever. The publish is idempotent: a version npm already has
+reachable from `main` with a GitHub Release, and `build` builds the SHA `verify`
+approved (`publish` ships what it produced), so a branch or an unreleased tag cannot be published through the lever. The publish is idempotent: a version npm already has
 is skipped, the SBOM re-attaches with `--clobber`, and the float tags move via
-the PAT (they usually target a non-HEAD commit in recovery — see above).
+the PAT (they usually target a non-HEAD commit in recovery — see above) but only
+when the tag you re-drive is the newest in its line, so recovering an older release
+cannot roll `v0` / `v0.N` back.
 
 ## Consuming `@arkwarden/*` (public npm)
 
