@@ -28,11 +28,15 @@
 // Memoized at module scope so the two consumers
 // (`selectFallbackModelIfNeeded` + `autoSelectModel`) share one shell-out.
 
-import { spawnSync } from "node:child_process";
+import { type SpawnSyncReturns, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { getModelEnvVars } from "@arkwarden/models/catalog";
 import { log } from "#app/utils/cli";
-import { liveEnv } from "#app/utils/processEnv";
+import { DENIED_OVERRIDE_NAMES } from "#app/utils/config/overrides";
+import { envWithout, runnerEnv } from "#app/utils/processEnv";
 
 /**
  * Anthropic credentials that ONLY claude-code can present. opencode's anthropic
@@ -70,12 +74,25 @@ function readModels(cliPath: string): Set<string> {
   // `validateAgentApiKey` instead of letting an empty set read as "you have no
   // key". `stdio` also keeps that stderr out of the job log, which
   // execFileSync leaked to the parent once per capture.
-  const result = spawnSync(cliPath, ["models"], {
-    encoding: "utf-8",
-    timeout: 30_000,
-    env: liveEnv(),
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  //
+  // SECURITY: this runs on the host, before any trust gate, so it must not execute anything
+  // the checked-out tree supplies. It runs from an empty engine-owned directory (opencode
+  // finds `.opencode/**` plugins and `opencode.json` from its cwd, and the checkout is not
+  // on that path), with project config switched off, and without the secrets the engine
+  // itself holds (GitHub and OIDC tokens): provider keys stay, they are what it lists by.
+  const scratch = mkdtempSync(join(runnerEnv.RUNNER_TEMP || tmpdir(), "arkwarden-models-"));
+  let result: SpawnSyncReturns<string>;
+  try {
+    result = spawnSync(cliPath, ["models"], {
+      encoding: "utf-8",
+      timeout: 30_000,
+      cwd: scratch,
+      env: { ...envWithout([...DENIED_OVERRIDE_NAMES]), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
   if (result.status !== 0) {
     // a timeout or spawn failure kills the child before it writes stderr, so
     // `result.error` carries the only reason there is. without folding it in,
