@@ -4,6 +4,7 @@ import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
 import {
   type BaselineDelta,
   baselineDelta,
@@ -357,10 +358,10 @@ function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
   );
   lines.push("");
   for (const w of waivers) {
-    const loc = w.line !== null ? `\`${w.file}:${w.line}\`` : `\`${w.file}\``;
+    const loc = codeSpan(w.line !== null ? `${w.file}:${w.line}` : w.file);
     const expiry = w.expires ? `expires ${w.expires}` : "no expiry";
     lines.push(
-      `- ${severityEmoji(w.severity)} \`${w.rule_id}\` — ${loc} — ${w.reason} ` +
+      `- ${severityEmoji(w.severity)} ${codeSpan(w.rule_id)} — ${loc} — ${neutralizeCapped(w.reason)} ` +
         `(source: ${w.source}, ${expiry})`,
     );
   }
@@ -472,8 +473,10 @@ export function renderAssessmentMarkdown(
     lines.push("### Top risks");
     lines.push("");
     for (const r of s.top_risks) {
-      const loc = r.line !== null ? `\`${r.file}:${r.line}\`` : `\`${r.file}\``;
-      lines.push(`- ${severityEmoji(r.severity)} \`${r.rule_id}\` — ${loc} — ${r.evidence}`);
+      const loc = codeSpan(r.line !== null ? `${r.file}:${r.line}` : r.file);
+      lines.push(
+        `- ${severityEmoji(r.severity)} ${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
+      );
     }
     lines.push("");
   }
