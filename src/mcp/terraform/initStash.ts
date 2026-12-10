@@ -32,7 +32,7 @@ import {
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fencedScratchDir } from "#app/mcp/terraform/fencedScratch";
+import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
 
 const TERRAFORM_DIR = ".terraform";
 const LOCK_FILE = ".terraform.lock.hcl";

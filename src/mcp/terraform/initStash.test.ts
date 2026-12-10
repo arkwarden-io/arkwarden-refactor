@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const scratch = vi.hoisted(() => ({ made: undefined as string | undefined, base: "" }));
-vi.mock("#app/mcp/terraform/fencedScratch", () => ({
+vi.mock("#app/utils/setup/fencedScratch", () => ({
   fencedScratchDir: (prefix: string) => {
     if (scratch.made === "none") return undefined;
     scratch.made = mkdtempSync(join(scratch.base, prefix));

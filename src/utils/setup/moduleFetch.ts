@@ -17,14 +17,16 @@
  *
  * SSH / deploy-key sources (`git::ssh://…` / `git::git@host:…`) are a separate
  * transport: `module_fetch_ssh_key` supplies a private key, which — unlike the
- * token — MUST exist as a file for `ssh -i`. We write it 0600 into the run's
- * tmpdir (wiped at run end), never the home dir or a committed path, and point a
- * scoped `GIT_SSH_COMMAND` at it. Both credentials can apply in one run (HTTPS
+ * token — MUST exist as a file for `ssh -i`. We write it 0600 into a directory
+ * the agent's shell cannot read (the engine data dir; removed at exit), never the
+ * home dir or a committed path, and point a scoped `GIT_SSH_COMMAND` at it. Only a
+ * runner that has no such directory falls back to the run's tmpdir. Both credentials can apply in one run (HTTPS
  * token for `git::https`, SSH key for `git::ssh`); they're independent env.
  */
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runnerEnv } from "#app/utils/processEnv";
+import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
 
 /**
  * Dedicated subdirectory (relative to the run's tmpdir) that holds module-fetch
@@ -130,6 +132,19 @@ export function buildModuleFetchSshEnv(
   };
 }
 
+let keyHome: string | null | undefined;
+
+/** where the key goes: a private directory out of the agent shell's reach, made once and
+ *  removed at exit; `fallback` (the run's tmpdir) only where there is no such place. */
+function sshKeyHome(fallback: string): string {
+  if (keyHome === undefined) {
+    keyHome = fencedScratchDir("iw-modkey-") ?? null;
+    const made = keyHome;
+    if (made) process.once("exit", () => rmSync(made, { recursive: true, force: true }));
+  }
+  return keyHome ?? fallback;
+}
+
 /**
  * Resolve the module-fetch git env for a run, or undefined when neither a
  * `module_fetch_token` (HTTPS) nor a `module_fetch_ssh_key` (SSH) was supplied
@@ -147,7 +162,9 @@ export function resolveModuleFetchEnv(
   if (token) Object.assign(env, buildModuleFetchGitEnv(token, moduleFetchHosts()));
   const sshKey = payload.moduleFetchSshKey?.trim();
   if (sshKey && opts.sshKeyDir) {
-    Object.assign(env, buildModuleFetchSshEnv(sshKey, opts.sshKeyDir, opts.writeKey));
+    // an injected writer picks its own place; the real one never writes under `sshKeyDir`
+    const keyDir = opts.writeKey ? opts.sshKeyDir : sshKeyHome(opts.sshKeyDir);
+    Object.assign(env, buildModuleFetchSshEnv(sshKey, keyDir, opts.writeKey));
   }
   return Object.keys(env).length > 0 ? env : undefined;
 }

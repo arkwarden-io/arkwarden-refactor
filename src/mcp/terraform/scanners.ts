@@ -25,7 +25,6 @@ import {
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
 import { DEFAULT_SHELL_NETWORK_HOSTS } from "#app/mcp/shellNetworkPolicy";
 import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
-import { fencedScratchDir } from "#app/mcp/terraform/fencedScratch";
 import { relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { matchBraceBody, RESOURCE_HEADER, skipNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
@@ -96,6 +95,7 @@ import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import { isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
+import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
 
 // dirs already `terraform init`-ed this process, each with the module calls and
 // provider requirements it was initialised for, so repeated scans don't re-init
