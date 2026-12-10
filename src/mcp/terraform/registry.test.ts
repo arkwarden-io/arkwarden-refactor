@@ -140,6 +140,31 @@ describe("fetchModuleDetail", () => {
     ).resolves.toMatchObject({ status: "ok", module: { version: "5.0.0" } });
   });
 
+  it("refuses an address or a version that climbs out of the modules endpoint", async () => {
+    stubFetch(() => {
+      throw new Error("no fetch expected for a traversing address");
+    });
+    for (const source of [
+      "acme/../aws",
+      "../v2/modules",
+      "acme/vpc/..",
+      "./acme/vpc/aws",
+      "acme/vp%2Fc/aws",
+      "acme/vpc?x=1/aws",
+      "app.terraform.io/acme/../aws",
+    ]) {
+      await expect(fetchModuleDetail(source)).resolves.toEqual({
+        status: "unsupported_source",
+        module: null,
+      });
+    }
+    for (const version of ["..", "."]) {
+      await expect(
+        fetchModuleDetail("terraform-aws-modules/vpc/aws", { version }),
+      ).resolves.toMatchObject({ status: "not_found", module: null });
+    }
+  });
+
   it("strips a leading registry.terraform.io host (public default)", async () => {
     stubFetch((url) => {
       expect(url).toContain("/v1/modules/terraform-aws-modules/vpc/aws");

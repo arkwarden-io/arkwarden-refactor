@@ -186,6 +186,57 @@ describe("runValidate (injected scanners)", () => {
     expect(result.validate_incomplete).toBe(true);
     expect(result.init_failed).toEqual([{ root: "env/dev", error }]);
   });
+  describe("paths and a tflint that did not run", () => {
+    const base = (over: Partial<ValidateScanners> = {}): ValidateScanners => ({
+      scanFmt: async () =>
+        ran("terraform-fmt", [fmtConcern("modules/a/main.tf"), fmtConcern("env/b.tf")]),
+      scanValidate: async () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanTflint: async () => ran("tflint", []),
+      collectProviderRequirements: () => [],
+      initFailures: () => [],
+      checkArgumentsAgainstSchema: () => ({ checked: false, unknown_arguments: [] }),
+      ...over,
+    });
+
+    it("limits the fmt and lint concerns to the paths asked for (a glob, a file or a directory)", async () => {
+      for (const paths of [["modules/**/*.tf"], ["modules/a/main.tf"], ["modules"]]) {
+        const result = await runValidate(makeCtx(), base(), paths);
+        expect(result.remaining_issues.map((c: Concern) => c.location.file)).toEqual([
+          "modules/a/main.tf",
+        ]);
+      }
+      const all = await runValidate(makeCtx(), base());
+      expect(all.remaining_issues).toHaveLength(2);
+    });
+
+    it("does not pass when tflint was asked for and did not run", async () => {
+      const reason = "tflint not installed";
+      const scanners = base({
+        scanFmt: async () => ran("terraform-fmt", []),
+        scanTflint: async () => ({
+          source: "tflint",
+          ran: false,
+          skipped_reason: reason,
+          concerns: [],
+        }),
+      });
+      const result = await runValidate(makeCtx(), scanners);
+      expect(result.passed).toBe(false);
+      expect(result.tflint_not_run).toBe(reason);
+    });
+
+    it("still passes when tflint is switched off by the operator", async () => {
+      const ctx = makeCtx();
+      (ctx.payload as { toolsEnabled: unknown }).toolsEnabled = parseToolSelection("all,-tflint");
+      const result = await runValidate(
+        ctx,
+        base({ scanFmt: async () => ran("terraform-fmt", []) }),
+      );
+      expect(result.passed).toBe(true);
+      expect(result.tflint_not_run).toBeUndefined();
+    });
+  });
+
   it("threads the tools_network egress directive into tflint (same posture as terraform_scan)", async () => {
     // regression guard: validate used to call scanTflint(cwd) bare, spawning
     // tflint (and its network-fetching --init) with OPEN egress under

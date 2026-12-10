@@ -624,7 +624,7 @@ describe("TerraformValidateTool", () => {
     expect(result.untrusted_data).toBe(UNTRUSTED_DATA_NOTICE);
   });
 
-  it("degrades green when no tool is installed, still reporting pinned providers", async () => {
+  it("does not pass when tflint is not installed, but still reports pinned providers", async () => {
     const cwd = makeDir({
       "versions.tf": versionsTf,
       "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n',
@@ -636,7 +636,9 @@ describe("TerraformValidateTool", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      passed: true,
+      // a lint pass that never ran is not a clean one
+      passed: false,
+      tflint_not_run: "tflint not installed",
       checks_ran: [],
       remaining_issues: [],
       schema_checked: false,
