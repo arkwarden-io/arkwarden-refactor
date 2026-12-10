@@ -285,7 +285,13 @@ privileges with `setpriv --no-new-privs --clear-groups`, so `sudo` and `su` cann
 namespace. The native file tools are denied the runner's `$GITHUB_STATE`, `$GITHUB_ENV` and `$GITHUB_PATH` files,
 `$RUNNER_TEMP`, and Terraform state files (`*.tfstate` and its backups), and in the Claude harness
 the private keys and credential files in the runner's home (SSH keys, cloud CLI credentials, `gh`,
-Docker and package-manager tokens). OpenCode's file tools cannot leave the project directory at all.
+Docker and package-manager tokens). The native write tools are also refused the engine's own files, in
+**every** mode and not only the guarded ones: the hook scripts, the gate and its settings, the write policy, the agent
+CLI's configuration trees in the run's temp dir, the package-manager shim directory and the Action's own code (with the
+runner's `_actions` cache). Claude gets this as managed-settings denies (the CLI ignores permission rules from
+`--settings` in CI) and the PreToolUse gate refuses the same paths, symlinks and `..` resolved, whatever the write
+policy says; OpenCode gets it as `edit` denies and in its gate plugin. OpenCode's file tools may reach `/tmp` (its
+run directory is there), so that fence is what keeps them off the plugin and the policy file.
 
 The sandbox does not trust `PATH` to find its own programs. `sudo`, `env`, `unshare`, `bash`, `setpriv`,
 `mount` and `umount` are looked up once in root-owned directories (`/usr/sbin`, `/usr/bin`, `/sbin`,

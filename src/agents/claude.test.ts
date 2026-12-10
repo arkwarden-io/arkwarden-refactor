@@ -366,6 +366,49 @@ describe("buildManagedSettings", () => {
     expect(sandbox.filesystem.denyRead).toEqual(["/proc", "/sys", path]);
   });
 
+  it("denies every native write tool the engine's own files and the agent's config trees, in the managed layer", () => {
+    // allowManagedPermissionRulesOnly makes the CLI ignore the flag-settings rules in CI, and the
+    // PreToolUse write gate only restricts the guarded modes: the managed layer must carry this
+    const tmpdir = "/home/runner/work/_temp/arkwarden-x";
+    const deny = denyRules(
+      buildManagedSettings({
+        ctx: { tmpdir } as unknown as AgentRunContext,
+        stopHookPath: `${tmpdir}/arkwarden-stop-hook.sh`,
+        pretoolGateScriptPath: `${tmpdir}/arkwarden-pretool-gate.mjs`,
+      }),
+    );
+    for (const tool of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) {
+      for (const file of [
+        "arkwarden-stop-hook.sh",
+        "arkwarden-pretool-gate.mjs",
+        "arkwarden-claude-settings.json",
+        "arkwarden-write-policy.json",
+      ]) {
+        expect(deny).toContain(`${tool}(/${tmpdir}/${file})`);
+      }
+      expect(deny).toContain(`${tool}(/${tmpdir}/.claude/**)`);
+      expect(deny).toContain(`${tool}(/${tmpdir}/.config/opencode/**)`);
+      expect(deny).toContain(`${tool}(/${tmpdir}/.claude.json)`);
+      expect(deny).toContain(`${tool}(/${tmpdir}/pm-bin/**)`);
+    }
+  });
+
+  it("leaves the agent's own files in the temp dir writable", () => {
+    const tmpdir = "/home/runner/work/_temp/arkwarden-x";
+    const deny = denyRules(
+      buildManagedSettings({
+        ctx: { tmpdir } as unknown as AgentRunContext,
+        stopHookPath: null,
+        pretoolGateScriptPath: `${tmpdir}/arkwarden-pretool-gate.mjs`,
+      }),
+    );
+    // a prefix rule such as `arkwarden-*` would take the summary and learnings with it
+    expect(deny.filter((rule) => rule.includes("arkwarden-*"))).toEqual([]);
+    for (const file of ["arkwarden-summary.md", "arkwarden-learnings.md"]) {
+      expect(deny.filter((rule) => rule.includes(file))).toEqual([]);
+    }
+  });
+
   it("locks managed-only permission rules and hooks", () => {
     const settings = buildSettings();
     expect(settings.allowManagedPermissionRulesOnly).toBe(true);

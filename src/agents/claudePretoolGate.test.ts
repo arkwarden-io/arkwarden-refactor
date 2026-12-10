@@ -9,7 +9,14 @@ it("gives every gate hook a timeout long enough for a cold start on a loaded run
   }
 });
 
-import { mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -399,5 +406,129 @@ describe("gate hook hardening", () => {
     });
     expect(status).toBe(2);
     expect(readFileSync(victim, "utf8")).toBe("#!/bin/sh\n");
+  });
+});
+
+// The write policy only restricts the guarded modes, and a native Write to a file the engine
+// runs with the run's secrets is command execution in every mode. The gate refuses those paths
+// whatever the policy says.
+describe("engine-owned paths", () => {
+  function setup(policy: Record<string, unknown> | null) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "arkwarden-owned-")));
+    const home = join(root, "home");
+    const repo = join(root, "repo");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    mkdirSync(repo);
+    const stopHook = join(home, "arkwarden-stop-hook.sh");
+    writeFileSync(stopHook, "#!/bin/sh\n");
+    const policyPath = join(home, "arkwarden-write-policy.json");
+    if (policy) writeFileSync(policyPath, JSON.stringify({ root: repo, ...policy }));
+    const owned = [stopHook, join(home, ".claude"), join(root, "action")];
+    const scriptPath = join(root, "gate.mjs");
+    writeFileSync(
+      scriptPath,
+      buildClaudePretoolGateSource(["push_branch"], policyPath, undefined, owned),
+    );
+    return { root, home, repo, stopHook, scriptPath };
+  }
+
+  function run(scriptPath: string, cwd: string, tool: string, input: Record<string, unknown>) {
+    const result = spawnSync(process.execPath, [scriptPath], {
+      input: JSON.stringify({ cwd, tool_name: tool, tool_input: input }),
+      encoding: "utf8",
+    });
+    return { status: result.status ?? -1, stderr: result.stderr ?? "" };
+  }
+
+  const MODES: Array<[string, Record<string, unknown> | null]> = [
+    ["no policy published", null],
+    ["a policy with no mode", { mode: "" }],
+    [
+      "a guarded mode that allows every path",
+      { mode: "Remediate", allowed: ["**"], protected: [], vendored: [] },
+    ],
+  ];
+
+  for (const [label, policy] of MODES) {
+    describe(label, () => {
+      it("refuses a write to a harness file", () => {
+        const { stopHook, repo, scriptPath } = setup(policy);
+        for (const tool of ["Write", "Edit", "MultiEdit"]) {
+          const { status, stderr } = run(scriptPath, repo, tool, { file_path: stopHook });
+          expect(status).toBe(2);
+          expect(stderr).toContain("engine-owned");
+        }
+      });
+
+      it("refuses a write anywhere under an owned directory, and under one not yet created", () => {
+        const { home, root, repo, scriptPath } = setup(policy);
+        for (const target of [
+          join(home, ".claude", "settings.json"),
+          join(home, ".claude", "new", "deep.json"),
+          join(root, "action", "dist", "entry.js"),
+        ]) {
+          expect(run(scriptPath, repo, "Write", { file_path: target }).status).toBe(2);
+        }
+        expect(
+          run(scriptPath, repo, "NotebookEdit", {
+            notebook_path: join(home, ".claude", "n.ipynb"),
+          }).status,
+        ).toBe(2);
+      });
+
+      it("refuses a relative path and a dot-dot path that reach one", () => {
+        const { stopHook, repo, scriptPath } = setup(policy);
+        expect(
+          run(scriptPath, repo, "Write", { file_path: "../home/arkwarden-stop-hook.sh" }).status,
+        ).toBe(2);
+        expect(
+          run(scriptPath, repo, "Write", {
+            file_path: join(repo, "x", "..", "..", "home", "arkwarden-stop-hook.sh"),
+          }).status,
+        ).toBe(2);
+        expect(stopHook).toContain("arkwarden-stop-hook.sh");
+      });
+
+      it("refuses a write through a symlink in the checkout that leads to one", () => {
+        const { stopHook, home, repo, scriptPath } = setup(policy);
+        symlinkSync(stopHook, join(repo, "hook-link"));
+        symlinkSync(join(home, ".claude"), join(repo, "cfg"));
+        expect(run(scriptPath, repo, "Write", { file_path: join(repo, "hook-link") }).status).toBe(
+          2,
+        );
+        expect(
+          run(scriptPath, repo, "Write", { file_path: join(repo, "cfg", "a.json") }).status,
+        ).toBe(2);
+      });
+
+      it("still lets the agent write its own files, next to the harness's, and in the checkout", () => {
+        const { home, repo, scriptPath } = setup(policy);
+        const inPolicy = policy?.mode === "Remediate" ? "main.tf" : "notes.txt";
+        expect(run(scriptPath, repo, "Write", { file_path: join(repo, inPolicy) }).status).toBe(0);
+        // a guarded mode's own path policy keeps writes inside the checkout; that is not this fence
+        if (policy?.mode === "Remediate") return;
+        expect(
+          run(scriptPath, repo, "Write", { file_path: join(home, "arkwarden-summary.md") }).status,
+        ).toBe(0);
+        expect(
+          run(scriptPath, repo, "Write", { file_path: join(home, "arkwarden-learnings.md") })
+            .status,
+        ).toBe(0);
+      });
+    });
+  }
+
+  it("refuses a case variant of an owned path", () => {
+    const { home, repo, scriptPath } = setup(null);
+    expect(
+      run(scriptPath, repo, "Write", { file_path: join(home, ".CLAUDE", "settings.json") }).status,
+    ).toBe(2);
+  });
+
+  it("does not fence a sibling whose name merely starts like an owned one", () => {
+    const { home, repo, scriptPath } = setup(null);
+    expect(
+      run(scriptPath, repo, "Write", { file_path: join(home, ".claude-notes.md") }).status,
+    ).toBe(0);
   });
 });

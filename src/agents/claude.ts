@@ -37,7 +37,6 @@ import { type RunTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/t
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
-  harnessTmpdirWriteDenyClaude,
   runnerHomeReadDenyClaude,
   runnerHomeWriteDenyClaude,
 } from "@arkwarden/sandbox/nativeFsDenies";
@@ -53,10 +52,13 @@ import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
   CLAUDE_FLAG_SETTINGS_FILENAME,
+  CLAUDE_HARNESS_ROOT_FILES,
   CLAUDE_PRETOOL_GATE_FILENAME,
   CLAUDE_STOP_HOOK_FILENAME,
+  CLAUDE_WRITE_TOOL_NAMES,
 } from "#app/agents/claudePretoolGate";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import { engineOwnedPaths, engineOwnedWriteDenyClaude } from "#app/agents/engineOwnedPaths";
 import { startGateServer } from "#app/agents/gateServer";
 import {
   announceSubagentDispatch,
@@ -302,6 +304,25 @@ function logWebFetchRefusals(logPath: string): void {
   }
 }
 
+/**
+ * Everything the native write tools must never reach in a Claude run, in every mode: the
+ * harness's own files in the run's temp dir, the agent CLI's config trees there, and the
+ * action's own code (see engineOwnedPaths.ts). The gate script refuses them and the managed
+ * settings deny them, from this one list.
+ */
+function claudeEngineOwnedPaths(ctx: AgentRunContext): string[] {
+  const { tmpdir } = ctx;
+  if (!tmpdir) return [];
+  return engineOwnedPaths({
+    tmpdir,
+    files: [
+      ...CLAUDE_HARNESS_ROOT_FILES.map((name) => join(tmpdir, name)),
+      writePolicyPath(tmpdir),
+      webFetchRefusalLogPath(tmpdir),
+    ],
+  });
+}
+
 function writePretoolGateAssets(
   ctx: AgentRunContext,
   stopHookPath?: string,
@@ -312,19 +333,28 @@ function writePretoolGateAssets(
   const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
   writeHarnessFile(
     scriptPath,
-    buildClaudePretoolGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir), {
-      hosts: webFetchHostsOf(ctx),
-      refusalLogPath: webFetchRefusalLogPath(ctx.tmpdir),
-    }),
+    buildClaudePretoolGateSource(
+      ctx.subagentDeniedTools,
+      writePolicyPath(ctx.tmpdir),
+      {
+        hosts: webFetchHostsOf(ctx),
+        refusalLogPath: webFetchRefusalLogPath(ctx.tmpdir),
+      },
+      claudeEngineOwnedPaths(ctx),
+    ),
     0o755,
   );
   const settingsPath = join(ctx.tmpdir, CLAUDE_FLAG_SETTINGS_FILENAME);
   const settings = buildClaudePretoolGateSettings(scriptPath, CLAUDE_EXEC_TOOL_DENY_RULES);
-  // the harness-owned tmpdir files (this gate script, the Stop hook, the
-  // write-policy JSON) are executed/re-read during the run, so a native write
-  // to any of them is command execution — deny in the flag settings too so
-  // non-CI runs (no managed settings) carry the same fence.
-  settings.permissions.deny.push(...harnessTmpdirWriteDenyClaude(ctx.tmpdir, "arkwarden-"));
+  // the harness-owned files (this gate script, the Stop hook, the write-policy JSON, the
+  // agent's config trees, the action's code) are executed or re-read during the run, so a
+  // native write to any of them is command execution. Denied here for non-CI runs (no managed
+  // settings); in CI `allowManagedPermissionRulesOnly` makes the CLI ignore these flag rules,
+  // so the same list is in buildManagedSettings and in the gate script above. Exact names, not
+  // an `arkwarden-*` prefix: the agent's own summary and learnings files carry that prefix.
+  settings.permissions.deny.push(
+    ...engineOwnedWriteDenyClaude(claudeEngineOwnedPaths(ctx), CLAUDE_WRITE_TOOL_NAMES),
+  );
   if (stopHookPath) {
     // register the Stop hook here as well as in managed settings: in CI
     // `allowManagedHooksOnly` filters this flag-settings copy (no double
@@ -1561,6 +1591,11 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(runnerEnv.HOME),
+        // what the engine and the agent CLI run with the run's secrets: the hook and gate
+        // scripts, the CLI's config trees, the action's own code. The tmpdir fence used to
+        // live only in the flag settings, which allowManagedPermissionRulesOnly makes the CLI
+        // ignore here, and the PreToolUse write gate allows every write outside the guarded modes.
+        ...engineOwnedWriteDenyClaude(claudeEngineOwnedPaths(params.ctx), CLAUDE_WRITE_TOOL_NAMES),
         // private keys and credential files in the runner home (ssh, cloud CLIs,
         // gh, docker, package-manager tokens). canonical: nativeFsDenies.
         ...runnerHomeReadDenyClaude(runnerEnv.HOME),

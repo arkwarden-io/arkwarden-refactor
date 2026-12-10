@@ -2079,7 +2079,15 @@ describe("opencode.run", () => {
     const permission = JSON.parse(spawnOptions.env.OPENCODE_PERMISSION ?? "{}") as {
       external_directory: Record<string, string>;
       read: Record<string, string>;
+      edit: Record<string, string>;
     };
+    // the gate plugin, the write policy and the CLI's config trees are never written natively,
+    // whatever mode runs: the run's tmpdir is under /tmp, which external_directory allows
+    expect(permission.edit[`${ctx.tmpdir}/.config/opencode`]).toBe("deny");
+    expect(permission.edit[`${ctx.tmpdir}/.config/opencode/*`]).toBe("deny");
+    expect(permission.edit[join(ctx.tmpdir, "arkwarden-write-policy.json")]).toBe("deny");
+    expect(permission.edit[`${ctx.tmpdir}/.opencode/*`]).toBe("deny");
+    expect(permission.edit[`${ctx.tmpdir}/arkwarden-summary.md`]).toBeUndefined();
     expect(permission.external_directory["*"]).toBe("deny");
     expect(permission.external_directory["/tmp/*"]).toBe("allow");
     // native reads stay open except Terraform state (and the runner's own files)

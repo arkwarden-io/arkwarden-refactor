@@ -29,19 +29,19 @@ let pluginCopies = 0;
 
 type Hook = (input: object, output: object) => Promise<void>;
 
-async function opencodeHook(): Promise<Hook> {
+async function opencodeHook(source: string = pluginSource): Promise<Hook> {
   // a fresh module per call so the first-seen orchestrator session starts clean
   pluginCopies += 1;
   const pluginPath = join(dir, `gate-${pluginCopies}.ts`);
-  writeFileSync(pluginPath, pluginSource);
+  writeFileSync(pluginPath, source);
   const plugin = (await import(pathToFileURL(pluginPath).href)) as {
     default: () => Promise<{ "tool.execute.before": Hook }>;
   };
   return (await plugin.default())["tool.execute.before"];
 }
 
-function runClaude(payload: Record<string, unknown>): Outcome {
-  const result = spawnSync(process.execPath, [claudeScript], {
+function runClaude(payload: Record<string, unknown>, script: string = claudeScript): Outcome {
+  const result = spawnSync(process.execPath, [script], {
     input: JSON.stringify(payload),
     encoding: "utf8",
   });
@@ -50,8 +50,11 @@ function runClaude(payload: Record<string, unknown>): Outcome {
   return { allow: false, message: result.stderr.trimEnd() };
 }
 
-async function runOpencode(calls: Array<{ input: object; output?: object }>): Promise<Outcome> {
-  const hook = await opencodeHook();
+async function runOpencode(
+  calls: Array<{ input: object; output?: object }>,
+  source?: string,
+): Promise<Outcome> {
+  const hook = await opencodeHook(source);
   for (const [index, call] of calls.entries()) {
     try {
       await hook(call.input, call.output ?? {});
@@ -165,5 +168,44 @@ describe("the gate answers the same through both runtimes' adapters", () => {
         { input: { tool: "webfetch", sessionID: "orchestrator" }, output: { args: { url } } },
       ]),
     ).toEqual({ allow: true });
+  });
+});
+
+describe("engine-owned paths are refused through both runtimes, with no policy published", () => {
+  const owned = join(dir, "owned");
+  const stopHook = join(owned, "arkwarden-stop-hook.sh");
+  const claudeOwned = join(dir, "gate-owned.mjs");
+  writeFileSync(claudeOwned, buildClaudePretoolGateSource(DENIED, policyPath, undefined, [owned]));
+  const pluginOwned = buildOpencodeSubagentGateSource(DENIED, policyPath, undefined, [owned]);
+
+  it("refuses the orchestrator's native write with the same message", async () => {
+    const claude = runClaude(
+      { tool_name: "Write", tool_input: { file_path: stopHook } },
+      claudeOwned,
+    );
+    const opencode = await runOpencode(
+      [
+        SEAT,
+        {
+          input: { tool: "write", sessionID: "orchestrator" },
+          output: { args: { filePath: stopHook } },
+        },
+      ],
+      pluginOwned,
+    );
+    expect(claude.allow).toBe(false);
+    expect(opencode).toEqual(claude);
+    expect((claude as { message: string }).message).toContain("engine-owned path");
+  });
+
+  it("refuses a patch that names one, and lets a patch elsewhere through", async () => {
+    const patch = (file: string) => ({
+      input: { tool: "patch", sessionID: "orchestrator" },
+      output: { args: { patchText: `*** Begin Patch\n*** Update File: ${file}\n*** End Patch` } },
+    });
+    expect((await runOpencode([SEAT, patch(stopHook)], pluginOwned)).allow).toBe(false);
+    expect(await runOpencode([SEAT, patch(join(dir, "elsewhere.tf"))], pluginOwned)).toEqual({
+      allow: true,
+    });
   });
 });

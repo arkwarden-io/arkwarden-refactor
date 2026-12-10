@@ -71,6 +71,7 @@ import {
 } from "@opencode-ai/sdk/v2";
 import { Agent, fetch as undiciFetch } from "undici";
 import { CallCapExceededError, type RunCallCap } from "#app/agents/callCap";
+import { engineOwnedEditDenyOpencode, engineOwnedPaths } from "#app/agents/engineOwnedPaths";
 import {
   announceSubagentDispatch,
   cancelTodosOnProgressReport,
@@ -1574,6 +1575,13 @@ export const opencode = agent({
     // the agent's HOME is a fresh tmpdir with no model cache: seed the live catalogue
     // there too, or its server starts on the snapshot compiled into the binary
     await seedModelsCatalog(openCodeCacheHome(liveEnv(), homeEnv.HOME));
+    // what the native write tools must never reach, in any mode: the gate plugin and the
+    // agent's config trees under the tmpdir, the write policy, the action's own code. Enforced
+    // by the `edit` permission below and by the gate plugin itself (engineOwnedPaths.ts).
+    const ownedPaths = engineOwnedPaths({
+      tmpdir: ctx.tmpdir,
+      files: [writePolicyPath(ctx.tmpdir)],
+    });
     // install the subagent gate into opencode's auto-discovered plugin dir
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
@@ -1584,6 +1592,7 @@ export const opencode = agent({
         ctx.subagentDeniedTools,
         writePolicyPath(ctx.tmpdir),
         webFetchHostsOf(ctx),
+        ownedPaths,
       ),
     );
     // the gate imports nothing: do not make the first request wait for opencode to install
@@ -1626,6 +1635,7 @@ export const opencode = agent({
         "*": "allow",
         ...GIT_NATIVE_WRITE_DENY_OPENCODE,
         ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
+        ...engineOwnedEditDenyOpencode(ownedPaths),
       },
     });
 
