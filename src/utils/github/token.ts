@@ -100,8 +100,9 @@ type ResolveTokensParams = {
   /**
    * Whether the git token may carry the `workflows` permission (default true). It is the
    * permission that lets a push touch `.github/workflows`, so it is withheld from a run
-   * whose thread an outsider wrote: the agent's git credential must not be able to plant
-   * a workflow that runs with the repository's secrets.
+   * whose thread an outsider wrote, and from one whose operator did not name a workflow path in
+   * `allowed_paths`: the agent's git credential must not be able to plant a workflow that runs
+   * with the repository's secrets.
    */
   workflows?: boolean;
 };

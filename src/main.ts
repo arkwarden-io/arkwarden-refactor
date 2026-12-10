@@ -6,6 +6,7 @@ import { startGitAuthServer } from "@arkwarden/ci/gitAuthServer";
 import { errorMessage } from "@arkwarden/core/errors";
 import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { PRODUCT_SLUG } from "#app/brand";
+import { operatorAllowsWorkflowPaths } from "#app/mcp/guardrails/paths";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
@@ -112,10 +113,14 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
 
   // resolve tokens first — acquireNewToken needs OIDC env vars for token exchange
   // the git token loses `workflows` when the run is steered by an outsider: a triggerer
-  // known to be below write access, or a fork's pull request
+  // known to be below write access, or a fork's pull request. it is also withheld unless the
+  // operator named a workflow path in `allowed_paths`: no mode pushes a workflow otherwise
+  // (the push gate refuses it), so the credential has no legitimate use and carries no reach
   await using tokenRef = await resolveTokens({
     push: payload.push,
-    workflows: !(triggererBelowWriteReason(payload) || payload.pullRequest?.fork),
+    workflows:
+      operatorAllowsWorkflowPaths(payload.allowedPaths) &&
+      !(triggererBelowWriteReason(payload) || payload.pullRequest?.fork),
   });
 
   // wipe the GHA runner's known credential leak surface inside $RUNNER_TEMP

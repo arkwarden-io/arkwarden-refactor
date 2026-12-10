@@ -478,6 +478,29 @@ export function enforceCiPathBaseline(ctx: GuardrailContext): void {
   }
 }
 
+/**
+ * Whether the operator's `allowed_paths` names a workflow file, which is the only thing that lets
+ * a run push one (see {@link enforceCiPathBaseline}; a guarded mode's list replaces the Terraform
+ * default, so it opts in the same way). The git token is requested with `workflows: write` only
+ * when this holds: a run that may not push a workflow has no use for the permission, so a hijacked
+ * run cannot plant one by bypassing the push gate. Fails closed: no list, no permission.
+ */
+export function operatorAllowsWorkflowPaths(allowedPaths: readonly string[] | undefined): boolean {
+  if (!allowedPaths || allowedPaths.length === 0) return false;
+  // a glob that covers a workflow directory (`.github/**`, `**/*.yml`), or one that names a file in it
+  return (
+    [".github/workflows/probe.yml", ".github/workflows/probe.yaml"].some((p) =>
+      matchesDenied(p, allowedPaths),
+    ) ||
+    allowedPaths.some((g) =>
+      g
+        .toLowerCase()
+        .replace(/^\.?\//, "")
+        .startsWith(".github/workflows/"),
+    )
+  );
+}
+
 // --- protected-resource allowlist -------------------------------------
 
 /** glob patterns marking files the fixer must NEVER auto-modify (prod state,

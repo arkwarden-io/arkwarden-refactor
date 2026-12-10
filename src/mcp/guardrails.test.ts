@@ -121,6 +121,7 @@ import {
   UPDATE_DEPENDENCIES_MODE,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
+import { operatorAllowsWorkflowPaths } from "#app/mcp/guardrails/paths";
 import type { ToolContext } from "#app/mcp/server";
 import { gitBlobId, writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
@@ -2302,6 +2303,28 @@ describe("enforceCiPathBaseline (every committing mode that is not guarded)", ()
   it("leaves a guarded mode to its own path allow-list", () => {
     gitStub({ diffNames: `${WORKFLOW}\n` });
     expect(() => enforceCiPathBaseline(gitCtx({ selectedMode: REMEDIATE_MODE }))).not.toThrow();
+  });
+});
+
+describe("operatorAllowsWorkflowPaths (the git token's workflows permission)", () => {
+  it.each([
+    [undefined],
+    [[]],
+    [["**/*.tf", "**/*.tfvars"]],
+    [["src/**", "docs/**"]],
+    [[".github/actions/**"]],
+  ])("withholds it when allowed_paths is %j", (allowed) => {
+    expect(operatorAllowsWorkflowPaths(allowed)).toBe(false);
+  });
+
+  it.each([
+    [[".github/workflows/**"]],
+    [[".github/workflows/ci.yml"]],
+    [[".github/**"]],
+    [["**/*.yml"]],
+    [["src/**", ".github/workflows/*.yaml"]],
+  ])("keeps it when allowed_paths names a workflow path: %j", (allowed) => {
+    expect(operatorAllowsWorkflowPaths(allowed)).toBe(true);
   });
 });
 
