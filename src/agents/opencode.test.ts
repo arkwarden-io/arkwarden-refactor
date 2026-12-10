@@ -2059,6 +2059,9 @@ describe("opencode.run", () => {
     // the fresh HOME gets the live model catalogue before the server starts
     expect(seedModelsCatalog).toHaveBeenCalledWith(join(ctx.tmpdir, ".cache"));
     expect(spawnOptions.env.PWD).toBe(process.cwd());
+    // the checkout's opencode.json (its mcp.*.command entries), .opencode plugins and project
+    // instructions are not loaded: the engine's config arrives in OPENCODE_CONFIG_CONTENT
+    expect(spawnOptions.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
     // a repo-local plugin install that still starts is bounded: short fetches, one retry, no
     // audit or fund request
     expect(spawnOptions.env.npm_config_fetch_timeout).toBe("30000");

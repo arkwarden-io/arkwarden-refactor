@@ -1648,6 +1648,12 @@ export const opencode = agent({
     const env: NodeJS.ProcessEnv = {
       ...OPENCODE_NPM_BACKSTOP_ENV,
       ...baseAgentEnv(homeEnv, repoDir),
+      // the checkout is the PR's, not the repo owner's: its opencode.json (`mcp.*.command` runs a
+      // program with this environment), `.opencode` plugins and tools, agents and AGENTS.md /
+      // CLAUDE.md instructions are not loaded. The engine's own configuration, plugin and skills
+      // come from OPENCODE_CONFIG_CONTENT and the run's HOME, which this leaves alone (the prompt
+      // tells the agent to read the repo's AGENTS.md itself). Present in the pinned 1.19.6.
+      OPENCODE_DISABLE_PROJECT_CONFIG: "1",
       ...serverAuth.env,
       OPENCODE_CONFIG_CONTENT: buildSecurityConfig(ctx, model),
       OPENCODE_PERMISSION: permissionOverride,

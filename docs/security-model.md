@@ -293,6 +293,13 @@ runner's `_actions` cache). Claude gets this as managed-settings denies (the CLI
 policy says; OpenCode gets it as `edit` denies and in its gate plugin. OpenCode's file tools may reach `/tmp` (its
 run directory is there), so that fence is what keeps them off the plugin and the policy file.
 
+The checkout is the pull request's, so no agent CLI reads its configuration from it. Claude runs with
+`--strict-mcp-config` (a `.mcp.json` in the tree is never started) and `--setting-sources user` (the tree's
+`.claude/settings.json` and `settings.local.json`, which can set `env`, `apiKeyHelper` and `statusLine` commands,
+are not loaded); OpenCode runs with `OPENCODE_DISABLE_PROJECT_CONFIG` (the tree's `opencode.json`, `.opencode`
+plugins and tools, and project instruction files are not loaded). The agent is still told to read the repository's
+`AGENTS.md` itself.
+
 The sandbox does not trust `PATH` to find its own programs. `sudo`, `env`, `unshare`, `bash`, `setpriv`,
 `mount` and `umount` are looked up once in root-owned directories (`/usr/sbin`, `/usr/bin`, `/sbin`,
 `/bin`) and run by absolute path, and the part of a launch that runs as root has a `PATH` of those

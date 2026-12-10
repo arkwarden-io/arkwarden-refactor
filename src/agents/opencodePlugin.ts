@@ -164,9 +164,9 @@ function isGitIgnored(cwd: string, name: string): boolean {
  * SDK there too, and the first request waits for that install in the same way (83 seconds
  * on a laptop), for a directory that usually holds only agents, commands or skills.
  *
- * opencode has no setting for this. `OPENCODE_DISABLE_PROJECT_CONFIG` would also stop it
- * reading the repository's `opencode.json`, agents, commands, skills and `AGENTS.md`. So the
- * seed goes into the checkout, and it must never reach a commit or a push. A directory is
+ * The run sets `OPENCODE_DISABLE_PROJECT_CONFIG`, so opencode no longer loads these directories
+ * and this is a backstop for a version that ignores the variable. The seed goes into the
+ * checkout, and it must never reach a commit or a push. A directory is
  * seeded only when
  *   - it has no `package.json`, lockfile or `node_modules` of the customer's, and no plugin
  *     or tool code that imports the SDK, so nothing of theirs is touched or left unresolved, and

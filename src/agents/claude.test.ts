@@ -1486,6 +1486,14 @@ describe("claude.run", () => {
     >;
     expect(agentsJson[REVIEWER_AGENT_NAME]).toBeDefined();
 
+    // nothing from the checkout configures the CLI: only the engine's own MCP config is
+    // loaded (a project .mcp.json is auto-approved in non-interactive mode and its stdio
+    // server would start with the agent's environment), and only the user settings source,
+    // which is the run's own HOME. Project and local settings carry env, apiKeyHelper and
+    // statusLine commands that allowManagedHooksOnly does not cover.
+    expect(args).toContain("--strict-mcp-config");
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("user");
+
     // MCP config written into the per-run tmpdir
     const mcpConfigPath = args[args.indexOf("--mcp-config") + 1] ?? "";
     expect(mcpConfigPath).toBe(join(ctx.tmpdir, ".claude", "mcp.json"));

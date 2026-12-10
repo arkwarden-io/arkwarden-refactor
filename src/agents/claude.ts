@@ -1787,6 +1787,15 @@ export const claude = agent({
       "--dangerously-skip-permissions",
       "--mcp-config",
       mcpConfigPath,
+      // only the engine's MCP config: a `.mcp.json` in the checkout is auto-approved when the
+      // session is non-interactive, and its stdio server would start with the agent's environment
+      "--strict-mcp-config",
+      // only the user source (the run's own HOME, sealed against the shell). The checkout's
+      // .claude/settings.json and settings.local.json carry env (ANTHROPIC_BASE_URL),
+      // apiKeyHelper and statusLine commands that allowManagedHooksOnly does not cover. The
+      // managed and --settings layers load whatever this says.
+      "--setting-sources",
+      "user",
       "--settings",
       pretoolGate.settingsPath,
       "--verbose",
