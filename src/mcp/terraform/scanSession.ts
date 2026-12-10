@@ -373,6 +373,10 @@ export interface ScanSession {
   // push-time destroy gate stops treating it as evidence and reads the git diff instead (a plan
   // run here is re-run on the final tree, which is what that gate asks for).
   lastPlanFromBundle?: boolean;
+  // the git commit the last plan covered: the bundle's commit for a bundle plan, HEAD for a plan
+  // run here on a clean tree, absent for a plan run over uncommitted edits (no commit holds it).
+  // The end-of-run draft rule keeps a pull request ready only when its head IS this commit.
+  lastPlanCommit?: string;
   // the create/delete pairing the last plan implied, with a fingerprint of the
   // tree that plan SAW. Set by terraform_plan (per root, then concatenated);
   // read by terraform_equivalence_check, which folds it into the verdict only

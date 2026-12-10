@@ -345,7 +345,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
       outcome: await runners.planOneRoot(r.absDir, creds, ctx.tmpdir, initUpgradeFor(ctx)),
     });
   }
-  return reportPlan(ctx, cwd, perRoot, "executed");
+  return reportPlan(ctx, cwd, perRoot, "executed", cleanHeadCommit(cwd));
 }
 
 /**
@@ -355,11 +355,21 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
  * run here ("executed") and one a credentials job handed over ("bundle") — so the
  * session and the answer are the same whichever it was.
  */
+/** HEAD when the working tree is exactly that commit; undefined when anything differs or git cannot say. */
+function cleanHeadCommit(cwd: string): string | undefined {
+  const status = run("git", ["status", "--porcelain", "--untracked-files=all"], cwd);
+  if (status.status !== 0 || status.stdout.trim() !== "") return undefined;
+  const head = run("git", ["rev-parse", "HEAD"], cwd);
+  const sha = head.stdout.trim();
+  return head.status === 0 && sha ? sha : undefined;
+}
+
 async function reportPlan(
   ctx: LocalToolContext,
   cwd: string,
   perRoot: { dir: string; outcome: RootPlanOutcome }[],
   source: "executed" | "bundle",
+  commit: string | undefined,
 ) {
   const ran = perRoot.filter((p) => p.outcome.ran);
   if (ran.length === 0) {
@@ -464,6 +474,8 @@ async function reportPlan(
   // where this plan came from: a plan handed over by a credentials job cannot be re-run in this
   // job, so once the tree moves on from it the push-time destroy gate reads the git diff instead
   session.lastPlanFromBundle = source === "bundle";
+  if (commit === undefined) delete session.lastPlanCommit;
+  else session.lastPlanCommit = commit;
 
   // per-root human-readable plans, headed by root, for the PR <details>.
   const planTextParts = ran
@@ -603,7 +615,7 @@ async function runPlanFromBundle(ctx: LocalToolContext) {
       perRoot.push({ dir, outcome: { ran: false, skipReason: "not covered by the plan bundle" } });
     }
   }
-  return reportPlan(ctx, cwd, perRoot, "bundle");
+  return reportPlan(ctx, cwd, perRoot, "bundle", bundle.sha);
 }
 
 /** where the agent can write: a bundle found there could have been written by the agent itself. */

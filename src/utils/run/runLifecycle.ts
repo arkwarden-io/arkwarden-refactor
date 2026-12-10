@@ -32,7 +32,7 @@ import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
-import { reapplyRequiredPrLabels } from "#app/mcp/guardrails";
+import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { shellNetworkSummary } from "#app/mcp/shellNetwork";
@@ -69,6 +69,10 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
   // an escalation found after a PR was opened (a later plan, a verify) still reaches its labels
   await reapplyRequiredPrLabels(toolContext).catch((error) => {
     log.warning(`» could not apply the labels the run's evidence requires: ${error}`);
+  });
+  // a pull request opened ready whose tree was pushed or edited after its plan goes back to draft
+  await draftUnplannedPullRequests(toolContext).catch((error) => {
+    log.warning(`» ${error}`);
   });
   await postReviewCleanup(toolContext).catch((error) => {
     log.debug(`post-review cleanup failed: ${error}`);

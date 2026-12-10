@@ -566,6 +566,7 @@ describe("CreatePullRequestTool", () => {
     expect(ctx.toolState.createdPullRequestHeads?.get(12)).toEqual({
       headRef: "feature-branch",
       headSha: "headsha1",
+      nodeId: "PR_NODE",
     });
   });
 

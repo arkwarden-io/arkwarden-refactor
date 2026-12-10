@@ -126,7 +126,10 @@ export interface ToolState {
   createdPullRequests?: Set<number>;
   // where each of those pull requests stood when it opened (head branch, head commit): the
   // `pull-requests` output, which a verdict job reads to find the exact commit to judge
-  createdPullRequestHeads?: Map<number, { headRef: string; headSha: string | undefined }>;
+  createdPullRequestHeads?: Map<
+    number,
+    { headRef: string; headSha: string | undefined; nodeId?: string | undefined }
+  >;
   // PR HEAD sha at checkout time — used to detect new commits pushed during a review
   checkoutSha?: string;
   // commentable lines per file at checkoutSha — captured during checkout_pr so

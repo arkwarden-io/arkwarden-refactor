@@ -271,6 +271,7 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         ctx.toolState.createdPullRequestHeads.set(result.number, {
           headRef: result.head,
           headSha: result.headSha,
+          nodeId: result.nodeId,
         });
 
         // the labels the run's own evidence requires (needs-human, proposed-unproven) are put on

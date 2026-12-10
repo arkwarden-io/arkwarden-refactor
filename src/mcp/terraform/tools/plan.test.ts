@@ -289,6 +289,7 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
     expect(session()?.lastPlanFingerprint).toBe(planTreeFingerprint(dir));
     expect(session()?.lastPlanRoots).toEqual({ planned: ["."], all: ["."] });
     expect(session()?.lastPlanFromBundle).toBe(true);
+    expect(session()?.lastPlanCommit).toBe(git("rev-parse", "HEAD"));
     expect(session()?.escalation?.plan).toContain(
       "1 stateful resource(s) would be destroyed/replaced",
     );
@@ -497,5 +498,11 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
     const r = await runPlanForRun({ ...ctx(), planExecutes: true } as LocalToolContext, runners);
     expect(planOneRoot).toHaveBeenCalled();
     expect(r.ran).toBe(true);
+    // a clean tree: the plan covered the HEAD commit
+    expect(session()?.lastPlanCommit).toBe(git("rev-parse", "HEAD"));
+    // one over uncommitted edits is covered by no commit
+    writeFileSync(join(dir, "main.tf"), "# edited\n");
+    await runPlanForRun({ ...ctx(), planExecutes: true } as LocalToolContext, runners);
+    expect(session()?.lastPlanCommit).toBeUndefined();
   });
 });
