@@ -24,6 +24,7 @@ function job(name: string): string {
 
 describe("release.yml dispatch binding", () => {
   const verify = job("verify");
+  const build = job("build");
   const publish = job("publish");
 
   it("checks out the dispatched name as a tag, never as a branch", () => {
@@ -37,13 +38,29 @@ describe("release.yml dispatch binding", () => {
     expect(verify).toContain('gh release view "$TAG_NAME"');
   });
 
-  it("hands the verified commit to publish, which builds that SHA not a name", () => {
+  it("hands the verified commit to build, which builds that SHA not a name", () => {
     expect(verify).toMatch(
       /outputs:\s*\n(?:\s*#.*\n)*\s*sha:\s*\$\{\{\s*steps\.\w+\.outputs\.sha\s*\}\}/,
     );
-    const checkout = publish.slice(publish.indexOf("actions/checkout"));
+    const checkout = build.slice(build.indexOf("actions/checkout"));
     const ref = checkout.match(/ref:\s*(.+)/)?.[1] ?? "";
     expect(ref).toContain("needs.verify.outputs.sha");
     expect(ref).not.toContain("inputs.tag");
+    // publish checks out nothing: it only handles what build produced from that SHA.
+    expect(publish).not.toContain("actions/checkout");
+    expect(publish).toContain("build");
+  });
+
+  it("moves a float tag only when the released tag is the newest in its line", () => {
+    // A recovery dispatch of an older tag must not roll `v0` / `v0.N` back: each float moves
+    // only when the tag is the highest released x.y.z tag in that scope.
+    const step = publish.slice(publish.indexOf("Move the major + minor float tags"));
+    expect(step).toContain("git/matching-refs/tags/v");
+    expect(step).toContain("sort -V");
+    expect(step).toMatch(/\[ "\$newest" != "\$TAG_NAME" \]/);
+    expect(step).toMatch(/move_if_newest "v\$\{major\}"/);
+    expect(step).toMatch(/move_if_newest "v\$\{major\}\.\$\{minor\}"/);
+    // the PATCH/POST calls sit inside the guarded function, never in an unconditional loop.
+    expect(step).not.toMatch(/for float in/);
   });
 });
