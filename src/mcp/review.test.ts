@@ -1977,6 +1977,16 @@ describe("CreatePullRequestReviewTool", () => {
       },
     );
 
+    it("reads a custom role by the base permission it builds on, as the apply and trigger checks do", async () => {
+      const pr = trustedPr(FULL_SHA, { author_association: "COLLABORATOR" });
+      const custom = (permission: string) => async () => ({
+        data: { role_name: "release-manager", permission },
+      });
+      expect((await submit(pr, { approved: true }, custom("write"))).event).toBe("APPROVE");
+      // an unknown base is not write access
+      expect((await submit(pr, { approved: true }, custom("none"))).event).toBe("COMMENT");
+    });
+
     it.each(["MEMBER", "COLLABORATOR"])(
       "posts a comment on a %s's pull request when the API says read or triage",
       async (association) => {

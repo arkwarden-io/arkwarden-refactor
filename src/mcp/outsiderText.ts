@@ -1,6 +1,7 @@
 import { fenceUntrusted } from "#app/mcp/untrustedContent";
 import type { ToolState } from "#app/toolState";
 import { isArkwarden } from "#app/utils/config/payload";
+import { hasWriteRole } from "#app/utils/github/repositoryRole";
 
 /**
  * Third-party text the read tools hand the model, and what reading it costs the run.
@@ -20,7 +21,6 @@ import { isArkwarden } from "#app/utils/config/payload";
  */
 
 /** Repository permissions that mean the account can write to the repository. */
-const WRITE_PERMISSIONS = new Set(["admin", "maintain", "write"]);
 
 /** The workflow token's identity: the engine's own comments, relayed. */
 const WORKFLOW_TOKEN_BOT = "github-actions";
@@ -75,12 +75,7 @@ function hasWriteAccess(run: OutsiderRun, login: string): Promise<boolean> {
           repo: run.repo.name,
           username: login,
         });
-        const role = data.role_name?.toLowerCase();
-        const permission = data.permission?.toLowerCase();
-        return (
-          (role != null && WRITE_PERMISSIONS.has(role)) ||
-          (permission != null && WRITE_PERMISSIONS.has(permission))
-        );
+        return hasWriteRole(data);
       } catch {
         return false;
       }

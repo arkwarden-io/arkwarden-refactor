@@ -76,6 +76,7 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 import { ARKWARDEN_DIVIDER, buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
+import { hasWriteRole } from "#app/utils/github/repositoryRole";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
 
@@ -391,8 +392,6 @@ export function reviewSkipDecision(params: {
 }
 
 /** the repository roles that are write access */
-const WRITE_ROLES: ReadonlySet<string> = new Set(["admin", "maintain", "write"]);
-
 /**
  * May a binding review verdict (APPROVE, REQUEST_CHANGES) be submitted on this pull request?
  * Only when its head is in the repository it is opened against (not a fork, and not a head
@@ -412,7 +411,7 @@ async function bindingVerdictAllowed(
   }>,
   repo: { owner: string; name: string },
   pullNumber: number,
-  permissionOf: (username: string) => Promise<string | undefined>,
+  canWrite: (username: string) => Promise<boolean | undefined>,
 ): Promise<boolean> {
   try {
     const pr = await readPr();
@@ -431,10 +430,10 @@ async function bindingVerdictAllowed(
         );
         return false;
       }
-      const role = await permissionOf(login);
-      if (role === undefined || !WRITE_ROLES.has(role)) {
+      const writes = await canWrite(login);
+      if (writes !== true) {
         log.info(
-          `#${pullNumber} was opened by a ${association.toLowerCase()} without confirmed write access (${role ?? "permission not readable"}): no binding verdict`,
+          `#${pullNumber} was opened by a ${association.toLowerCase()} without confirmed write access (${writes === undefined ? "permission not readable" : "no write role"}): no binding verdict`,
         );
         return false;
       }
@@ -994,7 +993,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
                   repo: ctx.repo.name,
                   username,
                 });
-                return (data as { role_name?: string }).role_name ?? data.permission;
+                return hasWriteRole(data);
               } catch (err) {
                 log.info(`could not read ${username}'s permission (${errorMessage(err)})`);
                 return undefined;

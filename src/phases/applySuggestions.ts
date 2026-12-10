@@ -29,8 +29,8 @@ import {
 } from "#app/phases/applyPlan";
 import { log } from "#app/utils/cli";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
+import { hasWriteRole } from "#app/utils/github/repositoryRole";
 
-const WRITE_ROLES = new Set(["admin", "maintain", "write"]);
 const MAX_EDITS = 50;
 
 export type ApplyOutcome =
@@ -76,8 +76,7 @@ async function canPush(repo: Repo, username: string): Promise<boolean> {
       repo: repo.name,
       username,
     });
-    const role = (data as { role_name?: string }).role_name ?? data.permission;
-    return WRITE_ROLES.has(role);
+    return hasWriteRole(data);
   } catch {
     return false;
   }
