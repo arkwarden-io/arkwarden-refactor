@@ -132,6 +132,7 @@ describe("the allow-list", () => {
   it("covers every variable processEnv.ts lists, except those the container owns", () => {
     const owned = new Set(["HOME", "PATH"]);
     const outerRun = new Set([
+      "GITHUB_ACTION",
       "GITHUB_REF",
       "GITHUB_BASE_REF",
       "GITHUB_RUN_ID",

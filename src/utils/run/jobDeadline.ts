@@ -36,6 +36,7 @@ export type JobDeadlineEnv = {
   GITHUB_REPOSITORY?: string | undefined;
   GITHUB_RUN_ID?: string | undefined;
   GITHUB_RUN_ATTEMPT?: string | undefined;
+  GITHUB_ACTION?: string | undefined;
   GITHUB_JOB?: string | undefined;
   GITHUB_WORKFLOW_REF?: string | undefined;
   GITHUB_WORKFLOW_SHA?: string | undefined;
@@ -121,10 +122,42 @@ export function jobTimeoutMinutes(workflowYaml: string, jobId: string): number |
   if (typeof job !== "object" || job === null) {
     return { reason: `job "${jobId}" is not in the workflow file (a reusable workflow?)` };
   }
+  // a job that calls a reusable workflow has no steps and no timeout of its own: when the
+  // called workflow's job shares its id, this entry is the caller's, not the running job's
+  if ("uses" in job) {
+    return { reason: `job "${jobId}" calls a reusable workflow, so its own limits are not here` };
+  }
   const value = (job as Record<string, unknown>)["timeout-minutes"];
   if (value === undefined || value === null) return DEFAULT_JOB_TIMEOUT_MINUTES;
   if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
   return { reason: `timeout-minutes is ${JSON.stringify(value)}, not a number` };
+}
+
+/**
+ * `timeout-minutes` of the step with this id in the named job, or `undefined` when the step
+ * sets none or cannot be found. GitHub cancels a step at its own limit, which the job's
+ * `timeout-minutes` knows nothing about. A step limit that is an expression is not guessed.
+ */
+export function stepTimeoutMinutes(
+  workflowYaml: string,
+  jobId: string,
+  stepId: string,
+): number | undefined {
+  let doc: unknown;
+  try {
+    doc = parseYaml(workflowYaml);
+  } catch {
+    return undefined;
+  }
+  const jobs = (doc as { jobs?: Record<string, { steps?: unknown }> } | null)?.jobs;
+  const steps = jobs?.[jobId]?.steps;
+  if (!Array.isArray(steps)) return undefined;
+  const step = steps.find(
+    (candidate): candidate is Record<string, unknown> =>
+      typeof candidate === "object" && candidate !== null && candidate.id === stepId,
+  );
+  const value = step?.["timeout-minutes"];
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 /** `owner/repo/.github/workflows/x.yml@refs/heads/main` -> `.github/workflows/x.yml` when it is in `repository`. */
@@ -141,7 +174,7 @@ async function readWorkflowTimeout(
   deps: JobDeadlineDeps,
   owner: string,
   repo: string,
-): Promise<number | Unknown> {
+): Promise<{ jobMinutes: number; stepMinutes: number | undefined } | Unknown> {
   const { GITHUB_JOB: jobId, GITHUB_WORKFLOW_REF: ref, GITHUB_WORKFLOW_SHA: sha } = deps.env;
   if (!jobId || !ref || !sha)
     return { reason: "the runner did not say which workflow job this is" };
@@ -157,7 +190,14 @@ async function readWorkflowTimeout(
   if (file?.type !== "file" || typeof file.content !== "string" || file.encoding !== "base64") {
     return { reason: `${path} came back without its content` };
   }
-  return jobTimeoutMinutes(Buffer.from(file.content, "base64").toString("utf8"), jobId);
+  const yaml = Buffer.from(file.content, "base64").toString("utf8");
+  const jobMinutes = jobTimeoutMinutes(yaml, jobId);
+  if (isUnknown(jobMinutes)) return jobMinutes;
+  const stepId = deps.env.GITHUB_ACTION;
+  return {
+    jobMinutes,
+    stepMinutes: stepId ? stepTimeoutMinutes(yaml, jobId, stepId) : undefined,
+  };
 }
 
 /**
@@ -207,16 +247,18 @@ export async function resolveJobDeadline(deps: JobDeadlineDeps): Promise<JobDead
     return undefined;
   };
 
-  const timeoutMinutes = await readWorkflowTimeout(deps, owner, repo);
-  if (isUnknown(timeoutMinutes)) return failOpen(timeoutMinutes.reason);
+  const limits = await readWorkflowTimeout(deps, owner, repo);
+  if (isUnknown(limits)) return failOpen(limits.reason);
+  const { jobMinutes, stepMinutes } = limits;
 
   let startedAtMs = (deps.runnerStartMs ?? runnerProcessStartMs)();
   let startedFrom: JobDeadlineSource = "runner-process";
+  const stepStart = deps.stepStartMs ?? (() => now() - process.uptime() * 1000);
   if (startedAtMs === undefined) {
     const fromApi = await jobStartFromApi(deps, owner, repo);
     if (isUnknown(fromApi)) {
       log.debug(`» job start not read from the jobs API: ${fromApi.reason}`);
-      startedAtMs = (deps.stepStartMs ?? (() => now() - process.uptime() * 1000))();
+      startedAtMs = stepStart();
       startedFrom = "this-step";
     } else {
       startedAtMs = fromApi;
@@ -224,13 +266,17 @@ export async function resolveJobDeadline(deps: JobDeadlineDeps): Promise<JobDead
     }
   }
   // a clock that disagrees with the job's by more than the job's whole timeout is not evidence
-  if (startedAtMs > now() || now() - startedAtMs > timeoutMinutes * 60_000) {
+  if (startedAtMs > now() || now() - startedAtMs > jobMinutes * 60_000) {
     return failOpen("the job start is not consistent with the clock");
   }
 
+  // the step's own timeout-minutes counts from the step's start; whichever limit comes first binds
+  const jobEndMs = startedAtMs + jobMinutes * 60_000;
+  const stepEndMs = stepMinutes === undefined ? Infinity : stepStart() + stepMinutes * 60_000;
+  const stepBinds = stepEndMs < jobEndMs;
   return {
-    atMs: startedAtMs + timeoutMinutes * 60_000 - JOB_DEADLINE_RESERVE_MS,
-    timeoutMinutes,
+    atMs: Math.min(jobEndMs, stepEndMs) - JOB_DEADLINE_RESERVE_MS,
+    timeoutMinutes: stepBinds ? (stepMinutes ?? jobMinutes) : jobMinutes,
     startedAtMs,
     startedFrom,
   };

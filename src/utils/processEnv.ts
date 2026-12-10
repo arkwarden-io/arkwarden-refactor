@@ -43,6 +43,7 @@ export const runnerEnv = liveGroup([
   "CI",
   "DOCKER_HOST",
   "GH_TOKEN",
+  "GITHUB_ACTION",
   "GITHUB_ACTION_PATH",
   "GITHUB_ACTION_REF",
   "GITHUB_ACTION_REPOSITORY",
