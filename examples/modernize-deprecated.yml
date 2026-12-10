@@ -5,8 +5,15 @@
 # built-in templatefile() function, EOL provider pins. These swaps ALTER the
 # resource set, so ArkWarden NEVER claims equivalence: it authors a `moved {}`
 # block wherever an address carries over and proves the change with a reviewed
-# `terraform plan` when cloud creds are present — otherwise it ships the PR
+# `terraform plan` from a separate credentials job — otherwise it ships the PR
 # labelled `proposed — unproven` for you to review. It never auto-merges.
+#
+# NO CLOUD CREDENTIALS in this job. The agent job holds no cloud role and no cloud secret (the
+# Action fails the run at start if it finds one), so `terraform_plan` here never runs terraform:
+# the pull request opens as a DRAFT, `proposed — unproven`. To prove it with a plan, copy the
+# `plan` and `verdict` jobs from examples/remediate-advanced.yml (they read this job's
+# `pull-requests` output): an approved job plans the exact head commit, and the verdict job
+# takes the pull request out of draft only when the plan passes.
 #
 # `mode: modernizedeprecated` ships a vetted, Action-owned standard — no `prompt:`.
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
@@ -25,7 +32,6 @@ on:
 permissions:
   contents: write # push the arkwarden/modernize-* branch
   pull-requests: write # open the migration PR
-  # id-token: write # uncomment if you supply OIDC plan creds below for a reviewed-plan proof
 
 concurrency:
   group: arkwarden-modernize-deprecated
@@ -35,6 +41,8 @@ jobs:
   modernize:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      pull-requests: ${{ steps.arkwarden.outputs.pull-requests }} # for a plan/verdict split (see above)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,20 +71,10 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      # Optional: plan-only cloud credentials (AWS via OIDC shown) so the migration
-      # is proven by a REVIEWED PLAN. Without them, the PR ships `proposed — unproven`
-      # (a deprecated-pattern swap alters the resource set, so it is never claimed
-      # equivalent — always review the plan before merge).
-      # Uncommenting this puts the cloud role in the same job as the agent: read the
-      # RESIDUAL RISK note in examples/remediate-advanced.yml and keep the role
-      # read-only with a trust policy pinned to this workflow and branch.
-      # - name: Configure AWS credentials (plan-only)
-      #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-      #   with:
-      #     role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
-      #     aws-region: eu-west-2
-
+      # A deprecated-pattern swap alters the resource set, so it is never claimed equivalent:
+      # always review the plan before merge.
       - name: Run ArkWarden
+        id: arkwarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           mode: modernizedeprecated

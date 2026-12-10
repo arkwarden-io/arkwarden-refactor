@@ -45,8 +45,9 @@ jobs:
       # The job's OIDC token is what Anthropic exchanges for a short-lived access
       # token (workload identity federation), so no model key is stored. The
       # action keeps the OIDC request variables out of the agent's environment.
-      # This is also the permission the cloud plan gate's OIDC role assumption
-      # needs. Granted to this job only.
+      # It is NOT for a cloud role: this job holds no cloud credentials (the action
+      # fails the run if it finds one), and a plan runs in a separate credentials job
+      # (see examples/remediate-advanced.yml). Granted to this job only.
       id-token: write
     steps:
       - name: Checkout code
@@ -83,9 +84,8 @@ jobs:
           # run with both, because the key would silently win. To use a stored
           # key or another provider instead, replace these two lines with ONE
           # of the secrets below and delete the rest. Add any other secrets your
-          # run needs here (e.g. cloud credentials for terraform_plan; prefer
-          # OIDC role assumption over static keys). Supplying keys you don't use
-          # only widens exposure.
+          # run needs here, but never cloud credentials: terraform_plan does not run
+          # terraform in this job. Supplying keys you don't use only widens exposure.
           ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           # No evidence-signing key here, on purpose. This job runs an agent with a

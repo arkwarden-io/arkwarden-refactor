@@ -5,8 +5,10 @@
 # that PROVES the bump is safe. A constraint-only bump (patch/minor, or pinning a
 # floating version) is behaviour-preserving and proven by the keys-free
 # equivalence check; a major bump that needs code changes is proven by a reviewed
-# `terraform plan` (or shipped `proposed — unproven` when no cloud creds). It
-# never auto-merges.
+# `terraform plan` from a separate credentials job (or shipped `proposed — unproven`
+# until then). It never auto-merges. This job holds NO cloud credentials (the Action
+# fails the run at start if it finds one): to add the plan proof, copy the `plan` and
+# `verdict` jobs from examples/remediate-advanced.yml.
 #
 # `mode: updatedependencies` ships a vetted, Action-owned standard — no `prompt:`.
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
@@ -37,6 +39,8 @@ jobs:
   update-dependencies:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      pull-requests: ${{ steps.arkwarden.outputs.pull-requests }} # for a plan/verdict split (see above)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,15 +73,16 @@ jobs:
         run: pipx install checkov==3.3.22
 
       - name: Run ArkWarden
+        id: arkwarden
         uses: arkwarden-io/arkwarden-refactor@v0.1 # or a commit SHA for stricter supply-chain control
         with:
           mode: updatedependencies
           max_prs: ${{ inputs.max_prs || '1' }}
           # restricted = push the arkwarden/update-deps-* feature branch only.
           push: restricted
-          # A major bump can change behaviour. With read-only cloud creds present
-          # (e.g. via OIDC, like remediate-advanced.yml) the PR carries a reviewed
-          # plan; without them a major bump ships labelled `proposed — unproven`.
+          # A major bump can change behaviour. The PR opens as a draft labelled
+          # `proposed — unproven` until a separate credentials job has planned its head
+          # commit and the verdict job passed it (see remediate-advanced.yml).
           # Recommended for major bumps: pair HashiCorp's terraform-mcp-server so the
           # agent can read the new version's argument/interface changes (registry docs).
           # Needs docker (ubuntu-latest has it); degrades green; MPL-2.0, opt-in. The

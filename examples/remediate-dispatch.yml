@@ -87,9 +87,10 @@ jobs:
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       # Optional: conftest (OPA) powers the `policy_check` gate. If your repo ships
-      # Rego under ./policy AND a terraform plan JSON is present (needs cloud creds
-      # — see the README's plan-gate OIDC note), ArkWarden runs the policy and
-      # treats a denial as a stop-sign. Without a plan, policy_check degrades green.
+      # Rego under ./policy AND a terraform plan JSON is present (this job holds no
+      # cloud credentials, so the plan must come from a separate credentials job — see
+      # examples/remediate-advanced.yml), ArkWarden runs the policy and treats a
+      # denial as a stop-sign. Without a plan, policy_check degrades green.
       - name: Install conftest
         run: |
           set -euo pipefail

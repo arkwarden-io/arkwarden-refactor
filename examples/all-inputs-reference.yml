@@ -13,7 +13,9 @@ on:
 permissions:
   contents: write # push the remediation branch
   pull-requests: write # open / update the PR
-  # id-token: write        # only if you use the plan gate (OIDC cloud role) — this puts the role in the agent's job; see the RESIDUAL RISK note in remediate-advanced.yml
+  # No `id-token: write` for a cloud role, and no cloud secret in this job: the agent job holds no cloud
+  # credentials (the Action fails the run at start if it finds one). A plan runs in a separate, approved
+  # credentials job — see examples/remediate-advanced.yml.
   # security-events: write # only if you upload SARIF to code scanning
 
 jobs:
@@ -125,13 +127,15 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # OPENAI_API_KEY:   ${{ secrets.OPENAI_API_KEY }}
           # GEMINI_API_KEY:   ${{ secrets.GEMINI_API_KEY }}
-          # (Bedrock / Vertex are also supported — see the README.)
+          # (Bedrock / Vertex are also supported — see the README. Bedrock authenticates with
+          # AWS_BEARER_TOKEN_BEDROCK; AWS access keys in this job fail the run.)
 
           # ── GitHub auth ──────────────────────────────────────────────────────
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
           # ── optional lenses / gates ──────────────────────────────────────────
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens + cost escalation
-          # AWS_*, ARM_*, GOOGLE_* (or an OIDC role) — unlock the terraform plan gate (plan-only, least-privilege)
+          # NO AWS_*, ARM_*, AZURE_*, GOOGLE_* here: a cloud credential in the agent job fails the run. The plan
+          # runs in a separate credentials job and reaches this job as a bundle (ARKWARDEN_PLAN_BUNDLE_PATH below).
           # ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}  # sign evidence/VEX artefacts (detached Ed25519 .sig;
           #   base64-encoded PKCS#8 private-key PEM). Unset ⇒ artefacts record "signature": null. Verify offline with
           #   `arkwarden-refactor verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
@@ -143,8 +147,13 @@ jobs:
           # ARKWARDEN_IAC_INVENTORY_PATH: ${{ github.workspace }}/iac-inventory.json  # Import's OCSF inventory
           #   (arkwarden-import export --format ocsf). Joins each CSPM alert to its exact Terraform address and file by
           #   cloud resource id, so ids written through variables and modules still map. See examples/ingest-cspm.yml.
-          # ARKWARDEN_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json  # a `terraform show -json` plan artifact.
-          #   DriftDetect reports drift from it without holding cloud creds. See examples/drift-detect.yml.
+          # ARKWARDEN_PLAN_JSON_PATH: ${{ runner.temp }}/redacted-plan/plan.json  # a REDACTED `terraform show -json`
+          #   plan artifact from a credentials job. DriftDetect reports drift from it, and without one the run
+          #   is inconclusive (it never plans live state). See examples/drift-detect.yml.
+          # ARKWARDEN_PLAN_BUNDLE_PATH: ${{ runner.temp }}/plan-bundle/bundle.json  # the `plan-bundle` file a credentials
+          # ARKWARDEN_PLAN_BUNDLE_SHA256: ${{ needs.plan.outputs.bundle-sha256 }}   # job wrote, outside the workspace, and the
+          #   digest that job reported. `terraform_plan` reads it when it was taken of this exact commit and tree,
+          #   and otherwise skips (`plan_in_credentials_job`). See examples/remediate-advanced.yml.
           # ARKWARDEN_FINDINGS_PATH: ${{ github.workspace }}/findings.json  # a reviewer findings.json or SARIF for
           #   read_findings (remediate someone else's scanner output instead of scanning).
 

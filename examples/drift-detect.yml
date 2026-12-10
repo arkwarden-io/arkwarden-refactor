@@ -21,9 +21,12 @@
 # sensitive variables. A secret the provider did not mark sensitive and whose
 # attribute name does not give it away is not caught — see docs/security-model.md.
 #
-# With NO plan artifact the run reports INCONCLUSIVE — never a false "no drift".
-# (Letting ArkWarden plan against live state itself would put the cloud role
-# back in the agent's job; this example deliberately does not offer that.)
+# The agent NEVER plans live state: `terraform_plan` does not run terraform in an
+# Action run, and this mode has no fallback that does. Drift needs a plan artifact,
+# and the `plan` job above is the only thing that produces one. With NO plan
+# artifact the run reports INCONCLUSIVE — never a false "no drift". The agent job
+# also holds no cloud credential of any kind: the Action fails the run at start if
+# it finds one (AWS_ACCESS_KEY_ID, ARM_CLIENT_SECRET, GOOGLE_CREDENTIALS and the like).
 #
 # Trust: the `plan` job runs YOUR repository's Terraform with the cloud role, so it
 # should only run on refs you trust (this workflow runs on a schedule and manual
