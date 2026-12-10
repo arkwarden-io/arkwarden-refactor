@@ -239,13 +239,7 @@ describe("foldedFindingsStillIntroduced", () => {
 
   it("names a finding an earlier review folded that this head still introduces", () => {
     const reviews = [{ user: bot, body: folded(findingKey(a), "trivy|gone|x|y") }];
-    expect(foldedFindingsStillIntroduced({ reviews, delta, dismissed: [] })).toEqual([a]);
-  });
-
-  it("lets a dismissal in this review account for it", () => {
-    const reviews = [{ user: bot, body: folded(findingKey(a)) }];
-    const dismissed = [{ finding_id: a.concern.id, reason: "fixture" }];
-    expect(foldedFindingsStillIntroduced({ reviews, delta, dismissed })).toEqual([]);
+    expect(foldedFindingsStillIntroduced({ reviews, delta })).toEqual([a]);
   });
 
   it("reads markers only from the engine's own reviews", () => {
@@ -254,6 +248,6 @@ describe("foldedFindingsStillIntroduced", () => {
       { user: null, body: folded(findingKey(b)) },
       { user: bot, body: null },
     ];
-    expect(foldedFindingsStillIntroduced({ reviews, delta, dismissed: [] })).toEqual([]);
+    expect(foldedFindingsStillIntroduced({ reviews, delta })).toEqual([]);
   });
 });

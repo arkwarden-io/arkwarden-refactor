@@ -42,12 +42,12 @@ beforeEach(() => {
 });
 
 describe("IssueTool (create_issue)", () => {
-  it("creates an issue, normalizes labels/assignees, and patches the workflow run", async () => {
+  it("creates an issue with an engine label, never assigns, and patches the workflow run", async () => {
     const { ctx, create } = makeCtx();
     const result = await runTool(IssueTool(ctx), {
       title: "tighten s3 policy",
       body: "line1\\nline2",
-      labels: ["security"],
+      labels: ["needs-human"],
       assignees: ["octocat"],
     });
 
@@ -57,8 +57,7 @@ describe("IssueTool (create_issue)", () => {
       repo: "repo",
       title: "tighten s3 policy",
       body: "line1\nline2", // double-escaped newline repaired
-      labels: ["security"],
-      assignees: ["octocat"],
+      labels: ["needs-human"],
     });
     expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, { issueNodeId: "ISSUE_NODE" });
     const text = result.content[0].text;
@@ -66,14 +65,30 @@ describe("IssueTool (create_issue)", () => {
     expect(text).toContain("number: 55");
     expect(text).toContain("bug");
     expect(text).toContain("needs-human");
-    expect(text).toContain("octocat");
   });
 
-  it("defaults labels and assignees to empty arrays", async () => {
+  it("refuses a label the engine does not set, as add_labels does, and files nothing", async () => {
+    const { ctx, create } = makeCtx();
+    const result = await runTool(IssueTool(ctx), { title: "t", body: "b", labels: ["automerge"] });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/refusing to add label\(s\) "automerge"/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("accepts a label the workflow's allowed_labels names", async () => {
+    const { ctx, create } = makeCtx();
+    (ctx.payload as { allowedLabels?: string[] }).allowedLabels = ["security"];
+    await runTool(IssueTool(ctx), { title: "t", body: "b", labels: ["security"] });
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ labels: ["security"] }));
+  });
+
+  it("defaults labels to an empty array", async () => {
     const { ctx, create } = makeCtx();
     await runTool(IssueTool(ctx), { title: "t", body: "b" });
 
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ labels: [], assignees: [] }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ labels: [] }));
   });
 
   it("skips the workflow-run patch when the node_id is missing", async () => {

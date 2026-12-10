@@ -3,9 +3,8 @@ import type { Octokit } from "@octokit/rest";
 import { log } from "#app/utils/cli";
 import { needsPermissionLookup } from "#app/utils/config/triggerTrust";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
+import { repositoryRole } from "#app/utils/github/repositoryRole";
 import { readTriggerText } from "#app/utils/github/triggerEvent";
-
-const KNOWN_ROLES: ReadonlySet<string> = new Set(["admin", "maintain", "write", "triage", "read"]);
 
 /**
  * The repository permission of the person whose comment or change started this run, when
@@ -30,10 +29,7 @@ export async function lookupTriggererPermission(
       repo: repo.name,
       username,
     });
-    // `role_name` is the role itself; a custom role carries its own name there, and the
-    // legacy `permission` is the base level it builds on
-    const role = (data as { role_name?: string }).role_name;
-    return role !== undefined && KNOWN_ROLES.has(role) ? role : data.permission;
+    return repositoryRole(data) ?? data.permission ?? undefined;
   } catch (error) {
     log.warning(
       `» could not confirm ${username}'s permission on ${repo.owner}/${repo.name}: ${errorMessage(error)}`,

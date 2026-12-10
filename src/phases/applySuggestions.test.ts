@@ -340,6 +340,20 @@ describe("runApplyCommand", () => {
     expect(calls.react.mock.calls[0]?.[0]).toMatchObject({ content: "confused" });
   });
 
+  it("lets a custom role that builds on write push, and refuses one whose base is unknown", async () => {
+    const custom = (permission: string) => async () => ({
+      data: { permission, role_name: "release-manager" },
+    });
+    const ok = github({ permission: custom("write") });
+    expect((await run(ok.octokit)).kind).not.toBe("refused");
+    const unknown = github({ permission: custom("") });
+    expect(await run(unknown.octokit)).toEqual({
+      kind: "refused",
+      reason: "@dev cannot push to this repository",
+    });
+    wroteNothing(unknown.calls);
+  });
+
   it("refuses when the permission lookup fails, before reading the pull request", async () => {
     const { octokit, calls } = github({
       permission: async () => {

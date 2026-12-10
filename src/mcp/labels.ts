@@ -27,6 +27,23 @@ function isAllowedLabel(label: string, operatorLabels: readonly string[] | undef
   );
 }
 
+/**
+ * Refuse any of `labels` this engine may not apply, naming them. Shared by every tool that puts a
+ * label on something (`add_labels`, `create_issue`): a label is a trigger for repository automation.
+ */
+export function assertLabelsAllowed(
+  labels: readonly string[],
+  operatorLabels: readonly string[] | undefined,
+): void {
+  const refused = labels.filter((label) => !isAllowedLabel(label, operatorLabels));
+  if (refused.length === 0) return;
+  throw new Error(
+    `blocked: refusing to add label(s) ${refused.map((l) => JSON.stringify(l)).join(", ")}. ` +
+      "A label can trigger a repository's own automation, so only the labels this engine sets " +
+      `(${NEEDS_HUMAN_LABEL}, ${PROPOSED_UNPROVEN_LABEL}, arkwarden-self-heal-attempt-<N>) and those the workflow's allowed_labels input names may be added.`,
+  );
+}
+
 const AddLabelsParams = type({
   issue_number: type.number.describe("the issue or PR number to add labels to"),
   labels: type.string
@@ -48,14 +65,7 @@ export function AddLabelsTool(ctx: GitHubToolContext) {
     parameters: AddLabelsParams,
     execute: execute(async ({ issue_number, labels }) => {
       assertTargetInScope(ctx, issue_number, "add labels to");
-      const refused = labels.filter((label) => !isAllowedLabel(label, ctx.payload.allowedLabels));
-      if (refused.length > 0) {
-        throw new Error(
-          `blocked: refusing to add label(s) ${refused.map((l) => JSON.stringify(l)).join(", ")}. ` +
-            "A label can trigger a repository's own automation, so only the labels this engine sets " +
-            `(${NEEDS_HUMAN_LABEL}, ${PROPOSED_UNPROVEN_LABEL}, arkwarden-self-heal-attempt-<N>) and those the workflow's allowed_labels input names may be added.`,
-        );
-      }
+      assertLabelsAllowed(labels, ctx.payload.allowedLabels);
       const writer = writerOf(ctx);
       if (!writer.capabilities.labels) {
         throw new Error(`Labels are not supported on ${writer.host}.`);

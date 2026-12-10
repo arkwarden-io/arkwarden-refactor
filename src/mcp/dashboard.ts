@@ -2,11 +2,13 @@ import { type } from "arktype";
 import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { isEngineBot } from "#app/mcp/reviewMarkers";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
+import { redactSecrets } from "#app/utils/redact";
 
 /**
  * The per-repo "Remediation Dashboard" issue (Renovate's single pinned
@@ -175,13 +177,17 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
       }
       const owner = ctx.repo.owner;
       const repo = ctx.repo.name;
-      const body = fixDoubleEscapedString(
-        buildDashboardBody(data as DashboardData, ctx.payload.language),
+      // the pending items are model text derived from repository content, and the issue is
+      // readable by everyone who can read the repository
+      const body = redactSecrets(
+        fixDoubleEscapedString(buildDashboardBody(data as DashboardData, ctx.payload.language)),
       );
 
       // Find the existing dashboard: a single OPEN issue carrying our label. The
       // listForRepo result includes PRs too (a PR is an issue), so exclude those
-      // and require the marker — belt and braces against a label collision.
+      // and require the marker — belt and braces against a label collision — and an engine
+      // account as its author: anyone who can label an issue could otherwise have it overwritten
+      // and put in this run's write scope.
       const candidates = await ctx.octokit.paginate(ctx.octokit.rest.issues.listForRepo, {
         owner,
         repo,
@@ -190,7 +196,7 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
         per_page: 100,
       });
       const existing = candidates.find(
-        (i) => !i.pull_request && (i.body ?? "").includes(DASHBOARD_MARKER),
+        (i) => !i.pull_request && isEngineBot(i.user) && (i.body ?? "").includes(DASHBOARD_MARKER),
       );
 
       if (existing) {

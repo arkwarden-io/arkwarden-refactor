@@ -43,7 +43,9 @@ import {
   validateInlineComments,
 } from "#app/mcp/review";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
+import { findingKeysIn, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 
 describe("commentableLinesForFile", () => {
   it("returns empty sets for missing patches (binary or no changes)", () => {
@@ -207,6 +209,24 @@ describe("formatDroppedCommentsNote", () => {
     expect(note).toContain("**Note:** 1 inline comment(s) dropped");
     expect(note).toContain("`src/foo.ts:42` (RIGHT)");
     expect(note).toContain("line 42 (RIGHT) is not inside a diff hunk");
+  });
+
+  it("keeps a dropped scanner finding's first line and marker, so a later approval is held for it", () => {
+    const key = "trivy|AVD-AWS-0088|main.tf|aws_s3_bucket.logs";
+    const result = validateInlineComments(
+      [
+        {
+          path: "src/foo.ts",
+          line: 500,
+          side: "RIGHT",
+          body: `🚨 bucket is not encrypted\n\n${renderCommentMarker({ kind: "finding", key, proven: false })}`,
+        },
+      ],
+      buildMap([["src/foo.ts", ["@@ -10,2 +10,3 @@", " ctx", "-old", "+new", "+new2"].join("\n")]]),
+    );
+    const note = formatDroppedCommentsNote(result.dropped);
+    expect(note).toContain("bucket is not encrypted");
+    expect(findingKeysIn(note)).toEqual([key]);
   });
 
   it("renders multi-line dropped entries with `path:start-end`", () => {
@@ -589,7 +609,11 @@ describe("clearStrandedPendingReview", () => {
       octokit: {
         paginate: vi.fn().mockResolvedValue([
           { id: 1, state: "COMMENTED" },
-          { id: 9, state: "PENDING" },
+          {
+            id: 9,
+            state: "PENDING",
+            body: `${ARKWARDEN_DIVIDER}\n<!-- ARKWARDEN_REVIEW_SUBMISSION:ab -->`,
+          },
         ]),
         rest: { pulls: { listReviews: vi.fn(), deletePendingReview } },
       },
@@ -600,6 +624,21 @@ describe("clearStrandedPendingReview", () => {
     expect(deletePendingReview).toHaveBeenCalledWith(
       expect.objectContaining({ pull_number: 7, review_id: 9 }),
     );
+  });
+
+  it("leaves a pending draft the engine did not write, and surfaces the original error", async () => {
+    // github-actions[bot] is shared by every workflow that uses the job token: another workflow's
+    // staged review is not ours to delete
+    const deletePendingReview = vi.fn();
+    const ctx = makeCtx({
+      octokit: {
+        paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING", body: "lint results" }]),
+        rest: { pulls: { listReviews: vi.fn(), deletePendingReview } },
+      },
+    });
+    const original = octokitErr(422, "already has a pending review");
+    await expect(clearStrandedPendingReview(ctx, params(original))).rejects.toBe(original);
+    expect(deletePendingReview).not.toHaveBeenCalled();
   });
 
   it("rethrows the original when no PENDING leftover exists", async () => {
@@ -628,7 +667,9 @@ describe("clearStrandedPendingReview", () => {
     const mk = (deleteErr: Error) =>
       makeCtx({
         octokit: {
-          paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING" }]),
+          paginate: vi
+            .fn()
+            .mockResolvedValue([{ id: 9, state: "PENDING", body: ARKWARDEN_DIVIDER }]),
           rest: {
             pulls: {
               listReviews: vi.fn(),
@@ -677,7 +718,7 @@ describe("createReviewWithStrandedRecovery", () => {
     const deletePendingReview = vi.fn().mockResolvedValue({});
     const ctx = makeCtx({
       octokit: {
-        paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING" }]),
+        paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING", body: ARKWARDEN_DIVIDER }]),
         rest: {
           pulls: { createReview, listReviews: vi.fn(), deletePendingReview },
         },
@@ -1072,7 +1113,7 @@ describe("CreatePullRequestReviewTool", () => {
 
       await runTool(CreatePullRequestReviewTool(ctx), params);
       const posted = createReview.mock.calls[0]?.[0] as { comments: { body: string }[] };
-      expect(posted.comments[0]?.body).toBe("🚨 unverified claim");
+      expect(posted.comments[0]?.body).toBe("🚨 unverified claim\n\n<!-- arkwarden:judgement -->");
     });
 
     it("recalibrates an audited finding and withholds an incoherent one into the body", async () => {
@@ -1094,7 +1135,9 @@ describe("CreatePullRequestReviewTool", () => {
 
       const posted = createReview.mock.calls[0]?.[0] as { comments: { body: string }[] };
       // (2 + 2) × 0.8 = 3.2 → medium
-      expect(posted.comments.map((c) => c.body)).toEqual(["⚠️ inflated"]);
+      expect(posted.comments.map((c) => c.body)).toEqual([
+        "⚠️ inflated\n\n<!-- arkwarden:judgement -->",
+      ]);
       const submitted = submitReview.mock.calls[0]?.[0] as { body: string };
       expect(submitted.body).toContain("Withheld by the pre-post audit (1)");
       expect(submitted.body).toContain("`src/foo.ts:12`");
@@ -1974,6 +2017,16 @@ describe("CreatePullRequestReviewTool", () => {
         }
       },
     );
+
+    it("reads a custom role by the base permission it builds on, as the apply and trigger checks do", async () => {
+      const pr = trustedPr(FULL_SHA, { author_association: "COLLABORATOR" });
+      const custom = (permission: string) => async () => ({
+        data: { role_name: "release-manager", permission },
+      });
+      expect((await submit(pr, { approved: true }, custom("write"))).event).toBe("APPROVE");
+      // an unknown base is not write access
+      expect((await submit(pr, { approved: true }, custom("none"))).event).toBe("COMMENT");
+    });
 
     it.each(["MEMBER", "COLLABORATOR"])(
       "posts a comment on a %s's pull request when the API says read or triage",

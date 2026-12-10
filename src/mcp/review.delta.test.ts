@@ -28,6 +28,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern } from "#app/mcp/terraform/types";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 
 const TF = [
   'resource "aws_s3_bucket" "logs" {',
@@ -308,6 +309,54 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     expect(judgement).toEqual({ kind: "judgement" });
   });
 
+  it("keeps a scanner finding whose comment is dropped off the diff in the body, marker included", async () => {
+    // only the audit bucket's lines are in the diff, so the logs bucket's comment cannot anchor
+    const { run, body } = setup({
+      commentableLinesByFile: new Map([
+        ["main.tf", commentableLinesForFile("@@ -0,0 +5,3 @@\n+a\n+b\n+c")],
+      ]),
+    });
+    await run({
+      comments: [
+        { path: "main.tf", line: 2, body: "🚨 not encrypted", finding_id: LOGS.id, audit },
+      ],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    });
+    expect(body()).toContain("line 2 (RIGHT) is not inside a diff hunk");
+    expect(body()).toContain("not encrypted");
+    expect(parseCommentMarker(body())).toEqual({
+      kind: "finding",
+      key: findingKey({ concern: LOGS, address: "aws_s3_bucket.logs" }),
+      proven: false,
+    });
+  });
+
+  it("posts the engine's verdict when the call carries no text of its own", async () => {
+    // the verdict and the delta are written after the skip check would have run: an empty call on
+    // a pull request with findings is not "nothing to post"
+    const { run, body } = setup({ findingAuditNudged: true, deltaCoverageNudged: true });
+    const result = await run({
+      body: "",
+      dismissed: [
+        { finding_id: LOGS.id, reason: "module default" },
+        { finding_id: AUDIT.id, reason: "module default" },
+      ],
+    });
+    expect(result.skipped).toBeUndefined();
+    expect(body()).toContain("Blocks merge");
+  });
+
+  it("stages the pending draft with the engine's divider, so only its own stranded draft is cleaned up", async () => {
+    const { ctx, run } = setup({ scanSession: {} });
+    await run({ comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit" }] });
+    const created = (
+      ctx.octokit as unknown as {
+        rest: { pulls: { createReview: { mock: { calls: unknown[][] } } } };
+      }
+    ).rest.pulls.createReview.mock.calls[0]?.[0] as { body?: string };
+    expect(created.body).toContain(ARKWARDEN_DIVIDER);
+  });
+
   it("says what it posted when a blocking verdict was downgraded", async () => {
     // the agent's summary otherwise reports the verdict it asked for.
     const { run } = setup();
@@ -466,7 +515,7 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
                   nodes: [
                     {
                       databaseId: 1,
-                      body: "🚨 not encrypted\n<!-- arkwarden:finding key=k proven=1 -->",
+                      body: `🚨 not encrypted\n${renderCommentMarker({ kind: "finding", key: findingKey({ concern: LOGS, address: "aws_s3_bucket.logs" }), proven: true })}`,
                       author: { login: "github-actions", __typename: "Bot" },
                     },
                   ],
@@ -603,19 +652,19 @@ describe("create_pull_request_review past review_comment_limit", () => {
       expect(posted()).toBeUndefined();
     });
 
-    it("approves once this review dismisses it, or when no review of the engine's carries it", async () => {
+    it("refuses even when this review dismisses it: the model cannot waive the hold itself", async () => {
       const both = [
         { finding_id: LOGS.id, reason: "module default" },
         { finding_id: AUDIT.id, reason: "module default" },
       ];
-      const dismissedRun = withReviews(earlier(bot));
-      await dismissedRun.run({
-        approved: true,
-        body: "> ✅ No new issues found.",
-        dismissed: both,
-      });
-      expect(dismissedRun.body()).toContain("No new issues found");
+      const { run, posted } = withReviews(earlier(bot));
+      await expect(
+        run({ approved: true, body: "> ✅ No new issues found.", dismissed: both }),
+      ).rejects.toThrow(/cannot approve: 1 introduced finding\(s\) an earlier ArkWarden review/);
+      expect(posted()).toBeUndefined();
+    });
 
+    it("does not hold an approval when no review of the engine's carries it", async () => {
       const human = withReviews(earlier({ login: "someone", type: "User" }));
       await human.run({
         approved: true,
@@ -623,6 +672,51 @@ describe("create_pull_request_review past review_comment_limit", () => {
         dismissed: [{ finding_id: LOGS.id, reason: "module default" }],
       });
       expect(human.body()).toContain("No new issues found");
+    });
+  });
+
+  describe("approving while the scanners say the change blocks merge", () => {
+    // a run that may bind: a pull request by its owner from this repository, the run bound to it
+    const binding = () => {
+      const s = setup({ findingAuditNudged: true, deltaCoverageNudged: true });
+      const ctx = s.ctx as unknown as {
+        prApproveEnabled: boolean;
+        payload: Record<string, unknown>;
+        octokit: { paginate: unknown; rest: { pulls: Record<string, unknown> } };
+      };
+      ctx.octokit.paginate = vi.fn(async () => []);
+      ctx.octokit.rest.pulls.listReviews = vi.fn();
+      ctx.prApproveEnabled = true;
+      ctx.payload = { requiredControls: [], event: { trigger: "unknown", issue_number: 5 } };
+      ctx.octokit.rest.pulls.get = vi.fn().mockResolvedValue({
+        data: {
+          head: { sha: "a".repeat(40), repo: { full_name: "octo/repo" } },
+          base: { repo: { full_name: "octo/repo" } },
+          author_association: "OWNER",
+          user: { login: "alice" },
+        },
+      });
+      return s;
+    };
+    const dismissAll = [
+      { finding_id: LOGS.id, reason: "false positive" },
+      { finding_id: AUDIT.id, reason: "false positive" },
+    ];
+
+    it("posts a comment, not an approval, when every blocking finding was dismissed", async () => {
+      const { run, body } = binding();
+      const result = await run({ approved: true, body: "> ✅ looks fine", dismissed: dismissAll });
+      expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "APPROVE" });
+      expect(body()).toContain("Not approved");
+    });
+
+    it("still approves when the delta passes the gate", async () => {
+      const { run, ctx } = binding();
+      (ctx.toolState as { scanSession: unknown }).scanSession = {
+        gateDelta: { ...delta, introduced: [] },
+      };
+      const result = await run({ approved: true, body: "> ✅ looks fine" });
+      expect(result).toMatchObject({ posted_as: "APPROVE" });
     });
   });
 });
@@ -633,8 +727,16 @@ describe("create_pull_request_review without a scan delta", () => {
     await run({
       comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit", suggestion: '  bucket = "x"' }],
     });
-    expect(posted()?.[0]?.body).toBe('ℹ️ nit\n\n```suggestion\n  bucket = "x"\n```');
+    expect(posted()?.[0]?.body).toBe(
+      `ℹ️ nit\n\n\`\`\`suggestion\n  bucket = "x"\n\`\`\`\n\n${renderCommentMarker({ kind: "judgement" })}`,
+    );
     expect(body()).not.toContain("| Introduced |");
     expect(proveSuggestions).not.toHaveBeenCalled();
+  });
+
+  it("marks every inline comment as the engine's, so a later run recognises its threads without a delta", async () => {
+    const { run, posted } = setup({ scanSession: {} });
+    await run({ comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit" }] });
+    expect(parseCommentMarker(posted()?.[0]?.body)).toEqual({ kind: "judgement" });
   });
 });

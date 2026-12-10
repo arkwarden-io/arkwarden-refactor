@@ -109,14 +109,18 @@ describe("resolveConfigAcrossRefs", () => {
   });
 
   it("keeps presentational keys from the PR's own head", () => {
-    const r = resolve(
-      { language: "de", grouping: "rule", module_catalogue: "acme/vpc/aws" },
-      base("language: en\ngrouping: file"),
-    );
+    const r = resolve({ language: "de", grouping: "rule" }, base("language: en\ngrouping: file"));
     expect(r.values.language).toBe("de");
     expect(r.values.grouping).toBe("rule");
-    expect(r.values.module_catalogue).toBe("acme/vpc/aws");
     expect(r.notes).toEqual([]);
+  });
+
+  it("takes the BASE module_catalogue — a PR cannot name the org whose modules the run reads with its token", () => {
+    const r = resolve({ module_catalogue: "org:victim" }, base("module_catalogue: acme/vpc/aws"));
+    expect(r.values.module_catalogue).toBe("acme/vpc/aws");
+    expect(
+      resolve({ module_catalogue: "org:victim" }, noFile).values.module_catalogue,
+    ).toBeUndefined();
   });
 
   it("defers to base even when the PR TIGHTENS — direction is deliberately not inspected", () => {

@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
+import { assertLabelsAllowed } from "#app/mcp/labels";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { assertWritableMode } from "#app/mcp/writableMode";
@@ -13,11 +14,9 @@ const Issue = type({
   body: type.string.describe("the body content of the issue"),
   labels: type.string
     .array()
-    .describe("optional array of label names to apply to the issue")
-    .optional(),
-  assignees: type.string
-    .array()
-    .describe("optional array of usernames to assign to the issue")
+    .describe(
+      "optional array of label names to apply to the issue: only the labels this engine sets (`needs-human`, `proposed-unproven`, `arkwarden-self-heal-attempt-<N>`) and those the workflow's `allowed_labels` input names",
+    )
     .optional(),
 });
 
@@ -42,6 +41,10 @@ export function IssueTool(ctx: GitHubWriteToolContext) {
       // a review or plan run files nothing: the issue tracker is a repo write like a push is
       assertWritableMode(ctx, "create_issue");
 
+      // a label can trigger a repository's automation: the same list add_labels holds the model to
+      const labels = params.labels ?? [];
+      assertLabelsAllowed(labels, ctx.payload.allowedLabels);
+
       // text the run read may carry a credential; an issue is public to everyone who can read the
       // repository, so redact it the way the pull request body is
       const result = await ctx.octokit.rest.issues.create({
@@ -49,8 +52,7 @@ export function IssueTool(ctx: GitHubWriteToolContext) {
         repo: ctx.repo.name,
         title: redactSecrets(params.title),
         body: redactSecrets(fixDoubleEscapedString(params.body)),
-        labels: params.labels ?? [],
-        assignees: params.assignees ?? [],
+        labels,
       });
 
       log.info(`» created issue #${result.data.number} (id ${result.data.id})`);

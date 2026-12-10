@@ -116,18 +116,19 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   // egress in the run that reviews it.
   "shell_network_allow",
   "shell_network",
+  // an `org:<name>` entry makes the run list that org's repositories and read their Terraform
+  // with the run's token into the model's context: a PR must not pick whose modules those are.
+  "module_catalogue",
 ] as const satisfies readonly ArkwardenConfigKey[];
 
 /**
  * Keys a PR may set from its own head: none can hide a finding, relax a
- * guardrail, or shrink what is scanned. `language` is prose only; `grouping` is
- * presentation; `module_catalogue` is an advisory list the fixer may prefer
- * from, never a gate.
+ * guardrail, shrink what is scanned, or widen what the run reads. `language` is
+ * prose only; `grouping` is presentation.
  */
 export const PRESENTATIONAL_CONFIG_KEYS = [
   "language",
   "grouping",
-  "module_catalogue",
 ] as const satisfies readonly ArkwardenConfigKey[];
 
 /** What the base ref had to say about `.arkwarden.*`. */

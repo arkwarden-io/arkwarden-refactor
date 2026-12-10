@@ -39,10 +39,11 @@ import { listOpenArkwardenThreads, type OpenArkwardenThread } from "#app/mcp/rev
 import {
   type DuplicateComment,
   formatDuplicateCommentsNote,
+  gistOf,
   partitionDuplicateComments,
   type ThreadSpan,
 } from "#app/mcp/reviewDedup";
-import { neutralizeEngineSyntax, renderCommentMarker } from "#app/mcp/reviewMarkers";
+import { findingKeysIn, neutralizeEngineSyntax, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import {
   type CommentKind,
   classifyComments,
@@ -76,6 +77,7 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 import { ARKWARDEN_DIVIDER, buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
+import { hasWriteRole } from "#app/utils/github/repositoryRole";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
 
@@ -155,6 +157,10 @@ export interface DroppedComment {
   startLine?: number | undefined;
   side: "LEFT" | "RIGHT";
   reason: string;
+  /** a scanner finding's comment that could not be posted: what it said first, and the marker(s) it
+   *  carried, so the note keeps the finding and a later approval is held for it */
+  gist?: string | undefined;
+  findingKeys?: string[] | undefined;
 }
 
 export function validateInlineComments(
@@ -171,6 +177,12 @@ export function validateInlineComments(
     const record = (reason: string): void => {
       const entry: DroppedComment = { path: c.path, line, side, reason };
       if (c.start_line != null) entry.startLine = c.start_line;
+      const keys = findingKeysIn(c.body ?? "");
+      if (keys.length > 0) {
+        entry.findingKeys = keys;
+        const gist = gistOf(c.body);
+        if (gist) entry.gist = gist;
+      }
       dropped.push(entry);
     };
     if (!lines) {
@@ -356,9 +368,11 @@ export function reviewSkipDecision(params: {
   requestChanges?: boolean;
   body: string | null | undefined;
   hasComments: boolean;
+  /** the engine writes the review's verdict and summary itself (a customer-PR review with a scan delta) */
+  hasEngineBody?: boolean;
   prApproveEnabled: boolean;
 }): ReviewSkipDecision | null {
-  if (params.body || params.hasComments) return null;
+  if (params.body || params.hasComments || params.hasEngineBody) return null;
   if (params.requestChanges) {
     return {
       kind: "empty-request-changes",
@@ -391,8 +405,6 @@ export function reviewSkipDecision(params: {
 }
 
 /** the repository roles that are write access */
-const WRITE_ROLES: ReadonlySet<string> = new Set(["admin", "maintain", "write"]);
-
 /**
  * May a binding review verdict (APPROVE, REQUEST_CHANGES) be submitted on this pull request?
  * Only when its head is in the repository it is opened against (not a fork, and not a head
@@ -412,7 +424,7 @@ async function bindingVerdictAllowed(
   }>,
   repo: { owner: string; name: string },
   pullNumber: number,
-  permissionOf: (username: string) => Promise<string | undefined>,
+  canWrite: (username: string) => Promise<boolean | undefined>,
 ): Promise<boolean> {
   try {
     const pr = await readPr();
@@ -431,10 +443,10 @@ async function bindingVerdictAllowed(
         );
         return false;
       }
-      const role = await permissionOf(login);
-      if (role === undefined || !WRITE_ROLES.has(role)) {
+      const writes = await canWrite(login);
+      if (writes !== true) {
         log.info(
-          `#${pullNumber} was opened by a ${association.toLowerCase()} without confirmed write access (${role ?? "permission not readable"}): no binding verdict`,
+          `#${pullNumber} was opened by a ${association.toLowerCase()} without confirmed write access (${writes === undefined ? "permission not readable" : "no write role"}): no binding verdict`,
         );
         return false;
       }
@@ -450,7 +462,12 @@ export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
   const renderEntry = (d: DroppedComment): string => {
     const range =
       d.startLine != null && d.startLine !== d.line ? `${d.startLine}-${d.line}` : `${d.line}`;
-    return `- \`${d.path}:${range}\` (${d.side}) — ${d.reason}`;
+    const finding = d.findingKeys?.length
+      ? `${d.gist ? `\n      finding: ${d.gist}` : ""} ${d.findingKeys
+          .map((key) => renderCommentMarker({ kind: "finding", key, proven: false }))
+          .join(" ")}`
+      : "";
+    return `- \`${d.path}:${range}\` (${d.side}) — ${d.reason}${finding}`;
   };
   const shown = dropped.slice(0, MAX_DROPPED_COMMENT_LINES).map(renderEntry);
   const remainder = dropped.length - shown.length;
@@ -890,7 +907,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             pull_number,
             per_page: 100,
           });
-          const folded = foldedFindingsStillIntroduced({ reviews, delta, dismissed });
+          const folded = foldedFindingsStillIntroduced({ reviews, delta });
           if (folded.length > 0) {
             throw new Error(
               `cannot approve: ${folded.length} introduced finding(s) an earlier ${PRODUCT_NAME} review listed in its body (past \`review_comment_limit\`, so with no thread to resolve) are still introduced by this head: ` +
@@ -901,7 +918,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
                       `${f.concern.id} (${f.concern.rule_id} at ${f.concern.location.file}:${f.concern.location.line ?? "?"})`,
                   )
                   .join(", ") +
-                `. approval requires every prior ${PRODUCT_NAME} finding to be addressed. if one genuinely needs no change, list it in \`dismissed\` with the reason and retry; otherwise do NOT approve — submit a non-approving review that covers it.`,
+                `. approval requires every prior ${PRODUCT_NAME} finding to be addressed, and a dismissal does not lift this hold. do NOT approve — submit a non-approving review that covers it.`,
             );
           }
         }
@@ -963,6 +980,19 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         );
         policyHeldBack = true;
       }
+      // The scanners' own verdict on this head decides, not the model's `approved`: an
+      // approval on a change the gate says blocks merge is a comment, however many of its
+      // findings the model dismissed. A blocking verdict stays: it can only hold a merge back.
+      const gateBlocks =
+        delta !== undefined && !deltaVerdict(delta, ctx.payload.requiredControls ?? []).pass;
+      let gateHeldBack = false;
+      if (approved && ctx.prApproveEnabled && gateBlocks) {
+        log.info(
+          "the scanner gate fails on this head: no approval, the review is posted as a comment",
+        );
+        gateHeldBack = true;
+        body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the scanner gate fails on this head, so this review is a comment only.`;
+      }
       if (policyHeldBack) {
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the org's ${PRODUCT_NAME} Cloud policy (required controls) was not available to this run, so this review is a comment only.`;
       }
@@ -971,6 +1001,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         ctx.prApproveEnabled &&
         untrustedText === undefined &&
         !(approved && policyUnknown) &&
+        !gateHeldBack &&
         !openedByThisRun &&
         bound === pull_number
           ? await bindingVerdictAllowed(readPr, ctx.repo, pull_number, async (username) => {
@@ -980,7 +1011,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
                   repo: ctx.repo.name,
                   username,
                 });
-                return (data as { role_name?: string }).role_name ?? data.permission;
+                return hasWriteRole(data);
               } catch (err) {
                 log.info(`could not read ${username}'s permission (${errorMessage(err)})`);
                 return undefined;
@@ -996,6 +1027,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         requestChanges: request_changes ?? false,
         body,
         hasComments: comments.length > 0,
+        // the verdict and the delta are appended to the body further down, so a call with no text of
+        // its own still posts a review there
+        hasEngineBody: delta !== undefined,
         prApproveEnabled: mayBind,
       });
       if (skip) {
@@ -1172,6 +1206,11 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             reviewerMarker: leadingMarker(comment.body ?? ""),
           });
           commentBody = `${commentBody}\n\n${provenance}\n${marker}`;
+        } else {
+          // a review with no scan delta still marks its comments: the workflow-token bot's comments count as
+          // the engine's only with a marker, and the approval hold, the duplicate check and the re-proof
+          // all read the engine's threads that way
+          commentBody = `${commentBody}\n\n${renderCommentMarker({ kind: "judgement" })}`;
         }
         const side = comment.side || "RIGHT";
         const reviewComment: ReviewComment = {
@@ -1932,8 +1971,9 @@ export function isAmbiguousSubmitFailure(err: unknown): boolean {
  * GitHub enforces one-pending-review-per-user-per-PR. if the previous process
  * died between createReview(PENDING) and submitReview, the draft remains and
  * the next run's createReview 422s with "already has a pending review".
- * listReviews only exposes PENDING reviews to their author, so filtering on
- * state === "PENDING" is already scoped to the authed token's own draft.
+ * listReviews only exposes PENDING reviews to their author, but under the job token that
+ * author is shared by every workflow, so only a draft carrying the engine's own divider
+ * (stamped on the draft when it is staged) is deleted.
  *
  * if `originalErr` is not a pending-review 422, or no leftover is found, this
  * function rethrows `originalErr` so the caller surfaces the original failure.
@@ -1941,7 +1981,7 @@ export function isAmbiguousSubmitFailure(err: unknown): boolean {
  * concurrent caller) are swallowed — the caller's retry will succeed in both
  * cases. any other delete error is rethrown unchanged.
  *
- * known limitation: if two runs on the SAME PR share the authed token and
+ * known limitation: if two runs of this engine on the SAME PR share the authed token and
  * overlap in time, the loser's createReview 422s on the winner's still-active
  * draft. recovery would then delete the winner's active draft and the
  * winner's submitReview would 404. this is not distinguishable from a
@@ -1982,7 +2022,11 @@ export async function clearStrandedPendingReview(
       );
       throw originalErr;
     });
-  const leftover = reviews.find((r) => r.state === "PENDING");
+  // only a draft the engine staged (see createAndSubmitWithFooter): under the job token every
+  // workflow shares one bot identity, and another workflow's pending review is not ours
+  const leftover = reviews.find(
+    (r) => r.state === "PENDING" && (r.body ?? "").includes(ARKWARDEN_DIVIDER),
+  );
   if (!leftover?.id) throw originalErr;
   log.info(
     `» clearing leftover pending review ${leftover.id} (likely stranded by a killed prior run)`,
@@ -2033,7 +2077,13 @@ async function createAndSubmitWithFooter(
   opts: FooterOpts,
 ) {
   // create as PENDING (strip event) so we get the review ID before publishing
-  const { event: _, ...pendingParams } = params;
+  const { event: _, ...stagedParams } = params;
+  // the draft is stamped as the engine's, so a later run can tell a draft it stranded from one
+  // another workflow staged under the same bot identity
+  const pendingParams = {
+    ...stagedParams,
+    body: `${ARKWARDEN_DIVIDER}\n${submissionMarker(opts.nonce)}`,
+  };
   let pending: Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>;
   try {
     pending = await ctx.octokit.rest.pulls.createReview(pendingParams);

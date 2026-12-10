@@ -8,6 +8,7 @@ import {
   spanIou,
   type ThreadSpan,
 } from "#app/mcp/reviewDedup";
+import { renderCommentMarker } from "#app/mcp/reviewMarkers";
 
 const thread = (over: Partial<ThreadSpan> = {}): ThreadSpan => ({
   path: "main.tf",
@@ -59,6 +60,34 @@ describe("partitionDuplicateComments", () => {
     expect(duplicates).toEqual([
       { path: "main.tf", side: "RIGHT", startLine: 10, line: 10, existing: thread() },
     ]);
+  });
+
+  it("keeps a comment about a different finding on the lines of an open thread", () => {
+    const marker = (key: string) => renderCommentMarker({ kind: "finding", key, proven: false });
+    const open = [thread({ key: "trivy|AVD-AWS-0088|main.tf|aws_s3_bucket.logs" })];
+    const other = partitionDuplicateComments(
+      [
+        {
+          path: "main.tf",
+          line: 10,
+          body: `new rule\n${marker("trivy|AVD-AWS-0089|main.tf|aws_s3_bucket.logs")}`,
+        },
+      ],
+      open,
+    );
+    expect(other.kept).toHaveLength(1);
+    expect(other.duplicates).toEqual([]);
+    const same = partitionDuplicateComments(
+      [
+        {
+          path: "main.tf",
+          line: 10,
+          body: `reworded\n${marker("trivy|AVD-AWS-0088|main.tf|aws_s3_bucket.logs")}`,
+        },
+      ],
+      open,
+    );
+    expect(same.duplicates).toHaveLength(1);
   });
 
   it("keeps a comment one line away from an open thread", () => {

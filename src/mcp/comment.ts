@@ -8,7 +8,7 @@ import { type } from "arktype";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { neutralizeEngineMarkers } from "#app/mcp/reviewMarkers";
-import { assertTargetInScope } from "#app/mcp/scope";
+import { assertTargetInScope, isTargetInScope, scopedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
@@ -230,10 +230,8 @@ async function assertCommentEditable(
       `could not look up comment ${commentId} to confirm this run wrote it, so it was not edited: ${errorMessage(e)}`,
     );
   }
-  if (ctx.payload?.event?.issue_number !== undefined) {
-    const issueNumber = issueNumberFromUrl(data.issue_url);
-    if (issueNumber !== undefined) assertTargetInScope(ctx, issueNumber, "edit a comment on");
-  }
+  const issueNumber = issueNumberFromUrl(data.issue_url);
+  if (issueNumber !== undefined) assertTargetInScope(ctx, issueNumber, "edit a comment on");
   if (!isOwnComment(ctx, data)) {
     throw new Error(
       `comment ${commentId} was not written by this run, so it was not edited. edit_issue_comment only changes the run's own comments; post a new comment instead.`,
@@ -335,8 +333,13 @@ async function writeProgress(
 
   // an Import hand-off reports on its import PR; `toolState.issueNumber` is set by whatever the
   // agent last read (get_issue, checkout_pr), so it must not choose where a hand-off writes.
+  // the run's scoped target decides (the triggering issue/PR, a pull-request comment's PR, an
+  // Import hand-off's PR); the issue the agent last read is only a fallback, and only where it
+  // is a target a bound run may write to
+  const lastRead = ctx.toolState.issueNumber;
   const issueNumber =
-    ctx.payload.event.issue_number ?? ctx.payload.importHandoff?.pr ?? ctx.toolState.issueNumber;
+    scopedTarget(ctx) ??
+    (lastRead !== undefined && isTargetInScope(ctx, lastRead) ? lastRead : undefined);
   const isPlanMode = ctx.toolState.selectedMode === "Plan";
   const apiCtx = { octokit: ctx.octokit, owner: ctx.repo.owner, repo: ctx.repo.name };
 

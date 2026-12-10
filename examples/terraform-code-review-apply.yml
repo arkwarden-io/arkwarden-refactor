@@ -38,11 +38,18 @@ concurrency:
 
 jobs:
   apply:
-    # Only a PR comment that opens with the command, from someone with write access. A mention
-    # that quotes it, wraps it in code or sits further down a comment starts no run.
+    # Only a PR comment whose first line is the command and nothing else, from someone with write
+    # access. "@arkwarden apply please", "@arkwarden applyall" and a mention that quotes it or wraps
+    # it in code start no run: the engine would not read them as the command either, and the run
+    # would only start a model review of the pull request. The newline goes through fromJSON because
+    # an expression string has no escapes.
     if: >-
       github.event.issue.pull_request &&
-      startsWith(github.event.comment.body, '@arkwarden apply') &&
+      (
+      github.event.comment.body == '@arkwarden apply' ||
+      startsWith(github.event.comment.body, format('@arkwarden apply{0}', fromJSON('"\n"'))) ||
+      startsWith(github.event.comment.body, format('@arkwarden apply{0}', fromJSON('"\r\n"')))
+      ) &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -454,13 +454,51 @@ function withMarkers(
 }
 
 /**
+ * What GitLab Flavored Markdown turns into a link or a mention
+ * (https://docs.gitlab.com/user/markdown/#gitlab-specific-references): a sigil in front of an id or
+ * a name, a `GL-` id, a `[type:id]` or `[[wiki]]` reference, `namespace/project>`. A URL is matched
+ * first and kept up to a character that ends a link in Markdown or HTML, so a link we write is not
+ * cut and a reference after the link is still neutralised.
+ */
+const GITLAB_REFERENCE = new RegExp(
+  [
+    "(?<url>\\bhttps?://[^\\s<>()\\[\\]\"'`]+)",
+    "(?<sigil>[#!$&]|GL-)(?=\\d)",
+    '(?<name>(?<!~)~|[@%])(?=[\\p{L}\\p{N}_"])',
+    "(?<special>[*^])(?=iteration:|alert#)",
+    "(?<bracket>\\[)(?=\\[|[a-z_]+:)",
+    "(?<project>(?<=[\\w.-]/[\\w.-]+))>",
+  ].join("|"),
+  "giu",
+);
+
+/**
+ * An HTML entity. GitLab resolves references on the rendered text, so `&#64;user`, `&commat;user`
+ * or `&num;12` spell a mention or a link. The `&` is escaped, which shows the entity as written.
+ * `&lt;` is left: it is how `<` is already escaped, and it spells no sigil. This runs before the
+ * `<!--` escape below, which writes `&lt;` itself.
+ */
+const HTML_ENTITY = /&(?=#\d+;|#x[0-9a-f]+;|(?!lt;)[a-z][a-z0-9]*;)/gi;
+
+/**
  * Makes text from the merge request inert in a note. GitLab runs a quick action (`/approve`,
  * `/merge`, `/label`) for a line that starts with `/`, with the rights of the token that posts the
  * note, so a zero-width space goes in front of such a line. An HTML comment opened in the text could
- * hide the rest of the note, so `<!--` is escaped; the markers are added after this.
+ * hide the rest of the note, so `<!--` is escaped; the markers are added after this. A reference
+ * (`!12`, `#12`, `$12`, `&12`, `~label`, `%milestone`, `@user`) gets a zero-width space after its
+ * sigil, so it links and notifies no one.
  */
 export function inert(body: string): string {
-  return body.replace(/<!--/g, "&lt;!--").replace(/^(\s*)\//gm, "$1\u200b/");
+  return body
+    .replace(HTML_ENTITY, "&amp;")
+    .replace(/<!--/g, "&lt;!--")
+    .replace(/^(\s*)\//gm, "$1\u200b/")
+    .replace(GITLAB_REFERENCE, (match, ...args) => {
+      const groups = args[args.length - 1] as Record<string, string | undefined>;
+      if (groups.url !== undefined) return match;
+      if (groups.project !== undefined) return `\u200b${match}`;
+      return `${match}\u200b`;
+    });
 }
 
 /** Cuts a body at the API limit. Markers sit at the end, so a cut body loses them: callers shorten first. */
