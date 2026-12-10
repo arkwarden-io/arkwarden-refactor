@@ -419,6 +419,65 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
   );
 }
 
+// --- baseline for the modes that are not guarded -----------------------
+
+/**
+ * Files that run code or steer an agent with the repository's own authority: CI definitions and
+ * a coding agent's standing instructions. A push that adds or edits one hands whoever wrote it a
+ * job that runs with the repository's secrets (or a prompt for the next agent run), so the modes
+ * without a path allow-list may not push one unless the operator says so. Matched in both cases.
+ */
+const CI_AND_AGENT_PATHS = [
+  ".github/workflows/**",
+  ".github/actions/**",
+  ".gitlab-ci.yml",
+  ".circleci/**",
+  "azure-pipelines*.yml",
+  "**/Jenkinsfile",
+  ".claude/**",
+  ".cursor/**",
+  ".windsurf/**",
+  "**/AGENTS.md",
+  "**/CLAUDE.md",
+  "**/GEMINI.md",
+  ".github/copilot-instructions.md",
+  ".github/instructions/**",
+] as const;
+
+/**
+ * The baseline for every committing mode outside {@link GUARDED_MODE_NAMES} (Task, Fix, Build,
+ * ResolveConflicts, AddressReviews, and a run that never selected a mode): refuse a push that
+ * changed a CI definition or an agent-instruction file. These modes do what a collaborator asks,
+ * so they have no allow-list, but a hijacked prompt must not be able to ship a workflow that
+ * runs with the repository's secrets. The operator opts a path in by naming it in
+ * `allowed_paths`. Guarded modes are bounded by {@link enforceRemediationPaths} instead.
+ * Fails closed when the run-start baseline cannot be established.
+ */
+export function enforceCiPathBaseline(ctx: GuardrailContext): void {
+  if (isGuardedMode(ctx)) return;
+  const base = runStartSha(ctx);
+  if (!base) {
+    throw new Error(
+      "push blocked (CI-path guardrail): could not establish the run-start commit to verify no CI or agent-instruction file was changed. " +
+        "Ensure the run started from a clean checkout.",
+    );
+  }
+  const operatorAllowed = ctx.payload.allowedPaths ?? [];
+  const violations = changedFilesSinceRunStart(ctx).filter(
+    (f) =>
+      matchesDenied(f, CI_AND_AGENT_PATHS) &&
+      !(operatorAllowed.length > 0 && matchesDenied(f, operatorAllowed)),
+  );
+  if (violations.length > 0) {
+    throw new Error(
+      "push blocked (CI-path guardrail): this run changed a CI definition or an agent-instruction file. " +
+        "Such a file runs with the repository's secrets or steers the next agent run, so it is not pushed unless the workflow names it in `allowed_paths`. " +
+        "Revert these and leave them for a human:\n" +
+        violations.map((v) => `  - ${v}`).join("\n"),
+    );
+  }
+}
+
 // --- protected-resource allowlist -------------------------------------
 
 /** glob patterns marking files the fixer must NEVER auto-modify (prod state,

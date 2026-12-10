@@ -103,6 +103,7 @@ import {
   changedFilesSinceRunStart,
   DEFAULT_ALLOWED_PATHS,
   DOCS_ALLOWED_PATHS,
+  enforceCiPathBaseline,
   enforceProtectedPaths,
   enforceRemediationPaths,
   isEngineBranch,
@@ -2240,6 +2241,67 @@ describe("enforceProtectedPaths (deny-list at push time)", () => {
     gitStub({ failRevParse: true });
     const ctx = gitCtx({ payload: { protectedPaths: ["prod/**"] } });
     expect(() => enforceProtectedPaths(ctx)).toThrow(/could not establish the run-start commit/);
+  });
+});
+
+describe("enforceCiPathBaseline (every committing mode that is not guarded)", () => {
+  const WORKFLOW = ".github/workflows/x.yml";
+
+  it.each(["Task", "Fix", "Build", "ResolveConflicts", "AddressReviews", undefined])(
+    "blocks a push of a workflow file in mode %s",
+    (mode) => {
+      gitStub({ diffNames: `${WORKFLOW}\nmain.tf\n` });
+      const ctx = gitCtx({ ...(mode ? { selectedMode: mode } : {}) });
+      (ctx.toolState as { selectedMode?: string | undefined }).selectedMode = mode;
+      expect(() => enforceCiPathBaseline(ctx)).toThrow(
+        /push blocked.*\.github\/workflows\/x\.yml/s,
+      );
+    },
+  );
+
+  it.each([
+    ".github/actions/setup/action.yml",
+    ".gitlab-ci.yml",
+    ".circleci/config.yml",
+    "azure-pipelines.yml",
+    "Jenkinsfile",
+    ".claude/settings.json",
+    ".cursor/rules/x.mdc",
+    "AGENTS.md",
+    "docs/CLAUDE.md",
+    ".GitHub/Workflows/y.yml",
+  ])("blocks %s too", (file) => {
+    gitStub({ diffNames: `${file}\n` });
+    expect(() => enforceCiPathBaseline(gitCtx({ selectedMode: "Task" }))).toThrow(/push blocked/);
+  });
+
+  it("lets ordinary files through", () => {
+    gitStub({ diffNames: "src/app.ts\nmain.tf\nREADME.md\n" });
+    expect(() => enforceCiPathBaseline(gitCtx({ selectedMode: "Task" }))).not.toThrow();
+  });
+
+  it("is lifted for a path the operator allowed with allowed_paths", () => {
+    gitStub({ diffNames: `${WORKFLOW}\n` });
+    const ctx = gitCtx({
+      selectedMode: "Task",
+      payload: { allowedPaths: [".github/workflows/**"] },
+    });
+    expect(() => enforceCiPathBaseline(ctx)).not.toThrow();
+    // an unrelated allow-list does not lift it
+    const other = gitCtx({ selectedMode: "Task", payload: { allowedPaths: ["src/**"] } });
+    expect(() => enforceCiPathBaseline(other)).toThrow(/push blocked/);
+  });
+
+  it("fails closed on a missing run-start baseline", () => {
+    gitStub({ failRevParse: true });
+    expect(() => enforceCiPathBaseline(gitCtx({ selectedMode: "Task" }))).toThrow(
+      /could not establish the run-start commit/,
+    );
+  });
+
+  it("leaves a guarded mode to its own path allow-list", () => {
+    gitStub({ diffNames: `${WORKFLOW}\n` });
+    expect(() => enforceCiPathBaseline(gitCtx({ selectedMode: REMEDIATE_MODE }))).not.toThrow();
   });
 });
 
