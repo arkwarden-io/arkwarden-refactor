@@ -24,7 +24,8 @@
  * after a command did is in a directory that command no longer sees.
  *
  * The allow-list is the defaults below plus `shell_network_allow` from
- * `.arkwarden.yml`; on a pull request that key is read from the BASE ref (see
+ * `.arkwarden.yml` (and, for the two withheld hosts `github.com` and `pypi.org`, the workflow's
+ * `shell_network_restore` input, which a file cannot supply); on a pull request that key is read from the BASE ref (see
  * `baseRefConfig.ts`), so a PR cannot allow-list the host it wants to send to.
  *
  * FAIL CLOSED. When the runner cannot give the shell its own network namespace
@@ -42,7 +43,11 @@ import {
   type RefusedHost,
   startEgressProxy,
 } from "#app/mcp/shellEgressProxy";
-import { defaultShellNetworkPolicy, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
+import {
+  defaultShellNetworkPolicy,
+  type ShellNetworkPolicy,
+  WITHHELD_SHELL_NETWORK_HOSTS,
+} from "#app/mcp/shellNetworkPolicy";
 import { readTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 import { tableCell } from "#app/utils/markdownTable";
@@ -266,7 +271,11 @@ function refusalLogger(): (verdict: { host: string; reason: RefusalReason }) => 
     if (refusedOnce.has(key)) return;
     refusedOnce.add(key);
     log.warning(
-      `» shell network: refused ${displayHost(verdict.host)} (${verdict.reason}). If the run needs it, add the host under shell_network_allow in ${CONFIG_FILE} on the base branch`,
+      `» shell network: refused ${displayHost(verdict.host)} (${verdict.reason}). ${
+        WITHHELD_SHELL_NETWORK_HOSTS.includes(verdict.host)
+          ? "If the run needs it, the workflow sets the shell_network_restore input (it cannot come from a file in the checkout)"
+          : `If the run needs it, add the host under shell_network_allow in ${CONFIG_FILE} on the base branch`
+      }`,
     );
   };
 }
@@ -412,6 +421,12 @@ export function renderShellNetworkSummary(
       "",
       `To let the shell reach a host, add it to \`shell_network_allow\` in \`${CONFIG_FILE}\` on the base branch: a hostname or \`*.example.com\`, port 443 only. Ports, IP addresses and plain http are never allowed.`,
     );
+    if (refused.some((entry) => WITHHELD_SHELL_NETWORK_HOSTS.includes(entry.host))) {
+      lines.push(
+        "",
+        `\`${WITHHELD_SHELL_NETWORK_HOSTS.join("`, `")}\` are withheld because a \`git push\` or a package publish goes there: only the workflow can put one back, with the \`shell_network_restore\` action input, never a file in the checkout.`,
+      );
+    }
   }
   return lines.length > 0 ? lines.join("\n") : undefined;
 }

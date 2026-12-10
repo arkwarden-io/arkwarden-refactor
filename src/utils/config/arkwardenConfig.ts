@@ -48,7 +48,9 @@ export const ARKWARDEN_CONFIG_FILENAMES = [
 /** the repo-level keys `.arkwarden.yml` may set. Each is the snake_case name of
  * the matching action input, so the file value can be fed straight through the
  * input's own parser in `resolvePayload`. The two `shell_network*` keys are the
- * exception: they have no action input and are parsed by `shellNetworkPolicy.ts`. */
+ * exception: they have no action input and are parsed by `shellNetworkPolicy.ts`, which also
+ * refuses a withheld host (`github.com`, `pypi.org`) there: that opt-in is the
+ * `shell_network_restore` input only. */
 export const ARKWARDEN_CONFIG_KEYS = [
   "tools_enabled",
   "protected_paths",

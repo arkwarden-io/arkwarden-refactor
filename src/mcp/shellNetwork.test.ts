@@ -10,22 +10,64 @@ import {
   isShellNetworkHost,
   parseShellNetworkHosts,
   resolveShellNetwork,
+  WITHHELD_SHELL_NETWORK_HOSTS,
 } from "#app/mcp/shellNetworkPolicy";
 
 describe("default allow-list", () => {
   it("covers the package managers and what terraform init downloads", () => {
     for (const host of [
-      "pypi.org",
       "files.pythonhosted.org",
       "registry.terraform.io",
       "releases.hashicorp.com",
       "registry.opentofu.org",
-      "github.com",
       "objects.githubusercontent.com",
+      "release-assets.githubusercontent.com",
       "codeload.github.com",
     ]) {
       expect(DEFAULT_SHELL_NETWORK_HOSTS).toContain(host);
     }
+  });
+
+  it("leaves out github.com and pypi.org, which take a push and a publish with any token", () => {
+    expect(WITHHELD_SHELL_NETWORK_HOSTS).toEqual(["github.com", "pypi.org"]);
+    for (const host of ["github.com", "pypi.org", "upload.pypi.org", "test.pypi.org"]) {
+      expect(DEFAULT_SHELL_NETWORK_HOSTS).not.toContain(host);
+      expect(resolveShellNetwork(undefined, undefined).policy.hosts).not.toContain(host);
+    }
+  });
+
+  it("puts a withheld host back only from the workflow input", () => {
+    const { policy, warnings } = resolveShellNetwork(undefined, undefined, "GitHub.com, pypi.org");
+    expect(warnings).toEqual([]);
+    expect(policy.hosts).toContain("github.com");
+    expect(policy.hosts).toContain("pypi.org");
+    expect(policy.extra).toEqual(["github.com", "pypi.org"]);
+  });
+
+  it("ignores a withheld host written in .arkwarden.yml: the opt-in is never a file in the checkout", () => {
+    const { policy, warnings } = resolveShellNetwork(
+      "github.com, pypi.org, mirror.example.com",
+      undefined,
+    );
+    expect(policy.hosts).not.toContain("github.com");
+    expect(policy.hosts).not.toContain("pypi.org");
+    expect(policy.hosts).toContain("mirror.example.com");
+    expect(policy.extra).toEqual(["mirror.example.com"]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings.join("\n")).toContain("shell_network_restore");
+  });
+
+  it("restores only the withheld hosts: any other entry of the input is refused", () => {
+    const { policy, warnings } = resolveShellNetwork(
+      undefined,
+      undefined,
+      "mirror.example.com, api.github.com, https://github.com, github.com",
+    );
+    expect(policy.hosts).toContain("github.com");
+    expect(policy.hosts).not.toContain("mirror.example.com");
+    expect(policy.hosts).not.toContain("api.github.com");
+    expect(policy.extra).toEqual(["github.com"]);
+    expect(warnings).toHaveLength(3);
   });
 
   it("leaves out api.github.com, registry.npmjs.org and registry.yarnpkg.com: a repo opts in with shell_network_allow", () => {
@@ -258,6 +300,23 @@ describe("renderShellNetworkSummary", () => {
     expect(text).toContain("| `169.254.169.254` | 1 | an IP address |");
     expect(text).toContain("`shell_network_allow`");
     expect(text).toContain("base branch");
+  });
+
+  it("points a refused github.com or pypi.org at the workflow input, not at the config file", () => {
+    const text = renderShellNetworkSummary(
+      [{ host: "github.com", reason: "not-allowed", count: 2 }],
+      undefined,
+    );
+    expect(text).toContain("`shell_network_restore`");
+    expect(text).toContain("workflow");
+  });
+
+  it("says nothing of shell_network_restore when no withheld host was refused", () => {
+    const text = renderShellNetworkSummary(
+      [{ host: "pkgs.corp.example.com", reason: "not-allowed", count: 1 }],
+      undefined,
+    );
+    expect(text).not.toContain("shell_network_restore");
   });
 
   it("states why the shell was refused when the runner had no network namespace", () => {

@@ -272,16 +272,34 @@ describe("the GitHub hosts of init and plan", () => {
     await network.resetShellNetwork();
   });
 
-  it("gives the agent's shell every GitHub default but api.github.com all the same", async () => {
+  it("gives the agent's shell the GitHub download hosts but neither github.com nor api.github.com", async () => {
     probes({ unshare: 0, netns: 0 });
     const { network, sandbox } = await load();
     finishNext("ok");
     await sandbox.runToolSandboxed("terraform", ["fmt"], "/work/repo", undefined, "shell", 1000);
     expect(proxies).toHaveLength(1);
-    for (const github of GITHUB_HOSTS.filter((h) => h !== "api.github.com")) {
+    for (const github of GITHUB_HOSTS.filter(
+      (h) => !["api.github.com", "github.com"].includes(h),
+    )) {
       expect(proxies[0]?.hosts).toContain(github);
     }
+    expect(proxies[0]?.hosts).not.toContain("github.com");
     expect(proxies[0]?.hosts).not.toContain("api.github.com");
+    expect(proxies[0]?.hosts).not.toContain("pypi.org");
+    await network.resetShellNetwork();
+  });
+
+  it("gives the agent's shell github.com and pypi.org when the workflow restored them", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, sandbox } = await load();
+    const { resolveShellNetwork } = await import("#app/mcp/shellNetworkPolicy");
+    network.configureShellNetwork(
+      resolveShellNetwork(undefined, undefined, "github.com, pypi.org").policy,
+    );
+    finishNext("ok");
+    await sandbox.runToolSandboxed("terraform", ["fmt"], "/work/repo", undefined, "shell", 1000);
+    expect(proxies[0]?.hosts).toContain("github.com");
+    expect(proxies[0]?.hosts).toContain("pypi.org");
     await network.resetShellNetwork();
   });
 

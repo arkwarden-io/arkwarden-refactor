@@ -109,10 +109,12 @@ jobs:
 
           # ── network for the tools the Action runs ────────────────────────────
           # Terraform/OpenTofu (init, validate, plan) runs in the same sandbox as the agent's
-          # shell, reaching only the shell's allow-list (registries, GitHub, plus
-          # shell_network_allow in .arkwarden.yml on the base branch); scanners reach only
+          # shell, reaching only the shell's allow-list (registries, GitHub download hosts, plus
+          # shell_network_allow in .arkwarden.yml on the base branch; github.com and pypi.org
+          # only with shell_network_restore); scanners reach only
           # their own endpoints. 'open' lifts all of it; 'terraform=open' lifts Terraform only
           # (a git::ssh module source needs it).
+          # shell_network_restore: "pypi.org" # puts github.com and/or pypi.org back on the agent shell's allow-list (withheld by default: a git push / package publish goes there); workflow-only, never from .arkwarden.yml
           tools_network: allowlist # allowlist (default) | open | e.g. "allowlist,terraform=open" | add "allow=<host>" for a private scanner mirror
 
           # ── structured output (advanced) ─────────────────────────────────────

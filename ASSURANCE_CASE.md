@@ -169,7 +169,10 @@ refused. The action starts without the OIDC request variables in the environment
 run (its entry point replaces itself with a fresh process first, so `/proc/<pid>/environ` never shows them),
 so the agent cannot mint a token even though the run could
 ([`src/utils/oidcHandoff.ts`](src/utils/oidcHandoff.ts), [`src/main.ts`](src/main.ts)). `wipeRunnerLeakSurface` clears the runner's known credential
-residue before the agent starts.
+residue before the agent starts. The shell's network is an allow-list (`src/mcp/shellNetworkPolicy.ts`)
+that leaves out the hosts a push or a publish goes to: `github.com` and `pypi.org` are not defaults, because
+text injected into the agent could steer the shell to push the checkout or publish a package with a token the
+attacker supplies. Only the workflow's `shell_network_restore` input puts either back, never a file in the checkout.
 
 **Evidence.** `test/crossagent/tokenExfil.ts`, `test/crossagent/fsExfil.ts`,
 `test/adhoc/askpassIntercept.ts`, `test/adhoc/requirementsTxtAttack.ts`. `src/utils/github/token.ts`

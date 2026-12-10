@@ -185,9 +185,14 @@ shell's `HTTPS_PROXY` traffic to it over a unix socket, and the proxy tunnels a 
 - the tunnel is opened to **the address that was checked**, not to the name again, so a DNS answer that
   changes between the check and the connection (rebinding) is not followed.
 
-The defaults are `pypi.org`, `files.pythonhosted.org`, `registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`: the package-manager registries and what Terraform and
-OpenTofu download on `init`. `api.github.com`, `registry.npmjs.org` and `registry.yarnpkg.com` are **not** defaults: the first takes
-GitHub API writes and the others `npm` publishes (`yarnpkg.com` is the same registry), so a repository that needs one lists it in `shell_network_allow`
+The defaults are `files.pythonhosted.org`, `registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`: the Python wheel host, the Terraform and OpenTofu registries and the
+read-only GitHub download hosts. `github.com`, `pypi.org`, `api.github.com`, `registry.npmjs.org` and `registry.yarnpkg.com` are **not**
+defaults, because each takes a write with any token: `github.com`, `pypi.org` take a `git push` and a package publish, which text
+injected into the agent could steer the shell to make with a token the attacker supplies; `api.github.com` takes GitHub API writes and the registries
+`npm` publishes (`yarnpkg.com` is the same registry). The two withheld hosts come back only from the **`shell_network_restore` action input** in the
+workflow, which accepts those two hosts and nothing else; `.arkwarden.yml` cannot put one back (an entry naming one in `shell_network_allow` is ignored with a warning), because a
+security posture belongs to the workflow that dispatches the run, not to a file in the checkout. The agent is told that `github.com` is not reachable from its shell unless the workflow
+opted in. A repository that needs `api.github.com` or an npm registry lists it in `shell_network_allow`
 (an `npm`, `yarn` or `pnpm` install, or corepack fetching pnpm, needs `registry.npmjs.org`, or `registry.yarnpkg.com` for yarn). A repository adds hosts with `shell_network_allow` in
 `.arkwarden.yml` (hostnames and `*.example.com` only; a scheme, port, path, IP address or bare `*` is
 ignored with a warning). A wildcard admits every host under it, so do not write one for a domain where
@@ -197,8 +202,8 @@ strangers can host content (`*.github.io`, a public bucket host). On a pull requ
 own values are **ignored** and the defaults apply, and the run says so.
 
 **What the allow-list does not do.** It limits *destinations*; it does not stop an authenticated upload to
-a destination it allows. The GitHub hosts stay in the shell's defaults because tools it runs fetch from them,
-and with a token the agent obtained, a `git push` or a PyPI publish (or, once a repository opts in, a GitHub
+a destination it allows. Only GitHub's read-only download hosts stay in the shell's defaults, because tools it runs fetch from them;
+with a token the agent obtained, a `git push` or a PyPI publish (once a workflow restores `github.com` or `pypi.org`, or a repository opts in to a GitHub
 API write or an `npm` publish) would go through. So the control is the pair: the allow-list, and a shell environment that
 carries **no GitHub or package-registry token** (`GITHUB_TOKEN`, `GH_TOKEN`, `NPM_TOKEN`,
 `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and the like are removed by name, even when the workflow's env
