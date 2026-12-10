@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { accessSync, existsSync, mkdtempSync } from "node:fs";
+import { accessSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runArkwardenCli } from "#app/runCli";
@@ -17,6 +17,7 @@ vi.mock("node:fs", async (importOriginal) => {
     accessSync: vi.fn(),
     existsSync: vi.fn(() => true),
     mkdtempSync: vi.fn(() => "/tmp/arkwarden-bootstrap-xyz"),
+    rmSync: vi.fn(),
   };
 });
 
@@ -102,6 +103,11 @@ describe("runArkwardenCli – npx bootstrap path", () => {
     expect(options.cwd).toBe("/tmp/arkwarden-bootstrap-xyz");
     expect(options.stdio).toBe("inherit");
     expect(mkdtempSync).toHaveBeenCalledWith(expect.stringContaining("arkwarden-bootstrap-"));
+    // the empty working directory does not outlive the run
+    expect(rmSync).toHaveBeenCalledWith("/tmp/arkwarden-bootstrap-xyz", {
+      recursive: true,
+      force: true,
+    });
 
     const env = options.env as NodeJS.ProcessEnv;
     expect(env.npm_config_registry).toBe("https://registry.npmjs.org");
@@ -238,6 +244,16 @@ describe("runArkwardenCli – child exit propagation", () => {
 
     await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow("process.exit:1");
     expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("removes the bootstrap directory even when the child fails", async () => {
+    outcomes.push({ status: 3 });
+
+    await expect(runArkwardenCli({ cliArgs: ["gha"] })).rejects.toThrow("process.exit:3");
+    expect(rmSync).toHaveBeenCalledWith("/tmp/arkwarden-bootstrap-xyz", {
+      recursive: true,
+      force: true,
+    });
   });
 
   it("rethrows genuine spawn failures", async () => {
