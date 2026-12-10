@@ -3,6 +3,7 @@
 import { azureDevOpsCiContext } from "#app/host/azureDevOps/context";
 import type { Env } from "#app/host/env";
 import { githubCiContext } from "#app/host/github/context";
+import { gitlabCiContext } from "#app/host/gitlab/context";
 import { type CiContext, CiContextError, type GitHostKind } from "#app/host/types";
 
 /**
@@ -38,7 +39,7 @@ export function ciContextFromEnv(env: Env): CiContext | undefined {
     case "azure-devops":
       return azureDevOpsCiContext(env);
     case "gitlab":
-      throw new CiContextError("GitLab CI is detected, but this build has no adapter for it yet");
+      return gitlabCiContext(env);
     case "bitbucket":
       throw new CiContextError(
         "Bitbucket Pipelines is detected, but this build has no adapter for it yet",

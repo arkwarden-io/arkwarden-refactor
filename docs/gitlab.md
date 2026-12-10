@@ -1,0 +1,100 @@
+# ArkWarden in GitLab CI
+
+ArkWarden can gate merge requests on GitLab.com with the read-only `assess` scorecard. It is the
+same scan the GitHub Action runs in `mode: assess`, run by the `akw` command from npm, with no
+model and no API key. It never writes to the repository.
+
+This is the first GitLab release. It has not yet run against a live GitLab project, so expect
+rough edges, and tell us what you find. The agent modes (remediate, review, refactor and the
+rest) still run on GitHub only. Only GitLab.com is supported; self-managed GitLab is not.
+
+## What it does
+
+`akw assess --report-to gitlab` runs the scan, then:
+
+- writes three outputs to `arkwarden.env`: `findings_gate` (`pass`, `fail` or `inconclusive`),
+  `posture` and `concerns`. The template publishes the file as a dotenv report, so a later job
+  that lists this one under `needs:` reads them as variables;
+- writes the Markdown report to `arkwarden-findings-gate.md`, which the template publishes as a
+  job artifact;
+- on a merge request pipeline, posts one summary thread. The previous run's summary thread is
+  resolved, so only the latest stays open. A run that passes resolves its own thread at once, so
+  "All threads must be resolved" holds a merge back only while the gate does not pass.
+
+| Scan result | Exit code | Job |
+| --- | --- | --- |
+| No open concern at or above the gate (`--fail-on`, default `action-required`) | 0 | passes |
+| The gate fails | 1 | fails |
+| An enabled scanner did not run (not installed, unreadable output) | 2 | fails |
+
+The failed job is the gate: with **Pipelines must succeed** on, GitLab will not merge a merge
+request whose job failed. ArkWarden posts no commit status of its own.
+
+Pass `--allow-missing-scanners` to accept a missing scanner. It then counts as a pass and is named
+in the log.
+
+If the summary thread cannot be posted (a missing or wrong token, say), a passing scan exits 2, so
+the job fails rather than leaving a merge request that looks checked. A failing scan still exits 1.
+Resolving an older thread is housekeeping: if the token may comment but not resolve, the summary is
+still posted and the resolve is named as a warning.
+
+A merge request from a fork is scanned, but nothing is posted to it, and it needs no token. The
+job result still gates it.
+
+## Set it up
+
+1. Copy [`examples/gitlab-ci/findings-gate.gitlab-ci.yml`](../examples/gitlab-ci/findings-gate.gitlab-ci.yml)
+   into the repository as `.gitlab-ci.yml`, or copy its job into yours. It pins exact versions of
+   Terraform, Trivy, Checkov and `@arkwarden/refactor`, and checks the downloads' SHA-256. Keep its
+   `rules:` in that file: a rule that only lives in an `include` does not start merge request
+   pipelines.
+2. Give the job a token that can post. GitLab's own job token (`CI_JOB_TOKEN`) cannot: it is
+   read-only for merge request notes and cannot create them. So:
+   - In the group, **Settings → Service accounts**, create a service account (free, uses no
+     seat) and add it to the project. A role of Developer lets it resolve threads; Reporter may
+     comment but not resolve (not yet confirmed against a live project).
+   - Create a personal access token for the service account with the `api` scope and the
+     shortest expiry you can live with.
+   - In the project, **Settings → CI/CD → Variables**, add `ARKWARDEN_GITLAB_TOKEN` with that
+     token. Make it **masked and hidden**, and **not protected**: a protected variable reaches a
+     merge request pipeline only when both branches are protected, which feature branches are not.
+3. Under **Settings → Merge requests → Merge checks**, turn on **Pipelines must succeed**. That is
+   what turns a failed job into a blocked merge, and it also blocks a merge request with no
+   pipeline. Turn on **All threads must be resolved** too if you want an unresolved summary
+   thread to block.
+
+The scanners never see the token: they run with an allow-listed environment that drops it.
+
+### What the token can do
+
+The `api` scope is broad, and it cannot be narrowed per run. Anyone who can edit the pipeline file
+in a merge request from the same project can make the job print or send it. Limit it by project
+membership: add the service account to this one project, with the lowest role that works. Where
+your plan offers project or group access tokens (Premium and Ultimate on GitLab.com), use one
+instead of a service account token; the variable is the same.
+
+## Reading the verdict in a later job
+
+```yaml
+after:
+  needs:
+    - job: arkwarden-findings-gate
+      artifacts: true
+  script:
+    - echo "gate: $findings_gate, posture: $posture, concerns: $concerns"
+```
+
+## Limits
+
+- Findings appear in the summary thread, not as threads on each line.
+- Only GitLab.com. A job on a self-managed instance stops with a message saying so, because the
+  token is only ever sent to GitLab.com.
+- The summary thread is found again by a hidden line at the end of its first comment (an HTML
+  comment) and by its author, the token's own user. Comments from anyone else are never taken for
+  ours. Whether GitLab hides the line in every view is not yet confirmed.
+- GitLab limits notes on a merge request to 60 a minute on GitLab.com's Free tier. A run posts
+  one thread and a few resolves. Requests that GitLab throttles (HTTP 429) are retried up to three
+  times, waiting as long as `Retry-After` asks, up to one minute per wait.
+- The job log is scanned for one control sequence the runner turns into a collapsible section;
+  ArkWarden removes it from what it prints, so scanned text cannot fake a section.
+- Merged results pipelines and merge trains are not covered yet.

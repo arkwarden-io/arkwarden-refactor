@@ -10,7 +10,11 @@
       "package-name": "@arkwarden/refactor",
       "component": "arkwarden-refactor",
       "changelog-path": "CHANGELOG.md",
-      "extra-files": ["README.md", "examples/azure-pipelines/findings-gate.yml"],
+      "extra-files": [
+        "README.md",
+        "examples/azure-pipelines/findings-gate.yml",
+        "examples/gitlab-ci/findings-gate.gitlab-ci.yml"
+      ],
       "include-v-in-tag": true,
       "include-component-in-tag": false,
       "bump-minor-pre-major": true,

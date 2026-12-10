@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { describe, expect, it } from "vitest";
+import { GitLabClient, type GitLabClientOptions } from "#app/host/gitlab/client";
+import { AnchorNotInDiffError, HostApiError } from "#app/host/types";
+
+/**
+ * Responses are written to the shapes on the GitLab REST reference pages (Discussions, Merge
+ * requests, Notes, Commits), read 2026-12-10. They are NOT recordings: the first live run (plan
+ * spikes GL-S3 and GL-S7) is what confirms them.
+ */
+
+const PROJECT = "/api/v4/projects/4242";
+const MR = `${PROJECT}/merge_requests/22`;
+
+interface Call {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  headers: Record<string, string>;
+  body: unknown;
+  init: RequestInit;
+}
+
+type Reply = unknown | { status: number; body: string; headers?: Record<string, string> };
+
+/** Successive replies to the same route: a JSON array reply is a list endpoint, not a sequence. */
+class Seq {
+  readonly replies: Reply[];
+  constructor(...replies: Reply[]) {
+    this.replies = replies;
+  }
+}
+
+function fake(routes: Record<string, Reply>) {
+  const calls: Call[] = [];
+  const impl = (async (input: URL | string, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    const method = init.method ?? "GET";
+    calls.push({
+      method,
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+      headers: init.headers as Record<string, string>,
+      body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      init,
+    });
+    const key = `${method} ${url.pathname}`;
+    const route = routes[key];
+    if (route === undefined) return new Response(`no route ${key}`, { status: 599 });
+    const reply = route instanceof Seq ? route.replies.shift() : route;
+    if (typeof reply === "object" && reply !== null && "status" in reply && "body" in reply) {
+      const r = reply as { status: number; body: string; headers?: Record<string, string> };
+      return new Response(r.body, { status: r.status, headers: r.headers ?? {} });
+    }
+    return new Response(JSON.stringify(reply), { status: 200 });
+  }) as typeof fetch;
+  return { calls, impl };
+}
+
+function client(routes: Record<string, Reply>, overrides: Partial<GitLabClientOptions> = {}) {
+  const { calls, impl } = fake(routes);
+  return {
+    calls,
+    client: new GitLabClient({
+      apiUrl: "https://gitlab.com/api/v4",
+      projectId: "4242",
+      token: "glpat-secret",
+      fetch: impl,
+      sleep: async () => {},
+      ...overrides,
+    }),
+  };
+}
+
+const DIFF_REFS = { base_sha: "b".repeat(40), start_sha: "c".repeat(40), head_sha: "d".repeat(40) };
+const MR_BODY = {
+  iid: 22,
+  title: "Open the bucket",
+  description: "text",
+  state: "opened",
+  draft: false,
+  author: { username: "raisa" },
+  source_branch: "feature",
+  target_branch: "main",
+  source_project_id: 4242,
+  target_project_id: 4242,
+  labels: ["arkwarden", "infra"],
+  sha: "d".repeat(40),
+  diff_refs: DIFF_REFS,
+};
+
+const DIFFS = [
+  {
+    old_path: "main.tf",
+    new_path: "main.tf",
+    new_file: false,
+    renamed_file: false,
+    deleted_file: false,
+    // lines 1 and 2 unchanged, old line 3 removed, new lines 3 and 4 added, new line 5 unchanged
+    diff: `@@ -1,4 +1,5 @@\n resource "a" "b" {\n   x = 1\n-  y = 2\n+  y = 3\n+  z = 4\n }\n\\ No newline at end of file\n`,
+  },
+  {
+    old_path: "old.tf",
+    new_path: "new.tf",
+    new_file: false,
+    renamed_file: true,
+    deleted_file: false,
+    diff: "",
+  },
+  { old_path: "gone.tf", new_path: "gone.tf", deleted_file: true, diff: "@@ -1 +0,0 @@\n-x\n" },
+  { old_path: "n.tf", new_path: "n.tf", new_file: true, diff: "@@ -0,0 +1,2 @@\n+a\n+b\n" },
+];
+
+describe("GitLabClient construction", () => {
+  const make = (apiUrl: string, token = "t", projectId = "1") =>
+    new GitLabClient({ apiUrl, projectId, token });
+
+  it("sends a credential to GitLab.com over https and nowhere else", () => {
+    expect(() => make("https://gitlab.example.com/api/v4")).toThrow(/refusing/);
+    expect(() => make("http://gitlab.com/api/v4")).toThrow(/refusing/);
+    expect(() => make("https://gitlab.com.evil.example/api/v4")).toThrow(/refusing/);
+    expect(() => make("https://gitlab.com/api/v4")).not.toThrow();
+  });
+
+  it("refuses an empty token and a project id that is not a number", () => {
+    expect(() => make("https://gitlab.com/api/v4", "")).toThrow(/token is empty/);
+    expect(() => make("https://gitlab.com/api/v4", "t", "a/b")).toThrow(/not a number/);
+  });
+});
+
+describe("GitLabClient reads", () => {
+  it("reads the project", async () => {
+    const { client: c, calls } = client({
+      [`GET ${PROJECT}`]: { default_branch: "trunk", visibility: "private" },
+    });
+    expect(await c.getRepository()).toEqual({ defaultBranch: "trunk", isPrivate: true });
+    expect(calls[0]?.headers["PRIVATE-TOKEN"]).toBe("glpat-secret");
+    expect(calls[0]?.init.redirect).toBe("error");
+  });
+
+  it("reads a merge request", async () => {
+    const { client: c } = client({ [`GET ${MR}`]: MR_BODY });
+    expect(await c.getPullRequest(22)).toEqual({
+      number: 22,
+      title: "Open the bucket",
+      body: "text",
+      state: "open",
+      draft: false,
+      author: "raisa",
+      baseRef: "main",
+      headRef: "feature",
+      headSha: "d".repeat(40),
+      isFork: false,
+      labels: ["arkwarden", "infra"],
+    });
+  });
+
+  it("maps states, forks and detailed labels", async () => {
+    const { client: c } = client({
+      [`GET ${MR}`]: new Seq(
+        { ...MR_BODY, state: "merged", source_project_id: 9, labels: [{ name: "x" }] },
+        { ...MR_BODY, state: "closed", draft: true },
+        { ...MR_BODY, state: "locked", diff_refs: null },
+      ),
+    });
+    const merged = await c.getPullRequest(22);
+    expect(merged).toMatchObject({ state: "merged", isFork: true, labels: ["x"] });
+    expect(await c.getPullRequest(22)).toMatchObject({ state: "closed", draft: true });
+    expect(await c.getPullRequest(22)).toMatchObject({ state: "open", headSha: "d".repeat(40) });
+  });
+
+  it("lists changed files across pages", async () => {
+    const { client: c, calls } = client({
+      [`GET ${MR}/diffs`]: new Seq(
+        { status: 200, body: JSON.stringify(DIFFS.slice(0, 2)), headers: { "x-next-page": "2" } },
+        { status: 200, body: JSON.stringify(DIFFS.slice(2)), headers: { "x-next-page": "" } },
+      ),
+    });
+    expect(await c.listChangedFiles(22)).toEqual([
+      { path: "main.tf", status: "modified", previousPath: undefined },
+      { path: "new.tf", status: "renamed", previousPath: "old.tf" },
+      { path: "gone.tf", status: "removed", previousPath: undefined },
+      { path: "n.tf", status: "added", previousPath: undefined },
+    ]);
+    expect(calls.map((x) => x.query)).toEqual([
+      { per_page: "100", page: "1" },
+      { per_page: "100", page: "2" },
+    ]);
+  });
+
+  it("reads our own marked threads only when the token's user wrote them", async () => {
+    const mine = `# Summary\n\n<!-- arkwarden:prop key=arkwarden.findingsGate value=31337 -->`;
+    const { client: c, calls } = client({
+      "GET /api/v4/user": { username: "arkwarden-bot" },
+      [`GET ${MR}/discussions`]: [
+        {
+          id: "aaa",
+          notes: [
+            {
+              id: 11,
+              system: false,
+              author: { username: "arkwarden-bot" },
+              body: mine,
+              resolvable: true,
+              resolved: false,
+            },
+          ],
+        },
+        // somebody pasted our marker into their own comment
+        {
+          id: "bbb",
+          notes: [
+            {
+              id: 12,
+              system: false,
+              author: { username: "mallory" },
+              body: mine,
+              resolvable: true,
+              resolved: true,
+            },
+            {
+              id: 13,
+              system: false,
+              author: { username: "raisa" },
+              body: "reply",
+              resolvable: true,
+              resolved: true,
+            },
+          ],
+        },
+        // a line comment, and a system note that is skipped
+        {
+          id: "ccc",
+          notes: [
+            { id: 14, system: true, author: { username: "x" }, body: "added a label" },
+            {
+              id: 15,
+              system: false,
+              author: { username: "raisa" },
+              body: "fix",
+              resolvable: true,
+              resolved: false,
+              position: { new_path: "main.tf", new_line: 4 },
+            },
+          ],
+        },
+        { id: "ddd", notes: [{ id: 16, system: true, body: "merged" }] },
+      ],
+    });
+    const threads = await c.listThreads(22);
+    expect(threads.map((t) => [t.id, t.state, t.properties])).toEqual([
+      [11, "open", { "arkwarden.findingsGate": "31337" }],
+      [12, "resolved", {}],
+      [15, "open", {}],
+    ]);
+    expect(threads[1]?.comments.map((x) => x.author)).toEqual(["mallory", "raisa"]);
+    expect(threads[2]?.anchor).toEqual({ path: "main.tf", line: 4 });
+    // the user is asked once
+    expect(calls.filter((x) => x.path === "/api/v4/user")).toHaveLength(1);
+  });
+});
+
+describe("GitLabClient writes", () => {
+  it("creates a thread on the merge request with the marker in the body", async () => {
+    const { client: c, calls } = client({
+      [`POST ${MR}/discussions`]: { id: "d1d1", notes: [{ id: 301 }] },
+      [`PUT ${MR}/discussions/d1d1`]: { id: "d1d1" },
+    });
+    const id = await c.createThread(22, {
+      body: "# Summary",
+      properties: { "arkwarden.findingsGate": "31337", "a-b": "x y" },
+    });
+    expect(id).toBe(301);
+    expect(calls[0]?.body).toEqual({
+      body: "# Summary\n\n<!-- arkwarden:prop key=arkwarden.findingsGate value=31337 -->\n<!-- arkwarden:prop key=a%2Db value=x%20y -->",
+    });
+    // the first note's id leads back to the discussion without another read
+    await c.setThreadResolved(22, 301, true);
+    expect(calls[1]).toMatchObject({ method: "PUT", query: { resolved: "true" } });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("anchors a thread on an added line with new_line only, from diff_refs", async () => {
+    const { client: c, calls } = client({
+      [`GET ${MR}`]: MR_BODY,
+      [`GET ${MR}/diffs`]: DIFFS,
+      [`POST ${MR}/discussions`]: { id: "x", notes: [{ id: 5 }] },
+    });
+    await c.createThread(22, { body: "b", anchor: { path: "main.tf", line: 4 } });
+    const post = calls.find((x) => x.method === "POST");
+    expect(post?.body).toEqual({
+      body: "b",
+      position: {
+        position_type: "text",
+        base_sha: "b".repeat(40),
+        start_sha: "c".repeat(40),
+        head_sha: "d".repeat(40),
+        old_path: "main.tf",
+        new_path: "main.tf",
+        new_line: 4,
+      },
+    });
+  });
+
+  it("anchors an unchanged line with old_line and new_line, and a renamed file by both paths", async () => {
+    const { client: c, calls } = client({
+      [`GET ${MR}`]: MR_BODY,
+      [`GET ${MR}/diffs`]: [
+        ...DIFFS,
+        {
+          old_path: "a.tf",
+          new_path: "b.tf",
+          renamed_file: true,
+          diff: "@@ -10,3 +20,3 @@\n a\n-b\n+c\n d\n",
+        },
+      ],
+      [`POST ${MR}/discussions`]: new Seq(
+        { id: "x", notes: [{ id: 5 }] },
+        { id: "y", notes: [{ id: 6 }] },
+      ),
+    });
+    await c.createThread(22, { body: "b", anchor: { path: "main.tf", line: 2 } });
+    await c.createThread(22, { body: "b", anchor: { path: "b.tf", line: 22 } });
+    const positions = calls
+      .filter((x) => x.method === "POST")
+      .map((x) => (x.body as { position: object }).position);
+    expect(positions[0]).toMatchObject({
+      new_line: 2,
+      old_line: 2,
+    });
+    expect(positions[1]).toMatchObject({
+      old_path: "a.tf",
+      new_path: "b.tf",
+      new_line: 22,
+      old_line: 12,
+    });
+  });
+
+  it("refuses an anchor that is not in the diff before sending anything", async () => {
+    const { client: c, calls } = client({ [`GET ${MR}`]: MR_BODY, [`GET ${MR}/diffs`]: DIFFS });
+    for (const anchor of [
+      { path: "main.tf", line: 99 },
+      { path: "main.tf", line: 3 + 5 },
+      { path: "other.tf", line: 1 },
+      { path: "new.tf", line: 1 },
+    ]) {
+      await expect(c.createThread(22, { body: "b", anchor })).rejects.toBeInstanceOf(
+        AnchorNotInDiffError,
+      );
+    }
+    expect(calls.some((x) => x.method === "POST")).toBe(false);
+  });
+
+  it("says when diff_refs is not there yet", async () => {
+    const { client: c } = client({
+      [`GET ${MR}`]: { ...MR_BODY, diff_refs: null },
+      [`GET ${MR}/diffs`]: DIFFS,
+    });
+    await expect(
+      c.createThread(22, { body: "b", anchor: { path: "main.tf", line: 4 } }),
+    ).rejects.toThrow(/no diff_refs yet/);
+  });
+
+  it("replies to and resolves a thread it has not seen by reading the discussions", async () => {
+    const { client: c, calls } = client({
+      "GET /api/v4/user": { username: "bot" },
+      [`GET ${MR}/discussions`]: [
+        { id: "abc", notes: [{ id: 77, author: { username: "x" }, body: "t" }] },
+      ],
+      [`POST ${MR}/discussions/abc/notes`]: { id: 78 },
+      [`PUT ${MR}/discussions/abc`]: { id: "abc" },
+    });
+    await c.replyToThread(22, 77, "thanks");
+    await c.setThreadResolved(22, 77, false);
+    expect(calls.map((x) => `${x.method} ${x.path}`)).toEqual([
+      `GET ${MR}/discussions`,
+      `POST ${MR}/discussions/abc/notes`,
+      `PUT ${MR}/discussions/abc`,
+    ]);
+    expect(calls[1]?.body).toEqual({ body: "thanks" });
+    expect(calls[2]?.query).toEqual({ resolved: "false" });
+    await expect(c.replyToThread(22, 1, "x")).rejects.toThrow(/no thread 1/);
+  });
+
+  it("posts a commit status on the head commit", async () => {
+    const { client: c, calls } = client({
+      [`GET ${MR}`]: MR_BODY,
+      [`POST ${PROJECT}/statuses/${"d".repeat(40)}`]: { id: 1 },
+    });
+    await c.setStatus(22, {
+      name: "findings-gate",
+      state: "error",
+      description: "d",
+      targetUrl: "https://gitlab.com/x/-/jobs/1",
+    });
+    expect(calls[1]?.body).toEqual({
+      state: "failed",
+      name: "arkwarden/findings-gate",
+      description: "d",
+      target_url: "https://gitlab.com/x/-/jobs/1",
+    });
+  });
+});
+
+describe("GitLabClient errors and limits", () => {
+  it("raises a HostApiError with the message and no credential", async () => {
+    const { client: c } = client({
+      [`GET ${MR}`]: { status: 403, body: JSON.stringify({ message: "403 Forbidden" }) },
+      [`GET ${PROJECT}`]: { status: 401, body: JSON.stringify({ error: "invalid_token" }) },
+      [`PUT ${MR}/discussions/x`]: { status: 400, body: JSON.stringify({ message: { a: ["b"] } }) },
+    });
+    const error = await c.getPullRequest(22).catch((e) => e);
+    expect(error).toBeInstanceOf(HostApiError);
+    expect(error).toMatchObject({ host: "gitlab", status: 403, method: "GET", path: MR });
+    expect(error.message).toContain("403 Forbidden");
+    expect(error.message).not.toContain("glpat-secret");
+    await expect(c.getRepository()).rejects.toThrow(/invalid_token/);
+  });
+
+  it("retries a throttled request after Retry-After, then gives up", async () => {
+    const slept: number[] = [];
+    const throttled = { status: 429, body: "Retry later", headers: { "Retry-After": "7" } };
+    const { client: c, calls } = client(
+      { [`GET ${MR}`]: new Seq(throttled, throttled, MR_BODY) },
+      { sleep: async (ms) => void slept.push(ms) },
+    );
+    expect((await c.getPullRequest(22)).number).toBe(22);
+    expect(slept).toEqual([7000, 7000]);
+    expect(calls).toHaveLength(3);
+
+    const always = client({ [`GET ${MR}`]: new Seq(throttled, throttled, throttled, throttled) });
+    await expect(always.client.getPullRequest(22)).rejects.toMatchObject({ status: 429 });
+    expect(always.calls).toHaveLength(4);
+  });
+
+  it("does not take an HTML sign-in page for JSON", async () => {
+    const { client: c } = client({ [`GET ${PROJECT}`]: { status: 200, body: "<html>sign in" } });
+    await expect(c.getRepository()).rejects.toThrow(/not JSON/);
+  });
+
+  it("refuses an id that would reshape the route", async () => {
+    const { client: c } = client({});
+    await expect(c.getPullRequest(0)).rejects.toThrow(/not a valid id/);
+    await expect(c.getPullRequest(1.5)).rejects.toThrow(/not a valid id/);
+  });
+});

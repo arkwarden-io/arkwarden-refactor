@@ -37,6 +37,8 @@ import { type GateVerdict, reportGateToAzureDevOps } from "#app/host/azureDevOps
 import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
 import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
 import { detectHost } from "#app/host/detect";
+import { reportGateToGitLab } from "#app/host/gitlab/gateReport";
+import { guardGitLabStdio } from "#app/host/gitlab/stdio";
 import {
   type AssessSeverityBand,
   renderAssessmentMarkdown,
@@ -60,8 +62,12 @@ const OUTPUT_FORMATS = ["markdown", "json"] as const;
 type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
 /** Hosts `--report-to` can post the verdict to. GitHub has the Action for this. */
-const REPORT_TARGETS = ["azure-devops"] as const;
+const REPORT_TARGETS = ["azure-devops", "gitlab"] as const;
 type ReportTarget = (typeof REPORT_TARGETS)[number];
+const REPORT_NAMES: Readonly<Record<ReportTarget, string>> = {
+  "azure-devops": "Azure DevOps",
+  gitlab: "GitLab",
+};
 function isReportTarget(value: string): value is ReportTarget {
   return (REPORT_TARGETS as readonly string[]).includes(value);
 }
@@ -174,6 +180,15 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream("                                report to the run, and on a pull request post the");
   stream("                                arkwarden/findings-gate status and a summary thread");
   stream("                                (needs SYSTEM_ACCESSTOKEN mapped on the step)");
+  stream(
+    "  --report-to gitlab            in GitLab CI: write the findings_gate output (arkwarden.env) and",
+  );
+  stream(
+    "                                the report, and on a merge request pipeline post a summary",
+  );
+  stream(
+    "                                thread (needs ARKWARDEN_GITLAB_TOKEN, a masked CI/CD variable)",
+  );
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
@@ -307,10 +322,11 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
   // Azure Pipelines acts on a `##vso[` or `##[` anywhere in a line of the step's output, and a pull
   // request controls much of what this command prints (finding paths and evidence, scanner output,
   // error text). So on that agent every write to stdout and stderr is neutralised, and only the
-  // logging commands built below are let through.
-  if (reportTo !== undefined || detectHost(liveEnv()) === "azure-devops") {
-    guard.current = guardStdio();
-  }
+  // logging commands built below are let through. GitLab's runner acts on one control sequence
+  // (a collapsible-section marker), which the same guard removes.
+  const reportHost = reportTo ?? detectHost(liveEnv());
+  if (reportHost === "gitlab") guard.current = guardGitLabStdio();
+  else if (reportTo !== undefined || reportHost === "azure-devops") guard.current = guardStdio();
   const trusted = guard.current;
 
   // A baseline write is a full snapshot: every earlier key this scan does not
@@ -411,24 +427,28 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
       missingScanners(result.outcomes, result.selection).length,
       parsed["--allow-missing-scanners"] === true,
     );
+    const gate = {
+      verdict,
+      posture: scorecard.posture,
+      concerns: scorecard.total,
+      line: postureLine(scorecard.posture, scorecard.total),
+      markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta }),
+    };
     try {
-      await reportGateToAzureDevOps(
-        {
-          verdict,
-          posture: scorecard.posture,
-          concerns: scorecard.total,
-          line: postureLine(scorecard.posture, scorecard.total),
-          markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta }),
-        },
-        {
+      if (reportTo === "gitlab") {
+        await reportGateToGitLab(gate, { env: liveEnv() });
+      } else {
+        await reportGateToAzureDevOps(gate, {
           env: liveEnv(),
           log: new AzureDevOpsLog(trusted ? (line) => trusted.trusted(line) : undefined),
-        },
-      );
+        });
+      }
     } catch (error) {
-      // A passing gate whose status never reached the pull request has not passed. A failed
+      // A passing gate whose result never reached the pull request has not passed. A failed
       // gate still exits 1: that is the stronger signal.
-      console.error(`assess: could not report to Azure DevOps: ${errorMessage(error)}`);
+      console.error(
+        `assess: could not report to ${REPORT_NAMES[reportTo]}: ${errorMessage(error)}`,
+      );
       if (!failed) process.exit(ASSESS_EXIT.USAGE);
     }
   }

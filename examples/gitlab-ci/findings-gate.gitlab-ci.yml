@@ -1,0 +1,70 @@
+# ArkWarden findings gate for GitLab CI (GitLab.com).
+#
+# Runs the read-only `assess` scorecard on every merge request pipeline and on the default
+# branch. On a merge request it posts one summary thread; everywhere it writes the
+# `findings_gate` output (arkwarden.env, a dotenv report for later jobs) and the Markdown report
+# (arkwarden-findings-gate.md, a job artifact). No model, no API key, no writes to the repository.
+# The job's own result is the gate: it exits 1 when the gate fails and 2 when it could not run.
+#
+# Set up: see docs/gitlab.md. In short:
+#   1. Add this file to the repository as .gitlab-ci.yml, or copy the job into yours. Keep the
+#      `rules:` in the file that GitLab reads as the pipeline: a rule that only lives in an
+#      `include` does not start merge request pipelines.
+#   2. Create a service account in the group, add it to the project, create a personal access
+#      token with the `api` scope for it, and store that as the CI/CD variable
+#      ARKWARDEN_GITLAB_TOKEN: masked and hidden, NOT protected (a protected variable does not
+#      reach a merge request pipeline from an unprotected branch).
+#   3. Settings, Merge requests, Merge checks: turn on "Pipelines must succeed", and "All threads
+#      must be resolved" if you want an unresolved summary thread to block too.
+#
+# Not yet run against a live GitLab project: treat this as a first version.
+
+arkwarden-findings-gate:
+  # Debian has Python for Checkov. Pin the image by digest in your copy.
+  image: node:24-bookworm
+  variables:
+    # Exact versions: the same pins as the Azure Pipelines example.
+    # `assess --report-to gitlab` first ships in the release after 0.1.6; the release PR moves this pin to each new release.
+    ARKWARDEN_VERSION: "0.1.6" # x-release-please-version
+    TERRAFORM_VERSION: "1.17.3"
+    TERRAFORM_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
+    TRIVY_VERSION: "0.76.2"
+    TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+    CHECKOV_VERSION: "3.3.22"
+    # The default is a shallow clone of the pipeline's commit, which is all the scan needs.
+    GIT_DEPTH: "1"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - |
+      set -euo pipefail
+      apt-get update -qq
+      apt-get install -y -qq --no-install-recommends unzip python3-venv
+      tmp="$(mktemp -d)"
+      cd "$tmp"
+      curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+      echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
+      unzip -q terraform.zip terraform -d /usr/local/bin
+      curl -sSfLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+      echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
+      tar -xzf trivy.tar.gz -C /usr/local/bin trivy
+      python3 -m venv /opt/checkov
+      /opt/checkov/bin/pip install --quiet "checkov==${CHECKOV_VERSION}"
+      ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
+      npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+      cd "$CI_PROJECT_DIR"
+  script:
+    # ARKWARDEN_GITLAB_TOKEN is read from the CI/CD variable of the same name. CI_JOB_TOKEN is not
+    # used: it cannot post merge request notes. A merge request from a fork gets no variable and
+    # is scanned only; the job result still gates it.
+    - akw assess "$CI_PROJECT_DIR" --tools-enabled none,trivy,checkov --report-to gitlab
+  artifacts:
+    # `always`: a failed gate is the case the report is for.
+    when: always
+    paths:
+      - arkwarden-findings-gate.md
+    reports:
+      # A later job that `needs:` this one reads $findings_gate (pass, fail or inconclusive),
+      # $posture and $concerns.
+      dotenv: arkwarden.env

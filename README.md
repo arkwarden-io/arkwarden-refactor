@@ -446,6 +446,7 @@ machine-generated references next to the code.
 | Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://arkwarden.io/docs/modes>          |
 | [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@arkwarden apply`                  | <https://arkwarden.io/docs/modes#terraform-code-review> |
 | [Azure Pipelines](docs/azure-devops.md) | The read-only findings gate on Azure Repos pull requests: `akw assess --report-to azure-devops`, the status policy and the template | — |
+| [GitLab CI](docs/gitlab.md) | The read-only findings gate on GitLab.com merge requests: `akw assess --report-to gitlab`, the service account token and the template | — |
 | [After ArkWarden Import](docs/after-arkwarden-import.md) | Optional and **not in a release yet**: ArkWarden Import is a separate product, and if you use both, Refactor can open a tidy PR stacked on an Import PR | — |
 | [Configuration](docs/configuration.md)           | Comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules        | <https://arkwarden.io/docs/configuration>  |
 | [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://arkwarden.io/docs/security-model> |
@@ -532,4 +533,4 @@ A commercial licence is also available for organisations that cannot use ArkWard
 
 ## Trade marks
 
-ArkWarden™ is a trade mark of ArkWarden Ltd. Terraform is a trademark of HashiCorp, Inc. Azure is a trademark of Microsoft Corporation. GitHub is a trademark of GitHub, Inc. Other names are trademarks of their owners. ArkWarden is not affiliated with, endorsed by or sponsored by any of them; their names are used only to say what the software works with.
+ArkWarden™ is a trade mark of ArkWarden Ltd. Terraform is a trademark of HashiCorp, Inc. Azure is a trademark of Microsoft Corporation. GitHub is a trademark of GitHub, Inc. GitLab is a trademark of GitLab Inc. Other names are trademarks of their owners. ArkWarden is not affiliated with, endorsed by or sponsored by any of them; their names are used only to say what the software works with.
