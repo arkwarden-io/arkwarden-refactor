@@ -18,7 +18,9 @@ rest) still run on GitHub only. Only GitLab.com is supported; self-managed GitLa
 - writes the Markdown report to `arkwarden-findings-gate.md`, which the template publishes as a
   job artifact;
 - on a merge request pipeline, posts one summary thread. The previous run's summary thread is
-  resolved, so only the latest stays open. A run that passes resolves its own thread at once, so
+  resolved, so only the latest stays open. A job whose commit is no longer the merge request's head
+  (a newer push replaced it) posts nothing and resolves nothing, and a run never resolves the thread
+  of a newer job; its own result still gates. A run that passes resolves its own thread at once, so
   "All threads must be resolved" holds a merge back only while the gate does not pass.
 
 | Scan result | Exit code | Job |

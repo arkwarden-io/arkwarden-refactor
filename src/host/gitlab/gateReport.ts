@@ -24,6 +24,10 @@ import type { CiLog, GitHostClient } from "#app/host/types";
  * No commit status is posted (plan decision D7): the job's own result is the gate, and a required
  * "Pipelines must succeed" turns a failed job into a blocked merge. A fork's merge request is
  * scanned but nothing is posted to it, and the job result still gates it.
+ *
+ * The thread speaks for the commit this job scanned. A job whose commit is no longer the merge
+ * request's head (a newer push replaced it) posts nothing, so a slow job for an older push cannot
+ * leave a stale thread open or resolve the newer run's. Only a thread of an older job is resolved.
  */
 
 /** The summary file, next to the outputs, for the template to publish. */
@@ -99,9 +103,34 @@ export async function reportGateToGitLab(
     token,
   });
 
-  const previous = (await client.listThreads(mr.number)).filter(
-    (thread) => thread.state === "open" && thread.properties[SUMMARY_PROPERTY] !== undefined,
-  );
+  const scanned = mr.headSha;
+  if (scanned === undefined) {
+    log.warning(
+      "CI_MERGE_REQUEST_SOURCE_BRANCH_SHA is not set, so the verdict cannot be tied to the commit it was reached on: no thread posted",
+    );
+    return;
+  }
+  const current = (await client.getPullRequest(mr.number)).headSha;
+  if (current === undefined) {
+    log.warning(
+      `the current commit of merge request !${mr.number} could not be read, so this verdict cannot be tied to it: no thread posted`,
+    );
+    return;
+  }
+  if (current.toLowerCase() !== scanned.toLowerCase()) {
+    log.warning(
+      `the merge request has a newer commit than ${scanned.slice(0, 7)} (superseded): no thread posted for this job`,
+    );
+    return;
+  }
+
+  // Only a thread of an older job: job ids only grow, so a newer one belongs to a run that scanned
+  // newer code, and this run must not resolve it.
+  const thisJob = Number(ctx.run.id);
+  const previous = (await client.listThreads(mr.number)).filter((thread) => {
+    const job = Number(thread.properties[SUMMARY_PROPERTY]);
+    return thread.state === "open" && Number.isInteger(job) && job < thisJob;
+  });
   const created = await client.createThread(mr.number, {
     body: shorten(
       report.markdown,
