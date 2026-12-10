@@ -16,7 +16,6 @@ import { ENGINE_PR_BRANCH, isEngineBranch } from "#app/mcp/staleFix";
 export { isEngineBranch };
 
 import { pushedHeadKey } from "#app/toolState";
-import { log } from "#app/utils/cli";
 
 /** maximum remediation PRs a single run may open (default 1). */
 function resolveMaxPrs(ctx: GuardrailContext): number {
@@ -182,7 +181,8 @@ export function isBranchPerChangeMode(mode: string | undefined): boolean {
   return mode !== undefined && BRANCH_PER_CHANGE_MODES.has(mode);
 }
 
-/** how many open PRs a new one is compared with — bounds the API calls. */
+/** how many open PRs a new one is compared with — bounds the API calls. More open than this
+ *  and the check cannot say the change is not already proposed, so it refuses. */
 const MAX_OPEN_PRS_COMPARED = 30;
 
 /**
@@ -227,12 +227,6 @@ export async function assertNotAlreadyProposed(
       (pr) =>
         isFromThisRepo(pr) && ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch,
     );
-    if (engine.length > MAX_OPEN_PRS_COMPARED) {
-      log.warning(
-        `open PR guardrail: ${engine.length} open ${PRODUCT_NAME} PRs against \`${opts.base}\`; ` +
-          `only the newest ${MAX_OPEN_PRS_COMPARED} are compared for overlapping files`,
-      );
-    }
     const ours = engine.slice(0, MAX_OPEN_PRS_COMPARED);
     for (const pr of ours) {
       const files = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listFiles, {
@@ -249,6 +243,16 @@ export async function assertNotAlreadyProposed(
           `that review and conflicts with it on merge. Do not retry under another branch name: delete the ` +
           `branch you pushed (\`delete_branch\`), stop, and report that #${pr.number} is waiting for ` +
           "review — a run after it is merged or closed picks the work up again.",
+      );
+    }
+    if (engine.length > MAX_OPEN_PRS_COMPARED) {
+      // the PRs past the window were never read: an overlap there is exactly the duplicate this
+      // guard exists to stop, so a run that cannot look at them does not open another
+      throw new OpenPrOverlapError(
+        `PR blocked (open PR guardrail): ${engine.length} open ${PRODUCT_NAME} PRs against \`${opts.base}\` ` +
+          `are waiting for review, more than the ${MAX_OPEN_PRS_COMPARED} that can be checked for overlapping ` +
+          "files, so too many open PRs to say this change is not already proposed. Delete the branch " +
+          "you pushed (`delete_branch`), stop, and report that the open PRs need review or closing first.",
       );
     }
   } catch (err) {

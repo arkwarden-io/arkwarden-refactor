@@ -471,6 +471,23 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(/#5 /);
   });
 
+  it("fails closed when more open PRs than the compared window could hide an overlap", async () => {
+    const engine = Array.from({ length: 31 }, (_, i) => ({
+      number: 200 - i,
+      ref: `arkwarden/refactor-other-${i}`,
+      files: i === 30 ? ["env/dev/main.tf"] : ["elsewhere.tf"],
+    }));
+    const { ctx } = makeCtx({ open: engine });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(
+      /31 open .* PRs.*cannot be checked|too many open/i,
+    );
+    // an overlap inside the window is still named
+    const { ctx: ctx2 } = makeCtx({
+      open: [{ ...engine[0]!, files: ["env/dev/main.tf"] }, ...engine.slice(1)],
+    });
+    await expect(assertNotAlreadyProposed(ctx2, NEW)).rejects.toThrow(/#200 /);
+  });
+
   it("allows a change to other files, a PR against another base, and an update of its own PR", async () => {
     const { ctx } = makeCtx({
       open: [
