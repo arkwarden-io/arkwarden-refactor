@@ -51,7 +51,15 @@ import { PRODUCT_NAME } from "#app/brand";
  * same policy file so the two runtimes can't diverge on what a guarded mode is
  * allowed to touch.
  */
-export const OPENCODE_WRITE_TOOL_NAMES = ["write", "edit", "patch"] as const;
+export const OPENCODE_WRITE_TOOL_NAMES = [
+  "write",
+  "edit",
+  "patch",
+  // the only native writer for gpt-* models (opencode drops edit and write for them); its
+  // schema is { patchText } like `patch`
+  "apply_patch",
+  "multiedit",
+] as const;
 
 export const ARKWARDEN_OPENCODE_GATE_PLUGIN_FILENAME = "arkwarden-subagent-gate.ts" as const;
 
@@ -282,7 +290,7 @@ function writeTargetsOf(args: Record<string, unknown> | undefined): { writePaths
   if (typeof patchText === "string" && patchText) {
     const paths: string[] = [];
     for (const line of patchText.split("\\n")) {
-      const match = /^\\*\\*\\*\\s+(?:Add|Update|Delete)\\s+File:\\s*(.+?)\\s*$/.exec(line);
+      const match = /^\\*\\*\\*\\s+(?:(?:Add|Update|Delete)\\s+File|Move\\s+to):\\s*(.+?)\\s*$/.exec(line);
       if (match && match[1]) paths.push(match[1]);
     }
     // a patch whose headers we cannot parse must NOT sail through unchecked —
@@ -360,7 +368,10 @@ export default async function arkwardenSubagentGatePlugin() {
         // the orchestrator (first-seen-wins is the whole basis of the deny).
         if (orchestratorSessionID === undefined) orchestratorSessionID = sessionID;
         const isSubagent = sessionID !== orchestratorSessionID;
-        if (WRITE_TOOLS.has(tool)) {
+        // a tool this list has no name for whose arguments are a patch is a writer all the same
+        // (a later opencode version's rename of apply_patch): gate it as one, never as "tool"
+        const carriesPatch = typeof output?.args?.patchText === "string";
+        if (WRITE_TOOLS.has(tool) || carriesPatch) {
           // an unrecognised arg shape (a future opencode version) has no paths and passes
           // through: the push-time guardrails still catch it, and failing closed on an
           // unknown shape would break the run outright.

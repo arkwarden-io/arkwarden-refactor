@@ -105,6 +105,91 @@ describe("subagent gate source generation", () => {
     }
   });
 
+  // for gpt-* models opencode removes edit and write and leaves apply_patch (args: { patchText })
+  // as the only native writer, so a gate that does not know the name allows every write
+  it("gates apply_patch and multiedit like the other write tools, patch targets included", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "arkwarden-oc-gate-")));
+    const policyPath = join(dir, "policy.json");
+    writeFileSync(
+      policyPath,
+      JSON.stringify({
+        root: dir,
+        mode: "Remediate",
+        allowed: ["**/*.tf"],
+        protected: ["prod/**"],
+        vendored: [],
+      }),
+    );
+    const pluginPath = join(dir, "gate.ts");
+    writeFileSync(pluginPath, buildOpencodeSubagentGateSource(DENIED, policyPath));
+    const plugin = (await import(pathToFileURL(pluginPath).href)) as {
+      default: () => Promise<{
+        "tool.execute.before": (input: object, output: object) => Promise<void>;
+      }>;
+    };
+    const onToolCall = (await plugin.default())["tool.execute.before"];
+    await onToolCall({ tool: "read", sessionID: "orchestrator" }, {});
+    const patch = (...lines: string[]) => ({
+      args: { patchText: ["*** Begin Patch", ...lines, "*** End Patch"].join("\n") },
+    });
+
+    await expect(
+      onToolCall(
+        { tool: "apply_patch", sessionID: "orchestrator" },
+        patch("*** Update File: main.tf"),
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      onToolCall(
+        { tool: "apply_patch", sessionID: "orchestrator" },
+        patch("*** Update File: main.tf", "*** Add File: prod/x.tf"),
+      ),
+    ).rejects.toThrow("protected_paths");
+    // a rename writes its destination
+    await expect(
+      onToolCall(
+        { tool: "apply_patch", sessionID: "orchestrator" },
+        patch("*** Update File: main.tf", "*** Move to: scripts/run.sh"),
+      ),
+    ).rejects.toThrow("outside the allowed paths");
+    await expect(
+      onToolCall(
+        { tool: "apply_patch", sessionID: "orchestrator" },
+        patch("*** Delete File: ../outside.tf"),
+      ),
+    ).rejects.toThrow("outside the repository workspace");
+    await expect(
+      onToolCall(
+        { tool: "apply_patch", sessionID: "orchestrator" },
+        { args: { patchText: "no headers at all" } },
+      ),
+    ).rejects.toThrow("could not be parsed");
+    await expect(
+      onToolCall(
+        { tool: "multiedit", sessionID: "orchestrator" },
+        { args: { filePath: join(dir, "run.sh") } },
+      ),
+    ).rejects.toThrow("outside the allowed paths");
+    // a subagent never writes
+    await expect(
+      onToolCall({ tool: "apply_patch", sessionID: "subagent" }, patch("*** Update File: main.tf")),
+    ).rejects.toThrow("subagents are read-only");
+    // a tool this gate has no name for, whose arguments are a patch, is a writer all the same
+    await expect(
+      onToolCall(
+        { tool: "future_patch", sessionID: "orchestrator" },
+        patch("*** Add File: prod/y.tf"),
+      ),
+    ).rejects.toThrow("protected_paths");
+    // reads carry a path too and stay out of the write policy
+    await expect(
+      onToolCall(
+        { tool: "read", sessionID: "orchestrator" },
+        { args: { filePath: join(dir, "prod", "x.tf") } },
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it("gates opencode's write tools against the same policy file", () => {
     const src = buildOpencodeSubagentGateSource(DENIED, "/run/policy.json");
     expect(src).toContain(`new Set(${JSON.stringify(OPENCODE_WRITE_TOOL_NAMES)})`);
