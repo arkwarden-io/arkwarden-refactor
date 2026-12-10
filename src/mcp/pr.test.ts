@@ -10,6 +10,7 @@ import {
   assertUnderPrCap,
   changedFilesSinceRunStart,
   enforceRequiredPrLabels,
+  planDeferred,
   recordRemediationPrOpened,
   runStartSha,
 } from "#app/mcp/guardrails";
@@ -49,6 +50,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
+  planDeferred: vi.fn(() => false),
   // the selection-reason append reads these; the mode constants must be the
   // real strings so a toolState.selectedMode comparison behaves as in prod.
   REFACTOR_MODE: "Refactor",
@@ -222,7 +224,7 @@ function makeOctokit() {
             node_id: "PR_NODE",
             html_url: "https://gh/pr/12",
             title: "fix: encrypt bucket",
-            head: { ref: "feature-branch" },
+            head: { ref: "feature-branch", sha: "headsha1" },
             base: { ref: "main" },
           },
         })),
@@ -544,6 +546,29 @@ describe("CreatePullRequestTool", () => {
     );
   });
 
+  it("opens as a draft when the plan was deferred, even if the model asked for a ready PR", async () => {
+    vi.mocked(planDeferred).mockReturnValueOnce(true);
+    const { ctx, octokit } = makeToolCtx();
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+      draft: false,
+    });
+    expect(octokit.rest.pulls.create).toHaveBeenCalledWith(
+      expect.objectContaining({ draft: true }),
+    );
+    expect(result.content[0].text).toContain("draft: true");
+  });
+
+  it("records where each pull request opened, for the pull-requests output", async () => {
+    const { ctx } = makeToolCtx();
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(ctx.toolState.createdPullRequestHeads?.get(12)).toEqual({
+      headRef: "feature-branch",
+      headSha: "headsha1",
+    });
+  });
+
   it("refuses a base the model names when the operator pinned base_branch", async () => {
     const { ctx, octokit } = makeToolCtx({ baseBranch: "main" });
     const result = await runTool(CreatePullRequestTool(ctx), {
@@ -603,7 +628,7 @@ describe("CreatePullRequestTool", () => {
         node_id: "",
         html_url: "https://gh/pr/12",
         title: "t",
-        head: { ref: "feature-branch" },
+        head: { ref: "feature-branch", sha: "x" },
         base: { ref: "main" },
       },
     });

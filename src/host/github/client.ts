@@ -173,6 +173,7 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
       url: data.html_url,
       title: data.title,
       head: data.head.ref,
+      headSha: typeof data.head.sha === "string" ? data.head.sha : undefined,
       base: data.base.ref,
       nodeId:
         typeof data.node_id === "string" && data.node_id.length > 0 ? data.node_id : undefined,

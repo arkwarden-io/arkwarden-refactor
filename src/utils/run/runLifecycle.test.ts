@@ -911,3 +911,82 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
     ).toBeUndefined();
   });
 });
+
+describe("the pull-requests output", () => {
+  const heads = (entries: [number, string, string | undefined][]) =>
+    new Map(entries.map(([n, ref, sha]) => [n, { headRef: ref, headSha: sha }]));
+
+  it("is an empty list when the run opened no pull request", async () => {
+    await finalizeSuccessRun(finalizeInput({}));
+    expect(outputValue("pull-requests")).toBe("[]");
+  });
+
+  it("lists number, head ref and head commit of each pull request it opened", async () => {
+    await finalizeSuccessRun(
+      finalizeInput({
+        createdPullRequestHeads: heads([
+          [9, "remediate/b", "b".repeat(40)],
+          [4, "remediate/a", undefined],
+        ]),
+      }),
+    );
+    expect(JSON.parse(outputValue("pull-requests") ?? "")).toEqual([
+      { number: 4, head_ref: "remediate/a", head_sha: null },
+      { number: 9, head_ref: "remediate/b", head_sha: "b".repeat(40) },
+    ]);
+  });
+
+  it("reads the head again at the end of the run: the agent may have pushed since it opened", async () => {
+    const input = finalizeInput({
+      createdPullRequestHeads: heads([[4, "remediate/a", "a".repeat(40)]]),
+    });
+    const pulls = {
+      get: vi.fn(async () => ({
+        data: {
+          number: 4,
+          title: "t",
+          body: "",
+          state: "open",
+          merged: false,
+          draft: true,
+          user: { login: "bot" },
+          base: { ref: "main", repo: { full_name: "acme/infra" } },
+          head: { ref: "remediate/a", sha: "c".repeat(40), repo: { full_name: "acme/infra" } },
+          labels: [],
+        },
+      })),
+    };
+    Object.assign(input.toolContext, {
+      octokit: { rest: { pulls } },
+      repo: { owner: "acme", name: "infra" },
+    });
+    await finalizeSuccessRun(input);
+    expect(JSON.parse(outputValue("pull-requests") ?? "")).toEqual([
+      { number: 4, head_ref: "remediate/a", head_sha: "c".repeat(40) },
+    ]);
+  });
+
+  it("keeps the recorded head when it cannot be read again", async () => {
+    await finalizeSuccessRun(
+      finalizeInput({ createdPullRequestHeads: heads([[4, "remediate/a", "a".repeat(40)]]) }),
+    );
+    expect(JSON.parse(outputValue("pull-requests") ?? "")).toEqual([
+      { number: 4, head_ref: "remediate/a", head_sha: "a".repeat(40) },
+    ]);
+  });
+
+  it("is set on the failure path and on a run that never started an agent", async () => {
+    const toolState = makeToolState({
+      createdPullRequestHeads: heads([[4, "remediate/a", "a".repeat(40)]]),
+    });
+    await writeRunErrorOutputs({
+      rendered: { comment: "c", summary: "s" } as never,
+      toolState,
+    });
+    expect(JSON.parse(outputValue("pull-requests") ?? "")).toHaveLength(1);
+
+    vi.mocked(core.setOutput).mockClear();
+    await finalizeWithoutAgent({ toolState: {} as ToolState, requiredControls: [], summary: "x" });
+    expect(outputValue("pull-requests")).toBe("[]");
+  });
+});

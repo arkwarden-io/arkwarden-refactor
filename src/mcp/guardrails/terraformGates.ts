@@ -1055,6 +1055,17 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
  * gate asks for a proof — refusing a push that could have been allowed costs a
  * tool call, and allowing one that should not have been costs infrastructure.
  */
+/**
+ * Whether the pull request this run is about to open has no plan behind it: a guarded mode
+ * whose last `terraform_plan` does not describe the tree being shipped (no plan ran, or the
+ * Action run only read a bundle of an earlier tree, or the agent edited after it). Such a pull
+ * request opens as a draft; a verdict job judges the plan and takes it out of draft.
+ * Fails closed like {@link planDescribesPushedTree}.
+ */
+export function planDeferred(ctx: Parameters<typeof isGuardedMode>[0]): boolean {
+  return isGuardedMode(ctx) && !planDescribesPushedTree(scanSessionOf(ctx.toolState));
+}
+
 function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boolean {
   const recorded = session.lastPlanFingerprint;
   if (!recorded) return false;

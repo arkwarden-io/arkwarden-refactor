@@ -135,6 +135,8 @@ export interface HostCreatedPullRequest {
   readonly url: string;
   readonly title: string;
   readonly head: string;
+  /** The commit the branch pointed at when the pull request opened; `undefined` when the host does not say. */
+  readonly headSha: string | undefined;
   readonly base: string;
   /** GitHub's GraphQL node id, which Cloud records. `undefined` on hosts without one. */
   readonly nodeId: string | undefined;

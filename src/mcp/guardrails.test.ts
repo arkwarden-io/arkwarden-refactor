@@ -110,6 +110,7 @@ import {
   enforceRemediationPaths,
   isEngineBranch,
   parseGitleaksReport,
+  planDeferred,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
@@ -709,6 +710,27 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         expect(() => assertNoBlockedDestroy(handedOver(CURRENT_TREE))).toThrow(
           /DESTROY or REPLACE 1 stateful/,
         );
+      });
+    });
+
+    describe("planDeferred (a pull request with no plan of its tree opens as a draft)", () => {
+      const ctxOf = (mode: string | undefined, fingerprint: string | undefined) =>
+        ({
+          toolState: { selectedMode: mode, scanSession: { lastPlanFingerprint: fingerprint } },
+          payload: {},
+        }) as unknown as ToolContext;
+
+      it("is deferred in a guarded mode that took no plan, or one of an earlier tree", () => {
+        expect(planDeferred(ctxOf(REMEDIATE_MODE, undefined))).toBe(true);
+        expect(planDeferred(ctxOf(REMEDIATE_MODE, "fingerprint-of-an-earlier-tree"))).toBe(true);
+      });
+
+      it("is not deferred when a plan describes the tree being shipped", () => {
+        expect(planDeferred(ctxOf(REMEDIATE_MODE, CURRENT_TREE))).toBe(false);
+      });
+
+      it("is not deferred in a mode the guardrails do not bind", () => {
+        expect(planDeferred(ctxOf("TerraformCodeReview", undefined))).toBe(false);
       });
     });
 

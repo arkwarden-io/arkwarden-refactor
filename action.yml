@@ -205,6 +205,8 @@ inputs:
 outputs:
   result:
     description: "It's set when the run explicitly requests output and is required when output_schema is provided; use it to capture actionable output for the next workflow step."
+  pull-requests:
+    description: "JSON array of the pull requests this run opened, each `{\"number\", \"head_ref\", \"head_sha\"}` (`head_sha` is the commit the branch stood at when the run ended, null when the host does not say); `[]` when it opened none. A split workflow's verdict job reads it to judge the exact commit a pull request stands on, never a branch name. A change whose plan was deferred to the credentials job opens as a draft."
   findings-count:
     description: "Number of concerns the deterministic Terraform gate scan reported (post scope/severity filtering). The Action runs this scan itself before the agent starts, on the checkout the run was invoked on, at the configured `severity_threshold` and `scan_scope` — so every findings-* output is the same for the same tree and configuration, whatever the agent does. Unset when the checkout has no Terraform or the scan could not run; '0' when the scan came back clean — so a workflow gate can tell 'clean' from 'not scanned'."
   findings-new-count:
