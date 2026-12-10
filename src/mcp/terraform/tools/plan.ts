@@ -51,6 +51,10 @@ interface RootPlanOutcome {
    * attribute NAMES only (see [[capturePlanPairs]]). Absent when the saved plan
    * could not be read back. */
   pairs?: PairAnalysis | undefined;
+  /** the saved plan as `terraform show -json`, RAW (unredacted, values and all). Only
+   * set when the caller asked for it; absent when the saved plan could not be read back.
+   * The one consumer ([[planBundle]]) redacts it before anything is written. */
+  planJson?: string | undefined;
 }
 
 /**
@@ -71,7 +75,10 @@ interface RootPlanOutcome {
  * WHAT SURVIVES. Only the `PairAnalysis` — addresses, attribute NAMES that could
  * not be compared, counts. The plan file itself is deleted immediately and its
  * values are never stored, which is what keeps the b.4 promise that a supplied
- * credential and the plan's detail are consumed at runtime.
+ * credential and the plan's detail are consumed at runtime. The one exception is a
+ * caller that asks for the document itself (`keepPlanJson`, the plan-bundle job,
+ * which holds the credentials by design): the plan file is still deleted at once,
+ * and that caller redacts the text before it writes anything.
  *
  * BEST EFFORT. A failed `show`, an unreadable file or malformed JSON (the parser
  * throws on that deliberately) yields no pairs, and the proof degrades to the
@@ -81,13 +88,18 @@ async function capturePlanPairs(
   absDir: string,
   planFile: string,
   creds: Record<string, string>,
-): Promise<PairAnalysis | undefined> {
+): Promise<{ pairs: PairAnalysis | undefined; json: string | undefined }> {
   try {
     const shown = await runTfAsync(["show", "-json", planFile], absDir, creds);
-    if (shown.status !== 0 || !shown.stdout.trim()) return undefined;
-    return analysePlanPairs(parseTerraformPlanFile(shown.stdout).resourceChanges);
+    if (shown.status !== 0 || !shown.stdout.trim()) return { pairs: undefined, json: undefined };
+    const json = shown.stdout;
+    try {
+      return { pairs: analysePlanPairs(parseTerraformPlanFile(json).resourceChanges), json };
+    } catch {
+      return { pairs: undefined, json };
+    }
   } catch {
-    return undefined;
+    return { pairs: undefined, json: undefined };
   } finally {
     // the saved plan holds attribute VALUES — never leave it on the runner.
     rmSync(planFile, { force: true });
@@ -101,6 +113,7 @@ export async function planOneRoot(
   creds: Record<string, string>,
   tmpdir?: string,
   upgradeInit = false,
+  keepPlanJson = false,
 ): Promise<RootPlanOutcome> {
   // `terraform` when installed, else `tofu` (identical plan CLI, resolved by
   // runTfAsync) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
@@ -150,7 +163,8 @@ export async function planOneRoot(
     const shown = await runTfAsync(["show", "-no-color", planFile], absDir, creds);
     if (shown.status === 0 && shown.stdout.trim()) planText = shown.stdout.trim().slice(0, 12_000);
   }
-  const pairs = planFile ? await capturePlanPairs(absDir, planFile, creds) : undefined;
+  const captured = planFile ? await capturePlanPairs(absDir, planFile, creds) : undefined;
+  const pairs = captured?.pairs;
 
   // stability: re-plan once and compare (only when there's a change).
   let stable = true;
@@ -173,7 +187,15 @@ export async function planOneRoot(
     if (readable.status === 0 && readable.stdout.trim())
       planText = readable.stdout.trim().slice(0, 12_000);
   }
-  return { ran: true, summary, stable, stabilityReason, planText, pairs };
+  return {
+    ran: true,
+    summary,
+    stable,
+    stabilityReason,
+    planText,
+    pairs,
+    ...(keepPlanJson ? { planJson: captured?.json } : {}),
+  };
 }
 
 // env vars that signal a cloud provider credential is present — terraform plan

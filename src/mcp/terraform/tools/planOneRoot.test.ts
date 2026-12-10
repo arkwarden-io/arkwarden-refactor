@@ -57,3 +57,40 @@ describe("planOneRoot — one plan, rendered, not three", () => {
     expect(outcome.planText).toContain("Plan: 1 to add");
   });
 });
+
+describe("planOneRoot — handing the saved plan back as JSON", () => {
+  const PLAN_DOC = '{"format_version":"1.2","resource_changes":[]}';
+  const drive = () =>
+    runTfAsyncMock.mockImplementation(async (args: string[]) => {
+      if (args[0] === "plan") return ok(CHANGES);
+      if (args[0] === "show" && args.includes("-json")) return ok(PLAN_DOC);
+      if (args[0] === "show") return ok("  # aws_s3_bucket.b will be created\n");
+      return ok("{}");
+    });
+
+  it("returns the `show -json` document only when asked, from the same saved plan", async () => {
+    drive();
+    const withJson = await planOneRoot("/repo/root", {}, "/tmp/run", false, true);
+    expect(withJson.planJson).toBe(PLAN_DOC);
+    // one saved plan, shown twice (text and json): no extra plan was run for it
+    expect(subcommands().filter((s) => s === "plan")).toHaveLength(2);
+
+    runTfAsyncMock.mockReset();
+    drive();
+    const without = await planOneRoot("/repo/root", {}, "/tmp/run");
+    expect(without.planJson).toBeUndefined();
+  });
+
+  it("has no document to return when the plan could not be read back", async () => {
+    runTfAsyncMock.mockImplementation(async (args: string[]) => {
+      if (args[0] === "plan") return ok(CHANGES);
+      if (args[0] === "show" && args.includes("-json")) {
+        return { status: 1, stdout: "", stderr: "boom", missing: false };
+      }
+      return ok("");
+    });
+    const outcome = await planOneRoot("/repo/root", {}, "/tmp/run", false, true);
+    expect(outcome.ran).toBe(true);
+    expect(outcome.planJson).toBeUndefined();
+  });
+});
