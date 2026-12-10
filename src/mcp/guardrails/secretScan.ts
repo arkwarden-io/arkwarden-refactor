@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { errorMessage } from "@arkwarden/core/errors";
 import { resolveEnv } from "@arkwarden/core/secrets";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
 import { log } from "#app/utils/cli";
@@ -106,15 +107,72 @@ export function parseGitleaksReport(json: string): SecretHit[] {
  */
 const GITLEAKS_TIMEOUT_MS = 120_000;
 
+/**
+ * gitleaks loads a config in this order: `--config`, then `$GITLEAKS_CONFIG`, then
+ * `$GITLEAKS_CONFIG_TOML`, then `.gitleaks.toml` in the scanned tree. That tree is the pull
+ * request's, so its own config could allowlist the very secret it adds. The scan therefore
+ * always passes `--config` (which wins over the rest) with the default ruleset and no
+ * allowlist, and the two env variables are removed from its environment as well.
+ * The same holds for the other two ways a tree can silence its own findings. Inline
+ * `gitleaks:allow` comments are switched off (`--ignore-gitleaks-allow`). A committed
+ * `.gitleaksignore` is read from the `--source` root whatever `--gitleaks-ignore-path` says
+ * (checked on 8.30.1), so the scan's source is the repository's git directory, not the working
+ * tree: it holds only history, never a file the pull request can commit. The ignore path and
+ * the working directory are the engine's own config dir as well.
+ * `useDefault` needs gitleaks v8.21 or newer, which has both flags; an older binary that
+ * rejects one exits non-zero, which is reported below as a scan that did not run.
+ */
+const GITLEAKS_ENGINE_CONFIG =
+  "# engine-owned: the checked-out tree's .gitleaks.toml is not read\n[extend]\nuseDefault = true\n";
+
 function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | null {
   const reportPath = join(ctx.tmpdir, `gitleaks-report-${process.pid}.json`);
-  const cwd = ctx.payload.cwd ?? process.cwd();
+  // the git directory, resolved the way the diff gates resolve the repository
+  let gitDir: string;
+  try {
+    gitDir = gitExec(["rev-parse", "--absolute-git-dir"], {
+      log: false,
+      ...(ctx.payload.cwd ? { cwd: ctx.payload.cwd } : {}),
+    }).trim();
+  } catch (error) {
+    log.warning(
+      `» gitleaks could not find the git directory (${errorMessage(error)}) — built-in secret scanner still enforced, gitleaks coverage NOT applied`,
+    );
+    return null;
+  }
+  if (!gitDir) {
+    log.warning(
+      "» gitleaks could not find the git directory — built-in secret scanner still enforced, gitleaks coverage NOT applied",
+    );
+    return null;
+  }
+  // made fresh for each scan, outside the scanned tree, and removed after it
+  let configDir: string;
+  let configPath: string;
+  try {
+    configDir = mkdtempSync(join(ctx.tmpdir, "gitleaks-config-"));
+    configPath = join(configDir, "gitleaks.toml");
+    writeFileSync(configPath, GITLEAKS_ENGINE_CONFIG, { mode: 0o600 });
+  } catch (error) {
+    log.warning(
+      `» gitleaks config could not be written (${errorMessage(error)}) — built-in secret scanner still enforced, gitleaks coverage NOT applied`,
+    );
+    return null;
+  }
+  const env = resolveEnv("restricted") as NodeJS.ProcessEnv;
+  delete env.GITLEAKS_CONFIG;
+  delete env.GITLEAKS_CONFIG_TOML;
   const result = spawnSync(
     "gitleaks",
     [
       "detect",
+      "--config",
+      configPath,
+      "--gitleaks-ignore-path",
+      configDir,
+      "--ignore-gitleaks-allow",
       "--source",
-      ".",
+      gitDir,
       "--log-opts",
       `${base}..HEAD`,
       "--report-format",
@@ -127,13 +185,18 @@ function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | nu
       "--redact",
     ],
     {
-      cwd,
+      cwd: configDir,
       encoding: "utf-8",
-      env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+      env,
       maxBuffer: 64 * 1024 * 1024,
       timeout: GITLEAKS_TIMEOUT_MS,
     },
   );
+  try {
+    rmSync(configDir, { recursive: true, force: true });
+  } catch {
+    /* best-effort cleanup */
+  }
   if (result.error) {
     const missing = (result.error as NodeJS.ErrnoException).code === "ENOENT";
     log.warning(
@@ -148,7 +211,7 @@ function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | nu
   // did not scan, and its missing report is not a clean result
   if (result.status !== 0) {
     log.warning(
-      `» gitleaks exited ${result.status ?? `on signal ${result.signal ?? "unknown"}`} without scanning — built-in secret scanner still enforced, gitleaks coverage NOT applied`,
+      `» gitleaks exited ${result.status ?? `on signal ${result.signal ?? "unknown"}`} without scanning (an unsupported flag means gitleaks older than v8.21) — built-in secret scanner still enforced, gitleaks coverage NOT applied`,
     );
     return null;
   }

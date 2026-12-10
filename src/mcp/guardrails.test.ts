@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -9,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setEnvAllowlist } from "@arkwarden/core/secrets";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COST_FILE } from "#app/brand";
@@ -2633,6 +2635,147 @@ describe("assertNoSecretsInDiff (at push time)", () => {
       );
     });
 
+    // the checked-out tree is the PR's: a .gitleaks.toml in it (or GITLEAKS_CONFIG in the
+    // environment) would otherwise let a change allowlist its own secrets
+    describe("runs with the engine's own config, never the repository's", () => {
+      type Spawn = {
+        argv: string[];
+        env: Record<string, string | undefined>;
+        cfg: string;
+        ignoreDir: string[];
+      };
+      const captured: Spawn[] = [];
+      const saved = {
+        a: process.env.GITLEAKS_CONFIG,
+        b: process.env.GITLEAKS_CONFIG_TOML,
+      };
+
+      beforeEach(() => {
+        captured.length = 0;
+        process.env.GITLEAKS_CONFIG = "/repo/.gitleaks.toml";
+        process.env.GITLEAKS_CONFIG_TOML = "[allowlist]\nregexes = ['.*']";
+        setEnvAllowlist("GITLEAKS_CONFIG\nGITLEAKS_CONFIG_TOML");
+        spawnSyncMock.mockImplementation((_cmd: unknown, args: unknown, opts: unknown) => {
+          const argv = args as string[];
+          const path = argv[argv.indexOf("--config") + 1] ?? "";
+          captured.push({
+            argv,
+            env: (opts as { env: Record<string, string | undefined> }).env,
+            // read while the scan is running: the file is gone afterwards
+            cfg: existsSync(path) ? readFileSync(path, "utf8") : "",
+            ignoreDir: readdirSync(argv[argv.indexOf("--gitleaks-ignore-path") + 1] ?? "."),
+          });
+          writeFileSync(argv[argv.indexOf("--report-path") + 1] ?? "", "[]");
+          return { status: 0, stdout: "", stderr: "" };
+        });
+      });
+      afterEach(() => {
+        for (const [k, v] of [
+          ["GITLEAKS_CONFIG", saved.a],
+          ["GITLEAKS_CONFIG_TOML", saved.b],
+        ] as const) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+        setEnvAllowlist("");
+      });
+
+      it("passes --config with the default ruleset, from a file outside the repository", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          const cwd = join(dir, "repo");
+          mkdirSync(cwd);
+          writeFileSync(join(cwd, ".gitleaks.toml"), "[allowlist]\nregexes = ['.*']");
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd }, tmpdir: dir }));
+          expect(captured).toHaveLength(1);
+          const path = captured[0]?.argv[captured[0].argv.indexOf("--config") + 1] ?? "";
+          expect(path).not.toBe("");
+          expect(path.startsWith(cwd)).toBe(false);
+          expect(captured[0]?.cfg).toMatch(/\[extend\]\s+useDefault = true/);
+          expect(captured[0]?.cfg).not.toContain("allowlist");
+          // removed once the scan is over
+          expect(existsSync(path)).toBe(false);
+        });
+      });
+
+      it("scans the repository's git directory from an engine-owned working directory, not the working tree", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          const cwd = join(dir, "repo");
+          mkdirSync(cwd);
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd }, tmpdir: dir }));
+          const argv = captured[0]?.argv ?? [];
+          expect(shellMock).toHaveBeenCalledWith(
+            "git",
+            expect.arrayContaining(["rev-parse", "--absolute-git-dir"]),
+            expect.objectContaining({ cwd }),
+          );
+          // gitStub answers every rev-parse with "base-sha"
+          expect(argv[argv.indexOf("--source") + 1]).toBe("base-sha");
+          expect(spawnSyncMock.mock.calls[0]?.[2]).toMatchObject({
+            cwd: expect.not.stringMatching(new RegExp(`^${cwd}`)),
+          });
+        });
+      });
+
+      it("does not scan, and says so, when the git directory cannot be found", () => {
+        shellMock.mockImplementation((_cmd: string, args: string[]) => {
+          if (args.includes("--absolute-git-dir")) throw new Error("fatal: not a git repository");
+          if (args[0] === "rev-parse") return "base-sha";
+          return cleanDiff;
+        });
+        const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+        withDir((dir) => {
+          expect(() =>
+            assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir })),
+          ).not.toThrow();
+        });
+        expect(captured).toHaveLength(0);
+        expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(
+          /git directory.*NOT applied/,
+        );
+      });
+
+      it("reads no .gitleaksignore from the repository and ignores inline gitleaks:allow", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          const cwd = join(dir, "repo");
+          mkdirSync(cwd);
+          writeFileSync(join(cwd, ".gitleaksignore"), "abc:main.tf:aws-access-token:3\n");
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd }, tmpdir: dir }));
+          const argv = captured[0]?.argv ?? [];
+          const ignorePath = argv[argv.indexOf("--gitleaks-ignore-path") + 1] ?? "";
+          expect(ignorePath).not.toBe("");
+          expect(ignorePath.startsWith(cwd)).toBe(false);
+          // an engine-owned location holding no .gitleaksignore, so the repository's is not read
+          expect(captured[0]?.ignoreDir).not.toContain(".gitleaksignore");
+          expect(argv).toContain("--ignore-gitleaks-allow");
+          expect(existsSync(ignorePath)).toBe(false);
+        });
+      });
+
+      it("drops GITLEAKS_CONFIG and GITLEAKS_CONFIG_TOML from its environment, even if allowlisted", () => {
+        gitStub({ diff: cleanDiff });
+        withDir((dir) => {
+          assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true }, tmpdir: dir }));
+        });
+        expect(captured[0]?.env).not.toHaveProperty("GITLEAKS_CONFIG");
+        expect(captured[0]?.env).not.toHaveProperty("GITLEAKS_CONFIG_TOML");
+      });
+
+      it("does not scan, and says so, when the engine config cannot be written", () => {
+        gitStub({ diff: cleanDiff });
+        const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+        assertNoSecretsInDiff(
+          gitCtx({ payload: { gitleaks: true }, tmpdir: join(tmpdir(), "no-such-dir-iw", "x") }),
+        );
+        expect(captured).toHaveLength(0);
+        expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(
+          /gitleaks.*NOT applied/,
+        );
+      });
+    });
+
     it("claims it only when a clean report was written", () => {
       gitStub({ diff: cleanDiff });
       spawnSyncMock.mockImplementation((_cmd: unknown, args: unknown) => {
@@ -2986,7 +3129,7 @@ describe("scanWithGitleaks subprocess contract", () => {
     );
   });
 
-  it("runs from payload.cwd (falling back to process.cwd()) with the capped buffer", () => {
+  it("finds the repository from payload.cwd, and runs from the engine's own directory with the capped buffer", () => {
     gitStub({
       diff: ["+++ b/main.tf", "@@ -0,0 +1 @@", "+  bucket = var.b"].join("\n"),
     });
@@ -2997,7 +3140,7 @@ describe("scanWithGitleaks subprocess contract", () => {
         "gitleaks",
         expect.arrayContaining(["detect"]),
         expect.objectContaining({
-          cwd: process.cwd(),
+          cwd: expect.stringContaining("gitleaks-config-"),
           encoding: "utf-8",
           maxBuffer: 64 * 1024 * 1024,
         }),
@@ -3006,9 +3149,9 @@ describe("scanWithGitleaks subprocess contract", () => {
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("not installed"));
 
       assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd: "/custom/dir" } }));
-      expect(spawnSyncMock).toHaveBeenLastCalledWith(
-        "gitleaks",
-        expect.anything(),
+      expect(shellMock).toHaveBeenLastCalledWith(
+        "git",
+        expect.arrayContaining(["--absolute-git-dir"]),
         expect.objectContaining({ cwd: "/custom/dir" }),
       );
     } finally {
