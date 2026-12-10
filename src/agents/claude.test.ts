@@ -614,6 +614,7 @@ function makeTodoTracker(): TodoTracker & {
 function runParams(overrides?: {
   todoTracker?: TodoTracker;
   onToolUse?: (event: { toolName: string; input: unknown }) => void;
+  onToolResult?: (event: { toolName: string; input: unknown; output: string }) => void;
 }) {
   return {
     label: PRODUCT_NAME,
@@ -623,6 +624,7 @@ function runParams(overrides?: {
     env: {},
     todoTracker: overrides?.todoTracker,
     onToolUse: overrides?.onToolUse,
+    onToolResult: overrides?.onToolResult,
   };
 }
 
@@ -784,6 +786,52 @@ describe("runClaude", () => {
     expect(onToolUse).toHaveBeenCalledWith({
       toolName: "mcp__arkwarden__shell",
       input: { command: "ls" },
+    });
+  });
+
+  it("forwards each successful orchestrator tool result with the input that produced it", async () => {
+    const onToolResult = vi.fn();
+    const toolUse = (id: string, parent: string | null, command: string) =>
+      line({
+        type: "assistant",
+        session_id: "ses_1",
+        parent_tool_use_id: parent,
+        message: {
+          content: [{ type: "tool_use", id, name: "mcp__arkwarden__shell", input: { command } }],
+        },
+      });
+    const toolResult = (id: string, parent: string | null, content: string, isError?: boolean) =>
+      line({
+        type: "user",
+        session_id: "ses_1",
+        parent_tool_use_id: parent,
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: id,
+              content,
+              ...(isError ? { is_error: true } : {}),
+            },
+          ],
+        },
+      });
+    scriptSpawn({
+      stdout: [
+        toolUse("tu_ok", null, "cat pr.diff"),
+        toolResult("tu_ok", null, "1|+a"),
+        toolUse("tu_err", null, "cat missing.diff"),
+        toolResult("tu_err", null, "no such file", true),
+      ],
+    });
+
+    await runClaude(runParams({ onToolResult }));
+
+    expect(onToolResult).toHaveBeenCalledTimes(1);
+    expect(onToolResult).toHaveBeenCalledWith({
+      toolName: "mcp__arkwarden__shell",
+      input: { command: "cat pr.diff" },
+      output: "1|+a",
     });
   });
 

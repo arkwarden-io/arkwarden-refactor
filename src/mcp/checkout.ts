@@ -820,6 +820,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
       diffPath,
       totalLines: countLines({ content: formatResult.content }),
       toc: formatResult.toc,
+      content: formatResult.content,
       previous: ctx.toolState.diffCoverage,
     });
     log.debug(

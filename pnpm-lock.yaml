@@ -33,8 +33,8 @@ importers:
         specifier: ^0.2.1
         version: 0.2.1
       '@arkwarden/ci':
-        specifier: ^0.2.1
-        version: 0.2.1
+        specifier: ^0.2.3
+        version: 0.2.3
       '@arkwarden/core':
         specifier: ^0.2.1
         version: 0.2.1
@@ -269,12 +269,16 @@ packages:
     resolution: {integrity: sha512-XxTjnwEZtxNKJIx3ilIW8GCN0Nb83QxaP4BBPhAgXctKiQl8o5m3UPJSYFvrGjAJKvCMTqGYryjOCC1sJOQixA==}
     engines: {node: '>=24'}
 
-  '@arkwarden/ci@0.2.1':
-    resolution: {integrity: sha512-2WpWVIwC06VIuUxDu54uk2HsHpxbCRsPDFv+52GIIsZsgPuaSqBA92BixtnbwKp9fQblHjzQ8IycIAqIGjcsiQ==}
+  '@arkwarden/ci@0.2.3':
+    resolution: {integrity: sha512-qaC888K8QE+sV6ImOK5wBDZkP0c4T3lxgEXSVUZE5oIURljvvwcakKlm69CInS5czm825x2DbZw2yoyVswoYLQ==}
     engines: {node: '>=24'}
 
   '@arkwarden/core@0.2.1':
     resolution: {integrity: sha512-1On2nkv7sfD1joihrgc/TlyH5DMx+RyShaApTfSUIjssoIX/Fk5iFqP0tKpO1sTMRhnkaJhclSZZ4A0QEG+8vw==}
+    engines: {node: '>=24'}
+
+  '@arkwarden/core@0.2.2':
+    resolution: {integrity: sha512-8hlVPUikdqkGMZb3lekk1PmgjuZV1m8OCT8cBLIN9Sa1a3idqdcywhMSEozpcWfySexbqTJdZ50sSV05yVHsSA==}
     engines: {node: '>=24'}
 
   '@arkwarden/crosswalk@0.2.1':
@@ -299,6 +303,10 @@ packages:
 
   '@arkwarden/sandbox@0.2.1':
     resolution: {integrity: sha512-zco1UBLiQoghYybBqt0qhLC3VDyk6CtAgh27nsCLGRM0ApGU77BhxuDKslqLgfj4x4VR7iy21LKj3j2bo7/+pA==}
+    engines: {node: '>=24'}
+
+  '@arkwarden/sandbox@0.2.2':
+    resolution: {integrity: sha512-f6IZr91GzoLVu7k6nIr0azTmxfWO0BsJgxJA12TGnsqPDbOB9HngABGqWAH1O04OneUbW1+FrGzPew20vEKWiw==}
     engines: {node: '>=24'}
 
   '@babel/code-frame@8.0.6':
@@ -3184,12 +3192,16 @@ snapshots:
     dependencies:
       '@arkwarden/core': 0.2.1
 
-  '@arkwarden/ci@0.2.1':
+  '@arkwarden/ci@0.2.3':
     dependencies:
-      '@arkwarden/core': 0.2.1
-      '@arkwarden/sandbox': 0.2.1
+      '@arkwarden/core': 0.2.2
+      '@arkwarden/sandbox': 0.2.2
 
   '@arkwarden/core@0.2.1':
+    dependencies:
+      semver: 7.8.6
+
+  '@arkwarden/core@0.2.2':
     dependencies:
       semver: 7.8.6
 
@@ -3209,6 +3221,10 @@ snapshots:
   '@arkwarden/sandbox@0.2.1':
     dependencies:
       '@arkwarden/core': 0.2.1
+
+  '@arkwarden/sandbox@0.2.2':
+    dependencies:
+      '@arkwarden/core': 0.2.2
 
   '@babel/code-frame@8.0.6':
     dependencies:

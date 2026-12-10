@@ -528,6 +528,9 @@ type RunParams = {
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
+  onToolResult?:
+    | ((event: { toolName: string; input: unknown; output: string }) => void)
+    | undefined;
   /** per-run token ceiling (LLM10). `label` is the accumulator's source key, so
    *  a `--resume` retry is charged on top of the attempt it resumes rather than
    *  replacing it. Absent → nothing to enforce. */
@@ -670,6 +673,9 @@ interface ClaudeRunState {
   // tool_use id → tool name, so a tool result can be told apart by the tool
   // that produced it.
   toolNames: Map<string, string>;
+  // orchestrator tool_use id → input, held until its result arrives so
+  // `onToolResult` can pair the output with the call that produced it.
+  orchestratorToolInputs: Map<string, unknown>;
   toolPlane: ToolPlaneWatch;
   // The source key must be unique PER INVOCATION, not per label: a `--resume`
   // retry reuses the label but starts a fresh accumulator from zero, and the
@@ -711,6 +717,7 @@ function newClaudeRunState(params: RunParams): ClaudeRunState {
     tokensLogged: false,
     stopRun: new AbortController(),
     toolNames: new Map(),
+    orchestratorToolInputs: new Map(),
     toolPlane: createToolPlaneWatch(),
     quotaSource: `${params.label}#${nextQuotaSourceId()}`,
     recentStderr: [],
@@ -811,6 +818,9 @@ function onAssistantToolUse(state: ClaudeRunState, label: string, block: Content
       toolName,
       input: block.input,
     });
+  }
+  if (params.onToolResult && block.id && label === ORCHESTRATOR_LABEL) {
+    state.orchestratorToolInputs.set(block.id, block.input);
   }
   timerFor(state, label).markToolCall();
   logToolCall(label, toolName, block.input || {});
@@ -929,6 +939,15 @@ function onUserEvent(state: ClaudeRunState, event: ClaudeUserEvent): void {
         log.info(withLabel(label, `» tool error: ${outputContent}`));
       } else {
         log.debug(withLabel(label, `» tool output: ${outputContent}`));
+      }
+
+      if (block.tool_use_id && state.orchestratorToolInputs.has(block.tool_use_id)) {
+        const input = state.orchestratorToolInputs.get(block.tool_use_id);
+        state.orchestratorToolInputs.delete(block.tool_use_id);
+        const toolName = state.toolNames.get(block.tool_use_id);
+        if (toolName && block.is_error !== true) {
+          state.params.onToolResult?.({ toolName, input, output: outputContent });
+        }
       }
 
       const lost = state.toolPlane.observe({
@@ -1872,6 +1891,7 @@ export const claude = agent({
       todoTracker: ctx.todoTracker,
       onActivityTimeout: ctx.onActivityTimeout,
       onToolUse: ctx.onToolUse,
+      onToolResult: ctx.onToolResult,
       tokenQuota: ctx.tokenQuota,
       costQuota: ctx.costQuota,
       callCap: ctx.callCap,

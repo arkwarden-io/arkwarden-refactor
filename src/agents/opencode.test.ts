@@ -1192,6 +1192,49 @@ describe("processTerminalToolPart", () => {
     expect(ctx.loggedToolCallIDs.has("call_1")).toBe(true);
   });
 
+  it("forwards a completed orchestrator call's output to onToolResult, but not a failed one", () => {
+    const onToolResult = vi.fn();
+    const ctx = makeRunnerCtx(makeClient(), { onToolResult });
+
+    processTerminalToolPart(
+      ctx,
+      sdkToolPart({
+        tool: "bash",
+        callID: "call_ok",
+        status: "completed",
+        input: { command: "cat pr.diff" },
+        output: "1|+a",
+      }),
+      "orchestrator",
+      true,
+    );
+    processTerminalToolPart(
+      ctx,
+      sdkToolPart({ tool: "bash", callID: "call_bad", status: "error", error: "boom" }),
+      "orchestrator",
+      true,
+    );
+    processTerminalToolPart(
+      ctx,
+      sdkToolPart({
+        tool: "bash",
+        callID: "call_sub",
+        status: "completed",
+        input: { command: "cat pr.diff" },
+        output: "1|+a",
+      }),
+      "lens:security",
+      false,
+    );
+
+    expect(onToolResult).toHaveBeenCalledTimes(1);
+    expect(onToolResult).toHaveBeenCalledWith({
+      toolName: "bash",
+      input: { command: "cat pr.diff" },
+      output: "1|+a",
+    });
+  });
+
   it("ignores pending/running states", () => {
     const onToolUse = vi.fn();
     const ctx = makeRunnerCtx(makeClient(), { onToolUse });

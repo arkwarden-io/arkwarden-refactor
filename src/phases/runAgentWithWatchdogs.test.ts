@@ -19,6 +19,7 @@ vi.mock("#app/utils/cli", () => ({
 }));
 vi.mock("@arkwarden/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
+  recordDiffReadFromToolResult: vi.fn(() => false),
 }));
 vi.mock("@arkwarden/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 vi.mock("#app/utils/agent/codexHome", () => ({ ARKWARDEN_DATA_DIR: "/var/lib/arkwarden" }));

@@ -595,6 +595,9 @@ export interface RunnerContext {
   onActivityTimeout?: (() => void) | undefined;
   onTurnRecovered?: (() => void) | undefined;
   onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
+  onToolResult?:
+    | ((event: { toolName: string; input: unknown; output: string }) => void)
+    | undefined;
   /** current per-turn aggregator; nullable between turns. */
   currentTurn: TurnAccumulator | null;
   /** monotonic event count for diagnostics. */
@@ -978,6 +981,9 @@ export function processTerminalToolPart(
   // it's the orchestrator that submits the review.
   if (isOrchestrator) {
     ctx.onToolUse?.({ toolName, input });
+    if (state.status === "completed" && typeof state.output === "string") {
+      ctx.onToolResult?.({ toolName, input, output: state.output });
+    }
   }
 
   cancelTodosOnProgressReport(ctx.todoTracker, toolName);
@@ -1734,6 +1740,7 @@ export const opencode = agent({
         onActivityTimeout: ctx.onActivityTimeout,
         onTurnRecovered: ctx.onTurnRecovered,
         onToolUse: ctx.onToolUse,
+        onToolResult: ctx.onToolResult,
         currentTurn: null,
         eventCount: 0,
         lastEventAt: performance.now(),

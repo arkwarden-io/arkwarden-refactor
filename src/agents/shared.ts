@@ -118,6 +118,13 @@ interface AgentToolUseEvent {
   input: unknown;
 }
 
+/** A finished tool call with what it printed, so a shell read of the diff can be credited. */
+interface AgentToolResultEvent {
+  toolName: string;
+  input: unknown;
+  output: string;
+}
+
 /**
  * Result returned by agent execution
  */
@@ -212,6 +219,8 @@ export interface AgentRunContext {
    */
   onTurnRecovered?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
+  /** called with each orchestrator tool call's output once it succeeds */
+  onToolResult?: ((event: AgentToolResultEvent) => void) | undefined;
   /**
    * Per-run token ceiling (OWASP LLM10). Harnesses report their running total
    * to `observe()` as usage arrives and must stop the run when it returns true

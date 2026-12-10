@@ -1,6 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { recordDiffReadFromToolUse } from "@arkwarden/ci/diffCoverage";
+import {
+  recordDiffReadFromToolResult,
+  recordDiffReadFromToolUse,
+} from "@arkwarden/ci/diffCoverage";
 import { resolveGit } from "@arkwarden/ci/gitAuth";
 import { setEnvAllowlist } from "@arkwarden/core/secrets";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
@@ -135,6 +138,7 @@ vi.mock("#app/utils/agent/codexHome", () => ({
 }));
 vi.mock("@arkwarden/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
+  recordDiffReadFromToolResult: vi.fn(() => false),
 }));
 vi.mock("@arkwarden/sandbox/exitHandler", () => ({
   onExitSignal: vi.fn(() => () => {}),
@@ -847,6 +851,25 @@ describe("main – agent run plumbing", () => {
     expect(recordDiffReadFromToolUse).toHaveBeenCalledTimes(2);
     expect(log.debug).toHaveBeenCalledWith(
       expect.stringContaining("diff coverage tracked from tool Read"),
+    );
+  });
+
+  it("tracks diff coverage from agent tool-result events", async () => {
+    agent = makeAgent("opencode", async (params) => {
+      params.onToolResult?.({ toolName: "bash", input: { command: "cat x" }, output: "1|a" });
+      params.onToolResult?.({ toolName: "read", input: {}, output: "" });
+      return { success: true };
+    });
+    vi.mocked(recordDiffReadFromToolResult).mockReturnValueOnce(true);
+
+    await main();
+
+    expect(recordDiffReadFromToolResult).toHaveBeenCalledTimes(2);
+    expect(recordDiffReadFromToolResult).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: "bash", output: "1|a" }),
+    );
+    expect(log.debug).toHaveBeenCalledWith(
+      expect.stringContaining("diff coverage tracked from bash output"),
     );
   });
 

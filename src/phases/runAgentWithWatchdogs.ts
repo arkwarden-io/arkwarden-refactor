@@ -1,4 +1,7 @@
-import { recordDiffReadFromToolUse } from "@arkwarden/ci/diffCoverage";
+import {
+  recordDiffReadFromToolResult,
+  recordDiffReadFromToolUse,
+} from "@arkwarden/ci/diffCoverage";
 import { errorMessage } from "@arkwarden/core/errors";
 import {
   createCostQuota,
@@ -284,6 +287,21 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
       const trackedRanges = toolState.diffCoverage?.coveredRanges ?? [];
       log.debug(
         `» diff coverage tracked from tool ${event.toolName} (${count(trackedRanges.length, "merged range")})`,
+      );
+    },
+    // a shell call has no offset/limit to trust, so it is credited from what it printed
+    onToolResult: (event) => {
+      const wasTracked = recordDiffReadFromToolResult({
+        state: toolState.diffCoverage,
+        toolName: event.toolName,
+        input: event.input,
+        output: event.output,
+        cwd: process.cwd(),
+      });
+      if (!wasTracked) return;
+      const trackedRanges = toolState.diffCoverage?.coveredRanges ?? [];
+      log.debug(
+        `» diff coverage tracked from ${event.toolName} output (${count(trackedRanges.length, "merged range")})`,
       );
     },
   });
