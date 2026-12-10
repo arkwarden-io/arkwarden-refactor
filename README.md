@@ -137,7 +137,7 @@ ArkWarden only runs it when you name it. Install it and name it in `tools_enable
 > **Ready-to-use workflows:** [`examples/`](examples/) has copy-pasteable workflows — scheduled
 > [remediation](examples/remediate.yml), [behaviour-preserving refactors](examples/refactor.yml),
 > [comment-triggered fixes](examples/comment-fix.yml), and the full
-> [SARIF + plan-gate + policy setup](examples/remediate-advanced.yml).
+> [SARIF + separate plan job + verdict setup](examples/remediate-advanced.yml).
 
 ## How it works
 
@@ -146,7 +146,7 @@ flowchart LR
   A[Scan<br/>fmt · validate · Trivy<br/>Checkov · tflint if on] --> B[Concerns<br/>severity-ranked,<br/>grouped]
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
   C --> D[Validate<br/>fmt · validate]
-  D --> E[Plan gate<br/>optional, with creds]
+  D --> E[Plan, in a separate<br/>credentials job]
   E --> F[Re-scan the fix<br/>✗ → ✓ proof,<br/>gates the push]
   F --> G[Open one<br/>scoped PR]
   G -.->|needs-human| H[Label for a human]
@@ -162,6 +162,27 @@ trusting ArkWarden: re-run the same scanners on the branch and reproduce it.
 Risky fixes get a `> [!CAUTION]` banner and a `needs-human` label. A fix is risky when it breaks
 something that passed before, replaces stateful data such as a database, touches many resources, or
 gives a different plan each time.
+
+### Cloud credentials and the plan
+
+**The job that runs the agent holds no cloud credentials, in any workflow.** A run **fails at start** if its
+environment carries one: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`,
+`AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_USE_OIDC` and the other
+`ARM_*` and `AZURE_CLIENT_*` client credentials, `GOOGLE_CREDENTIALS`, `GOOGLE_APPLICATION_CREDENTIALS` and the
+other Google credential variables (the complete list is in the [security model](docs/security-model.md#the-agent-job-holds-no-cloud-credentials)).
+Settings that name no identity (`AWS_REGION`, `ARM_TENANT_ID`, `GOOGLE_CLOUD_PROJECT`) are fine. A **Bedrock** model
+authenticates with `AWS_BEARER_TOKEN_BEDROCK`; AWS access keys in the agent job fail the run.
+
+Terraform never runs in the agent job, so `terraform_plan` there reads a plan another job took rather than
+running one. The plan is taken in an **approved credentials job** on the exact head commit of the pull request
+the agent opened (the Action's `pull-requests` output; never a branch name), behind a GitHub environment with
+required reviewers. `plan-preflight` first refuses a change that adds a `data "external"`, a provider source or a
+module source; it reads HCL and `.tf.json` but **not backend configuration**, so review that yourself.
+`plan-bundle` then plans every root and uploads one redacted bundle, and a verdict job with no cloud role and no
+model (`plan-verdict`) judges it by rule and posts the result. **Pull requests in guarded modes stay drafts until
+that verdict passes.** [`examples/remediate-advanced.yml`](examples/remediate-advanced.yml) is the whole shape; the
+`drift-detect` example is the same split for [DriftDetect](examples/drift-detect.yml), which needs a plan
+artifact and never plans live state.
 
 ## How ArkWarden compares
 
@@ -245,7 +266,7 @@ listed, selects the same mode.
 | **Assess** | | ❌ | Read-only security and best-practice posture scan — the PR gate. |
 | **TerraformCodeReview** | `TfReview`, `TerraformReview` | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@arkwarden apply`. [How it works](docs/terraform-code-review.md). |
 | **PolicyGate** | | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
-| **DriftDetect** | `Drift`, `DriftCheck` | ❌ | Read-only scheduled drift check — `terraform plan` against live state. |
+| **DriftDetect** | `Drift`, `DriftCheck` | ❌ | Read-only scheduled drift check — reports drift from a redacted `terraform show -json` plan a separate credentials job produced (it never plans live state; with no plan it is inconclusive). |
 | **ComplianceAudit** | `Compliance` | ❌ | Read-only controls audit mapped to `required_controls`. Emits OSCAL. |
 | **Remediate** | | ✅ | Fixes the top finding group, one scoped PR, proven by a ✗ → ✓ re-scan. |
 | **RefreshRemediation** | `Refresh` | ✅ | Re-derives stale fix PRs on the current base, closes resolved ones, and escalates red ones to a human. |

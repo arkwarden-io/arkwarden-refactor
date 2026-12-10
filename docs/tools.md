@@ -15,6 +15,17 @@ compliance/documentation tool family (until the site page catches up):
   `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
   as an honest coverage gap. Remediate stays Terraform-only. See
   [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
+- `terraform_plan` — the planned change of the tree. In an **Action run it never runs terraform**: the agent job
+  holds no cloud credentials (a run fails at start if it does). It reads the plan bundle a separate
+  credentials job took with `arkwarden-refactor plan-bundle` (`$ARKWARDEN_PLAN_BUNDLE_PATH`, authenticated by
+  the digest in `$ARKWARDEN_PLAN_BUNDLE_SHA256`, read only from outside the agent's writable roots) and, when
+  the bundle was taken of this very commit and tree, answers the same fields as a plan run here, without
+  `plan_text`. With no bundle, a bundle of other code, or one it cannot verify, it skips with
+  `plan_in_credentials_job`, and the skip is final. Run through `arkwarden-refactor mcp --trust-tree` on your own
+  machine, it still runs `terraform plan` with your own credentials. `plan-preflight` gates the credentials job
+  (a new `data "external"`, provider source or module source is refused; HCL and `.tf.json` are read, backend
+  configuration is not) and `plan-verdict` judges the bundle by rule: a pull request in a guarded mode stays a
+  draft until it passes. See [`examples/remediate-advanced.yml`](../examples/remediate-advanced.yml).
 - `terraform_emit_evidence` — the backend-free evidence bundle (`arkwarden-evidence/v0.12`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
   dashboard finding deep-links to its entry. Always carries a `provenance` block — WHO produced the
@@ -114,7 +125,8 @@ compliance/documentation tool family (until the site page catches up):
   the agent only chooses which groups (`dry_run: true` lists them, `groups` picks). It is proven by a
   plan: the tool folds, runs `terraform_plan`, and keeps a group only when the plan shows nothing
   but moves — a group the plan blames is put back byte for byte and the plan read again (at most
-  three plans), and with no cloud credentials or a tree that must not be executed nothing is kept.
+  three plans), and with no plan to read (an Action run's `terraform_plan` reads a bundle from a credentials
+  job, which a fold cannot have) or a tree that must not be executed nothing is kept.
   Bounded by `allowed_paths` **before** the engine writes (it adds `moves.tf` and appends to
   `locals.tf`). Returns `pr_summary`, the `## Plan proof` section of the PR body. The recorded plan
   is what the push gate takes as the proof, so the equivalence check is not run on a fold.
@@ -169,8 +181,9 @@ compliance/documentation tool family (until the site page catches up):
   `read_findings` applies the same caps to a third-party SARIF or findings.json.
 - `detect_plan_drift` — zero-credential drift detection. Reads a `terraform show -json` plan artifact
   the CI already produced (`$ARKWARDEN_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
-  entry as drift at its `file:line`. Detection only (never applies); the sovereign companion to
-  running `terraform_plan` against live state. Drift not found in code is surfaced under `unlocated`.
+  entry as drift at its `file:line`. Detection only (never applies). It needs a plan artifact: the agent
+  never plans live state, so with none the run reports inconclusive, never "no drift". Drift not found in
+  code is surfaced under `unlocated`.
   A **provider-noise filter** excludes an update whose *entire* diff is provider-computed
   bookkeeping (aws `tags_all`, google `effective_labels`/`terraform_labels`; extend with
   `noise_fields`, disable with `noise_filter: false`) — excluded items are listed field-by-field

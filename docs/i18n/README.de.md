@@ -85,7 +85,7 @@ flowchart LR
   A[Scan<br/>fmt · validate · Trivy<br/>Checkov · tflint if on] --> B[Concerns<br/>severity-ranked,<br/>grouped]
   B --> C[Fix<br/>minimal change,<br/>Terraform-only]
   C --> D[Validate<br/>fmt · validate]
-  D --> E[Plan gate<br/>optional, with creds]
+  D --> E[Plan, in a separate<br/>credentials job]
   E --> F[Re-scan the fix<br/>✗ → ✓ proof,<br/>gates the push]
   F --> G[Open one<br/>scoped PR]
   G -.->|needs-human| H[Label for a human]

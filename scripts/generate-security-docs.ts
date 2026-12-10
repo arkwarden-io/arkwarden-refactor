@@ -59,14 +59,13 @@ export function renderSecurityModelDoc(): string {
   lines.push("## No cloud credentials, ever");
   lines.push("");
   lines.push(
-    "ArkWarden has no credential store of its own, and the examples keep the cloud role out of the job that",
-    "runs the agent. Drift detection reads a plan a separate, credentialed job produced and redacted (see",
-    '"Plans cross the credential boundary redacted" below). The one exception is the optional plan gate:',
-    "it plans each fix inside the run, so that job authenticates via **GitHub OIDC** to a least-privilege,",
-    "plan-only role you control, and the agent shares the job with it (`examples/remediate-advanced.yml`",
-    "spells out the residual risk and how to shrink it). Either way nothing is persisted between runs: unlike",
-    "a platform that stores third-party connections on your behalf, there is no credential store to breach —",
-    "the runner assumes a short-lived, federated role and discards it when the job ends.",
+    "ArkWarden has no credential store of its own, and **the job that runs the agent holds no cloud credentials,",
+    'in any workflow**: the Action fails the run at start if its environment carries one (see "The agent job holds',
+    'no cloud credentials" below). Terraform runs only in a separate credentials job, which authenticates via',
+    "**GitHub OIDC** to a least-privilege, plan-only role you control; the agent reads what that job leaves (a",
+    'redacted plan, see "Plans cross the credential boundary redacted" below). Nothing is persisted between',
+    "runs: unlike a platform that stores third-party connections on your behalf, there is no credential store to",
+    "breach — the runner assumes a short-lived, federated role and discards it when the job ends.",
   );
   lines.push("");
   lines.push(
@@ -112,11 +111,12 @@ export function renderSecurityModelDoc(): string {
     "- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.",
   );
   lines.push(
-    "- **No stateful destroy.** A change that would destroy/replace stateful data is blocked. With creds",
-    "  present the gate reads a real plan, which must describe the tree being pushed (a plan taken",
-    "  before a later edit is refused); without a plan it refuses a diff that deletes a stateful",
-    "  resource block with no `moved {}` block or `allow_replace` entry. A force-new argument change",
-    "  is only caught by a plan.",
+    "- **No stateful destroy.** A change that would destroy/replace stateful data is blocked. The agent job",
+    "  runs no terraform, so the gate reads the plan bundle a credentials job took only when it describes",
+    "  the tree being pushed (a plan taken of an earlier tree is not evidence); otherwise it refuses a diff",
+    "  that deletes a stateful resource block with no `moved {}` block or `allow_replace` entry. A force-new",
+    "  argument change is no longer caught before the push: the verdict job catches it afterwards, and a pull",
+    "  request in a guarded mode stays a draft until that verdict passes.",
   );
   lines.push(
     "- **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository",
@@ -616,7 +616,8 @@ export function renderSecurityModelDoc(): string {
     "If you run ArkWarden on self-hosted infrastructure, prefer **ephemeral (just-in-time) runners** or",
     "**container jobs** so each run starts from a clean host, and avoid placing long-lived cloud",
     "credentials on a runner shared with untrusted workflows. ArkWarden itself never needs cloud write",
-    "credentials — read-only credentials are enough for the plan-backed gates.",
+    "credentials — a read-only plan role in the separate credentials job is enough for the plan-backed gates,",
+    "and the agent job needs none.",
     "",
     "Ephemeral runners also close what ArkWarden cannot: the action does not restore `.git/config`, `.git/hooks` or the",
     "workspace at the end of a run (a planted `commondir` would defeat any such restore), so on a reused runner a",
@@ -708,11 +709,12 @@ export function renderSecurityModelDoc(): string {
   lines.push("### Plans cross the credential boundary redacted");
   lines.push("");
   lines.push(
-    "The same split applies to cloud credentials. A plan needs them and the agent must not hold them, so",
-    "`examples/drift-detect.yml` runs `terraform plan` in a job that alone holds the cloud role and",
-    "`id-token: write`, redacts the plan there with `arkwarden-refactor redact-plan`, and uploads only the redacted",
-    "file. The raw plan never leaves that job, and the job that runs the agent has no cloud credentials and",
-    "no `id-token`.",
+    "The same split applies to cloud credentials. A plan needs them and the agent must not hold them, so a plan",
+    "is always taken in a job that alone holds the cloud role and `id-token: write`, redacted there, and only the",
+    "redacted file leaves it. `examples/drift-detect.yml` does this for drift: `arkwarden-refactor redact-plan`",
+    "redacts the `terraform show -json` output and the agent reads it through `ARKWARDEN_PLAN_JSON_PATH`. Drift needs",
+    "such a plan artifact: the agent never plans live state, and with none the run is inconclusive. The raw plan",
+    "never leaves the credentialed job, and the job that runs the agent has no cloud credentials and no `id-token`.",
   );
   lines.push("");
   lines.push(
@@ -732,21 +734,68 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
-    "The plan gate in `examples/remediate-advanced.yml` is the case that cannot be split: it plans each fix",
-    "the agent just wrote, inside the run and before the push, and the Action takes no plan from another",
-    "job. There the role and the agent share a job. Make the role read-only plus the state backend, pin",
-    "its trust policy to the workflow file (`job_workflow_ref`) and branch or environment rather than",
-    "`repo:org/repo:*`, give it a short session, keep the workflow off pull requests, or drop the plan",
-    "gate and the role together.",
+    "The plan job in `examples/remediate-advanced.yml` is the one place a role is assumed. Make the role",
+    "read-only plus the state backend, pin its trust policy to the workflow file (`job_workflow_ref`) and the",
+    "environment rather than `repo:org/repo:*`, give it a short session, and keep the workflow off pull requests.",
   );
   lines.push("");
   lines.push(
     "Pin the trust policy of every cloud role a workflow assumes. A role that trusts `repo:<org>/<repo>:*` can",
     "be assumed from any job on any branch of the repository, a job that runs the Action included. Pin the `sub`",
     "claim to a GitHub environment (`repo:<org>/<repo>:environment:<name>`), or to the workflow file with the",
-    "`job_workflow_ref` claim where your cloud supports it, and keep the plan role read-only. Where the",
-    "workflow allows it, assume the role in a job of its own and hand the Action the plan file, not the",
-    "credentials. A plan's JSON holds sensitive values in clear, so keep that file private and short-lived.",
+    "`job_workflow_ref` claim where your cloud supports it, and keep the plan role read-only. Assume the role in",
+    "a job of its own and hand the agent job the redacted plan or the plan bundle, never the credentials. A raw",
+    "plan's JSON holds sensitive values in clear, so it stays in the credentialed job and is never uploaded.",
+  );
+  lines.push("");
+  lines.push("### The agent job holds no cloud credentials");
+  lines.push("");
+  lines.push(
+    "A run **fails at start** when its environment holds a cloud credential: `AWS_ACCESS_KEY_ID`,",
+    "`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`,",
+    "`AWS_SHARED_CREDENTIALS_FILE`; `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_CLIENT_CERTIFICATE`,",
+    "`ARM_CLIENT_CERTIFICATE_PATH`, `ARM_USE_OIDC`, `ARM_OIDC_TOKEN`, `ARM_OIDC_TOKEN_FILE_PATH`,",
+    "`ARM_OIDC_REQUEST_TOKEN`, `ARM_OIDC_REQUEST_URL`, `ARM_ACCESS_KEY`, `ARM_SAS_TOKEN`, `AZURE_CLIENT_ID`,",
+    "`AZURE_CLIENT_SECRET`, `AZURE_FEDERATED_TOKEN_FILE`; `GOOGLE_CREDENTIALS`, `GOOGLE_APPLICATION_CREDENTIALS`,",
+    "`GOOGLE_OAUTH_ACCESS_TOKEN`, `GOOGLE_GHA_CREDS_PATH`, `GOOGLE_CLOUD_KEYFILE_JSON`, `GCLOUD_KEYFILE_JSON`,",
+    "`CLOUDSDK_AUTH_ACCESS_TOKEN`, `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`. An unset or blank value does not",
+    "count. Settings that name no identity (`AWS_REGION`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID`,",
+    "`GOOGLE_CLOUD_PROJECT`), the model provider's own credentials and the GitHub Actions OIDC request pair the",
+    "Action itself uses are not cloud credentials. A **Bedrock** model authenticates with",
+    "`AWS_BEARER_TOKEN_BEDROCK`; AWS access keys in the agent job fail the run. The message names the variables,",
+    "never their values.",
+  );
+  lines.push("");
+  lines.push(
+    "`terraform_plan` in an Action run **never runs terraform**. It reads a *plan bundle* (`ARKWARDEN_PLAN_BUNDLE_PATH`,",
+    "written by `arkwarden-refactor plan-bundle` in the credentials job) and fills the same session fields a plan",
+    "would only when the bundle was taken of this very commit and tree; otherwise it skips with",
+    "`plan_in_credentials_job`, and the skip is final. The bundle is authenticated by the sha256 digest the plan job",
+    "reported (`ARKWARDEN_PLAN_BUNDLE_SHA256`, carried as a job output, not through the artifact) and is read only from",
+    "outside every directory the agent can write.",
+  );
+  lines.push("");
+  lines.push(
+    "The plan runs in an **approved credentials job** (`examples/remediate-advanced.yml`): a GitHub environment with",
+    "required reviewers gates it, it checks out the exact head commit from the Action's `pull-requests` output (never a",
+    "branch name), and `arkwarden-refactor plan-preflight` refuses, before any step holds the role, a change that adds",
+    'a `data "external"`, a provider source or a module source. The preflight reads HCL and `.tf.json` (and a change',
+    "under `.terraform/` or `terraform.d/`); it does **not** cover backend configuration, which a reviewer must read.",
+    "`plan-bundle` plans every root, redacts each plan and uploads only the bundle. A separate verdict job with no",
+    "cloud role and no model runs `arkwarden-refactor plan-verdict`, which judges the bundle by rule (stateful",
+    "destroy/replace against `allow_replace`, blast radius, idempotency), comments on the pull request, sets the",
+    "`arkwarden/plan-verdict` status and the `needs-human` label, and takes the pull request out of draft only on a",
+    "clean pass. **A pull request opened in a guarded mode stays a draft until that verdict passes**; a run that ends",
+    "with a pull request still ready for review puts it back to draft unless its head is a commit a plan covered.",
+  );
+  lines.push("");
+  lines.push(
+    "Residual risks, stated plainly. A forced replacement without a deleted resource block is no longer blocked before",
+    "the push; the verdict job catches it and the draft state holds it back. In the first run, the equivalence and",
+    "plan proofs of a refactor, a dependency update or a deprecated-pattern migration are `proposed — unproven` until",
+    "the verdict passes. Redaction cannot catch a secret the provider did not mark sensitive and whose attribute name",
+    "does not give it away (see below). The plan job runs the pull request's Terraform with the cloud role: the",
+    "environment's reviewers and a role that is read-only plus the state backend are the controls.",
   );
   lines.push("");
   lines.push(

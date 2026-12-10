@@ -301,11 +301,15 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
  * (data-bearing) resource — RDS, S3, EBS, a SQL database, etc. A best-practice
  * remediation should never destroy data; if the replacement is genuinely
  * intended the operator opts in per-resource via the `allow_replace` input
- * (an address, a glob, or `*`/`all`). No-op outside guarded modes. When no plan
- * ran (no cloud credentials — `terraform_plan` degraded green), there is no
- * evidence to act on and nothing is blocked: this gate engages only on what the
- * plan actually reported, so it strengthens the run when creds are wired and is
- * silent otherwise.
+ * (an address, a glob, or `*`/`all`). No-op outside guarded modes.
+ *
+ * The agent job runs no terraform and holds no cloud credentials, so the plan this
+ * reads is one a credentials job took (`plan-bundle`) and the run read through
+ * `terraform_plan`. When there is none, or it no longer describes the tree being
+ * pushed, the git diff answers instead (a deleted stateful resource block with no
+ * `moved {}` or `allow_replace`). What the diff cannot see is a forced replacement
+ * (a force-new argument change): the verdict job (`plan-verdict`) catches it after the
+ * push, and a pull request opened in a guarded mode stays a draft until that passes.
  */
 export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
