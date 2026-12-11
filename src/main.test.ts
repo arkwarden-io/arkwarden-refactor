@@ -1,4 +1,3 @@
-import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import {
   recordDiffReadFromToolResult,
@@ -68,7 +67,6 @@ vi.mock("node:fs", async (importOriginal) => {
   return {
     ...actual,
     existsSync: vi.fn(() => false),
-    readdirSync: vi.fn(() => []),
   };
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -834,26 +832,6 @@ describe("main – learnings and summary seeding", () => {
 });
 
 describe("main – agent run plumbing", () => {
-  it("awaits dependency installation when .opencode/plugin files exist", async () => {
-    vi.mocked(existsSync).mockReturnValue(true);
-    vi.mocked(readdirSync).mockReturnValue(["plugin.ts"] as unknown as ReturnType<
-      typeof readdirSync
-    >);
-    vi.mocked(startInstallation).mockImplementationOnce((ctx: ToolContext) => {
-      ctx.toolState.dependencyInstallation = {
-        status: "in_progress",
-        promise: Promise.resolve([]),
-        results: undefined,
-      };
-    });
-
-    await main();
-
-    expect(log.info).toHaveBeenCalledWith(
-      expect.stringContaining(".opencode/plugin/ detected — awaiting dependency installation"),
-    );
-  });
-
   it("tracks diff coverage from agent tool-use events", async () => {
     agent = makeAgent("opencode", async (params) => {
       params.onToolUse?.({ toolName: "Read", input: { file_path: "/x" } });

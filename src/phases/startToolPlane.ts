@@ -1,6 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
@@ -388,21 +386,6 @@ export async function armToolPlane(params: {
     log.info("» shell is enabled — awaiting dependency installation before agent start");
     await toolState.dependencyInstallation?.promise?.catch(() => {});
     timer.checkpoint("awaitDepsForShell");
-  }
-
-  // OpenCode loads .opencode/plugin/ files at startup. if the repo has any,
-  // eagerly await dependency installation so plugin imports can resolve.
-  if (toolContext.agentId === "opencode" && !awaitInstallBeforeAgent) {
-    const pluginDir = join(process.cwd(), ".opencode", "plugin");
-    const hasPlugins =
-      existsSync(pluginDir) && readdirSync(pluginDir).some((f) => /\.[jt]sx?$/.test(f));
-    if (hasPlugins && toolState.dependencyInstallation?.promise) {
-      log.info(
-        "» .opencode/plugin/ detected — awaiting dependency installation before agent start",
-      );
-      await toolState.dependencyInstallation.promise.catch(() => {});
-      timer.checkpoint("awaitDepsForPlugins");
-    }
   }
 
   return { subagentDeniedTools, instructions };
