@@ -38,6 +38,7 @@ import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
 import { createTodoTracker } from "#app/utils/prompt/todoTracking";
 import {
   type JobDeadlineSource,
+  jobEndsAtMs,
   remainingUntil,
   resolveJobDeadline,
 } from "#app/utils/run/jobDeadline";
@@ -102,10 +103,12 @@ const JOB_START_SOURCE: Record<JobDeadlineSource, string> = {
  */
 async function findJobDeadline(
   toolContext: ToolContext,
+  toolState: ToolState,
 ): Promise<{ remainingMs: number; timeoutMinutes: number } | undefined> {
   try {
     const deadline = await resolveJobDeadline({ env: runnerEnv, octokit: toolContext.octokit });
     if (!deadline) return undefined;
+    toolState.jobEndsAtMs = jobEndsAtMs(deadline);
     const remainingMs = remainingUntil(deadline, Date.now());
     const minutesIn = Math.round((Date.now() - deadline.startedAtMs) / 60_000);
     log.info(
@@ -166,7 +169,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
   const callCap = resolveRunCallCap(params.payload.maxLlmCalls);
   if (callCap) log.info(`» run model-call cap: ${callCap.limit.toLocaleString("en-GB")} calls`);
 
-  const jobDeadline = await findJobDeadline(toolContext);
+  const jobDeadline = await findJobDeadline(toolContext, toolState);
 
   // run agent, optionally with timeout enforcement
   const activityTimeout = createProcessOutputActivityTimeout({

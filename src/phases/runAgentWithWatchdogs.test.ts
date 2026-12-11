@@ -39,7 +39,7 @@ vi.mock("#app/utils/run/jobDeadline", async (importOriginal) => ({
 import { reportProgress } from "#app/mcp/comment";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { log } from "#app/utils/cli";
-import { resolveJobDeadline } from "#app/utils/run/jobDeadline";
+import { JOB_DEADLINE_RESERVE_MS, resolveJobDeadline } from "#app/utils/run/jobDeadline";
 
 /** Captured from the agent stub so a test can drive the watchdog callbacks. */
 let runCtx: AgentRunContext | undefined;
@@ -318,6 +318,25 @@ describe("phase 4 — agent wiring", () => {
 
 describe("phase 4 — the job's own deadline", () => {
   const MINUTE = 60_000;
+
+  it("tells the finalisation steps where the job's own limit falls", async () => {
+    const now = Date.now();
+    vi.mocked(resolveJobDeadline).mockResolvedValueOnce({
+      atMs: now + 18 * MINUTE,
+      timeoutMinutes: 20,
+      startedAtMs: now - 3 * MINUTE,
+      startedFrom: "runner-process",
+    });
+    const params = makeParams();
+    await runAgentWithWatchdogs(params);
+    expect(params.toolState.jobEndsAtMs).toBe(now + 18 * MINUTE + JOB_DEADLINE_RESERVE_MS);
+  });
+
+  it("leaves the end unset when the job's limit is not found", async () => {
+    const params = makeParams();
+    await runAgentWithWatchdogs(params);
+    expect(params.toolState.jobEndsAtMs).toBeUndefined();
+  });
 
   it("ends a hung run ahead of the job's timeout-minutes, under a longer run timer", async () => {
     const now = Date.now();

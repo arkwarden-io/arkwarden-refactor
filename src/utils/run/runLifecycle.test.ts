@@ -43,6 +43,7 @@ import type { ToolState } from "#app/toolState";
 import { writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
 import { persistLearnings } from "#app/utils/cloud/learnings";
+import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
@@ -63,6 +64,9 @@ vi.mock("#app/utils/github/prSummary", () => ({ persistSummary: vi.fn(async () =
 vi.mock("#app/utils/cloud/learnings", () => ({ persistLearnings: vi.fn(async () => {}) }));
 vi.mock("#app/mcp/comment", () => ({ deleteProgressComment: vi.fn(async () => {}) }));
 vi.mock("#app/utils/github/errorReport", () => ({ reportErrorToComment: vi.fn(async () => {}) }));
+vi.mock("#app/utils/evidence/publishEvidence", () => ({
+  publishSignedEvidence: vi.fn(async () => {}),
+}));
 vi.mock("#app/utils/cloud/cloudReport", () => ({ reportToCloud: vi.fn(async () => {}) }));
 vi.mock("#app/utils/run/runErrorRenderer", () => ({
   renderRunError: vi.fn(() => ({ comment: "RENDERED-COMMENT", summary: "RENDERED-SUMMARY" })),
@@ -163,6 +167,48 @@ describe("persistRunArtifacts", () => {
     await expect(persistRunArtifacts(makeCtx(makeToolState()))).resolves.toBeUndefined();
     expect(persistSummary).toHaveBeenCalledTimes(1);
     expect(persistLearnings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the finalisation budget", () => {
+  // the job's own limit is at +100 s; an optional step needs OPTIONAL_STEP_MIN_LEFT_MS of it
+  const NOW = Date.parse("2026-12-08T12:00:00Z");
+  const withEnd = (secondsLeft: number) => makeToolState({ jobEndsAtMs: NOW + secondsLeft * 1000 });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("still persists the PR summary and skips the learnings once too little of the budget is left", async () => {
+    await persistRunArtifacts(makeCtx(withEnd(10)));
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect(persistLearnings).not.toHaveBeenCalled();
+  });
+
+  it("persists the learnings while the budget has room", async () => {
+    await persistRunArtifacts(makeCtx(withEnd(100)));
+    expect(persistLearnings).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips the Cloud report and the signed evidence, but still writes the summary and outputs", async () => {
+    const input = finalizeInput({
+      jobEndsAtMs: NOW + 10_000,
+      output: "42",
+      lastProgressBody: "body",
+    });
+    await finalizeSuccessRun({ ...input, cloudApiToken: "iw_tok" });
+    expect(reportToCloud).not.toHaveBeenCalled();
+    expect(publishSignedEvidence).not.toHaveBeenCalled();
+    expect(writeSummary).toHaveBeenCalledTimes(1);
+    expect(outputValue("result")).toBe("42");
+  });
+
+  it("runs every step when the job's end is not known", async () => {
+    await finalizeSuccessRun({ ...finalizeInput({}), cloudApiToken: "iw_tok" });
+    expect(reportToCloud).toHaveBeenCalledTimes(1);
+    expect(publishSignedEvidence).toHaveBeenCalledTimes(1);
   });
 });
 

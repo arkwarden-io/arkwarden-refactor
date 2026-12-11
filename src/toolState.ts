@@ -326,6 +326,9 @@ export interface ToolState {
   // surfaces the same agent-side context the harness's own catch path returns
   // via `result.error`. see `utils/agentHangReport.ts`.
   agentDiagnostic?: AgentDiagnostic | undefined;
+  // when GitHub cancels the job (`utils/run/jobDeadline`), unset when it is not known. The
+  // optional finalisation steps read it to stay inside what is left of the job.
+  jobEndsAtMs?: number | undefined;
 }
 
 interface InitToolStateParams {
