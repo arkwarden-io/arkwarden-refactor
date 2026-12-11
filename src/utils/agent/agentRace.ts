@@ -8,6 +8,22 @@ const DEFAULT_AGENT_TIMEOUT_MS = 3_600_000;
 /** The longest delay `setTimeout` takes; a longer one fires at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
+/**
+ * How long the run may go on before the race stops it: the run timer or the job's deadline,
+ * whichever is shorter, `Infinity` when neither applies. Mirrors the choice `raceAgentRun`
+ * makes, so a harness can plan its waits against the same end.
+ */
+export function runBudgetMs(
+  timeout: string | undefined,
+  jobDeadline: { remainingMs: number } | undefined,
+): number {
+  const timerMs =
+    timeout === TIMEOUT_DISABLED
+      ? Infinity
+      : (resolveTimeoutMs(timeout) ?? DEFAULT_AGENT_TIMEOUT_MS);
+  return Math.min(timerMs, jobDeadline?.remainingMs ?? Infinity);
+}
+
 /** Just the piece of `ActivityTimeout` this race needs: the promise that rejects
  *  when the agent has produced no output for long enough. Narrowed so the race
  *  can be tested without constructing a real timer. */

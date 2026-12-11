@@ -1601,6 +1601,85 @@ describe("claude.run", () => {
     expect(retryArgs.at(-1)).toBe(TRANSIENT_RESUME_PROMPT);
   });
 
+  describe("a retry delay the CLI reports", () => {
+    const MINUTE = 60_000;
+    const rateLimited = (resetsInMs: number) => [
+      line({
+        type: "rate_limit_event",
+        rate_limit_info: {
+          status: "rejected",
+          resetsAt: Math.ceil((Date.now() + resetsInMs) / 1000),
+        },
+      }),
+      line({ ...transientStopEvent, api_error_status: 429, result: "rate limited" }),
+    ];
+
+    it("waits for the reset before resuming, rather than for the fixed backoff", async () => {
+      spawnMock.mockReset();
+      scriptSpawnOnce({ stdout: rateLimited(3 * MINUTE) });
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+
+      const result = await claude.run(makeRunCtx({ runEndsAtMs: Date.now() + 60 * MINUTE }));
+
+      expect(result.success).toBe(true);
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      const waited = vi.mocked(sleepMock).mock.calls[0]?.[0] as number;
+      expect(waited).toBeGreaterThan(2.9 * MINUTE);
+      expect(waited).toBeLessThanOrEqual(3 * MINUTE + 1000);
+    });
+
+    it("keeps the fixed backoff when the CLI reported no delay", async () => {
+      spawnMock.mockReset();
+      scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+
+      await claude.run(makeRunCtx());
+
+      expect(vi.mocked(sleepMock).mock.calls[0]?.[0]).toBe(5_000);
+    });
+
+    it("does not resume when the reset falls after the run's own end", async () => {
+      spawnMock.mockReset();
+      scriptSpawnOnce({ stdout: rateLimited(8 * MINUTE) });
+
+      const result = await claude.run(makeRunCtx({ runEndsAtMs: Date.now() + 5 * MINUTE }));
+
+      expect(result.success).toBe(false);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not resume for a reset too far off to count as a transient blip", async () => {
+      spawnMock.mockReset();
+      scriptSpawnOnce({ stdout: rateLimited(90 * MINUTE) });
+
+      const result = await claude.run(makeRunCtx({ runEndsAtMs: Date.now() + 600 * MINUTE }));
+
+      expect(result.success).toBe(false);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores a window that is still open", async () => {
+      spawnMock.mockReset();
+      scriptSpawnOnce({
+        stdout: [
+          line({
+            type: "rate_limit_event",
+            rate_limit_info: {
+              status: "allowed_warning",
+              resetsAt: Math.ceil((Date.now() + 3 * MINUTE) / 1000),
+            },
+          }),
+          line(transientStopEvent),
+        ],
+      });
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+
+      await claude.run(makeRunCtx({ runEndsAtMs: Date.now() + 60 * MINUTE }));
+
+      expect(vi.mocked(sleepMock).mock.calls[0]?.[0]).toBe(5_000);
+    });
+  });
+
   describe("keyless Anthropic (workload identity federation)", () => {
     const unauthorizedEvent = {
       type: "result",

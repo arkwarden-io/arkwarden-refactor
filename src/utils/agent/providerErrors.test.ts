@@ -5,6 +5,7 @@ import {
   isProviderBillingExhausted,
   isProviderMissingCredential,
   isRouterKeylimitExhaustedError,
+  rateLimitResetMs,
   withRateLimitReset,
 } from "#app/utils/agent/providerErrors";
 
@@ -479,5 +480,12 @@ describe("withRateLimitReset", () => {
     expect(withRateLimitReset("rate limited", at(-60), now)).toBe("rate limited");
     expect(withRateLimitReset("rate limited", undefined, now)).toBe("rate limited");
     expect(withRateLimitReset("rate limited", Number.NaN, now)).toBe("rate limited");
+  });
+});
+
+describe("rateLimitResetMs", () => {
+  it("reads epoch seconds, and milliseconds from a producer that sends them", () => {
+    expect(rateLimitResetMs(1_800_000_000)).toBe(1_800_000_000_000);
+    expect(rateLimitResetMs(1_800_000_000_000)).toBe(1_800_000_000_000);
   });
 });

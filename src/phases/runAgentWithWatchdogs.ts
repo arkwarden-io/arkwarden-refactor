@@ -22,7 +22,7 @@ import { adoptLandedReview } from "#app/mcp/review";
 import type { ToolContext } from "#app/mcp/server";
 import { count } from "#app/mcp/terraform/prose";
 import type { ToolState } from "#app/toolState";
-import { raceAgentRun } from "#app/utils/agent/agentRace";
+import { raceAgentRun, runBudgetMs } from "#app/utils/agent/agentRace";
 import { ARKWARDEN_DATA_DIR } from "#app/utils/agent/codexHome";
 import type { VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
@@ -256,8 +256,10 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
   // Aborted once the race below rejects: the stranded agent must not spawn another process.
   const runEnded = new AbortController();
 
+  const budgetMs = runBudgetMs(params.payload.timeout, jobDeadline);
   const agentPromise = params.agent.run({
     signal: runEnded.signal,
+    runEndsAtMs: Number.isFinite(budgetMs) ? Date.now() + budgetMs : undefined,
     payload: params.payload,
     resolvedModel: params.resolvedModel,
     mcpServerUrl: params.mcpServerUrl,

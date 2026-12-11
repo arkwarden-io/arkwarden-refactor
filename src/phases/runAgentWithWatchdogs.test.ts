@@ -332,6 +332,31 @@ describe("phase 4 — the job's own deadline", () => {
     expect(params.toolState.jobEndsAtMs).toBe(now + 18 * MINUTE + JOB_DEADLINE_RESERVE_MS);
   });
 
+  it("tells the agent when its time ends: the shorter of the run timer and the job's deadline", async () => {
+    const now = Date.now();
+    vi.mocked(resolveJobDeadline).mockResolvedValueOnce({
+      atMs: now + 18 * MINUTE,
+      timeoutMinutes: 20,
+      startedAtMs: now - 3 * MINUTE,
+      startedFrom: "runner-process",
+    });
+    await runAgentWithWatchdogs(
+      makeParams({ payload: { timeout: "1h" } as unknown as ResolvedPayload }),
+    );
+    expect(runCtx?.runEndsAtMs).toBe(now + 18 * MINUTE);
+    await runAgentWithWatchdogs(
+      makeParams({ payload: { timeout: "5m" } as unknown as ResolvedPayload }),
+    );
+    expect(runCtx?.runEndsAtMs).toBe(now + 5 * MINUTE);
+  });
+
+  it("gives the agent no end when neither the timer nor a deadline bounds it", async () => {
+    await runAgentWithWatchdogs(
+      makeParams({ payload: { timeout: "none" } as unknown as ResolvedPayload }),
+    );
+    expect(runCtx?.runEndsAtMs).toBeUndefined();
+  });
+
   it("leaves the end unset when the job's limit is not found", async () => {
     const params = makeParams();
     await runAgentWithWatchdogs(params);
