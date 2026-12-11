@@ -289,6 +289,26 @@ describe("the GitHub hosts of init and plan", () => {
     await network.resetShellNetwork();
   });
 
+  it("gives a tool that names its hosts exactly those, in a proxy of their own", async () => {
+    probes({ unshare: 0, netns: 0 });
+    const { network, sandbox } = await load();
+    finishNext("{}");
+    await sandbox.runToolSandboxed(
+      "terraform",
+      ["version"],
+      "/work/repo",
+      undefined,
+      "shell",
+      1000,
+      false,
+      undefined,
+      ["pricing.api.infracost.io"],
+    );
+    expect(proxies).toHaveLength(1);
+    expect(proxies[0]?.hosts).toEqual(["pricing.api.infracost.io"]);
+    await network.resetShellNetwork();
+  });
+
   it("gives the agent's shell github.com and pypi.org when the workflow restored them", async () => {
     probes({ unshare: 0, netns: 0 });
     const { network, sandbox } = await load();

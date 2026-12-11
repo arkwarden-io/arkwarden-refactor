@@ -57,7 +57,7 @@ export function treeToolRefusal(tool: string): string {
  * Run `cmd` in the sandbox with the `RunResult` contract of the host runner. `network` is
  * `shell` (the shell's allow-list) for a tool that fetches something and `none` for one that
  * needs no route at all. A tool that was given a route counts as having run outside a
- * network namespace of its own (see `egressIsolationOf`). `input` is written to its stdin.
+ * network namespace of its own (see `egressIsolationOf`). `input` is written to its stdin; `hosts` narrows the shell's allow-list to the hosts that tool needs.
  */
 export function runTreeToolSandboxed(
   cmd: string,
@@ -67,10 +67,11 @@ export function runTreeToolSandboxed(
   network: "shell" | "none",
   timeoutMs: number,
   input?: Uint8Array,
+  hosts?: readonly string[],
 ): Promise<RunResult> {
   if (network === "shell") noteScannerExposed(cmd);
   return processSlot(() =>
-    runToolSandboxed(cmd, args, cwd, extraEnv, network, timeoutMs, false, input),
+    runToolSandboxed(cmd, args, cwd, extraEnv, network, timeoutMs, false, input, hosts),
   );
 }
 

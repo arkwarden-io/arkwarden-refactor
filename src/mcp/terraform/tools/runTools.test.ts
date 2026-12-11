@@ -329,6 +329,46 @@ describe("runInfracostDiff (injected runners)", () => {
     });
   });
 
+  it("reports not run, never a failure, when infracost was refused where no sandbox exists", async () => {
+    vi.stubEnv("INFRACOST_API_KEY", "ic-key");
+    const baseline = vi.fn();
+    const result = await runInfracostDiff(
+      makeCtx(),
+      runners({
+        runInfracostBreakdown: async () => ({
+          status: -1,
+          stdout: "",
+          stderr: "not run: `infracost` reads code from the tree, so it was not run on the host.",
+          missing: false,
+          refused: true,
+        }),
+        infracostBaseline: baseline,
+      }),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      code: "infracost_not_run",
+      ran: false,
+      skipped_reason: expect.stringMatching(/not run: `infracost`/),
+    });
+    expect(baseline).not.toHaveBeenCalled();
+  });
+
+  it("hands infracost the run's tools_network directive", async () => {
+    vi.stubEnv("INFRACOST_API_KEY", "ic-key");
+    const breakdown = vi.fn(async () => ({
+      status: 0,
+      stdout: breakdownJson,
+      stderr: "",
+      missing: false,
+    }));
+    const ctx = makeCtx();
+    const directive = parseToolsNetwork("deny");
+    (ctx.payload as { toolsNetwork?: unknown }).toolsNetwork = directive;
+    await runInfracostDiff(ctx, runners({ runInfracostBreakdown: breakdown }));
+    expect(breakdown).toHaveBeenCalledWith(expect.any(String), "ic-key", directive);
+  });
+
   it("skips on unparseable infracost json", async () => {
     vi.stubEnv("INFRACOST_API_KEY", "ic-key");
     const result = await runInfracostDiff(

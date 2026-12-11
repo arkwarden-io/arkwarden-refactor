@@ -271,6 +271,15 @@ export function scannerSpawn(
   return netnsCommand(netns, abs, args, env);
 }
 
+/** The integrity probe's spawn under `tool`'s egress policy. `--version` needs
+ * no network, so under deny it runs in the namespace whenever the host has one. */
+export function probeUnder(tool: string, egress: Record<string, string> | null) {
+  return (args: string[]) => ({
+    ...scannerSpawn(tool, args, egress, false),
+    env: egress ?? undefined,
+  });
+}
+
 /** The isolation to record for a denied tool's outcome: the weakest execution so far. */
 export function egressIsolationOf(tool: string): EgressIsolation {
   return exposed.has(tool) ? "partial" : "kernel";

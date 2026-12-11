@@ -1,9 +1,16 @@
 import { type } from "arktype";
 import { checkOutDetached } from "#app/mcp/terraform/gitScope";
 import { resolveBaseRef } from "#app/mcp/terraform/paths";
+import {
+  egressEnvFor,
+  SCANNER_EGRESS_ALLOWLIST,
+  type ToolsNetworkDirective,
+} from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
-import { type RunResult, runAsync } from "#app/mcp/terraform/subprocess";
+import { probeUnder, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
+import { type RunResult, runAsync, SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
+import { runTreeToolSandboxed, treeToolRefusal, treeToolRoute } from "#app/mcp/terraform/treeTools";
 
 // --- infracost (cost lens) ------------------------------------------------
 
@@ -131,21 +138,56 @@ export function classifyCostEscalation(
   return { escalate: false };
 }
 
-export function runInfracostBreakdown(scanCwd: string, key: string): Promise<RunResult> {
+const INFRACOST_BREAKDOWN_ARGS = ["breakdown", "--path", ".", "--format", "json", "--no-color"];
+
+/**
+ * Run `infracost breakdown` on `scanCwd`. It evaluates the tree (parses its HCL, fetches the modules it
+ * names) while holding the Infracost API key, so on a runner that can sandbox it runs where the agent's
+ * shell runs, with the key in its own environment alone and a route to the pricing API host and nothing
+ * else (an operator's `tools_network: allow=` host is added, as it is for every denied tool). A
+ * self-hosted pricing endpoint is not read from the environment, so it is not admitted. Where CI has no
+ * sandbox and an agent can write the tree it is NOT run, and the result says so (`refused`), never on the
+ * host. Outside that, it runs on the host under the same env-level egress overlay the other scanners get.
+ */
+export async function runInfracostBreakdown(
+  scanCwd: string,
+  key: string,
+  network?: ToolsNetworkDirective,
+): Promise<RunResult> {
+  const route = treeToolRoute();
+  if (route === "refused") {
+    return {
+      status: -1,
+      stdout: "",
+      stderr: treeToolRefusal("infracost"),
+      missing: false,
+      refused: true,
+    };
+  }
   // Same supply-chain posture as trivy/tflint/checkov: probe the version and
   // refuse a denylisted build BEFORE handing the binary a credential. There is
   // no infracost advisory today, so this is a no-op gate — but it records the
   // observed version for evidence provenance, and a future advisory needs only
-  // a denylist row (the stated rationale for probing checkov).
-  assertToolchainIntegrity("infracost", scanCwd);
-  return runAsync(
-    "infracost",
-    ["breakdown", "--path", ".", "--format", "json", "--no-color"],
-    scanCwd,
-    {
-      INFRACOST_API_KEY: key,
-    },
-  );
+  // a denylist row (the stated rationale for probing checkov). The probe never
+  // sees the key.
+  const overlay = egressEnvFor("infracost", network);
+  assertToolchainIntegrity("infracost", scanCwd, probeUnder("infracost", overlay));
+  const env = { INFRACOST_API_KEY: key };
+  if (route === "sandbox") {
+    return runTreeToolSandboxed(
+      "infracost",
+      INFRACOST_BREAKDOWN_ARGS,
+      scanCwd,
+      env,
+      "shell",
+      SUBPROCESS_TIMEOUT_MS,
+      undefined,
+      [...(SCANNER_EGRESS_ALLOWLIST.infracost ?? []), ...(network?.extraAllowedHosts ?? [])],
+    );
+  }
+  // it fetches pricing, so it has a route: never inside a namespace of its own
+  const scan = scannerSpawn("infracost", INFRACOST_BREAKDOWN_ARGS, overlay, true);
+  return runAsync(scan.cmd, scan.args, scanCwd, { ...overlay, ...env });
 }
 
 /**
@@ -158,6 +200,7 @@ export async function infracostBaseline(
   cwd: string,
   key: string,
   tmpdir: string,
+  network?: ToolsNetworkDirective,
 ): Promise<CostBreakdown | null> {
   const baseRef = resolveBaseRef(cwd);
   if (!baseRef) return null;
@@ -169,7 +212,7 @@ export async function infracostBaseline(
   });
   if (!worktree) return null;
   try {
-    const r = await runInfracostBreakdown(worktree.cwd, key);
+    const r = await runInfracostBreakdown(worktree.cwd, key, network);
     if (r.missing || r.status !== 0) return null;
     return parseInfracostBreakdown(r.stdout);
   } catch {

@@ -168,7 +168,8 @@ export function runTerraformSandboxed(
 /**
  * `runTerraformSandboxed` for any other tool that reads code or configuration out of the
  * checked-out tree (a scanner, a policy engine): the same sandbox, the same env rules,
- * the same `RunResult` contract. `terraform` adds the plugin-cache variables.
+ * the same `RunResult` contract. `terraform` adds the plugin-cache variables. `hosts`, for a
+ * tool that is given a route, is the allow-list it gets in place of the shell's.
  */
 export async function runToolSandboxed(
   cmd: string,
@@ -179,6 +180,7 @@ export async function runToolSandboxed(
   timeoutMs: number,
   terraform = false,
   input?: Uint8Array,
+  hosts?: readonly string[],
 ): Promise<RunResult> {
   const env = sandboxEnv(extraEnv, terraform);
   if (!onPath(cmd, env.PATH)) {
@@ -186,11 +188,12 @@ export async function runToolSandboxed(
   }
   const command = [cmd, ...args].map(shSingleQuote).join(" ");
   try {
-    // Terraform's own allow-list; `shell_network: open` stays open, and any other tool keeps the shell's
+    // Terraform's own allow-list, or the one a caller names (infracost: its pricing API); `shell_network: open`
+    // stays open, and any other tool keeps the shell's
     const policy = shellNetworkPolicy();
     const egressHosts =
-      terraform && network === "shell" && policy.mode === "allowlist"
-        ? terraformEgressHosts(policy, cwd, cmd, args)
+      network === "shell" && policy.mode === "allowlist"
+        ? (hosts ?? (terraform ? terraformEgressHosts(policy, cwd, cmd, args) : undefined))
         : undefined;
     const result = await runSandboxed({
       command,
