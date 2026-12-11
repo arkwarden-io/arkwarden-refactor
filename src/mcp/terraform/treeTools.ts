@@ -2,6 +2,7 @@ import { sandboxMode } from "#app/mcp/shell";
 import { noteScannerExposed } from "#app/mcp/terraform/scannerNetns";
 import { processSlot, type RunResult } from "#app/mcp/terraform/subprocess";
 import { runTerraformSandboxedSync, runToolSandboxed } from "#app/mcp/terraform/tfSandbox";
+import type { ToolIsolation } from "#app/mcp/terraform/toolIsolation";
 
 /**
  * Where a tool that reads code or configuration out of the checked-out tree runs.
@@ -57,7 +58,8 @@ export function treeToolRefusal(tool: string): string {
  * Run `cmd` in the sandbox with the `RunResult` contract of the host runner. `network` is
  * `shell` (the shell's allow-list) for a tool that fetches something and `none` for one that
  * needs no route at all. A tool that was given a route counts as having run outside a
- * network namespace of its own (see `egressIsolationOf`). `input` is written to its stdin.
+ * network namespace of its own (see `egressIsolationOf`). `input` is written to its stdin; `hosts` narrows the shell's allow-list to the hosts that tool needs.
+ * `isolation` is for a tool that holds a credential: its own home and PATH (see `toolIsolation.ts`).
  */
 export function runTreeToolSandboxed(
   cmd: string,
@@ -67,10 +69,12 @@ export function runTreeToolSandboxed(
   network: "shell" | "none",
   timeoutMs: number,
   input?: Uint8Array,
+  hosts?: readonly string[],
+  isolation?: ToolIsolation,
 ): Promise<RunResult> {
   if (network === "shell") noteScannerExposed(cmd);
   return processSlot(() =>
-    runToolSandboxed(cmd, args, cwd, extraEnv, network, timeoutMs, false, input),
+    runToolSandboxed(cmd, args, cwd, extraEnv, network, timeoutMs, false, input, hosts, isolation),
   );
 }
 

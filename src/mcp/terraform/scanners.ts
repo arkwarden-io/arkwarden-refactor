@@ -56,7 +56,7 @@ import type { PlanFile } from "#app/mcp/terraform/plan";
 import { READ_ERRORS_CHECK } from "#app/mcp/terraform/scanCoverage";
 import { egressEnvFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
-import { egressIsolationOf, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
+import { egressIsolationOf, probeUnder, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
 import {
   type RunResult,
   run,
@@ -913,15 +913,6 @@ export function collectResourceArguments(cwd: string): LocatedResource[] {
 }
 
 // --- egress ---------------------------------------------------------------
-
-/** The integrity probe's spawn under `tool`'s egress policy. `--version` needs
- * no network, so under deny it runs in the namespace whenever the host has one. */
-function probeUnder(tool: string, egress: Record<string, string> | null) {
-  return (args: string[]) => ({
-    ...scannerSpawn(tool, args, egress, false),
-    env: egress ?? undefined,
-  });
-}
 
 /** An operator `allow=` host is admitted for EVERY denied tool (private mirrors,
  * a ruleset's API endpoints), so while one is configured no denied tool can be

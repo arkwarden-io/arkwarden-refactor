@@ -57,7 +57,7 @@ cost optimization, dependency updates, deprecated-pattern migration), the plan r
 credentials job on the pull request's exact head commit and a verdict job judges it: copy the `plan` and
 `verdict` jobs from [`remediate-advanced.yml`](remediate-advanced.yml), which also holds the minimal plan-only role
 guidance. The agent's pull request stays a draft until the verdict passes. `plan-preflight` covers HCL and
-`.tf.json` but not backend configuration.
+`.tf.json`, and refuses a changed backend, `cloud` or `encryption` block or backend-config file.
 
 **Registry knowledge.** ArkWarden reads published modules' real inputs/outputs from the registry
 out of the box (the `terraform_module_lookup` / `terraform_module_search` tools). For the deeper

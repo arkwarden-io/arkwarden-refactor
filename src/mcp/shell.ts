@@ -25,6 +25,7 @@ import {
   harnessAssets,
   homeSealCommands,
   prepareConfigSeal,
+  privateHomeCommands,
   reenterCommand,
   sealCommands,
   shSingleQuote,
@@ -37,7 +38,7 @@ import {
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { shellEnv } from "#app/mcp/shellEnv";
-import { shellHomeEnv } from "#app/mcp/shellHome";
+import { privateHomeDirs, privateHomeEnv, shellHomeEnv } from "#app/mcp/shellHome";
 import {
   announceOpenShellNetwork,
   egressBoundIdentity,
@@ -100,6 +101,8 @@ type SpawnParams = {
   offline?: boolean;
   /** the allow-list this command gets instead of the shell's (see `runSandboxed`) */
   egressHosts?: readonly string[];
+  /** a home of its own for this command (see `runSandboxed`) */
+  privateHome?: string;
 };
 
 export type SandboxMethod = "unshare" | "sudo-unshare" | "none";
@@ -726,12 +729,22 @@ function sandboxInvocation(
      * relay: it has no route anywhere. For commands that need no network (see `runSandboxed`).
      */
     offline?: boolean | undefined;
+    /**
+     * A directory the engine made for this command alone. It becomes a tmpfs in the command's
+     * namespace and the command's `HOME`, XDG directories and `TMPDIR` are under it, in place of
+     * the shell's home (which the agent writes). Mounted before the privilege drop; a launch
+     * that cannot mount it does not start.
+     */
+    privateHome?: string | undefined;
   },
 ): SandboxInvocation {
   const net = params.socketPath !== undefined;
   const offline = !net && params.offline === true;
   // the shell's own home, never the runner's (see shellHome.ts)
-  const withHome = { ...params.env, ...shellHomeEnv() };
+  const withHome = {
+    ...params.env,
+    ...(params.privateHome === undefined ? shellHomeEnv() : privateHomeEnv(params.privateHome)),
+  };
   const env = net ? { ...withHome, ...shellProxyEnv() } : withHome;
   const netFlag = net || offline ? ["--net"] : [];
 
@@ -762,7 +775,16 @@ function sandboxInvocation(
   // Every launch method shares this `setup`, which runs as root before the privilege drop.
   const proxyCover = net || offline ? proxySocketCover(root, params.socketPath) : "";
   const relaySocket = net ? egressBoundSocketPath() : "";
-  const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts} ${proxyCover} ${reenter}`;
+  // the private home is mounted after the seals (none of them is over it) and made ready by the command's own user
+  const homeMount =
+    params.privateHome === undefined
+      ? ""
+      : privateHomeCommands(params.privateHome, root.mount, userInfo());
+  const homeInit =
+    params.privateHome === undefined
+      ? ""
+      : `mkdir -p -m 0700 ${privateHomeDirs(params.privateHome).map(shSingleQuote).join(" ")}; `;
+  const setup = `${rootPath} ${procCleanup(root)} ${socketCleanup(root)} ${fsMounts} ${homeMount} ${proxyCover} ${reenter}`;
   // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
   const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
   const sandboxPath = env.PATH ?? "";
@@ -783,7 +805,7 @@ function sandboxInvocation(
         ...netFlag,
         root.bash,
         "-c",
-        `${setup} ${netup}${pathRestore}${params.command}`,
+        `${setup} ${netup}${pathRestore}${homeInit}${params.command}`,
       ],
       env: { ...envWithoutPath, PATH: TRUSTED_PATH, SANDBOX_PATH: sandboxPath },
     };
@@ -836,7 +858,7 @@ function sandboxInvocation(
       ...netFlag,
       root.bash,
       "-c",
-      `${setup} ${netup}exec ${shSingleQuote(root.setpriv)} ${dropArgs.join(" ")} ${shSingleQuote(root.bash)} -c ${shSingleQuote(pathRestore + userCommand)}`,
+      `${setup} ${netup}exec ${shSingleQuote(root.setpriv)} ${dropArgs.join(" ")} ${shSingleQuote(root.bash)} -c ${shSingleQuote(pathRestore + homeInit + userCommand)}`,
     ],
     // nothing rides sudo's own environment: it is handed over as `env` arguments
     env: {},
@@ -973,6 +995,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
     timeoutMs: params.timeoutMs,
     socketPath,
     offline: params.offline,
+    privateHome: params.privateHome,
   });
   return spawn(invocation.cmd, invocation.args, { ...spawnOpts, env: invocation.env });
 }
@@ -1284,6 +1307,13 @@ export async function runSandboxed(params: {
   input?: Uint8Array;
   /** the most of each stream kept in memory (the tail); default {@link MAX_CAPTURE_CHARS}. */
   captureLimit?: number;
+  /**
+   * A directory the caller made for this command alone, to be its home: a tmpfs over it in the
+   * command's own namespace, with `HOME`, the XDG directories and `TMPDIR` under it, instead of
+   * the shell's home. For a command that holds a credential and must not read what the agent
+   * could write into the shell's home (`~/.gitconfig`, `~/.config/<tool>`).
+   */
+  privateHome?: string;
 }): Promise<SandboxedRun> {
   const offline = params.network === "none";
   const networkReady = prepareShellNetwork(offline, params.egressHosts);
@@ -1296,6 +1326,7 @@ export async function runSandboxed(params: {
     timeoutMs: params.timeout,
     offline,
     ...(params.egressHosts === undefined ? {} : { egressHosts: params.egressHosts }),
+    ...(params.privateHome === undefined ? {} : { privateHome: params.privateHome }),
   });
 
   if (params.input !== undefined) {

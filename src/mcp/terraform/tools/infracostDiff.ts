@@ -38,7 +38,10 @@ export async function runInfracostDiff(
   if (!key) {
     return skipResult("infracost_key_unset", "INFRACOST_API_KEY not set — cost analysis is opt-in");
   }
-  const cur = await runners.runInfracostBreakdown(cwd, key);
+  const network = ctx.payload.toolsNetwork;
+  const cur = await runners.runInfracostBreakdown(cwd, key, network);
+  // never started where no sandbox exists: not a failure of the estimate, and nothing ran
+  if (cur.refused) return skipResult("infracost_not_run", cur.stderr);
   if (cur.missing) return skipResult("infracost_not_installed", "infracost not installed");
   if (cur.status !== 0) {
     return skipResult(
@@ -52,7 +55,7 @@ export async function runInfracostDiff(
   } catch {
     return skipResult("infracost_parse_error", "could not parse infracost json output");
   }
-  const baseline = await runners.infracostBaseline(cwd, key, ctx.tmpdir);
+  const baseline = await runners.infracostBaseline(cwd, key, ctx.tmpdir, network);
   const delta = computeCostDelta(baseline, current);
   // per-resource breakdown (top drivers) for a collapsed <details> in the PR.
   const topResources = parseInfracostResources(cur.stdout).slice(0, 10);

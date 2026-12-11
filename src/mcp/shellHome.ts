@@ -56,3 +56,23 @@ export function shellHomeEnv(home: string = shellHomeDir()): Record<string, stri
   }
   return env;
 }
+
+/** the temp directory a tool with a home of its own gets, under that home */
+const PRIVATE_TMP = ".tmp";
+
+/**
+ * The environment for a command whose home is `home` and nothing the shell shares: `HOME`, the
+ * XDG directories and `TMPDIR` under it. Nothing is created here (the home is a mount point on
+ * the host and a tmpfs only inside the command's namespace); `privateHomeDirs` lists what the
+ * command's own start-up creates.
+ */
+export function privateHomeEnv(home: string): Record<string, string> {
+  const env: Record<string, string> = { HOME: home, TMPDIR: join(home, PRIVATE_TMP) };
+  for (const [name, parts] of Object.entries(HOME_VARIABLES)) env[name] = join(home, ...parts);
+  return env;
+}
+
+/** the directories `privateHomeEnv` points at, each of which must exist before the command starts. */
+export function privateHomeDirs(home: string): string[] {
+  return Object.values(privateHomeEnv(home)).filter((dir) => dir !== home);
+}

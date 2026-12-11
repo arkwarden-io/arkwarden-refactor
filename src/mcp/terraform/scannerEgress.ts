@@ -52,6 +52,8 @@ export interface ToolsNetworkDirective {
  *   - tflint: ruleset plugins are GitHub release assets, fetched by
  *     `tflint --init`.
  *   - checkov: scans fully offline — needs nothing.
+ *   - infracost: its pricing API, the one place the API key is sent. A self-hosted
+ *     pricing endpoint is not read, so it is not admitted either.
  *
  * An operator whose runner uses a private mirror adds it via
  * `tools_network: "deny,allow=<host>"`.
@@ -60,6 +62,7 @@ export const SCANNER_EGRESS_ALLOWLIST: Readonly<Record<string, readonly string[]
   trivy: ["ghcr.io", "public.ecr.aws"],
   tflint: ["github.com", "api.github.com", "objects.githubusercontent.com"],
   checkov: [],
+  infracost: ["pricing.api.infracost.io"],
 };
 
 /**

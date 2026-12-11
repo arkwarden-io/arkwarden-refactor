@@ -261,15 +261,23 @@ stays on the host.
 The scanners that read code or configuration out of the checked-out tree run in that same sandbox, with no
 credentials: Checkov (a `.checkov.yaml` can name an `external-checks-dir` of Python), tflint and its `--init`
 (a `.tflint.hcl` names plugin binaries that are downloaded and started), `conftest` (the tree's Rego) and
-terratag (it starts the tree's providers). Checkov, tflint's scan, `conftest` and terratag get a namespace with no
-route; Checkov's module download and `tflint --init` get the shell's allow-list. The repository's own
+terratag (it starts the tree's providers) and Infracost (it parses the tree's HCL and fetches the modules it names,
+while holding the Infracost API key). Checkov, tflint's scan, `conftest` and terratag get a namespace with no
+route; Checkov's module download and `tflint --init` get the shell's allow-list. Infracost gets an allow-list of
+its pricing API host (`pricing.api.infracost.io`) and nothing else, plus any `tools_network: allow=` host; a
+self-hosted pricing endpoint is not read, so it is not admitted. Its API key is in its own environment only, never
+the shell's or another scanner's, and its version probe never carries it. Because it holds the key, it does not use
+the shell's home or PATH, which the agent can write: it gets a home of its own (a new directory covered by a tmpfs
+inside its namespace, so it starts empty, is out of the shell's reach and is removed afterwards), a PATH of the
+root-owned system directories and its own install directory, and a git that reads no user or system configuration
+and has no `GIT_*` or `SSH_*` variable of the runner's. Where that home cannot be made it is not run. A module host or a remote module source
+outside that list is refused, so a module Infracost cannot fetch is left unpriced. The repository's own
 `.checkov.yaml` and `.tflint.hcl` are still honoured, inside the sandbox, with the shell's throwaway home, so a
 plugin installed into the runner's home by an earlier step is not seen: `tflint --init` installs what the config
 names. Where a CI runner cannot give the sandbox and an agent can write to the checkout, these tools are not run,
-and say so, rather than run on the host. Trivy reads its config and ignore file from the tree too, but runs no
-native code from them (its custom checks are Rego and its modules WebAssembly), so it stays on the host, with
-Action-owned config on an untrusted tree. Infracost stays on the host: it holds the credential for its pricing
-API and downloads modules, and the shell's allow-list does not admit that host.
+and say so (Infracost reports its cost estimate as not run), rather than run on the host. Trivy reads its config
+and ignore file from the tree too, but runs no native code from them (its custom checks are Rego and its modules
+WebAssembly), so it stays on the host, with Action-owned config on an untrusted tree.
 
 The sandbox is not given to an Action run as root. Its seals are mounts made inside the namespace and kept by dropping
 privileges afterwards, and for root that drop changes nothing, so a command could unmount every seal. On a job
@@ -609,8 +617,15 @@ outside every directory the agent can write.
 The plan runs in an **approved credentials job** (`examples/remediate-advanced.yml`): a GitHub environment with
 required reviewers gates it, it checks out the exact head commit from the Action's `pull-requests` output (never a
 branch name), and `arkwarden-refactor plan-preflight` refuses, before any step holds the role, a change that adds
-a `data "external"`, a provider source or a module source. The preflight reads HCL and `.tf.json` (and a change
-under `.terraform/` or `terraform.d/`); it does **not** cover backend configuration, which a reviewer must read.
+a `data "external"` or `data "terraform_remote_state"` (a pointer at another state location), a provider source or a
+module source, or that adds, removes or changes where state lives: a
+`terraform { backend }`, `cloud` or OpenTofu `encryption` block, or a `*.tfbackend`, `backend.hcl` or
+`backend-config.hcl` file, compared with the base (a block identical to the base's passes). The preflight reads HCL
+and `.tf.json` (and a change under `.terraform/` or `terraform.d/`) and refuses what it cannot read. It judges only the
+files Terraform and OpenTofu load: a name starting with `.` or ending in `~`, or wrapped in `#`, is skipped on both
+sides, and OpenTofu's `.tofu` file stands in for its `.tf` twin (each engine is judged on its own view). A backend-config
+file under any other name, or one passed only on the command line, is not seen: keep the `init` flags in the
+workflow, which a pull request does not control.
 `plan-bundle` plans every root, redacts each plan and uploads only the bundle. A separate verdict job with no
 cloud role and no model runs `arkwarden-refactor plan-verdict`, which judges the bundle by rule (stateful
 destroy/replace against `allow_replace`, blast radius, idempotency), comments on the pull request, sets the

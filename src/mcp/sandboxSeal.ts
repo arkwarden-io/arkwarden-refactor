@@ -726,6 +726,28 @@ export function homeSealCommands(
   ].join(" ");
 }
 
+/**
+ * The commands, run as root inside the namespace before the privilege drop, that put a new
+ * tmpfs owned by `owner` over `home` (a directory the engine made for one command). The tmpfs
+ * exists in this namespace only: the shell and the engine see the empty directory under it,
+ * so nothing the agent wrote earlier is in the home and nothing it writes during the run can
+ * reach it. A mount that fails ends the launch with status 125 and a message, never a
+ * command with no home of its own.
+ */
+export function privateHomeCommands(
+  home: string,
+  mount: string,
+  owner: { uid: number; gid: number },
+): string {
+  const failed = shSingleQuote(
+    `the sandbox could not give the command a home of its own at ${home}, so it was not started`,
+  );
+  return (
+    `${shSingleQuote(mount)} -t tmpfs -o mode=0700,uid=${owner.uid},gid=${owner.gid} tmpfs ${shSingleQuote(home)} ` +
+    `|| { echo ${failed} >&2; exit ${SEAL_FAILED_STATUS}; };`
+  );
+}
+
 function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();

@@ -23,8 +23,8 @@ compliance/documentation tool family (until the site page catches up):
   `plan_text`. With no bundle, a bundle of other code, or one it cannot verify, it skips with
   `plan_in_credentials_job`, and the skip is final. Run through `arkwarden-refactor mcp --trust-tree` on your own
   machine, it still runs `terraform plan` with your own credentials. `plan-preflight` gates the credentials job
-  (a new `data "external"`, provider source or module source is refused; HCL and `.tf.json` are read, backend
-  configuration is not) and `plan-verdict` judges the bundle by rule: a pull request in a guarded mode stays a
+  (a new or changed `data "external"` or `data "terraform_remote_state"`, a new provider source or module source, and an added, removed or changed `backend`, `cloud` or
+  `encryption` block or backend-config file, is refused; HCL and `.tf.json` are read, and only the files Terraform and OpenTofu load: not `.x`, `x~` or `#x#`, and a `.tofu` file in place of its `.tf` twin) and `plan-verdict` judges the bundle by rule: a pull request in a guarded mode stays a
   draft until it passes. See [`examples/remediate-advanced.yml`](../examples/remediate-advanced.yml).
 - `terraform_emit_evidence` — the backend-free evidence bundle (`arkwarden-evidence/v0.12`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
