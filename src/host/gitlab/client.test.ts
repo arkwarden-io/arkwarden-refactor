@@ -514,11 +514,21 @@ describe("inert", () => {
 
   it("leaves ordinary text, URLs, anchors, strikethrough and entities alone", () => {
     const plain = [
-      "50% of ~/.ssh and ~~old~~ cost $ 5, a & b, x &lt;b> y, a=1&b=2",
+      "50% of ~/.ssh and ~ 2 cost $ 5, a & b, x &lt;b> y, a=1&b=2",
       "[docs](https://example.com/a%20b~c?x=1&y=2#frag) and [top](#section)",
       "## Verdict",
     ].join("\n");
     expect(inert(plain)).toBe(plain);
+  });
+
+  it("breaks a label after a run of tildes, inside strikethrough or after an escaped tilde", () => {
+    for (const ref of ["~~label", "~~~label", "x ~~label", "\\~~label~~", "~~old~~"]) {
+      const out = inert(ref);
+      expect(out, ref).not.toMatch(/~[\p{L}\p{N}_"]/u);
+      expect(out.replace(/\u200b/g, ""), ref).toBe(ref);
+    }
+    expect(inert("~~old~~")).toBe("~~\u200bold~~");
+    expect(inert("~~@user~~")).toBe("~~@\u200buser~~");
   });
 
   it("breaks references spelled with an HTML entity", () => {
