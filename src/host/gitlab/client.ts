@@ -464,7 +464,7 @@ const GITLAB_REFERENCE = new RegExp(
   [
     "(?<url>\\bhttps?://[^\\s<>()\\[\\]\"'`]+)",
     "(?<sigil>[#!$&]|GL-)(?=\\d)",
-    '(?<name>(?<!~)~|[@%])(?=[\\p{L}\\p{N}_"])',
+    '(?<name>~|[@%])(?=[\\p{L}\\p{N}_"])',
     "(?<special>[*^])(?=iteration:|alert#)",
     "(?<bracket>\\[)(?=\\[|[a-z_]+:)",
     "(?<project>(?<=[\\w.-]/[\\w.-]+))>",
@@ -493,12 +493,14 @@ export function inert(body: string): string {
     .replace(HTML_ENTITY, "&amp;")
     .replace(/<!--/g, "&lt;!--")
     .replace(/^(\s*)\//gm, "$1\u200b/")
-    .replace(GITLAB_REFERENCE, (match, ...args) => {
-      const groups = args[args.length - 1] as Record<string, string | undefined>;
-      if (groups.url !== undefined) return match;
-      if (groups.project !== undefined) return `\u200b${match}`;
-      return `${match}\u200b`;
-    });
+    .replace(GITLAB_REFERENCE, neutraliseReference);
+}
+
+function neutraliseReference(match: string, ...args: unknown[]): string {
+  const groups = args[args.length - 1] as Record<string, string | undefined>;
+  if (groups.url !== undefined) return match;
+  if (groups.project !== undefined) return `\u200b${match}`;
+  return `${match}\u200b`;
 }
 
 /** Cuts a body at the API limit. Markers sit at the end, so a cut body loses them: callers shorten first. */
