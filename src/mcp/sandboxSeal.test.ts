@@ -23,6 +23,7 @@ import {
   mkdirWithin,
   prepareConfigSeal,
   prepareHarnessSeal,
+  privateHomeCommands,
   reenterCommand,
   sealCommands,
   shSingleQuote,
@@ -769,5 +770,25 @@ describe("harness assets written under a temp dir an earlier sandbox could write
     expect(readFileSync(join(dir, "b.md"), "utf8")).toBe("taken");
     expect(readFileSync(first, "utf8")).toBe("one");
     expect(readFileSync(second, "utf8")).toBe("two");
+  });
+});
+
+describe("privateHomeCommands", () => {
+  it("mounts a tmpfs owned by the command's user over the home, and ends the launch if it cannot", () => {
+    const script = privateHomeCommands("/tmp/tool-home-ab12", "/usr/bin/mount", {
+      uid: 1001,
+      gid: 121,
+    });
+    expect(script).toContain(
+      "'/usr/bin/mount' -t tmpfs -o mode=0700,uid=1001,gid=121 tmpfs '/tmp/tool-home-ab12' ||",
+    );
+    expect(script).toContain("exit 125");
+    expect(script).toContain("so it was not started");
+  });
+
+  it("quotes a path with a quote in it", () => {
+    expect(privateHomeCommands("/tmp/a'b", "/usr/bin/mount", { uid: 1, gid: 1 })).toContain(
+      "tmpfs '/tmp/a'\\''b' ||",
+    );
   });
 });

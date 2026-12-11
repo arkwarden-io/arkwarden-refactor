@@ -19,13 +19,37 @@ interface Call {
   env: Record<string, string> | undefined;
   network?: "shell" | "none";
   egressHosts?: readonly string[];
+  isolation?: { path: string; home: string };
 }
 
 const state = vi.hoisted(() => ({
   calls: [] as Call[],
   route: "sandbox" as "sandbox" | "host" | "refused",
   sandboxResult: undefined as RunResult | undefined,
+  /** what `prepareToolIsolation` gives: the isolation, or the result to return in place of a run. */
+  prepared: undefined as RunResult | undefined,
+  disposed: 0,
+  runThrows: false,
 }));
+
+vi.mock("#app/mcp/terraform/toolIsolation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/toolIsolation")>();
+  return {
+    ...actual,
+    prepareToolIsolation: () =>
+      state.prepared
+        ? { result: state.prepared }
+        : {
+            isolation: {
+              path: "/usr/bin:/opt/infracost/bin",
+              home: "/tmp/tool-home-x",
+              dispose: () => {
+                state.disposed += 1;
+              },
+            },
+          },
+  };
+});
 
 vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/treeTools")>();
@@ -41,6 +65,7 @@ vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
       _timeoutMs: number,
       _input?: Uint8Array,
       egressHosts?: readonly string[],
+      isolation?: { path: string; home: string },
     ): Promise<RunResult> => {
       state.calls.push({
         via: "sandbox",
@@ -50,7 +75,9 @@ vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
         env,
         network,
         ...(egressHosts ? { egressHosts } : {}),
+        ...(isolation ? { isolation } : {}),
       });
+      if (state.runThrows) throw new Error("sandbox blew up");
       return state.sandboxResult ?? { status: 0, stdout: "{}", stderr: "", missing: false };
     },
   };
@@ -100,6 +127,9 @@ beforeEach(() => {
   state.calls.length = 0;
   state.route = "sandbox";
   state.sandboxResult = undefined;
+  state.prepared = undefined;
+  state.disposed = 0;
+  state.runThrows = false;
   resetToolVersionCache();
   resetScannerNetns({ netns: { method: "none" } });
 });
@@ -154,6 +184,44 @@ describe("infracost in the sandbox", () => {
     const r = await runInfracostBreakdown("/work/tree", KEY);
     expect(r.refused).toBe(true);
     expect(breakdowns().every((c) => c.via === "sandbox")).toBe(true);
+  });
+});
+
+describe("infracost's home and PATH", () => {
+  it("runs with an isolation of its own, never the shell's home and PATH", async () => {
+    await runInfracostBreakdown("/work/tree", KEY);
+    expect(breakdowns()[0]?.isolation).toMatchObject({
+      path: "/usr/bin:/opt/infracost/bin",
+      home: "/tmp/tool-home-x",
+    });
+  });
+
+  it("removes the home when the run is over, however it ends", async () => {
+    await runInfracostBreakdown("/work/tree", KEY);
+    expect(state.disposed).toBe(1);
+    state.runThrows = true;
+    await expect(runInfracostBreakdown("/work/tree", KEY)).rejects.toThrow("sandbox blew up");
+    expect(state.disposed).toBe(2);
+  });
+
+  it("is not run, and the key goes nowhere, where its isolation cannot be made", async () => {
+    state.prepared = {
+      status: -1,
+      stdout: "",
+      stderr: "not run: `infracost` holds a credential",
+      missing: false,
+      refused: true,
+    };
+    const r = await runInfracostBreakdown("/work/tree", KEY);
+    expect(r.refused).toBe(true);
+    expect(breakdowns()).toHaveLength(0);
+    expect(state.disposed).toBe(0);
+  });
+
+  it("is not run for the base-branch baseline either", async () => {
+    state.prepared = { status: -1, stdout: "", stderr: "no", missing: false, refused: true };
+    expect(await infracostBaseline("/work/tree", KEY, "/tmp/x")).toBeNull();
+    expect(breakdowns()).toHaveLength(0);
   });
 });
 

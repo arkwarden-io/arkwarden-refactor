@@ -266,7 +266,11 @@ while holding the Infracost API key). Checkov, tflint's scan, `conftest` and ter
 route; Checkov's module download and `tflint --init` get the shell's allow-list. Infracost gets an allow-list of
 its pricing API host (`pricing.api.infracost.io`) and nothing else, plus any `tools_network: allow=` host; a
 self-hosted pricing endpoint is not read, so it is not admitted. Its API key is in its own environment only, never
-the shell's or another scanner's, and its version probe never carries it. A module host or a remote module source
+the shell's or another scanner's, and its version probe never carries it. Because it holds the key, it does not use
+the shell's home or PATH, which the agent can write: it gets a home of its own (a new directory covered by a tmpfs
+inside its namespace, so it starts empty, is out of the shell's reach and is removed afterwards), a PATH of the
+root-owned system directories and its own install directory, and a git that reads no user or system configuration
+and has no `GIT_*` or `SSH_*` variable of the runner's. Where that home cannot be made it is not run. A module host or a remote module source
 outside that list is refused, so a module Infracost cannot fetch is left unpriced. The repository's own
 `.checkov.yaml` and `.tflint.hcl` are still honoured, inside the sandbox, with the shell's throwaway home, so a
 plugin installed into the runner's home by an earlier step is not seen: `tflint --init` installs what the config

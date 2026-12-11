@@ -10,6 +10,7 @@ import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { probeUnder, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
 import { type RunResult, runAsync, SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
+import { prepareToolIsolation } from "#app/mcp/terraform/toolIsolation";
 import { runTreeToolSandboxed, treeToolRefusal, treeToolRoute } from "#app/mcp/terraform/treeTools";
 
 // --- infracost (cost lens) ------------------------------------------------
@@ -143,7 +144,8 @@ const INFRACOST_BREAKDOWN_ARGS = ["breakdown", "--path", ".", "--format", "json"
 /**
  * Run `infracost breakdown` on `scanCwd`. It evaluates the tree (parses its HCL, fetches the modules it
  * names) while holding the Infracost API key, so on a runner that can sandbox it runs where the agent's
- * shell runs, with the key in its own environment alone and a route to the pricing API host and nothing
+ * shell runs, with the key in its own environment alone, a home and PATH that are its own and a git that
+ * reads no configuration (a `~/.gitconfig` or `~/.config` the agent wrote is never read), and a route to the pricing API host and nothing
  * else (an operator's `tools_network: allow=` host is added, as it is for every denied tool). A
  * self-hosted pricing endpoint is not read from the environment, so it is not admitted. Where CI has no
  * sandbox and an agent can write the tree it is NOT run, and the result says so (`refused`), never on the
@@ -174,16 +176,25 @@ export async function runInfracostBreakdown(
   assertToolchainIntegrity("infracost", scanCwd, probeUnder("infracost", overlay));
   const env = { INFRACOST_API_KEY: key };
   if (route === "sandbox") {
-    return runTreeToolSandboxed(
-      "infracost",
-      INFRACOST_BREAKDOWN_ARGS,
-      scanCwd,
-      env,
-      "shell",
-      SUBPROCESS_TIMEOUT_MS,
-      undefined,
-      [...(SCANNER_EGRESS_ALLOWLIST.infracost ?? []), ...(network?.extraAllowedHosts ?? [])],
-    );
+    // the key is in its environment, so it gets a home and a PATH of its own (toolIsolation.ts):
+    // what the agent planted in the shell's home or on a PATH entry it can write never runs with it
+    const prepared = prepareToolIsolation("infracost");
+    if ("result" in prepared) return prepared.result;
+    try {
+      return await runTreeToolSandboxed(
+        "infracost",
+        INFRACOST_BREAKDOWN_ARGS,
+        scanCwd,
+        env,
+        "shell",
+        SUBPROCESS_TIMEOUT_MS,
+        undefined,
+        [...(SCANNER_EGRESS_ALLOWLIST.infracost ?? []), ...(network?.extraAllowedHosts ?? [])],
+        prepared.isolation,
+      );
+    } finally {
+      prepared.isolation.dispose();
+    }
   }
   // it fetches pricing, so it has a route: never inside a namespace of its own
   const scan = scannerSpawn("infracost", INFRACOST_BREAKDOWN_ARGS, overlay, true);

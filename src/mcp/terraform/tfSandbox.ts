@@ -2,7 +2,7 @@ import { accessSync, constants, mkdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { DEFAULT_MAX_BUFFER } from "@arkwarden/sandbox/shell";
-import { shSingleQuote } from "#app/mcp/sandboxSeal";
+import { SEAL_FAILED_STATUS, shSingleQuote } from "#app/mcp/sandboxSeal";
 import { runSandboxed, runSandboxedOfflineSync, sandboxMode } from "#app/mcp/shell";
 import { shellEnv } from "#app/mcp/shellEnv";
 import { shellHomeEnv } from "#app/mcp/shellHome";
@@ -10,6 +10,11 @@ import { shellNetworkPolicy } from "#app/mcp/shellNetwork";
 import { terraformEgressHosts } from "#app/mcp/terraform/egressHosts";
 import { egressPolicyFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import type { RunResult } from "#app/mcp/terraform/subprocess";
+import {
+  isolatedToolEnv,
+  isolationRefusal,
+  type ToolIsolation,
+} from "#app/mcp/terraform/toolIsolation";
 import { executesTree } from "#app/mcp/terraform/treeTrust";
 
 /**
@@ -135,6 +140,7 @@ function onPath(cmd: string, path: string | undefined): boolean {
 function sandboxEnv(
   extraEnv: Record<string, string> | undefined,
   terraform = true,
+  isolation?: ToolIsolation,
 ): Record<string, string> {
   const merged: Record<string, string | undefined> = { ...shellEnv("restricted"), ...extraEnv };
   if (terraform) {
@@ -144,9 +150,10 @@ function sandboxEnv(
     merged.TF_PLUGIN_CACHE_DIR = cache;
     merged.TF_IN_AUTOMATION = "1";
   }
-  return Object.fromEntries(
+  const env = Object.fromEntries(
     Object.entries(merged).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
+  return isolation === undefined ? env : isolatedToolEnv(env, isolation);
 }
 
 /**
@@ -169,7 +176,9 @@ export function runTerraformSandboxed(
  * `runTerraformSandboxed` for any other tool that reads code or configuration out of the
  * checked-out tree (a scanner, a policy engine): the same sandbox, the same env rules,
  * the same `RunResult` contract. `terraform` adds the plugin-cache variables. `hosts`, for a
- * tool that is given a route, is the allow-list it gets in place of the shell's.
+ * tool that is given a route, is the allow-list it gets in place of the shell's. `isolation`, for a
+ * tool that holds a credential, is its own home and PATH and a git that reads no configuration
+ * (see `toolIsolation.ts`): the tool is not started without them.
  */
 export async function runToolSandboxed(
   cmd: string,
@@ -181,8 +190,12 @@ export async function runToolSandboxed(
   terraform = false,
   input?: Uint8Array,
   hosts?: readonly string[],
+  isolation?: ToolIsolation,
 ): Promise<RunResult> {
-  const env = sandboxEnv(extraEnv, terraform);
+  if (isolation !== undefined && sandboxMode() !== "sandboxed") {
+    return isolationRefusal(cmd, "this runner cannot sandbox it");
+  }
+  const env = sandboxEnv(extraEnv, terraform, isolation);
   if (!onPath(cmd, env.PATH)) {
     return { status: -1, stdout: "", stderr: `${cmd}: not found on PATH`, missing: true };
   }
@@ -203,8 +216,12 @@ export async function runToolSandboxed(
       network,
       ...(egressHosts === undefined ? {} : { egressHosts }),
       ...(input === undefined ? {} : { input }),
+      ...(isolation === undefined ? {} : { privateHome: isolation.home }),
       captureLimit: DEFAULT_MAX_BUFFER,
     });
+    if (isolation !== undefined && result.exitCode === SEAL_FAILED_STATUS) {
+      return isolationRefusal(cmd, "the sandbox could not give it a home of its own");
+    }
     if (result.spawnError !== undefined) {
       return { status: -1, stdout: "", stderr: result.spawnError, missing: false };
     }
