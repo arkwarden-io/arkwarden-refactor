@@ -99,6 +99,8 @@ RUN ARCH="$(dpkg --print-architecture)" \
 # defaulted to floating-latest (the exposure behind the March 2026 backdoored-trivy
 # window), which is why the build-time assertion below stays. checkov is pinned with `==` for the same reason, and lives in its own venv
 # (/opt/checkov): Ubuntu 26.04 ships python3-packaging, which pip cannot replace.
+# uv (pinned by image digest below) builds that venv and installs checkov into it:
+# faster than pip, and it needs neither python3-venv nor pip in the image.
 #
 # These pins are HAND-MAINTAINED. Renovate's custom regex manager used to
 # bump them in place; Dependabot has no equivalent (its Docker support covers
@@ -118,6 +120,8 @@ ARG TRIVY_VERSION=v0.76.2
 ARG TRIVY_SHA256_AMD64=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
 ARG TRIVY_SHA256_ARM64=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 ARG CHECKOV_VERSION=3.3.22
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 /uv /usr/local/bin/uv
 
 RUN ARCH="$(dpkg --print-architecture)" \
     && case "${ARCH}" in \
@@ -142,12 +146,9 @@ RUN ARCH="$(dpkg --print-architecture)" \
     && echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy \
     && rm /tmp/trivy.tar.gz \
-    && apt-get update -qq \
-    && apt-get install -qq -y --no-install-recommends python3-venv \
-    && python3 -m venv /opt/checkov \
-    && /opt/checkov/bin/pip install --no-cache-dir "checkov==${CHECKOV_VERSION}" \
-    && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov \
-    && rm -rf /var/lib/apt/lists/*
+    && UV_PYTHON_DOWNLOADS=never uv venv --quiet --python /usr/bin/python3 /opt/checkov \
+    && uv pip install --quiet --no-cache --python /opt/checkov/bin/python "checkov==${CHECKOV_VERSION}" \
+    && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
 
 # Fail the BUILD if any tool resolved to something other than the pin above. The
 # installers fail *open* — an unrecognised version argument silently yields
