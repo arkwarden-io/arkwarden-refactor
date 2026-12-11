@@ -45,7 +45,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       "conversion proves equivalence exactly like a local extraction — when the fetch fails (no access), " +
       "the module stays invisible and the proof declines. For a behaviour-ALTERING change (b.4, adopting a " +
       "third-party module) equivalence is expected to be false — do not claim it. Optional stronger proof: " +
-      "run `terraform_plan` first (cloud creds present) and then re-run this check — the plan's own " +
+      "call `terraform_plan` first (it reports a plan only when a credentials job supplied a bundle of this tree) and then re-run this check — the plan's own " +
       "create/delete pairing folds into the verdict, and `plan_corroborated: true` records that a real plan " +
       "of THIS tree agreed with the static reading. The pairing is tied to the exact tree the plan saw and " +
       "is discarded if you edited in between.",

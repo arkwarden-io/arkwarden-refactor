@@ -81,7 +81,7 @@ inputs:
     description: "ArkWarden Import hand-off (opt-in): the stage to run, forwarded from the workflow_dispatch input `arkwarden_stage`. The only stage is `tidy` (behaviour-preserving Refactor, proven `equivalent: true`); any other value is refused. Fixes are not part of the hand-off: run Remediate on the default branch once the import is merged. Default: unset."
     required: false
   allow_replace:
-    description: "Terraform remediation: comma-separated resource addresses (or globs, or '*'/'all') allowed to be destroyed/replaced. By default a fix that terraform_plan shows would delete/replace a stateful resource (RDS, S3, EBS, a SQL database, …) is blocked at push to prevent data loss. Requires cloud credentials for the plan to run. Default: none (no stateful resource may be destroyed or replaced)."
+    description: "Terraform remediation: comma-separated resource addresses (or globs, or '*'/'all') allowed to be destroyed/replaced. By default a fix whose plan would delete/replace a stateful resource (RDS, S3, EBS, a SQL database, …) is blocked at push to prevent data loss. The plan is the redacted bundle a credentials job took (plan-bundle) and a verdict job judges; this job reads it and runs no terraform. Without a bundle the push gate reads the git diff instead. Default: none (no stateful resource may be destroyed or replaced)."
     required: false
   allow_major_upgrade:
     description: "Terraform remediation: comma-separated providers/modules — by the name this repo uses (`aws`, a module call's name) or by source (`hashicorp/aws`, `terraform-aws-modules/s3-bucket/aws`), or globs, or '*'/'all' — whose version constraint may be moved ACROSS A MAJOR. By default a push whose diff crosses a provider or registry-module major is blocked, because a major renames arguments and removes blocks — the upgrade is real work, but it is not autonomous work. Widening a constraint so it FLOATS across majors (e.g. '>= 4.0') is always blocked and this input does not permit it. Default: none (no major crossing is permitted)."
@@ -205,6 +205,8 @@ inputs:
 outputs:
   result:
     description: "It's set when the run explicitly requests output and is required when output_schema is provided; use it to capture actionable output for the next workflow step."
+  pull-requests:
+    description: "JSON array of the pull requests this run opened, each `{\"number\", \"head_ref\", \"head_sha\"}` (`head_sha` is the commit the branch stood at when the run ended, null when the host does not say); `[]` when it opened none. A split workflow's verdict job reads it to judge the exact commit a pull request stands on, never a branch name. A change whose plan was deferred to the credentials job opens as a draft."
   findings-count:
     description: "Number of concerns the deterministic Terraform gate scan reported (post scope/severity filtering). The Action runs this scan itself before the agent starts, on the checkout the run was invoked on, at the configured `severity_threshold` and `scan_scope` — so every findings-* output is the same for the same tree and configuration, whatever the agent does. Unset when the checkout has no Terraform or the scan could not run; '0' when the scan came back clean — so a workflow gate can tell 'clean' from 'not scanned'."
   findings-new-count:

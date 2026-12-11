@@ -173,6 +173,7 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
       url: data.html_url,
       title: data.title,
       head: data.head.ref,
+      headSha: typeof data.head.sha === "string" ? data.head.sha : undefined,
       base: data.base.ref,
       nodeId:
         typeof data.node_id === "string" && data.node_id.length > 0 ? data.node_id : undefined,
@@ -223,11 +224,13 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
 
   /** A commit status on the head commit, named `arkwarden/<name>`, as a required status check refers to it. */
   async setStatus(number: number, status: NewStatus): Promise<void> {
-    const pr = await this.getPullRequest(number);
-    if (pr.headSha === undefined) throw new Error(`pull request ${number} has no head commit`);
+    // a verdict that names its commit is posted on that commit and never on whatever the head
+    // is by now: a push between the verdict and the post must not carry it to unreviewed code
+    const sha = status.commitSha ?? (await this.getPullRequest(number)).headSha;
+    if (sha === undefined) throw new Error(`pull request ${number} has no head commit`);
     await this.octokit.rest.repos.createCommitStatus({
       ...this.coords,
-      sha: pr.headSha,
+      sha,
       state: STATES[status.state],
       context: `arkwarden/${status.name}`,
       description: status.description.slice(0, DESCRIPTION_LIMIT),

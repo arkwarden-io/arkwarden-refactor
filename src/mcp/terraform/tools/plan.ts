@@ -1,7 +1,9 @@
-import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
-import { isGuardedModeName, partitionStatefulDestroy, runMode } from "#app/mcp/guardrails";
+import { isGuardedModeName, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -9,16 +11,19 @@ import { redactForModel } from "#app/mcp/terraform/egressRedaction";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
-  aggregatePlans,
-  classifyDestructive,
   comparePlanStability,
-  computeBlastRadius,
   isPureMovePlan,
   type PlanSummary,
   parseTerraformPlanFile,
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
+import {
+  bundleBindingProblem,
+  bundleRootFacts,
+  parsePlanBundle,
+} from "#app/mcp/terraform/planBundle";
+import { judgePlans } from "#app/mcp/terraform/planJudgement";
 import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
 import {
   planTreeFingerprint,
@@ -26,13 +31,13 @@ import {
   workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { runTfAsync } from "#app/mcp/terraform/subprocess";
+import { run, runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { skipResult } from "#app/mcp/terraform/types";
 import { noteModulesFetched } from "#app/mcp/thirdPartyText";
 import { FEDERATION_ENV_NAMES } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
-import { readRawEnv } from "#app/utils/processEnv";
+import { actionEnv, readRawEnv, runnerEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
@@ -51,6 +56,10 @@ interface RootPlanOutcome {
    * attribute NAMES only (see [[capturePlanPairs]]). Absent when the saved plan
    * could not be read back. */
   pairs?: PairAnalysis | undefined;
+  /** the saved plan as `terraform show -json`, RAW (unredacted, values and all). Only
+   * set when the caller asked for it; absent when the saved plan could not be read back.
+   * The one consumer ([[planBundle]]) redacts it before anything is written. */
+  planJson?: string | undefined;
 }
 
 /**
@@ -71,7 +80,10 @@ interface RootPlanOutcome {
  * WHAT SURVIVES. Only the `PairAnalysis` — addresses, attribute NAMES that could
  * not be compared, counts. The plan file itself is deleted immediately and its
  * values are never stored, which is what keeps the b.4 promise that a supplied
- * credential and the plan's detail are consumed at runtime.
+ * credential and the plan's detail are consumed at runtime. The one exception is a
+ * caller that asks for the document itself (`keepPlanJson`, the plan-bundle job,
+ * which holds the credentials by design): the plan file is still deleted at once,
+ * and that caller redacts the text before it writes anything.
  *
  * BEST EFFORT. A failed `show`, an unreadable file or malformed JSON (the parser
  * throws on that deliberately) yields no pairs, and the proof degrades to the
@@ -81,13 +93,18 @@ async function capturePlanPairs(
   absDir: string,
   planFile: string,
   creds: Record<string, string>,
-): Promise<PairAnalysis | undefined> {
+): Promise<{ pairs: PairAnalysis | undefined; json: string | undefined }> {
   try {
     const shown = await runTfAsync(["show", "-json", planFile], absDir, creds);
-    if (shown.status !== 0 || !shown.stdout.trim()) return undefined;
-    return analysePlanPairs(parseTerraformPlanFile(shown.stdout).resourceChanges);
+    if (shown.status !== 0 || !shown.stdout.trim()) return { pairs: undefined, json: undefined };
+    const json = shown.stdout;
+    try {
+      return { pairs: analysePlanPairs(parseTerraformPlanFile(json).resourceChanges), json };
+    } catch {
+      return { pairs: undefined, json };
+    }
   } catch {
-    return undefined;
+    return { pairs: undefined, json: undefined };
   } finally {
     // the saved plan holds attribute VALUES — never leave it on the runner.
     rmSync(planFile, { force: true });
@@ -101,6 +118,7 @@ export async function planOneRoot(
   creds: Record<string, string>,
   tmpdir?: string,
   upgradeInit = false,
+  keepPlanJson = false,
 ): Promise<RootPlanOutcome> {
   // `terraform` when installed, else `tofu` (identical plan CLI, resolved by
   // runTfAsync) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
@@ -150,7 +168,8 @@ export async function planOneRoot(
     const shown = await runTfAsync(["show", "-no-color", planFile], absDir, creds);
     if (shown.status === 0 && shown.stdout.trim()) planText = shown.stdout.trim().slice(0, 12_000);
   }
-  const pairs = planFile ? await capturePlanPairs(absDir, planFile, creds) : undefined;
+  const captured = planFile ? await capturePlanPairs(absDir, planFile, creds) : undefined;
+  const pairs = captured?.pairs;
 
   // stability: re-plan once and compare (only when there's a change).
   let stable = true;
@@ -173,7 +192,15 @@ export async function planOneRoot(
     if (readable.status === 0 && readable.stdout.trim())
       planText = readable.stdout.trim().slice(0, 12_000);
   }
-  return { ran: true, summary, stable, stabilityReason, planText, pairs };
+  return {
+    ran: true,
+    summary,
+    stable,
+    stabilityReason,
+    planText,
+    pairs,
+    ...(keepPlanJson ? { planJson: captured?.json } : {}),
+  };
 }
 
 // env vars that signal a cloud provider credential is present — terraform plan
@@ -318,6 +345,50 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
       outcome: await runners.planOneRoot(r.absDir, creds, ctx.tmpdir, initUpgradeFor(ctx)),
     });
   }
+  return reportPlan(ctx, cwd, perRoot, "executed", cleanHeadCommit(cwd));
+}
+
+/**
+ * Everything that follows a plan: the per-root outcomes are aggregated, judged
+ * ([[judgePlans]]), RECORDED in the run's session for the push-time and proof gates,
+ * and turned into the tool's answer. The one path for both sources of a plan — one
+ * run here ("executed") and one a credentials job handed over ("bundle") — so the
+ * session and the answer are the same whichever it was.
+ */
+/**
+ * A gitignored path Terraform reads: configuration, variable files, the lock file and the
+ * modules `init` fetched. Ignored files are invisible to a plain `git status`, yet they feed a
+ * plan values no commit holds (`*.tfvars`, `*.auto.tfvars`, `*_override.tf`, `.terraform/modules`).
+ * Provider binaries and other `init` artefacts do not count.
+ */
+const IGNORED_TERRAFORM_INPUT =
+  /(?:^|\/)(?:[^/]+\.(?:tf|tf\.json|tfvars|tfvars\.json)|\.terraform\.lock\.hcl)$|(?:^|\/)\.terraform\/modules\//;
+
+/** HEAD when the working tree is exactly that commit; undefined when anything differs or git cannot say. */
+function cleanHeadCommit(cwd: string): string | undefined {
+  const status = run(
+    "git",
+    ["status", "--porcelain", "--ignored", "--untracked-files=all", "-z"],
+    cwd,
+  );
+  if (status.status !== 0) return undefined;
+  for (const entry of status.stdout.split("\0")) {
+    if (entry === "") continue;
+    // an ignored path is `!! path`; anything else listed is a change or an untracked file
+    if (!entry.startsWith("!! ") || IGNORED_TERRAFORM_INPUT.test(entry.slice(3))) return undefined;
+  }
+  const head = run("git", ["rev-parse", "HEAD"], cwd);
+  const sha = head.stdout.trim();
+  return head.status === 0 && sha ? sha : undefined;
+}
+
+async function reportPlan(
+  ctx: LocalToolContext,
+  cwd: string,
+  perRoot: { dir: string; outcome: RootPlanOutcome }[],
+  source: "executed" | "bundle",
+  commit: string | undefined,
+) {
   const ran = perRoot.filter((p) => p.outcome.ran);
   if (ran.length === 0) {
     // every root skipped — surface the first reason (e.g. not installed / init failed).
@@ -335,9 +406,11 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     summary: p.outcome.summary!,
     stable: p.outcome.stable!,
   }));
-  const agg = aggregatePlans(rootPlans);
-  const classified = classifyDestructive(agg.destructive);
-  const blastRadius = computeBlastRadius(agg.changed);
+  const allowReplace = ctx.payload.allowReplace ?? [];
+  const { agg, classified, blastRadius, blockedDestructive, escalationReasons } = judgePlans(
+    rootPlans,
+    allowReplace,
+  );
   // record the UNION across roots so the push-time destroy-block guardrail
   // blocks if ANY root would destroy/replace a stateful resource.
   const session = scanSessionOf(ctx.toolState);
@@ -352,11 +425,6 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // round-trip rather than discovering the block at push. `push_will_block`
   // is the same predicate the guardrail uses (guarded mode + uncovered
   // stateful destroy); read-only modes never push, so it is false there.
-  const allowReplace = ctx.payload.allowReplace ?? [];
-  const { blocked: blockedDestructive } = partitionStatefulDestroy(
-    classified.stateful,
-    allowReplace,
-  );
   const pushWillBlock = isGuardedModeName(runMode(ctx)) && blockedDestructive.length > 0;
   // record the blast tier + idempotency for the confidence label.
   session.lastBlastTier = blastRadius.tier;
@@ -421,6 +489,11 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // contemporaneous with it: a plan produced before terraform_provider_upgrade
   // ran describes the pre-migration configuration and proves nothing about it.
   session.planFollowedUpgradeDetection = session.upgradeIntent !== undefined;
+  // where this plan came from: a plan handed over by a credentials job cannot be re-run in this
+  // job, so once the tree moves on from it the push-time destroy gate reads the git diff instead
+  session.lastPlanFromBundle = source === "bundle";
+  if (commit === undefined) delete session.lastPlanCommit;
+  else session.lastPlanCommit = commit;
 
   // per-root human-readable plans, headed by root, for the PR <details>.
   const planTextParts = ran
@@ -435,19 +508,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     : undefined;
   const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome.stabilityReason;
 
-  // deterministic escalation to human review.
-  const escalationReasons: string[] = [];
-  if (blastRadius.tier === "high") {
-    escalationReasons.push(
-      `high blast radius (${blastRadius.resourceCount} resources / ${blastRadius.modules.length} modules)`,
-    );
-  }
-  if (classified.stateful.length > 0) {
-    escalationReasons.push(
-      `${classified.stateful.length} stateful resource(s) would be destroyed/replaced`,
-    );
-  }
-  if (!agg.idempotent) escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
+  // deterministic escalation to human review (the reasons come from judgePlans).
   // sticky: a later clean plan of an edited tree does not clear what an earlier one found
   session.escalation = {
     ...session.escalation,
@@ -508,11 +569,134 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   });
 }
 
+/** The largest bundle read: it is parsed whole, so one far beyond this is a hole, not a bundle. */
+const MAX_BUNDLE_BYTES = 256 * 1024 * 1024;
+
+/** the answer when no plan can be had in this job; one code, whatever the reason. */
+function planInCredentialsJob(why: string) {
+  return skipResult(
+    "plan_in_credentials_job",
+    "terraform_plan did not run terraform: in an Action run the plan is taken by a separate job that " +
+      "holds the cloud role (`plan-bundle`) and judged by a `plan-verdict` job, so this job holds no cloud " +
+      `credentials and plans nothing. ${why} The push-time destroy gate reads the git diff instead, and a ` +
+      "pull request opened from a run with no plan of its tree is a draft until the verdict job passes. " +
+      "Do not call terraform_plan again.",
+  );
+}
+
+/**
+ * `terraform_plan` in an Action run. It NEVER executes terraform, whatever credentials
+ * are in the environment: a plan needs a cloud role, and the agent job must not hold one.
+ *
+ * What it can do is read the plan another job took. When the workflow supplied a plan
+ * bundle (`$ARKWARDEN_PLAN_BUNDLE_PATH`, written by `plan-bundle` in the credentials
+ * job) AND the bundle was taken of this very checkout (same commit, same tree
+ * fingerprint), it fills the same session fields a plan run here would and returns the
+ * same answer, without `plan_text` (the bundle carries redacted structure, not the
+ * rendered plan). Otherwise it skips with `plan_in_credentials_job` and records nothing:
+ * a bundle of other code says nothing about this code, and an earlier plan's facts are
+ * left as they were.
+ *
+ * No outsider-text or untrusted-tree refusal applies: nothing from the tree is executed
+ * and nothing is read from it but the files the fingerprint covers.
+ */
+async function runPlanFromBundle(ctx: LocalToolContext) {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  const configured = actionEnv.ARKWARDEN_PLAN_BUNDLE_PATH;
+  if (!configured) return planInCredentialsJob("No plan bundle was supplied to this job.");
+  let bundle: ReturnType<typeof parsePlanBundle>;
+  try {
+    bundle = parsePlanBundle(readAuthenticatedBundle(ctx, cwd, configured));
+  } catch (error) {
+    // the kind of problem only: a parser message can quote the document
+    const why =
+      error instanceof SyntaxError ? "the plan bundle is not valid JSON" : errorMessage(error);
+    return planInCredentialsJob(`The plan bundle could not be used (${why}).`);
+  }
+  const head = run("git", ["rev-parse", "HEAD"], cwd);
+  const binding = bundleBindingProblem(bundle, {
+    sha: head.status === 0 && head.stdout.trim() ? head.stdout.trim() : undefined,
+    fingerprint: planTreeFingerprint(cwd),
+  });
+  if (binding !== undefined)
+    return planInCredentialsJob(`The plan bundle does not apply: ${binding}.`);
+
+  const perRoot: { dir: string; outcome: RootPlanOutcome }[] = bundle.roots.map((root) => ({
+    dir: root.dir,
+    outcome: { ran: true, ...bundleRootFacts(root) },
+  }));
+  // a root the working tree has and the bundle does not is a root nobody planned: say so, so the
+  // push-time gate reads the git diff for it
+  for (const r of resolveRoots(cwd)) {
+    const dir = r.relDir || ".";
+    if (!perRoot.some((p) => p.dir === dir)) {
+      perRoot.push({ dir, outcome: { ran: false, skipReason: "not covered by the plan bundle" } });
+    }
+  }
+  return reportPlan(ctx, cwd, perRoot, "bundle", bundle.sha);
+}
+
+/** where the agent can write: a bundle found there could have been written by the agent itself. */
+function agentWritableRoots(ctx: LocalToolContext, cwd: string): string[] {
+  const roots: string[] = [];
+  for (const dir of [cwd, runnerEnv.GITHUB_WORKSPACE, ctx.tmpdir]) {
+    if (!dir) continue;
+    try {
+      roots.push(realpathSync(resolve(dir)));
+    } catch {
+      // a root that does not exist holds nothing
+    }
+  }
+  return roots;
+}
+
+/**
+ * The bundle's text, once it is known to be the file the credentials job produced: the
+ * path leads outside everything the agent can write, is a regular file (no symlink), and its
+ * bytes hash to the digest the workflow passed from the plan job
+ * (`ARKWARDEN_PLAN_BUNDLE_SHA256`). Without a digest nothing is read: a bundle the agent
+ * could have forged binds nothing. The bytes read are the bytes hashed, so the file cannot
+ * change between the check and the parse.
+ */
+function readAuthenticatedBundle(ctx: LocalToolContext, cwd: string, configured: string): string {
+  const expected = actionEnv.ARKWARDEN_PLAN_BUNDLE_SHA256?.trim().toLowerCase();
+  if (!expected || !/^[0-9a-f]{64}$/.test(expected)) {
+    throw new Error("no sha256 digest of the plan bundle was supplied to verify it against");
+  }
+  const path = resolve(cwd, configured);
+  if (!lstatSync(path).isFile()) throw new Error("the plan bundle is not a regular file");
+  const real = realpathSync(path);
+  for (const root of agentWritableRoots(ctx, cwd)) {
+    if (real === root || real.startsWith(root.endsWith(sep) ? root : root + sep)) {
+      throw new Error("the plan bundle sits where the agent can write, so it cannot be trusted");
+    }
+  }
+  const bytes = readFileSync(real);
+  if (bytes.length > MAX_BUNDLE_BYTES) throw new Error("the plan bundle is far too large");
+  if (createHash("sha256").update(bytes).digest("hex") !== expected) {
+    throw new Error("the plan bundle does not match the digest the plan job reported");
+  }
+  return bytes.toString("utf8");
+}
+
+/**
+ * The plan for this run: executed here when the surface is a local session on a tree its
+ * operator trusts (`planExecutes`, set only by the local server), read from a bundle
+ * otherwise. Absent the flag, nothing is executed.
+ */
+export async function runPlanForRun(ctx: LocalToolContext, runners?: PlanRunners) {
+  return ctx.planExecutes === true ? runPlan(ctx, runners) : runPlanFromBundle(ctx);
+}
+
 export function TerraformPlanTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_plan",
     description:
-      "Run `terraform plan` and report the planned change summary (resources to add / change / destroy), " +
+      "Report the planned change of the tree: in a local session (`--trust-tree`) it RUNS `terraform plan`; in an " +
+      "Action run it NEVER runs terraform (the job holds no cloud credentials) and reads the plan bundle a separate " +
+      "credentials job took of this exact commit and tree, answering the same fields without `plan_text`, or skipping " +
+      "with `plan_in_credentials_job` when there is none (the skip is final: do not call it again; the " +
+      "pull request opens as a draft and a verdict job judges the plan). What it reports: the planned change summary (resources to add / change / destroy), " +
       "any resource that would be DESTROYED or REPLACED, a blast-radius score (how much the fix touches), " +
       "and a plan-stability check (a second plan must match the first — a perpetual-diff smell otherwise). " +
       "Opt-in and degrades green — it auto-skips (returns `ran: false`, never fails the run) when no cloud " +
@@ -530,6 +714,6 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
       "zero add/change/destroy) — if a modularization PR's plan is NOT refactor_safe, fix the moved blocks " +
       "rather than accepting resource churn.",
     parameters: TerraformPlanParams,
-    execute: execute(async () => runPlan(ctx)),
+    execute: execute(async () => runPlanForRun(ctx)),
   });
 }

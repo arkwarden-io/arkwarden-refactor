@@ -332,7 +332,7 @@ Lead with the proposed-unproven banner (§1), then:
 - **Provenance** — the module \`source\` + the **exact pinned version**.
 - It is asserted as **nothing more than a proposal** — "review the plan yourself."
 
-When read-only state IS supplied (opt-in), REPLACE this section with **\`## Reviewed plan delta\`**: the \`terraform_plan\` output (collapsed), reviewed — the change is then proven by the plan, not by equivalence. The supplied credential and the plan output are consumed at runtime and never stored.
+When a plan bundle of this exact tree was supplied (a credentials job took it; this job runs no terraform), REPLACE this section with **\`## Reviewed plan delta\`**: the \`terraform_plan\` output (collapsed), reviewed — the change is then proven by the plan, not by equivalence. The bundle is redacted and no credential reaches this job.
 
 #### 4c. \`## Plan proof\` (a fold — built ONLY from \`terraform_fold_for_each\`)
 

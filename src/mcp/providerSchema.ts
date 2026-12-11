@@ -284,7 +284,7 @@ export function TerraformProviderSchemaTool(ctx: LocalToolContext) {
       "`blocks`, plus `deprecated` — settable arguments the provider still accepts but has marked for " +
       "removal, which a fix should not introduce; " +
       "when you pass `args`, it reports which are `unknown` (would break `plan`). Requires the dir " +
-      "to be `terraform init`-ed (run `terraform_validate`/`terraform_plan` first); degrades green " +
+      "to be `terraform init`-ed (run `terraform_validate` first); degrades green " +
       "(`ok: false`) when terraform isn't installed or the schema isn't available. Read per Terraform root; cached until a root's init changes.",
     parameters: TerraformProviderSchemaParams,
     execute: execute(async ({ resource_type, args }) => {
@@ -295,7 +295,7 @@ export function TerraformProviderSchemaTool(ctx: LocalToolContext) {
           ok: false,
           code: "schema_unavailable",
           detail:
-            "provider schema unavailable — run terraform_validate/terraform_plan first to init the dir, or terraform isn't installed.",
+            "provider schema unavailable — run terraform_validate first to init the dir, or terraform isn't installed.",
         };
       }
       const res = schema.get(resource_type);

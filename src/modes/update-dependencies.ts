@@ -33,7 +33,7 @@ This mode turns the version-currency ADVISORY into action: it bumps stale/unpinn
 
 6. **prove safety**:
    - config-preserving → \`${t("terraform_equivalence_check")}\` is the proof (\`equivalent: true\`).
-   - behaviour-affecting → call \`${t("terraform_plan")}\` when cloud credentials are present and attach the **reviewed plan delta** as the proof; treat \`has_destroy_or_replace\`/\`stateful_destructive\` exactly as Remediate (a stateful destroy/replace is hard-blocked at push unless \`allow_replace\` covers that address — abandon otherwise). With NO creds, do not guess: ship the PR labelled \`proposed-unproven\` (exactly that name, \`${t("add_labels")}\`) with the proposed-unproven banner, stating the major bump ALTERS behaviour and the plan must be reviewed.
+   - behaviour-affecting → call \`${t("terraform_plan")}\` once and attach the **reviewed plan delta** it reports as the proof (it never runs terraform in this job); treat \`has_destroy_or_replace\`/\`stateful_destructive\` exactly as Remediate (a stateful destroy/replace is hard-blocked at push unless \`allow_replace\` covers that address — abandon otherwise). When it skips with \`plan_in_credentials_job\` (final), do not guess: ship the PR labelled \`proposed-unproven\` (exactly that name, \`${t("add_labels")}\`) with the proposed-unproven banner, stating the major bump ALTERS behaviour and the plan must be reviewed.
    - record either proof with \`${t("terraform_emit_evidence")}\`.
 
 7. **keep module tests consistent** (only if the bump changed a local module's interface): \`${t("terraform_module_tests")}\` — update the drifting \`examples/\`/tests, never weaken an assertion.

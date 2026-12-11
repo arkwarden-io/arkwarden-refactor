@@ -1,6 +1,6 @@
 # Configuring ArkWarden
 
-How to shape a run: modes, scoping, cloud credentials & the plan-only OIDC role, BYOK, SARIF
+How to shape a run: modes, scoping, the plan in a separate credentials job (the agent job holds no cloud credentials), BYOK, SARIF
 reporting, the `.arkwarden.yml`/`.arkwarden.json` repo config, scheduling & PR-flood control, and
 modules.
 
@@ -157,7 +157,8 @@ access — ArkWarden only consumes output another tool produced):
   validated and size-capped (32 MiB), compared as data and never executed; one that cannot be used is
   named in the result and the heuristic carries on.
 - `ARKWARDEN_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
-  DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
+  DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials. Drift needs
+  it: the agent never plans live state, and with none the run is inconclusive.
   Hand it a **redacted** plan: produce it in the job that holds the cloud role, run
   `arkwarden-refactor redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
   that runs the agent (the raw plan never leaves the credentialed job). With a `naming:` block, the cloud-name
@@ -168,6 +169,12 @@ access — ArkWarden only consumes output another tool produced):
   See
   [`examples/drift-detect.yml`](../examples/drift-detect.yml) and the
   [security model](security-model.md).
+
+- `ARKWARDEN_PLAN_BUNDLE_PATH` and `ARKWARDEN_PLAN_BUNDLE_SHA256` — the file `arkwarden-refactor plan-bundle` wrote
+  in a credentials job, and the sha256 that job reported (pass it as a job output, not through the artifact).
+  `terraform_plan` in the agent job reads the bundle, from outside the workspace and the agent's writable
+  directories, when it was taken of this exact commit and tree; otherwise it skips with
+  `plan_in_credentials_job`. See [`examples/remediate-advanced.yml`](../examples/remediate-advanced.yml).
 
 ## Cloud OIDC audience
 

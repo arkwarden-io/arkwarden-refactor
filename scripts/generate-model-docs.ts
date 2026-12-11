@@ -140,41 +140,41 @@ export function renderModelDocs(): string {
   lines.push("through OpenCode's `amazon-bedrock` / `google-vertex` provider.");
   lines.push("");
 
-  lines.push("### Amazon Bedrock without a stored key");
+  lines.push("### Amazon Bedrock authentication");
   lines.push("");
-  lines.push("Prefer short-lived AWS credentials from GitHub's OIDC token over a long-lived");
   lines.push(
-    "`AWS_BEARER_TOKEN_BEDROCK`. [`aws-actions/configure-aws-credentials`](https://github.com/aws-actions/configure-aws-credentials)",
-  );
-  lines.push("assumes an IAM role that trusts your repository and exports");
-  lines.push(
-    "`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, which the harness",
+    "A Bedrock model authenticates with `AWS_BEARER_TOKEN_BEDROCK` (an Amazon Bedrock API key),",
   );
   lines.push(
-    "reads as they are. Nothing is stored in GitHub, and the keys lapse with the job. The",
+    "kept in a repository secret and set on the Action step with `AWS_REGION` and `BEDROCK_MODEL_ID`.",
   );
-  lines.push("bearer token is the fallback for when you cannot assume a role.");
+  lines.push(
+    "**Do not log in to AWS in the job that runs the agent.** The agent job holds no cloud",
+  );
+  lines.push(
+    "credentials, and a run fails at start if its environment carries `AWS_ACCESS_KEY_ID`,",
+  );
+  lines.push("`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` or `AWS_ROLE_ARN`, as a");
+  lines.push(
+    "`aws-actions/configure-aws-credentials` step would leave. Terraform's AWS role belongs to a",
+  );
+  lines.push("separate credentials job (see `examples/remediate-advanced.yml`).");
   lines.push("");
   lines.push("```yaml");
   lines.push("permissions:");
   lines.push("  contents: read");
-  lines.push("  id-token: write # lets the job assume the AWS role");
   lines.push("steps:");
   lines.push("  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1");
-  lines.push(
-    "  - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4",
-  );
-  lines.push("    with:");
-  lines.push("      role-to-assume: arn:aws:iam::123456789012:role/arkwarden-bedrock");
-  lines.push("      aws-region: eu-west-2");
   lines.push("  - uses: arkwarden-io/arkwarden-refactor@v0.1");
   lines.push("    env:");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression in the generated YAML
+  lines.push("      AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}");
   lines.push("      AWS_REGION: eu-west-2");
   lines.push(`      BEDROCK_MODEL_ID: eu.anthropic.${exampleModelId}`);
   lines.push("```");
   lines.push("");
   lines.push(
-    "The role needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the",
+    "The key's identity needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the",
   );
   lines.push("model's inference profile and its underlying foundation models.");
   lines.push("");

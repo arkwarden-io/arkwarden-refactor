@@ -23,9 +23,15 @@ import { readGitBlobs, run } from "#app/mcp/terraform/subprocess";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { planTreeFingerprint, workingTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 
-/** read the `.tf`/`.tfvars` tree at a git ref into memory (the before-state).
- * Returns null when the ref or git is unavailable (degrade to "no baseline"). */
-export function readTreeAtRef(cwd: string, ref: string): SourceFile[] | null {
+/** read the `.tf`/`.tfvars` tree at a git ref into memory (the before-state), or the files
+ * ending in `suffixes` when a caller needs another set (the plan preflight reads every
+ * configuration dialect). Returns null when the ref or git is unavailable (degrade to
+ * "no baseline"). */
+export function readTreeAtRef(
+  cwd: string,
+  ref: string,
+  suffixes: readonly string[] = [".tf", ".tfvars"],
+): SourceFile[] | null {
   // `ls-tree` prints paths relative to `cwd` (and only the subtree under it), so
   // a run started in a subdirectory gets that subdirectory's own files. It also
   // names each blob, so the contents are read by object id, not by path: that
@@ -45,7 +51,7 @@ export function readTreeAtRef(cwd: string, ref: string): SourceFile[] | null {
       .trim()
       .replace(/\\/g, "/");
     if (type !== "blob" || !id) continue;
-    if (!path.endsWith(".tf") && !path.endsWith(".tfvars")) continue;
+    if (!suffixes.some((suffix) => path.endsWith(suffix))) continue;
     wanted.push({ path, id });
   }
   if (wanted.length === 0) return [];

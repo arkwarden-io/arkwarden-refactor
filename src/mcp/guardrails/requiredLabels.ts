@@ -97,3 +97,56 @@ export async function enforceRequiredPrLabels(
     );
   }
 }
+
+const CONVERT_TO_DRAFT =
+  "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { id } } }";
+
+/**
+ * Keep a pull request this run opened ready only while its head is exactly the commit the
+ * run's plan covered; take every other one back to a draft. A pull request opens ready only when
+ * a plan of the tree matched at that moment, and a push after that, or an edit the plan never saw,
+ * would leave a ready pull request on a tree nobody planned. Runs at the end of the run (see
+ * `persistRunArtifacts`).
+ *
+ * Each pull request is judged on its own, by the head GitHub reports for it now: it stays ready
+ * only when that head equals BOTH the head recorded when this run opened it (nothing was pushed
+ * to it since) AND the commit the last plan covered (`lastPlanCommit`). A head that moved, that
+ * differs, or that cannot be verified (nothing recorded, no plan commit, no answer from the
+ * host) is converted: fail closed. A pull request that is already a draft, or no longer open, is
+ * left alone; each is converted on its own and the failures are reported together. A mode the
+ * guardrails do not bind is not touched.
+ */
+export async function draftUnplannedPullRequests(ctx: GitHubWriteToolContext): Promise<void> {
+  const numbers = [...(ctx.toolState.createdPullRequests ?? [])];
+  if (numbers.length === 0 || !isGuardedMode(ctx)) return;
+  const planned = scanSessionOf(ctx.toolState).lastPlanCommit;
+  const coords = { owner: ctx.repo.owner, repo: ctx.repo.name };
+  const failures: string[] = [];
+  for (const number of numbers) {
+    const opened = ctx.toolState.createdPullRequestHeads?.get(number);
+    try {
+      let current: { draft?: boolean; state?: string; head?: { sha?: string }; node_id?: string };
+      try {
+        current = (await ctx.octokit.rest.pulls.get({ ...coords, pull_number: number })).data;
+      } catch (error) {
+        // the head cannot be verified: convert on the node id recorded at opening, if there is one
+        if (!opened?.nodeId) throw error;
+        current = { node_id: opened.nodeId };
+      }
+      if (current.draft === true || (current.state !== undefined && current.state !== "open")) {
+        continue;
+      }
+      const head = current.head?.sha;
+      if (head && planned && head === opened?.headSha && head === planned) continue;
+      await ctx.octokit.graphql(CONVERT_TO_DRAFT, { id: current.node_id });
+      log.info(`» #${number} converted to a draft: its head is not the commit a plan covered`);
+    } catch (error) {
+      failures.push(`#${number}: ${errorMessage(error)}`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `could not convert to a draft a pull request whose head has no plan (${failures.join("; ")}); review it as unplanned`,
+    );
+  }
+}

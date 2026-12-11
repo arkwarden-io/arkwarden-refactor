@@ -202,6 +202,21 @@ describe("GitHubClient", () => {
     expect((call.description as string).length).toBe(140);
   });
 
+  it("sets the status on the commit it is given and does not look the head up again", async () => {
+    const { client, rest } = setup();
+    await client.setStatus(7, {
+      name: "plan-verdict",
+      state: "success",
+      description: "ok",
+      commitSha: "cccc",
+    });
+    const call = (
+      rest.repos.createCommitStatus.mock.calls[0] as unknown as [Record<string, unknown>]
+    )[0];
+    expect(call).toMatchObject({ sha: "cccc", context: "arkwarden/plan-verdict" });
+    expect(rest.pulls.get).not.toHaveBeenCalled();
+  });
+
   it("does not map review threads yet", async () => {
     const { client } = setup();
     await expect(client.listThreads(7)).rejects.toBeInstanceOf(HostUnsupportedError);

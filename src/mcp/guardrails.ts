@@ -12,6 +12,7 @@
  *  - `guardrails/prCaps`: the per-run and cross-run PR caps and the duplicate-PR
  *    check.
  */
+
 export type { GuardrailContext } from "#app/mcp/guardrails/paths";
 export {
   assertNoVendoredModuleEdits,
@@ -47,6 +48,7 @@ export {
   recordRemediationPrOpened,
 } from "#app/mcp/guardrails/prCaps";
 export {
+  draftUnplannedPullRequests,
   enforceRequiredPrLabels,
   reapplyRequiredPrLabels,
 } from "#app/mcp/guardrails/requiredLabels";
@@ -64,5 +66,5 @@ export {
   assertRefactorProofExists,
   assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
-  partitionStatefulDestroy,
+  planDeferred,
 } from "#app/mcp/guardrails/terraformGates";

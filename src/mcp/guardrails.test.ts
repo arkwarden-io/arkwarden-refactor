@@ -110,6 +110,7 @@ import {
   enforceRemediationPaths,
   isEngineBranch,
   parseGitleaksReport,
+  planDeferred,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
@@ -674,6 +675,64 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       }) as unknown as ToolContext;
     const DB = 'resource "aws_db_instance" "main" {\n  engine = "postgres"\n}';
     const SG = 'resource "aws_security_group" "web" {\n  name = "x"\n}';
+
+    describe("a plan a credentials job handed over, once the tree has moved on", () => {
+      const handedOver = (fingerprint: string | undefined) =>
+        ({
+          toolState: {
+            selectedMode: REMEDIATE_MODE,
+            initialHead: { kind: "branch", name: "main" },
+            scanSession: {
+              lastPlanFromBundle: true,
+              plannedDestroy: statefulDestroy,
+              lastPlanFingerprint: fingerprint,
+            },
+          },
+          payload: { allowReplace: [] },
+        }) as unknown as ToolContext;
+
+      it("is no longer evidence: its stateful verdict is dropped and the diff answers", () => {
+        withTrees({ "sg.tf": SG }, { "sg.tf": SG });
+        // the agent fixed what the plan flagged and edited since; it cannot re-plan in this job
+        expect(() =>
+          assertNoBlockedDestroy(handedOver("fingerprint-of-an-earlier-tree")),
+        ).not.toThrow();
+      });
+
+      it("still blocks a stateful block the diff removes", () => {
+        withTrees({ "db.tf": DB }, { "db.tf": "" });
+        expect(() => assertNoBlockedDestroy(handedOver("fingerprint-of-an-earlier-tree"))).toThrow(
+          /aws_db_instance\.main/,
+        );
+      });
+
+      it("keeps standing when the tree is the one the plan described", () => {
+        expect(() => assertNoBlockedDestroy(handedOver(CURRENT_TREE))).toThrow(
+          /DESTROY or REPLACE 1 stateful/,
+        );
+      });
+    });
+
+    describe("planDeferred (a pull request with no plan of its tree opens as a draft)", () => {
+      const ctxOf = (mode: string | undefined, fingerprint: string | undefined) =>
+        ({
+          toolState: { selectedMode: mode, scanSession: { lastPlanFingerprint: fingerprint } },
+          payload: {},
+        }) as unknown as ToolContext;
+
+      it("is deferred in a guarded mode that took no plan, or one of an earlier tree", () => {
+        expect(planDeferred(ctxOf(REMEDIATE_MODE, undefined))).toBe(true);
+        expect(planDeferred(ctxOf(REMEDIATE_MODE, "fingerprint-of-an-earlier-tree"))).toBe(true);
+      });
+
+      it("is not deferred when a plan describes the tree being shipped", () => {
+        expect(planDeferred(ctxOf(REMEDIATE_MODE, CURRENT_TREE))).toBe(false);
+      });
+
+      it("is not deferred in a mode the guardrails do not bind", () => {
+        expect(planDeferred(ctxOf("TerraformCodeReview", undefined))).toBe(false);
+      });
+    });
 
     it("refuses deleting a stateful resource block", () => {
       withTrees({ "db.tf": DB, "sg.tf": SG }, { "db.tf": "", "sg.tf": SG });

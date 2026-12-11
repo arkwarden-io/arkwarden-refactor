@@ -1,14 +1,15 @@
 /**
  * Guard for the example workflows customers copy: the job that runs the agent
- * must not also hold cloud credentials.
+ * holds no cloud credentials, in any example.
  *
  * A job that assumes a cloud role leaves live session credentials in the
  * environment, and one with `id-token: write` lets anything that reaches the
  * engine mint an OIDC token for any audience. So an example that needs a cloud
  * role splits it out: a credentialed job plans and hands the agent job a
- * REDACTED plan (`arkwarden-refactor redact-plan`); the raw plan never leaves the
- * credentialed job. The one example that cannot split (the plan gate plans each
- * fix inside the run) says so in its header.
+ * REDACTED plan (`arkwarden-refactor redact-plan`, or the `plan-bundle` file the
+ * pull-request flow uses); the raw plan never leaves the credentialed job. The
+ * Action fails a run whose agent job holds a cloud credential, so no example
+ * is exempt.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +27,10 @@ interface Step {
   env?: Record<string, string>;
 }
 interface Job {
+  name?: string;
+  environment?: unknown;
+  env?: Record<string, string>;
+  outputs?: Record<string, string>;
   needs?: string | string[];
   permissions?: Record<string, string> | string;
   steps?: Step[];
@@ -36,19 +41,24 @@ interface Workflow {
   jobs?: Record<string, Job>;
 }
 
-const files: string[] = [];
+const files: string[] = [".github/workflows/arkwarden.yml"];
 for (const dir of ["examples", join("examples", "workflows")]) {
   for (const f of readdirSync(join(repoRoot, dir))) {
     if (f.endsWith(".yml")) files.push(join(dir, f).replace(/\\/g, "/"));
   }
 }
 
-/** Examples whose agent job keeps the cloud role, because the engine plans inside the run. */
-const SAME_JOB_BY_DESIGN = new Set(["examples/remediate-advanced.yml"]);
+/** Examples whose agent job keeps the cloud role. None: the engine no longer plans inside the run. */
+const SAME_JOB_BY_DESIGN = new Set<string>();
 
 const CLOUD_LOGIN =
   /^(aws-actions\/configure-aws-credentials|azure\/login|google-github-actions\/auth)@/;
-const AGENT = /^arkwarden-io\/arkwarden-refactor@/;
+// the published Action, or this repository's own checkout (`uses: $/`)
+const AGENT = /^(arkwarden-io\/arkwarden-refactor@|\$\/)/;
+
+/** every variable the Action refuses in an agent job's environment (see cloudCredentialGuard.ts) */
+const CLOUD_ENV =
+  /^(AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN|PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|SHARED_CREDENTIALS_FILE)|ARM_(CLIENT_|OIDC_|USE_OIDC|ACCESS_KEY|SAS_TOKEN)|AZURE_(CLIENT_|FEDERATED)|GOOGLE_(CREDENTIALS|APPLICATION_CREDENTIALS|OAUTH_ACCESS_TOKEN)|GOOGLE_CLOUD_KEYFILE_JSON|GCLOUD_KEYFILE_JSON|CLOUDSDK_AUTH)/;
 
 function load(file: string): { text: string; wf: Workflow } {
   const text = readFileSync(join(repoRoot, file), "utf8");
@@ -68,7 +78,7 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
     expect(files.length).toBeGreaterThan(25);
   });
 
-  it("never runs the agent in a job that logs in to a cloud, unless the header says why", () => {
+  it("never runs the agent in a job that logs in to a cloud", () => {
     for (const f of files) {
       const { text, wf } = load(f);
       for (const [name, job] of Object.entries(wf.jobs ?? {})) {
@@ -78,6 +88,25 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
           `${f} (job ${name}) logs in to a cloud in the agent's job`,
         ).toBe(true);
         expect(text, `${f} does not document the residual risk`).toContain("RESIDUAL RISK");
+      }
+    }
+  });
+
+  it("empties the same-job exemption list", () => {
+    expect([...SAME_JOB_BY_DESIGN]).toEqual([]);
+  });
+
+  it("puts no cloud credential variable in an agent job's environment", () => {
+    for (const f of files) {
+      const { wf } = load(f);
+      for (const [name, job] of Object.entries(wf.jobs ?? {})) {
+        if (!hasUse(job, AGENT)) continue;
+        const envs = [job.env, ...(job.steps ?? []).map((st) => st.env)];
+        for (const env of envs) {
+          for (const key of Object.keys(env ?? {})) {
+            expect(key, `${f} (job ${name}) sets ${key} in an agent job`).not.toMatch(CLOUD_ENV);
+          }
+        }
       }
     }
   });
@@ -95,6 +124,104 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
         );
       }
     }
+  });
+
+  describe("remediate-advanced.yml: agent, plan and verdict in separate jobs", () => {
+    const { wf, text } = load("examples/remediate-advanced.yml");
+    const jobs = wf.jobs ?? {};
+    const planName = Object.keys(jobs).find((n) => hasUse(jobs[n] as Job, CLOUD_LOGIN)) as string;
+    const plan = jobs[planName] as Job;
+    const verdictName = Object.keys(jobs).find((n) =>
+      (jobs[n]?.steps ?? []).some((st) => /plan-verdict/.test(st.run ?? "")),
+    ) as string;
+    const verdict = jobs[verdictName] as Job;
+    const agentNames = Object.keys(jobs).filter((n) => hasUse(jobs[n] as Job, AGENT));
+
+    it("has an agent job, an approved plan job and a verdict job, in that order", () => {
+      expect(planName).toBeDefined();
+      expect(verdictName).toBeDefined();
+      expect(agentNames).not.toContain(planName);
+      expect(agentNames).not.toContain(verdictName);
+      const first = agentNames[0] as string;
+      expect(String(jobs[first]?.outputs?.["pull-requests"])).toContain("pull-requests");
+      expect(plan.needs).toContain(first);
+      expect(verdict.needs).toContain(planName);
+    });
+
+    it("holds no workflow-wide permissions", () => {
+      expect(wf.permissions).toEqual({});
+    });
+
+    it("gives the plan job an environment (required reviewers) and the id-token", () => {
+      expect(plan.environment).toBeTruthy();
+      expect(idToken(wf, plan)).toBe("write");
+      expect(text).toContain("required reviewers");
+    });
+
+    it("plans the exact head commit from the pull-requests output, never a branch", () => {
+      const checkout = (plan.steps ?? []).find((st) => /^actions\/checkout@/.test(st.uses ?? ""));
+      const ref = String(checkout?.with?.ref);
+      expect(ref).toContain("pull-requests");
+      expect(ref).toContain("head_sha");
+      expect(ref).not.toContain("head_ref");
+    });
+
+    it("fetches the pinned tarball, then preflights, before the role is assumed; bundles after", () => {
+      const steps = plan.steps ?? [];
+      const login = steps.findIndex((st) => CLOUD_LOGIN.test(st.uses ?? ""));
+      const verify = steps.findIndex((st) => /sha512sum|openssl dgst -sha512/.test(st.run ?? ""));
+      const preflight = steps.findIndex((st) => /plan-preflight/.test(st.run ?? ""));
+      const bundle = steps.findIndex((st) => /plan-bundle/.test(st.run ?? ""));
+      expect(verify, "no digest check").toBeGreaterThan(-1);
+      expect(steps[verify]?.env?.ARKWARDEN_CLI_INTEGRITY).toMatch(/^sha512-/);
+      expect(verify).toBeLessThan(login);
+      expect(preflight).toBeGreaterThan(verify);
+      expect(preflight, "preflight runs before the role is assumed").toBeLessThan(login);
+      expect(bundle).toBeGreaterThan(login);
+      for (const st of steps.slice(login)) {
+        expect(st.run ?? "", "npm runs after the login").not.toMatch(/\bnpm\b|\bnpx\b/);
+      }
+      expect(steps[bundle]?.run).toContain("--trust-tree");
+    });
+
+    it("uploads only the bundle and reports its digest as a job output", () => {
+      const steps = plan.steps ?? [];
+      const upload = steps.find((st) => /^actions\/upload-artifact@/.test(st.uses ?? ""));
+      expect(String(upload?.with?.path)).toMatch(/bundle\.json$/);
+      expect(String(upload?.with?.path)).not.toMatch(/plan\.(raw|out)/);
+      expect(plan.outputs?.["bundle-sha256"]).toContain("bundle-sha256");
+    });
+
+    it("runs no model in the plan job and no cloud role in the verdict job", () => {
+      expect(hasUse(plan, AGENT)).toBe(false);
+      expect(hasUse(verdict, AGENT)).toBe(false);
+      expect(hasUse(verdict, CLOUD_LOGIN)).toBe(false);
+    });
+
+    it("gives the verdict job no id-token and only the writes it posts with", () => {
+      expect(idToken(wf, verdict)).toBeUndefined();
+      expect(verdict.permissions).toEqual({ "pull-requests": "write", statuses: "write" });
+    });
+
+    it("judges the bundle against the commit and the digest, and posts", () => {
+      const run = (verdict.steps ?? []).map((st) => st.run ?? "").join("\n");
+      for (const flag of ["--expect-sha ", "--expect-sha256 ", "--post", "--mark-ready"]) {
+        expect(run).toContain(flag);
+      }
+      const step = (verdict.steps ?? []).find((st) => /plan-verdict/.test(st.run ?? ""));
+      expect(String(step?.env?.BUNDLE_SHA256)).toContain("needs.plan.outputs.bundle-sha256");
+    });
+
+    it("keeps the opt-in repair run credential-free, with the bundle outside the workspace", () => {
+      const repair = Object.values(jobs).find((j) => /RefreshRemediation/.test(JSON.stringify(j)));
+      expect(repair).toBeDefined();
+      expect(hasUse(repair as Job, CLOUD_LOGIN)).toBe(false);
+      expect(idToken(wf, repair as Job)).toBeUndefined();
+      const step = (repair as Job).steps?.find((st) => AGENT.test(st.uses ?? ""));
+      expect(String(step?.env?.ARKWARDEN_PLAN_BUNDLE_PATH)).toContain("runner.temp");
+      expect(String(step?.env?.ARKWARDEN_PLAN_BUNDLE_SHA256)).toContain("bundle-sha256");
+      expect(String((repair as Job).if)).toContain("ARKWARDEN_REPAIR_FAILED_PLAN");
+    });
   });
 
   describe("drift-detect.yml", () => {

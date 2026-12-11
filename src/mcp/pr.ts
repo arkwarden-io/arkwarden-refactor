@@ -12,6 +12,7 @@ import {
   assertUnderPrCap,
   changedFilesSinceRunStart,
   enforceRequiredPrLabels,
+  planDeferred,
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
   recordRemediationPrOpened,
@@ -247,13 +248,16 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         // a host that takes labels with the create call gets them there; enforceRequiredPrLabels
         // below still verifies them (adding one that is already on changes nothing)
         const requiredLabels = writer.capabilities.prLabelsOnCreate ? requiredPrLabels(ctx) : [];
+        // a change whose plan was not taken here (the agent job holds no cloud credential) opens
+        // as a draft, whatever the model asked for: the verdict job takes it out of draft
+        const draft = params.draft === true || planDeferred(ctx);
         const result = await writer.createPullRequest({
           // title bypasses buildPrBodyWithFooter, so redact it on its own (LLM02).
           title: redactSecrets(params.title),
           body: bodyWithFooter,
           head: currentBranch,
           base,
-          draft: params.draft ?? false,
+          draft,
           labels: requiredLabels,
         });
         log.info(`» created pull request #${result.number} (id ${result.id})`);
@@ -263,6 +267,12 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         recordCreatedTarget(ctx, result.number);
         ctx.toolState.createdPullRequests ??= new Set();
         ctx.toolState.createdPullRequests.add(result.number);
+        ctx.toolState.createdPullRequestHeads ??= new Map();
+        ctx.toolState.createdPullRequestHeads.set(result.number, {
+          headRef: result.head,
+          headSha: result.headSha,
+          nodeId: result.nodeId,
+        });
 
         // the labels the run's own evidence requires (needs-human, proposed-unproven) are put on
         // by the engine, not left to the model; a PR that cannot carry them is closed again
@@ -297,6 +307,7 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
           title: result.title,
           head: result.head,
           base: result.base,
+          draft,
         };
       }),
     ),

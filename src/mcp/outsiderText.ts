@@ -129,7 +129,7 @@ async function isTrustedAuthor(
   return root !== undefined && (await isTrustedAuthor(run, root));
 }
 
-function isEngineBot(login: string): boolean {
+export function isEngineBot(login: string): boolean {
   return isArkwarden(login) || login.replace("[bot]", "") === WORKFLOW_TOKEN_BOT;
 }
 

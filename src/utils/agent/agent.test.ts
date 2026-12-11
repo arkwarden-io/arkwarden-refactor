@@ -111,11 +111,11 @@ describe("resolveAgent", () => {
       );
     });
 
-    it("accepts AWS access keys as auth", () => {
+    it("does not take AWS access keys as Bedrock auth", () => {
       process.env.AWS_ACCESS_KEY_ID = "AKIA-test";
       process.env.AWS_SECRET_ACCESS_KEY = "secret-test";
       process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe("claude");
+      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).not.toBe("claude");
     });
 
     it("ARKWARDEN_AGENT override wins over Anthropic auto-routing", () => {

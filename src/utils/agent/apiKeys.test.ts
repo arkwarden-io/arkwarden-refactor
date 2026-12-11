@@ -178,12 +178,20 @@ describe("validateAgentApiKey — Bedrock routing", () => {
     expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).not.toThrow();
   });
 
-  it("passes with AWS access keys + region + model id", () => {
+  it("rejects AWS access keys as Bedrock auth and points at the bearer token", () => {
     process.env.AWS_ACCESS_KEY_ID = "AKIA-test";
     process.env.AWS_SECRET_ACCESS_KEY = "secret-test";
     process.env.AWS_REGION = "eu-west-2";
     process.env.BEDROCK_MODEL_ID = "amazon.nova-pro-v1:0";
-    expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).not.toThrow();
+    let message = "";
+    try {
+      validateAgentApiKey({ ...params, model: "bedrock/byok" });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("AWS_BEARER_TOKEN_BEDROCK");
+    expect(message).not.toContain("may be substituted");
+    expect(message).not.toContain("or AWS_ACCESS_KEY_ID");
   });
 
   it("throws when BEDROCK_MODEL_ID is missing", () => {
@@ -367,12 +375,12 @@ describe("validateAgentApiKey — Bedrock auth shape edge cases", () => {
     name,
   };
 
-  it("treats an access key without its secret as missing auth", () => {
+  it("treats an access key without a bearer token as missing auth", () => {
     process.env.AWS_ACCESS_KEY_ID = "AKIA-test";
     process.env.AWS_REGION = "eu-west-2";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
     expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).toThrow(
-      "AWS_BEARER_TOKEN_BEDROCK (or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY)",
+      "Bedrock model selected but required configuration is missing: AWS_BEARER_TOKEN_BEDROCK.",
     );
   });
 

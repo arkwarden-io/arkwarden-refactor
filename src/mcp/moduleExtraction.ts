@@ -902,7 +902,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "INDISTINGUISHABLE means the detector could not separate the two at all — raise that as an open " +
       "question for the reviewer instead of presenting the pick as considered. Then PROVE behaviour-equivalence with " +
       "`terraform_equivalence_check` (keys-free — zero uncovered moves, resource set + argument names " +
-      "preserved, validate + fmt clean) and, when cloud creds are present, corroborate with " +
+      "preserved, validate + fmt clean) and, when a plan bundle was supplied, corroborate with " +
       "`terraform_plan` (`refactor_safe: true`). A missing required variable is a PR question for the " +
       "reviewer, never a guessed value. Every candidate also carries `unmapped_attributes` — arguments the " +
       "cluster SETS that the module does not, which adopting it would silently drop (`null` means the module " +
@@ -954,7 +954,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
         note:
           candidates.length === 0
             ? "no extraction-worthy resource clusters found (root files with ≥3 related raw resources, and no smaller group exactly duplicating an existing module)"
-            : "prove any refactor with terraform_equivalence_check (keys-free; every candidate's `expected_moves` must all be present) and, when cloud creds exist, terraform_plan (refactor_safe must be true)",
+            : "prove any refactor with terraform_equivalence_check (keys-free; every candidate's `expected_moves` must all be present) and, when a plan bundle was supplied, terraform_plan (refactor_safe must be true)",
         // Both lists are capped, and a full page must not read as a complete
         // one — "nothing else was found" and "we stopped looking" are different
         // answers, and only one of them means the tree is clean.

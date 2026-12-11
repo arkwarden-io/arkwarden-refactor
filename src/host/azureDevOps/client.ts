@@ -301,6 +301,7 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
       title: str(created.title) || pullRequest.title,
       head: branchName(str(created.sourceRefName)) || pullRequest.head,
       base: branchName(str(created.targetRefName)) || pullRequest.base,
+      headSha: undefined,
       nodeId: undefined,
     };
   }

@@ -206,7 +206,22 @@ that leaves out the hosts a push or a publish goes to: `github.com` and `pypi.or
 text injected into the agent could steer the shell to push the checkout or publish a package with a token the
 attacker supplies. Only the workflow's `shell_network_restore` input puts either back, never a file in the checkout.
 
-**Evidence.** `test/crossagent/tokenExfil.ts`, `test/crossagent/fsExfil.ts`,
+Cloud credentials are kept out of the agent job altogether: a run **fails at start** when its environment
+carries one (AWS access keys, a role or profile, `ARM_*`/`AZURE_*` client credentials, `GOOGLE_*` credential
+files; a Bedrock model uses `AWS_BEARER_TOKEN_BEDROCK` instead), and `terraform_plan` never runs terraform in an
+Action run. A plan is taken in a separate credentials job (an environment with required reviewers, the exact head
+commit, a preflight that refuses a new `data "external"`, provider source or module source but does not read
+backend configuration) and reaches the agent only as a redacted bundle authenticated by a digest the plan job reported; a
+deterministic verdict job judges it, and pull requests in guarded modes stay drafts until it passes
+([`src/utils/run/cloudCredentialGuard.ts`](src/utils/run/cloudCredentialGuard.ts),
+[`src/commands/planPreflight.ts`](src/commands/planPreflight.ts),
+[`src/commands/planBundle.ts`](src/commands/planBundle.ts),
+[`src/commands/planVerdict.ts`](src/commands/planVerdict.ts)). The cost: a forced replacement without a
+deleted block is caught by the verdict after the push rather than before it.
+
+**Evidence.** `test/exampleWorkflowSplit.test.ts` (no example's agent job logs in to a cloud or sets a cloud
+credential; the plan job pins the commit and has an environment; the verdict job has no `id-token`),
+`src/utils/run/cloudCredentialGuard.test.ts`, `test/crossagent/tokenExfil.ts`, `test/crossagent/fsExfil.ts`,
 `test/adhoc/askpassIntercept.ts`, `test/adhoc/requirementsTxtAttack.ts`. `src/utils/github/token.ts`
 is one of the security-critical modules under mutation testing.
 

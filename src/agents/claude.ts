@@ -1844,7 +1844,7 @@ export const claude = agent({
     //
     // bedrock route: claude-code reads `CLAUDE_CODE_USE_BEDROCK=1` to switch
     // its provider implementation from the direct Anthropic API to Bedrock.
-    // AWS_BEARER_TOKEN_BEDROCK / AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY +
+    // AWS_BEARER_TOKEN_BEDROCK +
     // AWS_REGION are already in process.env from the workflow's `env:` block.
     // see https://docs.claude.com/en/docs/claude-code/amazon-bedrock.
     //

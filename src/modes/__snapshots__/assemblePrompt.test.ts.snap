@@ -79,7 +79,6 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
       "arkwarden_detect_plan_drift",
       "arkwarden_report_progress",
       "arkwarden_set_output",
-      "arkwarden_terraform_plan",
     ],
   },
   "Fix": {
@@ -501,7 +500,6 @@ exports[`assemblePrompt — outline snapshot per built-in mode > tool references
     "mcp__arkwarden__detect_plan_drift",
     "mcp__arkwarden__report_progress",
     "mcp__arkwarden__set_output",
-    "mcp__arkwarden__terraform_plan",
   ],
   "Fix": [
     "mcp__arkwarden__checkout_pr",

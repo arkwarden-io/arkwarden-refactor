@@ -347,8 +347,8 @@ unpinned. Turn its rows into upgrade PRs under this contract:
   behavioural fix; a bump PR must read as "only the constraint changed".
 - **Minor/patch bumps** (`outdated` with `majors_behind: 0`) may proceed
   autonomously: update the `version` constraint to admit `newest_satisfying` →
-  `latest`, then prove it with `terraform_validate` (and `terraform_plan` when
-  credentials exist).
+  `latest`, then prove it with `terraform_validate` (and `terraform_plan` when a
+  plan bundle was supplied).
 - **Major bumps** (`majors_behind > 0`) mean the provider/module interface may
   have changed — apply only with the `needs-human` label, and consult
   `terraform_module_interface` / `terraform_provider_schema` for what moved.

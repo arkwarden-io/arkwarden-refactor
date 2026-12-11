@@ -18,6 +18,7 @@ import {
   parseTerraformPlanJson,
   type RootPlan,
   resourceTypeOf,
+  summaryFromPlanFile,
 } from "#app/mcp/terraform/plan";
 
 describe("aggregatePlans (multi-root plan aggregation)", () => {
@@ -545,5 +546,101 @@ describe("parseTerraformPlanFile (plan file JSON)", () => {
       expect(isNoOpPlan(parseTerraformPlanFile(empty))).toBe(true);
       expect(movedAddresses(parseTerraformPlanFile(empty))).toEqual([]);
     });
+  });
+});
+
+describe("summaryFromPlanFile (a PlanSummary from `terraform show -json`)", () => {
+  const rc = (
+    address: string,
+    actions: string[],
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    address,
+    mode: "managed",
+    type: address.split(".").at(-2),
+    name: address.split(".").at(-1),
+    change: { actions, before: {}, after: {}, after_unknown: {} },
+    ...extra,
+  });
+  const summarise = (changes: Record<string, unknown>[]) =>
+    summaryFromPlanFile(
+      parseTerraformPlanFile(JSON.stringify({ format_version: "1.2", resource_changes: changes })),
+    );
+
+  it("counts creates, updates, deletes and a replace the way change_summary does", () => {
+    const s = summarise([
+      rc("aws_s3_bucket.a", ["create"]),
+      rc("aws_s3_bucket.b", ["update"]),
+      rc("aws_sqs_queue.c", ["delete"]),
+      rc("aws_instance.d", ["delete", "create"]),
+      rc("aws_instance.e", ["create", "delete"]),
+      rc("aws_vpc.f", ["no-op"]),
+    ]);
+    // a replace is one add and one remove
+    expect([s.add, s.change, s.destroy]).toEqual([3, 1, 3]);
+    expect(s.changed.map((c) => `${c.address}:${c.action}`)).toEqual([
+      "aws_s3_bucket.a:create",
+      "aws_s3_bucket.b:update",
+      "aws_sqs_queue.c:delete",
+      "aws_instance.d:replace",
+      "aws_instance.e:replace",
+    ]);
+    expect(s.destructive.map((c) => c.address)).toEqual([
+      "aws_sqs_queue.c",
+      "aws_instance.d",
+      "aws_instance.e",
+    ]);
+    expect(s.hasDestroyOrReplace).toBe(true);
+  });
+
+  it("agrees with the event-stream parser on the same plan, so the verdict does not depend on the route", () => {
+    const stream = [
+      {
+        type: "planned_change",
+        change: { action: "replace", resource: { addr: "aws_db_instance.x" } },
+      },
+      {
+        type: "planned_change",
+        change: { action: "create", resource: { addr: "aws_s3_bucket.y" } },
+      },
+      { type: "change_summary", changes: { add: 2, change: 0, remove: 1 } },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n");
+    const fromFile = summarise([
+      rc("aws_db_instance.x", ["delete", "create"]),
+      rc("aws_s3_bucket.y", ["create"]),
+    ]);
+    expect(fromFile).toEqual(parseTerraformPlanJson(stream));
+  });
+
+  it("keeps reads, no-ops, data sources and state-only forgets out of the changed set", () => {
+    const s = summarise([
+      rc("data.aws_caller_identity.me", ["read"], { mode: "data" }),
+      rc("aws_vpc.a", ["no-op"]),
+      rc("aws_vpc.b", ["forget"]),
+      rc("aws_vpc.c", []),
+    ]);
+    expect(s.changed).toEqual([]);
+    expect([s.add, s.change, s.destroy]).toEqual([0, 0, 0]);
+    expect(s.hasDestroyOrReplace).toBe(false);
+  });
+
+  it("reports a relocation as a move, not as a change, and a moved-and-edited resource as both", () => {
+    const s = summarise([
+      rc("module.net.aws_vpc.main", ["no-op"], { previous_address: "aws_vpc.main" }),
+      rc("module.net.aws_subnet.a", ["update"], { previous_address: "aws_subnet.a" }),
+    ]);
+    expect(s.moved).toEqual([
+      { address: "module.net.aws_vpc.main", previousAddress: "aws_vpc.main" },
+      { address: "module.net.aws_subnet.a", previousAddress: "aws_subnet.a" },
+    ]);
+    expect(s.changed.map((c) => c.address)).toEqual(["module.net.aws_subnet.a"]);
+  });
+
+  it("reads an action list it does not know as the worst thing it could be, never as nothing", () => {
+    const s = summarise([rc("aws_db_instance.x", ["delete", "forget"])]);
+    expect(s.destructive.map((d) => d.address)).toEqual(["aws_db_instance.x"]);
+    expect(s.destroy).toBe(1);
   });
 });

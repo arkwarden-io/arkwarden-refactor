@@ -301,16 +301,26 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
  * (data-bearing) resource — RDS, S3, EBS, a SQL database, etc. A best-practice
  * remediation should never destroy data; if the replacement is genuinely
  * intended the operator opts in per-resource via the `allow_replace` input
- * (an address, a glob, or `*`/`all`). No-op outside guarded modes. When no plan
- * ran (no cloud credentials — `terraform_plan` degraded green), there is no
- * evidence to act on and nothing is blocked: this gate engages only on what the
- * plan actually reported, so it strengthens the run when creds are wired and is
- * silent otherwise.
+ * (an address, a glob, or `*`/`all`). No-op outside guarded modes.
+ *
+ * The agent job runs no terraform and holds no cloud credentials, so the plan this
+ * reads is one a credentials job took (`plan-bundle`) and the run read through
+ * `terraform_plan`. When there is none, or it no longer describes the tree being
+ * pushed, the git diff answers instead (a deleted stateful resource block with no
+ * `moved {}` or `allow_replace`). What the diff cannot see is a forced replacement
+ * (a force-new argument change): the verdict job (`plan-verdict`) catches it after the
+ * push, and a pull request opened in a guarded mode stays a draft until that passes.
  */
 export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const session = scanSessionOf(ctx.toolState);
-  const planned = session.plannedDestroy;
+  // A plan a credentials job handed over cannot be re-run in this job, so once the tree moved on
+  // from the one it described it is not evidence about what is being pushed, and the "re-run
+  // terraform_plan" below could never be done. The git diff answers instead, as when no plan ran.
+  const planned =
+    session.lastPlanFromBundle && !planDescribesPushedTree(session)
+      ? undefined
+      : session.plannedDestroy;
   const allow = resolveAllowReplace(ctx);
 
   if (planned && planned.stateful.length > 0) {
@@ -792,7 +802,7 @@ const isTerraformSource = (f: string): boolean =>
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
 
 /** do the braces of a file pair up, outside strings, comments and heredocs? */
-function bracesBalance(hcl: string): boolean {
+export function bracesBalance(hcl: string): boolean {
   const code = maskNonCode(hcl);
   let depth = 0;
   for (let i = 0; i < code.length; i++) {
@@ -985,8 +995,8 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
  *     false there by construction — so the honest marker is its proof of
  *     honesty, and requiring it before the push is what stops a b.4 change
  *     reaching a reviewer with neither a proof nor a disclaimer;
- *   - `refactorReviewedPlan` (b.4's opt-in variant): where read-only credentials
- *     were supplied, the reviewed plan delta replaces the proposed-unproven
+ *   - `refactorReviewedPlan` (b.4's opt-in variant): where a plan bundle
+ *     was supplied, the reviewed plan delta replaces the proposed-unproven
  *     marker — recorded via `terraform_emit_evidence` `reviewed_plan: true`,
  *     which refuses the claim unless a plan actually ran;
  *   - a recorded plan that was PURELY `moved` operations (`lastPlanPureMove`) —
@@ -1049,6 +1059,17 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
  * gate asks for a proof — refusing a push that could have been allowed costs a
  * tool call, and allowing one that should not have been costs infrastructure.
  */
+/**
+ * Whether the pull request this run is about to open has no plan behind it: a guarded mode
+ * whose last `terraform_plan` does not describe the tree being shipped (no plan ran, or the
+ * Action run only read a bundle of an earlier tree, or the agent edited after it). Such a pull
+ * request opens as a draft; a verdict job judges the plan and takes it out of draft.
+ * Fails closed like {@link planDescribesPushedTree}.
+ */
+export function planDeferred(ctx: Parameters<typeof isGuardedMode>[0]): boolean {
+  return isGuardedMode(ctx) && !planDescribesPushedTree(scanSessionOf(ctx.toolState));
+}
+
 function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boolean {
   const recorded = session.lastPlanFingerprint;
   if (!recorded) return false;
@@ -1305,8 +1326,8 @@ export function assertRefactorProofExists(ctx: GuardrailContext): void {
       "terraform_equivalence_check and reach `equivalent: true` before pushing;\n" +
       "  - a third-party module adoption (b.4) → equivalence is false by construction, so " +
       "call terraform_emit_evidence with `proposed_unproven: true` (and label + banner the PR) " +
-      "before pushing, so the change asserts nothing about runtime — or, where read-only " +
-      "credentials were supplied, run terraform_plan AND record the reviewed-plan outcome via " +
+      "before pushing, so the change asserts nothing about runtime — or, where a plan " +
+      "bundle of this tree was supplied, call terraform_plan AND record the reviewed-plan outcome via " +
       "terraform_emit_evidence `reviewed_plan: true` before pushing.\n" +
       "A plan alone no longer discharges this gate unless it was PURELY `moved` operations " +
       "(refactor_safe: true) — a plan that adds, changes or destroys anything proves the " +

@@ -76,8 +76,14 @@ function buildBedrockSetupError(params: {
   owner: string;
   name: string;
   missing: string[];
+  accessKeysPresent: boolean;
 }): string {
   const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
+
+  // the agent job holds no cloud credential, so access keys are never a Bedrock credential here
+  const accessKeyNote = params.accessKeysPresent
+    ? "AWS access keys are not a Bedrock credential here: this job must hold no cloud credentials, so remove them from its env and use `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key)."
+    : "Bedrock authenticates with `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key); AWS access keys are not accepted, as this job must hold no cloud credentials.";
 
   return `Bedrock model ${BYOK_CONFIG_MARKER} ${params.missing.join(", ")}.
 
@@ -87,7 +93,7 @@ add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then
   AWS_REGION: \${{ secrets.AWS_REGION }}
   ${BEDROCK_MODEL_ID_ENV}: \${{ secrets.${BEDROCK_MODEL_ID_ENV} }}
 
-\`AWS_BEARER_TOKEN_BEDROCK\` may be substituted with \`AWS_ACCESS_KEY_ID\` + \`AWS_SECRET_ACCESS_KEY\` (and optional \`AWS_SESSION_TOKEN\`) if you prefer access keys.
+${accessKeyNote}
 
 for full setup instructions, see ${DOC_LINKS.bedrock}`;
 }
@@ -190,13 +196,10 @@ function validateOpenAiCompatibleSetup(params: { owner: string; name: string }):
 }
 
 function validateBedrockSetup(params: { owner: string; name: string }): void {
-  const hasAuth =
-    hasEnvVar("AWS_BEARER_TOKEN_BEDROCK") ||
-    (hasEnvVar("AWS_ACCESS_KEY_ID") && hasEnvVar("AWS_SECRET_ACCESS_KEY"));
-
+  // the agent job holds no cloud credential (cloudCredentialGuard), so access keys are not a
+  // Bedrock credential here: the bearer token is the only one, and the error says so.
   const missing: string[] = [];
-  if (!hasAuth)
-    missing.push("AWS_BEARER_TOKEN_BEDROCK (or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY)");
+  if (!hasEnvVar("AWS_BEARER_TOKEN_BEDROCK")) missing.push("AWS_BEARER_TOKEN_BEDROCK");
   if (!hasEnvVar("AWS_REGION")) missing.push("AWS_REGION");
   if (!hasEnvVar(BEDROCK_MODEL_ID_ENV)) missing.push(BEDROCK_MODEL_ID_ENV);
 
@@ -206,6 +209,7 @@ function validateBedrockSetup(params: { owner: string; name: string }): void {
         owner: params.owner,
         name: params.name,
         missing,
+        accessKeysPresent: hasEnvVar("AWS_ACCESS_KEY_ID") || hasEnvVar("AWS_SECRET_ACCESS_KEY"),
       }),
     );
   }
@@ -397,7 +401,7 @@ export function formatApiKeyErrorSummary(params: {
       `**Your credential expired.** A subscription/OAuth token or short-lived Bedrock bearer ${PRODUCT_NAME} used is no longer valid — refreshing it (not rotating an API key) is the fix. Re-issue it and update the matching GitHub Actions secret:`,
       "",
       `- \`CLAUDE_CODE_OAUTH_TOKEN\` — re-mint the Claude subscription token, then update the secret.`,
-      `- Bedrock \`AWS_BEARER_TOKEN_BEDROCK\` — re-issue the bearer, or switch to \`AWS_ACCESS_KEY_ID\`/\`AWS_SECRET_ACCESS_KEY\`.`,
+      `- Bedrock \`AWS_BEARER_TOKEN_BEDROCK\` — re-issue the bearer and update the secret.`,
       "",
       `[Update repo secret →](${githubSecretsUrl}) · [Setup docs →](${DOC_LINKS.providerKeys}) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
     ].join("\n");

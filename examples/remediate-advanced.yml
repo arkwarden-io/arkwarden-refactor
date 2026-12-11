@@ -1,36 +1,47 @@
-# Example: remediation with the full safety + reporting stack.
+# Example: remediation with the full safety + reporting stack, in the split-credentials shape.
 #
 # Adds, on top of the basic remediate flow:
-#   • SARIF emit + upload  → findings land in the repo's Security tab.
-#   • Plan gate via OIDC    → terraform plan runs before each push, unlocking the
-#                             destroy-block, blast-radius, and idempotency gates.
-#   • Policy-as-code gate   → conftest runs the repo's Rego (./policy) against the
-#                             plan; a denial blocks the fix.
+#   - SARIF emit + upload   -> findings land in the repo's Security tab.
+#   - Plan in its own job   -> `terraform plan` runs in a separate, approved job that
+#                              holds the cloud role, on the exact commit of each pull
+#                              request the agent opened, and a deterministic verdict job
+#                              judges it (destroy/replace, blast radius, idempotency).
 #
-# This is the "production" shape. The plan gate needs a least-privilege,
-# PLAN-ONLY cloud role (see the README's "Plan-gate: the minimal OIDC role").
+# THREE JOBS (four with the opt-in repair run), so the agent never sits next to a cloud credential:
+#   agent    runs the model and opens the pull request as a DRAFT. It holds no cloud role,
+#            no cloud secret and no `id-token`: the Action FAILS the run at start if it finds
+#            one (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_PROFILE,
+#            AWS_ROLE_ARN, AWS_WEB_IDENTITY_TOKEN_FILE, ARM_CLIENT_*/ARM_OIDC_*/ARM_USE_OIDC,
+#            AZURE_CLIENT_*, GOOGLE_CREDENTIALS, GOOGLE_APPLICATION_CREDENTIALS and the like).
+#            Its `pull-requests` output names each pull request it opened with the commit
+#            the branch stands on.
+#   plan     holds the cloud role (`id-token: write`) and runs no model. It sits behind a
+#            GitHub ENVIRONMENT, checks out that exact commit (never a branch name), refuses a
+#            change that adds a `data "external"`, a provider source or a module source
+#            (`plan-preflight`), then plans every Terraform root (`plan-bundle`) and uploads
+#            ONLY the redacted bundle. Its job output carries the bundle's sha256.
+#   verdict  holds no cloud role and runs no model. `plan-verdict` checks the bundle against
+#            the commit and the digest, judges it by rule, comments on the pull request, sets
+#            the `arkwarden/plan-verdict` commit status, and takes the pull request out of draft
+#            only on a clean pass.
+#   repair   (opt-in) re-runs the agent on a failed verdict, with the bundle placed outside the
+#            workspace and the digest to check it against.
 #
-# RESIDUAL RISK — read before copying. Unlike examples/drift-detect.yml, this
-# workflow CANNOT be split into a credential-free agent job and a credentialed
-# plan job: the plan gate plans each fix the agent just wrote, inside the run and
-# before the push, and the Action has no input that takes a plan produced in
-# another job. So the agent runs in the same job as the cloud role, which means:
-#   - live (short-lived) cloud session credentials are in the job's environment, and
-#   - `id-token: write` lets anything that reaches the Action's environment mint an
-#     OIDC token for ANY audience for as long as the job runs.
-# The Action keeps both out of the agent's shell environment (docs/security-model.md),
-# but that is a barrier, not a boundary: a prompt-injected agent that gets past it
-# holds the role. So shrink what the role can do:
-#   - read-only plus the state backend, and nothing else (never an apply role);
-#   - a trust policy pinned to this repository, this workflow file
-#     (`job_workflow_ref`) and this branch or a GitHub environment, never
-#     `repo:org/repo:*`, which also matches pull-request refs and the repository's
-#     other roles;
-#   - a short maximum session duration;
-#   - keep this workflow on `schedule` / `workflow_dispatch`, never on a pull request.
-# If you do not need the plan gate, drop the credentials step and `id-token: write`
-# (see examples/remediate.yml): fixes are still proven by the re-scan, with no cloud
-# access at all.
+# What this changes for the agent. `terraform_plan` inside the agent job never runs
+# terraform: it reads the bundle when one was supplied for this very commit and tree, and
+# otherwise skips (`plan_in_credentials_job`). So in the first run a fix is proven by the
+# re-scan and the push gates (a deleted stateful block is still refused from the git diff),
+# the pull request opens as a DRAFT, and the plan-based proof comes from the verdict job.
+# A forced replacement without a deleted block is no longer blocked before the push; the
+# verdict catches it and the pull request stays a draft.
+#
+# Plan-only role: see the README's "Plan-gate: the minimal OIDC role". Pin its trust policy
+# to this repository, this workflow file (`job_workflow_ref`) and the `arkwarden-plan`
+# environment, never `repo:org/repo:*`. Keep the workflow on `schedule` / `workflow_dispatch`,
+# never on a pull request.
+#
+# One pull request per run (`max_prs: "1"`): the plan job's output is one digest. To plan
+# several, run the workflow once per pull request.
 
 name: arkwarden-remediate-advanced
 
@@ -39,11 +50,8 @@ on:
   schedule:
     - cron: "0 6 * * 1"
 
-permissions:
-  contents: write # push the remediation branch
-  pull-requests: write # open the PR
-  id-token: write # mint the OIDC token for the plan-only cloud role (see RESIDUAL RISK above)
-  security-events: write # upload arkwarden.sarif into Security → Code scanning
+# Nothing by default: each job asks for exactly what it needs.
+permissions: {}
 
 # Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
 concurrency:
@@ -51,9 +59,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  remediate:
+  # Runs the agent. No cloud credentials, no `id-token`.
+  agent:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: write # push the remediation branch
+      pull-requests: write # open the PR
+      security-events: write # upload arkwarden.sarif into Security -> Code scanning
+    outputs:
+      pull-requests: ${{ steps.arkwarden.outputs.pull-requests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +76,7 @@ jobs:
           persist-credentials: false
 
       # Scanner toolchain. Third-party actions are SHA-pinned (version in the
-      # trailing comment) — bump the SHA when you bump the version.
+      # trailing comment) - bump the SHA when you bump the version.
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.17.3
@@ -87,8 +102,9 @@ jobs:
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22
 
-      # Policy-as-code engine (optional) — powers the `policy_check` gate against
-      # ./policy. Without it, policy_check just degrades green (skipped).
+      # Policy-as-code engine (optional) - powers the `policy_check` gate against
+      # ./policy. conftest evaluates a plan JSON, and this job holds no cloud role to
+      # take one: without a plan it degrades to inconclusive (never a false green).
       - name: Install conftest
         run: |
           set -euo pipefail
@@ -96,39 +112,29 @@ jobs:
           base="https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}"
           file="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
           curl -sSL -o "$file" "$base/$file"
-          # verify against the release checksums before extracting as root —
+          # verify against the release checksums before extracting as root -
           # don't pipe an unverified download straight into `sudo tar`.
           curl -sSL -o checksums.txt "$base/checksums.txt"
           grep " $file\$" checksums.txt | sha256sum -c -
           sudo tar xz -C /usr/local/bin -f "$file" conftest
           rm -f "$file" checksums.txt
 
-      # Plan-only cloud credentials, federated via GitHub OIDC — no cloud
-      # credentials stored. ArkWarden never holds a cloud key: the runner assumes
-      # a short-lived, least-privilege role YOU control and discards it when the
-      # job ends; nothing persists between runs. (Azure/GCP: use azure/login or
-      # google-github-actions/auth with workload identity — same posture, no
-      # static keys.) The role is read-only + state-backend access ONLY —
-      # terraform plan never mutates infrastructure.
-      - name: Configure AWS credentials (plan-only, OIDC)
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
-          aws-region: eu-west-2
-
       - name: Run ArkWarden
+        id: arkwarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate
           severity_threshold: medium
           max_prs: "1"
-          # feature-branch push only — enough to open the remediation PR.
+          # feature-branch push only - enough to open the remediation PR.
           push: restricted
           autonomy_threshold: high # escalate high/critical security fixes to needs-human
           # allow_replace: ""       # resource addresses permitted to be destroyed/replaced
           # cost_increase_block_usd: "25"  # escalate big spend increases (needs infracost)
         env:
+          # No cloud login and no cloud secret here: a run that finds one fails at start.
+          # (A Bedrock model authenticates with AWS_BEARER_TOKEN_BEDROCK, never AWS access keys.)
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens
@@ -140,3 +146,196 @@ jobs:
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: arkwarden.sarif
+
+  # The ONLY job with the cloud role and `id-token: write`. It runs no model.
+  plan:
+    needs: agent
+    # nothing to plan when the agent opened no pull request
+    if: needs.agent.outputs.pull-requests != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # REQUIRED REVIEWERS. Create the `arkwarden-plan` environment (Settings -> Environments)
+    # with required reviewers, and limit its deployment branches to the branch this workflow
+    # runs on. The job waits there until a person has looked at the pull request the agent
+    # opened: the plan below runs that pull request's Terraform with the cloud role.
+    # Pin the role's trust policy to this environment.
+    environment: arkwarden-plan
+    permissions:
+      contents: read
+      id-token: write # OIDC -> plan-only cloud role (assumed in THIS job only)
+    outputs:
+      # the digest of the bundle, carried job to job: the verdict job trusts this, not the artifact
+      bundle-sha256: ${{ steps.bundle.outputs.bundle-sha256 }}
+    steps:
+      # The exact commit the agent's pull request stands on, from the Action's `pull-requests`
+      # output. Never a branch name: a branch can move between the review and the plan.
+      - name: Checkout the pull request's head commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ fromJSON(needs.agent.outputs.pull-requests)[0].head_sha }}
+          fetch-depth: 0 # the base branch is needed to compare against
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      # The CLI, fetched BEFORE the cloud role is assumed and checked against a pinned digest,
+      # so the only code that runs next to the role's credentials is the exact tarball named
+      # here (the package is one bundled file: it has no dependencies to resolve). npm is
+      # never run after the role is assumed.
+      - name: Fetch and verify the ArkWarden CLI
+        env:
+          # Bump both together, to a release that includes `plan-preflight`, `plan-bundle` and `plan-verdict`:
+          #   npm view @arkwarden/refactor@<version> dist.integrity
+          ARKWARDEN_CLI_VERSION: "0.1.0"
+          ARKWARDEN_CLI_INTEGRITY: "sha512-5CPjV84EOQ5TldV7Q/P2KClOzdGp7T47l4ItqErKTE+4gjhX2P4KbmU+PDhsG1p+hFKHGXuypFbr5plcaOQqYw=="
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm pack "@arkwarden/refactor@$ARKWARDEN_CLI_VERSION" --ignore-scripts --silent > /dev/null
+          got="sha512-$(openssl dgst -sha512 -binary "arkwarden-refactor-$ARKWARDEN_CLI_VERSION.tgz" | base64 -w0)"
+          if [ "$got" != "$ARKWARDEN_CLI_INTEGRITY" ]; then
+            echo "::error title=ArkWarden CLI::the downloaded @arkwarden/refactor@$ARKWARDEN_CLI_VERSION does not match the pinned digest; not run"
+            exit 1
+          fi
+          mkdir arkwarden-cli
+          tar -xzf "arkwarden-refactor-$ARKWARDEN_CLI_VERSION.tgz" -C arkwarden-cli --strip-components=1
+
+      # Refuse a change that adds a `data "external"`, a provider source or a module source,
+      # BEFORE any step holds the role. It reads HCL and .tf.json, and a change under
+      # `.terraform/` or `terraform.d/`; it does NOT cover backend configuration, so review the
+      # `backend` block of the pull request yourself when you approve the environment.
+      - name: Preflight the change
+        env:
+          BASE_BRANCH: ${{ github.ref_name }} # the pull request is opened against the branch this run is on
+        run: |
+          node "$RUNNER_TEMP/arkwarden-cli/dist/cli.mjs" plan-preflight . --base "origin/$BASE_BRANCH"
+
+      # Plan-only cloud credentials, federated via GitHub OIDC - no cloud credentials stored (a
+      # short-lived role, discarded when the job ends). The role is read-only + state-backend
+      # access ONLY: `terraform plan` never mutates infrastructure. The agent job never sees it.
+      - name: Configure AWS credentials (plan-only, OIDC)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
+          aws-region: eu-west-2
+
+      # Plans every Terraform root under the checkout (init, a saved plan, a stability re-plan),
+      # redacts each, and writes ONE bundle bound to this commit and tree. The raw plans live in a
+      # temporary directory that is removed afterwards; on any failure nothing is written.
+      - name: Plan every root and write the bundle
+        id: bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/plan-bundle"
+          node "$RUNNER_TEMP/arkwarden-cli/dist/cli.mjs" plan-bundle . --trust-tree \
+            --out "$RUNNER_TEMP/plan-bundle/bundle.json"
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arkwarden-plan-bundle
+          path: ${{ runner.temp }}/plan-bundle/bundle.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # Judges the bundle by rule. No cloud role, no `id-token`, no model.
+  verdict:
+    needs: [agent, plan]
+    if: needs.agent.outputs.pull-requests != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pull-requests: write # the verdict comment, the needs-human label, the ready-for-review call
+      statuses: write # the `arkwarden/plan-verdict` commit status
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
+    steps:
+      - name: Fetch and verify the ArkWarden CLI
+        env:
+          # The same pin as in the plan job.
+          ARKWARDEN_CLI_VERSION: "0.1.0"
+          ARKWARDEN_CLI_INTEGRITY: "sha512-5CPjV84EOQ5TldV7Q/P2KClOzdGp7T47l4ItqErKTE+4gjhX2P4KbmU+PDhsG1p+hFKHGXuypFbr5plcaOQqYw=="
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm pack "@arkwarden/refactor@$ARKWARDEN_CLI_VERSION" --ignore-scripts --silent > /dev/null
+          got="sha512-$(openssl dgst -sha512 -binary "arkwarden-refactor-$ARKWARDEN_CLI_VERSION.tgz" | base64 -w0)"
+          if [ "$got" != "$ARKWARDEN_CLI_INTEGRITY" ]; then
+            echo "::error title=ArkWarden CLI::the downloaded @arkwarden/refactor@$ARKWARDEN_CLI_VERSION does not match the pinned digest; not run"
+            exit 1
+          fi
+          mkdir arkwarden-cli
+          tar -xzf "arkwarden-refactor-$ARKWARDEN_CLI_VERSION.tgz" -C arkwarden-cli --strip-components=1
+
+      - name: Download the bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arkwarden-plan-bundle
+          path: ${{ runner.temp }}/plan-bundle
+
+      # Refuses a bundle of any other commit than the pull request's head AND any file that
+      # does not hash to the digest the plan job reported. Posts only when the pull request
+      # still stands on the planned commit. `--allow-replace` takes the addresses you accept
+      # being destroyed or replaced (same syntax as the `allow_replace` input).
+      - name: Judge the plan
+        id: verdict
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ fromJSON(needs.agent.outputs.pull-requests)[0].number }}
+          HEAD_SHA: ${{ fromJSON(needs.agent.outputs.pull-requests)[0].head_sha }}
+          BUNDLE_SHA256: ${{ needs.plan.outputs.bundle-sha256 }}
+        run: |
+          node "$RUNNER_TEMP/arkwarden-cli/dist/cli.mjs" plan-verdict \
+            "$RUNNER_TEMP/plan-bundle/bundle.json" \
+            --expect-sha "$HEAD_SHA" --expect-sha256 "$BUNDLE_SHA256" \
+            --pr "$PR_NUMBER" --post --mark-ready \
+            --out "$RUNNER_TEMP/verdict.json"
+          # --allow-replace "aws_db_instance.main"   # addresses you accept being destroyed/replaced
+
+  # OPT-IN second agent run when the verdict fails. Set the repository variable
+  # ARKWARDEN_REPAIR_FAILED_PLAN to "true" to enable it. Like the first run it holds no cloud
+  # credentials: it reads the bundle the plan job took, placed OUTSIDE the workspace, and
+  # verifies it against the digest. The bundle binds only to the commit and tree it was taken
+  # of, so a repair that changes the tree gets `plan_in_credentials_job` for its own plan; run
+  # this workflow again to plan and judge the new head. The pull request stays a draft until then.
+  repair:
+    needs: [agent, plan, verdict]
+    if: vars.ARKWARDEN_REPAIR_FAILED_PLAN == 'true' && needs.verdict.outputs.verdict == 'fail'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ fromJSON(needs.agent.outputs.pull-requests)[0].head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Download the bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arkwarden-plan-bundle
+          path: ${{ runner.temp }}/plan-bundle
+
+      - name: Run ArkWarden (repair)
+        uses: arkwarden-io/arkwarden-refactor@v0.1
+        with:
+          mode: RefreshRemediation
+          max_prs: "1"
+          push: restricted
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Outside the workspace, so the agent cannot write it; the digest comes from the plan job.
+          ARKWARDEN_PLAN_BUNDLE_PATH: ${{ runner.temp }}/plan-bundle/bundle.json
+          ARKWARDEN_PLAN_BUNDLE_SHA256: ${{ needs.plan.outputs.bundle-sha256 }}

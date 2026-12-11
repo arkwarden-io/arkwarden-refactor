@@ -29,9 +29,10 @@ import * as core from "@actions/core";
 import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
+import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
-import { reapplyRequiredPrLabels } from "#app/mcp/guardrails";
+import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { shellNetworkSummary } from "#app/mcp/shellNetwork";
@@ -68,6 +69,10 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
   // an escalation found after a PR was opened (a later plan, a verify) still reaches its labels
   await reapplyRequiredPrLabels(toolContext).catch((error) => {
     log.warning(`» could not apply the labels the run's evidence requires: ${error}`);
+  });
+  // a pull request opened ready whose tree was pushed or edited after its plan goes back to draft
+  await draftUnplannedPullRequests(toolContext).catch((error) => {
+    log.warning(`» ${error}`);
   });
   await postReviewCleanup(toolContext).catch((error) => {
     log.debug(`post-review cleanup failed: ${error}`);
@@ -214,6 +219,7 @@ export async function finalizeSuccessRun(input: {
     core.setOutput("result", input.toolState.output);
   }
 
+  await emitPullRequestsOutput(input.toolState, input.toolContext);
   await emitGateOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
 
   // best-effort report to ArkWarden Cloud (no-ops without an org token /
@@ -258,10 +264,51 @@ export async function finalizeWithoutAgent(input: {
   } catch (error) {
     log.debug(`job summary write failed: ${error}`);
   }
+  await emitPullRequestsOutput(input.toolState);
   await emitGateOutputs(input.toolState, input.requiredControls);
   if (input.noTerraformChanged && !scanSessionOf(input.toolState).gateConcerns) {
     core.setOutput("findings-new-count", "0");
     core.setOutput("findings-gate", "pass");
+  }
+}
+
+/** runs whose `pull-requests` output was already set. */
+const pullRequestsEmitted = new WeakSet<ToolState>();
+
+/**
+ * The `pull-requests` output: a JSON array of the pull requests this run opened, each
+ * `{ number, head_ref, head_sha }` (`head_sha` is null when the host does not say), `[]`
+ * when it opened none. A verdict job reads it to judge the exact commit a pull request
+ * stands on, never a branch name. When the run reached its end with a tool context, each head
+ * is read again, because the agent may have pushed since the pull request opened; a head that
+ * cannot be read keeps the one recorded at opening. Once per run, best-effort.
+ */
+async function emitPullRequestsOutput(
+  toolState: ToolState,
+  toolContext?: ToolContext,
+): Promise<void> {
+  if (pullRequestsEmitted.has(toolState)) return;
+  pullRequestsEmitted.add(toolState);
+  try {
+    const entries: { number: number; head_ref: string; head_sha: string | null }[] = [];
+    for (const [number, head] of toolState.createdPullRequestHeads ?? []) {
+      let { headRef, headSha } = head;
+      if (toolContext) {
+        try {
+          const now = await new GitHubClient(toolContext.octokit, toolContext.repo).getPullRequest(
+            number,
+          );
+          headRef = now.headRef || headRef;
+          headSha = now.headSha ?? headSha;
+        } catch (error) {
+          log.debug(`could not read the head of pull request #${number}: ${error}`);
+        }
+      }
+      entries.push({ number, head_ref: headRef, head_sha: headSha ?? null });
+    }
+    core.setOutput("pull-requests", JSON.stringify(entries.sort((a, b) => a.number - b.number)));
+  } catch (error) {
+    log.debug(`pull-requests output failed: ${error}`);
   }
 }
 
@@ -574,5 +621,6 @@ export async function writeRunErrorOutputs(input: {
     // error reporting failed, but don't let it mask the original error
   }
 
+  await emitPullRequestsOutput(input.toolState);
   await emitGateOutputs(input.toolState, input.requiredControls ?? []);
 }
