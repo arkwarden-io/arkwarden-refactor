@@ -89,7 +89,6 @@ import {
   ARKWARDEN_OPENCODE_GATE_PLUGIN_FILENAME,
   buildOpencodeSubagentGateSource,
   skipOpencodePluginInstall,
-  skipOpencodeProjectPluginInstall,
 } from "#app/agents/opencodePlugin";
 import {
   autoSelectModel,
@@ -261,9 +260,9 @@ export function parseModel(
 // ── server boot ────────────────────────────────────────────────────────────────
 
 /**
- * npm settings for the opencode server, which installs a repository's own `.opencode` plugins
- * through npm. Our install wait (`skipOpencodeProjectPluginInstall`) keeps those from running at
- * all; this is the backstop for one that still starts: a stalled registry fails inside half a
+ * npm settings for the opencode server, which installs plugin dependencies through npm into its
+ * config directories. The run sets `OPENCODE_DISABLE_PROJECT_CONFIG`, so the repository's own
+ * `.opencode` is not one of them; this is the backstop for an install that still starts: a stalled registry fails inside half a
  * minute after one retry, rather than the CLI's several minutes of retries before the first
  * turn, and no audit or fund request goes out. Set beneath the runner's own `npm_config_*`
  * values, which a self-hosted runner behind a slow registry may need to keep.
@@ -1725,13 +1724,7 @@ export const opencode = agent({
     log.debug(`» working directory: ${repoDir}`);
 
     // ── boot server + create session ─────────────────────────────────────────
-    // the customer repo's own `.opencode` directory gets the same install wait. Its seed
-    // is git-ignored, checked, and removed once the server has closed.
-    const undoProjectSeed = skipOpencodeProjectPluginInstall(repoDir);
-    const server = await bootOpencodeServer({ cliPath, env, cwd: repoDir }).catch((err) => {
-      undoProjectSeed();
-      throw err;
-    });
+    const server = await bootOpencodeServer({ cliPath, env, cwd: repoDir });
     // the SDK's bundled fetch tries to disable per-request timeouts via the
     // bun-only `req.timeout = false` no-op, which does nothing under node/undici
     // — so undici's default 300s headers/body timeout aborts any turn that
@@ -2004,7 +1997,6 @@ export const opencode = agent({
         log.debug(`opencode server close failed: ${errorMessage(err)}`);
       });
       await dispatcher.close().catch(() => {});
-      undoProjectSeed();
     }
   },
 });

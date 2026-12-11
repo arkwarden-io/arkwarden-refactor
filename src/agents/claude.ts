@@ -111,7 +111,7 @@ import {
   refreshAnthropicFederationToken,
 } from "#app/utils/agent/anthropicFederation";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
-import { withRateLimitReset } from "#app/utils/agent/providerErrors";
+import { rateLimitResetMs, withRateLimitReset } from "#app/utils/agent/providerErrors";
 import {
   hasManagedProxySession,
   refreshManagedProxyToken,
@@ -585,6 +585,11 @@ type ClaudeRunResult = AgentResult & {
   /** set when the failure was a synthetic-stop with a retryable provider
    * status — the session is intact and worth a `--resume` retry. */
   retryableTransient?: boolean | undefined;
+  /**
+   * how long the CLI said a rate limit would last, from its last `rate_limit_event` that was
+   * not for an open window (ms from the end of the run); `undefined` when it said nothing.
+   */
+  retryAfterMs?: number | undefined;
   /** set when the managed proxy refused the run's token (401): it has lapsed, and one
    * `--resume` on a freshly minted token is worth a try. */
   authFailure?: boolean | undefined;
@@ -607,6 +612,14 @@ export function isRetryableApiStatus(status: number | null | undefined): boolean
  * survives ~20s of backoff is an outage the run cannot wait out.
  */
 const TRANSIENT_RESUME_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000];
+
+/**
+ * The longest a resume waits for a rate limit the CLI said would lift: past this the limit
+ * is a quota window, not a blip, and a resume would replay the session into the same
+ * refusal. The fixed delays above are the floor; a reset beyond the run's own end is no
+ * wait at all, since nothing can run after it.
+ */
+const RESUME_RETRY_AFTER_MAX_MS = 10 * 60_000;
 
 /**
  * Continue prompt for a `--resume` retry after a transient provider failure.
@@ -1121,6 +1134,13 @@ function onRateLimitEvent(state: ClaudeRunState, event: ClaudeRateLimitEvent): v
   noteProviderError(state, state.lastProviderError);
 }
 
+function retryAfterMsOf(state: ClaudeRunState): number | undefined {
+  if (state.rateLimitResetsAt === undefined || !Number.isFinite(state.rateLimitResetsAt)) {
+    return undefined;
+  }
+  return Math.max(0, rateLimitResetMs(state.rateLimitResetsAt) - Date.now());
+}
+
 /** Record the run's provider-error label, with the CLI's real reset time on a limit. */
 function noteProviderError(state: ClaudeRunState, label: string | null): void {
   state.lastProviderError = label
@@ -1284,6 +1304,7 @@ function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
       sessionId,
       retryableTransient,
       authFailure,
+      retryAfterMs: retryAfterMsOf(state),
     };
   }
 
@@ -1306,6 +1327,7 @@ function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
       sessionId,
       retryableTransient,
       authFailure,
+      retryAfterMs: retryAfterMsOf(state),
     };
   }
 
@@ -2027,10 +2049,22 @@ export const claude = agent({
           `» the ${credential} was refused (401) — re-minted it, resuming session ${resumeSessionId}`,
         );
       } else {
+        // the CLI's own word on when the limit lifts outranks the fixed backoff, within bounds
+        const waitMs = Math.max(delayMs, result.retryAfterMs ?? 0);
+        const runLeftMs = (ctx.runEndsAtMs ?? Infinity) - Date.now();
+        if (waitMs > RESUME_RETRY_AFTER_MAX_MS || waitMs >= runLeftMs) {
+          log.info(
+            `» not resuming session ${resumeSessionId}: the provider's limit lifts in ${Math.round(waitMs / 1000)}s, ` +
+              (waitMs > RESUME_RETRY_AFTER_MAX_MS
+                ? "too long to wait for"
+                : "after the run's own time is up"),
+          );
+          break;
+        }
         log.info(
-          `» transient provider failure (${result.error ?? "unknown"}) — resuming session ${resumeSessionId} in ${Math.round(delayMs / 1000)}s`,
+          `» transient provider failure (${result.error ?? "unknown"}) — resuming session ${resumeSessionId} in ${Math.round(waitMs / 1000)}s`,
         );
-        await sleep(delayMs, undefined, ctx.signal ? { signal: ctx.signal } : undefined).catch(
+        await sleep(waitMs, undefined, ctx.signal ? { signal: ctx.signal } : undefined).catch(
           () => {},
         );
         if (runEnded()) break;

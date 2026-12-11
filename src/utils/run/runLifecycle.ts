@@ -54,7 +54,20 @@ import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
+import { optionalStepFits } from "#app/utils/run/jobDeadline";
 import { type RenderedRunError, renderRunError } from "#app/utils/run/runErrorRenderer";
+
+/**
+ * Whether an optional step may start, given what is left of the job (the finalisation
+ * budget of `utils/run/jobDeadline`). The steps that tell the user what happened (the error
+ * body, the PR comment, the job summary, the outputs) never ask; the ones that only feed
+ * Cloud or later runs do, and are skipped, with a line in the log, once the budget is spent.
+ */
+function budgetFor(toolState: ToolState, step: string): boolean {
+  if (optionalStepFits(toolState.jobEndsAtMs, Date.now())) return true;
+  log.warning(`» skipping ${step}: too little of the job's time limit is left to start it`);
+  return false;
+}
 
 /**
  * Best-effort cleanup shared by both run-end paths:
@@ -78,7 +91,9 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
     log.debug(`post-review cleanup failed: ${error}`);
   });
   await persistSummary(toolContext);
-  await persistLearnings(toolContext);
+  if (budgetFor(toolContext.toolState, "saving the run's learnings")) {
+    await persistLearnings(toolContext);
+  }
 }
 
 /**
@@ -225,22 +240,26 @@ export async function finalizeSuccessRun(input: {
   // best-effort report to ArkWarden Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
   // extra catch is belt-and-suspenders so a finalize step can't flip the run.
-  await reportToCloud({
-    toolState: input.toolState,
-    repo: input.repo,
-    apiToken: input.cloudApiToken,
-  }).catch((error) => {
-    log.debug(`cloud report failed: ${error}`);
-  });
+  if (budgetFor(input.toolState, "the report to Cloud")) {
+    await reportToCloud({
+      toolState: input.toolState,
+      repo: input.repo,
+      apiToken: input.cloudApiToken,
+    }).catch((error) => {
+      log.debug(`cloud report failed: ${error}`);
+    });
+  }
 
   // the evidence the emit tools wrote, signed and uploaded (opt-in, best-effort); after the
   // report, so the run it belongs to is already on the Cloud
-  await publishSignedEvidence({
-    toolState: input.toolState,
-    apiToken: input.cloudApiToken,
-  }).catch((error) => {
-    log.debug(`signed evidence upload failed: ${error}`);
-  });
+  if (budgetFor(input.toolState, "the signed evidence upload")) {
+    await publishSignedEvidence({
+      toolState: input.toolState,
+      apiToken: input.cloudApiToken,
+    }).catch((error) => {
+      log.debug(`signed evidence upload failed: ${error}`);
+    });
+  }
 }
 
 /**

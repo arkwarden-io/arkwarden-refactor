@@ -8,7 +8,10 @@ import {
   JOB_DEADLINE_RESERVE_MS,
   type JobDeadlineClient,
   type JobDeadlineEnv,
+  jobEndsAtMs,
   jobTimeoutMinutes,
+  OPTIONAL_STEP_MIN_LEFT_MS,
+  optionalStepFits,
   remainingUntil,
   resolveJobDeadline,
   runnerProcessStartMs,
@@ -370,5 +373,33 @@ describe("runnerProcessStartMs", () => {
         throw new Error("ENOENT");
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("the finalisation budget", () => {
+  const deadline = {
+    atMs: NOW + 10 * MINUTE,
+    timeoutMinutes: 20,
+    startedAtMs: NOW,
+    startedFrom: "jobs-api",
+  } as const;
+
+  it("ends where the job's own limit does: the reserve past the deadline the run stops at", () => {
+    expect(jobEndsAtMs(deadline)).toBe(NOW + 10 * MINUTE + JOB_DEADLINE_RESERVE_MS);
+  });
+
+  it("lets an optional step start only while the minimum it needs is left", () => {
+    const endsAt = jobEndsAtMs(deadline);
+    expect(optionalStepFits(endsAt, endsAt - OPTIONAL_STEP_MIN_LEFT_MS)).toBe(true);
+    expect(optionalStepFits(endsAt, endsAt - OPTIONAL_STEP_MIN_LEFT_MS + 1)).toBe(false);
+    expect(optionalStepFits(endsAt, endsAt + MINUTE)).toBe(false);
+  });
+
+  it("never holds a step back when the job's end is not known", () => {
+    expect(optionalStepFits(undefined, NOW + 100 * MINUTE)).toBe(true);
+  });
+
+  it("keeps the minimum well inside the reserve, so the steps that matter come first", () => {
+    expect(OPTIONAL_STEP_MIN_LEFT_MS).toBeLessThan(JOB_DEADLINE_RESERVE_MS);
   });
 });

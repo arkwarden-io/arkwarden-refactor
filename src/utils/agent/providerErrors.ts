@@ -177,6 +177,12 @@ function isLimitLabel(label: string): boolean {
   );
 }
 
+/** A `resetsAt` from Claude Code's `rate_limit_event` as epoch milliseconds. */
+export function rateLimitResetMs(resetsAt: number): number {
+  // epoch seconds, but accept milliseconds from a producer that sends them
+  return resetsAt > 1e11 ? resetsAt : resetsAt * 1000;
+}
+
 /**
  * Put the real reset time on a rate-limit or usage-cap label. `resetsAt` is the instant the
  * provider itself reported (Claude Code's `rate_limit_event`), in epoch seconds; it replaces
@@ -190,8 +196,7 @@ export function withRateLimitReset(
   nowMs: number,
 ): string {
   if (resetsAt === undefined || !Number.isFinite(resetsAt) || !isLimitLabel(label)) return label;
-  // epoch seconds, but accept milliseconds from a producer that sends them
-  const resetMs = resetsAt > 1e11 ? resetsAt : resetsAt * 1000;
+  const resetMs = rateLimitResetMs(resetsAt);
   const remaining = Math.round((resetMs - nowMs) / 1000);
   if (remaining <= 0) return label;
   const base = label.replace(/ \(resets in [^)]*\)$/, "");

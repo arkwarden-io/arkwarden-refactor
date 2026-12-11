@@ -224,6 +224,12 @@ export interface AgentRunContext {
    * not start another process, or wake from a backoff and spawn one, once it is aborted.
    */
   signal?: AbortSignal | undefined;
+  /**
+   * When the run's timer or the job deadline ends the run (epoch ms), or `undefined` when
+   * nothing does. A harness that waits before a retry checks the wait against it: a retry
+   * that would start after the run is over only spends.
+   */
+  runEndsAtMs?: number | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
   /** called with each orchestrator tool call's output once it succeeds */
   onToolResult?: ((event: AgentToolResultEvent) => void) | undefined;

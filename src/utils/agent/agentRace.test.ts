@@ -1,6 +1,6 @@
 import { TIMEOUT_DISABLED } from "@arkwarden/core/time";
 import { describe, expect, it, vi } from "vitest";
-import { raceAgentRun } from "#app/utils/agent/agentRace";
+import { raceAgentRun, runBudgetMs } from "#app/utils/agent/agentRace";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -266,5 +266,19 @@ describe("raceAgentRun", () => {
         vi.useRealTimers();
       }
     });
+  });
+});
+
+describe("runBudgetMs", () => {
+  it("is the shorter of the run timer and the job's deadline", () => {
+    expect(runBudgetMs("30m", { remainingMs: 10 * 60_000 })).toBe(10 * 60_000);
+    expect(runBudgetMs("30m", { remainingMs: 90 * 60_000 })).toBe(30 * 60_000);
+  });
+
+  it("falls back to the one-hour default on an unusable timer, and is unbounded with none", () => {
+    expect(runBudgetMs("nonsense", undefined)).toBe(3_600_000);
+    expect(runBudgetMs(undefined, undefined)).toBe(3_600_000);
+    expect(runBudgetMs(TIMEOUT_DISABLED, undefined)).toBe(Infinity);
+    expect(runBudgetMs(TIMEOUT_DISABLED, { remainingMs: 5_000 })).toBe(5_000);
   });
 });

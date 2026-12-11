@@ -21,9 +21,20 @@ export const DEFAULT_JOB_TIMEOUT_MINUTES = 360;
 
 /**
  * Held back from the end of the job, for what happens after the run stops: the error
- * body, the PR comment, the job summary, the run artifacts.
+ * body, the PR comment, the job summary, the run artifacts. This is the finalisation
+ * budget: the run stops starting agent work (no resume, no grace turn) at the deadline
+ * less this, and the steps after it spend it in order of importance (see
+ * `optionalStepFits`).
  */
 export const JOB_DEADLINE_RESERVE_MS = 2 * 60_000;
+
+/**
+ * An optional finalisation step (the learnings file, the Cloud report, the signed evidence)
+ * starts only with this much of the job left. Each makes calls of up to 30 s, so a step
+ * begun with less would be cut off by GitHub mid-call, and what it displaced (the error
+ * body, the PR comment, the job summary) is what the user needs.
+ */
+export const OPTIONAL_STEP_MIN_LEFT_MS = 45_000;
 
 /** However close the deadline is, the run gets this long to start: stopping at once says nothing useful. */
 export const JOB_DEADLINE_MIN_RUN_MS = 30_000;
@@ -280,6 +291,19 @@ export async function resolveJobDeadline(deps: JobDeadlineDeps): Promise<JobDead
     startedAtMs,
     startedFrom,
   };
+}
+
+/** When GitHub cancels the job: the deadline the run stops at, plus the reserve held back from it. */
+export function jobEndsAtMs(deadline: JobDeadline): number {
+  return deadline.atMs + JOB_DEADLINE_RESERVE_MS;
+}
+
+/**
+ * Whether an optional finalisation step may start. `endsAtMs` is `jobEndsAtMs`, or `undefined`
+ * when the job's limit was not found: nothing is held back then, as before.
+ */
+export function optionalStepFits(endsAtMs: number | undefined, now: number): boolean {
+  return endsAtMs === undefined || endsAtMs - now >= OPTIONAL_STEP_MIN_LEFT_MS;
 }
 
 /** How long the run may go on, in ms: until the deadline, but never less than the minimum. */
