@@ -17,7 +17,8 @@ import { FINGERPRINT_WALK_MAX_DEPTH } from "#app/mcp/terraform/treeFingerprint";
 /**
  * `arkwarden-refactor plan-preflight <dir> --base <ref>` — the gate in front of the
  * plan job: refuse a diff against `<ref>` that adds a `data "external"`, a provider
- * source or a module source (see [[planPreflight]] for what counts and why).
+ * source or a module source, or adds, removes or changes the `backend`, `cloud` or
+ * `encryption` block or a backend-config file (see [[planPreflight]] for what counts and why).
  *
  * Run it BEFORE any step that holds the cloud role, in the job that will plan. It
  * reads two trees: the base as of where the checked-out branch left it
@@ -35,7 +36,8 @@ import { FINGERPRINT_WALK_MAX_DEPTH } from "#app/mcp/terraform/treeFingerprint";
 
 const USAGE = `usage: <prog> plan-preflight [dir] --base <ref>
 
-Refuse a change that adds a data "external", a provider source or a module source
+Refuse a change that adds a data "external", a provider source or a module source, or
+adds, removes or changes the backend, cloud or encryption block or a backend-config file,
 relative to the base ref, before a job that holds cloud credentials plans it.
 
 options:

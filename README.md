@@ -177,7 +177,8 @@ Terraform never runs in the agent job, so `terraform_plan` there reads a plan an
 running one. The plan is taken in an **approved credentials job** on the exact head commit of the pull request
 the agent opened (the Action's `pull-requests` output; never a branch name), behind a GitHub environment with
 required reviewers. `plan-preflight` first refuses a change that adds a `data "external"`, a provider source or a
-module source; it reads HCL and `.tf.json` but **not backend configuration**, so review that yourself.
+module source, or that adds, removes or changes the `backend`, `cloud` or `encryption` block or a backend-config file
+(state must not move to somewhere the author chose); it reads HCL and `.tf.json`.
 `plan-bundle` then plans every root and uploads one redacted bundle, and a verdict job with no cloud role and no
 model (`plan-verdict`) judges it by rule and posts the result. **Pull requests in guarded modes stay drafts until
 that verdict passes.** [`examples/remediate-advanced.yml`](examples/remediate-advanced.yml) is the whole shape; the

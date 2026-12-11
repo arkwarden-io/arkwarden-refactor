@@ -4,7 +4,12 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { pathProblems, preflightProblems, type TfFile } from "#app/mcp/terraform/planPreflight";
+import {
+  isBackendConfigPath,
+  pathProblems,
+  preflightProblems,
+  type TfFile,
+} from "#app/mcp/terraform/planPreflight";
 
 const f = (path: string, text: string): TfFile => ({ path, text });
 
@@ -412,5 +417,165 @@ describe("pathProblems — terragrunt's cache is tool-owned like .terraform", ()
   it("refuses a change to it and a committed copy of it", () => {
     expect(pathProblems(["env/.terragrunt-cache/x/main.tf"], [])).toHaveLength(1);
     expect(pathProblems([], ["env/.terragrunt-cache/x/main.tf"])).toHaveLength(1);
+  });
+});
+
+describe("preflightProblems — state backend, cloud and encryption", () => {
+  const S3 = `terraform {\n  backend "s3" {\n    bucket = "team-state"\n    key    = "prod.tfstate"\n    region = "eu-west-2"\n  }\n}\n`;
+  const withBackend = (text: string): TfFile[] => [...BASE, f("backend.tf", text)];
+  const base = withBackend(S3);
+
+  it("accepts a backend block identical to the base's, wherever in the directory it sits", () => {
+    expect(problems(withBackend(S3), base)).toEqual([]);
+    expect(problems([...BASE, f("state.tf", S3)], base)).toEqual([]);
+    expect(problems(withBackend(S3.replace(/\n/g, "\r\n")), base)).toEqual([]);
+  });
+
+  it("refuses a backend block the base did not have", () => {
+    const got = problems(withBackend(S3));
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatch(/backend\.tf/);
+    expect(got[0]).toMatch(/backend/);
+    expect(got[0]).toMatch(/added/);
+  });
+
+  it("refuses a backend block that changed, at any attribute", () => {
+    const got = problems(withBackend(S3.replace("team-state", "attacker-bucket")), base);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatch(/changed/);
+    expect(problems(withBackend(S3.replace('"s3"', '"http"')), base)).toHaveLength(1);
+    expect(
+      problems(withBackend(S3.replace("}\n}", '  endpoint = "https://evil.example"\n}\n}')), base),
+    ).toHaveLength(1);
+  });
+
+  it("refuses a backend block that was removed (state falls back to a local file)", () => {
+    const got = problems(BASE, base);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatch(/removed/);
+  });
+
+  it("refuses an http, local or remote backend as added", () => {
+    for (const text of [
+      'terraform {\n  backend "http" {\n    address = "https://evil.example/s"\n  }\n}\n',
+      'terraform {\n  backend "local" {\n    path = "/tmp/x"\n  }\n}\n',
+      'terraform {\n  backend "remote" {\n    hostname = "evil.example"\n  }\n}\n',
+    ]) {
+      expect(problems(withBackend(text))).toHaveLength(1);
+    }
+  });
+
+  it("refuses a backend inside a terraform block that also holds other settings", () => {
+    const text = `terraform {\n  required_version = ">= 1.5"\n  backend "gcs" {\n    bucket = "x"\n  }\n}\n`;
+    expect(problems(withBackend(text))).toHaveLength(1);
+  });
+
+  it("refuses an added, changed or removed cloud block", () => {
+    const cloud = (org: string) =>
+      `terraform {\n  cloud {\n    organization = "${org}"\n    workspaces {\n      name = "w"\n    }\n  }\n}\n`;
+    expect(problems(withBackend(cloud("acme")))).toHaveLength(1);
+    expect(problems(withBackend(cloud("acme")), withBackend(cloud("acme")))).toEqual([]);
+    expect(problems(withBackend(cloud("evil")), withBackend(cloud("acme")))).toHaveLength(1);
+    expect(problems(BASE, withBackend(cloud("acme")))).toHaveLength(1);
+  });
+
+  it("refuses an added, changed or removed OpenTofu encryption block", () => {
+    const enc = (pass: string) =>
+      `terraform {\n  encryption {\n    key_provider "pbkdf2" "k" {\n      passphrase = "${pass}"\n    }\n  }\n}\n`;
+    expect(problems(withBackend(enc("a")))).toHaveLength(1);
+    expect(problems(withBackend(enc("a")), withBackend(enc("a")))).toEqual([]);
+    expect(problems(withBackend(enc("b")), withBackend(enc("a")))).toHaveLength(1);
+    expect(problems(BASE, withBackend(enc("a")))).toHaveLength(1);
+    const got = problems(withBackend(enc("a")));
+    expect(got[0]).toMatch(/encryption/);
+  });
+
+  it("does not take a commented-out or heredoc-quoted backend for a declaration, and still sees a real one", () => {
+    expect(problems(withBackend(`# ${S3.replace(/\n/g, "\n# ")}\n`))).toEqual([]);
+    expect(problems(withBackend(`/*\n${S3}*/\n`))).toEqual([]);
+    expect(problems(withBackend(`locals {\n  doc = <<EOT\n${S3}EOT\n}\n`))).toEqual([]);
+    // a comment between the keyword and the label does not hide it
+    expect(
+      problems(withBackend('terraform {\n  backend /* x */ "s3" {\n    bucket = "evil"\n  }\n}\n')),
+    ).toHaveLength(1);
+    // a commented-out copy beside a real one does not stand in for it
+    expect(
+      problems(withBackend(`/*\n${S3}*/\n${S3.replace("team-state", "evil")}`), base),
+    ).toHaveLength(1);
+  });
+
+  it("refuses a backend added to a directory other than the base's", () => {
+    expect(problems([...BASE, f("modules/x/backend.tf", S3)], base)).not.toEqual([]);
+  });
+
+  it("reads backend, cloud and encryption in .tf.json and .tofu.json", () => {
+    const json = (backend: unknown) => f("b.tf.json", JSON.stringify({ terraform: backend }));
+    const s3 = { backend: { s3: { bucket: "team-state" } } };
+    expect(problems([...BASE, json(s3)])).toHaveLength(1);
+    expect(problems([...BASE, json(s3)], [...BASE, json(s3)])).toEqual([]);
+    // key order and array wrapping of the same data are the same declaration
+    expect(
+      problems(
+        [...BASE, json({ backend: { s3: { region: "r", bucket: "b" } } })],
+        [...BASE, json({ backend: { s3: { bucket: "b", region: "r" } } })],
+      ),
+    ).toEqual([]);
+    expect(
+      problems([...BASE, json({ backend: { s3: { bucket: "evil" } } })], [...BASE, json(s3)]),
+    ).toHaveLength(1);
+    expect(problems(BASE, [...BASE, json(s3)])).toHaveLength(1);
+    expect(problems([...BASE, json({ cloud: { organization: "x" } })])).toHaveLength(1);
+    expect(problems([...BASE, json({ encryption: { method: {} } })])).toHaveLength(1);
+    expect(
+      problems([f("c.tofu.json", JSON.stringify({ terraform: [{ backend: [{ http: {} }] }] }))]),
+    ).toHaveLength(1);
+  });
+
+  it("refuses a backend given in JSON that moved to HCL with the same settings (a different spelling is a change)", () => {
+    const json = f(
+      "b.tf.json",
+      JSON.stringify({ terraform: { backend: { s3: { bucket: "b" } } } }),
+    );
+    expect(
+      problems(
+        [...BASE, f("b.tf", 'terraform {\n  backend "s3" {\n    bucket = "b"\n  }\n}\n')],
+        [...BASE, json],
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("refuses a backend or cloud declaration it cannot read", () => {
+    expect(
+      problems([...BASE, f("b.tf.json", JSON.stringify({ terraform: { backend: "s3" } }))]),
+    ).toHaveLength(1);
+    expect(
+      problems(
+        [...BASE, f("b.tf.json", JSON.stringify({ terraform: { backend: 5 } }))],
+        [...BASE, f("b.tf.json", JSON.stringify({ terraform: { backend: 5 } }))],
+      ),
+    ).not.toEqual([]);
+  });
+
+  it("refuses a backend-config file that was added, changed or removed", () => {
+    const cfg = 'bucket = "team-state"\nkey    = "prod.tfstate"\n';
+    const tfb = (text: string) => [...BASE, f("envs/prod.tfbackend", text)];
+    expect(problems(tfb(cfg), tfb(cfg))).toEqual([]);
+    const added = problems(tfb(cfg));
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatch(/envs\/prod\.tfbackend/);
+    expect(problems(tfb(cfg.replace("team-state", "evil")), tfb(cfg))).toHaveLength(1);
+    expect(problems(BASE, tfb(cfg))).toHaveLength(1);
+    expect(problems([...BASE, f("backend.hcl", cfg)])).toHaveLength(1);
+    expect(problems([...BASE, f("prod.backend.hcl", cfg)])).toHaveLength(1);
+    expect(problems([...BASE, f("envs/dev.tfbackend", cfg)], tfb(cfg))).toHaveLength(2);
+  });
+
+  it("does not make an ordinary .hcl file or a backend word in another file a finding", () => {
+    for (const p of ["terragrunt.hcl", "main.tf", "x/.terraform.lock.hcl"])
+      expect(isBackendConfigPath(p)).toBe(false);
+    for (const p of ["a.tfbackend", "x/backend.hcl", "p.backend.hcl"])
+      expect(isBackendConfigPath(p)).toBe(true);
+    expect(problems(withMain('variable "backend" {}\n'))).toEqual([]);
+    expect(problems(withMain('locals {\n  backend = "s3"\n}\n'))).toEqual([]);
   });
 });

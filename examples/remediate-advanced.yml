@@ -204,10 +204,11 @@ jobs:
           mkdir arkwarden-cli
           tar -xzf "arkwarden-refactor-$ARKWARDEN_CLI_VERSION.tgz" -C arkwarden-cli --strip-components=1
 
-      # Refuse a change that adds a `data "external"`, a provider source or a module source,
-      # BEFORE any step holds the role. It reads HCL and .tf.json, and a change under
-      # `.terraform/` or `terraform.d/`; it does NOT cover backend configuration, so review the
-      # `backend` block of the pull request yourself when you approve the environment.
+      # Refuse a change that adds a `data "external"`, a provider source or a module source, or
+      # that adds, removes or changes the `backend`, `cloud` or `encryption` block or a backend-config
+      # file (`*.tfbackend`, `backend.hcl`), BEFORE any step holds the role. It reads HCL and .tf.json,
+      # and a change under `.terraform/` or `terraform.d/`. Keep `-backend-config` flags in this
+      # workflow: a file under another name is not seen.
       - name: Preflight the change
         env:
           BASE_BRANCH: ${{ github.ref_name }} # the pull request is opened against the branch this run is on

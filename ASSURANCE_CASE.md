@@ -210,8 +210,8 @@ Cloud credentials are kept out of the agent job altogether: a run **fails at sta
 carries one (AWS access keys, a role or profile, `ARM_*`/`AZURE_*` client credentials, `GOOGLE_*` credential
 files; a Bedrock model uses `AWS_BEARER_TOKEN_BEDROCK` instead), and `terraform_plan` never runs terraform in an
 Action run. A plan is taken in a separate credentials job (an environment with required reviewers, the exact head
-commit, a preflight that refuses a new `data "external"`, provider source or module source but does not read
-backend configuration) and reaches the agent only as a redacted bundle authenticated by a digest the plan job reported; a
+commit, a preflight that refuses a new `data "external"`, provider source or module source and an added, removed or
+changed `backend`, `cloud` or `encryption` block or backend-config file) and reaches the agent only as a redacted bundle authenticated by a digest the plan job reported; a
 deterministic verdict job judges it, and pull requests in guarded modes stay drafts until it passes
 ([`src/utils/run/cloudCredentialGuard.ts`](src/utils/run/cloudCredentialGuard.ts),
 [`src/commands/planPreflight.ts`](src/commands/planPreflight.ts),

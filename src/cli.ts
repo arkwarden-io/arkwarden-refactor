@@ -32,7 +32,7 @@ function printMainUsage(stream: typeof console.log): void {
     "  plan-bundle      plan every root with this job's cloud role and write one redacted bundle (credentials job)",
   );
   stream(
-    '  plan-preflight   refuse a diff that adds a data "external", a provider or a module source (before the plan job)',
+    '  plan-preflight   refuse a diff that adds a data "external", a provider or a module source, or changes the state backend (before the plan job)',
   );
   stream(
     "  plan-verdict     judge a plan bundle by rule (no credentials, no model) and post the verdict on the PR",

@@ -16,7 +16,13 @@
  *   3. a module SOURCE the base commit did not use (a version bump of a source already
  *      in use is not a new source), and a local module path that leaves the tree or
  *      points into a directory the scanners skip,
- *   4. anything under `terraform.d/` (an implicit provider mirror) or `.terraform/`.
+ *   4. anything under `terraform.d/` (an implicit provider mirror) or `.terraform/`,
+ *   5. where state lives and how it is protected: a `terraform { backend }`, `cloud` or
+ *      (OpenTofu) `encryption` block that was added, removed or changed against the base
+ *      (one identical to the base's passes), and a backend-config file (`*.tfbackend`,
+ *      `backend.hcl`, `*.backend.hcl`, `backend-config.hcl`) that was added, removed or changed.
+ *      A pull request that repoints state would make the credentialed job read and
+ *      write it, and send the role's credentials, somewhere the author chose.
  *
  * It compares two sets of Terraform files and reads HCL as HCL: comments and heredoc
  * bodies are blanked before any header is looked for, block extents come from the
@@ -53,7 +59,32 @@ export interface TfFile {
 const LOCK_FILE = ".terraform.lock.hcl";
 
 /** the files a plan reads configuration from, and the lock file that pins its providers. */
-export const PREFLIGHT_SUFFIXES = [".tf", ".tofu", ".tf.json", ".tofu.json", LOCK_FILE] as const;
+export const PREFLIGHT_SUFFIXES = [
+  ".tf",
+  ".tofu",
+  ".tf.json",
+  ".tofu.json",
+  LOCK_FILE,
+  ".tfbackend",
+  "backend.hcl",
+  "backend-config.hcl",
+] as const;
+
+/**
+ * A file passed to `init -backend-config=<file>`: flat `key = value` text, not blocks, so it is
+ * compared whole. The names are the conventional ones; a file given any other name is not seen.
+ */
+export const isBackendConfigPath = (path: string): boolean => {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return (
+    name.endsWith(".tfbackend") ||
+    name.endsWith("backend.hcl") ||
+    name.endsWith("backend-config.hcl")
+  );
+};
+
+/** the `terraform` sub-blocks that say where state lives and how it is protected. */
+const STATE_BLOCKS = ["backend", "cloud", "encryption"] as const;
 
 /** every top-level block type Terraform and OpenTofu configuration has; any other is refused. */
 const KNOWN_BLOCKS = new Set([
@@ -99,6 +130,10 @@ interface Declared {
   modules: Map<string, string>;
   /** local module paths that leave the tree or point into a skipped directory, tree-relative */
   oddLocalModules: Map<string, string>;
+  /** `${dir}\0${kind}` of each state block kind → the file that declared it and a signature of each declaration. */
+  state: Map<string, { path: string; kind: string; sigs: Set<string> }>;
+  /** backend-config files by path → their text. */
+  backendFiles: Map<string, string>;
   /** files that could not be read, with why */
   unreadable: { path: string; why: string }[];
 }
@@ -149,6 +184,8 @@ function emptyDeclared(): Declared {
     providers: new Map(),
     modules: new Map(),
     oddLocalModules: new Map(),
+    state: new Map(),
+    backendFiles: new Map(),
     unreadable: [],
   };
 }
@@ -159,6 +196,46 @@ function noteExternal(d: Declared, path: string, name: string, body: string): vo
   const list = d.externals.get(key) ?? [];
   list.push({ path, address: `data "external" "${name}"`, body });
   d.externals.set(key, list);
+}
+
+/** how many times a state block keyword appears at brace depth 0 of `body`, outside strings and comments. */
+function stateWords(body: string): number {
+  let depth = 0;
+  let n = 0;
+  for (let i = 0; i < body.length; i++) {
+    const span = skipNonCode(body, i);
+    if (span) {
+      i = span.end;
+      continue;
+    }
+    const c = body[i] as string;
+    if (c === "{" || c === "[" || c === "(") depth++;
+    else if (c === "}" || c === "]" || c === ")") depth--;
+    else if (depth === 0 && /[A-Za-z_]/.test(c)) {
+      const word = /^[A-Za-z_][\w-]*/.exec(body.slice(i, i + 64))?.[0] ?? c;
+      if ((STATE_BLOCKS as readonly string[]).includes(word)) n++;
+      i += word.length - 1;
+    }
+  }
+  return n;
+}
+
+function noteState(d: Declared, path: string, kind: string, sig: string): void {
+  const key = `${posix.dirname(path)}\0${kind}`;
+  const entry = d.state.get(key) ?? { path, kind, sigs: new Set<string>() };
+  entry.sigs.add(sig);
+  d.state.set(key, entry);
+}
+
+/** JSON with object keys sorted, so two spellings of the same data are one signature. */
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  const o = asObj(v);
+  if (!o) return JSON.stringify(v);
+  return `{${Object.keys(o)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+    .join(",")}}`;
 }
 
 function noteProvider(d: Declared, path: string, source: string): void {
@@ -350,7 +427,26 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
         noteModule(d, path, source);
         break;
       }
-      case "terraform":
+      case "terraform": {
+        const nested = parseBlocks(block.body, [...STATE_BLOCKS]);
+        // the block finder and a plain token count must agree on what is there: a state setting
+        // either sees alone (written as an attribute, on a line it did not anchor) is a declaration
+        // this reader cannot vouch for
+        if (stateWords(block.body) !== nested.length) {
+          unreadable(
+            "a backend, cloud or encryption setting is not declared in a form that can be read",
+          );
+          return;
+        }
+        for (const sub of nested) {
+          // the RAW text (comments and heredocs kept): a change anywhere inside is a change
+          noteState(
+            d,
+            path,
+            sub.keyword,
+            `${sub.labels.join(" ")}\0${rawBody(text, block.bodyStart + 1, sub).trim()}`,
+          );
+        }
         for (const rp of parseBlocks(block.body, ["required_providers"])) {
           for (const entry of topLevelEntries(rp.body)) {
             if (entry.kind === "dynamic" || entry.value === null || !entry.complete) {
@@ -382,6 +478,7 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
           }
         }
         break;
+      }
       default:
         break;
     }
@@ -528,6 +625,21 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
     }
   }
   for (const terraform of asList(doc.terraform)) {
+    const tf = asObj(terraform);
+    if (!tf) {
+      unreadable("a terraform entry is not a JSON object, so it cannot be read");
+      continue;
+    }
+    for (const kind of STATE_BLOCKS) {
+      if (tf[kind] === undefined) continue;
+      for (const item of asList(tf[kind])) {
+        if (asObj(item) === undefined) {
+          unreadable(`the ${kind} setting is not declared in a form that can be read`);
+          continue;
+        }
+        noteState(d, path, kind, canonicalJson(item));
+      }
+    }
     for (const required of asList(asObj(terraform)?.required_providers)) {
       for (const [name, entry] of Object.entries(asObj(required) ?? {})) {
         use.declared.add(name);
@@ -553,7 +665,9 @@ function declarationsOf(files: readonly TfFile[]): Declared {
   const d = emptyDeclared();
   const dirs = new Map<string, DirUse>();
   for (const file of files) {
-    if (isJsonPath(file.path)) readJson(d, dirs, file);
+    if (isBackendConfigPath(file.path))
+      d.backendFiles.set(file.path, file.text.replace(/\r\n/g, "\n"));
+    else if (isJsonPath(file.path)) readJson(d, dirs, file);
     else readHcl(d, dirs, file);
   }
   // a provider a directory uses and does not declare is hashicorp's, by Terraform's own rule: a
@@ -586,6 +700,36 @@ export function preflightProblems(base: readonly TfFile[], head: readonly TfFile
       const existed = before.externals.has(key);
       problems.push(
         `${e.path}: ${e.address} was ${existed ? "changed" : "added"}; it runs a program at plan time`,
+      );
+    }
+  }
+  const sameSigs = (a: Set<string>, b: Set<string>) =>
+    a.size === b.size && [...a].every((x) => b.has(x));
+  for (const [key, now] of after.state) {
+    const was = before.state.get(key);
+    if (was && sameSigs(was.sigs, now.sigs)) continue;
+    problems.push(
+      `${now.path}: the ${now.kind} configuration was ${was ? "changed" : "added"}; it decides where state is read and written`,
+    );
+  }
+  for (const [key, was] of before.state) {
+    if (!after.state.has(key)) {
+      problems.push(
+        `${was.path}: the ${was.kind} configuration was removed; it decided where state is read and written`,
+      );
+    }
+  }
+  for (const [path, text] of after.backendFiles) {
+    const was = before.backendFiles.get(path);
+    if (was === text) continue;
+    problems.push(
+      `${path}: a backend-config file was ${was === undefined ? "added" : "changed"}; it decides where state is read and written`,
+    );
+  }
+  for (const path of before.backendFiles.keys()) {
+    if (!after.backendFiles.has(path)) {
+      problems.push(
+        `${path}: a backend-config file was removed; it decided where state is read and written`,
       );
     }
   }

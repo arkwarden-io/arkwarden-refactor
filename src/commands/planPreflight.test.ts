@@ -103,6 +103,28 @@ describe("plan-preflight", () => {
     expect(said()).toMatch(/new module source/);
   });
 
+  it("refuses a changed backend block and an added backend-config file, and passes an unchanged backend", async () => {
+    const backend = (bucket: string) =>
+      `terraform {\n  backend "s3" {\n    bucket = "${bucket}"\n  }\n}\n`;
+    git("checkout", "-q", "main");
+    write("backend.tf", backend("team-state"));
+    commit("state");
+    git("checkout", "-q", "-b", "state-pr");
+    write("other.tf", 'resource "aws_sqs_queue" "q" {}\n');
+    commit("unrelated");
+    await run("--base", "main");
+    expect(process.exitCode).toBeUndefined();
+
+    write("backend.tf", backend("attacker-state"));
+    write("envs/prod.tfbackend", 'bucket = "attacker-state"\n');
+    commit("repoint");
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/backend\.tf: the backend configuration was changed/);
+    expect(said()).toMatch(/envs\/prod\.tfbackend: a backend-config file was added/);
+    expect(said()).not.toMatch(/attacker-state/);
+  });
+
   it("refuses when the base ref cannot be resolved: there is nothing to compare against", async () => {
     await run("--base", "no-such-ref");
     expect(process.exitCode).toBe(1);
