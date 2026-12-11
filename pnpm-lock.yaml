@@ -54,8 +54,8 @@ importers:
         specifier: ^0.2.2
         version: 0.2.2
       '@arkwarden/sandbox':
-        specifier: ^0.2.1
-        version: 0.2.1
+        specifier: ^0.2.3
+        version: 0.2.3
       '@biomejs/biome':
         specifier: 2.6.9
         version: 2.6.9
@@ -281,6 +281,10 @@ packages:
     resolution: {integrity: sha512-8hlVPUikdqkGMZb3lekk1PmgjuZV1m8OCT8cBLIN9Sa1a3idqdcywhMSEozpcWfySexbqTJdZ50sSV05yVHsSA==}
     engines: {node: '>=24'}
 
+  '@arkwarden/core@0.2.3':
+    resolution: {integrity: sha512-Fejxx9XXQ6k06Gg5ObtVdYke6HW9nXTZkQjzGIE0aZWXzhYjK5+0um1XppoY2wMcNhKVxpl8HRFDU3FXb1X9wg==}
+    engines: {node: '>=24'}
+
   '@arkwarden/crosswalk@0.2.1':
     resolution: {integrity: sha512-bswJCuFilIKZ4EkiSZU/+iWRHjdbExQfCg0bDV3ZjRBsdBtZ/SRAP9Jgs8P20TfsW5ORFGmP4l/c5ORWzdfDXw==}
     engines: {node: '>=24'}
@@ -301,12 +305,8 @@ packages:
     resolution: {integrity: sha512-2r7+FZnIjBVzvGamKnWUC/9rDYtwERp1Cla65bUjs+AXydRBLo9Npt47HMu06TVk3/Q1Mg/w7j5wG1BNTQszbg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.2.1':
-    resolution: {integrity: sha512-zco1UBLiQoghYybBqt0qhLC3VDyk6CtAgh27nsCLGRM0ApGU77BhxuDKslqLgfj4x4VR7iy21LKj3j2bo7/+pA==}
-    engines: {node: '>=24'}
-
-  '@arkwarden/sandbox@0.2.2':
-    resolution: {integrity: sha512-f6IZr91GzoLVu7k6nIr0azTmxfWO0BsJgxJA12TGnsqPDbOB9HngABGqWAH1O04OneUbW1+FrGzPew20vEKWiw==}
+  '@arkwarden/sandbox@0.2.3':
+    resolution: {integrity: sha512-eBpP1js+dIpWoXSmKgg3hjsC/RAvMTXnXhU76fhQ1KvDTkv+tSO0vG1j/21haF8K1RKPjehEfmnQ+8cXObr81Q==}
     engines: {node: '>=24'}
 
   '@babel/code-frame@8.0.6':
@@ -3195,13 +3195,17 @@ snapshots:
   '@arkwarden/ci@0.2.3':
     dependencies:
       '@arkwarden/core': 0.2.2
-      '@arkwarden/sandbox': 0.2.2
+      '@arkwarden/sandbox': 0.2.3
 
   '@arkwarden/core@0.2.1':
     dependencies:
       semver: 7.8.6
 
   '@arkwarden/core@0.2.2':
+    dependencies:
+      semver: 7.8.6
+
+  '@arkwarden/core@0.2.3':
     dependencies:
       semver: 7.8.6
 
@@ -3218,13 +3222,9 @@ snapshots:
 
   '@arkwarden/report-contract@0.2.2': {}
 
-  '@arkwarden/sandbox@0.2.1':
+  '@arkwarden/sandbox@0.2.3':
     dependencies:
-      '@arkwarden/core': 0.2.1
-
-  '@arkwarden/sandbox@0.2.2':
-    dependencies:
-      '@arkwarden/core': 0.2.2
+      '@arkwarden/core': 0.2.3
 
   '@babel/code-frame@8.0.6':
     dependencies:

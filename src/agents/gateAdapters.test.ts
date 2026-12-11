@@ -107,6 +107,64 @@ describe("the gate answers the same through both runtimes' adapters", () => {
     ).toEqual({ allow: true });
   });
 
+  it("refuses a subagent a git subcommand that changes the tree or history", async () => {
+    for (const args of [
+      { command: "reset", args: ["--hard"] },
+      { command: "clean", args: ["-fd"] },
+      { command: "rm", args: ["main.tf"] },
+      { command: "git commit -m x" },
+      { args: ["checkout", "--", "."] },
+      { command: "git", args: ["stash"] },
+      { command: "reflog", args: ["expire", "--all"] },
+      {},
+    ]) {
+      const claude = runClaude({
+        tool_name: "mcp__arkwarden__git",
+        agent_id: "subagent-1",
+        tool_input: args,
+      });
+      const opencode = await runOpencode([
+        SEAT,
+        { input: { tool: "arkwarden_git", sessionID: "subagent-1" }, output: { args } },
+      ]);
+      expect(claude.allow, JSON.stringify(args)).toBe(false);
+      expect(opencode).toEqual(claude);
+      expect((claude as { message: string }).message).toContain("read-only");
+    }
+  });
+
+  it("allows a subagent the git subcommands that only read", async () => {
+    for (const args of [
+      { command: "status" },
+      { command: "diff", args: ["--merge-base", "origin/main"] },
+      { command: "git log --oneline" },
+      { args: ["show", "HEAD"] },
+    ]) {
+      expect(
+        runClaude({ tool_name: "mcp__arkwarden__git", agent_id: "subagent-1", tool_input: args }),
+      ).toEqual({ allow: true });
+      expect(
+        await runOpencode([
+          SEAT,
+          { input: { tool: "arkwarden_git", sessionID: "subagent-1" }, output: { args } },
+        ]),
+      ).toEqual({ allow: true });
+    }
+  });
+
+  it("allows the orchestrator every git subcommand the tool runs", async () => {
+    const args = { command: "reset", args: ["--hard"] };
+    expect(runClaude({ tool_name: "mcp__arkwarden__git", tool_input: args })).toEqual({
+      allow: true,
+    });
+    expect(
+      await runOpencode([
+        SEAT,
+        { input: { tool: "arkwarden_git", sessionID: "orchestrator" }, output: { args } },
+      ]),
+    ).toEqual({ allow: true });
+  });
+
   it("refuses a subagent's native file write, naming each runtime's own tool", async () => {
     const claude = runClaude({
       tool_name: "Write",

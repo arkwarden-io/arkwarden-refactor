@@ -1,9 +1,12 @@
+import { mkdtempSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   recordDiffReadFromToolResult,
   recordDiffReadFromToolUse,
 } from "@arkwarden/ci/diffCoverage";
 import { resolveGit } from "@arkwarden/ci/gitAuth";
+import { startGitAuthServer } from "@arkwarden/ci/gitAuthServer";
 import { setEnvAllowlist } from "@arkwarden/core/secrets";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
@@ -13,6 +16,7 @@ import type { Agent, AgentResult, AgentRunContext } from "#app/agents/shared";
 import { main } from "#app/main";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { runReviewWithoutAgent } from "#app/phases/reviewEntry";
@@ -28,7 +32,7 @@ import {
 } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { createProcessOutputActivityTimeout } from "#app/utils/cloud/activity";
-import { emitActivity } from "#app/utils/cloud/activityFeed";
+import { emitTerminalActivity } from "#app/utils/cloud/activityFeed";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { persistLearnings, seedLearningsFile } from "#app/utils/cloud/learnings";
 import { type RunContextData, resolveRunContextData } from "#app/utils/cloud/runContextData";
@@ -67,6 +71,7 @@ vi.mock("node:fs", async (importOriginal) => {
   return {
     ...actual,
     existsSync: vi.fn(() => false),
+    mkdtempSync: vi.fn((prefix: string) => `${prefix}XXXXXX`),
   };
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -108,10 +113,11 @@ vi.mock("#app/utils/cloud/activity", () => ({
     forceReject: vi.fn(),
   })),
 }));
-// null is what the real emitter returns when nothing was sent (no run id, no token, capped)
+// null / false is what the real emitters return when nothing was sent (no run id, no token, capped)
 vi.mock("#app/utils/cloud/activityFeed", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/utils/cloud/activityFeed")>()),
   emitActivity: vi.fn(() => null),
+  emitTerminalActivity: vi.fn(async () => false),
 }));
 vi.mock("#app/utils/cloud/runTerminalStatus", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/utils/cloud/runTerminalStatus")>()),
@@ -1155,48 +1161,45 @@ describe("main – error path", () => {
   });
 });
 
-// the post hook stands down only when the engine's own terminal event actually went out.
-// `emitActivity` returns the event's seq, and seq 0 is a sent event, so the check is
-// `!== null`, not truthiness.
+// the post hook stands down only when the engine's own terminal event was accepted by the Cloud:
+// a POST that failed, or was never sent, leaves the trail for the hook to close.
 describe("main – closing the activity trail", () => {
   it.each([
-    ["seq 0", 0, true],
-    ["a later seq", 7, true],
-    ["null (the event was not sent)", null, false],
+    ["accepted", true],
+    ["not accepted (a 5xx, a dropped request, or nothing sent)", false],
   ])(
-    "on success, stands the post hook down only if the completed event was sent: %s",
-    async (_label, seq, marked) => {
-      vi.mocked(emitActivity).mockReturnValue(seq);
+    "on success, stands the post hook down only if the completed event was %s",
+    async (_label, sent) => {
+      vi.mocked(emitTerminalActivity).mockResolvedValue(sent);
 
       await main();
 
-      expect(emitActivity).toHaveBeenCalledWith(getToolContext(), {
+      expect(emitTerminalActivity).toHaveBeenCalledWith(getToolContext(), {
         phase: "completed",
         message: expect.any(String),
       });
-      expect(markRunTerminalReported).toHaveBeenCalledTimes(marked ? 1 : 0);
+      expect(markRunTerminalReported).toHaveBeenCalledTimes(sent ? 1 : 0);
     },
   );
 
   it.each([
-    ["seq 0", 0, true],
-    ["a later seq", 7, true],
-    ["null (the event was not sent)", null, false],
+    ["accepted", true],
+    ["not accepted (a 5xx, a dropped request, or nothing sent)", false],
   ])(
-    "on a handled failure, stands the post hook down only if the failed event was sent: %s",
-    async (_label, seq, marked) => {
-      vi.mocked(emitActivity).mockReturnValue(seq);
+    "on a handled failure, stands the post hook down only if the failed event was %s",
+    async (_label, sent) => {
+      vi.mocked(emitTerminalActivity).mockResolvedValue(sent);
       agent = makeAgent("opencode", async () => {
         throw new Error("agent exploded");
       });
 
       await main();
 
-      expect(emitActivity).toHaveBeenCalledWith(getToolContext(), {
+      expect(emitTerminalActivity).toHaveBeenCalledWith(getToolContext(), {
         phase: "failed",
         message: "agent exploded",
       });
-      expect(markRunTerminalReported).toHaveBeenCalledTimes(marked ? 1 : 0);
+      expect(markRunTerminalReported).toHaveBeenCalledTimes(sent ? 1 : 0);
     },
   );
 
@@ -1206,7 +1209,7 @@ describe("main – closing the activity trail", () => {
     ["the agent failed", "agent failed"],
     ["block_on_inconclusive fails an otherwise successful run", "block_on_inconclusive: gate"],
   ])("closes the trail as failed when %s", async (label, error) => {
-    vi.mocked(emitActivity).mockReturnValue(3);
+    vi.mocked(emitTerminalActivity).mockResolvedValue(true);
     if (label === "the agent failed") {
       agent = makeAgent("opencode", async () => ({ success: false, error }));
       vi.mocked(handleAgentResult).mockResolvedValueOnce({ success: false, error });
@@ -1218,17 +1221,17 @@ describe("main – closing the activity trail", () => {
     const result = await main();
 
     expect(result.success).toBe(false);
-    const phases = vi.mocked(emitActivity).mock.calls.map(([, event]) => event.phase);
-    expect(phases.filter((phase) => phase === "completed")).toEqual([]);
-    expect(vi.mocked(emitActivity).mock.calls.at(-1)?.[1]).toEqual({
+    const phases = vi.mocked(emitTerminalActivity).mock.calls.map(([, event]) => event.phase);
+    expect(phases).toEqual(["failed"]);
+    expect(vi.mocked(emitTerminalActivity).mock.calls.at(-1)?.[1]).toEqual({
       phase: "failed",
       message: expect.stringContaining(error),
     });
     expect(markRunTerminalReported).toHaveBeenCalledTimes(1);
   });
 
-  it("does not stand the post hook down when the failed event was not sent", async () => {
-    vi.mocked(emitActivity).mockReturnValue(null);
+  it("does not stand the post hook down when the failed event was not accepted", async () => {
+    vi.mocked(emitTerminalActivity).mockResolvedValue(false);
     vi.mocked(handleAgentResult).mockResolvedValueOnce({ success: false, error: "agent failed" });
 
     await main();
@@ -1237,13 +1240,25 @@ describe("main – closing the activity trail", () => {
   });
 
   it("leaves the trail to the post hook when the run dies before a tool context exists", async () => {
-    vi.mocked(emitActivity).mockReturnValue(1);
+    vi.mocked(emitTerminalActivity).mockResolvedValue(true);
     vi.mocked(setupGit).mockRejectedValueOnce(new Error("git setup failed"));
 
     await main();
 
-    expect(emitActivity).not.toHaveBeenCalled();
+    expect(emitTerminalActivity).not.toHaveBeenCalled();
     expect(markRunTerminalReported).not.toHaveBeenCalled();
+  });
+});
+
+describe("main – the git askpass server", () => {
+  it("writes its scripts into a private directory of its own under the run's temp dir", async () => {
+    await main();
+
+    expect(mkdtempSync).toHaveBeenCalledWith(join("/tmp/arkwarden-test", ASKPASS_DIR_PREFIX));
+    expect(startGitAuthServer).toHaveBeenCalledWith(
+      `${join("/tmp/arkwarden-test", ASKPASS_DIR_PREFIX)}XXXXXX`,
+      expect.anything(),
+    );
   });
 });
 

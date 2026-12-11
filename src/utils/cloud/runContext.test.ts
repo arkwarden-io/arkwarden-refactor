@@ -522,7 +522,7 @@ describe("parseModuleCredentials", () => {
 describe("fetchRunContext — a transient Cloud failure is retried before policy is dropped", () => {
   const ok = { ok: true, json: async () => ({ settings: null, requiredControls: ["pci-3.4"] }) };
 
-  it.each([503, 429])("retries HTTP %i and uses the answer that follows", async (status) => {
+  it.each([500, 503, 429])("retries HTTP %i and uses the answer that follows", async (status) => {
     apiFetchMock.mockResolvedValueOnce({ ok: false, status, headers: new Headers() });
     apiFetchMock.mockResolvedValueOnce(ok);
 

@@ -22,6 +22,37 @@
 import { settleGateDecision } from "#app/agents/runHooks";
 
 /**
+ * The `git` tool subcommands a subagent may run: the ones that only read. The tool itself
+ * also runs `reset`, `clean`, `rm`, `commit` and the rest for the orchestrator, and a subagent
+ * shares its working tree, so the gate refuses everything else from a subagent. `reflog` is
+ * left out because `reflog expire` and `reflog delete` rewrite it; `branch`, `tag` and `stash`
+ * because their listing forms share a name with the forms that write.
+ */
+export const SUBAGENT_GIT_SUBCOMMANDS: readonly string[] = [
+  "status",
+  "log",
+  "diff",
+  "show",
+  "blame",
+  "grep",
+  "ls-files",
+  "ls-tree",
+  "cat-file",
+  "rev-parse",
+  "rev-list",
+  "merge-base",
+  "show-ref",
+  "for-each-ref",
+  "describe",
+  "name-rev",
+  "shortlog",
+  "diff-tree",
+  "range-diff",
+  "check-ignore",
+  "version",
+];
+
+/**
  * Defines, for the scripts that embed it:
  *
  *  - `settleGateDecision(decision)`: the single place a `confirm` is resolved
@@ -106,6 +137,29 @@ function writePolicyFileRefusal(policyPath) {
   }
 }
 
+const SUBAGENT_GIT_SUBCOMMANDS = new Set(${JSON.stringify(SUBAGENT_GIT_SUBCOMMANDS)});
+
+/**
+ * The subcommand a call to the git tool runs, read from its arguments the way the tool reads
+ * them: "command" as one word, or a "git ..." command line, then "args", with leading
+ * "git" words dropped. The command line is split on spaces only, so any spelling the tool
+ * would split differently (a quote, a tab) yields a word that is no subcommand, and is refused.
+ */
+function gitSubcommandOf(input) {
+  if (!input || typeof input !== "object") return "";
+  const words = [];
+  if (typeof input.command === "string") {
+    if (input.command.startsWith("git ")) {
+      for (const word of input.command.split(" ")) if (word !== "") words.push(word);
+    } else {
+      words.push(input.command);
+    }
+  }
+  if (Array.isArray(input.args)) words.push(...input.args);
+  while (words[0] === "git") words.shift();
+  return typeof words[0] === "string" ? words[0] : "";
+}
+
 function createGateHooks(config) {
   const deniedTools = new Set(config.deniedTools);
   return {
@@ -171,6 +225,16 @@ function createGateHooks(config) {
 
       // state-changing MCP tools are the orchestrator's alone
       if (!event.isSubagent) return gateAllow();
+      if (event.bareTool === "git") {
+        const subcommand = gitSubcommandOf(event.input);
+        if (SUBAGENT_GIT_SUBCOMMANDS.has(subcommand)) return gateAllow();
+        return gateDeny(
+          "subagent attempted 'git " + subcommand + "'. subagents are read-only: they share the " +
+            "orchestrator's working tree and history, so the git tool runs only these for them: " +
+            Array.from(SUBAGENT_GIT_SUBCOMMANDS).join(", ") + ". " +
+            "report findings back to the orchestrator and let it perform the change."
+        );
+      }
       if (!deniedTools.has(event.bareTool)) return gateAllow();
       return gateDeny(
         "subagent attempted to call denied tool '" + event.bareTool + "'. " +

@@ -42,6 +42,7 @@ import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import type { ToolState } from "#app/toolState";
 import { installCodexAuth } from "#app/utils/agent/codexHome";
 import { seedModelsCatalog } from "#app/utils/agent/openCodeCatalog";
@@ -2185,6 +2186,9 @@ describe("opencode.run", () => {
     expect(permission.read["*"]).toBe("allow");
     expect(permission.read["*.tfstate"]).toBe("deny");
     expect(permission.read["*.tfstate.backup"]).toBe("deny");
+    // the git askpass scripts hold a live token code: neither read nor written natively
+    expect(permission.read[`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]).toBe("deny");
+    expect(permission.edit[`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]).toBe("deny");
 
     // gate plugin dropped into the tmpdir-redirected XDG plugin dir
     expect(

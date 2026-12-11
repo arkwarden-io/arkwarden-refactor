@@ -244,7 +244,7 @@ function toolEventOf(payload) {
     const rawPath = targetPathOf(payload?.tool_input);
     return { ...base, kind: "write", writePaths: rawPath ? [rawPath] : [] };
   }
-  return { ...base, kind: "tool" };
+  return { ...base, kind: "tool", input: payload?.tool_input };
 }
 
 let stdin = "";

@@ -26,12 +26,20 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
 
   it("tells consumers to pin a minor float that exists (never ahead of the released minor)", () => {
     const minor = Number(/^\d+\.(\d+)\./.exec(pkg.version)?.[1]);
-    for (const file of ["SECURITY.md", "CONTRIBUTING.md", "AGENTS.md"]) {
+    const files = ["SECURITY.md", "CONTRIBUTING.md", "AGENTS.md", ".github/COMMIT_CONVENTION.md"];
+    let pins = 0;
+    for (const file of files) {
       const text = read(file);
-      for (const [, n] of text.matchAll(/arkwarden-refactor@v0\.(\d+)\b|`@v0\.(\d+)`/g)) {
-        if (n !== undefined) expect(Number(n), `${file} pins @v0.${n}`).toBeLessThanOrEqual(minor);
+      for (const m of text.matchAll(/arkwarden-refactor@v0\.(\d+)\b|`@v0\.(\d+)`/g)) {
+        // the two forms capture in different groups
+        const n = m[1] ?? m[2];
+        expect(n, `${file}: ${m[0]}`).toBeDefined();
+        expect(Number(n), `${file} pins @v0.${n}`).toBeLessThanOrEqual(minor);
+        pins += 1;
       }
     }
+    // the backtick form is the one the docs use; a regex that stopped matching it would pass vacuously
+    expect(pins).toBeGreaterThan(0);
   });
 
   it("states one mutation-module count, and it matches the Stryker configs", () => {

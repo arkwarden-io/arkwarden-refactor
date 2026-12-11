@@ -9,6 +9,7 @@ import { TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
+  harnessPrivateDirDenyClaude,
   runnerHomeReadDenyClaude,
   runnerHomeWriteDenyClaude,
 } from "@arkwarden/sandbox/nativeFsDenies";
@@ -45,6 +46,7 @@ import { buildRunQuotas } from "#app/agents/quotaReserve";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import type { ToolState } from "#app/toolState";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import { log } from "#app/utils/cli";
@@ -398,6 +400,38 @@ describe("buildManagedSettings", () => {
       expect(deny).toContain(`${tool}(/${tmpdir}/.claude.json)`);
       expect(deny).toContain(`${tool}(/${tmpdir}/pm-bin/**)`);
     }
+  });
+
+  it("denies writes to the runner's work directory (file commands, _actions, _tool)", () => {
+    vi.stubEnv("RUNNER_TEMP", "/home/runner/work/_temp");
+    const deny = denyRules(
+      buildManagedSettings({
+        ctx: { tmpdir: "/tmp/arkwarden-x" } as unknown as AgentRunContext,
+        stopHookPath: null,
+        pretoolGateScriptPath: "/tmp/arkwarden-x/arkwarden-pretool-gate.mjs",
+      }),
+    );
+    for (const tool of ["Write", "Edit"]) {
+      expect(deny).toContain(`${tool}(//home/runner/work/_actions/**)`);
+      expect(deny).toContain(`${tool}(//home/runner/work/_tool/**)`);
+    }
+  });
+
+  it("denies every native tool the git askpass server's private directory, in the managed layer", () => {
+    const tmpdir = "/tmp/arkwarden-x";
+    const managed = denyRules(
+      buildManagedSettings({
+        ctx: { tmpdir } as unknown as AgentRunContext,
+        stopHookPath: null,
+        pretoolGateScriptPath: `${tmpdir}/arkwarden-pretool-gate.mjs`,
+      }),
+    );
+    for (const tool of ["Read", "Grep", "Glob", "Write", "Edit"]) {
+      expect(managed).toContain(`${tool}(/${tmpdir}/${ASKPASS_DIR_PREFIX}*/**)`);
+    }
+    expect(managed).toEqual(
+      expect.arrayContaining(harnessPrivateDirDenyClaude(tmpdir, ASKPASS_DIR_PREFIX)),
+    );
   });
 
   it("leaves the agent's own files in the temp dir writable", () => {

@@ -37,8 +37,10 @@ import { type RunTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/t
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
+  harnessPrivateDirDenyClaude,
   runnerHomeReadDenyClaude,
   runnerHomeWriteDenyClaude,
+  runnerWorkDirWriteDenyClaude,
 } from "@arkwarden/sandbox/nativeFsDenies";
 import {
   DEFAULT_MAX_RETAINED_BYTES,
@@ -105,7 +107,7 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
-import { shSingleQuote, writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { ASKPASS_DIR_PREFIX, shSingleQuote, writeHarnessFile } from "#app/mcp/sandboxSeal";
 import {
   hasAnthropicFederationSession,
   refreshAnthropicFederationToken,
@@ -355,6 +357,7 @@ function writePretoolGateAssets(
   // an `arkwarden-*` prefix: the agent's own summary and learnings files carry that prefix.
   settings.permissions.deny.push(
     ...engineOwnedWriteDenyClaude(claudeEngineOwnedPaths(ctx), CLAUDE_WRITE_TOOL_NAMES),
+    ...harnessPrivateDirDenyClaude(ctx.tmpdir, ASKPASS_DIR_PREFIX),
   );
   if (stopHookPath) {
     // register the Stop hook here as well as in managed settings: in CI
@@ -1639,6 +1642,10 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(runnerEnv.HOME),
+        // the runner's file commands and the `_actions` / `_tool` code later steps run
+        ...runnerWorkDirWriteDenyClaude(runnerEnv.RUNNER_TEMP),
+        // the git askpass scripts: each holds the port and live code that fetch the token
+        ...harnessPrivateDirDenyClaude(params.ctx.tmpdir, ASKPASS_DIR_PREFIX),
         // what the engine and the agent CLI run with the run's secrets: the hook and gate
         // scripts, the CLI's config trees, the action's own code. The tmpdir fence used to
         // live only in the flag settings, which allowManagedPermissionRulesOnly makes the CLI

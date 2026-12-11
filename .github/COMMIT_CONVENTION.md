@@ -143,7 +143,7 @@ file, inspects `git diff --cached`, and returns a paste-ready message.
 **The type cuts releases.** release-please derives the version from the commit
 type: `feat` bumps the minor, `fix` bumps the patch, and a `BREAKING CHANGE`
 footer (or `!`) bumps the minor pre-1.0 — consumers pin the MINOR float tag
-(`@v0.3`) precisely because breaking changes land there. A mislabelled type does
+(`@v0.1`) precisely because breaking changes land there. A mislabelled type does
 not just look wrong in the log; it cuts the wrong release. This is the single
 strongest reason to get the type right here.
 

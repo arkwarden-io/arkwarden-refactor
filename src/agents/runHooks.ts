@@ -75,6 +75,8 @@ export interface BeforeToolEvent {
   writePaths: readonly string[];
   /** `write`: the call carries a patch whose target paths could not be parsed. */
   unparsedPatch?: boolean | undefined;
+  /** `tool`: the call's arguments, as the runtime passed them. */
+  input?: unknown;
 }
 
 // ── model and tool events ──────────────────────────────────────────────────────

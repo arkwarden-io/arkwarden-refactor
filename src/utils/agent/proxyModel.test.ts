@@ -333,6 +333,26 @@ describe("mintProxyToken", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  it("retries a bare 500, then uses the token", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(response(500))
+      .mockResolvedValueOnce(response(200, good));
+    const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
+    expect(result).toMatchObject({ ok: true, token: "tmpx_ok" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["managed_model_proxy_unconfigured", "unconfigured"],
+    ["managed_model_unavailable", "model_unavailable"],
+  ])("classifies a 501 (%s) as %s without retrying it", async (code, reason) => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(501, { code }));
+    const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
+    expect(result).toEqual({ ok: false, reason });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("does not retry a billing refusal", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(response(402, { message: "no card" }));
     const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
