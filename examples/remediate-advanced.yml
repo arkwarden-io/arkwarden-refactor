@@ -17,7 +17,7 @@
 #            the branch stands on.
 #   plan     holds the cloud role (`id-token: write`) and runs no model. It sits behind a
 #            GitHub ENVIRONMENT, checks out that exact commit (never a branch name), refuses a
-#            change that adds a `data "external"`, a provider source or a module source
+#            change that adds a `data "external"` or `data "terraform_remote_state"`, a provider source or a module source
 #            (`plan-preflight`), then plans every Terraform root (`plan-bundle`) and uploads
 #            ONLY the redacted bundle. Its job output carries the bundle's sha256.
 #   verdict  holds no cloud role and runs no model. `plan-verdict` checks the bundle against
@@ -204,10 +204,10 @@ jobs:
           mkdir arkwarden-cli
           tar -xzf "arkwarden-refactor-$ARKWARDEN_CLI_VERSION.tgz" -C arkwarden-cli --strip-components=1
 
-      # Refuse a change that adds a `data "external"`, a provider source or a module source, or
+      # Refuse a change that adds a `data "external"` or `data "terraform_remote_state"`, a provider source or a module source, or
       # that adds, removes or changes the `backend`, `cloud` or `encryption` block or a backend-config
-      # file (`*.tfbackend`, `backend.hcl`), BEFORE any step holds the role. It reads HCL and .tf.json,
-      # and a change under `.terraform/` or `terraform.d/`. Keep `-backend-config` flags in this
+      # file (`*.tfbackend`, `backend.hcl`), BEFORE any step holds the role. It reads HCL and .tf.json
+      # (only the files Terraform and OpenTofu load), and a change under `.terraform/` or `terraform.d/`. Keep `-backend-config` flags in this
       # workflow: a file under another name is not seen.
       - name: Preflight the change
         env:

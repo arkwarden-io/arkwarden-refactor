@@ -609,10 +609,13 @@ outside every directory the agent can write.
 The plan runs in an **approved credentials job** (`examples/remediate-advanced.yml`): a GitHub environment with
 required reviewers gates it, it checks out the exact head commit from the Action's `pull-requests` output (never a
 branch name), and `arkwarden-refactor plan-preflight` refuses, before any step holds the role, a change that adds
-a `data "external"`, a provider source or a module source, or that adds, removes or changes where state lives: a
+a `data "external"` or `data "terraform_remote_state"` (a pointer at another state location), a provider source or a
+module source, or that adds, removes or changes where state lives: a
 `terraform { backend }`, `cloud` or OpenTofu `encryption` block, or a `*.tfbackend`, `backend.hcl` or
 `backend-config.hcl` file, compared with the base (a block identical to the base's passes). The preflight reads HCL
-and `.tf.json` (and a change under `.terraform/` or `terraform.d/`) and refuses what it cannot read. A backend-config
+and `.tf.json` (and a change under `.terraform/` or `terraform.d/`) and refuses what it cannot read. It judges only the
+files Terraform and OpenTofu load: a name starting with `.` or ending in `~`, or wrapped in `#`, is skipped on both
+sides, and OpenTofu's `.tofu` file stands in for its `.tf` twin (each engine is judged on its own view). A backend-config
 file under any other name, or one passed only on the command line, is not seen: keep the `init` flags in the
 workflow, which a pull request does not control.
 `plan-bundle` plans every root, redacts each plan and uploads only the bundle. A separate verdict job with no

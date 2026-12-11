@@ -176,9 +176,9 @@ authenticates with `AWS_BEARER_TOKEN_BEDROCK`; AWS access keys in the agent job 
 Terraform never runs in the agent job, so `terraform_plan` there reads a plan another job took rather than
 running one. The plan is taken in an **approved credentials job** on the exact head commit of the pull request
 the agent opened (the Action's `pull-requests` output; never a branch name), behind a GitHub environment with
-required reviewers. `plan-preflight` first refuses a change that adds a `data "external"`, a provider source or a
+required reviewers. `plan-preflight` first refuses a change that adds or changes a `data "external"` or `data "terraform_remote_state"`, or adds a provider source or a
 module source, or that adds, removes or changes the `backend`, `cloud` or `encryption` block or a backend-config file
-(state must not move to somewhere the author chose); it reads HCL and `.tf.json`.
+(state must not move to somewhere the author chose); it reads HCL and `.tf.json`, and only the files Terraform and OpenTofu load (not `.x`, `x~` or `#x#`; a `.tofu` file stands in for its `.tf` twin).
 `plan-bundle` then plans every root and uploads one redacted bundle, and a verdict job with no cloud role and no
 model (`plan-verdict`) judges it by rule and posts the result. **Pull requests in guarded modes stay drafts until
 that verdict passes.** [`examples/remediate-advanced.yml`](examples/remediate-advanced.yml) is the whole shape; the

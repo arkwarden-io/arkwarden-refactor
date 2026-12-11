@@ -9,7 +9,9 @@
  * adds one of the things a plan would execute that nobody has vetted:
  *
  *   1. a `data "external"` data source (added, or an existing one whose body changed),
- *      wherever Terraform allows one, including inside a `check` block,
+ *      wherever Terraform allows one, including inside a `check` block, and likewise a
+ *      `data "terraform_remote_state"`, which points the credentialed plan at another state
+ *      location (one identical to the base's passes),
  *   2. a provider SOURCE the base commit did not use (in configuration, or as a new
  *      address in `.terraform.lock.hcl`; a new version or hash of a provider the base
  *      lock already holds is not a new source),
@@ -23,6 +25,12 @@
  *      `backend.hcl`, `*.backend.hcl`, `backend-config.hcl`) that was added, removed or changed.
  *      A pull request that repoints state would make the credentialed job read and
  *      write it, and send the role's credentials, somewhere the author chose.
+ *
+ * It judges the files the engine LOADS, not every file with a configuration name: Terraform and
+ * OpenTofu skip a file named `.x`, `x~` or `#x#`, so a block kept in one is not kept; and OpenTofu
+ * loads `x.tofu` (`x.tofu.json`) INSTEAD of a `x.tf` (`x.tf.json`) of the same stem in the same
+ * directory, while Terraform loads only the `.tf` files. Which engine runs is not known here, so
+ * each is judged on its own view of both trees and a problem in either is a problem.
  *
  * It compares two sets of Terraform files and reads HCL as HCL: comments and heredoc
  * bodies are blanked before any header is looked for, block extents come from the
@@ -122,8 +130,8 @@ const NOT_A_SOURCE_DIR = new Set([
 ]);
 
 interface Declared {
-  /** `${dir}\0${address}` of each data "external" → the places and bodies it was declared with. */
-  externals: Map<string, { path: string; address: string; body: string }[]>;
+  /** `${dir}\0${address}` of each data "external" or "terraform_remote_state" → the places and bodies it was declared with. */
+  externals: Map<string, { path: string; address: string; why: string; body: string }[]>;
   /** provider sources, normalised, with a file that named each */
   providers: Map<string, string>;
   /** module sources (local paths excluded), with a file that named each */
@@ -190,11 +198,26 @@ function emptyDeclared(): Declared {
   };
 }
 
-function noteExternal(d: Declared, path: string, name: string, body: string): void {
+/** the data sources a diff may not add or change: what each does to a credentialed plan. */
+const GUARDED_DATA = {
+  external: "it runs a program at plan time",
+  terraform_remote_state: "it points the plan, and its credentials, at another state location",
+} as const;
+
+const guardedData = (type: string): type is keyof typeof GUARDED_DATA =>
+  Object.hasOwn(GUARDED_DATA, type);
+
+function noteExternal(
+  d: Declared,
+  path: string,
+  type: keyof typeof GUARDED_DATA,
+  name: string,
+  body: string,
+): void {
   const dir = posix.dirname(path);
-  const key = `${dir}\0data.external.${name}`;
+  const key = `${dir}\0data.${type}.${name}`;
   const list = d.externals.get(key) ?? [];
-  list.push({ path, address: `data "external" "${name}"`, body });
+  list.push({ path, address: `data "${type}" "${name}"`, why: GUARDED_DATA[type], body });
   d.externals.set(key, list);
 }
 
@@ -377,10 +400,10 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
   const dataBlock = (block: HclBlock, base: number) => {
     const [type, name] = block.labels;
     if (type === undefined) return;
-    if (type === "external") {
+    if (guardedData(type)) {
       // the RAW text: a program held in a heredoc is the very thing that must not change unseen.
-      // \`data "external"\` is its own check; the provider it implies is not reported twice.
-      if (name !== undefined) noteExternal(d, path, name, rawBody(text, base, block));
+      // these are their own check; the provider they imply is not reported twice.
+      if (name !== undefined) noteExternal(d, path, type, name, rawBody(text, base, block));
       return;
     }
     use.used.set(providerPrefix(type), path);
@@ -586,13 +609,13 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
   const dataGroups = (group: unknown) => {
     for (const types of asList(group)) {
       for (const [type, named] of Object.entries(asObj(types) ?? {})) {
-        if (type !== "external") {
+        if (!guardedData(type)) {
           use.used.set(providerPrefix(type), path);
           continue;
         }
         for (const instances of asList(named)) {
           for (const [name, body] of Object.entries(asObj(instances) ?? {})) {
-            noteExternal(d, path, name, JSON.stringify(body));
+            noteExternal(d, path, type, name, JSON.stringify(body));
           }
         }
       }
@@ -682,10 +705,67 @@ function declarationsOf(files: readonly TfFile[]): Declared {
 }
 
 /**
+ * A name Terraform and OpenTofu both skip when they load a directory (`IsIgnoredFile` in
+ * `internal/configs/parser_config_dir.go` of each): a dotfile, an editor backup `x~`, an emacs
+ * lock `#x#`. A block kept in one is not kept.
+ */
+const isIgnoredConfigName = (name: string): boolean =>
+  name.startsWith(".") || name.endsWith("~") || (name.startsWith("#") && name.endsWith("#"));
+
+/** OpenTofu loads `x.tofu` in place of `x.tf`, and `x.tofu.json` in place of `x.tf.json`. */
+const TF_TO_TOFU = [
+  [".tf.json", ".tofu.json"],
+  [".tf", ".tofu"],
+] as const;
+
+const isTofuPath = (path: string) => path.endsWith(".tofu") || path.endsWith(".tofu.json");
+
+/** the files a directory load would read: ignored names dropped (the lock and backend-config files are not loaded that way). */
+function loadable(files: readonly TfFile[]): TfFile[] {
+  return files.filter(
+    (file) =>
+      file.path.endsWith(LOCK_FILE) ||
+      isBackendConfigPath(file.path) ||
+      !isIgnoredConfigName(file.path.slice(file.path.lastIndexOf("/") + 1)),
+  );
+}
+
+/** OpenTofu's view: a `.tf` file is dropped when a `.tofu` file of the same stem sits beside it. */
+function tofuView(files: readonly TfFile[]): TfFile[] {
+  const present = new Set(files.map((file) => file.path));
+  return files.filter((file) => {
+    for (const [tf, tofu] of TF_TO_TOFU) {
+      if (file.path.endsWith(tf)) return !present.has(file.path.slice(0, -tf.length) + tofu);
+    }
+    return true;
+  });
+}
+
+/** Terraform's view: it never loads a `.tofu` file. */
+const terraformView = (files: readonly TfFile[]): TfFile[] =>
+  files.filter((file) => !isTofuPath(file.path));
+
+/**
  * The reasons the head tree may not be planned with a credential, empty when it
  * may. `base` is the tree the pull request branched from, `head` the tree to plan.
+ *
+ * Judged on what each engine loads (ignored names dropped on both sides, OpenTofu's `.tofu`
+ * over `.tf`), once per engine when either tree holds a `.tofu` file, a problem in either
+ * view standing.
  */
 export function preflightProblems(base: readonly TfFile[], head: readonly TfFile[]): string[] {
+  const b = loadable(base);
+  const h = loadable(head);
+  if (![...b, ...h].some((file) => isTofuPath(file.path))) return viewProblems(b, h);
+  return [
+    ...new Set([
+      ...viewProblems(terraformView(b), terraformView(h)),
+      ...viewProblems(tofuView(b), tofuView(h)),
+    ]),
+  ];
+}
+
+function viewProblems(base: readonly TfFile[], head: readonly TfFile[]): string[] {
   const before = declarationsOf(base);
   const after = declarationsOf(head);
   const problems: string[] = [];
@@ -698,9 +778,7 @@ export function preflightProblems(base: readonly TfFile[], head: readonly TfFile
     for (const e of entries) {
       if (known.has(e.body)) continue;
       const existed = before.externals.has(key);
-      problems.push(
-        `${e.path}: ${e.address} was ${existed ? "changed" : "added"}; it runs a program at plan time`,
-      );
+      problems.push(`${e.path}: ${e.address} was ${existed ? "changed" : "added"}; ${e.why}`);
     }
   }
   const sameSigs = (a: Set<string>, b: Set<string>) =>
