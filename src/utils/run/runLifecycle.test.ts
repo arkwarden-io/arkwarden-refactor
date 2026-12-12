@@ -162,7 +162,7 @@ describe("persistRunArtifacts", () => {
 
   it("still persists the artifacts when review cleanup throws", async () => {
     // Shared by the success AND catch paths — losing the agent's edited summary
-    // and learnings because a follow-up dispatch 404'd would be a poor trade.
+    // and learnings because marking the review in Cloud failed would be a poor trade.
     vi.mocked(postReviewCleanup).mockRejectedValueOnce(new Error("HTTP 500"));
     await expect(persistRunArtifacts(makeCtx(makeToolState()))).resolves.toBeUndefined();
     expect(persistSummary).toHaveBeenCalledTimes(1);
@@ -185,6 +185,11 @@ describe("the finalisation budget", () => {
     await persistRunArtifacts(makeCtx(withEnd(10)));
     expect(persistSummary).toHaveBeenCalledTimes(1);
     expect(persistLearnings).not.toHaveBeenCalled();
+  });
+
+  it("skips marking the review in Cloud once too little of the budget is left", async () => {
+    await persistRunArtifacts(makeCtx(withEnd(10)));
+    expect(postReviewCleanup).not.toHaveBeenCalled();
   });
 
   it("persists the learnings while the budget has room", async () => {
@@ -233,6 +238,13 @@ describe("finalizeSuccessRun — harness-reported failure", () => {
       // summary tab that most users never open.
       expect.objectContaining({ error: "RENDERED-COMMENT", createIfMissing: true }),
     );
+  });
+
+  it("posts the failure comment before the persistence steps", async () => {
+    await finalizeSuccessRun(finalizeInput({}, { success: false, error: "gate exhausted" }));
+    const reported = vi.mocked(reportErrorToComment).mock.invocationCallOrder[0] ?? Infinity;
+    expect(reported).toBeLessThan(vi.mocked(persistSummary).mock.invocationCallOrder[0] ?? 0);
+    expect(reported).toBeLessThan(vi.mocked(postReviewCleanup).mock.invocationCallOrder[0] ?? 0);
   });
 
   it("supplies a message when the harness failed without one", async () => {

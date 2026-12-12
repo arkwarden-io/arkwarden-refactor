@@ -6,9 +6,8 @@
  *     error-catch path; idempotent (each step has its own guard against
  *     double-execution).
  *
- *   - `finalizeSuccessRun`: success-only — calls `persistRunArtifacts`
- *     first, then surfaces harness-side failures in the progress comment,
- *     deletes stranded progress comments, writes the GitHub Actions job
+ *   - `finalizeSuccessRun`: success-only — surfaces harness-side failures
+ *     in the progress comment, then calls `persistRunArtifacts`, deletes stranded progress comments, writes the GitHub Actions job
  *     summary, and emits the structured output marker.
  *
  *   - `writeRunErrorOutputs`: error-only — writes the rendered error
@@ -71,7 +70,7 @@ function budgetFor(toolState: ToolState, step: string): boolean {
 
 /**
  * Best-effort cleanup shared by both run-end paths:
- *   1. post-review cleanup (dispatch follow-up re-review on submitted reviews)
+ *   1. post-review cleanup (mark the submitted review in Cloud), when the budget has room
  *   2. persist the agent-edited PR summary tmpfile
  *   3. persist the agent-edited repo-level learnings tmpfile
  *
@@ -87,9 +86,11 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
   await draftUnplannedPullRequests(toolContext).catch((error) => {
     log.warning(`» ${error}`);
   });
-  await postReviewCleanup(toolContext).catch((error) => {
-    log.debug(`post-review cleanup failed: ${error}`);
-  });
+  if (budgetFor(toolContext.toolState, "marking the review as submitted in Cloud")) {
+    await postReviewCleanup(toolContext).catch((error) => {
+      log.debug(`post-review cleanup failed: ${error}`);
+    });
+  }
   await persistSummary(toolContext);
   if (budgetFor(toolContext.toolState, "saving the run's learnings")) {
     await persistLearnings(toolContext);
@@ -99,14 +100,14 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
 /**
  * Run the success-path cleanup waterfall:
  *
- *   1. shared best-effort cleanup via `persistRunArtifacts`
- *   2. when the harness returned `success=false` (e.g. unsubmitted-review
+ *   1. when the harness returned `success=false` (e.g. unsubmitted-review
  *      gate exhausted retries), render via
  *      `renderRunError` and surface the error in BOTH the progress comment
  *      (rendered.comment) and the Actions job summary (rendered.summary,
  *      prepended below in step 4) — same classifier as the catch path so
  *      the user sees it instead of a deleted-comment void / empty summary
- *      tab
+ *      tab. this comes first so the failure is reported before step 2
+ *   2. shared best-effort cleanup via `persistRunArtifacts`
  *   3. when the run succeeded, some write landed (`wasUpdated`), but the
  *      progress comment was never finalized via `report_progress`, delete
  *      the stranded comment (abandoned checklist, or a substantive artifact
@@ -127,8 +128,6 @@ export async function finalizeSuccessRun(input: {
    *  findings/posture are reported to Cloud (best-effort). */
   cloudApiToken?: string | undefined;
 }): Promise<void> {
-  await persistRunArtifacts(input.toolContext);
-
   // shared rendering for the !success branch — same classifier as the
   // outer catch path (BillingError reclassify → hang → BYOK billing →
   // api-key → generic), so a harness-returned `{success: false}` lands an
@@ -160,6 +159,10 @@ export async function finalizeSuccessRun(input: {
       log.debug(`failure error report failed: ${error}`);
     });
   }
+
+  // after the failure comment: what tells the user the run failed goes first, so a job
+  // cancelled at its limit during the slower persistence calls has already said so
+  await persistRunArtifacts(input.toolContext);
 
   // create_pull_request_review owns its own deletion (see mcp/review.ts), so
   // progressComment is already null by the time we get here for that path.
