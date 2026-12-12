@@ -228,8 +228,9 @@ export interface HostCapabilities {
   /** Longest status description the host accepts, or `undefined` when it documents no limit. */
   readonly statusDescriptionMax: number | undefined;
   /**
-   * {@link GitHostWriter.requestReviewers} takes login names. When false it takes the host's
-   * identity ids only (Azure DevOps: a GUID), which the environment does not give for a login.
+   * {@link GitHostWriter.requestReviewers} takes login names (Azure DevOps resolves a unique name,
+   * email or descriptor to exactly one identity, and refuses an ambiguous one). When false it takes
+   * the host's numeric or GUID identity ids only.
    */
   readonly reviewersByLogin: boolean;
   /**

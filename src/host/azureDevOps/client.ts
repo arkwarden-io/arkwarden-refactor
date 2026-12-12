@@ -92,8 +92,9 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     // Undocumented, but the service answers a longer one with a 400 ("must be between 0 and 2048
     // characters").
     statusDescriptionMax: STATUS_DESCRIPTION_MAX,
-    // Reviewers are identity ids; a login would need the Graph/Identities API on another host.
-    reviewersByLogin: false,
+    // An identity id, or a unique name, email or descriptor resolved with Identities - Read
+    // Identities.
+    reviewersByLogin: true,
     // A pull request has `refs/pull/<id>/merge` and no head ref: Refs - List with `pull/` returns
     // only the merge refs.
     pullRequestHeadRef: false,
@@ -101,6 +102,8 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
 
   private readonly options: AzureDevOpsClientOptions;
   private readonly base: string;
+  /** The organisation's identity service, `https://vssps.dev.azure.com/<org>`, where reviewers are resolved. */
+  private readonly identityBase: string;
   private readonly fetchImpl: typeof fetch;
   private readonly authorization: string;
   private readonly timeoutMs: number;
@@ -115,6 +118,7 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     }
     if (options.auth.token === "") throw new Error("the Azure DevOps token is empty");
     this.base = url.origin + url.pathname.replace(/\/+$/, "");
+    this.identityBase = `https://vssps.dev.azure.com/${encodeURIComponent(organisationOf(url))}`;
     this.fetchImpl = options.fetch ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.sleep = options.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
@@ -280,9 +284,8 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     await this.send("POST", this.repoPath(`/pullRequests/${id(number)}/statuses`), payload);
   }
 
-  // Unsupported: the four methods below (create and update a pull request, labels, reviewers)
-  // complete GitHostWriter, but no Azure DevOps mode calls them and none has run against a
-  // live organisation. The only supported path is the read-only `assess` gate.
+  // The four writer methods below (create and update a pull request, labels, reviewers) are built
+  // from the reference pages and their samples; none has run against a live organisation yet.
 
   /**
    * Pull Requests - Create. `labels` ride along (`[{ name }]`), so no second call. The web link is
@@ -309,7 +312,7 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
       title: str(created.title) || pullRequest.title,
       head: branchName(str(created.sourceRefName)) || pullRequest.head,
       base: branchName(str(created.targetRefName)) || pullRequest.base,
-      headSha: undefined,
+      headSha: optStr(rec(created.lastMergeSourceCommit).commitId),
       nodeId: undefined,
     };
   }
@@ -349,25 +352,54 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
   }
 
   /**
-   * Pull Request Reviewers - Create Pull Request Reviewers: the body is a list of identities and a
-   * reviewer is addressed by id (a GUID). A login cannot be resolved here, so callers check
-   * `capabilities.reviewersByLogin` and pass ids; anything else is refused before any request.
+   * Pull Request Reviewers - Create Pull Request Reviewers: the body is a list of identities, each
+   * addressed by id (a GUID). A reviewer given any other way (a unique name, an email, an identity
+   * descriptor) is resolved first with Identities - Read Identities, and must match exactly one
+   * active identity: none or several is refused before anything is posted, rather than guessing
+   * who was meant.
    */
   async requestReviewers(number: number, reviewers: readonly string[]): Promise<void> {
-    for (const reviewer of reviewers) {
-      if (!GUID.test(reviewer)) {
-        throw new HostUnsupportedError(
-          "azure-devops",
-          "requesting a reviewer by login (an identity id is required)",
-        );
-      }
-    }
+    const path = this.repoPath(`/pullRequests/${id(number)}/reviewers`);
     if (reviewers.length === 0) return;
+    const ids: string[] = [];
+    for (const reviewer of reviewers) {
+      ids.push(GUID.test(reviewer) ? reviewer : await this.resolveIdentity(reviewer));
+    }
     await this.send(
       "POST",
-      this.repoPath(`/pullRequests/${id(number)}/reviewers`),
-      reviewers.map((reviewer) => ({ id: reviewer })),
+      path,
+      ids.map((reviewer) => ({ id: reviewer })),
     );
+  }
+
+  /**
+   * Identities - Read Identities on the organisation's identity service. A descriptor
+   * (`<type>;<identifier>`) is looked up as one; any other value with `searchFilter=General`
+   * (display name, account name or unique name).
+   */
+  private async resolveIdentity(reviewer: string): Promise<string> {
+    const value = reviewer.trim();
+    if (value === "") throw new Error("an empty reviewer cannot be resolved");
+    const query: Record<string, string> = value.includes(";")
+      ? { descriptors: value, queryMembership: "None" }
+      : { searchFilter: "General", filterValue: value, queryMembership: "None" };
+    const body = await this.request(
+      "GET",
+      "/_apis/identities",
+      query,
+      undefined,
+      this.identityBase,
+    );
+    const matches = arr(body.value)
+      .map(rec)
+      .filter((identity) => identity.isActive !== false && GUID.test(str(identity.id)));
+    const only = matches.length === 1 ? matches[0] : undefined;
+    if (only === undefined) {
+      throw new Error(
+        `reviewer "${value}" matches ${matches.length} active Azure DevOps identities; name exactly one (an identity id, unique name or descriptor)`,
+      );
+    }
+    return str(only.id);
   }
 
   fetchPullRequestRefspec(_number: number, _into?: string): string {
@@ -470,8 +502,9 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     path: string,
     query: Record<string, string>,
     payload?: Json | Json[],
+    base: string = this.base,
   ): Promise<Json> {
-    const url = new URL(`${this.base}${path}`);
+    const url = new URL(`${base}${path}`);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     url.searchParams.set("api-version", API_VERSION);
     const headers: Record<string, string> = {
@@ -523,6 +556,14 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
 }
 
 const STATUS_GENRE = "arkwarden";
+
+/** The organisation a collection URL names: `dev.azure.com/<org>` or `<org>.visualstudio.com`. */
+function organisationOf(url: URL): string {
+  if (url.hostname.toLowerCase() !== "dev.azure.com") return url.hostname.split(".")[0] ?? "";
+  const org = url.pathname.split("/").find((segment) => segment !== "");
+  if (org === undefined) throw new Error(`no organisation in ${url.origin}${url.pathname}`);
+  return decodeURIComponent(org);
+}
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
