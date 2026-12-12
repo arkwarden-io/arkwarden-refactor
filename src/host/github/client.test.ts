@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { GitHubClient } from "#app/host/github/client";
-import { AnchorNotInDiffError, HostUnsupportedError } from "#app/host/types";
+import { AnchorNotInDiffError } from "#app/host/types";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 const PULL = {
@@ -28,6 +28,7 @@ function setup(pull: Record<string, unknown> = PULL) {
       get: vi.fn(async () => ({ data: pull })),
       listFiles: vi.fn(),
       createReviewComment: vi.fn(async () => ({ data: { id: 501 } })),
+      createReplyForReviewComment: vi.fn(async () => ({ data: { id: 502 } })),
       create: vi.fn(async () => ({
         data: {
           number: 9,
@@ -57,10 +58,14 @@ function setup(pull: Record<string, unknown> = PULL) {
     { filename: "e.tf", status: "copied" },
     { filename: "f.tf", status: "changed" },
   ]);
-  const octokit = { rest, paginate } as unknown as OctokitWithPlugins;
+  const graphql = vi.fn(
+    async (_query: string, _variables: Record<string, unknown>): Promise<unknown> => ({}),
+  );
+  const octokit = { rest, paginate, graphql } as unknown as OctokitWithPlugins;
   return {
     rest,
     paginate,
+    graphql,
     client: new GitHubClient(octokit, { owner: "arkwarden-io", name: "example" }),
   };
 }
@@ -68,11 +73,11 @@ function setup(pull: Record<string, unknown> = PULL) {
 describe("GitHubClient", () => {
   it("declares what it maps", () => {
     expect(setup().client.capabilities).toEqual({
-      threads: false,
+      threads: true,
       atomicReview: true,
       threadProperties: false,
       labels: true,
-      resolveThreads: false,
+      resolveThreads: true,
       commitStatuses: true,
       prLabelsOnCreate: false,
       statusDescriptionMax: 140,
@@ -217,11 +222,180 @@ describe("GitHubClient", () => {
     expect(rest.pulls.get).not.toHaveBeenCalled();
   });
 
-  it("does not map review threads yet", async () => {
-    const { client } = setup();
-    await expect(client.listThreads(7)).rejects.toBeInstanceOf(HostUnsupportedError);
-    await expect(client.replyToThread(7, 1, "x")).rejects.toBeInstanceOf(HostUnsupportedError);
-    await expect(client.setThreadResolved(7, 1, true)).rejects.toBeInstanceOf(HostUnsupportedError);
+  describe("review threads", () => {
+    // Shaped from the GraphQL reference for PullRequestReviewThread / PullRequestReviewComment:
+    // `fullDatabaseId` is a BigInt, which GraphQL sends as a string.
+    const MARKED = "Bucket is public\n\n<!-- arkwarden:prop key=finding value=aws%2Ds3%2D001 -->";
+    const page = (nodes: unknown[], next?: string) => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: next !== undefined, endCursor: next ?? null },
+            nodes,
+          },
+        },
+      },
+    });
+    const ownThread = {
+      id: "PRRT_kwDOA1",
+      isResolved: false,
+      path: "main.tf",
+      line: 12,
+      diffSide: "RIGHT",
+      subjectType: "LINE",
+      comments: {
+        nodes: [
+          {
+            fullDatabaseId: "2001",
+            body: MARKED,
+            viewerDidAuthor: true,
+            author: { login: "github-actions" },
+          },
+          {
+            fullDatabaseId: "2002",
+            body: "fixed?",
+            viewerDidAuthor: false,
+            author: { login: "octocat" },
+          },
+        ],
+      },
+    };
+    const plantedThread = {
+      id: "PRRT_kwDOA2",
+      isResolved: true,
+      path: "vars.tf",
+      line: null,
+      diffSide: "RIGHT",
+      subjectType: "LINE",
+      comments: {
+        nodes: [
+          {
+            fullDatabaseId: "3001",
+            body: MARKED,
+            viewerDidAuthor: false,
+            author: { login: "octocat" },
+          },
+        ],
+      },
+    };
+    const fileThread = {
+      id: "PRRT_kwDOA3",
+      isResolved: false,
+      path: "outputs.tf",
+      line: null,
+      diffSide: "RIGHT",
+      subjectType: "FILE",
+      comments: {
+        nodes: [{ fullDatabaseId: "4001", body: "file", viewerDidAuthor: false, author: null }],
+      },
+    };
+
+    it("lists every page of review threads, keyed by the first comment's id", async () => {
+      const { client, graphql } = setup();
+      graphql
+        .mockResolvedValueOnce(page([ownThread, null], "CURSOR1"))
+        .mockResolvedValueOnce(page([plantedThread, fileThread]));
+      const threads = await client.listThreads(7);
+      expect(threads).toEqual([
+        {
+          id: 2001,
+          state: "open",
+          anchor: { path: "main.tf", line: 12 },
+          comments: [
+            { id: 2001, author: "github-actions", body: MARKED },
+            { id: 2002, author: "octocat", body: "fixed?" },
+          ],
+          properties: { finding: "aws-s3-001" },
+        },
+        {
+          id: 3001,
+          state: "resolved",
+          // outdated: no current line
+          anchor: undefined,
+          comments: [{ id: 3001, author: "octocat", body: MARKED }],
+          // a marker in a comment this token did not write is ignored
+          properties: {},
+        },
+        {
+          id: 4001,
+          state: "open",
+          anchor: undefined,
+          comments: [{ id: 4001, author: "", body: "file" }],
+          properties: {},
+        },
+      ]);
+      expect(graphql).toHaveBeenCalledTimes(2);
+      expect(graphql.mock.calls[0]?.[1]).toEqual({
+        owner: "arkwarden-io",
+        name: "example",
+        number: 7,
+        cursor: null,
+      });
+      expect(graphql.mock.calls[1]?.[1]).toMatchObject({ cursor: "CURSOR1" });
+    });
+
+    it("anchors nothing on the old side of the diff and skips a thread with no comment", async () => {
+      const { client, graphql } = setup();
+      graphql.mockResolvedValueOnce(
+        page([
+          { ...ownThread, diffSide: "LEFT" },
+          { ...fileThread, id: "PRRT_empty", comments: { nodes: [] } },
+        ]),
+      );
+      const threads = await client.listThreads(7);
+      expect(threads).toHaveLength(1);
+      expect(threads[0]?.anchor).toBeUndefined();
+    });
+
+    it("writes properties as hidden marker lines on a new thread", async () => {
+      const { client, rest } = setup();
+      await client.createThread(7, {
+        body: "Bucket is public",
+        anchor: { path: "main.tf", line: 12 },
+        properties: { finding: "aws-s3-001" },
+      });
+      expect(rest.pulls.createReviewComment).toHaveBeenCalledWith(
+        expect.objectContaining({ body: MARKED }),
+      );
+      await client.createThread(7, { body: "summary", properties: { kind: "gate" } });
+      expect(rest.issues.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({ body: "summary\n\n<!-- arkwarden:prop key=kind value=gate -->" }),
+      );
+    });
+
+    it("replies on the thread's first comment", async () => {
+      const { client, rest } = setup();
+      await client.replyToThread(7, 2001, "thanks");
+      expect(rest.pulls.createReplyForReviewComment).toHaveBeenCalledWith({
+        owner: "arkwarden-io",
+        repo: "example",
+        pull_number: 7,
+        comment_id: 2001,
+        body: "thanks",
+      });
+    });
+
+    it("resolves and unresolves by the thread's node id, reading the threads once", async () => {
+      const { client, graphql } = setup();
+      graphql.mockResolvedValueOnce(page([ownThread]));
+      await client.setThreadResolved(7, 2001, true);
+      await client.setThreadResolved(7, 2001, false);
+      expect(graphql).toHaveBeenCalledTimes(3);
+      const [, resolve, unresolve] = graphql.mock.calls;
+      expect(resolve?.[0]).toContain("resolveReviewThread(");
+      expect(resolve?.[0]).not.toContain("unresolveReviewThread");
+      expect(resolve?.[1]).toEqual({ threadId: "PRRT_kwDOA1" });
+      expect(unresolve?.[0]).toContain("unresolveReviewThread(");
+      expect(unresolve?.[1]).toEqual({ threadId: "PRRT_kwDOA1" });
+    });
+
+    it("refuses to resolve a thread the pull request does not have", async () => {
+      const { client, graphql } = setup();
+      graphql.mockResolvedValueOnce(page([ownThread]));
+      await expect(client.setThreadResolved(7, 9999, true)).rejects.toThrow(
+        "pull request 7 has no thread 9999",
+      );
+    });
   });
 
   describe("writer", () => {

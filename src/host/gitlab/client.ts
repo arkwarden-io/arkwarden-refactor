@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { PRODUCT_SLUG } from "#app/brand";
+import { appendMarkers, readMarkers } from "#app/host/markers";
 import { MAX_RETRIES, retryWaitMs } from "#app/host/retry";
 import {
   AnchorNotInDiffError,
@@ -70,7 +71,7 @@ export class GitLabClient implements GitHostClient {
     threads: true,
     atomicReview: false,
     // Discussions carry no properties: our threads are found by a hidden marker line and the
-    // token's own author name (see `PROPERTY_MARKER`).
+    // token's own author name (see `host/markers.ts`).
     threadProperties: false,
     // Update a merge request takes `add_labels`.
     labels: true,
@@ -436,21 +437,11 @@ const STATUS_STATES = {
   error: "failed",
 } as const;
 
-/** A marked property: `<!-- arkwarden:prop key=<encoded> value=<encoded> -->`, invisible in the rendered comment. */
-const PROPERTY_MARKER = new RegExp(`<!-- ${PRODUCT_SLUG}:prop key=(\\S+) value=(\\S*) -->`, "g");
-
-// `-` is encoded too: `--` is not allowed inside an HTML comment.
-const enc = (s: string): string => encodeURIComponent(s).replace(/-/g, "%2D");
-
 function withMarkers(
   body: string,
   properties: Readonly<Record<string, string>> | undefined,
 ): string {
-  const markers = Object.entries(properties ?? {}).map(
-    ([key, value]) => `<!-- ${PRODUCT_SLUG}:prop key=${enc(key)} value=${enc(value)} -->`,
-  );
-  const text = inert(body);
-  return cap(markers.length === 0 ? text : `${text}\n\n${markers.join("\n")}`);
+  return cap(appendMarkers(inert(body), properties));
 }
 
 /**
@@ -506,18 +497,6 @@ function neutraliseReference(match: string, ...args: unknown[]): string {
 /** Cuts a body at the API limit. Markers sit at the end, so a cut body loses them: callers shorten first. */
 function cap(body: string): string {
   return body.length <= MAX_BODY ? body : body.slice(0, MAX_BODY);
-}
-
-function readMarkers(body: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const match of body.matchAll(PROPERTY_MARKER)) {
-    try {
-      out[decodeURIComponent(match[1] ?? "")] = decodeURIComponent(match[2] ?? "");
-    } catch {
-      // a malformed escape is not ours
-    }
-  }
-  return out;
 }
 
 /**

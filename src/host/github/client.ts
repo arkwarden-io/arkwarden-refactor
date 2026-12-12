@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { appendMarkers, readMarkers } from "#app/host/markers";
 import {
   AnchorNotInDiffError,
   type GitHostClient,
@@ -11,7 +12,6 @@ import {
   type HostPullRequest,
   type HostRepository,
   type HostThread,
-  HostUnsupportedError,
   type NewPullRequest,
   type NewStatus,
   type NewThread,
@@ -30,24 +30,100 @@ const STATES = {
   error: "error",
 } as const;
 
+/** Pages of review threads to read before giving up (100 per page). */
+const MAX_THREAD_PAGES = 50;
+
+/**
+ * GraphQL `PullRequestReviewThread` and `PullRequestReviewComment`
+ * (docs.github.com/graphql/reference/pulls, read 2026-12-12). `fullDatabaseId` is the REST id of
+ * the comment (`databaseId` is deprecated: it cannot hold a 64-bit id), and `viewerDidAuthor` says
+ * whether this token's identity wrote it. A thread with more than 100 comments lists its first 100.
+ */
+const THREADS_QUERY = `
+query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          isResolved
+          path
+          line
+          diffSide
+          subjectType
+          comments(first: 100) {
+            nodes { fullDatabaseId body viewerDidAuthor author { login } }
+          }
+        }
+      }
+    }
+  }
+}
+`;
+
+const RESOLVE_MUTATION = `
+mutation ($threadId: ID!) {
+  resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } }
+}
+`;
+
+const UNRESOLVE_MUTATION = `
+mutation ($threadId: ID!) {
+  unresolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } }
+}
+`;
+
+interface ThreadNode {
+  id: string;
+  isResolved: boolean;
+  path: string;
+  line: number | null;
+  diffSide: "LEFT" | "RIGHT";
+  subjectType: "LINE" | "FILE";
+  comments: {
+    nodes:
+      | ({
+          /** A `BigInt`, which GraphQL sends as a string. */
+          fullDatabaseId: string | null;
+          body: string;
+          viewerDidAuthor: boolean;
+          author: { login: string } | null;
+        } | null)[]
+      | null;
+  } | null;
+}
+
+interface ThreadsResponse {
+  repository: {
+    pullRequest: {
+      reviewThreads: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: (ThreadNode | null)[] | null;
+      } | null;
+    } | null;
+  } | null;
+}
+
 /**
  * The GitHub side of {@link GitHostClient} and {@link GitHostWriter}, over the Octokit the Action
  * already builds.
  *
- * It covers what the first Azure DevOps milestone needs on both hosts: repository, pull request,
- * changed files, new comments and statuses. Reading and resolving review threads is NOT mapped
- * yet (`capabilities.threads` is false): the existing GraphQL helpers in `mcp/reviewComments.ts`
- * and `phases/resolveFixedThreads.ts` keep that job until a caller moves onto this seam.
+ * Identifiers: the seam keys a thread by a number, and GitHub's resolve mutations key it by a
+ * GraphQL node id. A thread's id here is the REST id of its FIRST comment (what replying takes),
+ * and the client keeps the id-to-node mapping it has seen, reading the threads again when it has
+ * not. Threads carry no properties, so they are hidden marker lines, as on GitLab.
  */
 export class GitHubClient implements GitHostClient, GitHostWriter {
   readonly host = "github" as const;
   readonly capabilities: HostCapabilities = {
-    threads: false,
+    threads: true,
     atomicReview: true,
+    // Review comments carry no properties: our threads are found by a hidden marker line that only
+    // a comment this token wrote is trusted for (see `host/markers.ts`).
     threadProperties: false,
     labels: true,
-    // The GraphQL helpers in `phases/resolveFixedThreads.ts` resolve threads; this adapter does not.
-    resolveThreads: false,
+    resolveThreads: true,
     commitStatuses: true,
     // Labels are an issues call, made after the pull request exists.
     prLabelsOnCreate: false,
@@ -58,6 +134,8 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
 
   private readonly octokit: OctokitWithPlugins;
   private readonly repo: { owner: string; name: string };
+  /** Thread id (its first comment's id) to the GraphQL node id the resolve mutations take. */
+  private readonly nodeIdOfThread = new Map<number, string>();
 
   constructor(octokit: OctokitWithPlugins, repo: { owner: string; name: string }) {
     this.octokit = octokit;
@@ -103,19 +181,43 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
     }));
   }
 
-  listThreads(_number: number): Promise<HostThread[]> {
-    return Promise.reject(
-      new HostUnsupportedError("github", "listing review threads (not mapped yet)"),
-    );
+  /**
+   * GraphQL `PullRequest.reviewThreads`, every page. Conversation comments are not threads on
+   * GitHub (they cannot be replied to in place or resolved), so they are not listed.
+   */
+  async listThreads(number: number): Promise<HostThread[]> {
+    const threads: HostThread[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
+      const response: ThreadsResponse = await this.octokit.graphql<ThreadsResponse>(THREADS_QUERY, {
+        owner: this.repo.owner,
+        name: this.repo.name,
+        number,
+        cursor,
+      });
+      const connection = response.repository?.pullRequest?.reviewThreads;
+      for (const node of connection?.nodes ?? []) {
+        const thread = node === null ? undefined : this.toThread(node);
+        if (thread !== undefined) threads.push(thread);
+      }
+      if (connection?.pageInfo.hasNextPage !== true) break;
+      cursor = connection.pageInfo.endCursor;
+    }
+    return threads;
   }
 
-  /** An anchored thread is an inline review comment; an unanchored one is a conversation comment. */
+  /**
+   * An anchored thread is an inline review comment, and its id is that comment's id; an unanchored
+   * one is a conversation comment, which GitHub cannot reply to in place or resolve. Properties are
+   * written as hidden marker lines at the end of the body.
+   */
   async createThread(number: number, thread: NewThread): Promise<number> {
+    const body = appendMarkers(thread.body, thread.properties);
     if (thread.anchor === undefined) {
       const { data } = await this.octokit.rest.issues.createComment({
         ...this.coords,
         issue_number: number,
-        body: thread.body,
+        body,
       });
       return data.id;
     }
@@ -125,7 +227,7 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
       const { data } = await this.octokit.rest.pulls.createReviewComment({
         ...this.coords,
         pull_number: number,
-        body: thread.body,
+        body,
         commit_id: pr.headSha ?? "",
         path: anchor.path,
         line: anchor.line,
@@ -146,16 +248,54 @@ export class GitHubClient implements GitHostClient, GitHostWriter {
     }
   }
 
-  replyToThread(_number: number, _threadId: number, _body: string): Promise<void> {
-    return Promise.reject(
-      new HostUnsupportedError("github", "replying to a review thread (not mapped yet)"),
-    );
+  /** REST "Create a reply for a review comment", on the thread's first comment. */
+  async replyToThread(number: number, threadId: number, body: string): Promise<void> {
+    await this.octokit.rest.pulls.createReplyForReviewComment({
+      ...this.coords,
+      pull_number: number,
+      comment_id: threadId,
+      body,
+    });
   }
 
-  setThreadResolved(_number: number, _threadId: number, _resolved: boolean): Promise<void> {
-    return Promise.reject(
-      new HostUnsupportedError("github", "resolving a review thread (not mapped yet)"),
-    );
+  /** GraphQL `resolveReviewThread` / `unresolveReviewThread`, which take the thread's node id. */
+  async setThreadResolved(number: number, threadId: number, resolved: boolean): Promise<void> {
+    const nodeId = await this.threadNodeId(number, threadId);
+    await this.octokit.graphql(resolved ? RESOLVE_MUTATION : UNRESOLVE_MUTATION, {
+      threadId: nodeId,
+    });
+  }
+
+  private toThread(node: ThreadNode): HostThread | undefined {
+    const comments = (node.comments?.nodes ?? []).filter((c) => c !== null);
+    const first = comments[0];
+    const id = first?.fullDatabaseId == null ? Number.NaN : Number(first.fullDatabaseId);
+    if (first === undefined || !Number.isSafeInteger(id)) return undefined;
+    this.nodeIdOfThread.set(id, node.id);
+    return {
+      id,
+      state: node.isResolved ? "resolved" : "open",
+      // A file-level thread, an outdated one (no current `line`) and one on the old side of the
+      // diff have no new-side line to name.
+      anchor:
+        node.subjectType === "LINE" && node.diffSide === "RIGHT" && node.line != null
+          ? { path: node.path, line: node.line }
+          : undefined,
+      comments: comments.map((c) => ({
+        id: Number(c.fullDatabaseId),
+        author: c.author?.login ?? "",
+        body: c.body,
+      })),
+      // honoured only on a comment this token's identity wrote: a pasted marker gains nothing
+      properties: first.viewerDidAuthor ? readMarkers(first.body) : {},
+    };
+  }
+
+  private async threadNodeId(number: number, threadId: number): Promise<string> {
+    if (!this.nodeIdOfThread.has(threadId)) await this.listThreads(number);
+    const found = this.nodeIdOfThread.get(threadId);
+    if (found === undefined) throw new Error(`pull request ${number} has no thread ${threadId}`);
+    return found;
   }
 
   async createPullRequest(pullRequest: NewPullRequest): Promise<HostCreatedPullRequest> {
