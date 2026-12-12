@@ -68,6 +68,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 vi.mock("#app/utils/trustedBinary", () => ({
   trustedBinary: (name: string) => `/usr/bin/${name}`,
   requireTrustedBinary: (name: string) => `/usr/bin/${name}`,
+  engineProgram: (name: string) => name,
 }));
 // the harness shells out via spawn() — fake it so tests stay subprocess-free
 // and we can feed scripted NDJSON event streams. error classes stay real.

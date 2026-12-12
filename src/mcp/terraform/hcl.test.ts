@@ -434,3 +434,28 @@ describe("maskNonCode", () => {
     expect(masked).toContain('"# not a comment"');
   });
 });
+
+describe("parseBlocks over comments", () => {
+  const HIDDEN_HCL = [
+    '/* c */ resource "aws_db_instance" "inline" {',
+    '  identifier = "inline"',
+    "}",
+    "/*",
+    'resource "aws_db_instance" "commented" {',
+    '  identifier = "commented"',
+    "}",
+    "*/",
+    '# resource "aws_s3_bucket" "hashed" {}',
+    'resource "aws_s3_bucket" "real" { # { a stray brace in a comment',
+    '  bucket = "real"',
+    "}",
+  ].join("\n");
+
+  it("finds a header after an inline comment and skips one inside a block comment", () => {
+    clearHclParseCache();
+    expect(parseBlocks(HIDDEN_HCL, ["resource"]).map((b) => b.labels.join("."))).toEqual([
+      "aws_db_instance.inline",
+      "aws_s3_bucket.real",
+    ]);
+  });
+});

@@ -25,6 +25,7 @@
  */
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { log } from "#app/utils/cli";
 import { runnerEnv } from "#app/utils/processEnv";
 import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
 
@@ -135,14 +136,15 @@ export function buildModuleFetchSshEnv(
 let keyHome: string | null | undefined;
 
 /** where the key goes: a private directory out of the agent shell's reach, made once and
- *  removed at exit; `fallback` (the run's tmpdir) only where there is no such place. */
-function sshKeyHome(fallback: string): string {
+ *  removed at exit; undefined where there is no such place. The run's tmpdir is never used
+ *  instead: the agent's shell can read it. */
+function sshKeyHome(): string | undefined {
   if (keyHome === undefined) {
     keyHome = fencedScratchDir("iw-modkey-") ?? null;
     const made = keyHome;
     if (made) process.once("exit", () => rmSync(made, { recursive: true, force: true }));
   }
-  return keyHome ?? fallback;
+  return keyHome ?? undefined;
 }
 
 /**
@@ -163,8 +165,14 @@ export function resolveModuleFetchEnv(
   const sshKey = payload.moduleFetchSshKey?.trim();
   if (sshKey && opts.sshKeyDir) {
     // an injected writer picks its own place; the real one never writes under `sshKeyDir`
-    const keyDir = opts.writeKey ? opts.sshKeyDir : sshKeyHome(opts.sshKeyDir);
-    Object.assign(env, buildModuleFetchSshEnv(sshKey, keyDir, opts.writeKey));
+    const keyDir = opts.writeKey ? opts.sshKeyDir : sshKeyHome();
+    if (keyDir === undefined) {
+      log.warning(
+        "» module_fetch_ssh_key not used: there is no directory out of the agent shell's reach to hold it on this runner, so git::ssh:// modules cannot be fetched",
+      );
+    } else {
+      Object.assign(env, buildModuleFetchSshEnv(sshKey, keyDir, opts.writeKey));
+    }
   }
   return Object.keys(env).length > 0 ? env : undefined;
 }

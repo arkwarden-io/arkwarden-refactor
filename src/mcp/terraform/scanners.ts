@@ -26,7 +26,13 @@ import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSc
 import { DEFAULT_SHELL_NETWORK_HOSTS } from "#app/mcp/shellNetworkPolicy";
 import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
 import { relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
-import { matchBraceBody, RESOURCE_HEADER, skipNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
+import {
+  maskNonCode,
+  matchBraceBody,
+  RESOURCE_HEADER,
+  skipNonCode,
+  unquoteLabel,
+} from "#app/mcp/terraform/hcl";
 import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
 import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
 import {
@@ -769,13 +775,14 @@ const RESOURCE_META_ARGUMENTS: ReadonlySet<string> = new Set([
 export function parseResourceArguments(hcl: string): ResourceArguments[] {
   const out: ResourceArguments[] = [];
   const re = new RegExp(RESOURCE_HEADER, "g");
+  // a commented-out or heredoc'd block is not a declaration
+  const code = maskNonCode(hcl);
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
-  while ((m = re.exec(hcl)) !== null) {
+  while ((m = re.exec(code)) !== null) {
     const resourceType = unquoteLabel(m[1] ?? "");
     const name = unquoteLabel(m[2] ?? "");
-    const braceStart = hcl.indexOf("{", m.index);
-    if (braceStart === -1) break;
+    const braceStart = m.index + m[0].length - 1;
     const body = matchBraceBody(hcl, braceStart);
     if (!body) break;
     re.lastIndex = body.end + 1;

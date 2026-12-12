@@ -789,6 +789,21 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/module\.db/);
       });
 
+      it("treats a symlink at a changed .tf path as a hard stop: git hands over the link, not the file", () => {
+        // a symlinked override file: its text is the link's target path, which declares nothing
+        treeModes["override.tf"] = "120000";
+        withTrees({ "db.tf": DB }, { "db.tf": DB, "override.tf": "../elsewhere/override.tf" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/override\.tf \(a symlink/);
+        // an existing symlinked .tf retargeted: the same file name, a different file
+        delete treeModes["override.tf"];
+        treeModes["db.tf"] = "120000";
+        withTrees({ "db.tf": "real/db.tf" }, { "db.tf": "other/db.tf" });
+        expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/db\.tf \(a symlink/);
+        // allow_replace naming the path lets it through, as for an unreadable file
+        expect(() => assertNoBlockedDestroy(gitCtx(["db.tf"]))).not.toThrow();
+        delete treeModes["db.tf"];
+      });
+
       it("ignores an override file that names nothing stateful", () => {
         withTrees(
           { "sg.tf": SG },

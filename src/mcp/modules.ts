@@ -729,6 +729,9 @@ const WALK_FILE_CAP = 2000;
 export interface WalkResult {
   files: string[];
   truncated: { reason: "file-cap" | "max-depth"; cap: number; maxDepth: number } | null;
+  /** symlinks whose name matches a sought suffix: not followed and not in `files`, but a
+   *  tool that does follow them (Terraform, a scanner) reads them. Absent when there are none. */
+  symlinks?: string[];
 }
 
 export function walkFilesBySuffixDetailed(
@@ -740,6 +743,7 @@ export function walkFilesBySuffixDetailed(
   const suffixes = typeof suffix === "string" ? [suffix] : suffix;
   const matches = (name: string): boolean => suffixes.some((s) => name.endsWith(s));
   const out: string[] = [];
+  const symlinks: string[] = [];
   // Depth truncation is only a real gap when the walk was CUT SHORT by it —
   // a tree shallower than the limit is fully seen. So it is recorded when a
   // directory is actually refused for depth, not merely when one is deep —
@@ -802,6 +806,8 @@ export function walkFilesBySuffixDetailed(
         visit(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
       } else if (e.isFile() && matches(e.name)) {
         out.push(rel ? `${rel}/${e.name}` : e.name);
+      } else if (e.isSymbolicLink() && matches(e.name)) {
+        symlinks.push(rel ? `${rel}/${e.name}` : e.name);
       }
     }
   };
@@ -814,7 +820,7 @@ export function walkFilesBySuffixDetailed(
     : hitDepth
       ? { reason: "max-depth", cap, maxDepth }
       : null;
-  return { files: out, truncated };
+  return symlinks.length > 0 ? { files: out, truncated, symlinks } : { files: out, truncated };
 }
 
 /**

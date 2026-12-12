@@ -45,6 +45,7 @@ import { resolveEnv } from "@arkwarden/core/secrets";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import { isCiRun, runnerEnv } from "#app/utils/processEnv";
+import { engineProgram } from "#app/utils/trustedBinary";
 
 /** The egress bound a scanner outcome ran under, when its policy was deny. */
 export type EgressIsolation = "kernel" | "partial";
@@ -107,7 +108,10 @@ function runtimeSockets(uid: number, dockerHost: string | undefined): string[] {
  * sudo path does — the restricted env carries no secrets unless the operator
  * allowlisted one). The sudo path also enforces the timeout INSIDE, as this
  * user: the process it leaves behind descends from a root-owned `sudo`, which
- * the unprivileged parent may not be able to signal. Pure.
+ * the unprivileged parent may not be able to signal. Every program is named as
+ * {@link engineProgram} resolves it: on CI an absolute path, so neither this
+ * process's PATH nor sudo's `secure_path` (which lists the runner's world-writable
+ * `/usr/local/bin`) picks a planted copy.
  */
 export function netnsCommand(
   netns: Exclude<Netns, { method: "none" }>,
@@ -116,28 +120,31 @@ export function netnsCommand(
   env: Record<string, string | undefined>,
 ): { cmd: string; args: string[] } {
   if (netns.method === "userns") {
-    return { cmd: "unshare", args: ["--user", "--map-root-user", "--net", "--", absCmd, ...args] };
+    return {
+      cmd: engineProgram("unshare"),
+      args: ["--user", "--map-root-user", "--net", "--", absCmd, ...args],
+    };
   }
   const envPairs = Object.entries(env)
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
     .map(([k, v]) => `${k}=${v}`);
   return {
-    cmd: "sudo",
+    cmd: engineProgram("sudo"),
     args: [
       "-n",
-      "unshare",
+      engineProgram("unshare"),
       "--net",
       "--",
-      "setpriv",
+      engineProgram("setpriv"),
       `--reuid=${netns.uid}`,
       `--regid=${netns.gid}`,
       "--clear-groups",
       "--no-new-privs",
       "--",
-      "env",
+      engineProgram("env"),
       "-i",
       ...envPairs,
-      "timeout",
+      engineProgram("timeout"),
       "--kill-after=5",
       `${Math.ceil(SUBPROCESS_TIMEOUT_MS / 1000)}s`,
       absCmd,
@@ -222,7 +229,13 @@ function whichOnPath(cmd: string, path: string | undefined): string | null {
 }
 
 let cachedNetns: Netns | undefined;
-let resolveBinary: (cmd: string, path: string | undefined) => string | null = whichOnPath;
+/** {@link engineProgram}'s absolute path where it gives one (CI), else the PATH lookup. */
+function scannerBinary(cmd: string, path: string | undefined): string | null {
+  const program = engineProgram(cmd);
+  return program.startsWith("/") ? program : whichOnPath(cmd, path);
+}
+
+let resolveBinary: (cmd: string, path: string | undefined) => string | null = scannerBinary;
 /** tools whose binary has executed outside a network namespace this process. */
 const exposed = new Set<string>();
 
@@ -239,7 +252,7 @@ export function resetScannerNetns(
   pin: { netns?: Netns; which?: (cmd: string, path: string | undefined) => string | null } = {},
 ): void {
   cachedNetns = pin.netns;
-  resolveBinary = pin.which ?? whichOnPath;
+  resolveBinary = pin.which ?? scannerBinary;
   exposed.clear();
 }
 
@@ -251,7 +264,8 @@ export function resetScannerNetns(
  * namespace as defence in depth.
  *
  * A binary that is not on PATH is returned unwrapped, so spawning it still fails
- * with ENOENT and the scanner keeps its "not installed" skip.
+ * with ENOENT and the scanner keeps its "not installed" skip. On CI the binary is
+ * named by absolute path, never by one found inside the checkout ({@link engineProgram}).
  */
 export function scannerSpawn(
   tool: string,
@@ -259,7 +273,7 @@ export function scannerSpawn(
   overlay: Record<string, string> | null,
   needsNetwork: boolean,
 ): { cmd: string; args: string[] } {
-  const bare = { cmd: tool, args };
+  const bare = { cmd: engineProgram(tool), args };
   const netns = overlay && !needsNetwork ? scannerNetns() : NONE;
   if (netns.method === "none") {
     exposed.add(tool);

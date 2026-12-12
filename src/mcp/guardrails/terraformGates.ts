@@ -513,6 +513,14 @@ function coveringMovedFrom(
  * `inScope` limits the answer to some directories: with a plan on record, only
  * the ones the plan did not cover.
  */
+/** Which of `paths` (repository-relative) are symlinks, git mode 120000, at `ref`. */
+function symlinkedAt(ref: string, paths: readonly string[]): string[] {
+  if (paths.length === 0) return [];
+  return gitExec(["ls-tree", "--full-tree", ref, "--", ...paths], { log: false })
+    .split("\n")
+    .flatMap((line) => /^120000 \w+ [0-9a-f]+\t(.+)$/.exec(line.trim())?.[1] ?? []);
+}
+
 function removedStatefulResources(
   ctx: GuardrailContext,
   allow: string[],
@@ -523,6 +531,11 @@ function removedStatefulResources(
   const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return [];
   const place = repoPlacement();
+
+  // A symlink at a Terraform file's place is followed by Terraform, but git hands this reader
+  // the link's target path as the file's text, which declares nothing: a symlinked override or
+  // a retargeted link would read as an empty file. Either side counts.
+  const symlinked = new Set([...symlinkedAt(base, changed), ...symlinkedAt("HEAD", changed)]);
 
   // changed files that cannot be read with confidence, and the override files among them
   const unreadable = new Map<string, string>();
@@ -600,6 +613,11 @@ function removedStatefulResources(
   for (const [path, dir] of unreadable) {
     if (!inScope(dir, place) || isReplaceAllowed(path, allow)) continue;
     out.push(`${path} (changed file could not be read with confidence)`);
+  }
+  for (const path of [...symlinked].sort()) {
+    const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+    if (!inScope(dir, place) || isReplaceAllowed(path, allow)) continue;
+    out.push(`${path} (a symlink where Terraform reads a file, which this check does not follow)`);
   }
   for (const [dir, beforeTypes] of before.byDir) {
     if (!inScope(dir, place)) continue;

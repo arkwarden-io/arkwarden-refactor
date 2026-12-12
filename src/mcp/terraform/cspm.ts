@@ -10,6 +10,7 @@ import {
 } from "#app/mcp/terraform/findingFix";
 import {
   BLOCK_LABEL,
+  maskNonCode,
   parseBlocks,
   topLevelAssignments,
   unquoteLabel,
@@ -165,7 +166,11 @@ export function indexTfResources(
   files: ReadonlyArray<{ file: string; hcl: string }>,
 ): TfResourceEntry[] {
   const index: TfResourceEntry[] = [];
-  for (const { file, hcl } of files) {
+  for (const { file, hcl: raw } of files) {
+    // headers are found with comments and heredoc bodies blanked (offsets kept): a
+    // commented-out block is not a resource. identifiers still come from the raw text, where
+    // a heredoc's quoted values (a policy's ARNs) are kept.
+    const hcl = maskNonCode(raw);
     RESOURCE_HEADER.lastIndex = 0;
     let m: RegExpExecArray | null;
     // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
@@ -175,8 +180,8 @@ export function indexTfResources(
       const name = unquoteLabel(m[4]);
       const headerStart = m.index + (m[1] ? m[1].length : 0);
       const line = hcl.slice(0, headerStart).split("\n").length;
-      const openBraceIdx = hcl.indexOf("{", m.index);
-      const identifiers = openBraceIdx >= 0 ? collectBlockIdentifiers(hcl, openBraceIdx) : [];
+      const openBraceIdx = m.index + m[0].length - 1;
+      const identifiers = collectBlockIdentifiers(raw, openBraceIdx);
       index.push({
         address: `${type}.${name}`,
         type,

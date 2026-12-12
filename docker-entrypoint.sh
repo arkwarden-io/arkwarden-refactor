@@ -44,6 +44,16 @@ if [ -d /tmp/.ssh-host ]; then
     fi
 fi
 
+# multi-line values (PEM keys) arrive base64-encoded in the env file, which is one
+# line per variable; ARKWARDEN_BASE64_ENV names them (src/utils/dockerEnv.ts).
+# the trailing `x` keeps a value's final newlines, which $(...) would strip.
+for name in ${ARKWARDEN_BASE64_ENV:-}; do
+    [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    decoded="$(printf '%s' "${!name:-}" | base64 -d; printf x)"
+    export "$name=${decoded%x}"
+done
+unset ARKWARDEN_BASE64_ENV name decoded
+
 # warm the volume-cached node_modules. frozen-lockfile + ignore-scripts keeps
 # this idempotent and fast (~1.5s when nothing changed).
 #

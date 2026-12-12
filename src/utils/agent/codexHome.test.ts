@@ -11,6 +11,7 @@ import { log } from "#app/utils/cli";
 vi.mock("#app/utils/trustedBinary", () => ({
   trustedBinary: (name: string) => `/usr/bin/${name}`,
   requireTrustedBinary: (name: string) => `/usr/bin/${name}`,
+  engineProgram: (name: string) => name,
 }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();

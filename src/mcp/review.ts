@@ -993,6 +993,20 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         gateHeldBack = true;
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the scanner gate fails on this head, so this review is a comment only.`;
       }
+      // A scan that crashed, or that did not cover every root or scanner, judged nothing for
+      // what it missed: no failing delta is not a pass, so an approval waits for a full scan.
+      const session = ctx.toolState.scanSession;
+      const gateUnjudged = [
+        ...(session?.gateInconclusive ?? []),
+        ...(session?.gateCoverage?.gaps ?? []),
+      ];
+      if (approved && ctx.prApproveEnabled && !gateHeldBack && gateUnjudged.length > 0) {
+        log.info(
+          "the scanner gate is inconclusive on this head: no approval, the review is posted as a comment",
+        );
+        gateHeldBack = true;
+        body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the scan of this head failed or did not cover everything, so this review is a comment only.`;
+      }
       if (policyHeldBack) {
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the org's ${PRODUCT_NAME} Cloud policy (required controls) was not available to this run, so this review is a comment only.`;
       }

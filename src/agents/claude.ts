@@ -1573,7 +1573,8 @@ export function buildStopHookScript(): string {
     `jq=${jq}`,
     `curl=${curl}`,
     'if [ ! -x "$jq" ]; then echo "arkwarden-stop-hook: jq not found — allowing stop" >&2; exit 0; fi',
-    "cat >/dev/null",
+    // drain the hook's stdin with a builtin: no `cat` looked up on PATH
+    "while IFS= read -r _; do :; done",
     // a curl failure (timeout, refused) falls back to an allow. the gate
     // server only commits budget/one-shot state once the response has flushed
     // to this curl, so an undelivered decision is re-decided on the next stop

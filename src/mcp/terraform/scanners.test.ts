@@ -1129,3 +1129,27 @@ describe("mergeVariableRuns", () => {
     expect(merged[0]?.evidence).toContain("slow.tfvars");
   });
 });
+
+describe("parseResourceArguments over comments", () => {
+  const HIDDEN_HCL = [
+    '/* c */ resource "aws_db_instance" "inline" {',
+    '  identifier = "inline"',
+    "}",
+    "/*",
+    'resource "aws_db_instance" "commented" {',
+    '  identifier = "commented"',
+    "}",
+    "*/",
+    '# resource "aws_s3_bucket" "hashed" {}',
+    'resource "aws_s3_bucket" "real" { # { a stray brace in a comment',
+    '  bucket = "real"',
+    "}",
+  ].join("\n");
+
+  it("reads a header after an inline comment, skips a commented one, and finds the header's own brace", () => {
+    expect(parseResourceArguments(HIDDEN_HCL)).toEqual([
+      { resourceType: "aws_db_instance", name: "inline", args: ["identifier"] },
+      { resourceType: "aws_s3_bucket", name: "real", args: ["bucket"] },
+    ]);
+  });
+});

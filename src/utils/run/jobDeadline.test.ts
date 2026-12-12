@@ -128,6 +128,29 @@ describe("a step's own timeout-minutes", () => {
     ).toBeUndefined();
   });
 
+  it("finds an id-less step by the action it runs, taking the shortest limit", () => {
+    const idless = (uses: string) =>
+      `jobs:\n  review:\n    steps:\n      - uses: actions/checkout@v4\n        timeout-minutes: 1\n      - uses: ${uses}\n        timeout-minutes: 20\n      - uses: ${uses}\n        timeout-minutes: 12\n      - id: named\n        uses: ${uses}\n        timeout-minutes: 2\n`;
+    expect(
+      stepTimeoutMinutes(
+        idless("Arkwarden-io/arkwarden-refactor@v0.1"),
+        "review",
+        "__arkwarden-io_arkwarden-refactor",
+        "arkwarden-io/arkwarden-refactor",
+      ),
+    ).toBe(12);
+    // a local action: the runner leaves GITHUB_ACTION_REPOSITORY empty
+    expect(stepTimeoutMinutes(idless("./"), "review", "__self", "")).toBe(12);
+    // a generated id with no step that runs this action stays unknown
+    expect(
+      stepTimeoutMinutes(idless("./"), "review", "__self", "arkwarden-io/arkwarden-refactor"),
+    ).toBeUndefined();
+    // an explicit id that is not in the file is not guessed
+    expect(
+      stepTimeoutMinutes(idless("./"), "review", "refactor", "arkwarden-io/arkwarden-refactor"),
+    ).toBeUndefined();
+  });
+
   it("ends the run at the step's limit, counted from the step's start, when that comes first", async () => {
     const stepStart = NOW - 2 * MINUTE;
     const deadline = await resolveJobDeadline({

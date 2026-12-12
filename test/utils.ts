@@ -354,6 +354,10 @@ export interface TestRunnerOptions {
   // agent starts. used to simulate pre-existing repo state (e.g., malicious
   // symlinks from a PR). passed to dev-run.ts via ARKWARDEN_TEST_REPO_SETUP env var.
   repoSetup?: string;
+  // shell commands to run on the host in the repo directory after the agent finishes and before
+  // the clone is removed (e.g. copy a file's end state into an evidence directory). passed to
+  // dev-run.ts via ARKWARDEN_TEST_REPO_TEARDOWN.
+  repoTeardown?: string;
   // tags for grouping tests (e.g., ["agnostic"], ["fs"])
   // special tags:
   //   - "agnostic": runs with opencode only, excluded when filtering by agent

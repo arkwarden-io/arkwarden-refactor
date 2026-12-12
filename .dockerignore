@@ -1,4 +1,4 @@
-# Dockerfile only copies docker-entrypoint.sh.
+# Dockerfile only copies docker-entrypoint.sh and docker/checkov-requirements.txt.
 # These exclusions are mainly defence-in-depth and keep build contexts small.
 
 # Dependencies

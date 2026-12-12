@@ -28,7 +28,7 @@ import {
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/currency";
-import { RESOURCE_HEADER, unquoteLabel } from "#app/mcp/terraform/hcl";
+import { maskNonCode, RESOURCE_HEADER, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { localSourceFrom } from "#app/mcp/terraform/localModules";
 import {
   findPartialInterfaces,
@@ -59,9 +59,11 @@ export interface ParsedResource {
 export function parseResourceBlocks(hcl: string): ParsedResource[] {
   const out: ParsedResource[] = [];
   const re = new RegExp(RESOURCE_HEADER, "g");
+  // a commented-out or heredoc'd block is not a declaration
+  const code = maskNonCode(hcl);
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
-  while ((m = re.exec(hcl)) !== null) {
+  while ((m = re.exec(code)) !== null) {
     const resourceType = m[1];
     const name = m[2];
     if (resourceType !== undefined && name !== undefined) {

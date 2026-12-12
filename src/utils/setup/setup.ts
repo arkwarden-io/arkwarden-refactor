@@ -14,6 +14,7 @@ import { gitServerUrl } from "#app/utils/github/serverUrl";
 import { isInsideDocker } from "#app/utils/globals";
 import { actionEnv, readRawEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";
 import { TEMP_DIR_STATE_KEY } from "#app/utils/setup/tempDirCleanup";
+import { engineProgram } from "#app/utils/trustedBinary";
 
 export interface SetupOptions {
   tempDir: string;
@@ -152,13 +153,13 @@ export async function setupTestRepo(options: SetupOptions): Promise<void> {
     if (!token) {
       throw new Error("GITHUB_TOKEN or GH_TOKEN is required for https clone in ci or docker");
     }
-    await $async("git", [
+    await $async(engineProgram("git"), [
       "clone",
       `https://x-access-token:${token}@github.com/${repo}.git`,
       tempDir,
     ]);
   } else {
-    await $async("git", ["clone", `git@github.com:${repo}.git`, tempDir]);
+    await $async(engineProgram("git"), ["clone", `git@github.com:${repo}.git`, tempDir]);
   }
 }
 
@@ -218,7 +219,7 @@ export function removeIncludeIfEntries(repoDir: string): void {
       // characters including shell metacharacters and $() command substitutions
       // — is passed as an argv element and never interpolated by a shell.
       // this is the load-bearing side of a9aa3b2b's injection fix.
-      execFileSync("git", ["config", "--local", "--unset-all", key], {
+      execFileSync(engineProgram("git"), ["config", "--local", "--unset-all", key], {
         cwd: repoDir,
         stdio: "pipe",
         env,
@@ -333,22 +334,26 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
   // SECURITY: set origin URL without token - auth is injected via GIT_ASKPASS
   // in $git() calls. this prevents token leakage to git hooks and subprocesses.
   const originUrl = `${gitServerUrl()}/${params.owner}/${params.name}.git`;
-  $("git", ["remote", "set-url", "origin", originUrl], { cwd: repoDir });
+  $(engineProgram("git"), ["remote", "set-url", "origin", originUrl], { cwd: repoDir });
 
   // `set-url` writes remote.origin.url only, but push_branch reads `get-url --push`,
   // which prefers a pre-existing remote.origin.pushurl and honours
   // url.*.pushInsteadOf from the runner's global config. --replace-all is exit-0
   // for absent, single- and multi-valued.
-  $("git", ["config", "--local", "--replace-all", "remote.origin.pushurl", originUrl], {
-    cwd: repoDir,
-  });
+  $(
+    engineProgram("git"),
+    ["config", "--local", "--replace-all", "remote.origin.pushurl", originUrl],
+    {
+      cwd: repoDir,
+    },
+  );
 
   // initialize pushUrl to base repo - may be updated by checkout_pr for fork PRs
   params.toolState.pushUrl = originUrl;
   params.toolState.originUrl = originUrl;
 
   // disable credential helpers to prevent prompts and ensure clean auth state
-  $("git", ["config", "--local", "credential.helper", ""], { cwd: repoDir });
+  $(engineProgram("git"), ["config", "--local", "credential.helper", ""], { cwd: repoDir });
 
   // pin the run-entry HEAD for the checkout_pr initial-branch invariant; see
   // captureInitialHead for the named-branch vs detached split and why it
@@ -373,7 +378,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
 /** the commit HEAD points at now, or undefined when git cannot say (an unborn branch). */
 function captureInitialSha(repoDir: string): string | undefined {
   try {
-    const sha = $("git", ["rev-parse", "HEAD"], { cwd: repoDir, log: false }).trim();
+    const sha = $(engineProgram("git"), ["rev-parse", "HEAD"], { cwd: repoDir, log: false }).trim();
     return sha || undefined;
   } catch {
     return undefined;
@@ -384,7 +389,7 @@ export function captureInitialHead(
   repoDir: string,
 ): { kind: "branch"; name: string } | { kind: "detached"; sha: string } {
   try {
-    const name = $("git", ["symbolic-ref", "--short", "HEAD"], {
+    const name = $(engineProgram("git"), ["symbolic-ref", "--short", "HEAD"], {
       cwd: repoDir,
       log: false,
     }).trim();
@@ -392,7 +397,7 @@ export function captureInitialHead(
   } catch {
     // detached HEAD — fall through
   }
-  const sha = $("git", ["rev-parse", "HEAD"], {
+  const sha = $(engineProgram("git"), ["rev-parse", "HEAD"], {
     cwd: repoDir,
     log: false,
   }).trim();

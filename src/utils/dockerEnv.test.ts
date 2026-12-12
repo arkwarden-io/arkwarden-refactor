@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  BASE64_ENV_LIST,
+  containerEnvFile,
   DOCKER_ENV_ALLOW_NAMES,
   DOCKER_ENV_ALLOW_PREFIXES,
   isForwardedToContainer,
@@ -187,5 +189,39 @@ describe("writePrivateEnvFile", () => {
     expect(existsSync(file)).toBe(false);
     expect(existsSync(join(file, ".."))).toBe(false);
     expect(() => remove()).not.toThrow();
+  });
+});
+
+describe("containerEnvFile", () => {
+  const PEM = "-----BEGIN PRIVATE KEY-----\nMIIabc\r\n-----END PRIVATE KEY-----\n";
+  const parse = (content: string) =>
+    new Map(
+      content
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+    );
+
+  it("keeps one variable per line, with multi-line values base64-encoded and listed", () => {
+    const content = containerEnvFile({ GITHUB_TOKEN: "ghs_x", GITHUB_PRIVATE_KEY: PEM });
+    const vars = parse(content);
+    expect(content.split("\n").filter(Boolean)).toHaveLength(3);
+    expect(vars.get("GITHUB_TOKEN")).toBe("ghs_x");
+    expect(Buffer.from(vars.get("GITHUB_PRIVATE_KEY") ?? "", "base64").toString("utf8")).toBe(PEM);
+    expect(vars.get(BASE64_ENV_LIST)).toBe("GITHUB_PRIVATE_KEY");
+  });
+
+  it("writes no list when no value spans lines, and ignores a host variable of that name", () => {
+    const content = containerEnvFile({ GITHUB_TOKEN: "ghs_x", [BASE64_ENV_LIST]: "GITHUB_TOKEN" });
+    expect(parse(content).has(BASE64_ENV_LIST)).toBe(false);
+  });
+
+  it("is decoded by the container's entrypoint under the same name", () => {
+    const entrypoint = readFileSync(
+      join(import.meta.dirname, "..", "..", "docker-entrypoint.sh"),
+      "utf8",
+    );
+    expect(entrypoint).toContain(`\${${BASE64_ENV_LIST}:-}`);
+    expect(entrypoint).toContain("base64 -d");
   });
 });

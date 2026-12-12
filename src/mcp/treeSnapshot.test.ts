@@ -150,6 +150,16 @@ describe("TreeSnapshot", () => {
     expect(walkFilesBySuffixDetailed(cwd, ".tf").files.sort()).toEqual(["a.tf", "real.tf"]);
   });
 
+  it("reports a symlinked configuration file, and a tree holding one is never served a cached scan", () => {
+    const cwd = tree({ "a.tf": "", "real.tf": "", "other.tf": "" });
+    expect(walkFilesBySuffixDetailed(cwd, ".tf").symlinks).toBeUndefined();
+    expect(treeHash(cwd, "x")).toBe(treeHash(cwd, "x"));
+    symlinkSync(join(cwd, "real.tf"), join(cwd, "link.tf"));
+    expect(walkFilesBySuffixDetailed(cwd, ".tf").symlinks).toEqual(["link.tf"]);
+    // retargeting the link changes nothing the walk reads, so the key must not repeat at all
+    expect(treeHash(cwd, "x")).not.toBe(treeHash(cwd, "x"));
+  });
+
   it("lists nothing in a directory that does not exist", () => {
     const { snap } = counting();
     expect(snap.filesIn(join(tmpdir(), "iw-snapshot-nope"), [".tf"])).toEqual([]);
