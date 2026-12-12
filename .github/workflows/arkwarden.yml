@@ -72,7 +72,7 @@ jobs:
         # commit SHA with a version comment, or the `@v0.1` minor float tag. NEVER
         # `@main`, which is a mutable ref and would run arbitrary code with the
         # credentials below.
-        uses: $/
+        uses: ./
         with:
           mode: ${{ inputs.mode }}
         env:

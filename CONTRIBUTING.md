@@ -133,7 +133,7 @@ prefixes every commit `deps:`:
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
 - **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
   the trailing `# vX` comment. The dogfood workflow runs the
-  Action as `uses: $/` (this repository at the running commit), not a remote ref, so this repo
+  Action as `uses: ./` (this repository at the running commit), not a remote ref, so this repo
   exercises its own unreleased code and no mutable `@main` is resolved at run time.
   Note this is the OPPOSITE of what we tell consumers: they pin a release (a full
   commit SHA, or `@v0.1`, see the README), because they want release-gated code

@@ -53,8 +53,8 @@ const SAME_JOB_BY_DESIGN = new Set<string>();
 
 const CLOUD_LOGIN =
   /^(aws-actions\/configure-aws-credentials|azure\/login|google-github-actions\/auth)@/;
-// the published Action, or this repository's own checkout (`uses: $/`)
-const AGENT = /^(arkwarden-io\/arkwarden-refactor@|\$\/)/;
+// the published Action, or this repository's own checkout (`uses: ./`)
+const AGENT = /^(arkwarden-io\/arkwarden-refactor@|\.\/$)/;
 
 /** every variable the Action refuses in an agent job's environment (see cloudCredentialGuard.ts) */
 const CLOUD_ENV =
