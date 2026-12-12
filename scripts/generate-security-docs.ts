@@ -59,13 +59,19 @@ export function renderSecurityModelDoc(): string {
   lines.push("## No cloud credentials, ever");
   lines.push("");
   lines.push(
-    "ArkWarden has no credential store of its own, and **the job that runs the agent holds no cloud credentials,",
+    "The engine holds no cloud credentials of its own, and **the job that runs the agent holds none,",
     'in any workflow**: the Action fails the run at start if its environment carries one (see "The agent job holds',
     'no cloud credentials" below). Terraform runs only in a separate credentials job, which authenticates via',
     "**GitHub OIDC** to a least-privilege, plan-only role you control; the agent reads what that job leaves (a",
     'redacted plan, see "Plans cross the credential boundary redacted" below). Nothing is persisted between',
-    "runs: unlike a platform that stores third-party connections on your behalf, there is no credential store to",
-    "breach — the runner assumes a short-lived, federated role and discards it when the job ends.",
+    "runs: the runner assumes a short-lived, federated role and discards it when the job ends.",
+  );
+  lines.push("");
+  lines.push(
+    "ArkWarden Cloud is optional. If you connect it, it never holds cloud credentials either; it stores only the",
+    "optional credentials you choose to add, such as a private-module registry token or a GRC connector key,",
+    "encrypted at rest with AES-256-GCM and never returned by any endpoint. The engine works without them, and",
+    "without the Cloud.",
   );
   lines.push("");
   lines.push(
