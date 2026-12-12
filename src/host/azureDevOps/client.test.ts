@@ -13,9 +13,8 @@ import {
 /**
  * Responses are the samples printed on the Microsoft Learn REST reference pages for API 7.1
  * (Pull Request Threads - Create, Pull Request Statuses - Create, Pull Request Iteration Changes -
- * Get), read 2026-12-06. Pull Requests - Get, Threads - List and Iterations - List are written by
- * hand to the shape of their definitions: they are NOT recordings, and the first live run
- * (plan spikes S3 and S7) is what confirms them.
+ * Get), read 2026-12-06, and hand-written shapes for edge cases. The responses a live
+ * organisation returned are under "recorded from a live organisation" below.
  */
 
 const REPO = "3411ebc1-d5aa-464f-9615-0b527bc66719";
@@ -536,6 +535,16 @@ describe("replies, resolution and status", () => {
     expect(calls.at(-1)?.body).toMatchObject({ iterationId: 1, state: "succeeded" });
   });
 
+  it("cuts a description to the 2048 characters the service accepts", async () => {
+    const { client: c, calls } = client({ [`POST ${PR}/statuses`]: { id: 1 } });
+    await c.setStatus(22, {
+      name: "findings-gate",
+      state: "failure",
+      description: "x".repeat(5000),
+    });
+    expect(calls[0]?.body).toMatchObject({ description: "x".repeat(2048) });
+  });
+
   it("refuses to post a status for a commit the pull request no longer has", async () => {
     const { client: c, calls } = client({
       [`GET ${PR}/iterations`]: {
@@ -652,11 +661,331 @@ describe("writer", () => {
       resolveThreads: true,
       commitStatuses: false,
       prLabelsOnCreate: true,
-      statusDescriptionMax: undefined,
+      statusDescriptionMax: 2048,
       reviewersByLogin: false,
       pullRequestHeadRef: false,
     });
     expect(() => c.fetchPullRequestRefspec(22, "pr-22")).toThrow(HostUnsupportedError);
+  });
+});
+
+/**
+ * Responses recorded from a live Azure DevOps Services organisation on 2026-12-12, scrubbed:
+ * organisation, project, user names, emails, identity and project ids are replaced, `_links`,
+ * avatar URLs and fields the client does not read are dropped. Commit ids are the fixture
+ * repository's own. Builds ran from a Build validation policy, and the Status check policy
+ * named the project Build Service as the authorised identity.
+ */
+describe("recorded from a live organisation", () => {
+  const SOURCE = "1e627147d040185f992728e8d3dd18a33e522071";
+  const MERGE = "57497477acea50c3fdbfacf3db032a568807aebb";
+  const TARGET = "5c0f4a9a8acd81eaae12271782f4a307b621d5f0";
+  const USER = {
+    displayName: "Jamal Hartnett",
+    id: "00000000-0000-0000-0000-00000000aaaa",
+    uniqueName: "jamal@example.com",
+  };
+  const BUILD_SERVICE = {
+    displayName: "proj Build Service (fabrikam)",
+    id: "00000000-0000-0000-0000-00000000bbbb",
+    // the job identity has no unique name
+    uniqueName: "",
+  };
+
+  const LIVE_PR = {
+    repository: {
+      id: REPO,
+      name: "proj",
+      project: { id: "00000000-0000-0000-0000-00000000cccc", name: "proj", visibility: "private" },
+    },
+    pullRequestId: 22,
+    codeReviewId: 22,
+    status: "active",
+    createdBy: USER,
+    creationDate: "2026-12-12T19:01:39.1005704Z",
+    title: "pass-readme",
+    description: "",
+    sourceRefName: "refs/heads/pass-readme",
+    targetRefName: "refs/heads/main",
+    mergeStatus: "succeeded",
+    isDraft: false,
+    mergeId: "00000000-0000-0000-0000-00000000dddd",
+    lastMergeSourceCommit: { commitId: SOURCE },
+    lastMergeTargetCommit: { commitId: TARGET },
+    lastMergeCommit: {
+      commitId: MERGE,
+      comment: "Merge pull request 22 from pass-readme into main",
+    },
+    reviewers: [],
+    supportsIterations: true,
+  };
+
+  const LIVE_ITERATIONS = {
+    value: [
+      {
+        id: 1,
+        description: "docs: harmless README change",
+        author: USER,
+        sourceRefCommit: { commitId: "18e02ec402353dc0919e554641bdc532cd19ce95" },
+        targetRefCommit: { commitId: TARGET },
+        commonRefCommit: { commitId: TARGET },
+        hasMoreCommits: false,
+        reason: "push",
+      },
+      {
+        id: 2,
+        description: "pipeline: arkwarden 0.2.0, CI=true",
+        author: USER,
+        sourceRefCommit: { commitId: "5cb1a0bee71dd0fc49796e590b4411931e9cc09e" },
+        targetRefCommit: { commitId: TARGET },
+        commonRefCommit: { commitId: TARGET },
+        hasMoreCommits: false,
+        reason: "push",
+      },
+      {
+        id: 3,
+        description: "pipeline: --trust-tree",
+        author: USER,
+        sourceRefCommit: { commitId: SOURCE },
+        targetRefCommit: { commitId: TARGET },
+        commonRefCommit: { commitId: TARGET },
+        hasMoreCommits: false,
+        reason: "push",
+      },
+    ],
+    count: 3,
+  };
+
+  it("takes the head sha from lastMergeSourceCommit, not the synthetic merge commit the build checks out", async () => {
+    const { client: c } = client({ [`GET ${PR}`]: LIVE_PR });
+    const pr = await c.getPullRequest(22);
+    expect(pr).toMatchObject({
+      number: 22,
+      state: "open",
+      draft: false,
+      author: "jamal@example.com",
+      baseRef: "main",
+      headRef: "pass-readme",
+      headSha: SOURCE,
+      isFork: false,
+      labels: [],
+    });
+    expect(pr.headSha).not.toBe(MERGE);
+  });
+
+  it("reads one page of changes when the response carries no nextSkip", async () => {
+    const { client: c, calls } = client({
+      [`GET ${PR}/iterations`]: {
+        value: [
+          { id: 1, sourceRefCommit: { commitId: "8fa8e3f61d6f1ed048c4f247ee72005383fdece3" } },
+        ],
+        count: 1,
+      },
+      [`GET ${PR}/iterations/1/changes`]: {
+        changeEntries: [
+          {
+            changeTrackingId: 1,
+            changeId: 1,
+            item: {
+              objectId: "3A1FA4F0646FBA40421562C6F5BDF3B584852ED9",
+              originalObjectId: "F3F0908F8653842087F2196C9AF996AB36CE1A94",
+              path: "/azure-pipelines.yml",
+            },
+            changeType: "edit",
+          },
+          {
+            changeTrackingId: 2,
+            changeId: 2,
+            item: { objectId: "191D1AB92A686D985B77E75AD475F3637AD0C796", path: "/infra/bad.tf" },
+            changeType: "add",
+          },
+        ],
+      },
+    });
+    await expect(c.listChangedFiles(22)).resolves.toEqual([
+      { path: "azure-pipelines.yml", status: "modified", previousPath: undefined },
+      { path: "infra/bad.tf", status: "added", previousPath: undefined },
+    ]);
+    expect(calls.filter((call) => call.path.endsWith("/changes"))).toHaveLength(1);
+  });
+
+  it("skips the service's ref-update threads and keeps the summary threads with their property", async () => {
+    const refUpdate = (id: number, commit: string) => ({
+      pullRequestThreadContext: null,
+      id,
+      comments: [
+        {
+          id: 1,
+          parentCommentId: 0,
+          author: {
+            displayName: "Microsoft.VisualStudio.Services.TFS",
+            id: "00000002-0000-8888-8000-000000000000",
+            uniqueName: "",
+          },
+          content: "The reference refs/heads/pass-readme was updated.",
+          commentType: "system",
+          usersLiked: [],
+        },
+      ],
+      // a ref-update thread has no status
+      threadContext: null,
+      properties: {
+        CodeReviewRefName: { $type: "System.String", $value: "refs/heads/pass-readme" },
+        CodeReviewRefNewCommits: { $type: "System.String", $value: commit },
+        CodeReviewRefNewCommitsCount: { $type: "System.Int32", $value: 1 },
+        CodeReviewThreadType: { $type: "System.String", $value: "RefUpdate" },
+      },
+      isDeleted: false,
+    });
+    const summary = (id: number, status: string, run: string) => ({
+      pullRequestThreadContext: null,
+      id,
+      comments: [
+        {
+          id: 1,
+          parentCommentId: 0,
+          author: BUILD_SERVICE,
+          content: "> [!WARNING]\n> ⚠️ **1 concern found** — none critical/high.",
+          commentType: "text",
+          usersLiked: [],
+        },
+      ],
+      status,
+      threadContext: null,
+      properties: { "arkwarden.findingsGate": { $type: "System.String", $value: run } },
+      identities: null,
+      isDeleted: false,
+    });
+    const { client: c } = client({
+      [`GET ${PR}/threads`]: {
+        value: [
+          refUpdate(5, "5cb1a0bee71dd0fc49796e590b4411931e9cc09e"),
+          summary(6, "fixed", "4"),
+          refUpdate(7, SOURCE),
+          summary(8, "active", "5"),
+        ],
+        count: 4,
+      },
+    });
+    const threads = await c.listThreads(22);
+    expect(threads.map((t) => [t.id, t.state, t.properties["arkwarden.findingsGate"]])).toEqual([
+      [6, "resolved", "4"],
+      [8, "open", "5"],
+    ]);
+    expect(threads[0]?.comments[0]?.author).toBe("proj Build Service (fabrikam)");
+    expect(threads[0]?.anchor).toBeUndefined();
+  });
+
+  it("returns the id of a created thread; the service adds its own property to an anchored one", async () => {
+    const { client: c } = client({
+      [`GET ${PR}/iterations`]: {
+        value: [
+          { id: 1, sourceRefCommit: { commitId: "8fa8e3f61d6f1ed048c4f247ee72005383fdece3" } },
+        ],
+        count: 1,
+      },
+      [`GET ${PR}/iterations/1/changes`]: {
+        changeEntries: [
+          { changeTrackingId: 2, changeId: 2, item: { path: "/infra/bad.tf" }, changeType: "add" },
+        ],
+      },
+      [`POST ${PR}/threads`]: {
+        pullRequestThreadContext: {
+          iterationContext: { firstComparingIteration: 1, secondComparingIteration: 1 },
+          changeTrackingId: 2,
+        },
+        id: 2,
+        comments: [
+          {
+            id: 1,
+            parentCommentId: 0,
+            author: USER,
+            content: "anchored probe",
+            commentType: "text",
+          },
+        ],
+        status: "active",
+        threadContext: {
+          filePath: "/infra/bad.tf",
+          rightFileStart: { line: 1, offset: 1 },
+          rightFileEnd: { line: 1, offset: 1 },
+        },
+        properties: {
+          "Microsoft.TeamFoundation.Discussion.UniqueID": {
+            $type: "System.String",
+            $value: "4162305d29774c4bb1369252f6f6c880",
+          },
+        },
+        isDeleted: false,
+      },
+    });
+    await expect(
+      c.createThread(22, { body: "anchored probe", anchor: { path: "infra/bad.tf", line: 1 } }),
+    ).resolves.toBe(2);
+  });
+
+  it("posts the status on the iteration of the scanned commit (the third of three)", async () => {
+    const { client: c, calls } = client({
+      [`GET ${PR}/iterations`]: LIVE_ITERATIONS,
+      [`POST ${PR}/statuses`]: {
+        iterationId: 3,
+        id: 9,
+        state: "succeeded",
+        description: "arkwarden: advisory — 1 open concern",
+        context: { name: "findings-gate", genre: "arkwarden" },
+        createdBy: BUILD_SERVICE,
+        targetUrl: "https://fabrikam.visualstudio.com/proj/_build/results?buildId=5",
+      },
+    });
+    await c.setStatus(22, {
+      name: "findings-gate",
+      state: "success",
+      description: "arkwarden: advisory — 1 open concern",
+      targetUrl: "https://fabrikam.visualstudio.com/proj/_build/results?buildId=5",
+      commitSha: SOURCE,
+    });
+    expect(calls.at(-1)?.body).toEqual({
+      state: "succeeded",
+      description: "arkwarden: advisory — 1 open concern",
+      context: { name: "findings-gate", genre: "arkwarden" },
+      targetUrl: "https://fabrikam.visualstudio.com/proj/_build/results?buildId=5",
+      iterationId: 3,
+    });
+  });
+
+  it("surfaces the status policy's refusals and the description limit as HostApiErrors", async () => {
+    const rejected = (message: string, typeKey: string, status: number) => ({
+      status,
+      body: JSON.stringify({
+        $id: "1",
+        innerException: null,
+        message,
+        typeName: `Microsoft.TeamFoundation.Git.Server.${typeKey}, Microsoft.TeamFoundation.Git.Server`,
+        typeKey,
+        errorCode: 0,
+        eventId: 3000,
+      }),
+    });
+    const { client: c } = client({
+      [`POST ${PR}/statuses`]: [
+        // posted with no iterationId while the Status check policy is on
+        rejected(
+          "Pull request status rejected by status policy. Policy configuration requires status to be posted on iteration",
+          "GitPullRequestStatusRejectedByPolicyException",
+          403,
+        ),
+        // posted by an identity other than the policy's authorised one
+        rejected(
+          "Pull request status rejected by status policy. Status Author should match status policy configuration settings",
+          "GitPullRequestStatusRejectedByPolicyException",
+          403,
+        ),
+      ],
+    });
+    const post = () =>
+      c.setStatus(22, { name: "findings-gate", state: "success", description: "clean" });
+    await expect(post()).rejects.toThrow(/requires status to be posted on iteration/);
+    await expect(post()).rejects.toThrow(/Status Author should match/);
   });
 });
 

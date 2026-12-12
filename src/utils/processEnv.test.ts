@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   actionEnv,
   cloudEnv,
+  isCiRun,
   liveEnv,
   readRawEnv,
   runnerEnv,
@@ -98,5 +99,38 @@ describe("processEnv accessors", () => {
 
   it("hands out the live environment object", () => {
     expect(liveEnv()).toBe(process.env);
+  });
+});
+
+describe("isCiRun", () => {
+  const names = ["CI", "GITHUB_ACTIONS", "TF_BUILD"] as const;
+  const saved = new Map(names.map((name) => [name, process.env[name]]));
+
+  afterEach(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const only = (env: Partial<Record<(typeof names)[number], string>>): boolean => {
+    for (const name of names) delete process.env[name];
+    Object.assign(process.env, env);
+    return isCiRun();
+  };
+
+  it("is false with no CI signal", () => {
+    expect(only({})).toBe(false);
+    expect(only({ CI: "false", TF_BUILD: "False" })).toBe(false);
+  });
+
+  it("is true on each signal alone", () => {
+    expect(only({ CI: "true" })).toBe(true);
+    expect(only({ GITHUB_ACTIONS: "true" })).toBe(true);
+  });
+
+  it("is true on an Azure Pipelines agent, which sets TF_BUILD=True and no CI", () => {
+    expect(only({ TF_BUILD: "True" })).toBe(true);
+    expect(only({ TF_BUILD: "true" })).toBe(true);
   });
 });
