@@ -177,7 +177,7 @@ export interface HostThread {
 export interface NewThread {
   readonly body: string;
   readonly anchor?: HostAnchor;
-  /** Hosts without thread properties (GitHub) ignore this and the caller keeps its HTML marker. */
+  /** Hosts without thread properties (GitHub, GitLab) write them as hidden marker lines in the body. */
   readonly properties?: Readonly<Record<string, string>>;
 }
 
