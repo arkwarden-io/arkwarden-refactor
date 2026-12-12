@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildClaudePretoolGateSource } from "#app/agents/claudePretoolGate";
 import { refreshWritePolicy, seedWritePolicy, writePolicyPath } from "#app/agents/writePolicy";
 import type { GuardrailContext } from "#app/mcp/guardrails";
+import { log } from "#app/utils/cli";
 
 vi.mock("#app/mcp/shell", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/mcp/shell")>()),
@@ -95,7 +96,73 @@ describe("refreshWritePolicy", () => {
   });
 
   it("does not throw when the temp dir is unusable: select_mode must never fail a run", () => {
-    expect(() => refreshWritePolicy(ctxFor("/nonexistent/arkwarden-dir"))).not.toThrow();
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      expect(() => refreshWritePolicy(ctxFor("/nonexistent/arkwarden-dir"))).not.toThrow();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/^could not publish the write policy/),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("the policy refreshWritePolicy publishes", () => {
+  function published(payload: Record<string, unknown>): unknown {
+    const dir = freshTmp();
+    seedWritePolicy(dir);
+    refreshWritePolicy({
+      tmpdir: dir,
+      toolState: { selectedMode: undefined },
+      payload,
+    } as unknown as GuardrailContext);
+    return JSON.parse(readFileSync(writePolicyPath(dir), "utf8"));
+  }
+
+  it("is the guarded mode's root, allowed, protected and vendored globs", () => {
+    expect(
+      published({
+        mode: "Remediate",
+        allowedPaths: ["infra/**/*.tf"],
+        protectedPaths: ["infra/prod/**"],
+      }),
+    ).toEqual({
+      mode: "Remediate",
+      root: "/repo",
+      allowed: ["infra/**/*.tf"],
+      protected: ["infra/prod/**"],
+      vendored: ["**/.terraform/modules/**", "**/.external_modules/**"],
+    });
+  });
+
+  it("is no restriction outside a guarded mode", () => {
+    expect(published({ mode: "Review", allowedPaths: ["infra/**/*.tf"] })).toEqual({ mode: "" });
+  });
+
+  it("is no restriction before any mode is chosen", () => {
+    expect(published({ allowedPaths: ["infra/**/*.tf"] })).toEqual({ mode: "" });
+  });
+
+  it("warns about each glob the dialect would match literally, names its list, and still publishes it", () => {
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      const policy = published({
+        mode: "Remediate",
+        allowedPaths: ["infra/{a,b}/*.tf", "infra/**/*.tf"],
+        protectedPaths: ["prod/"],
+      }) as { allowed: string[]; protected: string[] };
+      expect(policy.allowed).toEqual(["infra/{a,b}/*.tf", "infra/**/*.tf"]);
+      expect(policy.protected).toEqual(["prod/"]);
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        expect.stringMatching(
+          /^the allowed path glob `infra\/\{a,b\}\/\*\.tf` uses braces.*may not cover what you meant$/,
+        ),
+        expect.stringMatching(/^the protected path glob `prod\/` ends in `\/`/),
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
