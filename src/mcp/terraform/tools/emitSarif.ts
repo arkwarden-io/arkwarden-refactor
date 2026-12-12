@@ -1,9 +1,9 @@
 import { errorMessage } from "@arkwarden/core/errors";
-import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { SARIF_FILE } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
@@ -51,7 +51,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // can't be used to clobber arbitrary files on the runner (the action
       // process runs outside the shell sandbox). Computed BEFORE the try so an
       // escape attempt surfaces as a clear error, not a "write failed" skip.
-      const target = resolveWithinCwd(cwd, output_path ?? SARIF_FILE);
+      const target = resolveWithinCwdKeepingName(cwd, output_path ?? SARIF_FILE);
       try {
         // the workspace is shell-writable: write without following a link at the path or in a parent
         writeEmittedArtefact(ctx.toolState, cwd, target, `${JSON.stringify(report, null, 2)}\n`);

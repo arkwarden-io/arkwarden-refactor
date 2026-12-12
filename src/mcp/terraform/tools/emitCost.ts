@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
-import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
 import { COST_OPTIMIZATION_MODE, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
+import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
@@ -74,7 +74,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
       }
 
       const cwd = ctx.payload.cwd ?? process.cwd();
-      const target = resolveWithinCwd(cwd, COST_FILE);
+      const target = resolveWithinCwdKeepingName(cwd, COST_FILE);
       const session = scanSessionOf(ctx.toolState);
 
       const report = detectIdleFloor(indexTfResources(readTfFiles(cwd)));

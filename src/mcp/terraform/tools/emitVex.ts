@@ -1,9 +1,9 @@
 import { basename } from "node:path";
-import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
@@ -47,7 +47,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard
       // as terraform_emit_evidence / terraform_emit_sarif).
-      const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_VEX_PATH);
+      const target = resolveWithinCwdKeepingName(cwd, output_path ?? DEFAULT_VEX_PATH);
       // load (and validate) the key BEFORE any bytes hit disk — a set-but-
       // malformed key must fail the tool without leaving an unsigned artefact
       // behind for a retry/later step to pick up (same order as evidence.ts).
