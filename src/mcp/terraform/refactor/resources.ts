@@ -90,8 +90,8 @@ export function moduleCallProviders(hcl: string): Map<string, Map<string, string
   while ((m = re.exec(masked)) !== null) {
     const name = m[1] === undefined ? undefined : unquoteLabel(m[1]);
     if (name === undefined) continue;
-    const braceStart = hcl.indexOf("{", m.index);
-    if (braceStart === -1) break;
+    // the header's own `{`: an earlier brace on the line can sit in a masked comment
+    const braceStart = m.index + m[0].length - 1;
     const body = matchBraceBody(hcl, braceStart);
     if (!body) break;
     re.lastIndex = body.end + 1;
@@ -191,8 +191,8 @@ export function moduleCallMultiplicity(hcl: string): Map<string, Multiplicity | 
   while ((m = re.exec(masked)) !== null) {
     const name = m[1] === undefined ? undefined : unquoteLabel(m[1]);
     if (name === undefined) continue;
-    const braceStart = hcl.indexOf("{", m.index);
-    if (braceStart === -1) break;
+    // the header's own `{`: an earlier brace on the line can sit in a masked comment
+    const braceStart = m.index + m[0].length - 1;
     const body = matchBraceBody(hcl, braceStart);
     if (!body) break;
     re.lastIndex = body.end + 1;
@@ -481,8 +481,8 @@ export function parseResourcesWithArgs(hcl: string): {
   while ((m = re.exec(masked)) !== null) {
     const resourceType = unquoteLabel(m[1] ?? "");
     const name = unquoteLabel(m[2] ?? "");
-    const braceStart = hcl.indexOf("{", m.index);
-    if (braceStart === -1) break;
+    // the header's own `{`: an earlier brace on the line can sit in a masked comment
+    const braceStart = m.index + m[0].length - 1;
     const body = matchBraceBody(hcl, braceStart);
     if (!body) break;
     re.lastIndex = body.end + 1;
