@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.1](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### Features
+
+* **github:** map review threads onto the host seam ([#119](https://github.com/arkwarden-io/arkwarden-refactor/issues/119)) ([12ca26f](https://github.com/arkwarden-io/arkwarden-refactor/commit/12ca26f424c64de44f1f6b2ad29e9cdca52c30ed63e02356f28397188179972e))
+* **host:** fetch a pull request's head per host and refuse agent runs off GitHub ([#123](https://github.com/arkwarden-io/arkwarden-refactor/issues/123)) ([d32dd96](https://github.com/arkwarden-io/arkwarden-refactor/commit/d32dd965d09aea68a1a6c17bb41ce6e7ca46bb38fa69b1c27bd3d6fe7c62ccce))
+* **host:** implement the GitLab merge request writer ([#122](https://github.com/arkwarden-io/arkwarden-refactor/issues/122)) ([5f33634](https://github.com/arkwarden-io/arkwarden-refactor/commit/5f336340e69cdddaa5a8387ea08f37fec14a901b3b636f81af65214a68c25f24))
+* **host:** resolve Azure DevOps reviewers by name, email or descriptor ([#120](https://github.com/arkwarden-io/arkwarden-refactor/issues/120)) ([ca2ca67](https://github.com/arkwarden-io/arkwarden-refactor/commit/ca2ca672d644fb574742fa3d6debf4825793b267471ff908c738950adc5b8eb4))
+* **plan-verdict:** post through the host seam and wire plan and verdict into the Azure DevOps and GitLab templates ([#124](https://github.com/arkwarden-io/arkwarden-refactor/issues/124)) ([fb77e55](https://github.com/arkwarden-io/arkwarden-refactor/commit/fb77e557c8b6d248b1274bfb7d0073548818dd7bce4b237547809c5a04db6321))
+
+
+### Bug Fixes
+
+* **assess:** make the Azure DevOps and GitLab gates conclusive ([#118](https://github.com/arkwarden-io/arkwarden-refactor/issues/118)) ([d0996fe](https://github.com/arkwarden-io/arkwarden-refactor/commit/d0996fe1c5c3515442325d88dacc661cc457bb128b0c585bb2ff2d81c8630956))
+* **azure-devops:** treat Azure Pipelines as CI and record the live gate run ([#115](https://github.com/arkwarden-io/arkwarden-refactor/issues/115)) ([ea52a73](https://github.com/arkwarden-io/arkwarden-refactor/commit/ea52a7319b705a6f2af753faedfe6c18b80068ec4926beae481e77333a510930))
+* **gitlab:** run the findings gate as a non-root user and record the live run ([#126](https://github.com/arkwarden-io/arkwarden-refactor/issues/126)) ([df25041](https://github.com/arkwarden-io/arkwarden-refactor/commit/df25041918d7f5c3aedf5343673d156ddfb1e739c2b1e373e8f02c963ced1c61))
+* **gitlab:** treat GitLab CI as CI and refuse its variables in unsafe_overrides ([#121](https://github.com/arkwarden-io/arkwarden-refactor/issues/121)) ([d09bf07](https://github.com/arkwarden-io/arkwarden-refactor/commit/d09bf0780d5f4abc81ad599139a17bf035ae4305da39997db5cf971d0d941499))
+* **scripts:** accept SHA-256 commit ids when moving the Cloud's Action pin ([#117](https://github.com/arkwarden-io/arkwarden-refactor/issues/117)) ([dff4375](https://github.com/arkwarden-io/arkwarden-refactor/commit/dff4375f71439f0a5e364cae3be0740afd5b292abc26def8daeab90a2484b6e4))
+
+
+### Documentation
+
+* **azure-devops:** record the two-account findings-gate checks ([#127](https://github.com/arkwarden-io/arkwarden-refactor/issues/127)) ([f22802b](https://github.com/arkwarden-io/arkwarden-refactor/commit/f22802bccc2b6deaf67fbe74321747ce8ce649605e3bfbbbbd2d464079c7043a))
+* **host:** say what is ready for the agent modes on Azure DevOps and GitLab ([#125](https://github.com/arkwarden-io/arkwarden-refactor/issues/125)) ([7371d87](https://github.com/arkwarden-io/arkwarden-refactor/commit/7371d87c3c3376d7c2a44ffc77c562c7c4eaff0237cf3690d71483e8d9eeb7c7))
+* name the provider of the free fallback model and how to keep code off it ([#116](https://github.com/arkwarden-io/arkwarden-refactor/issues/116)) ([3b9a8a7](https://github.com/arkwarden-io/arkwarden-refactor/commit/3b9a8a7146aba7614f58c8362cc78c2fb80fdb2eb1309009a33434a27372e57f))
+* **security:** add the emergency-release flow and say exactly which credentials the Cloud stores ([#113](https://github.com/arkwarden-io/arkwarden-refactor/issues/113)) ([b033f0a](https://github.com/arkwarden-io/arkwarden-refactor/commit/b033f0a7f0a7b13d97d97a6e0e7624a8a2e8089d0feac7eea677d87a3943fe22))
+
 ## [0.2.0](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.6...v0.2.0) (2026-12-12)
 
 
