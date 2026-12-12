@@ -227,6 +227,47 @@ describe("applyOverrides", () => {
     }
   });
 
+  it("denies the GitLab runner's CI signal and its own variable families", () => {
+    for (const name of [
+      "GITLAB_CI",
+      "gitlab_ci",
+      "GITLAB_USER_LOGIN",
+      "CI_JOB_TOKEN",
+      "CI_SERVER_URL",
+      "CI_API_V4_URL",
+      "CI_PIPELINE_SOURCE",
+      "CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
+      "CI_MERGE_REQUEST_SOURCE_PROJECT_ID",
+      "ci_project_id",
+    ]) {
+      expect(isDeniedOverride(name), name).toBe(true);
+    }
+  });
+
+  it("cannot clear GITLAB_CI, so a GitLab run stays a CI run", () => {
+    const names = ["CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI"] as const;
+    const saved = names.map((name) => [name, process.env[name]] as const);
+    try {
+      for (const name of names) delete process.env[name];
+      process.env.GITLAB_CI = "true";
+      expect(isCiRun()).toBe(true);
+      const result = applyOverrides({
+        raw: '{"GITLAB_CI":"false","CI_PIPELINE_SOURCE":"push","ANTHROPIC_API_KEY":"sk-test"}',
+        env: process.env,
+      });
+      expect(result.denied).toEqual(["GITLAB_CI", "CI_PIPELINE_SOURCE"]);
+      expect(process.env.GITLAB_CI).toBe("true");
+      expect(process.env.CI_PIPELINE_SOURCE).toBeUndefined();
+      expect(isCiRun()).toBe(true);
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      delete process.env.ANTHROPIC_API_KEY;
+    }
+  });
+
   it("still allows provider keys, model settings and a staging API_URL", () => {
     for (const name of [
       "ANTHROPIC_API_KEY",

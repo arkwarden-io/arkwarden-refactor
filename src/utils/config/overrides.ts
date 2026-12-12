@@ -79,6 +79,9 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
  *   - `RUNNER_`: the runner's temp, tool-cache and workspace locations
  *   - `SYSTEM_` / `AGENT_` / `BUILD_`: the Azure Pipelines agent's job token, collection URL,
  *     pull request ids, repository identity and temp and source locations
+ *   - `GITLAB_` / `CI_`: the GitLab runner's CI signal (`GITLAB_CI`, which clearing would be
+ *     `CI=false` there), its job token, server and API URLs, project and merge request ids, and
+ *     the target branch the gate reads waivers and the baseline from
  *   - `TFLINT_` / `TF_CLI_`: tflint's config and plugin directory, and the arguments
  *     and config file terraform takes from the environment
  *   - `BASH_FUNC_`: exported shell functions, which bash imports at start-up and which
@@ -99,6 +102,8 @@ const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
   "SYSTEM_",
   "AGENT_",
   "BUILD_",
+  "GITLAB_",
+  "CI_",
   "TFLINT_",
   "TF_CLI_",
   "BASH_FUNC_",
