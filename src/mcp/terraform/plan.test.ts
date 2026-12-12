@@ -93,6 +93,22 @@ describe("resourceTypeOf", () => {
 });
 
 describe("classifyDestructive (stateful vs ephemeral destroy/replace)", () => {
+  it("counts secret values, stored objects and backups as stateful", () => {
+    const types = [
+      "aws_secretsmanager_secret_version",
+      "aws_ssm_parameter",
+      "azurerm_key_vault_secret",
+      "azurerm_key_vault_certificate",
+      "azurerm_postgresql_flexible_server_database",
+      "google_secret_manager_secret_version",
+      "google_storage_bucket_object",
+      "aws_backup_vault",
+    ];
+    const out = classifyDestructive(types.map((t) => ({ address: `${t}.x`, action: "delete" })));
+    expect(out.stateful.map((d) => d.type)).toEqual(types);
+    expect(out.ephemeral).toEqual([]);
+  });
+
   it("routes data-bearing types to stateful and recreatable types to ephemeral", () => {
     const out = classifyDestructive([
       { address: "aws_db_instance.main", action: "delete" },

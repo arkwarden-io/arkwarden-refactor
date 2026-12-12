@@ -132,8 +132,11 @@ export function isPureMovePlan(plan: {
  * means data loss, not just recreation. A remediation that would delete or
  * replace one is hard-blocked at push time unless the operator opts in via the
  * `allow_replace` input. Not exhaustive: it covers the common managed
- * datastores, key and secret stores across AWS / Azure / GCP; extend as new ones come up.
- * Every name here is a resource in the current provider registry (checked 2026-12-10).
+ * datastores, key and secret stores (and the secret VALUES in them), stored objects,
+ * backups and snapshots across AWS / Azure / GCP; extend as new ones come up. A type not
+ * listed counts as recreatable: flipping that default per provider prefix would block
+ * every security-group or IAM change, and the provider catalogue is not available offline
+ * to derive the set from.
  */
 export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   // AWS
@@ -161,6 +164,22 @@ export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   "aws_memorydb_cluster",
   "aws_cloudwatch_log_group",
   "aws_ecr_repository",
+  // a secret's or parameter's value, a stored object, backups and snapshots
+  // are content the configuration does not hold
+  "aws_secretsmanager_secret_version",
+  "aws_ssm_parameter",
+  "aws_s3_object",
+  "aws_backup_vault",
+  "aws_glacier_vault",
+  "aws_db_snapshot",
+  "aws_ebs_snapshot",
+  "aws_fsx_lustre_file_system",
+  "aws_fsx_windows_file_system",
+  "aws_fsx_ontap_file_system",
+  "aws_fsx_openzfs_file_system",
+  "aws_keyspaces_table",
+  "aws_timestreamwrite_table",
+  "aws_acmpca_certificate_authority",
   // Azure
   "azurerm_sql_database",
   "azurerm_mssql_database",
@@ -189,6 +208,20 @@ export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   "azurerm_redis_cache",
   "azurerm_cosmosdb_mongo_database",
   "azurerm_recovery_services_vault",
+  "azurerm_key_vault_secret",
+  "azurerm_key_vault_certificate",
+  "azurerm_key_vault_managed_hardware_security_module",
+  "azurerm_postgresql_flexible_server_database",
+  "azurerm_mysql_flexible_database",
+  "azurerm_mssql_managed_database",
+  "azurerm_cosmosdb_mongo_collection",
+  "azurerm_cosmosdb_cassandra_keyspace",
+  "azurerm_cosmosdb_gremlin_database",
+  "azurerm_cosmosdb_table",
+  "azurerm_storage_blob",
+  "azurerm_storage_share",
+  "azurerm_storage_data_lake_gen2_filesystem",
+  "azurerm_data_protection_backup_vault",
   // GCP
   "google_sql_database_instance",
   "google_storage_bucket",
@@ -207,6 +240,14 @@ export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   "google_secret_manager_secret",
   "google_bigtable_table",
   "google_alloydb_cluster",
+  "google_secret_manager_secret_version",
+  "google_storage_bucket_object",
+  "google_artifact_registry_repository",
+  "google_logging_project_bucket_config",
+  "google_redis_cluster",
+  "google_compute_snapshot",
+  "google_filestore_backup",
+  "google_kms_key_ring",
 ]);
 
 /**
