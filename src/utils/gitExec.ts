@@ -33,6 +33,7 @@
 
 import { execFileSync } from "node:child_process";
 import { $, $async, GIT_PROGRAM_PINS } from "@arkwarden/sandbox/shell";
+import { engineProgram } from "#app/utils/trustedBinary";
 
 /**
  * Environment that makes git read neither the user's nor the system's configuration, nor
@@ -94,14 +95,18 @@ const NEUTRAL_DRIVER_VALUE: Readonly<Record<string, string>> = {
 export function repositoryDriverConfig(cwd?: string): Record<string, string> {
   let output: string;
   try {
-    output = execFileSync("git", ["config", "--includes", "--get-regexp", "-z", DRIVER_KEYS], {
-      cwd,
-      encoding: "utf-8",
-      // env-direct: a child-process env, with only the PATH git is found on
-      env: { PATH: process.env.PATH ?? "", ...isolatedGitEnv() },
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 10_000,
-    });
+    output = execFileSync(
+      engineProgram("git"),
+      ["config", "--includes", "--get-regexp", "-z", DRIVER_KEYS],
+      {
+        cwd,
+        encoding: "utf-8",
+        // env-direct: a child-process env, with only the PATH git is found on
+        env: { PATH: process.env.PATH ?? "", ...isolatedGitEnv() },
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 10_000,
+      },
+    );
   } catch {
     // exit 1: no such key; anything else: git cannot say, and there is nothing to neutralise
     return {};
@@ -176,10 +181,10 @@ function invocation(options: GitExecOptions): ShellOptions {
 
 /** Run `git args` through `$` with the user and system configuration switched off. */
 export function gitExec(args: string[], options: GitExecOptions = {}): string {
-  return $("git", withoutDiffPrograms(args), invocation(options));
+  return $(engineProgram("git"), withoutDiffPrograms(args), invocation(options));
 }
 
 /** `gitExec` that does not block the host (see `$async`): for the calls that can run long. */
 export function gitExecAsync(args: string[], options: GitExecOptions = {}): Promise<string> {
-  return $async("git", withoutDiffPrograms(args), invocation(options));
+  return $async(engineProgram("git"), withoutDiffPrograms(args), invocation(options));
 }

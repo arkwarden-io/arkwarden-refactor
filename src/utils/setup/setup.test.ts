@@ -358,7 +358,7 @@ describe("setupTestRepo", () => {
     await setupTestRepo({ tempDir: "/tmp/clone" });
 
     expect($).not.toHaveBeenCalled();
-    expect($async).toHaveBeenCalledWith("git", [
+    expect($async).toHaveBeenCalledWith(expect.stringMatching(/(^|\/)git$/), [
       "clone",
       "https://x-access-token:ghs_token@github.com/acme/repo.git",
       "/tmp/clone",
@@ -373,7 +373,7 @@ describe("setupTestRepo", () => {
 
     await setupTestRepo({ tempDir: "/tmp/clone" });
 
-    expect($async).toHaveBeenCalledWith("git", [
+    expect($async).toHaveBeenCalledWith(expect.stringMatching(/(^|\/)git$/), [
       "clone",
       "https://x-access-token:gh_alt@github.com/acme/repo.git",
       "/tmp/clone",

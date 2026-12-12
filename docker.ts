@@ -20,13 +20,14 @@
 // the container is a baked ubuntu:24.04 image (see Dockerfile) with the
 // same toolset as GHA `ubuntu-24.04` runners. only allow-listed host env
 // vars reach the container (see src/utils/dockerEnv.ts) — it runs --privileged,
-// so the rest of the host shell stays out. multi-line values (RSA keys) handled
-// via -e fallback; everything else flows through `--env-file` for cleanliness.
+// so the rest of the host shell stays out. every value flows through a private
+// `--env-file`; multi-line ones (RSA keys) base64-encoded, decoded by the entrypoint.
 //
 // host services are reachable at `host.docker.internal:<port>` (works on
 // both linux and macOS — see --add-host below).
 //
-// rebuild is content-hash gated on Dockerfile + docker-entrypoint.sh.
+// rebuild is content-hash gated on Dockerfile + docker-entrypoint.sh +
+// docker/checkov-requirements.txt.
 //
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -34,7 +35,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadActionDotenv, selectContainerEnv, writePrivateEnvFile } from "#app/utils/dockerEnv";
+import { containerEnvFile, loadActionDotenv, writePrivateEnvFile } from "#app/utils/dockerEnv";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const actionDir = __dirname;
@@ -160,10 +161,15 @@ function fail(msg: string): never {
 
 type ImageRef = { tag: string; volumeName: string };
 
-function imageRefFor(ctx: { dockerfile: string; entrypoint: string }): ImageRef {
+function imageRefFor(ctx: {
+  dockerfile: string;
+  entrypoint: string;
+  checkovRequirements: string;
+}): ImageRef {
   const hash = createHash("sha256")
     .update(readFileSync(ctx.dockerfile))
     .update(readFileSync(ctx.entrypoint))
+    .update(readFileSync(ctx.checkovRequirements))
     .digest("hex")
     .slice(0, 12);
   return {
@@ -322,22 +328,13 @@ function initVolumeOwnership(ctx: { ref: ImageRef; uid: number; gid: number }): 
   );
 }
 
-type EnvParts = { envFile: string; multiLineFlags: string[]; remove: () => void };
+type EnvParts = { envFile: string; remove: () => void };
 
 function buildEnvParts(env: NodeJS.ProcessEnv): EnvParts {
-  const lines: string[] = [];
-  const multiLineFlags: string[] = [];
-  for (const [key, value] of Object.entries(selectContainerEnv(env))) {
-    // docker --env-file is line-oriented and does not support multi-line
-    // values. fall back to -e for those (RSA keys, multi-line PEMs, etc.).
-    if (value.includes("\n") || value.includes("\r")) {
-      multiLineFlags.push("-e", `${key}=${value}`);
-    } else {
-      lines.push(`${key}=${value}`);
-    }
-  }
-  const { file, remove } = writePrivateEnvFile(`${lines.join("\n")}\n`);
-  return { envFile: file, multiLineFlags, remove };
+  // multi-line values (RSA keys, PEMs) go into the file base64-encoded; the entrypoint
+  // decodes them, so no secret is ever on the docker argv
+  const { file, remove } = writePrivateEnvFile(containerEnvFile(env));
+  return { envFile: file, remove };
 }
 
 function buildSshFlags(home: string | undefined): string[] {
@@ -370,7 +367,8 @@ function main(): void {
 
   const dockerfile = join(actionDir, "Dockerfile");
   const entrypoint = join(actionDir, "docker-entrypoint.sh");
-  const ref = imageRefFor({ dockerfile, entrypoint });
+  const checkovRequirements = join(actionDir, "docker", "checkov-requirements.txt");
+  const ref = imageRefFor({ dockerfile, entrypoint, checkovRequirements });
 
   if (args.clean) {
     cleanOrphans(ref);
@@ -439,7 +437,6 @@ function main(): void {
     `HOST_UID=${uid}`,
     "-e",
     `HOST_GID=${gid}`,
-    ...envParts.multiLineFlags,
     ...sshFlags,
     ref.tag,
   ];

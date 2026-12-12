@@ -718,6 +718,37 @@ describe("create_pull_request_review past review_comment_limit", () => {
       const result = await run({ approved: true, body: "> ✅ looks fine" });
       expect(result).toMatchObject({ posted_as: "APPROVE" });
     });
+
+    it("posts a comment, not an approval, when the scan crashed and left no delta", async () => {
+      const { run, ctx, body } = binding();
+      (ctx.toolState as { scanSession: unknown }).scanSession = {
+        gateInconclusive: ["findings scan failed: trivy exited 2"],
+      };
+      const result = await run({ approved: true, body: "> ✅ looks fine" });
+      expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "APPROVE" });
+      expect(body()).toContain("Not approved: the scan of this head failed");
+    });
+
+    it("posts a comment, not an approval, when a passing delta has coverage gaps", async () => {
+      const { run, ctx, body } = binding();
+      (ctx.toolState as { scanSession: unknown }).scanSession = {
+        gateDelta: { ...delta, introduced: [] },
+        gateCoverage: { gaps: ["checkov did not run on the base"] },
+      };
+      const result = await run({ approved: true, body: "> ✅ looks fine" });
+      expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "APPROVE" });
+      expect(body()).toContain("did not cover everything");
+    });
+
+    it("still approves a passing delta whose scan covered everything", async () => {
+      const { run, ctx } = binding();
+      (ctx.toolState as { scanSession: unknown }).scanSession = {
+        gateDelta: { ...delta, introduced: [] },
+        gateCoverage: { gaps: [] },
+      };
+      const result = await run({ approved: true, body: "> ✅ looks fine" });
+      expect(result).toMatchObject({ posted_as: "APPROVE" });
+    });
   });
 });
 

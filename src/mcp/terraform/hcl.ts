@@ -555,10 +555,13 @@ function parseBlocksUncached(hcl: string, alternation: string): HclBlock[] {
   // passes over one file used to walk its newlines five times over, and the
   // normalisation rules a sixth and seventh. Same numbers, counted once.
   const { lineAt } = lineMapFor(hcl);
+  // headers are found in the masked text (same offsets): a block written inside a comment or a
+  // heredoc is not a declaration, and one after `/* … */` on its own line is
+  const code = maskNonCode(hcl);
 
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
-  while ((m = re.exec(hcl)) !== null) {
+  while ((m = re.exec(code)) !== null) {
     const keyword = m[1] ?? "";
     const labels = [...(m[2] ?? "").matchAll(labelRe)].map((l) => unquoteLabel(l[0]));
     const bodyStart = m.index + m[0].length - 1; // the `{` the header ends on

@@ -59,6 +59,36 @@ describe("Dockerfile scanner pins match every other place they are written", () 
   });
 });
 
+describe("checkov's dependency tree is pinned by hash", () => {
+  const requirements = read("docker/checkov-requirements.txt");
+  // one entry per requirement: a "name==version" line and its continuation lines
+  const entries = requirements
+    .split(/\n(?=\S)/)
+    .map((e) => e.trim())
+    .filter((e) => e && !e.startsWith("#"));
+
+  it("pins the same checkov the Dockerfile asserts", () => {
+    expect(/^checkov==([\d.]+)/m.exec(requirements)?.[1]).toBe(CHECKOV);
+  });
+
+  it("pins every requirement exactly and with at least one sha256", () => {
+    expect(entries.length).toBeGreaterThan(1);
+    for (const entry of entries) {
+      expect(entry, entry.split("\n")[0]).toMatch(/^[A-Za-z0-9._-]+==[^\s;]+/);
+      expect(entry, entry.split("\n")[0]).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+    }
+  });
+
+  it("is installed with --require-hashes from that file", () => {
+    expect(dockerfile).toContain(
+      "COPY docker/checkov-requirements.txt /tmp/checkov-requirements.txt",
+    );
+    expect(dockerfile).toMatch(
+      /uv pip install [^\n]*--require-hashes[^\n]*-r \/tmp\/checkov-requirements\.txt/,
+    );
+  });
+});
+
 describe("the image installs nothing by piping a remote script into a shell", () => {
   // The Dockerfile runs as root at build time and the resulting image mounts the developer's
   // ~/.ssh under --privileged, so every download is a pinned release asset with a pinned or

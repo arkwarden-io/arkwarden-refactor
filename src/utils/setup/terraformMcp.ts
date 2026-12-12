@@ -20,6 +20,7 @@
 
 import { spawnSync } from "node:child_process";
 import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/prompt/toolSelection";
+import { engineProgram } from "#app/utils/trustedBinary";
 
 /** pinned release of hashicorp/terraform-mcp-server — tag for humans, digest for
  * integrity (the multi-arch index digest of `0.5.2`). Bump both deliberately. */
@@ -44,7 +45,7 @@ const TERRAFORM_MCP_DOCKER_ARGS = [
 export type TerraformMcpResolution =
   | { kind: "disabled" }
   | { kind: "docker_missing"; note: string }
-  | { kind: "available"; command: "docker"; args: string[] };
+  | { kind: "available"; command: string; args: string[] };
 
 let cachedDockerAvailable: boolean | undefined;
 
@@ -55,12 +56,17 @@ export function _clearDockerProbeCache(): void {
 
 function dockerAvailable(): boolean {
   if (cachedDockerAvailable === undefined) {
-    const probe = spawnSync("docker", ["--version"], {
-      stdio: "pipe",
-      encoding: "utf-8",
-      timeout: 10_000,
-    });
-    cachedDockerAvailable = !probe.error && probe.status === 0;
+    try {
+      const probe = spawnSync(engineProgram("docker"), ["--version"], {
+        stdio: "pipe",
+        encoding: "utf-8",
+        timeout: 10_000,
+      });
+      cachedDockerAvailable = !probe.error && probe.status === 0;
+    } catch {
+      // docker is on PATH only inside the checkout or the temp dir: not one to run
+      cachedDockerAvailable = false;
+    }
   }
   return cachedDockerAvailable;
 }
@@ -87,7 +93,7 @@ export function resolveTerraformMcp(payload: ToolSelectionFlags): TerraformMcpRe
   }
   return {
     kind: "available",
-    command: "docker",
+    command: engineProgram("docker"),
     args: [...TERRAFORM_MCP_DOCKER_ARGS],
   };
 }

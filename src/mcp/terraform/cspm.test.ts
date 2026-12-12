@@ -342,3 +342,29 @@ describe("mapExternalFindings — third-party text is neutralised on entry (LLM0
     );
   });
 });
+
+describe("indexTfResources over comments", () => {
+  const HIDDEN_HCL = [
+    '/* c */ resource "aws_db_instance" "inline" {',
+    '  identifier = "inline"',
+    "}",
+    "/*",
+    'resource "aws_db_instance" "commented" {',
+    '  identifier = "commented"',
+    "}",
+    "*/",
+    '# resource "aws_s3_bucket" "hashed" {}',
+    'resource "aws_s3_bucket" "real" { # { a stray brace in a comment',
+    '  bucket = "real"',
+    "}",
+  ].join("\n");
+
+  it("indexes a header after an inline comment and not one commented out", () => {
+    const entries = indexTfResources([{ file: "main.tf", hcl: HIDDEN_HCL }]);
+    expect(entries.map((e) => [e.address, e.line])).toEqual([
+      ["aws_db_instance.inline", 1],
+      ["aws_s3_bucket.real", 10],
+    ]);
+    expect(entries[1]?.identifiers).toContain("real");
+  });
+});

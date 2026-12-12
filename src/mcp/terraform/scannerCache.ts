@@ -26,7 +26,7 @@
  * `applySuppressions` all build new arrays and spread new Concern objects rather
  * than writing through to the originals.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_TF_FILE_BYTES } from "#app/mcp/modules";
@@ -131,8 +131,12 @@ export function treeHash(
 ): string {
   const h = createHash("sha256");
   const suffixes = [...new Set([...KEYED_SUFFIXES, ...extraSuffixes])];
+  const walk = snap.walk(cwd, suffixes, 8, 2000 * suffixes.length);
+  // a symlink at a Terraform file's place is read by the scanners but not by this walk, so a
+  // retargeted link would leave the key unchanged: a tree holding one is never served a cached scan
+  if (walk.symlinks && walk.symlinks.length > 0) h.update(`symlinked\0${randomUUID()}\0`);
   const files = new Set([
-    ...snap.walk(cwd, suffixes, 8, 2000 * suffixes.length).files,
+    ...walk.files,
     ...KEYED_CONFIG_FILES.filter((name) => existsSync(join(cwd, name))),
   ]);
   for (const rel of [...files].sort()) {

@@ -48,6 +48,7 @@ export type JobDeadlineEnv = {
   GITHUB_RUN_ID?: string | undefined;
   GITHUB_RUN_ATTEMPT?: string | undefined;
   GITHUB_ACTION?: string | undefined;
+  GITHUB_ACTION_REPOSITORY?: string | undefined;
   GITHUB_JOB?: string | undefined;
   GITHUB_WORKFLOW_REF?: string | undefined;
   GITHUB_WORKFLOW_SHA?: string | undefined;
@@ -148,11 +149,17 @@ export function jobTimeoutMinutes(workflowYaml: string, jobId: string): number |
  * `timeout-minutes` of the step with this id in the named job, or `undefined` when the step
  * sets none or cannot be found. GitHub cancels a step at its own limit, which the job's
  * `timeout-minutes` knows nothing about. A step limit that is an expression is not guessed.
+ *
+ * A step with no `id:` gets a generated one (`__self`, `__owner_repo`) that is not in the
+ * file. Then the shortest limit among the id-less steps that run this action counts:
+ * `uses: <actionRepository>@…` (or `./…` for a local action, where the runner leaves
+ * `actionRepository` empty). Picking the shortest can only end the run early, never late.
  */
 export function stepTimeoutMinutes(
   workflowYaml: string,
   jobId: string,
   stepId: string,
+  actionRepository?: string,
 ): number | undefined {
   let doc: unknown;
   try {
@@ -163,12 +170,25 @@ export function stepTimeoutMinutes(
   const jobs = (doc as { jobs?: Record<string, { steps?: unknown }> } | null)?.jobs;
   const steps = jobs?.[jobId]?.steps;
   if (!Array.isArray(steps)) return undefined;
-  const step = steps.find(
+  const records = steps.filter(
     (candidate): candidate is Record<string, unknown> =>
-      typeof candidate === "object" && candidate !== null && candidate.id === stepId,
+      typeof candidate === "object" && candidate !== null,
   );
-  const value = step?.["timeout-minutes"];
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+  const minutesOf = (step: Record<string, unknown> | undefined): number | undefined => {
+    const value = step?.["timeout-minutes"];
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+  };
+  const step = records.find((candidate) => candidate.id === stepId);
+  if (step || !stepId.startsWith("__")) return minutesOf(step);
+  const runsThisAction = (uses: unknown): boolean =>
+    typeof uses === "string" &&
+    (actionRepository
+      ? uses.toLowerCase().startsWith(`${actionRepository.toLowerCase()}@`)
+      : uses.startsWith("./"));
+  const limits = records
+    .filter((candidate) => candidate.id === undefined && runsThisAction(candidate.uses))
+    .flatMap((candidate) => minutesOf(candidate) ?? []);
+  return limits.length > 0 ? Math.min(...limits) : undefined;
 }
 
 /** `owner/repo/.github/workflows/x.yml@refs/heads/main` -> `.github/workflows/x.yml` when it is in `repository`. */
@@ -207,7 +227,9 @@ async function readWorkflowTimeout(
   const stepId = deps.env.GITHUB_ACTION;
   return {
     jobMinutes,
-    stepMinutes: stepId ? stepTimeoutMinutes(yaml, jobId, stepId) : undefined,
+    stepMinutes: stepId
+      ? stepTimeoutMinutes(yaml, jobId, stepId, deps.env.GITHUB_ACTION_REPOSITORY)
+      : undefined,
   };
 }
 

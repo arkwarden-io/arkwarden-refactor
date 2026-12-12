@@ -157,6 +157,34 @@ export function selectContainerEnv(env: NodeJS.ProcessEnv): Record<string, strin
 }
 
 /**
+ * The env var that lists, space-separated, the names whose value in the env file is base64.
+ * docker-entrypoint.sh decodes them before it runs anything; keep the two in step.
+ */
+export const BASE64_ENV_LIST = "ARKWARDEN_BASE64_ENV";
+
+/**
+ * The container's `--env-file` content for `env`. That format is one `KEY=value` per line, so
+ * a multi-line value (a PEM key) is written base64-encoded and named in `BASE64_ENV_LIST`
+ * instead of going on the docker command line, where any user on the host can read it in `ps`.
+ */
+export function containerEnvFile(env: NodeJS.ProcessEnv): string {
+  const lines: string[] = [];
+  const encoded: string[] = [];
+  for (const [key, value] of Object.entries(selectContainerEnv(env))) {
+    // the list is the engine's own: a host variable of that name would rewrite it
+    if (key === BASE64_ENV_LIST) continue;
+    if (value.includes("\n") || value.includes("\r")) {
+      lines.push(`${key}=${Buffer.from(value, "utf8").toString("base64")}`);
+      encoded.push(key);
+    } else {
+      lines.push(`${key}=${value}`);
+    }
+  }
+  if (encoded.length > 0) lines.push(`${BASE64_ENV_LIST}=${encoded.join(" ")}`);
+  return `${lines.join("\n")}\n`;
+}
+
+/**
  * Load the action directory's own local env file into `target`, and nothing else.
  * A file in a PARENT directory sits outside this repository, so it is never read:
  * whatever is in it was not put there for this project and would otherwise flow

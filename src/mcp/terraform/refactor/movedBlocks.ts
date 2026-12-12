@@ -43,8 +43,8 @@ export function parseMovedBlocks(hcl: string): MovedBlock[] {
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(masked)) !== null) {
-    const braceStart = hcl.indexOf("{", m.index);
-    if (braceStart === -1) break;
+    // the header's own `{`: an earlier brace on the line can sit in a masked comment
+    const braceStart = m.index + m[0].length - 1;
     const body = matchBraceBody(hcl, braceStart);
     if (!body) break;
     re.lastIndex = body.end + 1;

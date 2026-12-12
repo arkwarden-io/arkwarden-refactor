@@ -100,7 +100,10 @@ RUN ARCH="$(dpkg --print-architecture)" \
 # window), which is why the build-time assertion below stays. checkov is pinned with `==` for the same reason, and lives in its own venv
 # (/opt/checkov): Ubuntu 26.04 ships python3-packaging, which pip cannot replace.
 # uv (pinned by image digest below) builds that venv and installs checkov into it:
-# faster than pip, and it needs neither python3-venv nor pip in the image.
+# faster than pip, and it needs neither python3-venv nor pip in the image. Its
+# dependency tree is pinned too, by version and sha256 (docker/checkov-requirements.txt,
+# installed with --require-hashes), so a re-pointed or newly published dependency
+# fails the build instead of landing in the image.
 #
 # These pins are HAND-MAINTAINED. Renovate's custom regex manager used to
 # bump them in place; Dependabot has no equivalent (its Docker support covers
@@ -122,6 +125,7 @@ ARG TRIVY_SHA256_ARM64=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b
 ARG CHECKOV_VERSION=3.3.22
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 /uv /usr/local/bin/uv
+COPY docker/checkov-requirements.txt /tmp/checkov-requirements.txt
 
 RUN ARCH="$(dpkg --print-architecture)" \
     && case "${ARCH}" in \
@@ -147,7 +151,8 @@ RUN ARCH="$(dpkg --print-architecture)" \
     && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy \
     && rm /tmp/trivy.tar.gz \
     && UV_PYTHON_DOWNLOADS=never uv venv --quiet --python /usr/bin/python3 /opt/checkov \
-    && uv pip install --quiet --no-cache --python /opt/checkov/bin/python "checkov==${CHECKOV_VERSION}" \
+    && uv pip install --quiet --no-cache --require-hashes --python /opt/checkov/bin/python -r /tmp/checkov-requirements.txt \
+    && rm /tmp/checkov-requirements.txt \
     && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
 
 # Fail the BUILD if any tool resolved to something other than the pin above. The

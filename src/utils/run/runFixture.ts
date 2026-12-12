@@ -77,6 +77,15 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
     return { success: false, error: errorMessage, output: undefined };
   } finally {
     process.chdir(originalCwd);
+    // optional post-agent step, on the host, before the clone is removed: lets a test record
+    // the checkout's real end state instead of trusting what the model reports about it.
+    if (actionEnv.ARKWARDEN_TEST_REPO_TEARDOWN) {
+      try {
+        execSync(actionEnv.ARKWARDEN_TEST_REPO_TEARDOWN, { cwd: tempDir, stdio: "pipe" });
+      } catch (err) {
+        log.warning(`» repo teardown commands failed: ${(err as Error).message}`);
+      }
+    }
     // sandbox isolation may create files with non-host ownership; rmSync
     // can't always delete those, so escalate.
     try {

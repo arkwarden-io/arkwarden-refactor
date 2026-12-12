@@ -907,3 +907,27 @@ describe("ModuleExtractionCandidatesTool", () => {
     expect(byFile).toEqual({ "main.tf": true, "envs/prod/main.tf": undefined });
   });
 });
+
+describe("parseResourceBlocks over comments", () => {
+  const HIDDEN_HCL = [
+    '/* c */ resource "aws_db_instance" "inline" {',
+    '  identifier = "inline"',
+    "}",
+    "/*",
+    'resource "aws_db_instance" "commented" {',
+    '  identifier = "commented"',
+    "}",
+    "*/",
+    '# resource "aws_s3_bucket" "hashed" {}',
+    'resource "aws_s3_bucket" "real" { # { a stray brace in a comment',
+    '  bucket = "real"',
+    "}",
+  ].join("\n");
+
+  it("reads a header after an inline comment and not one commented out", () => {
+    expect(parseResourceBlocks(HIDDEN_HCL).map((r) => `${r.type}.${r.name}`)).toEqual([
+      "aws_db_instance.inline",
+      "aws_s3_bucket.real",
+    ]);
+  });
+});
