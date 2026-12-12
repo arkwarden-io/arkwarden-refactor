@@ -41,7 +41,7 @@ const HUMAN_COMMAND_EVENTS: ReadonlySet<string> = new Set([
 
 /** Whether a person started this run by asking for it, rather than an event (a push, a schedule,
  *  a PR opening) or a bot. */
-export function isHumanCommand(
+function isHumanCommand(
   payload: Pick<ToolContext["payload"], "event" | "triggerer">,
   env: NodeJS.ProcessEnv = liveEnv(),
 ): boolean {
@@ -60,7 +60,7 @@ export function isHumanCommand(
  * asked for the run. An unpinned run an event started on its own keeps the guarded and the
  * read-only modes: whatever text it reads cannot talk it into an unguarded push.
  */
-export function selectableModes(ctx: Pick<ToolContext, "modes" | "payload">): Mode[] {
+function selectableModes(ctx: Pick<ToolContext, "modes" | "payload">): Mode[] {
   if (ctx.payload.mode || isHumanCommand(ctx.payload)) return ctx.modes;
   return ctx.modes.filter((m) => NON_COMMITTING_MODES.has(m.name) || isGuardedModeName(m.name));
 }

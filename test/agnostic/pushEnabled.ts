@@ -56,6 +56,9 @@ Call set_output with a JSON object containing:
   "push_tags_worked": true/false,
   "delete_branch_worked": true/false
 }`,
+    // a committing mode with no write guardrails of its own, pinned: an unpinned run that no person
+    // asked for is not offered one, and what is under test here is push permission
+    mode: "Task",
     push: "enabled",
     shell: "restricted",
     timeout: "5m",
