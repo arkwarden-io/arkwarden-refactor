@@ -3,7 +3,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runPlanVerdictCli } from "#app/commands/planVerdict";
+import { runPlanVerdictCli, VERDICT_PROPERTY } from "#app/commands/planVerdict";
+import {
+  type CiLog,
+  type GitHostClient,
+  type HostThread,
+  type NewThread,
+  StaleStatusError,
+} from "#app/host/types";
 import { buildPlanBundle, serializePlanBundle } from "#app/mcp/terraform/planBundle";
 
 const SHA = "a".repeat(40);
@@ -316,5 +323,152 @@ describe("plan-verdict --post", () => {
 
   it("writes nothing to disk it was not asked to", async () => {
     expect(existsSync(join(dir, "verdict.json"))).toBe(false);
+  });
+});
+
+describe("plan-verdict --report-to (through the host seam)", () => {
+  const seam = (
+    over: { head?: string; threads?: HostThread[]; status?: () => Promise<void> } = {},
+  ) => {
+    const outputs: Record<string, string> = {};
+    const warnings: string[] = [];
+    const log: CiLog = {
+      info: () => {},
+      warning: (message) => void warnings.push(message),
+      error: () => {},
+      setSecret: () => {},
+      setOutput: (name, value) => {
+        outputs[name] = value;
+      },
+      uploadSummary: () => {},
+    };
+    const client = {
+      getPullRequest: vi.fn(async () => ({ headSha: over.head ?? SHA })),
+      setStatus: vi.fn(over.status ?? (async () => {})),
+      listThreads: vi.fn(async () => over.threads ?? []),
+      createThread: vi.fn(async () => 300),
+      setThreadResolved: vi.fn(async () => {}),
+    };
+    return { log, client, outputs, warnings };
+  };
+  const report = (host: string, path: string, extra: string[], d: ReturnType<typeof seam>) =>
+    runPlanVerdictCli(
+      { args: [path, "--report-to", host, ...extra], prog: "x" },
+      { env: {}, log: d.log, client: d.client as unknown as GitHostClient },
+    );
+  const ours = (id: number, state: "open" | "resolved" = "open"): HostThread => ({
+    id,
+    state,
+    anchor: undefined,
+    comments: [],
+    properties: { [VERDICT_PROPERTY]: "c".repeat(40) },
+  });
+
+  it("sets the host's outputs and posts nothing without --post", async () => {
+    const d = seam();
+    await report("gitlab", bundleFile([rc("aws_sqs_queue.q", ["create"])]), [], d);
+    expect(process.exitCode).toBeUndefined();
+    expect(d.outputs).toEqual({ verdict: "pass", "needs-human": "false" });
+    expect(d.client.getPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("on Azure DevOps posts the plan-verdict status on the planned commit, then a thread, and resolves the old one", async () => {
+    const d = seam({ threads: [ours(11), ours(12, "resolved"), { ...ours(13), properties: {} }] });
+    await report(
+      "azure-devops",
+      bundleFile([rc("aws_db_instance.main", ["delete", "create"])]),
+      ["--post", "--pr", "7"],
+      d,
+    );
+    expect(process.exitCode).toBeUndefined();
+    expect(d.client.setStatus).toHaveBeenCalledWith(7, {
+      name: "plan-verdict",
+      state: "failure",
+      description: "plan verdict: fail (1 reason(s))",
+      commitSha: SHA,
+    });
+    const [, thread] = d.client.createThread.mock.calls[0] as unknown as [number, NewThread];
+    expect(thread.body).toContain("arkwarden-plan-verdict");
+    expect(thread.properties).toEqual({ [VERDICT_PROPERTY]: SHA });
+    expect(d.client.setThreadResolved.mock.calls).toEqual([[7, 11, true]]);
+    expect(d.client.setStatus.mock.invocationCallOrder[0]).toBeLessThan(
+      d.client.createThread.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("on GitLab posts no status and resolves its own thread on a pass that needs no one", async () => {
+    const d = seam({ threads: [ours(11)] });
+    await report(
+      "gitlab",
+      bundleFile([rc("aws_sqs_queue.q", ["create"])]),
+      ["--post", "--pr", "7"],
+      d,
+    );
+    expect(d.client.setStatus).not.toHaveBeenCalled();
+    expect(d.client.setThreadResolved.mock.calls).toEqual([
+      [7, 11, true],
+      [7, 300, true],
+    ]);
+  });
+
+  it("on GitLab leaves its thread open on a pass that wants a person", async () => {
+    const d = seam();
+    await report(
+      "gitlab",
+      bundleFile([rc("aws_db_instance.main", ["delete", "create"])]),
+      ["--post", "--pr", "7", "--allow-replace", "*"],
+      d,
+    );
+    expect(d.outputs["needs-human"]).toBe("true");
+    expect(d.client.setThreadResolved).not.toHaveBeenCalled();
+  });
+
+  it("posts nothing when the pull request moved on, or the status was refused as stale", async () => {
+    const moved = seam({ head: "d".repeat(40) });
+    await report("azure-devops", bundleFile([]), ["--post", "--pr", "7"], moved);
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/moved on/);
+    expect(moved.client.setStatus).not.toHaveBeenCalled();
+    expect(moved.client.createThread).not.toHaveBeenCalled();
+
+    process.exitCode = undefined;
+    const stale = seam({
+      status: async () => {
+        throw new StaleStatusError(SHA);
+      },
+    });
+    await report("azure-devops", bundleFile([]), ["--post", "--pr", "7"], stale);
+    expect(process.exitCode).toBe(1);
+    expect(stale.client.createThread).not.toHaveBeenCalled();
+  });
+
+  it("keeps the verdict when an old thread cannot be resolved", async () => {
+    const d = seam({ threads: [ours(11)] });
+    d.client.setThreadResolved.mockRejectedValueOnce(new Error("403"));
+    await report("azure-devops", bundleFile([]), ["--post", "--pr", "7"], d);
+    expect(process.exitCode).toBeUndefined();
+    expect(d.warnings.join("\n")).toMatch(/could not resolve thread 11/);
+  });
+
+  it("names the missing token when it has to build the client", async () => {
+    const ado = seam();
+    await runPlanVerdictCli(
+      { args: [bundleFile([]), "--report-to", "azure-devops", "--post", "--pr", "7"], prog: "x" },
+      { env: { TF_BUILD: "True" }, log: ado.log },
+    );
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/SYSTEM_|BUILD_|Build\./);
+  });
+
+  it("refuses an unknown host and the GitHub-only flags", async () => {
+    for (const extra of [
+      ["--report-to", "bitbucket"],
+      ["--report-to", "gitlab", "--mark-ready"],
+      ["--report-to", "gitlab", "--repo", "o/r"],
+    ]) {
+      process.exitCode = undefined;
+      await run(bundleFile([]), ...extra);
+      expect(process.exitCode).toBe(2);
+    }
   });
 });

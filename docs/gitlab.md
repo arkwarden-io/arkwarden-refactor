@@ -98,6 +98,59 @@ membership: add the service account to this one project, with the lowest role th
 your plan offers project or group access tokens (Premium and Ultimate on GitLab.com), use one
 instead of a service account token; the variable is the same.
 
+## Plan and verdict (opt-in, Premium)
+
+The template can also plan the merge request's Terraform and judge the plan by rule, the same
+split as the GitHub example [`remediate-advanced.yml`](../examples/remediate-advanced.yml). It is
+off until you set the CI/CD variable `ARKWARDEN_PLAN_VERDICT` to `true`. Neither job runs a model.
+
+- **`arkwarden-plan`**: the only job with a cloud credential, a GitLab ID token
+  (`id_tokens:`, audience `sts.amazonaws.com`) that the AWS provider exchanges for a plan-only
+  role. The job is manual, runs only for a merge request from this project, and only once the
+  findings gate has passed. Until someone runs it the pipeline is blocked, so **Pipelines must
+  succeed** holds the merge. It refuses a change that adds a `data "external"` or
+  `data "terraform_remote_state"`, a provider or module source, or touches the backend
+  (`akw plan-preflight`, measured against `CI_MERGE_REQUEST_DIFF_BASE_SHA`). Then it plans every
+  root (`akw plan-bundle`). Only the redacted bundle `arkwarden-plan-bundle.json` leaves the job
+  as an artifact, and its SHA-256 goes out as the dotenv variable `bundle_sha256`. npm runs with
+  the token removed from its environment.
+- **`arkwarden-plan-verdict`**: no credential. It runs `akw plan-verdict --post --report-to gitlab
+  --exit-code`. That refuses a bundle of any other commit than the merge request's head and a file
+  that does not hash to the plan job's digest. It then posts one verdict thread and resolves the
+  previous one, and resolves its own at once on a pass that needs no one. It fails the job on a
+  `fail` verdict. As for the findings gate, the job result is the gate and no commit status is
+  posted. It posts nothing if the merge request has moved on to a newer commit, and fails.
+  `verdict` and `needs_human` go to its `arkwarden.env`.
+
+**Why Premium.** A merge request pipeline runs the `.gitlab-ci.yml` of the source branch (see
+[Who controls the pipeline](#who-controls-the-pipeline)), so the person who pushed the branch can
+rewrite the plan job. The credential is only as guarded as the cloud role's trust policy. Pin that
+policy to the **protected environment** `arkwarden-plan`: the token's `environment` claim is
+`arkwarden-plan` and `environment_protected` is `true`. **Allowed to deploy** then decides who can
+run a job that gets the role, whatever the job says. Protected environments are Premium and
+Ultimate only. On Free, anyone who can push a branch could run a job that assumes the role, so
+leave this off.
+
+To set it up:
+
+1. In **Settings → CI/CD → Protected environments**, protect `arkwarden-plan` and list under
+   **Allowed to deploy** the people who review plans. They should read the whole change, the
+   pipeline file included, before they run the job.
+2. Create the plan-only AWS role with GitLab as an OIDC identity provider (`gitlab.com`, audience
+   `sts.amazonaws.com`). Trust only this project's `project_path`, the `environment` claim
+   `arkwarden-plan` and `environment_protected` `true`. Give it read access plus what the state
+   backend needs, then put its ARN in `AWS_ROLE_ARN` in the job.
+3. Set `ARKWARDEN_PLAN_VERDICT` to `true`. The verdict job posts with `ARKWARDEN_GITLAB_TOKEN`, the
+   same token as the gate.
+
+`--allow-replace "<addresses>"` on the verdict command names the resources you accept being
+destroyed or replaced. Labels (`needs-human`) are GitHub only. A fork's merge request is never
+planned, not even when a member runs its pipeline in this project: the rule requires the source
+project to be this one. In a merged results pipeline the checked-out commit is not the merge
+request's head, so the verdict refuses the bundle (see [Limits](#limits)).
+
+`plan-verdict --report-to` first ships in the release after 0.2.0.
+
 ## Who controls the pipeline
 
 A merge request pipeline runs the `.gitlab-ci.yml` of the merge request's source branch, not the
