@@ -5,16 +5,20 @@ import { MAX_RETRIES, retryWaitMs } from "#app/host/retry";
 import {
   AnchorNotInDiffError,
   type GitHostClient,
+  type GitHostWriter,
   type HostAnchor,
   HostApiError,
   type HostCapabilities,
   type HostChangedFile,
   type HostComment,
+  type HostCreatedPullRequest,
   type HostPullRequest,
   type HostRepository,
   type HostThread,
+  type NewPullRequest,
   type NewStatus,
   type NewThread,
+  type PullRequestUpdate,
   StaleStatusError,
 } from "#app/host/types";
 
@@ -64,7 +68,7 @@ interface Reply {
   readonly nextPage: string | undefined;
 }
 
-export class GitLabClient implements GitHostClient {
+export class GitLabClient implements GitHostClient, GitHostWriter {
   readonly host = "gitlab" as const;
   readonly capabilities: HostCapabilities = {
     threads: true,
@@ -80,10 +84,11 @@ export class GitLabClient implements GitHostClient {
     prLabelsOnCreate: true,
     // The Commit Statuses page documents no limit on `description`.
     statusDescriptionMax: undefined,
-    // `reviewer_ids` are user ids, which the environment does not give for a login.
-    reviewersByLogin: false,
-    // `refs/merge-requests/<iid>/head` exists (plan section 5.2) but is not confirmed by a spike (GL-S4).
-    pullRequestHeadRef: false,
+    // `reviewer_ids` are user ids; a username is resolved with Users - List users (`username=`).
+    reviewersByLogin: true,
+    // `refs/merge-requests/<iid>/head` ("Check out merge requests locally"), fork merge requests
+    // included: GitLab keeps the head ref in the target project. Not yet fetched in a live run.
+    pullRequestHeadRef: true,
   };
 
   private readonly options: GitLabClientOptions;
@@ -268,6 +273,131 @@ export class GitLabClient implements GitHostClient {
     };
     if (status.targetUrl !== undefined) payload.target_url = status.targetUrl;
     await this.request("POST", this.projectPath(`/statuses/${head}`), {}, payload);
+  }
+
+  // The writer methods below are written to the Merge requests and Users reference pages; none has
+  // run against a live GitLab yet.
+
+  /**
+   * Merge requests - Create a merge request. `labels` is a comma-separated string and creates a
+   * label on first use. There is no draft flag: a draft is a title that starts with `Draft:`. The
+   * description goes through {@link inert}, because GitLab runs the quick actions (`/merge`,
+   * `/approve`) a description holds when the merge request is created, with the token's rights.
+   */
+  async createPullRequest(pullRequest: NewPullRequest): Promise<HostCreatedPullRequest> {
+    const payload: Json = {
+      source_branch: pullRequest.head,
+      target_branch: pullRequest.base,
+      title: draftTitle(pullRequest.title, pullRequest.draft ?? false),
+      description: cap(inert(pullRequest.body)),
+    };
+    if (pullRequest.labels !== undefined && pullRequest.labels.length > 0) {
+      payload.labels = labelList(pullRequest.labels);
+    }
+    const created = rec(
+      (await this.request("POST", this.projectPath("/merge_requests"), {}, payload)).json,
+    );
+    const number = Number(created.iid);
+    return {
+      number,
+      id: Number(created.id),
+      url: str(created.web_url),
+      title: str(created.title) || pullRequest.title,
+      head: str(created.source_branch) || pullRequest.head,
+      headSha: optStr(created.sha),
+      base: str(created.target_branch) || pullRequest.base,
+      nodeId: undefined,
+    };
+  }
+
+  /**
+   * Merge requests - Update a merge request. `closed` is `state_event: close`, `open` is `reopen`.
+   * A draft change rewrites the `Draft:` prefix, so without a new title the current one is read.
+   * The description is made {@link inert}: quick actions run on an update too.
+   */
+  async updatePullRequest(
+    number: number,
+    update: PullRequestUpdate,
+  ): Promise<{ readonly number: number; readonly url: string }> {
+    const payload: Json = {};
+    if (update.draft !== undefined) {
+      const title =
+        update.title ?? str(rec((await this.request("GET", this.mrPath(number, ""))).json).title);
+      payload.title = draftTitle(title, update.draft);
+    } else if (update.title !== undefined) {
+      payload.title = update.title;
+    }
+    if (update.body !== undefined) payload.description = cap(inert(update.body));
+    if (update.state !== undefined) {
+      payload.state_event = update.state === "closed" ? "close" : "reopen";
+    }
+    const updated = rec((await this.request("PUT", this.mrPath(number, ""), {}, payload)).json);
+    return { number, url: str(updated.web_url) };
+  }
+
+  /** Merge requests - Update a merge request with `add_labels`. Returns the labels the response lists. */
+  async addLabels(number: number, labels: readonly string[]): Promise<string[]> {
+    if (labels.length === 0) return [];
+    const updated = rec(
+      (await this.request("PUT", this.mrPath(number, ""), {}, { add_labels: labelList(labels) }))
+        .json,
+    );
+    return arr(updated.labels)
+      .map((label) => (typeof label === "string" ? label : str(rec(label).name)))
+      .filter((name) => name !== "");
+  }
+
+  /**
+   * Merge requests - Update a merge request with `reviewer_ids`, which REPLACES the set: the
+   * current reviewers are read first and kept. A reviewer is a numeric user id or a username,
+   * resolved with Users - List users (`username=`, an exact match); a username that matches no
+   * user, or several, is refused before anything is written.
+   */
+  async requestReviewers(number: number, reviewers: readonly string[]): Promise<void> {
+    const path = this.mrPath(number, "");
+    if (reviewers.length === 0) return;
+    const wanted: number[] = [];
+    for (const reviewer of reviewers) wanted.push(await this.userId(reviewer));
+    const mr = rec((await this.request("GET", path)).json);
+    const current = arr(mr.reviewers)
+      .map((user) => rec(user).id)
+      .filter((userId): userId is number => typeof userId === "number");
+    const ids = [...new Set([...current, ...wanted])];
+    if (ids.length === current.length) return;
+    await this.request("PUT", path, {}, { reviewer_ids: ids });
+  }
+
+  /** `+refs/merge-requests/5/head:mr-5` with `into`, the bare source without. */
+  fetchPullRequestRefspec(number: number, into?: string): string {
+    const source = `refs/merge-requests/${id(number)}/head`;
+    return into === undefined ? source : `+${source}:${into}`;
+  }
+
+  /**
+   * The HTTPS clone URL of a project on this instance; `repository` is its full path, which can
+   * nest (`group/sub/project`). No credential in it: git gets that through its askpass helper.
+   */
+  pushUrl(repository: string): string {
+    const segments = repository.split("/");
+    if (segments.length < 2 || !segments.every((s) => /^[\w.][\w.-]*$/.test(s) && s !== "..")) {
+      throw new Error(`not a GitLab project path (expected <namespace>/<project>): ${repository}`);
+    }
+    return `${new URL(this.base).origin}/${repository}.git`;
+  }
+
+  /** A numeric user id as it is, or a username through Users - List users. */
+  private async userId(reviewer: string): Promise<number> {
+    const value = reviewer.trim().replace(/^@/, "");
+    if (/^\d+$/.test(value)) return id(Number(value));
+    if (value === "") throw new Error("an empty reviewer cannot be resolved");
+    const users = arr((await this.request("GET", "/users", { username: value })).json).map(rec);
+    const only = users.length === 1 ? users[0] : undefined;
+    if (only === undefined || typeof only.id !== "number") {
+      throw new Error(
+        `reviewer "${value}" matches ${users.length} GitLab users; name exactly one (a username or user id)`,
+      );
+    }
+    return only.id;
   }
 
   /** Users - Get the current user: the author name our own marked threads carry. */
@@ -501,6 +631,22 @@ function neutraliseReference(match: string, ...args: unknown[]): string {
   if (groups.url !== undefined) return match;
   if (groups.project !== undefined) return `\u200b${match}`;
   return `${match}\u200b`;
+}
+
+/** GitLab's draft marker is a title prefix ("Mark merge requests as drafts"); `[Draft]` and `(Draft)` count too. */
+const DRAFT_PREFIX = /^\s*(?:draft:|\[draft\]|\(draft\))\s*/i;
+
+function draftTitle(title: string, draft: boolean): string {
+  const bare = title.replace(DRAFT_PREFIX, "");
+  return draft ? `Draft: ${bare}` : bare;
+}
+
+/** A comma-separated label list; a comma inside a name would split it, so it is refused. */
+function labelList(labels: readonly string[]): string {
+  for (const label of labels) {
+    if (label.includes(",")) throw new Error(`a GitLab label cannot contain a comma: ${label}`);
+  }
+  return labels.join(",");
 }
 
 /** Cuts a body at the API limit. Markers sit at the end, so a cut body loses them: callers shorten first. */

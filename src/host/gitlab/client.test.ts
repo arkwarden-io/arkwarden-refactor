@@ -572,3 +572,130 @@ describe("inert", () => {
     expect(inert(once)).toBe(once);
   });
 });
+
+/** Shaped from the "Create a merge request" example response (Merge requests API), read 2026-12-12. */
+describe("writer", () => {
+  const CREATED = {
+    id: 1,
+    iid: 7,
+    project_id: 4242,
+    title: "Draft: Open the bucket",
+    source_branch: "arkwarden/fix-1",
+    target_branch: "main",
+    sha: "e".repeat(40),
+    labels: ["needs-human"],
+    draft: true,
+    web_url: "https://gitlab.com/group/sub/project/-/merge_requests/7",
+  };
+
+  it("creates a merge request: draft as a title prefix, labels comma-separated, description inert", async () => {
+    const { client: c, calls } = client({ [`POST ${PROJECT}/merge_requests`]: CREATED });
+    const created = await c.createPullRequest({
+      title: "Open the bucket",
+      body: "Fixes it.\n/merge\n@owner",
+      head: "arkwarden/fix-1",
+      base: "main",
+      draft: true,
+      labels: ["needs-human", "infra"],
+    });
+    const body = calls[0]?.body as Record<string, string>;
+    expect(body.source_branch).toBe("arkwarden/fix-1");
+    expect(body.target_branch).toBe("main");
+    expect(body.title).toBe("Draft: Open the bucket");
+    expect(body.labels).toBe("needs-human,infra");
+    // the quick action and the mention do nothing
+    expect(body.description).toBe("Fixes it.\n​/merge\n@​owner");
+    expect(calls[0]?.headers["PRIVATE-TOKEN"]).toBe("glpat-secret");
+    expect(created).toEqual({
+      number: 7,
+      id: 1,
+      url: "https://gitlab.com/group/sub/project/-/merge_requests/7",
+      title: "Draft: Open the bucket",
+      head: "arkwarden/fix-1",
+      headSha: "e".repeat(40),
+      base: "main",
+      nodeId: undefined,
+    });
+  });
+
+  it("leaves labels out when there are none, refuses a label with a comma, and drops a stray draft prefix", async () => {
+    const { client: c, calls } = client({ [`POST ${PROJECT}/merge_requests`]: CREATED });
+    await c.createPullRequest({
+      title: "[Draft] t",
+      body: "b",
+      head: "h",
+      base: "main",
+      labels: [],
+    });
+    expect(calls[0]?.body).not.toHaveProperty("labels");
+    expect(calls[0]?.body).toMatchObject({ title: "t" });
+    await expect(
+      c.createPullRequest({ title: "t", body: "b", head: "h", base: "main", labels: ["a,b"] }),
+    ).rejects.toThrow(/comma/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("updates description and state; a draft change rewrites the current title", async () => {
+    const { client: c, calls } = client({
+      [`PUT ${MR}`]: { iid: 22, web_url: "https://gitlab.com/g/p/-/merge_requests/22" },
+      [`GET ${MR}`]: { ...MR_BODY, title: "Draft: Open the bucket" },
+    });
+    const result = await c.updatePullRequest(22, { body: "/close now", state: "closed" });
+    expect(calls[0]?.body).toEqual({ description: "​/close now", state_event: "close" });
+    expect(result).toEqual({ number: 22, url: "https://gitlab.com/g/p/-/merge_requests/22" });
+    await c.updatePullRequest(22, { draft: false, state: "open" });
+    expect(calls[1]?.method).toBe("GET");
+    expect(calls[2]?.body).toEqual({ title: "Open the bucket", state_event: "reopen" });
+    await c.updatePullRequest(22, { title: "New", draft: true });
+    expect(calls[3]?.body).toEqual({ title: "Draft: New" });
+  });
+
+  it("adds labels with add_labels and returns the labels the response lists", async () => {
+    const { client: c, calls } = client({
+      [`PUT ${MR}`]: { iid: 22, labels: ["bug", "needs-human"] },
+    });
+    await expect(c.addLabels(22, ["needs-human"])).resolves.toEqual(["bug", "needs-human"]);
+    expect(calls[0]?.body).toEqual({ add_labels: "needs-human" });
+    await expect(c.addLabels(22, [])).resolves.toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("resolves a username to a user id and keeps the reviewers already set (reviewer_ids replaces)", async () => {
+    const { client: c, calls } = client({
+      "GET /api/v4/users": [{ id: 99, username: "octo" }],
+      [`GET ${MR}`]: { ...MR_BODY, reviewers: [{ id: 5, username: "old" }] },
+      [`PUT ${MR}`]: { iid: 22 },
+    });
+    await c.requestReviewers(22, ["@octo", "12"]);
+    expect(calls[0]?.query).toEqual({ username: "octo" });
+    expect(calls.at(-1)?.body).toEqual({ reviewer_ids: [5, 99, 12] });
+  });
+
+  it("writes nothing when every reviewer is already set", async () => {
+    const { client: c, calls } = client({
+      [`GET ${MR}`]: { ...MR_BODY, reviewers: [{ id: 12 }] },
+    });
+    await c.requestReviewers(22, ["12"]);
+    expect(calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+
+  it("refuses a username that matches no user, or several, before writing anything", async () => {
+    for (const users of [[], [{ id: 1 }, { id: 2 }]]) {
+      const { client: c, calls } = client({ "GET /api/v4/users": users });
+      await expect(c.requestReviewers(22, ["ghost"])).rejects.toThrow(/exactly one/);
+      expect(calls.some((call) => call.method === "PUT")).toBe(false);
+    }
+  });
+
+  it("names the merge request head ref and builds a token-free push URL", () => {
+    const { client: c } = client({});
+    expect(c.capabilities).toMatchObject({ pullRequestHeadRef: true, reviewersByLogin: true });
+    expect(c.fetchPullRequestRefspec(5, "pr-5")).toBe("+refs/merge-requests/5/head:pr-5");
+    expect(c.fetchPullRequestRefspec(5)).toBe("refs/merge-requests/5/head");
+    expect(() => c.fetchPullRequestRefspec(0)).toThrow(/not a valid id/);
+    expect(c.pushUrl("group/sub/project")).toBe("https://gitlab.com/group/sub/project.git");
+    for (const bad of ["project", "group/../x", "group/-x", "a//b", "a/b c"]) {
+      expect(() => c.pushUrl(bad), bad).toThrow(/project path/);
+    }
+  });
+});
