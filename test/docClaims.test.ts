@@ -48,8 +48,10 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
     );
     expect(names[1]).toEqual(names[0]);
     const entries = names[0] ?? [];
-    // a glob counts as the source files it matches, which is how the docs count
+    // a glob counts as the source files it matches, which is how the docs count; an exclusion
+    // (`!src/**/*.test.ts`) removes test files, which no glob counts anyway
     const files = entries.reduce((n, e) => {
+      if (e.startsWith("!")) return n;
       if (!e.includes("*")) return n + 1;
       const dir = e.slice(0, e.lastIndexOf("/"));
       const matches = readdirSync(new URL(`../${dir}`, import.meta.url)).filter(
