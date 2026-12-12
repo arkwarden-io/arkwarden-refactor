@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.2.0](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.6...v0.2.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** move to @arkwarden/* 0.3.0 and read through the verified real path ([#109](https://github.com/arkwarden-io/arkwarden-refactor/issues/109))
+
+### Features
+
+* **host:** add a read-only GitLab findings gate with akw assess --report-to gitlab ([#92](https://github.com/arkwarden-io/arkwarden-refactor/issues/92)) ([f3e1dc3](https://github.com/arkwarden-io/arkwarden-refactor/commit/f3e1dc3055fd5829696e7a2918d288514e32e2caaf71b05e189b8bd0825bcf78))
+* plan in an approved credentials job and keep cloud credentials out of the agent job ([#101](https://github.com/arkwarden-io/arkwarden-refactor/issues/101)) ([c3f152b](https://github.com/arkwarden-io/arkwarden-refactor/commit/c3f152b1566ae33488b0ee4c079e1477f3241528fe86090a8f7fff832517f323))
+* **plan-preflight:** refuse state backend and remote state changes, and run infracost sealed off from the agent ([#104](https://github.com/arkwarden-io/arkwarden-refactor/issues/104)) ([6eac851](https://github.com/arkwarden-io/arkwarden-refactor/commit/6eac851549ea60cb556cb758a502d75c4d7caea7ab081e4678947d5f56da8e7e))
+
+
+### Bug Fixes
+
+* **agents:** keep engine files and checkout config out of the agent's reach, withhold GitHub from the shell, and tighten the destroy gate ([#100](https://github.com/arkwarden-io/arkwarden-refactor/issues/100)) ([52e406c](https://github.com/arkwarden-io/arkwarden-refactor/commit/52e406c424d606727b04f42b8e79de8b5bcd089177ca3aec765ffad3ca823b31))
+* **deps:** move to @arkwarden/* 0.3.0 and read through the verified real path ([#109](https://github.com/arkwarden-io/arkwarden-refactor/issues/109)) ([957218c](https://github.com/arkwarden-io/arkwarden-refactor/commit/957218cf8ba735c138669c7ff108dd591356d52b31d202ebc4edce7ade969a46))
+* fail review, config and destroy gates closed, and stop tool output writing workflow commands ([#95](https://github.com/arkwarden-io/arkwarden-refactor/issues/95)) ([a96c570](https://github.com/arkwarden-io/arkwarden-refactor/commit/a96c570ce54ea63ad816f8220aa823018a36c0120876e86d68b1c4e5c9723047))
+* **gitlab:** defuse a label after any run of tildes in note text, strikethrough included ([#102](https://github.com/arkwarden-io/arkwarden-refactor/issues/102)) ([fcf4d27](https://github.com/arkwarden-io/arkwarden-refactor/commit/fcf4d27c529a252886115886e1ef4c1c66db1424c18b0f39ba25429408d3ad5a))
+* keep unguarded modes off unattended runs, keep subagent git read-only and seal the askpass scripts ([#106](https://github.com/arkwarden-io/arkwarden-refactor/issues/106)) ([f1bdc31](https://github.com/arkwarden-io/arkwarden-refactor/commit/f1bdc3183fb337914e15cda37b7fefeba8ceaa81e8f606900436b08f503c7815))
+* report failed runs as failed, stop retries resending a turn, and pin Terraform and TFLint by hash ([#99](https://github.com/arkwarden-io/arkwarden-refactor/issues/99)) ([088011a](https://github.com/arkwarden-io/arkwarden-refactor/commit/088011a623a183b202869de2708eaded72c06251d56fc0edae4bf7ee47b7cb1b))
+* **review:** hold approvals to the scanner gate and keep comments, labels and dashboard writes inside the run's scope ([#98](https://github.com/arkwarden-io/arkwarden-refactor/issues/98)) ([ff220d0](https://github.com/arkwarden-io/arkwarden-refactor/commit/ff220d0abfe0cb063801e431902f99802afebdb43f75b7c9cdb1479b025c4bb5))
+* **run:** finish inside the job's time limit, wait out Claude rate limits and drop the OpenCode plugin seed ([#103](https://github.com/arkwarden-io/arkwarden-refactor/issues/103)) ([82db850](https://github.com/arkwarden-io/arkwarden-refactor/commit/82db850bbeb0473e33765f164f2eafde1b61c280ee348a48a202850b3063842f))
+* **security:** close write paths after outsider or third-party text and trust only the target branch on Azure DevOps and GitLab ([#96](https://github.com/arkwarden-io/arkwarden-refactor/issues/96)) ([d099fd8](https://github.com/arkwarden-io/arkwarden-refactor/commit/d099fd813eaa0b9003754f29798888648d548d7d58d902cc621c70fa46eb6e6e))
+
+
+### Build & Dependencies
+
+* **docker:** install checkov with a digest-pinned uv instead of pip ([#105](https://github.com/arkwarden-io/arkwarden-refactor/issues/105)) ([accc7d8](https://github.com/arkwarden-io/arkwarden-refactor/commit/accc7d860194af7e56f3070a374f13d44ff0371779ddbbaaf353597e2e71861b))
+
 ## [0.1.6](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.1.5...v0.1.6) (2026-12-10)
 
 
