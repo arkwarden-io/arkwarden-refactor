@@ -26,9 +26,10 @@ import {
 /**
  * GitLab REST v4 client for the calls a merge request review needs.
  *
- * Each method cites its reference page (docs.gitlab.com/api/<page>, read 2026-12-10). The recorded
- * responses in `client.test.ts` are shaped from those pages; nothing here has run against a live
- * GitLab yet (plan spikes GL-S3, GL-S7, GL-S8).
+ * Each method cites its reference page (docs.gitlab.com/api/<page>, read 2026-12-10). What the
+ * findings gate calls (the current user, Get single MR, the discussion list, create and resolve a
+ * thread) has run against a live GitLab.com project; `client.test.ts` keeps those responses under
+ * "recorded from a live project". The other methods are shaped from the reference pages.
  *
  * Identifiers: the seam keys a thread by a number, and GitLab keys a discussion by a 40 character
  * hex string. A thread's id here is the id of its FIRST NOTE (a number), and the client keeps the

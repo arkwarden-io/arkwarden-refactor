@@ -98,6 +98,28 @@ describe("Azure Pipelines plan and verdict", () => {
   });
 });
 
+describe("GitLab CI findings gate", () => {
+  const doc = parse(read("examples/gitlab-ci/findings-gate.gitlab-ci.yml")) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  const gate = doc["arkwarden-findings-gate"] ?? {};
+  const lines = (key: string) => (gate[key] as string[]).join("\n");
+
+  // GitLab.com runs the job as root, and the sandbox refuses root: the scan would then skip
+  // Terraform validation and Checkov and exit 2 on every merge request.
+  it("runs the scan as the node user, with what the sandbox needs installed", () => {
+    expect(lines("before_script")).toContain("sudo iproute2");
+    expect(lines("before_script")).toContain('chown -R node:node "$CI_PROJECT_DIR"');
+    const scan = lines("script")
+      .split("\n")
+      .find((line) => line.includes("akw assess"));
+    expect(scan).toMatch(
+      /^setpriv --reuid=node --regid=node --init-groups env HOME=\/home\/node akw assess /,
+    );
+  });
+});
+
 describe("GitLab CI plan and verdict", () => {
   const text = read("examples/gitlab-ci/findings-gate.gitlab-ci.yml");
   const doc = parse(text) as Record<string, Record<string, unknown>>;

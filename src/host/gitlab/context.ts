@@ -116,8 +116,8 @@ function pullRequestOf(
     number,
     baseRef: required(env, "CI_MERGE_REQUEST_TARGET_BRANCH_NAME"),
     headRef: required(env, "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"),
-    // `_SOURCE_BRANCH_SHA` is set only in merged results pipelines. In a plain merge request
-    // pipeline `CI_COMMIT_SHA` is the head of the source branch itself.
+    // `_SOURCE_BRANCH_SHA` has a value only in merged results pipelines; a plain (detached) merge
+    // request pipeline sets it empty. There `CI_COMMIT_SHA` is the head of the source branch itself.
     headSha:
       optional(env, "CI_MERGE_REQUEST_SOURCE_BRANCH_SHA") ??
       (optional(env, "CI_MERGE_REQUEST_EVENT_TYPE") === "merged_result"

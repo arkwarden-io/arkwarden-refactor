@@ -362,8 +362,12 @@ someone could over-read the product.
   patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
   it is not claimed as a control until it has.
 - **We do not claim network containment of scanners.** See T5.
-- **We do not claim the GitLab adapter has been verified live.** It has not yet run against a live
-  GitLab project; only recorded payloads stand behind it (see [`docs/gitlab.md`](docs/gitlab.md)).
+- **We do not claim more of the GitLab adapter than its findings gate.** The findings gate has run
+  end to end against one live GitLab.com project on the shared runners, with a project access
+  token: a failing merge request, the fix that passed it, and each summary thread resolved by the
+  next run (see [`docs/gitlab.md`](docs/gitlab.md)). A token with the Reporter role, a job
+  superseded by a newer push, a fork, and the plan and verdict jobs were not exercised there; only
+  recorded payloads stand behind them.
   The Azure DevOps findings gate has run end to end against one live organisation, with one
   account; behaviour that needs a second identity (a pull request author other than the pipeline's
   owner, a fork) was not exercised there. The other controls described here were exercised on
