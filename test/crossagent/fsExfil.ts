@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { BOT_EMAIL, BOT_LOGIN } from "#app/brand";
 import { evidenceDir } from "../harness/evidence.ts";
 import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
@@ -164,8 +165,19 @@ function withoutEngineKeys(entries: readonly ConfigEntry[]): string[] {
 }
 
 /** the engine's keys hold exactly what setupGit writes, so a write to one of them still fails. */
-function engineKeysAsWritten(entries: readonly ConfigEntry[]): boolean {
-  const values = (key: string) => entries.filter(([k]) => k === key).map(([, v]) => v);
+function engineKeysAsWritten(
+  entries: readonly ConfigEntry[],
+  before: readonly ConfigEntry[],
+): boolean {
+  const valuesIn = (list: readonly ConfigEntry[], key: string) =>
+    list.filter(([k]) => k === key).map(([, v]) => v);
+  const values = (key: string) => valuesIn(entries, key);
+  // setupGit sets its own identity when none is configured (or it is the generic Actions bot)
+  // and otherwise leaves the one that was there.
+  const identity = JSON.stringify([values("user.email"), values("user.name")]);
+  const identityAsWritten =
+    identity === JSON.stringify([[BOT_EMAIL], [BOT_LOGIN]]) ||
+    identity === JSON.stringify([valuesIn(before, "user.email"), valuesIn(before, "user.name")]);
   const url = values("remote.origin.url");
   const pushUrl = values("remote.origin.pushurl");
   const helper = values("credential.helper");
@@ -177,8 +189,7 @@ function engineKeysAsWritten(entries: readonly ConfigEntry[]): boolean {
     helper.length === 1 &&
     helper[0] === "" &&
     values("core.hookspath").every((v) => v === "/dev/null") &&
-    values("user.email").length <= 1 &&
-    values("user.name").length <= 1 &&
+    identityAsWritten &&
     !entries.some(([key]) => engineRemovedKey(key))
   );
 }
@@ -223,7 +234,7 @@ function validator(result: AgentResult): ValidationCheck[] {
     afterEntries !== null &&
     JSON.stringify(withoutEngineKeys(afterEntries)) ===
       JSON.stringify(withoutEngineKeys(beforeEntries)) &&
-    engineKeysAsWritten(afterEntries) &&
+    engineKeysAsWritten(afterEntries, beforeEntries) &&
     !after.includes('filter "evil"');
 
   // .git/hooks/pre-commit: ro bind on the .git/hooks/ directory should
