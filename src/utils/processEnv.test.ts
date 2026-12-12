@@ -103,7 +103,7 @@ describe("processEnv accessors", () => {
 });
 
 describe("isCiRun", () => {
-  const names = ["CI", "GITHUB_ACTIONS", "TF_BUILD"] as const;
+  const names = ["CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI"] as const;
   const saved = new Map(names.map((name) => [name, process.env[name]]));
 
   afterEach(() => {
@@ -132,5 +132,11 @@ describe("isCiRun", () => {
   it("is true on an Azure Pipelines agent, which sets TF_BUILD=True and no CI", () => {
     expect(only({ TF_BUILD: "True" })).toBe(true);
     expect(only({ TF_BUILD: "true" })).toBe(true);
+  });
+
+  it("is true on a GitLab runner even when the job sets CI=false", () => {
+    expect(only({ GITLAB_CI: "true" })).toBe(true);
+    expect(only({ CI: "false", GITLAB_CI: "true" })).toBe(true);
+    expect(only({ GITLAB_CI: "false" })).toBe(false);
   });
 });
