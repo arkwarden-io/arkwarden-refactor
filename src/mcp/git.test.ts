@@ -151,14 +151,18 @@ type DollarResponse = string | (() => string);
 
 /** route `$("git", args)` calls by "cmd arg arg..." key. arrays are consumed
  * in order for repeated identical calls. unknown calls throw loudly. the git
- * tool's hooks override is dropped from the key; security.test.ts asserts it. */
+ * tool's hooks override is dropped from the key; security.test.ts asserts it. on a
+ * CI run the engine runs git by absolute path, so the key names the program only. */
 function dispatch(table: Record<string, DollarResponse | DollarResponse[]>): void {
   const normalised = Object.fromEntries(
     Object.entries(table).map(([key, value]) => [withoutDiffProgramFlags(key), value]),
   );
   mocks.$.mockImplementation((cmd, args) => {
     const hooksOff = args[0] === "-c" && args[1] === "core.hooksPath=/dev/null";
-    const key = withoutDiffProgramFlags(`${cmd} ${(hooksOff ? args.slice(2) : args).join(" ")}`);
+    const program = cmd.replace(/^.*\//, "");
+    const key = withoutDiffProgramFlags(
+      `${program} ${(hooksOff ? args.slice(2) : args).join(" ")}`,
+    );
     const entry = normalised[key];
     if (entry === undefined) throw new Error(`unexpected $ call: ${key}`);
     const next = Array.isArray(entry) ? entry.shift() : entry;

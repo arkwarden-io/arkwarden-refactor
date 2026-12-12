@@ -105,13 +105,14 @@ describe("resolveModuleCredentialEnv", () => {
 // (`resolveModuleFetchEnv`) must never be called directly by a terraform-subprocess
 // site — those must use the MERGED `resolveModuleCredentialEnv` so a private-registry
 // token reaches init/scan/plan. The only legitimate references to the git-only
-// resolver are its own definition + test, and registryAuth.ts (which composes it).
+// resolver are its own definition + tests, and registryAuth.ts (which composes it).
 describe("module-credential resolver wiring", () => {
   it("no subprocess site bypasses the merged resolver by calling resolveModuleFetchEnv directly", () => {
     const srcDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
     const allowed = new Set([
       join("utils", "setup", "moduleFetch.ts"),
       join("utils", "setup", "moduleFetch.test.ts"),
+      join("utils", "setup", "moduleFetch.unfenced.test.ts"),
       join("utils", "setup", "registryAuth.ts"),
       // this guard names the symbol in its own assertions.
       join("utils", "setup", "registryAuth.test.ts"),
