@@ -97,8 +97,11 @@ export function renderModelDocs(): string {
   lines.push("Unknown slugs log a warning and fall through to auto-select. If a provider");
   lines.push("key is present but the requested model is not routable with it, the run");
   lines.push("fails loudly with the list of models the key can serve. If **no** key is");
-  lines.push("present at all, the run falls back to the free model so it still produces");
-  lines.push("value.");
+  lines.push("present at all, the run falls back to the free model `opencode/big-pickle`");
+  lines.push("so it still produces value. That model is served by OpenCode Zen, and the run");
+  lines.push("sends your Terraform and prompts to it under OpenCode's own terms. ArkWarden");
+  lines.push("does not pay for it or receive anything from it. To keep your code off it, set");
+  lines.push("your own provider key, or connect ArkWarden Cloud and use its managed models.");
   lines.push("");
   lines.push("### Agent harness routing");
   lines.push("");

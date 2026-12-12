@@ -29,8 +29,11 @@ So: **providing only an API key (no model) gets you that provider's
 Unknown slugs log a warning and fall through to auto-select. If a provider
 key is present but the requested model is not routable with it, the run
 fails loudly with the list of models the key can serve. If **no** key is
-present at all, the run falls back to the free model so it still produces
-value.
+present at all, the run falls back to the free model `opencode/big-pickle`
+so it still produces value. That model is served by OpenCode Zen, and the run
+sends your Terraform and prompts to it under OpenCode's own terms. ArkWarden
+does not pay for it or receive anything from it. To keep your code off it, set
+your own provider key, or connect ArkWarden Cloud and use its managed models.
 
 ### Agent harness routing
 
