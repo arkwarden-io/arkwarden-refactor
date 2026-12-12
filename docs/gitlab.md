@@ -36,10 +36,12 @@ request whose job failed. ArkWarden posts no commit status of its own.
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every merge
-request would exit 2. With it, the tree's own `.trivyignore` and `.checkov.yaml` also apply. That
-gives a merge request nothing it lacks already: a merge request pipeline runs the `.gitlab-ci.yml`
-of its source branch (see [Who controls the pipeline](#who-controls-the-pipeline)). Waivers in
-`.arkwarden.yml` still come from the target branch.
+request would exit 2. With it, the scanners also read the tree's own config (`.checkov.yaml`,
+`.trivyignore`, `trivy.yaml`, `.tflint.hcl` and the rest). On a merge request pipeline that config
+is judged by the target branch's copy, as described below. `--trust-tree` gives a merge request
+nothing it lacks already: a merge request pipeline runs the `.gitlab-ci.yml` of its source branch
+(see [Who controls the pipeline](#who-controls-the-pipeline)). Waivers in `.arkwarden.yml` still
+come from the target branch.
 
 GitLab.com runs the job as root, and the sandbox that runs `terraform validate` and the scanners
 refuses root, because a root command could undo its seals. As root, validation and Checkov do not
@@ -90,12 +92,20 @@ On a merge request pipeline, ArkWarden's own waivers (the `suppressions:` block 
 and `#arkwarden:ignore` comments), the gate settings in `.arkwarden.yml` and the findings baseline
 (`.arkwarden.baseline.json`) come from the target branch, so a merge request cannot use them to
 waive the finding that would block it or rewrite the baseline it is compared with; what it adds
-applies once merged. The scanners' native skip comments (`#checkov:skip=…`, `#trivy:ignore:…`) are
-applied by Checkov and Trivy to the checked-out tree before ArkWarden sees a finding, so a merge
-request that adds them can pass the gate. That was shown live on Azure DevOps (see
-[`docs/azure-devops.md`](azure-devops.md)), and only review of the diff catches it. The job fetches the target branch with `CI_JOB_TOKEN` (the `gitlab-ci-token` user), sent
+applies once merged. The scanners' own suppressions follow the same rule. Checkov, Trivy and TFLint
+drop a finding that a skip comment covers (`#checkov:skip=…`, `#trivy:ignore:…`, `#tfsec:ignore:…`,
+`# tflint-ignore: …`), and with `--trust-tree` one their config file skips, before ArkWarden sees
+it; a merge request that added them used to pass the gate (shown live on Azure DevOps, see
+[`docs/azure-devops.md`](azure-devops.md#waivers-and-skips-on-a-pull-request)). ArkWarden now scans a
+copy of the tree in which the skip comments the target branch does not carry are defused and the
+scanner config files are the target branch's, and every finding that copy has and the real scan
+lacks counts as an open finding at its severity, labelled "suppressed in this change, not on the
+target branch". The summary lists the skip comments the merge request adds and says when it edits
+scanner config. If the copy cannot be scanned, those scanners are reported as not run and the job
+exits 2. The job fetches the target branch with `CI_JOB_TOKEN` (the `gitlab-ci-token` user), sent
 only to the host in `CI_SERVER_URL`, so `GIT_DEPTH: "1"` stays as it is. If the target branch
-cannot be fetched, no waiver applies and the report has no baseline, with a warning.
+cannot be fetched, no waiver, skip comment or scanner config of the tree applies and the report has
+no baseline, with a warning.
 Only a `push`, `schedule`, `web`, `api` or `trigger` pipeline is read from its own checkout; any
 other pipeline source, or one that carries merge request or external pull request variables, is
 treated as a merge request pipeline. The base is read only from `refs/remotes/origin/<target>`, never

@@ -40,6 +40,20 @@ merged base.
 Direction is not inspected — a PR that *tightens* a gate also takes effect on merge, so that "which
 value applies" never depends on a per-key notion of stricter-or-looser.
 
+The scanners' own suppressions follow the same rule. Checkov, Trivy and TFLint drop a finding that
+a skip comment covers (`#checkov:skip=…`, `#trivy:ignore:…`, `#tfsec:ignore:…`, `# tflint-ignore:
+…`) and, on a trusted tree, one their config file skips (`.checkov.yaml`, `.checkov.yml`,
+`.trivyignore`, `.trivyignore.yaml`, `.trivyignore.yml`, `trivy.yaml`, `.tflint.hcl` at the scan
+root), before ArkWarden sees it. On a pull-request run ArkWarden scans a copy of the tree in which
+the skip comments the base does not carry are defused and those config files are the base's, and
+every finding that copy has and the real scan lacks counts as an open finding at its severity,
+labelled "suppressed in this change, not on the target branch". A skip comment is matched to the
+base by its file, its text and the resource it sits on, so one that only moves keeps working, and
+one whose text changed counts as new. The Assess summary lists the skip comments the PR adds and
+says when it edits scanner config. If the copy cannot be scanned, the affected scanners are reported
+as not run, never as clean. A run that is not a pull request's (a push, a schedule, a local run)
+applies the tree's suppressions as before.
+
 > **Shallow clones.** Reading the base ref needs it to be fetched, and ArkWarden fetches it
 > itself (one commit, `origin/<base>`), so `fetch-depth: 2` is enough and no workflow needs
 > `fetch-depth: 0` for this. If the base cannot be fetched and is not already there, the run stops

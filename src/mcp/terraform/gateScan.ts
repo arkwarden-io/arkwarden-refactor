@@ -18,12 +18,21 @@ import {
   parseMovedBlocks,
 } from "#app/mcp/terraform/scanDelta";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { changedTerraformFiles, initFailures } from "#app/mcp/terraform/scanners";
+import {
+  changedTerraformFiles,
+  initFailures,
+  type RunScannersOptions,
+} from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import {
+  applySuppressionReview,
+  reviewScannerSuppressions,
+} from "#app/mcp/terraform/suppressionReview";
+import {
+  inlineAcceptedForRun,
   inlineDirectiveKey,
   inlineDirectivesOf,
   type Suppression,
@@ -91,6 +100,8 @@ async function gateScanOf(
     (o) => {
       outcomes = o;
     },
+    inlineAcceptedForRun(cwd),
+    true,
   );
   return { head, gaps: coverageGaps(outcomes, initFailures(cwd)) };
 }
@@ -116,8 +127,10 @@ async function scanTree(
   scope?: string[],
   onOutcomes?: (outcomes: ScannerOutcome[]) => void,
   inlineAccepted?: (directive: Suppression) => boolean,
+  /** the scan of a pull request's own code: its scanner suppressions come from the target branch */
+  reviewSuppressions = false,
 ): Promise<Concern[]> {
-  const outcomes = await scanners.runScannersCached(cwd, {
+  const options: RunScannersOptions = {
     selection: resolveToolSelection(ctx.payload),
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
     downloadExternalModules: undefined,
@@ -134,7 +147,18 @@ async function scanTree(
     plan: suppliedPlanFor(ctx),
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
-  });
+  };
+  const scanned = await scanners.runScannersCached(cwd, options);
+  // a finding a skip comment or scanner config of this change hid is raised again, and a scanner
+  // whose suppressions could not be checked is reported as not run (a coverage gap)
+  const outcomes = reviewSuppressions
+    ? applySuppressionReview(
+        scanned,
+        await reviewScannerSuppressions(cwd, scanned, options, ctx.tmpdir, {
+          scan: scanners.runScannersCached,
+        }),
+      )
+    : scanned;
   onOutcomes?.(outcomes);
 
   const threshold = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
@@ -304,6 +328,7 @@ async function reviewScans(
         reviewedInline
           ? (d) => reviewedInline.has(inlineDirectiveKey(readHeadFile(d.file ?? ""), d))
           : undefined,
+        true,
       ),
       base ? scanBase(base) : Promise.resolve([]),
       secretsOf(ctx, cwd, base, secretGaps),
@@ -317,7 +342,7 @@ async function reviewScans(
         const more = pending.length > 5 ? ` and ${pending.length - 5} more` : "";
         gaps.push(
           `this pull request adds ${pending.length} inline suppression directive(s) (${shown}${more}); ` +
-            "they apply once merged, and a scanner's own skip comment hides its finding from this scan",
+            "they apply once merged, so what a scanner's own skip comment hides is raised again as open",
         );
       }
     } else if (head.value.some((c) => c.suppression?.source === "inline")) {

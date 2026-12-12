@@ -80,10 +80,11 @@ stages:
             displayName: Install the scanners and ArkWarden
 
           # --trust-tree: run `terraform init` and `validate` on the checkout (they load the providers it
-          # names) and let the tree's own .trivyignore and .checkov.yaml apply. Without it Terraform
-          # validation is skipped and the gate exits 2 (inconclusive) on every pull request. It gives a
-          # pull request nothing it lacks already: its build runs the pull request's own copy of this
-          # file. Waivers in .arkwarden.yml still come from the target branch.
+          # names) and let the scanners read the tree's own config (on a pull request, the target
+          # branch's copy is what judges it). Without it Terraform validation is skipped and the gate
+          # exits 2 (inconclusive) on every pull request. It gives a pull request nothing it lacks
+          # already: its build runs the pull request's own copy of this file. Waivers in .arkwarden.yml
+          # and the scanners' skip comments still come from the target branch.
           - script: >
               akw assess "$(Build.SourcesDirectory)"
               --trust-tree

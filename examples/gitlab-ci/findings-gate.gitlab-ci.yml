@@ -74,11 +74,11 @@ arkwarden-findings-gate:
     # is scanned only; the job result still gates it.
     #
     # --trust-tree: run `terraform init` and `validate` on the checkout (they load the providers it
-    # names) and let the tree's own .trivyignore and .checkov.yaml apply. Without it Terraform
-    # validation is skipped and the job exits 2 (inconclusive) on every merge request. It gives a
-    # merge request nothing it lacks already: a merge request pipeline runs the .gitlab-ci.yml of
-    # its source branch (a fork's, for a fork). Waivers in .arkwarden.yml still come from the
-    # target branch.
+    # names) and let the scanners read the tree's own config (on a merge request, the target
+    # branch's copy is what judges it). Without it Terraform validation is skipped and the job exits
+    # 2 (inconclusive) on every merge request. It gives a merge request nothing it lacks already: a
+    # merge request pipeline runs the .gitlab-ci.yml of its source branch (a fork's, for a fork).
+    # Waivers in .arkwarden.yml and the scanners' skip comments still come from the target branch.
     #
     # As root, Terraform validation and Checkov are not run and the job exits 2 (inconclusive).
     - setpriv --reuid=node --regid=node --init-groups env HOME=/home/node akw assess "$CI_PROJECT_DIR" --trust-tree --tools-enabled none,trivy,checkov --report-to gitlab

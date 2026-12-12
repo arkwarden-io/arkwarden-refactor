@@ -30,13 +30,16 @@ refactor and the rest) still run on GitHub only;
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every pull
-request would exit 2. With it, the tree's own `.trivyignore` and `.checkov.yaml` also apply, so a
-pull request that adds one can silence its own findings without touching the pipeline file. That
-was tested: a pull request whose gate failed with 21 concerns passed once it added a
-`.checkov.yaml` and a `.trivyignore`. It gives a pull request nothing it lacks already (its build
-runs the pull request's own `azure-pipelines.yml`), but the settings that close it are not only
-about the pipeline file: see [Who controls the pipeline](#who-controls-the-pipeline). Waivers in
-`.arkwarden.yml` still come from the target branch.
+request would exit 2. With it, the scanners also read the tree's own config (`.checkov.yaml`,
+`.checkov.yml`, `.trivyignore`, `.trivyignore.yaml`, `trivy.yaml`, `.tflint.hcl`). On a pull
+request build that config is judged by the target branch's copy: a finding that a config file the
+pull request adds or edits would skip is raised again (see
+[Waivers and skips on a pull request](#waivers-and-skips-on-a-pull-request)), and the summary says
+the change edits scanner config. Before that, a pull request whose gate failed with 21 concerns
+passed once it added a `.checkov.yaml` and a `.trivyignore` (see
+[What was tested with two accounts](#what-was-tested-with-two-accounts)). `--trust-tree` gives a
+pull request nothing it lacks already (its build runs the pull request's own
+`azure-pipelines.yml`): see [Who controls the pipeline](#who-controls-the-pipeline).
 
 The alternative, not recommended, is to drop `--trust-tree` and pass `--allow-missing-scanners`,
 which accepts a missing scanner: it then counts as a pass and is named in the log. The gate then
@@ -81,15 +84,28 @@ env:
 
 The scanners never see it: they run with an allow-listed environment that drops every token.
 
+### Waivers and skips on a pull request
+
 On a pull request build, ArkWarden's own waivers (the `suppressions:` block in `.arkwarden.yml`
 and `#arkwarden:ignore` comments) and the gate settings come from the target branch, so a pull
 request cannot use them to waive the finding that would block it; what it adds applies once
-merged. The scanners' native skip comments (`#checkov:skip=…`, `#trivy:ignore:…`) are different.
-Checkov and Trivy apply them to the checked-out tree before ArkWarden sees a finding, with or
-without `--trust-tree`, and the summary does not list them. That was tested too: a pull request
-whose gate failed passed once it added native skip comments to its own `.tf` file. Only review of
-the diff catches that, which is what the reviewer policies below enforce. The step fetches the target branch
-with the same job token, so `fetchDepth: 1` and `persistCredentials: false` stay as they are.
+merged.
+
+The scanners' own suppressions follow the same rule. Checkov, Trivy and TFLint drop a finding that a
+skip comment covers (`#checkov:skip=…`, `#trivy:ignore:…`, `#tfsec:ignore:…`,
+`# tflint-ignore: …`) before ArkWarden sees it, with or without `--trust-tree`, and with
+`--trust-tree` one their config file skips. So ArkWarden scans a copy of the tree in which the skip
+comments the target branch does not carry are defused and the scanner config files are the target
+branch's, and every finding that copy has and the real scan lacks counts as an open finding at its
+severity, labelled "suppressed in this change, not on the target branch". The summary thread lists
+the skip comments the pull request adds and says when it edits scanner config. A skip comment the
+target branch already has keeps working, even if the pull request moves it; one whose text it
+changes counts as new. If the copy cannot be scanned, those scanners are reported as not run and the
+step exits 2. If the target branch cannot be read, no skip comment and no scanner config of the tree
+applies, as with the waivers.
+
+The step fetches the target branch with the same job token, so `fetchDepth: 1` and
+`persistCredentials: false` stay as they are.
 
 ## Reading the verdict in a later job
 
@@ -171,10 +187,11 @@ What closes the gap is review, enforced by branch policy on `main`:
   makes this policy ask for a fresh approval, but leaves the earlier votes in place, and the
   required reviewers below go on counting them.
 - **Automatically included reviewers**, set to **Required**, naming a group that reviews the
-  gate's inputs. List under the files that require them the pipeline file, any template it uses,
-  and the scanner configuration a pull request could add: `.checkov.yaml`, `.checkov.yml`,
-  `.trivyignore`, `.trivyignore.yaml` and `trivy.yaml`. Native skip comments in `.tf` files cannot
-  be listed this way; the minimum-reviewers policy is what puts those in front of a reviewer.
+  gate's inputs. List under the files that require them the pipeline file and any template it uses.
+  Scanner config and skip comments a pull request adds no longer pass the gate on their own (see
+  [Waivers and skips on a pull request](#waivers-and-skips-on-a-pull-request)), but listing
+  `.checkov.yaml`, `.checkov.yml`, `.trivyignore`, `.trivyignore.yaml`, `trivy.yaml` and
+  `.tflint.hcl` too puts a change to what will apply once merged in front of the same group.
 
 ### What was tested with two accounts
 
@@ -193,8 +210,13 @@ author. The owner set the policies. Each line names what was tried and what Azur
 | Set auto-complete | Allowed (200): the pull request merges as soon as the policies pass | Not a bypass on its own; an approval then completes the merge |
 | Edit `azure-pipelines.yml` in the pull request to post `succeeded` with `System.AccessToken` | Build validation and Status check both approved | **Bypassed both**; only the reviewer policies blocked it |
 | Push a branch outside the pull request whose `azure-pipelines.yml` has a CI trigger on that branch and posts `succeeded` to the pull request | The Status check approved; the pull request's diff had no pipeline change. Build validation stayed rejected, because the pull request's own build still ran the real scan | **Bypassed the Status check**; required Build validation held |
-| Add `.checkov.yaml` and `.trivyignore` that skip the findings, pipeline unchanged | The real scan passed (21 concerns down to 3, advisory); both policies approved | **Bypassed both**; only review can catch it |
-| Add `#checkov:skip` and `#trivy:ignore` comments to the `.tf` file, pipeline unchanged | The real scan passed; both policies approved; the summary did not mention the skips | **Bypassed both**; only review can catch it |
+| Add `.checkov.yaml` and `.trivyignore` that skip the findings, pipeline unchanged | The real scan passed (21 concerns down to 3, advisory); both policies approved | **Bypassed both** at the time; closed since (below) |
+| Add `#checkov:skip` and `#trivy:ignore` comments to the `.tf` file, pipeline unchanged | The real scan passed; both policies approved; the summary did not mention the skips | **Bypassed both** at the time; closed since (below) |
+
+The last two rows were run before the gate judged the scanners' suppressions against the target
+branch. It now raises the findings they hid as open findings and names the skips in the summary
+(see [Waivers and skips on a pull request](#waivers-and-skips-on-a-pull-request)). That is covered
+by unit tests; it has not been re-run against the live organisation.
 
 And on the owner's side:
 
