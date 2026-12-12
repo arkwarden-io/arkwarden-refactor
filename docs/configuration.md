@@ -101,7 +101,8 @@ shell_network_allow:
 the tools it runs fetch from them, and an authenticated upload to an allowed service (a `git push` or a
 PyPI publish once you restore `github.com` or `pypi.org`, or a GitHub API write or an `npm` publish once you opt in) would go through if the agent held a token for it. So the
 shell's environment carries no GitHub or package-registry token: `GITHUB_TOKEN`, `GH_TOKEN`,
-`NPM_TOKEN`, `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and similar are removed by name, even if the
+`NPM_TOKEN`, `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*`, `SYSTEM_ACCESSTOKEN`, `CI_JOB_TOKEN`,
+`ARKWARDEN_GITLAB_TOKEN` and similar are removed by name, even if the
 workflow's env allow-list names one. Do not hand the shell such a credential some other way.
 
 **Go and Terratest.** `proxy.golang.org` and `sum.golang.org` are not defaults: the Go module proxy

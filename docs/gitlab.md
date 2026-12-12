@@ -6,7 +6,8 @@ model and no API key. It never writes to the repository.
 
 This is the first GitLab release. It has not yet run against a live GitLab project, so expect
 rough edges, and tell us what you find. The agent modes (remediate, review, refactor and the
-rest) still run on GitHub only. Only GitLab.com is supported; self-managed GitLab is not.
+rest) still run on GitHub only; [Agent modes](#agent-modes-not-yet-available) says what is ready
+for them here. Only GitLab.com is supported; self-managed GitLab is not.
 
 ## What it does
 
@@ -184,6 +185,38 @@ after:
   script:
     - echo "gate: $findings_gate, posture: $posture, concerns: $concerns"
 ```
+
+## Agent modes (not yet available)
+
+The modes that open or update a merge request do not run in GitLab CI yet. If `akw gha` is
+started in a pipeline it stops at once with a message saying so: the checks that keep an
+untrusted trigger from steering a write run (who started it, whether the merge request comes from
+a fork, which event it was) and the way it gets its tokens read GitHub's event and APIs, and they
+have no GitLab equivalent yet. Refusing is safer than running them blind.
+
+What is already in place for them, unit-tested against the shapes on the GitLab REST reference
+pages and **not yet run against a live project**:
+
+- Create and update a merge request. GitLab has no draft flag, so a draft is a title starting with
+  `Draft:`. Labels go on the create call (`labels`) or later with `add_labels`.
+- The description is made inert before it is sent: GitLab runs a quick action (`/merge`,
+  `/approve`) written in a description, with the token's rights, so such a line, and any mention
+  or reference, is neutralised as it already is in comments.
+- Request a reviewer by user id, or by username, resolved with the Users API; a username that
+  matches no user, or several, is refused. Reviewers already on the merge request are kept.
+- Check out a merge request's head through `refs/merge-requests/<iid>/head`, which GitLab keeps in
+  the target project for fork merge requests too.
+- The agent's shell never sees `CI_JOB_TOKEN` or `ARKWARDEN_GITLAB_TOKEN`.
+
+What a write run will need, once it ships (not yet confirmed against a live project):
+
+- A token that can push and open merge requests. `CI_JOB_TOKEN` cannot: it cannot create a merge
+  request, it pushes only if the project turns on job-token pushes, and a job-token push starts
+  no pipeline. Use a project access token (Premium and Ultimate), or a service account's personal
+  access token, with the `api` and `write_repository` scopes and the Developer role, in the same
+  `ARKWARDEN_GITLAB_TOKEN` variable. That widens what the token can do beyond the gate's needs, so
+  [What the token can do](#what-the-token-can-do) applies with more force: keep the target branch
+  protected so the token cannot push to it.
 
 ## Limits
 

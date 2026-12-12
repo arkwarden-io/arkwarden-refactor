@@ -6,7 +6,8 @@ model and no API key. It never writes to the repository.
 
 The gate has run end to end against a live Azure DevOps Services organisation: the status
 satisfied a required Status check policy, and the summary thread was posted and replaced on the
-next push. The agent modes (remediate, review, refactor and the rest) still run on GitHub only.
+next push. The agent modes (remediate, review, refactor and the rest) still run on GitHub only;
+[Agent modes](#agent-modes-not-yet-available) says what is ready for them here and what is not.
 
 ## What it does
 
@@ -156,6 +157,36 @@ What closes the gap is review, enforced by branch policy on `main`:
 
 With those on, an edited pipeline file can still post a passing status, but it cannot merge
 without someone else approving the edit.
+
+## Agent modes (not yet available)
+
+The modes that open or update a pull request do not run in Azure Pipelines yet. If `akw gha` is
+started in a pipeline it stops at once with a message saying so: the checks that keep an
+untrusted trigger from steering a write run (who started it, whether the pull request comes from
+a fork, which event it was) and the way it gets its tokens read GitHub's event and APIs, and they
+have no Azure DevOps equivalent yet. Refusing is safer than running them blind.
+
+What is already in place for them, unit-tested against the response samples on the Microsoft Learn
+REST pages (API 7.1) and **not yet run against a live organisation**:
+
+- Create and update a pull request (title, description, draft, abandon and reactivate), with
+  labels on the create call and Pull Request Labels for later ones.
+- Request a reviewer by identity id, or by a unique name, email or identity descriptor, resolved
+  with Identities - Read Identities on `vssps.dev.azure.com`. A name that matches no active
+  identity, or several, is refused; nothing is posted on a guess.
+- Check out a pull request's head. Azure Repos has no `refs/pull/<id>/head`, only
+  `refs/pull/<id>/merge` (what the pull request build checks out; the head is
+  `System.PullRequest.SourceCommitId`), so the head is fetched from the source branch. A pull
+  request from a fork is refused.
+- The agent's shell never sees `SYSTEM_ACCESSTOKEN`, even if the pipeline maps it.
+
+What a write run will need, once it ships (not yet confirmed against a live organisation):
+
+- `System.AccessToken` mapped into the job's environment, and the project's build service
+  identity (`<project> Build Service (<organisation>)`) allowed **Contribute**, **Contribute to
+  pull requests** and **Create branch** on the repository.
+- Reading identities for a reviewer named by email or name; whether the job token may do this
+  is not yet confirmed. An identity id needs no lookup.
 
 ## Limits
 
