@@ -175,3 +175,39 @@ export function findBinaryOutsideRoots(
   }
   return undefined;
 }
+
+const enginePrograms = new Map<string, string>();
+
+/**
+ * The program one of the engine's own unsandboxed spawns runs for `name` (git, docker, sudo,
+ * unshare, setpriv, a scanner), resolved once per process, as an absolute path on a CI run:
+ * a root-owned copy ({@link trustedBinary}) first, else the first on `PATH` outside the
+ * checkout, the runner's temp dir and the working directory ({@link findBinaryOutsideRoots}).
+ * A run's shell can write a `PATH` entry inside the checkout (`node_modules/.bin` added through
+ * `$GITHUB_PATH`), and a bare name would run what it planted there, with the run's secrets.
+ *
+ * When neither has it: the bare name if `PATH` has no copy at all (the spawn fails with ENOENT,
+ * the caller's "not installed"), and an error if the only copy is inside one of those roots.
+ * Off CI (a developer's machine, where the sandbox is off and the program may live anywhere,
+ * Windows included) the bare name, as before.
+ */
+export function engineProgram(name: string): string {
+  if (process.env.CI !== "true" && process.env.GITHUB_ACTIONS !== "true") return name;
+  if (process.platform === "win32") return name;
+  const cached = enginePrograms.get(name);
+  if (cached !== undefined) return cached;
+  const roots = [process.env.GITHUB_WORKSPACE, process.env.RUNNER_TEMP, process.cwd()].filter(
+    (root): root is string => typeof root === "string" && root.startsWith("/"),
+  );
+  const path =
+    trustedBinary(name) ??
+    findBinaryOutsideRoots(name, process.env.PATH, roots) ??
+    (findBinaryOutsideRoots(name, process.env.PATH, []) === undefined ? name : undefined);
+  if (path === undefined) {
+    throw new Error(
+      `${name} is on PATH only inside the checkout or the runner's temp dir, so it is not run`,
+    );
+  }
+  enginePrograms.set(name, path);
+  return path;
+}

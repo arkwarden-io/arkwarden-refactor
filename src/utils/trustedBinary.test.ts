@@ -10,8 +10,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  engineProgram,
   findBinaryOutsideRoots,
   findTrustedBinary,
   isRootControlled,
@@ -233,5 +234,60 @@ describe("findBinaryOutsideRoots", () => {
   it("finds nothing when no entry outside the roots has the program", () => {
     expect(findBinaryOutsideRoots("terraform", undefined, [work], probe)).toBeUndefined();
     expect(findBinaryOutsideRoots("../terraform", work, [], probe)).toBeUndefined();
+  });
+});
+
+// The real file system, as a CI run sees it: a PATH whose first entry is inside the checkout.
+describe.skipIf(process.platform === "win32")("engineProgram", () => {
+  let checkout: string;
+  let outside: string;
+  const plant = (dir: string, name: string) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  };
+
+  beforeEach(() => {
+    checkout = realpathSync(mkdtempSync(join(tmpdir(), "iw-engine-checkout-")));
+    outside = realpathSync(mkdtempSync(join(tmpdir(), "iw-engine-tools-")));
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    vi.stubEnv("GITHUB_WORKSPACE", checkout);
+    vi.stubEnv(
+      "PATH",
+      [join(checkout, "node_modules", ".bin"), outside, ...TRUSTED_DIRS].join(":"),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(checkout, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  it("runs the root-owned copy, not one planted earlier on PATH inside the checkout", () => {
+    plant(join(checkout, "node_modules", ".bin"), "sh");
+    const resolved = engineProgram("sh");
+    expect(resolved.startsWith("/")).toBe(true);
+    expect(resolved.startsWith(checkout)).toBe(false);
+  });
+
+  it("takes a workflow-installed tool from a PATH entry outside the checkout", () => {
+    plant(join(checkout, "node_modules", ".bin"), "iw-engine-tool-a");
+    plant(outside, "iw-engine-tool-a");
+    expect(engineProgram("iw-engine-tool-a")).toBe(join(outside, "iw-engine-tool-a"));
+  });
+
+  it("refuses a program whose only copy is inside the checkout", () => {
+    plant(join(checkout, "node_modules", ".bin"), "iw-engine-tool-b");
+    expect(() => engineProgram("iw-engine-tool-b")).toThrow(/only inside the checkout/);
+  });
+
+  it("leaves a program that is not installed as the bare name, so the spawn fails with ENOENT", () => {
+    expect(engineProgram("iw-engine-tool-c")).toBe("iw-engine-tool-c");
+  });
+
+  it("keeps the bare name off CI", () => {
+    vi.stubEnv("GITHUB_ACTIONS", "");
+    vi.stubEnv("CI", "");
+    plant(join(checkout, "node_modules", ".bin"), "iw-engine-tool-d");
+    expect(engineProgram("iw-engine-tool-d")).toBe("iw-engine-tool-d");
   });
 });
