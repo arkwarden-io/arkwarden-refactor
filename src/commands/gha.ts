@@ -2,10 +2,11 @@ import { dirname } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage, errorMessageOr } from "@arkwarden/core/errors";
 import arg from "arg";
+import { detectHost } from "#app/host/detect";
 import { main } from "#app/main";
 import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/github/token";
 import { adoptHandedOffOidc } from "#app/utils/oidcHandoff";
-import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
+import { liveEnv, runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
 // GitHub Actions runs the action entry point with the node24 binary specified
 // in action.yml, but doesn't add that binary's directory to PATH. Without this,
@@ -22,6 +23,16 @@ interface GhaCliParams {
 
 async function runMain(): Promise<void> {
   try {
+    // The agent runtime's guards against an untrusted trigger (the triggerer's permission, a fork's
+    // pull request, the event that started the run) and its token minting read GitHub's event and
+    // APIs only. On another CI they have no equivalent yet, so the run is refused there rather
+    // than started with those checks blind. Off CI (a local run) nothing is detected.
+    const host = detectHost(liveEnv());
+    if (host !== undefined && host !== "github") {
+      throw new Error(
+        `the agent modes run on GitHub Actions only: on ${host} their trigger, fork and token guards have no equivalent yet, so the run is refused.`,
+      );
+    }
     const result = await main();
     if (!result.success) {
       throw new Error(result.error || "agent execution failed");

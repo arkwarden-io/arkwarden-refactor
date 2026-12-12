@@ -31,6 +31,11 @@ const PUBLISH_CREDENTIAL_NAME = new RegExp(
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
     "GITHUB_PAT",
+    // the other CI hosts' job tokens: Azure Pipelines `System.AccessToken`, GitLab's job token,
+    // and the project access token a GitLab write run pushes with
+    "SYSTEM_ACCESSTOKEN",
+    "CI_JOB_TOKEN",
+    "ARKWARDEN_GITLAB_TOKEN",
     // npm, yarn, pnpm
     "NPM_TOKEN",
     "NODE_AUTH_TOKEN",
@@ -53,7 +58,7 @@ const PUBLISH_CREDENTIAL_NAME = new RegExp(
   "i",
 );
 
-/** Is `name` a GitHub or package-registry credential the shell must never see? */
+/** Is `name` a CI-host or package-registry credential the shell must never see? */
 export function isPublishCredentialName(name: string): boolean {
   return PUBLISH_CREDENTIAL_NAME.test(name);
 }

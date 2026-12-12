@@ -8,6 +8,10 @@ const CREDENTIALS = [
   "GH_TOKEN",
   "GH_ENTERPRISE_TOKEN",
   "GITHUB_PAT",
+  // Azure Pipelines and GitLab CI job tokens, and the GitLab write run's project access token
+  "SYSTEM_ACCESSTOKEN",
+  "CI_JOB_TOKEN",
+  "ARKWARDEN_GITLAB_TOKEN",
   "NPM_TOKEN",
   "NODE_AUTH_TOKEN",
   "YARN_NPM_AUTH_TOKEN",
@@ -91,6 +95,9 @@ describe("shellEnv", () => {
   it("matches names whole and case-insensitively, and leaves lookalikes alone", () => {
     expect(isPublishCredentialName("github_token")).toBe(true);
     expect(isPublishCredentialName("Twine_Password")).toBe(true);
+    expect(isPublishCredentialName("System_AccessToken")).toBe(true);
+    expect(isPublishCredentialName("ci_job_token")).toBe(true);
+    expect(isPublishCredentialName("CI_JOB_TOKEN_SCOPE")).toBe(false);
     expect(isPublishCredentialName("MY_GITHUB_TOKEN_NAME")).toBe(false);
     expect(isPublishCredentialName("PYPIRC_PATH")).toBe(false);
     expect(isPublishCredentialName("GITHUB_REPOSITORY")).toBe(false);

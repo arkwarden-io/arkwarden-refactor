@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   $gitFetchWithDeepen:
     vi.fn<(args: string[], opts?: unknown, label?: string) => Promise<unknown>>(),
   executeLifecycleHook: vi.fn<(params: unknown) => Promise<{ warning?: string }>>(),
+  // a host other than GitHub, for the checkout tests that need one; unset, the real writer is used
+  writer: undefined as undefined | Partial<import("#app/host/types").GitHostWriter>,
 }));
 
 // controls for the node:fs statSync/unlinkSync overrides used by the stale
@@ -44,6 +46,13 @@ vi.mock("@arkwarden/ci/gitAuth", () => ({
 vi.mock("#app/utils/run/lifecycle", () => ({
   executeLifecycleHook: mocks.executeLifecycleHook,
 }));
+vi.mock("#app/host/writer", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/host/writer")>();
+  return {
+    writerOf: (target: Parameters<typeof actual.writerOf>[0]) =>
+      mocks.writer ?? actual.writerOf(target),
+  };
+});
 // neutralize backoff sleeps (utils/retry sleeps via node:timers/promises,
 // which vitest fake timers do not intercept) so retry-loop tests run instantly.
 vi.mock("node:timers/promises", async (importOriginal) => {
@@ -324,6 +333,42 @@ describe("checkoutPrBranch", () => {
       script: null,
       shell: "disabled",
       normalizeWorkingTreeAfter: true,
+    });
+  });
+
+  describe("on a host without a pull request head ref (Azure Repos)", () => {
+    beforeEach(() => {
+      mocks.writer = {
+        host: "azure-devops",
+        capabilities: { pullRequestHeadRef: false } as never,
+        fetchPullRequestRefspec: () => {
+          throw new Error("no head ref");
+        },
+      };
+    });
+    afterEach(() => {
+      mocks.writer = undefined;
+    });
+
+    it("fetches a same-repo pull request's source branch into the local branch", async () => {
+      branchDispatch();
+      const toolState: Record<string, unknown> = {};
+      await checkoutPrBranch(makePr(), makeParams({ toolState }));
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledWith(
+        ["--no-tags", "origin", "+refs/heads/feature:pr-5"],
+        { token: "tok" },
+        "PR #5",
+      );
+      expect(toolState.checkoutSha).toBe(HEAD_SHA);
+    });
+
+    it("refuses a fork pull request before fetching anything or marking the tree", async () => {
+      resetTreeTrust();
+      await expect(
+        checkoutPrBranch(makePr({ headRepoFullName: "fork/r" }), makeParams()),
+      ).rejects.toThrow(/from a fork is not supported on azure-devops/);
+      expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
+      expect(mocks.$).not.toHaveBeenCalled();
     });
   });
 
