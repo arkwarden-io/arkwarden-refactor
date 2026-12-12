@@ -276,6 +276,10 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     await this.send("POST", this.repoPath(`/pullRequests/${id(number)}/statuses`), payload);
   }
 
+  // Unsupported: the four methods below (create and update a pull request, labels, reviewers)
+  // complete GitHostWriter, but no Azure DevOps mode calls them and none has run against a
+  // live organisation. The only supported path is the read-only `assess` gate.
+
   /**
    * Pull Requests - Create. `labels` ride along (`[{ name }]`), so no second call. The web link is
    * built from the response, which carries the repository and project names; the `url` it also
