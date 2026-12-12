@@ -8,11 +8,12 @@
 // are therefore resolved once, from directories only root can change, and run by absolute
 // path.
 //
-// Imports are node built-ins only: the post step reaches this module and has no
-// node_modules (see entryPost.stdlibOnly.test.ts).
+// Imports are node built-ins and local modules only: the post step reaches this module and has
+// no node_modules (see entryPost.stdlibOnly.test.ts).
 
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isCiRun, runnerEnv } from "#app/utils/processEnv";
 
 /** The directories the sandbox's launcher programs are looked up in, in order. */
 export const TRUSTED_DIRS: readonly string[] = ["/usr/sbin", "/usr/bin", "/sbin", "/bin"];
@@ -192,17 +193,17 @@ const enginePrograms = new Map<string, string>();
  * Windows included) the bare name, as before.
  */
 export function engineProgram(name: string): string {
-  if (process.env.CI !== "true" && process.env.GITHUB_ACTIONS !== "true") return name;
+  if (!isCiRun()) return name;
   if (process.platform === "win32") return name;
   const cached = enginePrograms.get(name);
   if (cached !== undefined) return cached;
-  const roots = [process.env.GITHUB_WORKSPACE, process.env.RUNNER_TEMP, process.cwd()].filter(
+  const roots = [runnerEnv.GITHUB_WORKSPACE, runnerEnv.RUNNER_TEMP, process.cwd()].filter(
     (root): root is string => typeof root === "string" && root.startsWith("/"),
   );
   const path =
     trustedBinary(name) ??
-    findBinaryOutsideRoots(name, process.env.PATH, roots) ??
-    (findBinaryOutsideRoots(name, process.env.PATH, []) === undefined ? name : undefined);
+    findBinaryOutsideRoots(name, runnerEnv.PATH, roots) ??
+    (findBinaryOutsideRoots(name, runnerEnv.PATH, []) === undefined ? name : undefined);
   if (path === undefined) {
     throw new Error(
       `${name} is on PATH only inside the checkout or the runner's temp dir, so it is not run`,
