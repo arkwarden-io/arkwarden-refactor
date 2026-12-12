@@ -252,6 +252,9 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
   if (testConfig.repoSetup) {
     env.ARKWARDEN_TEST_REPO_SETUP = testConfig.repoSetup;
   }
+  if (testConfig.repoTeardown) {
+    env.ARKWARDEN_TEST_REPO_TEARDOWN = testConfig.repoTeardown;
+  }
 
   // build file-based env vars for MCP servers that don't inherit parent env
   let fileEnv: Record<string, string> | undefined;
