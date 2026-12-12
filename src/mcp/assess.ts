@@ -168,7 +168,7 @@ export interface AssessmentScorecard {
 }
 
 /** What a pull request changed in the scanners' own suppressions. */
-export interface AssessSuppressionReview {
+interface AssessSuppressionReview {
   /** findings a suppression this change added hid, counted as open findings */
   reraised: number;
   /** skip comments this change added, as `file:line` */
