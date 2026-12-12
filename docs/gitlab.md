@@ -4,10 +4,11 @@ ArkWarden can gate merge requests on GitLab.com with the read-only `assess` scor
 same scan the GitHub Action runs in `mode: assess`, run by the `akw` command from npm, with no
 model and no API key. It never writes to the repository.
 
-This is the first GitLab release. It has not yet run against a live GitLab project, so expect
-rough edges, and tell us what you find. The agent modes (remediate, review, refactor and the
-rest) still run on GitHub only; [Agent modes](#agent-modes-not-yet-available) says what is ready
-for them here. Only GitLab.com is supported; self-managed GitLab is not.
+The gate has run end to end against a live GitLab.com project on its shared runners: a merge
+request with a public bucket failed the job, the fix passed it, and each run's summary thread
+replaced the last. The agent modes (remediate, review, refactor and the rest) still run on GitHub
+only; [Agent modes](#agent-modes-not-yet-available) says what is ready for them here. Only
+GitLab.com is supported; self-managed GitLab is not.
 
 ## What it does
 
@@ -40,6 +41,12 @@ gives a merge request nothing it lacks already: a merge request pipeline runs th
 of its source branch (see [Who controls the pipeline](#who-controls-the-pipeline)). Waivers in
 `.arkwarden.yml` still come from the target branch.
 
+GitLab.com runs the job as root, and the sandbox that runs `terraform validate` and the scanners
+refuses root, because a root command could undo its seals. As root, validation and Checkov do not
+run and every merge request exits 2. So the template installs `sudo` and `iproute2`, hands the
+checkout to the image's `node` user, lets that user use `sudo` (as on a GitHub-hosted runner, which
+the sandbox is built for) and runs `akw` as `node`. Keep those lines if you copy the job.
+
 The alternative, not recommended, is to drop `--trust-tree` and pass `--allow-missing-scanners`,
 which accepts a missing scanner: it then counts as a pass and is named in the log. The gate then
 passes without Terraform validation ever running.
@@ -66,7 +73,7 @@ treated as a fork.
    read-only for merge request notes and cannot create them. So:
    - In the group, **Settings → Service accounts**, create a service account (free, uses no
      seat) and add it to the project. A role of Developer lets it resolve threads; Reporter may
-     comment but not resolve (not yet confirmed against a live project).
+     comment but not resolve (the live run used a higher role, so this part is not confirmed).
    - Create a personal access token for the service account with the `api` scope and the
      shortest expiry you can live with.
    - In the project, **Settings → CI/CD → Variables**, add `ARKWARDEN_GITLAB_TOKEN` with that
@@ -225,10 +232,13 @@ What a write run will need, once it ships (not yet confirmed against a live proj
   token is only ever sent to GitLab.com.
 - The summary thread is found again by a hidden line at the end of its first comment (an HTML
   comment) and by its author, the token's own user. Comments from anyone else are never taken for
-  ours. Whether GitLab hides the line in every view is not yet confirmed.
+  ours. GitLab keeps it as an HTML comment in the rendered note, so the merge request page does not
+  show it; editing the comment or reading it through the API does.
 - GitLab limits notes on a merge request to 60 a minute on GitLab.com's Free tier. A run posts
   one thread and a few resolves. Requests that GitLab throttles (HTTP 429) are retried up to three
   times, waiting as long as `Retry-After` asks, up to one minute per wait.
 - The job log is scanned for one control sequence the runner turns into a collapsible section;
   ArkWarden removes it from what it prints, so scanned text cannot fake a section.
 - Merged results pipelines and merge trains are not covered yet.
+- The job log names one host the sandbox refused, `checkpoint-api.hashicorp.com`: Terraform's own
+  version check. It changes nothing in the result.

@@ -6,8 +6,8 @@ import { AnchorNotInDiffError, HostApiError, StaleStatusError } from "#app/host/
 
 /**
  * Responses are written to the shapes on the GitLab REST reference pages (Discussions, Merge
- * requests, Notes, Commits), read 2026-12-10. They are NOT recordings: the first live run (plan
- * spikes GL-S3 and GL-S7) is what confirms them.
+ * requests, Notes, Commits), read 2026-12-10, and hand-written shapes for edge cases. The responses
+ * a live project returned are under "recorded from a live project" below.
  */
 
 const PROJECT = "/api/v4/projects/4242";
@@ -697,5 +697,131 @@ describe("writer", () => {
     for (const bad of ["project", "group/../x", "group/-x", "a//b", "a/b c"]) {
       expect(() => c.pushUrl(bad), bad).toThrow(/project path/);
     }
+  });
+});
+
+/**
+ * Responses recorded from a live GitLab.com project on 2026-12-12, scrubbed: the project id,
+ * merge request iid, discussion, note and commit ids and user names are replaced, and fields the
+ * client does not read are dropped. The token was a project access token, whose user is a bot
+ * named `project_<id>_bot_<hash>`.
+ */
+describe("recorded from a live project", () => {
+  const BOT = "project_4242_bot_0123456789abcdef0123456789abcdef";
+  const HEAD = "2".repeat(40);
+
+  it("reads a merge request just after it was opened: no diff_refs yet, a null description", async () => {
+    const { client: c } = client({
+      [`GET ${MR}`]: {
+        iid: 22,
+        title: "Add a public assets bucket",
+        description: null,
+        state: "opened",
+        draft: false,
+        author: { username: BOT },
+        source_branch: "add-public-bucket",
+        target_branch: "main",
+        source_project_id: 4242,
+        target_project_id: 4242,
+        labels: [],
+        sha: HEAD,
+        diff_refs: null,
+        detailed_merge_status: "preparing",
+      },
+    });
+    expect(await c.getPullRequest(22)).toEqual({
+      number: 22,
+      title: "Add a public assets bucket",
+      body: "",
+      state: "open",
+      draft: false,
+      author: BOT,
+      baseRef: "main",
+      headRef: "add-public-bucket",
+      headSha: HEAD,
+      isFork: false,
+      labels: [],
+    });
+  });
+
+  it("lists the summary threads among the system notes a push and a resolve leave", async () => {
+    const summary = (id: string, note: number, job: string, resolved: boolean) => ({
+      id,
+      individual_note: false,
+      notes: [
+        {
+          id: note,
+          type: "DiscussionNote",
+          body: `> [!CAUTION]\n> 🚨 **9 critical/high concerns found** (20 open in total).\n\n<!-- arkwarden:prop key=arkwarden.findingsGate value=${job} -->`,
+          author: { username: BOT },
+          system: false,
+          noteable_type: "MergeRequest",
+          resolvable: true,
+          resolved,
+          resolved_by: resolved ? { username: BOT } : null,
+        },
+      ],
+    });
+    const system = (id: string, note: number, body: string) => ({
+      id,
+      individual_note: true,
+      notes: [
+        {
+          id: note,
+          type: null,
+          body,
+          author: { username: "owner" },
+          system: true,
+          noteable_type: "MergeRequest",
+          resolvable: false,
+        },
+      ],
+    });
+    const { client: c } = client({
+      [`GET ${MR}/discussions`]: [
+        summary("a".repeat(40), 501, "1001", true),
+        system(
+          "b".repeat(40),
+          502,
+          `added 1 commit\n\n<ul><li>${HEAD.slice(0, 8)} - fix</li></ul>`,
+        ),
+        summary("c".repeat(40), 503, "1002", false),
+        system("d".repeat(40), 504, "resolved all threads"),
+      ],
+      "GET /api/v4/user": { id: 7, username: BOT, bot: true },
+    });
+    const threads = await c.listThreads(22);
+    expect(threads.map((t) => [t.id, t.state, t.properties])).toEqual([
+      [501, "resolved", { "arkwarden.findingsGate": "1001" }],
+      [503, "open", { "arkwarden.findingsGate": "1002" }],
+    ]);
+  });
+
+  it("creates a thread and resolves it by the discussion id the create returned", async () => {
+    const { client: c, calls } = client({
+      [`POST ${MR}/discussions`]: {
+        id: "e".repeat(40),
+        individual_note: false,
+        notes: [
+          {
+            id: 505,
+            type: "DiscussionNote",
+            body: "x",
+            author: { username: BOT },
+            system: false,
+            resolvable: true,
+            resolved: false,
+          },
+        ],
+      },
+      [`PUT ${MR}/discussions/${"e".repeat(40)}`]: { id: "e".repeat(40) },
+    });
+    const id = await c.createThread(22, { body: "x", properties: { k: "v" } });
+    expect(id).toBe(505);
+    await c.setThreadResolved(22, id, true);
+    expect(calls.map((x) => `${x.method} ${x.path}`)).toEqual([
+      `POST ${MR}/discussions`,
+      `PUT ${MR}/discussions/${"e".repeat(40)}`,
+    ]);
   });
 });

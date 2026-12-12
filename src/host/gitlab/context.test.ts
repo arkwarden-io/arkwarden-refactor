@@ -150,4 +150,24 @@ describe("gitlabCiContext", () => {
     expect(() => gitlabCiContext({ ...MR, CI_MERGE_REQUEST_IID: "abc" })).toThrow(/not a number/);
     expect(() => gitlabCiContext({ ...MR, CI_PROJECT_PATH: "infra" })).toThrow(/namespace/);
   });
+
+  it("takes the commit from CI_COMMIT_SHA in a detached pipeline, where GitLab.com sets the source branch SHA empty", () => {
+    // as a GitLab.com shared runner set them on a merge request pipeline, 2026-12-12 (scrubbed)
+    const live = {
+      ...MR,
+      CI: "true",
+      CI_MERGE_REQUEST_EVENT_TYPE: "detached",
+      CI_MERGE_REQUEST_SOURCE_BRANCH_SHA: "",
+      CI_MERGE_REQUEST_TARGET_BRANCH_SHA: "",
+      CI_MERGE_REQUEST_DIFF_BASE_SHA: "b".repeat(40),
+      CI_COMMIT_BRANCH: undefined,
+    };
+    expect(gitlabCiContext(live).pullRequest).toEqual({
+      number: 22,
+      baseRef: "main",
+      headRef: "feature",
+      headSha: "a".repeat(40),
+      isFork: false,
+    });
+  });
 });

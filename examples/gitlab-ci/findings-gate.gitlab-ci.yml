@@ -21,7 +21,8 @@
 # plan-only cloud credential behind a protected environment, and judge the plan in a job with no
 # credential (`plan-preflight`, `plan-bundle`, `plan-verdict`). See the end of this file.
 #
-# Not yet run against a live GitLab project: treat this as a first version.
+# The findings gate has run against a live GitLab.com project on its shared runners. The opt-in plan
+# and verdict jobs have not run live yet.
 
 arkwarden-findings-gate:
   # Debian has Python for Checkov. Pin the image by digest in your copy.
@@ -46,7 +47,8 @@ arkwarden-findings-gate:
     - |
       set -euo pipefail
       apt-get update -qq
-      apt-get install -y -qq --no-install-recommends unzip python3-venv
+      # sudo and iproute2: the sandbox that runs `terraform validate` and the scanners (below).
+      apt-get install -y -qq --no-install-recommends unzip python3-venv sudo iproute2
       tmp="$(mktemp -d)"
       cd "$tmp"
       curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
@@ -59,7 +61,13 @@ arkwarden-findings-gate:
       /opt/checkov/bin/pip install --quiet "checkov==${CHECKOV_VERSION}"
       ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
       npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+      # The job runs as root, and the sandbox refuses root: a root command could undo its seals. So
+      # the scan runs as the image's `node` user, which owns the checkout and may use sudo to
+      # build the sandbox, as on a GitHub-hosted runner.
+      echo 'node ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/arkwarden
+      chmod 0440 /etc/sudoers.d/arkwarden
       cd "$CI_PROJECT_DIR"
+      chown -R node:node "$CI_PROJECT_DIR"
   script:
     # ARKWARDEN_GITLAB_TOKEN is read from the CI/CD variable of the same name. CI_JOB_TOKEN is not
     # used: it cannot post merge request notes. A merge request from a fork gets no variable and
@@ -71,7 +79,9 @@ arkwarden-findings-gate:
     # merge request nothing it lacks already: a merge request pipeline runs the .gitlab-ci.yml of
     # its source branch (a fork's, for a fork). Waivers in .arkwarden.yml still come from the
     # target branch.
-    - akw assess "$CI_PROJECT_DIR" --trust-tree --tools-enabled none,trivy,checkov --report-to gitlab
+    #
+    # As root, Terraform validation and Checkov are not run and the job exits 2 (inconclusive).
+    - setpriv --reuid=node --regid=node --init-groups env HOME=/home/node akw assess "$CI_PROJECT_DIR" --trust-tree --tools-enabled none,trivy,checkov --report-to gitlab
   artifacts:
     # `always`: a failed gate is the case the report is for.
     when: always
