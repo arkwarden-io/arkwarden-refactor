@@ -401,9 +401,6 @@ export async function checkoutPrBranch(
 ): Promise<{ hookWarning?: string | undefined }> {
   const { octokit, owner, name, gitToken, toolState, beforeSha } = params;
   const writer = writerOf({ octokit, repo: { owner, name } });
-  if (!writer.capabilities.pullRequestHeadRef) {
-    throw new Error(`Checking out a pull request is not supported on ${writer.host} yet.`);
-  }
   log.info(`» checking out PR #${pr.number}...`);
 
   // SECURITY: PR ref names come from GitHub and are attacker-controlled on
@@ -426,6 +423,21 @@ export async function checkoutPrBranch(
   cleanupStaleGitLocks();
 
   const isFork = pr.headRepoFullName !== pr.baseRepoFullName;
+  // where the PR's head is fetched from: the host's head ref (`pull/<n>/head` on GitHub,
+  // `refs/merge-requests/<n>/head` on GitLab), or, on a host that has none (Azure Repos keeps only
+  // `refs/pull/<n>/merge`), the source branch itself. A fork's source branch is not in this
+  // repository, and fetching the fork has no reviewed path here, so that case is refused.
+  if (!writer.capabilities.pullRequestHeadRef && isFork) {
+    throw new Error(
+      `Checking out pull request #${pr.number} from a fork is not supported on ${writer.host}: the host has no head ref for it.`,
+    );
+  }
+  const headSource = (into?: string): string => {
+    if (writer.capabilities.pullRequestHeadRef)
+      return writer.fetchPullRequestRefspec(pr.number, into);
+    const branch = `refs/heads/${pr.headRef}`;
+    return into === undefined ? branch : `+${branch}:${into}`;
+  };
   // from here the working tree holds a fork's code. It is read, never executed:
   // terraform init/validate/plan load the tree's provider plugins (see treeTrust.ts).
   if (isFork) {
@@ -519,7 +531,7 @@ export async function checkoutPrBranch(
               "--no-tags",
               ...depthArgs(isShallow, sizing?.headDepth),
               "origin",
-              writer.fetchPullRequestRefspec(pr.number, localBranch),
+              headSource(localBranch),
             ],
             { token: gitToken },
             `PR #${pr.number}`,
@@ -612,13 +624,7 @@ export async function checkoutPrBranch(
       // bare `origin` deepens `origin/<base>` and leaves the PR's own tip where it was
       await $git(
         "fetch",
-        [
-          `--deepen=${FALLBACK_DEEPEN}`,
-          "--no-tags",
-          "origin",
-          pr.baseRef,
-          writer.fetchPullRequestRefspec(pr.number),
-        ],
+        [`--deepen=${FALLBACK_DEEPEN}`, "--no-tags", "origin", pr.baseRef, headSource()],
         { token: gitToken },
       );
     }

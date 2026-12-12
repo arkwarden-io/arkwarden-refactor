@@ -195,3 +195,39 @@ describe("run – failure reporting", () => {
     expect(core.setFailed).toHaveBeenCalledWith("no app key");
   });
 });
+
+describe("run – refuses to start the agent runtime on another CI", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  for (const [host, name, value] of [
+    ["azure-devops", "TF_BUILD", "True"],
+    ["gitlab", "GITLAB_CI", "true"],
+    ["bitbucket", "BITBUCKET_PIPELINE_UUID", "{1}"],
+  ] as const) {
+    it(`on ${host}, before main runs`, async () => {
+      vi.stubEnv("GITHUB_ACTIONS", "");
+      vi.stubEnv(name, value);
+
+      await gha.run([]);
+
+      expect(main).not.toHaveBeenCalled();
+      expect(core.setFailed).toHaveBeenCalledWith(
+        expect.stringMatching(new RegExp(`GitHub Actions only: on ${host} .* refused`)),
+      );
+    });
+  }
+
+  it("still runs on GitHub Actions and off CI", async () => {
+    vi.stubEnv("TF_BUILD", "");
+    vi.stubEnv("GITLAB_CI", "");
+    vi.stubEnv("BITBUCKET_PIPELINE_UUID", "");
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    await gha.run([]);
+    vi.stubEnv("GITHUB_ACTIONS", "");
+    await gha.run([]);
+    expect(main).toHaveBeenCalledTimes(2);
+    expect(core.setFailed).not.toHaveBeenCalled();
+  });
+});
