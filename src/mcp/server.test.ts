@@ -2,6 +2,8 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { FastMCP } from "fastmcp";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { SUBAGENT_GIT_SUBCOMMANDS } from "#app/agents/gateCore";
+import { NOSHELL_ALLOWED_SUBCOMMANDS } from "#app/mcp/git";
 import {
   orchestratorToolNames,
   startMcpHttpServer,
@@ -208,7 +210,7 @@ describe("subagentDeniedToolNames", () => {
     "select_mode",
     "set_output",
     // not marked mutating, but a command can write the checkout and the gate cannot tell which
-    // do: subagents read with read, grep, glob and the git tool.
+    // do: subagents read with read, grep, glob and the git tool's read-only subcommands.
     "shell",
     "start_dependency_installation",
     // writes cost.md into the working tree (part of the PR diff) — orchestrator-only.
@@ -232,6 +234,36 @@ describe("subagentDeniedToolNames", () => {
       properties: { v: { type: "string" } },
     });
     expect([...denied].sort()).toEqual(EXPECTED_DENIED);
+  });
+
+  it("leaves the git tool to subagents only for subcommands that read", () => {
+    // the tool is not in the deny set (a subagent reads history with it); the gate refuses
+    // every subcommand outside SUBAGENT_GIT_SUBCOMMANDS instead (gateAdapters.test.ts)
+    const denied = subagentDeniedToolNames(makeCtx({ trigger: "unknown", shell: "restricted" }));
+    expect(denied).not.toContain("git");
+    for (const sub of SUBAGENT_GIT_SUBCOMMANDS) expect(NOSHELL_ALLOWED_SUBCOMMANDS).toContain(sub);
+    for (const sub of [
+      "add",
+      "rm",
+      "mv",
+      "restore",
+      "reset",
+      "clean",
+      "checkout",
+      "switch",
+      "branch",
+      "commit",
+      "merge",
+      "cherry-pick",
+      "revert",
+      "stash",
+      "tag",
+      "apply",
+      "format-patch",
+      "reflog",
+    ]) {
+      expect(SUBAGENT_GIT_SUBCOMMANDS).not.toContain(sub);
+    }
   });
 
   // Verbs that name a state change. A tool called `create_…` / `push_…` /

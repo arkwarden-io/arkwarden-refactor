@@ -1,12 +1,14 @@
 import { type } from "arktype";
 import { refreshWritePolicy } from "#app/agents/writePolicy";
 import { formatMcpToolRef } from "#app/external";
+import { isGuardedModeName } from "#app/mcp/guardrails/paths";
 import { isTargetInScope, scopedTarget } from "#app/mcp/scope";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
-import { type AssembledPrompt, assemblePrompt, type Mode } from "#app/modes";
+import { type AssembledPrompt, assemblePrompt, type Mode, NON_COMMITTING_MODES } from "#app/modes";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { liveEnv } from "#app/utils/processEnv";
 
 const SelectModeParams = type({
   mode: type.string.describe(
@@ -16,6 +18,52 @@ const SelectModeParams = type({
     "optional issue number; when provided with Plan mode, used to look up an existing plan comment for this issue (edit vs create)",
   ),
 });
+
+/** Dispatched events that are a person asking for the run: their own words, or a deliberate
+ *  request (assigning the issue, implementing a plan, fixing a review). */
+const HUMAN_COMMAND_TRIGGERS: ReadonlySet<string> = new Set([
+  "issue_comment_created",
+  "pull_request_review_comment_created",
+  "pull_request_review_submitted",
+  "issues_assigned",
+  "workflow_dispatch",
+  "fix_review",
+  "implement_plan",
+]);
+
+/** The same, for a workflow the Action runs in directly (its own `GITHUB_EVENT_NAME`). */
+const HUMAN_COMMAND_EVENTS: ReadonlySet<string> = new Set([
+  "issue_comment",
+  "pull_request_review_comment",
+  "pull_request_review",
+  "workflow_dispatch",
+]);
+
+/** Whether a person started this run by asking for it, rather than an event (a push, a schedule,
+ *  a PR opening) or a bot. */
+function isHumanCommand(
+  payload: Pick<ToolContext["payload"], "event" | "triggerer">,
+  env: NodeJS.ProcessEnv = liveEnv(),
+): boolean {
+  const triggerer = payload.triggerer;
+  if (!triggerer || triggerer.endsWith("[bot]")) return false;
+  const trigger = payload.event.trigger;
+  if (trigger !== "unknown") return HUMAN_COMMAND_TRIGGERS.has(trigger);
+  const eventName = env.GITHUB_EVENT_NAME?.trim();
+  return eventName !== undefined && HUMAN_COMMAND_EVENTS.has(eventName);
+}
+
+/**
+ * The modes `select_mode` offers. A committing mode outside the path, branch and tag guardrails
+ * (Build, Fix, Task, ResolveConflicts, AddressReviews, any custom mode) does whatever its prompt
+ * says with the run's push token, so it is offered only when the workflow pinned it or a person
+ * asked for the run. An unpinned run an event started on its own keeps the guarded and the
+ * read-only modes: whatever text it reads cannot talk it into an unguarded push.
+ */
+function selectableModes(ctx: Pick<ToolContext, "modes" | "payload">): Mode[] {
+  if (ctx.payload.mode || isHumanCommand(ctx.payload)) return ctx.modes;
+  return ctx.modes.filter((m) => NON_COMMITTING_MODES.has(m.name) || isGuardedModeName(m.name));
+}
 
 function resolveMode(modes: Mode[], modeName: string): Mode | null {
   return modes.find((m) => m.name.toLowerCase() === modeName.toLowerCase()) ?? null;
@@ -130,12 +178,13 @@ export function SelectModeTool(ctx: ToolContext) {
       const modeName = params.mode;
 
       const selectedMode = resolveMode(ctx.modes, modeName);
+      const selectable = selectableModes(ctx);
+      const availableModes = selectable.map((m) => m.name).join(", ");
 
       if (!selectedMode) {
-        const availableModes = ctx.modes.map((m) => m.name).join(", ");
         return {
           error: `mode "${modeName}" not found. available modes: ${availableModes}`,
-          availableModes: ctx.modes.map((m) => ({
+          availableModes: selectable.map((m) => ({
             name: m.name,
             description: m.description,
           })),
@@ -153,6 +202,12 @@ export function SelectModeTool(ctx: ToolContext) {
         return {
           error: `this run is pinned to "${pinnedMode}" mode by the workflow; "${selectedMode.name}" cannot be selected. call select_mode with mode: "${pinnedMode}".`,
           pinnedMode,
+        };
+      }
+
+      if (!selectable.includes(selectedMode)) {
+        return {
+          error: `mode "${selectedMode.name}" is not available on this run: it commits outside the path and branch guardrails, and this run was neither pinned to it by the workflow nor asked for by a person. available modes: ${availableModes}`,
         };
       }
 

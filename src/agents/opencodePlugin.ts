@@ -231,7 +231,7 @@ export default async function arkwardenSubagentGatePlugin() {
           // unknown shape would break the run outright.
           event = { ...base, kind: "write", isSubagent, ...writeTargetsOf(output?.args) };
         } else {
-          event = { ...base, kind: "tool", isSubagent };
+          event = { ...base, kind: "tool", isSubagent, input: output?.args };
         }
       }
       const settled = settleGateDecision(gate.beforeTool(event as never));

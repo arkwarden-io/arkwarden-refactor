@@ -1,5 +1,5 @@
 import { errorMessageOr } from "@arkwarden/core/errors";
-import { parseRetryAfter, retry } from "@arkwarden/core/retry";
+import { isTransientServerError, parseRetryAfter, retry } from "@arkwarden/core/retry";
 import { PRODUCT_NAME, TOKEN_PREFIX } from "#app/brand";
 import type { PushPermission, ShellPermission } from "#app/external";
 import { log } from "#app/utils/cli";
@@ -420,14 +420,22 @@ export async function fetchRunContext(params: {
           });
           if (res.status >= 500 || res.status === 429) {
             const error = new Error(`run-context HTTP ${res.status}`) as Error & {
+              status: number;
               retryAfterMs?: number | undefined;
             };
+            error.status = res.status;
             error.retryAfterMs = parseRetryAfter(res.headers?.get?.("retry-after"));
             throw error;
           }
           return res;
         },
-        { delaysMs: RUN_CONTEXT_RETRY_DELAYS_MS, label: "run-context" },
+        {
+          delaysMs: RUN_CONTEXT_RETRY_DELAYS_MS,
+          label: "run-context",
+          // every status thrown above (a bare 500 included), and a dropped connection
+          shouldRetry: (error) =>
+            (error as { status?: number }).status === 429 || isTransientServerError(error),
+        },
       );
     } catch (err) {
       return fellBackToDefaults(errorMessageOr(err, "request failed"), true);

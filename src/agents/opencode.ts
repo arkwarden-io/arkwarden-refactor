@@ -122,6 +122,7 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import type { ToolState } from "#app/toolState";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { installCodexAuth } from "#app/utils/agent/codexHome";
@@ -1671,6 +1672,8 @@ export const opencode = agent({
         "*": "allow",
         ...GIT_NATIVE_READ_DENY_OPENCODE,
         ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
+        // the git askpass scripts: each holds the port and live code that fetch the token
+        [`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]: "deny",
       },
       // `edit` is opencode's one write permission (edit, write, patch, multiedit), so
       // the runner files ($GITHUB_ENV, $GITHUB_PATH) and state get the same denies
@@ -1679,6 +1682,7 @@ export const opencode = agent({
         ...GIT_NATIVE_WRITE_DENY_OPENCODE,
         ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
         ...engineOwnedEditDenyOpencode(ownedPaths),
+        [`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]: "deny",
       },
     });
 

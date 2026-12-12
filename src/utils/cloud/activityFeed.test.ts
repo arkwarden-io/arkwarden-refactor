@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activityRunId,
   emitActivity,
+  emitTerminalActivity,
   MAX_EVENTS,
   resetActivityFeed,
 } from "#app/utils/cloud/activityFeed";
@@ -151,5 +152,47 @@ describe("emitActivity", () => {
   it("truncates an over-long message rather than dropping the event", () => {
     emitActivity(target, { phase: "progress", message: "x".repeat(5000) });
     expect(lastBody().events[0]?.message.length).toBe(2000);
+  });
+});
+
+// The terminal event decides whether the post hook stands down, so it is the one event that is
+// awaited: it counts as delivered only on an accepted response, after one retry at the same seq.
+describe("emitTerminalActivity", () => {
+  const completed = { phase: "completed", message: "done" } as const;
+
+  it("reports delivery when the Cloud accepts the event", async () => {
+    await expect(emitTerminalActivity(target, completed)).resolves.toBe(true);
+    expect(posted).toHaveBeenCalledTimes(1);
+    expect(lastBody().events[0]).toMatchObject({ seq: 0, phase: "completed" });
+  });
+
+  it("retries once at the same seq after a rejected request, then reports delivery", async () => {
+    emitActivity(target, { phase: "progress", message: "working" });
+    posted.mockRejectedValueOnce(new Error("ECONNRESET"));
+
+    await expect(emitTerminalActivity(target, completed)).resolves.toBe(true);
+
+    const seqs = posted.mock.calls.map(
+      ([req]) => (req.json as ReturnType<typeof lastBody>).events[0]?.seq,
+    );
+    expect(seqs).toEqual([0, 1, 1]);
+  });
+
+  it.each([
+    ["a 5xx answer", () => posted.mockResolvedValue(new Response(null, { status: 503 }))],
+    ["a rejected request", () => posted.mockRejectedValue(new Error("fetch failed"))],
+  ])("reports no delivery when the retry also fails: %s", async (_label, arrange) => {
+    arrange();
+    await expect(emitTerminalActivity(target, { phase: "failed", message: "boom" })).resolves.toBe(
+      false,
+    );
+    expect(posted).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports no delivery when there is nothing to send to", async () => {
+    await expect(emitTerminalActivity({ ...target, apiToken: null }, completed)).resolves.toBe(
+      false,
+    );
+    expect(posted).not.toHaveBeenCalled();
   });
 });

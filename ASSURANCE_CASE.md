@@ -77,7 +77,9 @@ itself is not claimed to be preventable.
    tool to reach for, however convincing the text.
    The shell tool carries no `mutates` flag, because the gate cannot tell which commands write the
    checkout, so the same function denies it to read-only subagents by name; they read through the
-   native read, grep and glob tools and the read-only `git` tool.
+   native read, grep and glob tools and the `git` tool, which the same gate limits to its
+   read-only subcommands (`status`, `log`, `diff`, `show` and the like) for a subagent: `reset`,
+   `clean`, `rm`, `commit` and every other subcommand that changes the tree or history are refused.
 2. **Deterministic.** Externally-authored short text is stripped of Markdown and HTML control
    structure as it enters the data model, in
    [`src/mcp/untrustedContent.ts`](src/mcp/untrustedContent.ts). This removes a class outright:

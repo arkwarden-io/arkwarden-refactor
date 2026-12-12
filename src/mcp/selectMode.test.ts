@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SelectModeTool } from "#app/mcp/selectMode";
 import type { ToolContext } from "#app/mcp/server";
 import type { Mode } from "#app/modes";
@@ -33,12 +33,21 @@ function makeCtx(overrides?: {
   modeInstructions?: Record<string, string>;
   issueNumber?: number;
   githubInstallationToken?: string;
+  trigger?: string;
+  triggerer?: string | undefined;
 }): { ctx: ToolContext; toolState: ToolState } {
   const toolState = { ...overrides?.toolState } as ToolState;
   const ctx = {
     agentId: "claude",
     repo: { owner: "octo", name: "repo" },
-    payload: { event: { issue_number: overrides?.issueNumber } },
+    // a person's comment by default: every mode is open to it
+    payload: {
+      event: {
+        trigger: overrides?.trigger ?? "issue_comment_created",
+        issue_number: overrides?.issueNumber,
+      },
+      triggerer: overrides && "triggerer" in overrides ? overrides.triggerer : "octocat",
+    },
     modes: MODES,
     modeInstructions: overrides?.modeInstructions ?? {},
     toolState,
@@ -75,6 +84,79 @@ describe("SelectModeTool", () => {
     const accepted = await runTool(SelectModeTool(ctx), { mode: "plan" });
     expect(accepted.content[0].text).not.toContain("pinned to");
     expect(toolState.selectedMode).toBe("Plan");
+  });
+
+  // the committing modes outside the path, branch and tag guardrails (Build, Fix and the like)
+  // are for a run the workflow pinned to them or a person asked for; an unpinned run that an
+  // event started on its own may pick only the guarded or the read-only modes
+  describe("an unpinned run nobody asked for in words", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each([
+      "pull_request_opened",
+      "pull_request_synchronize",
+      "check_suite_completed",
+      "issues_opened",
+      "issues_labeled",
+    ])("drops the unguarded committing modes on %s", async (trigger) => {
+      const { ctx, toolState } = makeCtx({ trigger });
+      for (const mode of ["Build", "Fix"]) {
+        const refused = await runTool(SelectModeTool(ctx), { mode });
+        expect(refused.content[0].text).toContain("not available on this run");
+        expect(refused.content[0].text).toContain(
+          "Plan, Review, IncrementalReview, TerraformCodeReview",
+        );
+        expect(toolState.selectedMode).toBeUndefined();
+      }
+      await runTool(SelectModeTool(ctx), { mode: "Review" });
+      expect(toolState.selectedMode).toBe("Review");
+    });
+
+    it("leaves them out of the list an unknown mode is answered with", async () => {
+      const { ctx } = makeCtx({ trigger: "pull_request_opened" });
+      const result = await runTool(SelectModeTool(ctx), { mode: "Nonsense" });
+      expect(result.content[0].text).toContain(
+        "available modes: Plan, Review, IncrementalReview, TerraformCodeReview",
+      );
+      expect(result.content[0].text).not.toMatch(/available modes:[^\n]*Build/);
+    });
+
+    it("drops them on a workflow's own event (schedule, push) and on a bot's comment", async () => {
+      vi.stubEnv("GITHUB_EVENT_NAME", "schedule");
+      const scheduled = makeCtx({ trigger: "unknown" });
+      expect(
+        (await runTool(SelectModeTool(scheduled.ctx), { mode: "Build" })).content[0].text,
+      ).toContain("not available on this run");
+      const bot = makeCtx({ trigger: "issue_comment_created", triggerer: "renovate[bot]" });
+      expect((await runTool(SelectModeTool(bot.ctx), { mode: "Build" })).content[0].text).toContain(
+        "not available on this run",
+      );
+    });
+
+    it.each([
+      "issue_comment_created",
+      "pull_request_review_comment_created",
+      "workflow_dispatch",
+      "implement_plan",
+    ])("keeps them for a person's command (%s)", async (trigger) => {
+      const { ctx, toolState } = makeCtx({ trigger });
+      await runTool(SelectModeTool(ctx), { mode: "Build" });
+      expect(toolState.selectedMode).toBe("Build");
+    });
+
+    it("keeps them for a person who started the workflow by hand", async () => {
+      vi.stubEnv("GITHUB_EVENT_NAME", "workflow_dispatch");
+      const { ctx, toolState } = makeCtx({ trigger: "unknown" });
+      await runTool(SelectModeTool(ctx), { mode: "Build" });
+      expect(toolState.selectedMode).toBe("Build");
+    });
+
+    it("keeps a mode the workflow pinned", async () => {
+      const { ctx, toolState } = makeCtx({ trigger: "pull_request_opened" });
+      (ctx.payload as { mode?: string }).mode = "Fix";
+      await runTool(SelectModeTool(ctx), { mode: "Fix" });
+      expect(toolState.selectedMode).toBe("Fix");
+    });
   });
 
   it("rejects a second selection once a mode is chosen", async () => {

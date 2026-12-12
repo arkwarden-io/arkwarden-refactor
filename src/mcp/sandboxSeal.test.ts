@@ -16,9 +16,12 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EVIDENCE_FILE, LEARNINGS_FILE, SUMMARY_FILE } from "#app/brand";
 import {
+  ASKPASS_DIR_PREFIX,
   actionRootDirs,
   configSealPaths,
   harnessAssets,
+  harnessPrivateDirs,
+  hideCommands,
   homeSealCommands,
   mkdirWithin,
   prepareConfigSeal,
@@ -294,6 +297,33 @@ describe("harnessAssets", () => {
 
   it("yields nothing for a temp dir that does not exist", () => {
     expect(harnessAssets(join(tempDir, "missing"))).toEqual([]);
+  });
+});
+
+describe("harnessPrivateDirs and hideCommands", () => {
+  let tempDir: string;
+  beforeEach(() => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "iw-private-")));
+  });
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("finds the askpass directories, and nothing else, under the temp dir", () => {
+    const askpass = mkdtempSync(join(tempDir, ASKPASS_DIR_PREFIX));
+    mkdirSync(join(tempDir, "arkwarden-other"));
+    writeFileSync(join(tempDir, `${ASKPASS_DIR_PREFIX}file`), "x");
+    expect(harnessPrivateDirs(tempDir)).toEqual([askpass]);
+    expect(harnessPrivateDirs(join(tempDir, "missing"))).toEqual([]);
+  });
+
+  it("covers each directory with an empty tmpfs and fails the launch when it cannot", () => {
+    const script = hideCommands(["/tmp/run/arkwarden-askpass-ab", "relative"], "/usr/bin/mount");
+    expect(script).toBe(
+      "[ ! -d '/tmp/run/arkwarden-askpass-ab' ] || '/usr/bin/mount' -t tmpfs tmpfs '/tmp/run/arkwarden-askpass-ab' 2>/dev/null || " +
+        "{ echo 'the sandbox could not hide /tmp/run/arkwarden-askpass-ab, so the shell was not started' >&2; exit 125; };",
+    );
+    expect(hideCommands([], "/usr/bin/mount")).toBe("");
   });
 });
 

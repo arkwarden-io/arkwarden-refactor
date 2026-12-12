@@ -195,6 +195,14 @@ pin registers every tool, because the choice has not been made yet. The pin is e
 `select_mode` refuses any other mode on a pinned run rather than hand the agent a playbook whose
 tools were never registered.
 
+A run without a pin that no person asked for (a pull request opening or update, a push, a
+schedule, a check suite, an issue opened or labelled, a bot's comment) is not offered the
+committing modes outside the path and branch guardrails: Build, Fix, Task, ResolveConflicts,
+AddressReviews and any custom mode. `select_mode` refuses them and the run keeps the guarded and
+read-only modes, so text it reads cannot talk it into an unguarded push. To use one of them on
+such a trigger, pin it with the `mode` input; a comment, a review, an assignment or a manual
+dispatch by a person is offered every mode.
+
 ## Subagent limits
 
 On the Claude Code harness the orchestrator can delegate to parallel subagents, and how many it

@@ -322,7 +322,8 @@ const SHELL_TOOL_NAME = "shell";
 export function subagentDeniedToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
   // The shell is denied too though it carries no `mutates` flag: whether a command writes is
   // not something the gate can see, and the checkout is writable from it. A subagent reads with
-  // the native read, grep and glob tools and the `git` tool, none of which write.
+  // the native read, grep and glob tools and the `git` tool, which the gate limits to its
+  // read-only subcommands for a subagent (SUBAGENT_GIT_SUBCOMMANDS in agents/gateCore.ts).
   const names = buildOrchestratorTools(ctx, outputSchema)
     .filter((t) => t.mutates || t.name === SHELL_TOOL_NAME)
     .map((t) => t.name);

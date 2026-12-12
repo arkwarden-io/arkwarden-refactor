@@ -23,6 +23,8 @@ import {
   actionRootDirs,
   configSealPaths,
   harnessAssets,
+  harnessPrivateDirs,
+  hideCommands,
   homeSealCommands,
   prepareConfigSeal,
   privateHomeCommands,
@@ -500,6 +502,9 @@ function buildFsMounts(repoDir: string, bins: { mount: string }): string {
     `${mount} -t tmpfs tmpfs /var/lib/arkwarden 2>/dev/null;`,
     `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && ${mount} -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
     sealCommands(sealed, bins.mount),
+    // the git askpass scripts carry a live token code: hidden, not just read-only (see
+    // harnessPrivateDirs); the engine's git runs outside this namespace and still reads them
+    tempDir ? hideCommands(harnessPrivateDirs(tempDir), bins.mount) : "",
     // after the seals, so the read-only mounts below the home survive in its copy
     homeSealCommands(runnerEnv.HOME, workspaces, bins.mount),
     // after the home, so the covers sit on top of its mounts (workspaceCredentials.ts)

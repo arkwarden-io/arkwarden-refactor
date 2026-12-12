@@ -1,12 +1,14 @@
 // changes to tool permissions should be reflected in docs/tools.md
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
 import { setGitAuthServer } from "@arkwarden/ci/gitAuth";
 import { startGitAuthServer } from "@arkwarden/ci/gitAuthServer";
 import { errorMessage } from "@arkwarden/core/errors";
 import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { PRODUCT_SLUG } from "#app/brand";
 import { operatorAllowsWorkflowPaths } from "#app/mcp/guardrails/paths";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
@@ -23,7 +25,7 @@ import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
 import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
 import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
-import { emitActivity } from "#app/utils/cloud/activityFeed";
+import { emitTerminalActivity } from "#app/utils/cloud/activityFeed";
 import { markRunTerminalReported } from "#app/utils/cloud/runTerminalStatus";
 import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { resolveBody } from "#app/utils/github/body";
@@ -210,7 +212,10 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       }
     }
 
-    await using gitAuthServer = await startGitAuthServer(tmpdir, { userAgent: PRODUCT_SLUG });
+    // the askpass scripts go in a directory of their own (0700, from mkdtemp): the agent's native
+    // tools are denied it and its shell sees an empty tmpfs there, since the temp dir is its HOME
+    const askpassDir = mkdtempSync(join(tmpdir, ASKPASS_DIR_PREFIX));
+    await using gitAuthServer = await startGitAuthServer(askpassDir, { userAgent: PRODUCT_SLUG });
     setGitAuthServer(gitAuthServer);
 
     // Phase 2 — model + auth routing, and the Vertex secret when the route
@@ -384,7 +389,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
 
     // Close the live trail with the verdict the job will actually have: a failed agent, a
     // failed delivery or a failed gate must not read "completed".
-    const closed = emitActivity(
+    const closed = await emitTerminalActivity(
       built.toolContext,
       final.success
         ? {
@@ -394,8 +399,8 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
         : { phase: "failed", message: final.error || "Agent execution failed" },
     );
     // The engine closed its own trail, so the post hook must not add a second,
-    // contradictory terminal line. An event that was never sent closed nothing.
-    if (closed !== null) markRunTerminalReported();
+    // contradictory terminal line. An event the Cloud did not accept closed nothing.
+    if (closed) markRunTerminalReported();
     return final;
   } catch (error) {
     // NOT `errorMessage()` from @arkwarden/core/errors: this string is
@@ -426,9 +431,9 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     // dashboard would show a run stuck mid-progress forever, which reads as
     // "still going" rather than "this failed" — the more misleading of the two.
     if (toolContext) {
-      const closed = emitActivity(toolContext, { phase: "failed", message });
-      // A handled failure whose terminal event went out IS a closed trail — the hook stands down.
-      if (closed !== null) markRunTerminalReported();
+      const closed = await emitTerminalActivity(toolContext, { phase: "failed", message });
+      // A handled failure whose terminal event was accepted IS a closed trail — the hook stands down.
+      if (closed) markRunTerminalReported();
     }
 
     // best-effort cleanup: review dispatch, summary persist, learnings persist.

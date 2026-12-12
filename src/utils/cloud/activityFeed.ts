@@ -14,8 +14,10 @@ import { redactSecrets } from "#app/utils/redact";
  *
  * THREE RULES, all of them about not harming the run:
  *
- * 1. **Fire-and-forget, always.** Nothing here is awaited by the caller and no
- *    failure propagates. A progress line is a VIEW of the run; the report is the
+ * 1. **Fire-and-forget, except the terminal event.** No progress line is awaited by
+ *    the caller and no failure propagates. The terminal event alone is awaited (briefly,
+ *    see {@link emitTerminalActivity}), because whether it arrived decides whether the
+ *    post hook closes the trail instead. A progress line is a VIEW of the run; the report is the
  *    record. A feed that could fail a customer's CI would be a downgrade over
  *    having no feed at all.
  * 2. **Bounded.** At most {@link MAX_EVENTS} events per run reach the wire, the last slot
@@ -90,6 +92,55 @@ export function emitActivity(
   target: ActivityFeedTarget,
   event: { phase: ActivityPhase; message: string },
 ): number | null {
+  const prepared = prepareEvent(target, event);
+  if (!prepared) return null;
+  void post(target, prepared.body).catch((error: unknown) => {
+    // Debug, not warn: a dropped progress line is not a problem the operator can
+    // or should act on, and a warning per event would drown the log it decorates.
+    log.debug(`» activity feed post failed (ignored): ${errorMessage(error)}`);
+  });
+  return prepared.seq;
+}
+
+/**
+ * Emit the run's terminal (`completed` / `failed`) event and wait for it. Unlike every other
+ * event, its delivery decides something: the post hook stands down only when the engine closed
+ * its own trail, so a POST that was merely attempted must not count. One retry at the same
+ * `seq` (the Cloud ignores a duplicate), then true only on an accepted response. Never throws.
+ */
+export async function emitTerminalActivity(
+  target: ActivityFeedTarget,
+  event: { phase: "completed" | "failed"; message: string },
+): Promise<boolean> {
+  const prepared = prepareEvent(target, event);
+  if (!prepared) return false;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await post(target, prepared.body);
+      if (res.ok) return true;
+      log.debug(`» terminal activity event got HTTP ${res.status} (attempt ${attempt}/2)`);
+    } catch (error) {
+      log.debug(`» terminal activity event failed (attempt ${attempt}/2): ${errorMessage(error)}`);
+    }
+  }
+  return false;
+}
+
+function post(target: ActivityFeedTarget, body: unknown): Promise<Response> {
+  return cloudRequest({
+    path: `/api/repo/${target.repo.owner}/${target.repo.name}/activity`,
+    method: "POST",
+    credential: target.apiToken ?? undefined,
+    json: body,
+    timeoutMs: TIMEOUT_MS,
+  });
+}
+
+/** The event's seq and wire body, or null when it is not to be sent at all. */
+function prepareEvent(
+  target: ActivityFeedTarget,
+  event: { phase: ActivityPhase; message: string },
+): { seq: number; body: unknown } | null {
   const externalRunId = activityRunId();
   if (!externalRunId || !target.apiToken) return null;
   // The last slot belongs to the terminal event: a run that spent the cap on progress lines
@@ -116,16 +167,5 @@ export function emitActivity(
       },
     ],
   };
-  void cloudRequest({
-    path: `/api/repo/${target.repo.owner}/${target.repo.name}/activity`,
-    method: "POST",
-    credential: target.apiToken,
-    json: body,
-    timeoutMs: TIMEOUT_MS,
-  }).catch((error: unknown) => {
-    // Debug, not warn: a dropped progress line is not a problem the operator can
-    // or should act on, and a warning per event would drown the log it decorates.
-    log.debug(`» activity feed post failed (ignored): ${errorMessage(error)}`);
-  });
-  return seq;
+  return { seq, body };
 }

@@ -104,7 +104,7 @@ becomes **mcp:** …) and each entry links its short commit SHA.
 The prefix **does** choose the version: `fix:` → patch, `feat:` → minor, and
 `feat!:` / `BREAKING CHANGE:` → major once past 1.0. While the version is still
 `0.x`, a breaking change bumps the **minor** instead (there is no major number to
-spend), which is why the docs tell consumers to pin `@v0.3` rather than `@v0`.
+spend), which is why the docs tell consumers to pin `@v0.1` rather than `@v0`.
 
 **Don't hand-edit the version in a feature PR.** release-please owns
 `package.json`'s `version`, `CHANGELOG.md` and `.release-please-manifest.json`;

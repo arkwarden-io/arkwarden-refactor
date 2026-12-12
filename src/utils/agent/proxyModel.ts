@@ -1,5 +1,5 @@
 import * as core from "@actions/core";
-import { parseRetryAfter, retry } from "@arkwarden/core/retry";
+import { isTransientServerError, parseRetryAfter, retry } from "@arkwarden/core/retry";
 import { resolveModelSlug } from "@arkwarden/models/catalog";
 import type { Agent } from "#app/agents/index";
 import { PRODUCT_NAME } from "#app/brand";
@@ -177,6 +177,11 @@ export function applyModelEnv(env: Record<string, string>): void {
 
 const MINT_RETRY_DELAYS_MS = [1_000, 3_000] as const;
 
+/** The mint answers retried. A 501 is not among them: it is the Cloud saying the managed proxy
+ *  is not set up or does not serve the model, which {@link classifyProxyMint} turns into the
+ *  documented fallback. */
+const MINT_RETRY_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
+
 /** Mint a managed-model proxy token from the Cloud. Never throws — network/parse
  *  failures classify as `transient` so the caller can fall back to the free model. */
 export async function mintProxyToken(opts: {
@@ -200,16 +205,25 @@ export async function mintProxyToken(opts: {
           },
           body: JSON.stringify(opts.model ? { model: opts.model } : {}),
         });
-        if (r.status >= 500 || r.status === 429) {
+        if (MINT_RETRY_STATUSES.has(r.status)) {
           const error = new Error(`proxy-token HTTP ${r.status}`) as Error & {
+            status: number;
             retryAfterMs?: number | undefined;
           };
+          error.status = r.status;
           error.retryAfterMs = parseRetryAfter(r.headers?.get?.("retry-after"));
           throw error;
         }
         return r;
       },
-      { delaysMs: opts.delaysMs ?? MINT_RETRY_DELAYS_MS, label: "proxy token" },
+      {
+        delaysMs: opts.delaysMs ?? MINT_RETRY_DELAYS_MS,
+        label: "proxy token",
+        // a status thrown above is one worth retrying; anything else thrown is the connection
+        shouldRetry: (error) =>
+          MINT_RETRY_STATUSES.has((error as { status?: number }).status ?? 0) ||
+          isTransientServerError(error),
+      },
     );
     // `code` is carried too: it is what separates the two 501s (see classifyProxyMint).
     let body: Parameters<typeof classifyProxyMint>[1] = null;

@@ -12,7 +12,7 @@ import {
 } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
-import { ARKWARDEN_CONFIG_FILENAMES } from "#app/utils/config/arkwardenConfig";
+import { ARKWARDEN_CONFIG_FILENAMES, readConfigFile } from "#app/utils/config/arkwardenConfig";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
 import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
 import { gateBase } from "#app/utils/config/gateBaseRef";
@@ -378,15 +378,16 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
   return { suppressions, warnings };
 }
 
+/**
+ * The `suppressions:` block of the first config file found under `cwd`. The file is read the way
+ * the run's config is ({@link readConfigFile}): a symlink, a non-regular file or an oversized one
+ * throws rather than reading as "no waivers".
+ */
 export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
   for (const name of ARKWARDEN_CONFIG_FILENAMES) {
-    let raw: string;
-    try {
-      raw = readFileSync(join(root, name), "utf-8");
-    } catch {
-      continue;
-    }
+    const raw = readConfigFile(join(root, name), name);
+    if (raw === null) continue;
     return parseSuppressionPolicy(raw, name.endsWith(".json") ? "json" : "yaml");
   }
   return { suppressions: [], warnings: [] };

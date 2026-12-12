@@ -122,6 +122,45 @@ export function harnessAssets(tempDir: string, fs: SealFs = realFs): string[] {
   return out;
 }
 
+/** The prefix of the private directory, under the run's temp dir, the git askpass server writes
+ *  its scripts into. */
+export const ASKPASS_DIR_PREFIX = `${PRODUCT_SLUG}-askpass-`;
+
+/**
+ * The harness's private directories under the run's temp dir (the git askpass server's), whose
+ * contents no sandboxed command may see: a script there embeds the port and the live code that
+ * fetch an installation token, and the agent runs as the same user, so mode 0700 does not keep
+ * it out. Read-only would not help either; {@link hideCommands} covers each with an empty tmpfs.
+ * The engine's own git runs outside the namespace and still finds the scripts.
+ */
+export function harnessPrivateDirs(tempDir: string, fs: SealFs = realFs): string[] {
+  let entries: Dirent[];
+  try {
+    entries = fs.readdir(tempDir);
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith(ASKPASS_DIR_PREFIX))
+    .map((entry) => join(tempDir, entry.name));
+}
+
+/** Root-side commands covering each of `dirs` that exists with an empty tmpfs; the launch fails
+ *  when one cannot be covered. */
+export function hideCommands(dirs: readonly string[], mount: string): string {
+  const m = shSingleQuote(mount);
+  return dirs
+    .filter((dir) => isAbsolute(dir))
+    .map((dir) => {
+      const q = shSingleQuote(dir);
+      const message = shSingleQuote(
+        `the sandbox could not hide ${dir}, so the shell was not started`,
+      );
+      return `[ ! -d ${q} ] || ${m} -t tmpfs tmpfs ${q} 2>/dev/null || { echo ${message} >&2; exit ${SEAL_FAILED_STATUS}; };`;
+    })
+    .join(" ");
+}
+
 /**
  * Create the harness's own files directly under `tempDir` (`names`, each carrying the
  * product prefix) as empty regular files, before ANY sandboxed command has run.
