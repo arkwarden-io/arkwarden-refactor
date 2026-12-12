@@ -12,6 +12,7 @@
     "src/agents/claudePretoolGate.ts",
     "src/mcp/guardrails.ts",
     "src/mcp/guardrails/*.ts",
+    "!src/**/*.test.ts",
     "src/mcp/comment.ts",
     "src/mcp/terraform/evidence.ts",
     "src/mcp/terraform/oscal.ts",
