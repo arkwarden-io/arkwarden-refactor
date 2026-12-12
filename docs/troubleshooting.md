@@ -27,6 +27,7 @@ include the log with secrets removed, the `mode`, and the Action version you pin
 | The agent's shell does not run, and the summary says why | The sandbox needs `unshare --net`, `ip` and `setpriv`. Some self-hosted runners do not have them. | Install them on the runner, or see `shell_network` in [Configuration](configuration.md). |
 | `signed evidence not uploaded: signing needs this job's GitHub OIDC identity (permissions: id-token: write), which this job does not hold` | Keyless signing is on, but this job has no OIDC identity. A job that redeemed a `claim:` token, or one with `GH_TOKEN` set, has none. | Use a single job with `id-token: write` and no `GH_TOKEN`, or sign with your own key. See [Signed evidence](../README.md#signed-evidence). |
 | `the evidence this run emitted is not signed or uploaded: set ARKWARDEN_KEYLESS_SIGNING=true` | The run wrote evidence but keyless signing is off. | Nothing is wrong. Set the variable to sign, or ignore it. |
+| `verify-evidence` exits 2: `refusing to verify without a pinned signer` | No `--fingerprint` was given. The signer pin is required. | Pass `--fingerprint <sha256>` with the key fingerprint the publisher gave you, or `--allow-unpinned` to accept the supplied key as it is (a warning says the signer was not checked). |
 | `verify-evidence` fails | You passed the wrong public key, or the file was edited after signing. | Check you are using the public half of the key that signed it, and the unedited file next to its `.sig`. |
 
 ## Why no PR was opened

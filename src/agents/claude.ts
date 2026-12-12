@@ -1642,8 +1642,9 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(runnerEnv.HOME),
-        // the runner's file commands and the `_actions` / `_tool` code later steps run
-        ...runnerWorkDirWriteDenyClaude(runnerEnv.RUNNER_TEMP),
+        // the runner's file commands, the `_actions` / `_tool` code later steps run, and the
+        // hosted runners' own tool cache, which is not the `_tool` sibling
+        ...runnerWorkDirWriteDenyClaude(runnerEnv.RUNNER_TEMP, runnerEnv.RUNNER_TOOL_CACHE),
         // the git askpass scripts: each holds the port and live code that fetch the token
         ...harnessPrivateDirDenyClaude(params.ctx.tmpdir, ASKPASS_DIR_PREFIX),
         // what the engine and the agent CLI run with the run's secrets: the hook and gate

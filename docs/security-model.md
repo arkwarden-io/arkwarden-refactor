@@ -119,7 +119,8 @@ warns. Prevention that holds is worth more than detection that sometimes fires.
 
 The compliance artefacts (`terraform_emit_evidence`, `terraform_emit_vex`) are signed with a detached
 **Ed25519** signature when `ARKWARDEN_SIGNING_KEY` is configured, and verifiable offline with
-`arkwarden-refactor verify-evidence <bundle> <sig> <pubkey>`. No key ⇒ the artefact records an explicit
+`arkwarden-refactor verify-evidence <bundle> <sig> <pubkey> --fingerprint <sha256>` (the pin is required;
+`--allow-unpinned` opts out with a warning). No key ⇒ the artefact records an explicit
 `"signature": null` — honesty over theatre. The key never appears in logs or subprocess
 environments (it matches the sensitive-name redaction and the default-deny env filter).
 

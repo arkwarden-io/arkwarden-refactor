@@ -1,11 +1,11 @@
 import { basename, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
-import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
+import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
@@ -124,7 +124,7 @@ function loadInventory(
   try {
     // an agent-supplied path is confined to the workspace; only the operator's
     // env var stays free (see the findings feed in the tool below).
-    file = param ? resolveWithinCwd(cwd, param) : (envPath as string);
+    file = param ? resolveWithinCwdKeepingName(cwd, param) : (envPath as string);
   } catch (error) {
     return { used: false, code: "iac_inventory_outside_workspace", reason: errorMessage(error) };
   }
@@ -265,7 +265,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       const feedInWorkspace = Boolean(path) || !envPath;
       try {
         feedPath = feedInWorkspace
-          ? resolveWithinCwd(cwd, path ?? "external-findings.json")
+          ? resolveWithinCwdKeepingName(cwd, path ?? "external-findings.json")
           : (envPath as string);
       } catch (error) {
         // A refused path is a named skip like every other unusable feed, not a

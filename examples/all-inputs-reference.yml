@@ -138,7 +138,8 @@ jobs:
           # runs in a separate credentials job and reaches this job as a bundle (ARKWARDEN_PLAN_BUNDLE_PATH below).
           # ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}  # sign evidence/VEX artefacts (detached Ed25519 .sig;
           #   base64-encoded PKCS#8 private-key PEM). Unset ⇒ artefacts record "signature": null. Verify offline with
-          #   `arkwarden-refactor verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+          #   `arkwarden-refactor verify-evidence <bundle> <bundle>.sig <pubkey.pem> --fingerprint <sha256>` (the pin is
+          #   required; `--allow-unpinned` verifies without one and warns).
 
           # ── zero-credential ingestion (read a file another tool produced) ─────
           # ARKWARDEN_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json  # a CSPM / external

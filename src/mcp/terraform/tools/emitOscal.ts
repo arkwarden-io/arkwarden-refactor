@@ -1,7 +1,7 @@
-import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import {
@@ -40,7 +40,7 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_evidence / terraform_emit_sarif).
-      const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_OSCAL_PATH);
+      const target = resolveWithinCwdKeepingName(cwd, output_path ?? DEFAULT_OSCAL_PATH);
       const gh = githubContext();
       const doc = buildOscalAssessmentResults({
         scorecard,
