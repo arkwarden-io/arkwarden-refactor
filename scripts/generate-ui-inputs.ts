@@ -114,7 +114,8 @@ export function resolveReleasedAction(
         stdio: ["ignore", "pipe", "ignore"],
       },
     ).trim();
-    if (/^[0-9a-f]{40}$/.test(commit)) return { version, commit };
+    // 40 hex digits for a SHA-1 repository, 64 for a SHA-256 one (this repository is SHA-256).
+    if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) return { version, commit };
   } catch {
     // fall through: the tag is not here
   }
