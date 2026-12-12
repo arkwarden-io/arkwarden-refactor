@@ -141,6 +141,14 @@ baseline from the target branch (`gateBase` in
 [`src/utils/config/gateBaseRef.ts`](src/utils/config/gateBaseRef.ts)). A target branch that cannot be
 read yields no waiver and no baseline, never the pull request's copy.
 
+This does not reach the pipeline file itself. An Azure DevOps pull request build runs the
+`azure-pipelines.yml` of the pull request, and a GitLab merge request pipeline runs the
+`.gitlab-ci.yml` of its source branch, so an author who edits that file decides what the gate runs
+and, on Azure DevOps, can post a passing status with the job token. The templates' `--trust-tree`
+adds nothing to that. The mitigation is branch policy that requires someone else to approve a change
+to the pipeline file; [`docs/azure-devops.md`](docs/azure-devops.md) and
+[`docs/gitlab.md`](docs/gitlab.md) name the settings.
+
 **What would have to fail.** A new gate-relevant key misclassified as cosmetic. Every config key
 must be placed in exactly one of the two lists — `baseRefConfig.test.ts` fails on a key that is in
 neither — but the choice of list is a human judgement no test checks.
@@ -354,9 +362,11 @@ someone could over-read the product.
   patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
   it is not claimed as a control until it has.
 - **We do not claim network containment of scanners.** See T5.
-- **We do not claim the Azure DevOps adapter has been verified live.** It has not yet run against
-  a live Azure DevOps organisation; only recorded payloads stand behind it (see
-  [`docs/azure-devops.md`](docs/azure-devops.md)). The controls described here were exercised on
+- **We do not claim the GitLab adapter has been verified live.** It has not yet run against a live
+  GitLab project; only recorded payloads stand behind it (see [`docs/gitlab.md`](docs/gitlab.md)).
+  The Azure DevOps findings gate has run end to end against one live organisation, with one
+  account; behaviour that needs a second identity (a pull request author other than the pipeline's
+  owner, a fork) was not exercised there. The other controls described here were exercised on
   GitHub.
 - **We do not claim the agent-hardening properties are test-protected.** Some — the pre-tool
   gate's `agent_id` ordering among them — are verified by reading the code, and no test fails if

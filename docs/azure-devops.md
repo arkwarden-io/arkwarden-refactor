@@ -24,8 +24,16 @@ next push. The agent modes (remediate, review, refactor and the rest) still run 
 | The gate fails | 1 | `failed` |
 | An enabled scanner did not run (not installed, unreadable output) | 2 | `error` |
 
-Pass `--allow-missing-scanners` to accept a missing scanner. It then counts as a pass and is named
-in the log.
+The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
+provider plugins the checked-out code names), and Terraform cannot be switched off, so every pull
+request would exit 2. With it, the tree's own `.trivyignore` and `.checkov.yaml` also apply. That
+gives a pull request nothing it lacks already: its build runs the pull request's own
+`azure-pipelines.yml` (see [Who controls the pipeline](#who-controls-the-pipeline)). Waivers in
+`.arkwarden.yml` still come from the target branch.
+
+The alternative, not recommended, is to drop `--trust-tree` and pass `--allow-missing-scanners`,
+which accepts a missing scanner: it then counts as a pass and is named in the log. The gate then
+passes without Terraform validation ever running.
 
 If the status cannot be posted, a passing scan exits 2, so the build fails rather than leaving a
 pull request that looks checked. A failing scan still exits 1.
@@ -77,14 +85,31 @@ with the same job token, so `fetchDepth: 1` and `persistCredentials: false` stay
 
 `arkwarden` is the `name:` of the gate step in the example.
 
+## Who controls the pipeline
+
+A pull request build runs the pipeline file as it is in the pull request: Azure Pipelines reads the
+pipeline's YAML file (`azure-pipelines.yml`, or wherever you put the template) from the merge of
+the source branch into the target branch, not from the target branch alone. So the author of a
+pull request from a branch in the same repository can edit the file in that pull request: remove
+the scan, change its flags, or post a passing `arkwarden/findings-gate` status with the job token,
+which is the Build Service identity the Status check policy authorises. Neither ArkWarden nor the
+policy can tell that build apart from an honest one.
+
+What closes the gap is review, enforced by branch policy on `main`:
+
+- **Require a minimum number of reviewers**, with **Prohibit the most recent pusher from approving
+  their own changes**, and under **When new changes are pushed** either **Require at least one
+  approval on the last iteration** or **Reset all code reviewer votes**. A change to the pipeline
+  file then cannot merge on its author's approval, or on an approval given before the change.
+- **Automatically included reviewers**, set to **Required**, listing the pipeline file (and any
+  template it uses) under the files that require them, so a named group approves every change to
+  it.
+
+With those on, an edited pipeline file can still post a passing status, but it cannot merge
+without someone else approving the edit.
+
 ## Limits
 
-- Without `--trust-tree`, `terraform validate` does not run (it executes provider plugins from the
-  checked-out code), and Terraform cannot be switched off, so the gate reports `inconclusive` and
-  exits 2 on every pull request. Either pass `--trust-tree` or accept the gap with
-  `--allow-missing-scanners`. `--trust-tree` also lets the tree's own `.trivyignore` and
-  `.checkov.yaml` apply. Weigh that knowing that a pull request build runs the pull request's own
-  `azure-pipelines.yml`, so its author can already change what the pipeline runs.
 - Findings appear in the summary thread, not as threads on each line.
 - Keyless (Sigstore) signing is not available on Azure DevOps: the pipeline's OIDC token cannot be
   issued for the `sigstore` audience. Use key-based signing.

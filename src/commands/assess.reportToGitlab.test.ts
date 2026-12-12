@@ -131,6 +131,16 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
     expect(report).toMatchObject({ verdict: "fail", posture: "action-required" });
   });
 
+  it("posts a summary with portable callouts and no GitHub-only fix command", async () => {
+    await expect(
+      runAssessCli({ args: [dir, "--report-to", "gitlab"], prog: "arkwarden-refactor" }),
+    ).rejects.toThrow("process.exit(1)");
+    const [report] = reportGateToGitLab.mock.calls[0] as unknown as [{ markdown: string }];
+    expect(report.markdown).toContain("> **Caution**");
+    expect(report.markdown).not.toContain("[!");
+    expect(report.markdown).not.toContain("@arkwarden fix");
+  });
+
   it("fails a passing gate whose report could not be posted, and names GitLab", async () => {
     scan.concerns = [];
     scan.posture = "clean";

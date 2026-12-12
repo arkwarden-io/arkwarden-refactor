@@ -432,7 +432,7 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
       posture: scorecard.posture,
       concerns: scorecard.total,
       line: postureLine(scorecard.posture, scorecard.total),
-      markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta }),
+      markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta, host: reportTo }),
     };
     try {
       if (reportTo === "gitlab") {
