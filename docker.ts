@@ -26,7 +26,8 @@
 // host services are reachable at `host.docker.internal:<port>` (works on
 // both linux and macOS — see --add-host below).
 //
-// rebuild is content-hash gated on Dockerfile + docker-entrypoint.sh.
+// rebuild is content-hash gated on Dockerfile + docker-entrypoint.sh +
+// docker/checkov-requirements.txt.
 //
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -160,10 +161,15 @@ function fail(msg: string): never {
 
 type ImageRef = { tag: string; volumeName: string };
 
-function imageRefFor(ctx: { dockerfile: string; entrypoint: string }): ImageRef {
+function imageRefFor(ctx: {
+  dockerfile: string;
+  entrypoint: string;
+  checkovRequirements: string;
+}): ImageRef {
   const hash = createHash("sha256")
     .update(readFileSync(ctx.dockerfile))
     .update(readFileSync(ctx.entrypoint))
+    .update(readFileSync(ctx.checkovRequirements))
     .digest("hex")
     .slice(0, 12);
   return {
@@ -361,7 +367,8 @@ function main(): void {
 
   const dockerfile = join(actionDir, "Dockerfile");
   const entrypoint = join(actionDir, "docker-entrypoint.sh");
-  const ref = imageRefFor({ dockerfile, entrypoint });
+  const checkovRequirements = join(actionDir, "docker", "checkov-requirements.txt");
+  const ref = imageRefFor({ dockerfile, entrypoint, checkovRequirements });
 
   if (args.clean) {
     cleanOrphans(ref);
