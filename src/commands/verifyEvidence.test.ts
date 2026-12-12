@@ -30,4 +30,18 @@ describe("runVerifyEvidenceCli (product binding)", () => {
     expect(out).toContain(`compliance/${EVIDENCE_FILE}`);
     expect(exitSpy).not.toHaveBeenCalled();
   });
+
+  it("refuses an unpinned verification with exit 2 before reading any file", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      runVerifyEvidenceCli({
+        args: ["missing.json", "missing.json.sig", "missing.pem"],
+        prog: "arkwarden-refactor",
+      }),
+    ).rejects.toThrow("process.exit:2");
+    const err = errSpy.mock.calls.join("\n");
+    expect(err).toContain("--fingerprint");
+    expect(err).toContain("usage: arkwarden-refactor verify-evidence");
+    expect(err).not.toContain("could not read");
+  });
 });

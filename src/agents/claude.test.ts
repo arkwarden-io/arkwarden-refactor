@@ -417,6 +417,21 @@ describe("buildManagedSettings", () => {
     }
   });
 
+  it("denies writes to a hosted runner's tool cache, which is not the `_tool` sibling", () => {
+    vi.stubEnv("RUNNER_TEMP", "/home/runner/work/_temp");
+    vi.stubEnv("RUNNER_TOOL_CACHE", "/opt/hostedtoolcache");
+    const deny = denyRules(
+      buildManagedSettings({
+        ctx: { tmpdir: "/tmp/arkwarden-x" } as unknown as AgentRunContext,
+        stopHookPath: null,
+        pretoolGateScriptPath: "/tmp/arkwarden-x/arkwarden-pretool-gate.mjs",
+      }),
+    );
+    for (const tool of ["Write", "Edit"]) {
+      expect(deny).toContain(`${tool}(//opt/hostedtoolcache/**)`);
+    }
+  });
+
   it("denies every native tool the git askpass server's private directory, in the managed layer", () => {
     const tmpdir = "/tmp/arkwarden-x";
     const managed = denyRules(

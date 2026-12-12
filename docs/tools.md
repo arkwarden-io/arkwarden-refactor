@@ -46,7 +46,7 @@ compliance/documentation tool family (until the site page catches up):
   session, the bundle also carries its
   `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
   statement. Signed with a detached Ed25519 `.sig` when `ARKWARDEN_SIGNING_KEY`
-  is set, verifiable offline with `arkwarden-refactor verify-evidence <bundle> <sig> <pubkey>`.
+  is set, verifiable offline with `arkwarden-refactor verify-evidence <bundle> <sig> <pubkey> --fingerprint <sha256>`.
 - `create_pull_request_review` — the review submission. Three mechanical guards sit in front of
   GitHub: a comment whose line misses the diff is **re-anchored** from the verbatim `existing_code`
   snippet when that text occurs exactly once (ambiguous or absent, and it drops as before); a

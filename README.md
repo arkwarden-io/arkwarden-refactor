@@ -340,6 +340,7 @@ private half as a repository or org secret, and pass it to the runs that write e
 # one-time: generate the keypair (private key never leaves your secret store)
 openssl genpkey -algorithm ed25519 -out arkwarden-signing.pem
 openssl pkey -in arkwarden-signing.pem -pubout -out arkwarden-signing.pub.pem   # publish this half
+openssl pkey -pubin -in arkwarden-signing.pub.pem -outform DER | sha256sum   # its fingerprint: publish it too
 base64 -w0 arkwarden-signing.pem   # → the ARKWARDEN_SIGNING_KEY secret value
 ```
 
@@ -353,11 +354,14 @@ file's `signature` field. Verify offline, with no network and no private key:
 
 ```bash
 arkwarden-refactor verify-evidence compliance/arkwarden-evidence.json \
-  compliance/arkwarden-evidence.json.sig arkwarden-signing.pub.pem
+  compliance/arkwarden-evidence.json.sig arkwarden-signing.pub.pem \
+  --fingerprint <sha256 of the public key, as published>
 ```
 
-Exit code 0 means the signature is good. Without the secret nothing breaks: the files record
-`"signature": null`.
+Exit code 0 means the signature is good. The fingerprint pin is required: without `--fingerprint` the
+command exits 2 before reading anything. `--allow-unpinned` verifies against the supplied key as it is
+and prints a warning, since a pass then proves only that whoever holds that key signed the file.
+Without the secret nothing breaks: the files record `"signature": null`.
 
 #### Keyless signing, kept by ArkWarden Cloud
 
@@ -427,8 +431,11 @@ gh release download vX.Y.Z -p 'arkwarden.cdx.json*'
 
 # 2. Verify the signature offline — no network, no trust in npm or GitHub,
 #    using the public key shipped beside it.
+#    The key comes from the release itself, so this proves the SBOM is intact and was signed by
+#    whoever holds that key, not who that is: --allow-unpinned says so. Pin it with
+#    --fingerprint <sha256> instead when you hold the fingerprint from somewhere you trust.
 node -e "const s=require('./arkwarden.cdx.json.sig.json');require('node:fs').writeFileSync('pub.pem',s.public_key)"
-arkwarden-refactor verify-evidence arkwarden.cdx.json arkwarden.cdx.json.sig pub.pem
+arkwarden-refactor verify-evidence arkwarden.cdx.json arkwarden.cdx.json.sig pub.pem --allow-unpinned
 ```
 
 `arkwarden.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from

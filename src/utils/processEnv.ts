@@ -76,6 +76,7 @@ export const runnerEnv = liveGroup([
   "RUNNER_DEBUG",
   "RUNNER_NAME",
   "RUNNER_TEMP",
+  "RUNNER_TOOL_CACHE",
   "TF_PLUGIN_CACHE_DIR",
 ] as const);
 
