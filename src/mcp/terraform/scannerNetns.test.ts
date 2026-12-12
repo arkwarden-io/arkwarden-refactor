@@ -91,6 +91,21 @@ describe("detectNetns", () => {
     expect(argv).toContain("/home/runner/.docker/run/docker.sock");
   });
 
+  it("checks no path for a DOCKER_HOST that is not a unix socket", () => {
+    const h = host({ dockerHost: "tcp://10.0.0.5:2375" });
+    detectNetns(h.host);
+    const argv = h.calls[0]!.args;
+    expect(argv.some((a) => a.includes("10.0.0.5"))).toBe(false);
+  });
+
+  it("never probes when this process's uid or gid cannot be told", () => {
+    for (const ids of [{ uid: undefined }, { gid: undefined }]) {
+      const h = host(ids);
+      expect(detectNetns(h.host)).toEqual({ method: "none" });
+      expect(h.calls).toEqual([]);
+    }
+  });
+
   it("falls back to an unprivileged user namespace when sudo is unavailable", () => {
     const h = host({}, (c) => (bySudo(c) ? 1 : 0));
     expect(detectNetns(h.host)).toEqual({ method: "userns" });
