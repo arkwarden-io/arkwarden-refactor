@@ -43,6 +43,9 @@ will tell you rather than let the date pass quietly. An actively-exploited
 vulnerability additionally starts the regulatory reporting clock described under
 [Regulatory reporting](#regulatory-reporting) below.
 
+How a security fix is released without waiting for the normal cadence is in
+[EMERGENCY-RELEASE.md](EMERGENCY-RELEASE.md).
+
 ## Safe harbour
 
 If you make a good-faith effort to follow this policy while researching a
