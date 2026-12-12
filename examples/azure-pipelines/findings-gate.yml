@@ -7,10 +7,13 @@
 #
 # Set up: see docs/azure-devops.md. In short:
 #   1. Add this file to the repository and create a pipeline from it.
-#   2. Branch policy on main: add this pipeline as a Build validation policy, and add a
+#   2. Branch policy on main: add this pipeline as a required Build validation policy, and add a
 #      Status check policy for `arkwarden/findings-gate` with "Apply by default" and the
 #      project Build Service as the authorized identity.
 #   3. Give the project Build Service "Contribute to pull requests" on the repository.
+#   4. Require review: a pull request runs its own copy of this file and can add scanner skips,
+#      so the gate holds only with the reviewer policies in docs/azure-devops.md ("Who controls
+#      the pipeline").
 #
 # Opt-in, off by default: plan the pull request's Terraform in its own stage with a plan-only
 # cloud credential behind an Approvals check, and judge the plan in a stage with no credential

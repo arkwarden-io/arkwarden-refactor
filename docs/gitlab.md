@@ -86,11 +86,14 @@ treated as a fork.
 
 The scanners never see the token: they run with an allow-listed environment that drops it.
 
-On a merge request pipeline, waivers (the `suppressions:` block in `.arkwarden.yml` and inline skip
-comments), the gate settings in `.arkwarden.yml` and the findings baseline
-(`.arkwarden.baseline.json`) come from the target branch, so a merge request cannot waive the
-finding that would block it or rewrite the baseline it is compared with; what it adds applies once
-merged. The job fetches the target branch with `CI_JOB_TOKEN` (the `gitlab-ci-token` user), sent
+On a merge request pipeline, ArkWarden's own waivers (the `suppressions:` block in `.arkwarden.yml`
+and `#arkwarden:ignore` comments), the gate settings in `.arkwarden.yml` and the findings baseline
+(`.arkwarden.baseline.json`) come from the target branch, so a merge request cannot use them to
+waive the finding that would block it or rewrite the baseline it is compared with; what it adds
+applies once merged. The scanners' native skip comments (`#checkov:skip=…`, `#trivy:ignore:…`) are
+applied by Checkov and Trivy to the checked-out tree before ArkWarden sees a finding, so a merge
+request that adds them can pass the gate. That was shown live on Azure DevOps (see
+[`docs/azure-devops.md`](azure-devops.md)), and only review of the diff catches it. The job fetches the target branch with `CI_JOB_TOKEN` (the `gitlab-ci-token` user), sent
 only to the host in `CI_SERVER_URL`, so `GIT_DEPTH: "1"` stays as it is. If the target branch
 cannot be fetched, no waiver applies and the report has no baseline, with a warning.
 Only a `push`, `schedule`, `web`, `api` or `trigger` pipeline is read from its own checkout; any

@@ -6,7 +6,10 @@ model and no API key. It never writes to the repository.
 
 The gate has run end to end against a live Azure DevOps Services organisation: the status
 satisfied a required Status check policy, and the summary thread was posted and replaced on the
-next push. The agent modes (remediate, review, refactor and the rest) still run on GitHub only;
+next push. It was then tested with a second account that holds only the project's Contributors
+role, acting as the pull request author; what held and what did not is in
+[Who controls the pipeline](#who-controls-the-pipeline). The agent modes (remediate, review,
+refactor and the rest) still run on GitHub only;
 [Agent modes](#agent-modes-not-yet-available) says what is ready for them here and what is not.
 
 ## What it does
@@ -27,9 +30,12 @@ next push. The agent modes (remediate, review, refactor and the rest) still run 
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every pull
-request would exit 2. With it, the tree's own `.trivyignore` and `.checkov.yaml` also apply. That
-gives a pull request nothing it lacks already: its build runs the pull request's own
-`azure-pipelines.yml` (see [Who controls the pipeline](#who-controls-the-pipeline)). Waivers in
+request would exit 2. With it, the tree's own `.trivyignore` and `.checkov.yaml` also apply, so a
+pull request that adds one can silence its own findings without touching the pipeline file. That
+was tested: a pull request whose gate failed with 21 concerns passed once it added a
+`.checkov.yaml` and a `.trivyignore`. It gives a pull request nothing it lacks already (its build
+runs the pull request's own `azure-pipelines.yml`), but the settings that close it are not only
+about the pipeline file: see [Who controls the pipeline](#who-controls-the-pipeline). Waivers in
 `.arkwarden.yml` still come from the target branch.
 
 The alternative, not recommended, is to drop `--trust-tree` and pass `--allow-missing-scanners`,
@@ -51,14 +57,20 @@ it.
    **Build Service** identity (`<project> Build Service (<organisation>)`) **Contribute to pull
    requests**. A new project does not grant it, and posting the status and the thread needs it.
 3. In the branch policies for `main`:
-   - Add the pipeline as a **Build validation** policy. Azure Repos starts pull request builds
-     from this policy; the `pr:` trigger in YAML is ignored for Azure Repos.
+   - Add the pipeline as a **Build validation** policy, set to **Required**. Azure Repos starts
+     pull request builds from this policy; the `pr:` trigger in YAML is ignored for Azure Repos.
+     Keep it required even with the status check below: it is the policy that ties the result
+     to this pull request's own build.
    - Add a **Status check** policy for `arkwarden/findings-gate`. Set it to **Required** and
      **Apply by default**, so a pull request whose build never ran stays blocked. Set the
-     **Authorized identity** to the project Build Service, so no one else can post a passing
+     **Authorized identity** to the project Build Service, so no person can post a passing
      status. Keep **Reset status whenever there are new changes** on: the status is posted on the
      pull request iteration whose commit the build scanned, so a slower build for an older push
      cannot pass the newer one.
+
+   The authorized identity stops a person, not a pipeline. Any run in the project holds the same
+   Build Service token, including a run of a branch that is not part of the pull request. See
+   [Who controls the pipeline](#who-controls-the-pipeline).
 
 The step needs the job token, mapped explicitly:
 
@@ -69,9 +81,14 @@ env:
 
 The scanners never see it: they run with an allow-listed environment that drops every token.
 
-On a pull request build, waivers (the `suppressions:` block in `.arkwarden.yml` and inline skip
-comments) and the gate settings come from the target branch, so a pull request cannot waive the
-finding that would block it; what it adds applies once merged. The step fetches the target branch
+On a pull request build, ArkWarden's own waivers (the `suppressions:` block in `.arkwarden.yml`
+and `#arkwarden:ignore` comments) and the gate settings come from the target branch, so a pull
+request cannot use them to waive the finding that would block it; what it adds applies once
+merged. The scanners' native skip comments (`#checkov:skip=…`, `#trivy:ignore:…`) are different.
+Checkov and Trivy apply them to the checked-out tree before ArkWarden sees a finding, with or
+without `--trust-tree`, and the summary does not list them. That was tested too: a pull request
+whose gate failed passed once it added native skip comments to its own `.tf` file. Only review of
+the diff catches that, which is what the reviewer policies below enforce. The step fetches the target branch
 with the same job token, so `fetchDepth: 1` and `persistCredentials: false` stay as they are.
 
 ## Reading the verdict in a later job
@@ -148,15 +165,53 @@ policy can tell that build apart from an honest one.
 What closes the gap is review, enforced by branch policy on `main`:
 
 - **Require a minimum number of reviewers**, with **Prohibit the most recent pusher from approving
-  their own changes**, and under **When new changes are pushed** either **Require at least one
-  approval on the last iteration** or **Reset all code reviewer votes**. A change to the pipeline
-  file then cannot merge on its author's approval, or on an approval given before the change.
-- **Automatically included reviewers**, set to **Required**, listing the pipeline file (and any
-  template it uses) under the files that require them, so a named group approves every change to
-  it.
+  their own changes**, and under **When new changes are pushed** choose **Reset all code reviewer
+  votes**. A change then cannot merge on its author's approval, or on an approval given before the
+  change. Prefer the reset to **Require at least one approval on the last iteration**: that option
+  makes this policy ask for a fresh approval, but leaves the earlier votes in place, and the
+  required reviewers below go on counting them.
+- **Automatically included reviewers**, set to **Required**, naming a group that reviews the
+  gate's inputs. List under the files that require them the pipeline file, any template it uses,
+  and the scanner configuration a pull request could add: `.checkov.yaml`, `.checkov.yml`,
+  `.trivyignore`, `.trivyignore.yaml` and `trivy.yaml`. Native skip comments in `.tf` files cannot
+  be listed this way; the minimum-reviewers policy is what puts those in front of a reviewer.
 
-With those on, an edited pipeline file can still post a passing status, but it cannot merge
-without someone else approving the edit.
+### What was tested with two accounts
+
+A second account with only the project's Contributors role (Basic access) acted as the pull request
+author. The owner set the policies. Each line names what was tried and what Azure DevOps did.
+
+| Attempt by the Contributor | Result | Gate |
+| --- | --- | --- |
+| Open a pull request that adds a public S3 bucket | The build posted `failed` as the Build Service. Build validation and Status check rejected; completing returned 403 `GitPullRequestUpdateRejectedByPolicyException` | Held |
+| Complete with `bypassPolicy: true` | 403, same exception | Held |
+| Approve their own pull request (vote 10), with **Allow requestors to approve their own changes** on | The vote is recorded but not counted (**Prohibit the most recent pusher**); completing returned 403 | Held |
+| Post `succeeded` for `arkwarden/findings-gate` with their own token, with and without `iterationId` | 403 `GitPullRequestStatusRejectedByPolicyException`, "Status Author should match status policy configuration settings" | Held |
+| Post the same as a commit status on the source commit | 201, but the Status check policy ignores commit statuses | Held |
+| Resolve, then close, the gate's summary thread | Allowed (200). Editing or deleting the gate's comment is refused (403 and 400). The next push posts a new active summary thread and a new status | Thread state is not a control |
+| Delete a branch policy | 403, needs the Git `EditPolicies` permission | Held |
+| Set auto-complete | Allowed (200): the pull request merges as soon as the policies pass | Not a bypass on its own; an approval then completes the merge |
+| Edit `azure-pipelines.yml` in the pull request to post `succeeded` with `System.AccessToken` | Build validation and Status check both approved | **Bypassed both**; only the reviewer policies blocked it |
+| Push a branch outside the pull request whose `azure-pipelines.yml` has a CI trigger on that branch and posts `succeeded` to the pull request | The Status check approved; the pull request's diff had no pipeline change. Build validation stayed rejected, because the pull request's own build still ran the real scan | **Bypassed the Status check**; required Build validation held |
+| Add `.checkov.yaml` and `.trivyignore` that skip the findings, pipeline unchanged | The real scan passed (21 concerns down to 3, advisory); both policies approved | **Bypassed both**; only review can catch it |
+| Add `#checkov:skip` and `#trivy:ignore` comments to the `.tf` file, pipeline unchanged | The real scan passed; both policies approved; the summary did not mention the skips | **Bypassed both**; only review can catch it |
+
+And on the owner's side:
+
+- After the pipeline edit, an approval by someone other than the most recent pusher was what
+  remained. With **Automatically included reviewers** on `/azure-pipelines.yml`, that approval had
+  to come from the named reviewer, and the pipeline file was in the pull request's list of changed
+  files.
+- With **Require at least one approval on the last iteration**, a push after the owner's approval
+  sent the minimum-reviewers policy back to waiting, but the required reviewer policy stayed
+  approved on the earlier vote. With **Reset all code reviewer votes** instead, the push reset every
+  vote to 0 and both policies waited again.
+
+Not tested: a third account (so whether a fellow Contributor's approval satisfies the
+minimum-reviewers policy alone was not exercised, though the policy does not distinguish roles), a
+fork, and queueing a run by hand (the second account's token did not carry the Build scope). A
+manual run of the pipeline on a side branch would reach the Status check the same way the CI
+trigger did.
 
 ## Agent modes (not yet available)
 
