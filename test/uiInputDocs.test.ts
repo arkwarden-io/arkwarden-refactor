@@ -139,6 +139,23 @@ describe("Action pin rewrite", () => {
     expect(resolveReleasedAction(dir)).toEqual({ version: "1.2.3", commit });
   });
 
+  it("resolves the release commit in a SHA-256 repository", () => {
+    const dir = tmp();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        cwd: dir,
+        encoding: "utf8",
+      }).trim();
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "2.0.0" }));
+    git("init", "-q", "--object-format=sha256");
+    git("add", "package.json");
+    git("commit", "-q", "-m", "release");
+    const commit = git("rev-parse", "HEAD");
+    git("tag", "-a", "-m", "v2.0.0", "v2.0.0");
+    expect(commit).toMatch(/^[0-9a-f]{64}$/);
+    expect(resolveReleasedAction(dir)).toEqual({ version: "2.0.0", commit });
+  });
+
   it("skips, saying why, when the tag is missing or the version is not plain", () => {
     const dir = tmp();
     writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
