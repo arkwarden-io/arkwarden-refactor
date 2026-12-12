@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,6 +18,7 @@ import {
   parseModuleInterface,
   parseOrgSources,
   readTextCapped,
+  readTextWithinCwd,
   splitModuleSource,
   TerraformModuleGraphTool,
   TerraformModuleInterfaceTool,
@@ -678,6 +679,55 @@ output "arn" {
     it("reads the cwd itself when moduleDir is empty", () => {
       const iface = collectModuleInterface(join(root, "modules", "cloudwatch_logs"), "");
       expect(iface.variables).toHaveLength(2);
+    });
+
+    it("follows a module dir linked inside the workspace, and not one linked out of it", () => {
+      // junctions need no privilege on Windows, so this runs on every platform
+      const ws = mkdtempSync(join(tmpdir(), "tf-modtools-link-"));
+      const outside = mkdtempSync(join(tmpdir(), "tf-modtools-outside-"));
+      try {
+        mkdirSync(join(ws, "shared"));
+        writeFileSync(join(ws, "shared", "main.tf"), 'variable "kept" {}');
+        writeFileSync(join(outside, "main.tf"), 'variable "leaked" {}');
+        symlinkSync(join(ws, "shared"), join(ws, "inside"), "junction");
+        symlinkSync(outside, join(ws, "escape"), "junction");
+        expect(collectModuleInterface(ws, "inside").variables.map((v) => v.name)).toEqual(["kept"]);
+        expect(collectModuleInterface(ws, "escape")).toEqual({ variables: [], outputs: [] });
+      } finally {
+        rmSync(ws, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "skips a .tf file that is a link out of the workspace",
+      () => {
+        const ws = mkdtempSync(join(tmpdir(), "tf-modtools-link-"));
+        const outside = mkdtempSync(join(tmpdir(), "tf-modtools-outside-"));
+        try {
+          mkdirSync(join(ws, "mod"));
+          writeFileSync(join(ws, "mod", "main.tf"), 'variable "kept" {}');
+          writeFileSync(join(outside, "secret.tf"), 'variable "leaked" {}');
+          symlinkSync(join(outside, "secret.tf"), join(ws, "mod", "z.tf"));
+          expect(collectModuleInterface(ws, "mod").variables.map((v) => v.name)).toEqual(["kept"]);
+        } finally {
+          rmSync(ws, { recursive: true, force: true });
+          rmSync(outside, { recursive: true, force: true });
+        }
+      },
+    );
+  });
+
+  describe("readTextWithinCwd", () => {
+    it("reads a workspace file and skips (null) an escape, a missing file and one over the cap", () => {
+      writeFileSync(join(root, "within.txt"), "content");
+      expect(readTextWithinCwd(root, "within.txt")).toBe("content");
+      expect(readTextWithinCwd(root, join(root, "within.txt"))).toBe("content");
+      expect(readTextWithinCwd(root, "within.txt", 3)).toBeNull();
+      expect(readTextWithinCwd(root, "missing.txt")).toBeNull();
+      expect(readTextWithinCwd(join(root, "modules"), "../within.txt")).toBeNull();
+      // a directory is not a regular file
+      expect(readTextWithinCwd(root, "modules")).toBeNull();
     });
   });
 

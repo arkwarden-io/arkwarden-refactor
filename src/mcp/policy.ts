@@ -129,11 +129,27 @@ export function namespaceArgs(conftestCwd: string): string[] {
   return conftestSelectsNamespaces(conftestCwd) ? [] : ["--all-namespaces"];
 }
 
+/**
+ * The REAL path of `rel` when it exists inside `cwd`, else null. conftest opens what it is
+ * given by name, so every path handed to it, the conventional ones included, is the
+ * confined real path: a committed `policy` or `plan.json` link that leaves the workspace is
+ * treated as absent, and conftest is not handed a link to follow.
+ */
+function existingWithinCwd(cwd: string, rel: string): string | null {
+  let abs: string;
+  try {
+    abs = resolveWithinCwd(cwd, rel);
+  } catch {
+    return null;
+  }
+  return existsSync(abs) ? abs : null;
+}
+
 /** the first conventional plan JSON present in the workspace, or null. */
 function findPlanJson(cwd: string): string | null {
   for (const candidate of PLAN_JSON_NAMES) {
-    const abs = join(cwd, candidate);
-    if (existsSync(abs)) return abs;
+    const abs = existingWithinCwd(cwd, candidate);
+    if (abs) return abs;
   }
   return null;
 }
@@ -227,17 +243,11 @@ function resolvePolicyDir(cwd: string, explicit: string | undefined): string | n
   if (explicit) {
     // Confine the agent-supplied dir to the workspace so it can't load Rego from
     // outside the repo; escape degrades to a skip (same doctrine as the siblings).
-    let abs: string;
-    try {
-      abs = resolveWithinCwd(cwd, explicit);
-    } catch {
-      return null;
-    }
-    return existsSync(abs) ? abs : null;
+    return existingWithinCwd(cwd, explicit);
   }
   for (const d of DEFAULT_POLICY_DIRS) {
-    const abs = join(cwd, d);
-    if (existsSync(abs)) return abs;
+    const abs = existingWithinCwd(cwd, d);
+    if (abs) return abs;
   }
   return null;
 }
@@ -280,13 +290,7 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
       let targetFile: string | null = null;
       if (target) {
         // Confine the agent-supplied target to the workspace (see resolvePolicyDir).
-        let abs: string | null = null;
-        try {
-          abs = resolveWithinCwd(cwd, target);
-        } catch {
-          abs = null;
-        }
-        targetFile = abs && existsSync(abs) ? abs : null;
+        targetFile = existingWithinCwd(cwd, target);
         if (!targetFile) {
           return toolSkip(
             "target_not_found",

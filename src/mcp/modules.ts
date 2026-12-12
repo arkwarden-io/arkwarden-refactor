@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
+import { openWithinCwd, resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -591,6 +591,30 @@ export function readTextCapped(path: string, cap = MAX_TF_FILE_BYTES): string | 
   }
 }
 
+/** {@link readTextCapped} for a path the agent chose, directly or through a dir it named:
+ * opened with `openWithinCwd`, so it stays inside `cwd` and a file that is a link out of
+ * it, or one swapped for a link after the check, is skipped rather than followed. */
+export function readTextWithinCwd(
+  cwd: string,
+  userPath: string,
+  cap = MAX_TF_FILE_BYTES,
+): string | null {
+  let fd: number;
+  try {
+    fd = openWithinCwd(cwd, userPath);
+  } catch {
+    return null;
+  }
+  try {
+    if (fstatSync(fd).size > cap) return null;
+    return readFileSync(fd, "utf8");
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * Directories never worth descending into: version control, dependency trees,
  * and tool-managed caches or build output.
@@ -1119,7 +1143,7 @@ export function collectModuleInterface(cwd: string, moduleDir: string): ModuleIn
     for (const f of readdirSync(full).sort((a, b) => a.localeCompare(b, "en"))) {
       if (!f.endsWith(".tf")) continue;
       if (text.length >= MAX_TF_TOTAL_BYTES) break;
-      const t = readTextCapped(join(full, f));
+      const t = readTextWithinCwd(cwd, join(full, f));
       if (t !== null) text += `${t}\n`;
     }
   } catch {

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PolicyCheckTool, parseConftestOutput } from "#app/mcp/policy";
 import type { ToolContext } from "#app/mcp/server";
@@ -127,7 +127,9 @@ async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolR
   return exec(params, {});
 }
 
-const CWD = join(path("ws"), "repo");
+// resolved, not joined: every path handed to conftest is now the real path `resolveWithinCwd`
+// returns, which carries the drive on Windows
+const CWD = resolve(path("ws"), "repo");
 
 function path(...segs: string[]): string {
   return join("/", ...segs);
@@ -330,6 +332,23 @@ describe("PolicyCheckTool", () => {
       ["test", "--output", "json", "--all-namespaces", "-p", absPolicy, absTarget],
       expect.objectContaining({ cwd: process.cwd() }),
     );
+  });
+
+  it("treats a default policy dir linked out of the workspace as absent", async () => {
+    // a junction needs no privilege on Windows, so this runs on every platform
+    const cwd = mkdtempSync(join(tmpdir(), "policy-check-"));
+    const outside = mkdtempSync(join(tmpdir(), "policy-outside-"));
+    try {
+      symlinkSync(outside, join(cwd, "policy"), "junction");
+      filesExist(join(cwd, "policy"), join(cwd, "plan.json"));
+      const result = await runTool(PolicyCheckTool(makeCtx(cwd)), {});
+
+      expect(result.content[0].text).toContain("code: no_policy_dir");
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("leaves namespaces to a conftest.toml that picks them, as the policy gate does", async () => {

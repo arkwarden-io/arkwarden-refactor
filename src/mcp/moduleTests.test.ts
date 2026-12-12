@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -219,6 +219,29 @@ describe("discoverModuleTestAssets + analyzeModuleTests (fs)", () => {
     mkdirSync(join(root, "modules", "bare"), { recursive: true });
     writeFileSync(join(root, "modules", "bare", "main.tf"), `variable "x" { type = string }`);
     expect(discoverModuleTestAssets(root, "modules/bare")).toEqual([]);
+  });
+
+  it("reads nothing through a committed link that leaves the workspace", () => {
+    // a junction needs no privilege on Windows, so this runs on every platform
+    const ws = mkdtempSync(join(tmpdir(), "tf-modtests-link-"));
+    const outside = mkdtempSync(join(tmpdir(), "tf-modtests-outside-"));
+    try {
+      mkdirSync(join(ws, "modules", "s3"), { recursive: true });
+      writeFileSync(join(ws, "modules", "s3", "main.tf"), `variable "bucket_name" {}`);
+      // outside the workspace: an example that targets the module, and a native test
+      mkdirSync(join(outside, "leak"));
+      writeFileSync(
+        join(outside, "leak", "main.tf"),
+        `module "s3" {\n source = "../../modules/s3"\n bucket_name = "b"\n}`,
+      );
+      writeFileSync(join(outside, "leak.tftest.hcl"), `run "p" {\n variables {\n x = 1\n }\n}`);
+      symlinkSync(outside, join(ws, "examples"), "junction");
+      symlinkSync(outside, join(ws, "modules", "s3", "tests"), "junction");
+      expect(discoverModuleTestAssets(ws, "modules/s3")).toEqual([]);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 

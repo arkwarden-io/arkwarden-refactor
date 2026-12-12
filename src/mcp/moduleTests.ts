@@ -1,9 +1,9 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { collectModuleInterface } from "#app/mcp/modules";
+import { collectModuleInterface, readTextWithinCwd } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { BLOCK_LABEL } from "#app/mcp/terraform/hcl";
 import { log } from "#app/utils/cli";
@@ -267,14 +267,14 @@ function listSubdirs(absDir: string): string[] {
   }
 }
 
+// every read goes through `readTextWithinCwd`: the dirs below are listed by their lexical
+// names, so a committed link (`examples` -> somewhere on the runner) would otherwise hand
+// files outside the workspace to the parsers. A refused or unreadable file is skipped.
 function readAllTf(cwd: string, relDir: string): string {
   let text = "";
   for (const f of listFiles(join(cwd, relDir), ".tf")) {
-    try {
-      text += `${readFileSync(join(cwd, relDir, f), "utf8")}\n`;
-    } catch {
-      /* skip unreadable */
-    }
+    const t = readTextWithinCwd(cwd, `${relDir}/${f}`);
+    if (t !== null) text += `${t}\n`;
   }
   return text;
 }
@@ -319,12 +319,8 @@ export function discoverModuleTestAssets(cwd: string, moduleDir: string): Module
     if (!isDir(join(cwd, testDir))) continue;
     for (const f of listFiles(join(cwd, testDir), ".tftest.hcl")) {
       const rel = `${testDir}/${f}`;
-      let hcl: string;
-      try {
-        hcl = readFileSync(join(cwd, rel), "utf8");
-      } catch {
-        continue;
-      }
+      const hcl = readTextWithinCwd(cwd, rel);
+      if (hcl === null) continue;
       assets.push({ path: rel, kind: "native-test", set_variables: parseNativeTestVariables(hcl) });
     }
   }
@@ -334,12 +330,8 @@ export function discoverModuleTestAssets(cwd: string, moduleDir: string): Module
     if (!isDir(join(cwd, goDir))) continue;
     for (const f of listFiles(join(cwd, goDir), "_test.go")) {
       const rel = `${goDir}/${f}`;
-      let go: string;
-      try {
-        go = readFileSync(join(cwd, rel), "utf8");
-      } catch {
-        continue;
-      }
+      const go = readTextWithinCwd(cwd, rel);
+      if (go === null) continue;
       assets.push({ path: rel, kind: "go-test", set_variables: parseGoTestVariables(go) });
     }
   }
