@@ -28,12 +28,15 @@ import {
  * Azure DevOps Services REST client for the calls a pull request review needs.
  *
  * API version 7.1 throughout. Each method cites its reference page (learn.microsoft.com/rest/api/
- * azure/devops/git/<page>, read 2026-12-06). The recorded responses in `client.test.ts` are the
- * samples from those pages; nothing here has run against a live organisation yet (plan spikes S3,
- * S6, S7).
+ * azure/devops/git/<page>, read 2026-12-06). The read calls, threads (create, reply, resolve) and
+ * statuses were exercised against a live organisation on 2026-12-12, and `client.test.ts` replays
+ * those responses, scrubbed.
  */
 
 const API_VERSION = "7.1";
+
+/** Longest pull request status description the service accepts. */
+const STATUS_DESCRIPTION_MAX = 2048;
 
 /** Collection hosts a token may be sent to. A client built for any other host refuses to start. */
 const ALLOWED_HOST = /^(dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)$/i;
@@ -86,11 +89,13 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     commitStatuses: false,
     // Pull Requests - Create takes `labels`, so a new pull request needs no second call.
     prLabelsOnCreate: true,
-    // The Pull Request Statuses pages give no limit for `description`.
-    statusDescriptionMax: undefined,
+    // Undocumented, but the service answers a longer one with a 400 ("must be between 0 and 2048
+    // characters").
+    statusDescriptionMax: STATUS_DESCRIPTION_MAX,
     // Reviewers are identity ids; a login would need the Graph/Identities API on another host.
     reviewersByLogin: false,
-    // Only `refs/pull/<id>/merge` is documented (plan spike S4 has not confirmed a head ref).
+    // A pull request has `refs/pull/<id>/merge` and no head ref: Refs - List with `pull/` returns
+    // only the merge refs.
     pullRequestHeadRef: false,
   };
 
@@ -124,8 +129,7 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     const repo = await this.get(this.repoPath(""));
     return {
       defaultBranch: branchName(str(repo.defaultBranch)),
-      // Public projects are retired in Azure DevOps Services, so every repository is private
-      // (plan section 2.1, `repos.get` row).
+      // Public projects are retired in Azure DevOps Services, so every repository is private.
       isPrivate: true,
     };
   }
@@ -266,7 +270,7 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
   async setStatus(number: number, status: NewStatus): Promise<void> {
     const payload: Json = {
       state: STATUS_STATES[status.state],
-      description: status.description,
+      description: status.description.slice(0, STATUS_DESCRIPTION_MAX),
       context: { name: status.name, genre: STATUS_GENRE },
     };
     if (status.targetUrl !== undefined) payload.targetUrl = status.targetUrl;
@@ -369,7 +373,7 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
   fetchPullRequestRefspec(_number: number, _into?: string): string {
     throw new HostUnsupportedError(
       "azure-devops",
-      "fetching a pull request head ref (not verified, plan spike S4)",
+      "fetching a pull request head ref (Azure Repos has only refs/pull/<id>/merge)",
     );
   }
 

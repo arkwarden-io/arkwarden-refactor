@@ -234,7 +234,7 @@ export interface HostCapabilities {
   readonly reviewersByLogin: boolean;
   /**
    * {@link GitHostWriter.fetchPullRequestRefspec} can name the pull request's head commit. When
-   * false the host has no such ref that this adapter knows to exist (Azure DevOps, plan spike S4).
+   * false the host has no such ref (Azure Repos keeps only `refs/pull/<id>/merge`).
    */
   readonly pullRequestHeadRef: boolean;
 }

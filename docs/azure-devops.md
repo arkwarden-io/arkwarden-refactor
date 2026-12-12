@@ -4,9 +4,9 @@ ArkWarden can gate pull requests in Azure Repos with the read-only `assess` scor
 same scan the GitHub Action runs in `mode: assess`, run by the `akw` command from npm, with no
 model and no API key. It never writes to the repository.
 
-This is the first Azure DevOps release. It has not yet run against a live organisation, so expect
-rough edges, and tell us what you find. The agent modes (remediate, review, refactor and the
-rest) still run on GitHub only.
+The gate has run end to end against a live Azure DevOps Services organisation: the status
+satisfied a required Status check policy, and the summary thread was posted and replaced on the
+next push. The agent modes (remediate, review, refactor and the rest) still run on GitHub only.
 
 ## What it does
 
@@ -39,8 +39,8 @@ it.
    into the repository and create a pipeline from it. It pins exact versions of Terraform, Trivy,
    Checkov and `@arkwarden/refactor`, and checks the downloads' SHA-256.
 2. In **Project settings → Repositories → your repository → Security**, give the project's
-   **Build Service** identity **Contribute to pull requests**. That is what posting the status and
-   the thread needs.
+   **Build Service** identity (`<project> Build Service (<organisation>)`) **Contribute to pull
+   requests**. A new project does not grant it, and posting the status and the thread needs it.
 3. In the branch policies for `main`:
    - Add the pipeline as a **Build validation** policy. Azure Repos starts pull request builds
      from this policy; the `pr:` trigger in YAML is ignored for Azure Repos.
@@ -79,6 +79,12 @@ with the same job token, so `fetchDepth: 1` and `persistCredentials: false` stay
 
 ## Limits
 
+- Without `--trust-tree`, `terraform validate` does not run (it executes provider plugins from the
+  checked-out code), and Terraform cannot be switched off, so the gate reports `inconclusive` and
+  exits 2 on every pull request. Either pass `--trust-tree` or accept the gap with
+  `--allow-missing-scanners`. `--trust-tree` also lets the tree's own `.trivyignore` and
+  `.checkov.yaml` apply. Weigh that knowing that a pull request build runs the pull request's own
+  `azure-pipelines.yml`, so its author can already change what the pipeline runs.
 - Findings appear in the summary thread, not as threads on each line.
 - Keyless (Sigstore) signing is not available on Azure DevOps: the pipeline's OIDC token cannot be
   issued for the `sigstore` audience. Use key-based signing.

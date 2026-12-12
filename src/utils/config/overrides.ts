@@ -57,6 +57,9 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
   // `CI=false` skips the managed settings (the agent's deny lists and web-fetch gate)
   // and the fenced scanner config of an untrusted tree
   "CI",
+  // the Azure Pipelines agent's only CI signal: clearing it there is `CI=false`, and setting
+  // it elsewhere would make the run report to the wrong host
+  "TF_BUILD",
   "TF_PLUGIN_CACHE_DIR",
 ]);
 
@@ -74,6 +77,8 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
  *     `INPUT_PUSH`, `INPUT_TOKEN`, `INPUT_API_TOKEN`): overrides are applied before any
  *     input is read, so one here would rewrite what the workflow set
  *   - `RUNNER_`: the runner's temp, tool-cache and workspace locations
+ *   - `SYSTEM_` / `AGENT_` / `BUILD_`: the Azure Pipelines agent's job token, collection URL,
+ *     pull request ids, repository identity and temp and source locations
  *   - `TFLINT_` / `TF_CLI_`: tflint's config and plugin directory, and the arguments
  *     and config file terraform takes from the environment
  *   - `BASH_FUNC_`: exported shell functions, which bash imports at start-up and which
@@ -91,6 +96,9 @@ const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
   "DYLD_",
   "INPUT_",
   "RUNNER_",
+  "SYSTEM_",
+  "AGENT_",
+  "BUILD_",
   "TFLINT_",
   "TF_CLI_",
   "BASH_FUNC_",

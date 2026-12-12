@@ -11,8 +11,6 @@
 #      Status check policy for `arkwarden/findings-gate` with "Apply by default" and the
 #      project Build Service as the authorized identity.
 #   3. Give the project Build Service "Contribute to pull requests" on the repository.
-#
-# Not yet run against a live Azure DevOps organisation: treat this as a first version.
 
 trigger:
   branches:

@@ -474,7 +474,7 @@ machine-generated references next to the code.
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
 | Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://arkwarden.io/docs/modes>          |
 | [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@arkwarden apply`                  | <https://arkwarden.io/docs/modes#terraform-code-review> |
-| [Azure Pipelines](docs/azure-devops.md) | The read-only findings gate on Azure Repos pull requests: `akw assess --report-to azure-devops`, the status policy and the template. **Not yet run against a live organisation.** | — |
+| [Azure Pipelines](docs/azure-devops.md) | The read-only findings gate on Azure Repos pull requests: `akw assess --report-to azure-devops`, the status policy and the template. | — |
 | [GitLab CI](docs/gitlab.md) | The read-only findings gate on GitLab.com merge requests: `akw assess --report-to gitlab`, the service account token and the template | — |
 | [After ArkWarden Import](docs/after-arkwarden-import.md) | Optional and **not in a release yet**: ArkWarden Import is a separate product, and if you use both, Refactor can open a tidy PR stacked on an Import PR | — |
 | [Configuration](docs/configuration.md)           | Comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules        | <https://arkwarden.io/docs/configuration>  |
