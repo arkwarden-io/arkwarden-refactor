@@ -23,6 +23,7 @@ const PR = `${REPO_PATH}/pullRequests/22`;
 
 interface Call {
   method: string;
+  origin: string;
   path: string;
   query: Record<string, string>;
   headers: Record<string, string>;
@@ -40,6 +41,7 @@ function fake(routes: Record<string, Reply | Reply[]>) {
     const query = Object.fromEntries(url.searchParams);
     calls.push({
       method,
+      origin: url.origin,
       path: url.pathname,
       query,
       headers: init.headers as Record<string, string>,
@@ -573,6 +575,7 @@ describe("writer", () => {
     sourceRefName: "refs/heads/npaulk/my_work",
     targetRefName: "refs/heads/new_feature",
     repository: { id: REPO, name: "Fabrikam Repo", project: { name: "proj" } },
+    lastMergeSourceCommit: { commitId: "b60280bc6e62e2f880f1b63c1e24987664d3bda3" },
   };
 
   it("creates a pull request with refs, draft flag and labels (Pull Requests - Create)", async () => {
@@ -601,6 +604,7 @@ describe("writer", () => {
       title: "A new feature",
       head: "npaulk/my_work",
       base: "new_feature",
+      headSha: "b60280bc6e62e2f880f1b63c1e24987664d3bda3",
       nodeId: undefined,
     });
   });
@@ -641,9 +645,73 @@ describe("writer", () => {
     expect(calls[0]?.body).toEqual([{ id: REVIEWER }]);
   });
 
-  it("refuses a reviewer given as a login before sending anything", async () => {
+  // Identity shaped from the "By Email" sample on Identities - Read Identities (API 7.1).
+  const IDENTITY = {
+    id: "81fa6389-0872-6fdd-a451-7ba7880f566a",
+    descriptor:
+      "Microsoft.IdentityModel.Claims.ClaimsIdentity;7a394543-62fd-4274-a7d2-8fac775942b6\\jtseng@vscsi.us",
+    providerDisplayName: "Jia-hao Tseng",
+    isActive: true,
+  };
+  const IDENTITIES = "GET /fabrikam/_apis/identities";
+
+  it("resolves a reviewer by email on the identity service, then adds the id (Identities - Read Identities)", async () => {
+    const { client: c, calls } = client({
+      [IDENTITIES]: { count: 1, value: [IDENTITY] },
+      [`POST ${PR}/reviewers`]: [{ id: IDENTITY.id, vote: 0 }],
+    });
+    await c.requestReviewers(22, ["jtseng@vscsi.us", REVIEWER]);
+    expect(calls[0]?.origin).toBe("https://vssps.dev.azure.com");
+    expect(calls[0]?.query).toEqual({
+      searchFilter: "General",
+      filterValue: "jtseng@vscsi.us",
+      queryMembership: "None",
+      "api-version": "7.1",
+    });
+    expect(calls[0]?.headers.Authorization).toBe("Bearer job-token");
+    expect(calls[1]?.origin).toBe("https://dev.azure.com");
+    expect(calls[1]?.body).toEqual([{ id: IDENTITY.id }, { id: REVIEWER }]);
+  });
+
+  it("looks a descriptor up as a descriptor", async () => {
+    const { client: c, calls } = client({
+      [IDENTITIES]: { count: 1, value: [IDENTITY] },
+      [`POST ${PR}/reviewers`]: [{ id: IDENTITY.id }],
+    });
+    await c.requestReviewers(22, [IDENTITY.descriptor]);
+    expect(calls[0]?.query).toMatchObject({ descriptors: IDENTITY.descriptor });
+    expect(calls[0]?.query).not.toHaveProperty("searchFilter");
+  });
+
+  it("resolves on the organisation of a visualstudio.com collection", async () => {
+    const { client: c, calls } = client(
+      {
+        [IDENTITIES]: { value: [IDENTITY] },
+        [`POST /proj/_apis/git/repositories/${REPO}/pullRequests/22/reviewers`]: [{}],
+      },
+      { baseUrl: "https://fabrikam.visualstudio.com" },
+    );
+    await c.requestReviewers(22, ["jtseng"]);
+    expect(calls[0]?.origin).toBe("https://vssps.dev.azure.com");
+    expect(calls[0]?.path).toBe("/fabrikam/_apis/identities");
+  });
+
+  it("refuses a reviewer that matches no identity, or several, before posting anything", async () => {
+    for (const value of [
+      [],
+      [IDENTITY, { ...IDENTITY, id: REVIEWER }],
+      [{ ...IDENTITY, isActive: false }],
+    ]) {
+      const { client: c, calls } = client({ [IDENTITIES]: { value } });
+      await expect(c.requestReviewers(22, ["Jia-hao"])).rejects.toThrow(/exactly one/);
+      expect(calls.some((call) => call.method === "POST")).toBe(false);
+    }
+  });
+
+  it("refuses an empty reviewer and an invalid pull request number without a request", async () => {
     const { client: c, calls } = client({});
-    await expect(c.requestReviewers(22, ["octocat"])).rejects.toBeInstanceOf(HostUnsupportedError);
+    await expect(c.requestReviewers(22, ["  "])).rejects.toThrow(/empty reviewer/);
+    await expect(c.requestReviewers(0, [REVIEWER])).rejects.toThrow(/not a valid id/);
     expect(calls).toHaveLength(0);
   });
 
@@ -662,7 +730,7 @@ describe("writer", () => {
       commitStatuses: false,
       prLabelsOnCreate: true,
       statusDescriptionMax: 2048,
-      reviewersByLogin: false,
+      reviewersByLogin: true,
       pullRequestHeadRef: false,
     });
     expect(() => c.fetchPullRequestRefspec(22, "pr-22")).toThrow(HostUnsupportedError);
