@@ -29,3 +29,16 @@ describe.each(EXAMPLES)("%s version pin", (example) => {
     expect(line).toContain("x-release-please-version");
   });
 });
+
+/**
+ * Without `--trust-tree`, terraform-validate is skipped and Terraform cannot be switched off, so
+ * the gate exits 2 (inconclusive) on every pull request, clean or not.
+ */
+describe.each(EXAMPLES)("%s gate command", (example) => {
+  it("trusts the tree", () => {
+    const text = read(example);
+    const start = text.indexOf("akw assess");
+    expect(start).toBeGreaterThan(-1);
+    expect(text.slice(start, text.indexOf("--report-to", start))).toContain("--trust-tree");
+  });
+});

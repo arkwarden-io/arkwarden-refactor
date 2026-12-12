@@ -360,6 +360,33 @@ describe("renderAssessmentMarkdown", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).not.toContain("@arkwarden fix");
   });
+
+  it.each(["azure-devops", "gitlab"] as const)(
+    "on %s, drops the GitHub-only fix command and renders callouts without GitHub alert syntax",
+    (host) => {
+      const outcomes: ScannerOutcome[] = [
+        { source: "tflint", ran: false, skipped_reason: "not installed", concerns: [] },
+      ];
+      const md = renderAssessmentMarkdown(assess([concern("high")], undefined, outcomes), {
+        host,
+      });
+      expect(md).not.toContain("[!");
+      expect(md).not.toContain("@arkwarden fix");
+      expect(md).not.toContain("Fix it from here");
+      expect(md).toContain("> **Caution**\n> 🚨");
+      expect(md).toContain("> **Warning**\n> **Inconclusive**");
+      expect(renderAssessmentMarkdown(assess([]), { host })).toContain(
+        "> **Note**\n> ✅ **0 concerns found**",
+      );
+    },
+  );
+
+  it("keeps GitHub alert syntax and the fix command when the host is GitHub", () => {
+    const md = renderAssessmentMarkdown(assess([concern("high")]), { host: "github" });
+    expect(md).toContain("> [!CAUTION]");
+    expect(md).toContain("> [!TIP]");
+    expect(md).toContain("@arkwarden fix all high-severity");
+  });
 });
 
 describe("multi-language Assess", () => {

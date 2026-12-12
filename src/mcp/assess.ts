@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
+import type { GitHostKind } from "#app/host/types";
 import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -293,21 +294,21 @@ const BANNER_RECONCILE =
  * Which band renders is unchanged (still {@link severityBand}); only the words
  * are. Pure.
  */
-function renderSeverityBanner(s: AssessmentScorecard): string {
+function renderSeverityBanner(s: AssessmentScorecard, host: GitHostKind): string {
   const highBand = s.by_severity.critical + s.by_severity.high;
   switch (s.posture) {
     case "clean":
-      return "> [!NOTE]\n> ✅ **0 concerns found** at the configured threshold.";
+      return `${callout("NOTE", host)}\n> ✅ **0 concerns found** at the configured threshold.`;
     case "advisory":
       return (
-        "> [!WARNING]\n" +
+        `${callout("WARNING", host)}\n` +
         `> ⚠️ **${count(s.total, "concern")} found** — none critical/high. ` +
         "Plan to address them.\n>\n" +
         `> ${BANNER_RECONCILE}`
       );
     default:
       return (
-        "> [!CAUTION]\n" +
+        `${callout("CAUTION", host)}\n` +
         `> 🚨 **${count(highBand, "critical/high concern")} found** ` +
         `(${s.total} open in total). Review before relying on this Terraform.\n>\n` +
         `> ${BANNER_RECONCILE}`
@@ -320,6 +321,20 @@ function renderSeverityBanner(s: AssessmentScorecard): string {
  *  baseline exists — there's nothing to compare against). */
 export interface AssessRenderContext {
   delta?: { delta: BaselineDelta; since: string | null } | null;
+  /** Where the report is posted (default GitHub). Elsewhere callouts use a portable form and the
+   *  `@arkwarden fix` tip is left out: that comment command exists only on GitHub. */
+  host?: GitHostKind;
+}
+
+const CALLOUT_TITLES = { NOTE: "Note", WARNING: "Warning", CAUTION: "Caution" } as const;
+
+/**
+ * The first line of a callout block. GitHub renders `> [!WARNING]` as an alert; Azure DevOps
+ * does not, and GitLab only from 17.10, so other hosts get a bold title in a plain blockquote,
+ * which every Markdown renderer shows. Pure.
+ */
+function callout(kind: keyof typeof CALLOUT_TITLES, host: GitHostKind): string {
+  return host === "github" ? `> [!${kind}]` : `> **${CALLOUT_TITLES[kind]}**`;
 }
 
 /** The Cyber Essentials posture headline — the CISO-facing number the report
@@ -394,7 +409,7 @@ function renderRemediationCta(): string[] {
  * the report is byte-for-byte unchanged. Deterministic; language order matches
  * `scanned` (most files first). Pure.
  */
-function renderLanguageBlock(langs: AssessmentLanguages): string[] {
+function renderLanguageBlock(langs: AssessmentLanguages, host: GitHostKind): string[] {
   const nonTf = langs.scanned.filter((l) => l !== "terraform");
   if (nonTf.length === 0 && langs.unsupported.length === 0) return [];
 
@@ -418,7 +433,7 @@ function renderLanguageBlock(langs: AssessmentLanguages): string[] {
   }
   if (langs.unsupported.length > 0) {
     lines.push("");
-    lines.push("> [!WARNING]");
+    lines.push(callout("WARNING", host));
     lines.push(
       "> **Detected but not assessed** (no static scanner covers these — a coverage gap, not a pass):",
     );
@@ -438,8 +453,9 @@ export function renderAssessmentMarkdown(
   s: AssessmentScorecard,
   ctx: AssessRenderContext = {},
 ): string {
+  const host = ctx.host ?? "github";
   const lines: string[] = [];
-  lines.push(renderSeverityBanner(s));
+  lines.push(renderSeverityBanner(s, host));
   lines.push("");
   lines.push(renderCyberEssentialsHeadline(s));
   lines.push("");
@@ -463,7 +479,7 @@ export function renderAssessmentMarkdown(
   // Multi-language breadth — only when Assess widened past Terraform, or when a
   // detected language couldn't be scanned (the honest coverage gap). A pure
   // Terraform tree keeps the report exactly as before.
-  const langBlock = renderLanguageBlock(s.languages);
+  const langBlock = renderLanguageBlock(s.languages, host);
   if (langBlock.length > 0) {
     lines.push(...langBlock);
     lines.push("");
@@ -510,7 +526,7 @@ export function renderAssessmentMarkdown(
   if (v.coverage.inconclusive.length > 0) {
     lines.push("");
     lines.push(
-      `> [!WARNING]\n> **Inconclusive** (a coverage gap, not a pass) — these checks did not run:`,
+      `${callout("WARNING", host)}\n> **Inconclusive** (a coverage gap, not a pass) — these checks did not run:`,
     );
     for (const t of v.coverage.inconclusive) lines.push(`> - \`${t.source}\` — ${t.reason}`);
   }
@@ -533,7 +549,8 @@ export function renderAssessmentMarkdown(
   // open findings are all CloudFormation/Kubernetes/etc. would advertise a no-op
   // (and contradict the "assessed, not auto-remediated" caveat above). A pure
   // Terraform tree is unchanged (every open concern counts under `terraform`).
-  if ((s.languages.by_language.terraform ?? 0) > 0) {
+  // The comment command exists only on GitHub, so no other host is offered it.
+  if (host === "github" && (s.languages.by_language.terraform ?? 0) > 0) {
     lines.push("");
     lines.push(...renderRemediationCta());
   }

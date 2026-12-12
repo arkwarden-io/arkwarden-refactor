@@ -32,8 +32,16 @@ rest) still run on GitHub only. Only GitLab.com is supported; self-managed GitLa
 The failed job is the gate: with **Pipelines must succeed** on, GitLab will not merge a merge
 request whose job failed. ArkWarden posts no commit status of its own.
 
-Pass `--allow-missing-scanners` to accept a missing scanner. It then counts as a pass and is named
-in the log.
+The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
+provider plugins the checked-out code names), and Terraform cannot be switched off, so every merge
+request would exit 2. With it, the tree's own `.trivyignore` and `.checkov.yaml` also apply. That
+gives a merge request nothing it lacks already: a merge request pipeline runs the `.gitlab-ci.yml`
+of its source branch (see [Who controls the pipeline](#who-controls-the-pipeline)). Waivers in
+`.arkwarden.yml` still come from the target branch.
+
+The alternative, not recommended, is to drop `--trust-tree` and pass `--allow-missing-scanners`,
+which accepts a missing scanner: it then counts as a pass and is named in the log. The gate then
+passes without Terraform validation ever running.
 
 If the summary thread cannot be posted (a missing or wrong token, say), a passing scan exits 2, so
 the job fails rather than leaving a merge request that looks checked. A failing scan still exits 1.
@@ -89,6 +97,29 @@ in a merge request from the same project can make the job print or send it. Limi
 membership: add the service account to this one project, with the lowest role that works. Where
 your plan offers project or group access tokens (Premium and Ultimate on GitLab.com), use one
 instead of a service account token; the variable is the same.
+
+## Who controls the pipeline
+
+A merge request pipeline runs the `.gitlab-ci.yml` of the merge request's source branch, not the
+target branch's. So the author of a merge request from a branch in the same project can edit the
+job in that merge request: remove the scan, change its flags, or make it exit 0. With **Pipelines
+must succeed** on, GitLab sees a passing pipeline either way.
+
+A merge request from a fork runs in the fork, with the fork's configuration and variables, so it
+never sees `ARKWARDEN_GITLAB_TOKEN`. The exception is a member of this project selecting **Run
+pipeline** on the fork's merge request: that pipeline runs here, with the fork's `.gitlab-ci.yml`
+and this project's variables, token included. GitLab shows a warning first. Review the change,
+the pipeline file especially, before accepting it, or turn the option off with the projects API
+setting `ci_allow_fork_pipelines_to_run_in_parent_project`.
+
+What closes the gap for same-project merge requests is review before merge:
+
+- Protect the target branch and limit **Allowed to merge** to the people who review.
+- On Premium and Ultimate, add `.gitlab-ci.yml` to `CODEOWNERS` and turn on **Require approval
+  from code owners** for the branch, so a named group approves every change to the pipeline.
+
+With those on, an edited pipeline can still pass, but it cannot merge without a reviewer accepting
+the edit.
 
 ## Reading the verdict in a later job
 

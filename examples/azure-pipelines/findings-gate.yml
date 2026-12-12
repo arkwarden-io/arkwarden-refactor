@@ -61,8 +61,14 @@ steps:
       echo "##vso[task.prependpath]$bin"
     displayName: Install the scanners and ArkWarden
 
+  # --trust-tree: run `terraform init` and `validate` on the checkout (they load the providers it
+  # names) and let the tree's own .trivyignore and .checkov.yaml apply. Without it Terraform
+  # validation is skipped and the gate exits 2 (inconclusive) on every pull request. It gives a
+  # pull request nothing it lacks already: its build runs the pull request's own copy of this
+  # file. Waivers in .arkwarden.yml still come from the target branch.
   - script: >
       akw assess "$(Build.SourcesDirectory)"
+      --trust-tree
       --tools-enabled none,trivy,checkov
       --report-to azure-devops
     displayName: ArkWarden findings gate
