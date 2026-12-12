@@ -17,6 +17,10 @@
 #   3. Settings, Merge requests, Merge checks: turn on "Pipelines must succeed", and "All threads
 #      must be resolved" if you want an unresolved summary thread to block too.
 #
+# Opt-in, off by default (GitLab Premium): plan the merge request's Terraform in a manual job with a
+# plan-only cloud credential behind a protected environment, and judge the plan in a job with no
+# credential (`plan-preflight`, `plan-bundle`, `plan-verdict`). See the end of this file.
+#
 # Not yet run against a live GitLab project: treat this as a first version.
 
 arkwarden-findings-gate:
@@ -76,4 +80,116 @@ arkwarden-findings-gate:
     reports:
       # A later job that `needs:` this one reads $findings_gate (pass, fail or inconclusive),
       # $posture and $concerns.
+      dotenv: arkwarden.env
+
+# OPT-IN: plan and verdict. Set the CI/CD variable ARKWARDEN_PLAN_VERDICT to "true" to turn them on.
+# The same split as the GitHub example remediate-advanced.yml: `arkwarden-plan` is the only job
+# that holds a cloud credential, and `arkwarden-plan-verdict`, with no credential and no model,
+# judges the plan. Neither runs a model. See docs/gitlab.md, "Plan and verdict".
+#
+# Needs GitLab Premium: the credential is only as guarded as the protected environment below, and
+# protected environments are a Premium feature. A merge request pipeline runs this file as the
+# merge request has it, so without one, anyone who can push a branch can run a job that gets the
+# credential. On Free, leave this off.
+
+# Holds the plan-only credential, and nothing else does. Manual, on a merge request from this
+# project only, once the findings gate has passed: a person who may deploy to `arkwarden-plan`
+# reads the change, then starts the plan. Until then the pipeline is blocked, so
+# "Pipelines must succeed" holds the merge.
+arkwarden-plan:
+  image: node:24-bookworm
+  needs: [arkwarden-findings-gate]
+  rules:
+    - if: $ARKWARDEN_PLAN_VERDICT == "true" && $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID
+      when: manual
+      allow_failure: false
+  # A protected environment (Settings, CI/CD, Protected environments) whose "Allowed to deploy"
+  # lists the people who may run a plan. Pin the role's trust policy to it: the token's
+  # `environment` claim is arkwarden-plan and `environment_protected` is true.
+  environment:
+    name: arkwarden-plan
+    action: prepare
+  variables:
+    TERRAFORM_VERSION: "1.17.3"
+    TERRAFORM_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
+    ARKWARDEN_VERSION: "0.2.0" # x-release-please-version
+    # The history down to the merge request's base commit, to measure the change against.
+    GIT_DEPTH: "0"
+    # The plan-only role to assume (read and plan only, plus state-backend access).
+    AWS_ROLE_ARN: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
+    AWS_REGION: eu-west-2
+  # Short-lived, for this job only; no cloud secret is stored.
+  id_tokens:
+    ARKWARDEN_AWS_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - rm -f arkwarden-plan.env arkwarden-plan-bundle.json
+    - |
+      set -euo pipefail
+      apt-get update -qq
+      apt-get install -y -qq --no-install-recommends unzip
+      tmp="$(mktemp -d)"
+      cd "$tmp"
+      curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+      echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
+      unzip -q terraform.zip terraform -d /usr/local/bin
+      # npm does not see the ID token: it is passed to Terraform only, in the script below
+      env -u ARKWARDEN_AWS_TOKEN npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+      cd "$CI_PROJECT_DIR"
+  script:
+    # Refuse a change that adds a `data "external"` or `data "terraform_remote_state"`, a provider or
+    # module source, or touches the backend, before Terraform runs with the role. The checkout is
+    # the merge request's head commit, which the verdict ties the plan to.
+    - akw plan-preflight . --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+    # Plans every root, redacts each plan and writes one bundle bound to this commit and tree. The
+    # AWS provider assumes the role with the job's ID token, from a file outside the checkout
+    # (plan-bundle passes Terraform only the AWS_*, ARM_*, ... variables).
+    - |
+      set -euo pipefail
+      export AWS_WEB_IDENTITY_TOKEN_FILE="$(mktemp)"
+      printf '%s' "$ARKWARDEN_AWS_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+      akw plan-bundle . --trust-tree --out arkwarden-plan-bundle.json
+    - echo "bundle_sha256=$(sha256sum arkwarden-plan-bundle.json | cut -d' ' -f1)" > arkwarden-plan.env
+  artifacts:
+    expire_in: 1 day
+    # Only the redacted bundle leaves the job.
+    paths:
+      - arkwarden-plan-bundle.json
+    reports:
+      dotenv: arkwarden-plan.env
+
+# No credential, no model. Refuses a bundle of any other commit than the merge request's head and a
+# file that does not hash to the plan job's digest, posts one verdict thread (resolved at once on
+# a pass that needs no one) only while the merge request still stands on the planned commit, and
+# fails on a fail verdict: the job result is the gate, as for the findings gate.
+arkwarden-plan-verdict:
+  image: node:24-bookworm
+  needs:
+    - job: arkwarden-plan
+      artifacts: true
+  rules:
+    - if: $ARKWARDEN_PLAN_VERDICT == "true" && $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID
+  variables:
+    ARKWARDEN_VERSION: "0.2.0" # x-release-please-version
+    # The bundle comes from the plan job's artifact; the tree is not needed.
+    GIT_STRATEGY: none
+  before_script:
+    - rm -f arkwarden.env
+    - npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+  script:
+    # $bundle_sha256 is the plan job's dotenv output. ARKWARDEN_GITLAB_TOKEN as for the gate.
+    # `--allow-replace "<addresses>"` takes what you accept being destroyed or replaced.
+    - >
+      akw plan-verdict arkwarden-plan-bundle.json
+      --expect-sha "$CI_COMMIT_SHA"
+      --expect-sha256 "$bundle_sha256"
+      --pr "$CI_MERGE_REQUEST_IID"
+      --post --report-to gitlab --exit-code
+      --out arkwarden-plan-verdict.json
+  artifacts:
+    when: always
+    paths:
+      - arkwarden-plan-verdict.json
+    reports:
+      # A later job that `needs:` this one reads $verdict and $needs_human.
       dotenv: arkwarden.env

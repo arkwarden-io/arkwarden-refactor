@@ -11,6 +11,16 @@
 #      Status check policy for `arkwarden/findings-gate` with "Apply by default" and the
 #      project Build Service as the authorized identity.
 #   3. Give the project Build Service "Contribute to pull requests" on the repository.
+#
+# Opt-in, off by default: plan the pull request's Terraform in its own stage with a plan-only
+# cloud credential behind an Approvals check, and judge the plan in a stage with no credential
+# (`plan-preflight`, `plan-bundle`, `plan-verdict`). See the end of this file.
+
+parameters:
+  # Opt-in plan and verdict stages (see the end of this file and docs/azure-devops.md).
+  - name: planVerdict
+    type: boolean
+    default: false
 
 trigger:
   branches:
@@ -24,7 +34,8 @@ pool:
 
 variables:
   # Exact versions: the same pins as the GitHub examples.
-  # `assess --report-to` first shipped in 0.1.4; the release PR moves this pin to each new release.
+  # `assess --report-to` first shipped in 0.1.4, `plan-verdict --report-to` first ships in the
+  # release after 0.2.0; the release PR moves this pin to each new release.
   ARKWARDEN_VERSION: "0.2.0" # x-release-please-version
   TERRAFORM_VERSION: "1.17.3"
   TERRAFORM_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
@@ -32,51 +43,176 @@ variables:
   TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
   CHECKOV_VERSION: "3.3.22"
 
-steps:
-  - checkout: self
-    persistCredentials: false
-    fetchDepth: 1
+stages:
+  - stage: findings_gate
+    jobs:
+      - job: gate
+        steps:
+          - checkout: self
+            persistCredentials: false
+            fetchDepth: 1
 
-  - task: NodeTool@0
-    inputs:
-      versionSpec: "24.x"
+          - task: NodeTool@0
+            inputs:
+              versionSpec: "24.x"
 
-  - task: UsePythonVersion@0
-    inputs:
-      versionSpec: "3.12"
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
 
-  - script: |
-      set -euo pipefail
-      bin="$(Agent.TempDirectory)/bin"
-      mkdir -p "$bin"
-      cd "$(Agent.TempDirectory)"
-      curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
-      echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
-      unzip -q terraform.zip terraform -d "$bin"
-      curl -sSfLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-      echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
-      tar -xzf trivy.tar.gz -C "$bin" trivy
-      pip install --quiet "checkov==${CHECKOV_VERSION}"
-      npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
-      echo "##vso[task.prependpath]$bin"
-    displayName: Install the scanners and ArkWarden
+          - script: |
+              set -euo pipefail
+              bin="$(Agent.TempDirectory)/bin"
+              mkdir -p "$bin"
+              cd "$(Agent.TempDirectory)"
+              curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+              echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
+              unzip -q terraform.zip terraform -d "$bin"
+              curl -sSfLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+              echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
+              tar -xzf trivy.tar.gz -C "$bin" trivy
+              pip install --quiet "checkov==${CHECKOV_VERSION}"
+              npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+              echo "##vso[task.prependpath]$bin"
+            displayName: Install the scanners and ArkWarden
 
-  # --trust-tree: run `terraform init` and `validate` on the checkout (they load the providers it
-  # names) and let the tree's own .trivyignore and .checkov.yaml apply. Without it Terraform
-  # validation is skipped and the gate exits 2 (inconclusive) on every pull request. It gives a
-  # pull request nothing it lacks already: its build runs the pull request's own copy of this
-  # file. Waivers in .arkwarden.yml still come from the target branch.
-  - script: >
-      akw assess "$(Build.SourcesDirectory)"
-      --trust-tree
-      --tools-enabled none,trivy,checkov
-      --report-to azure-devops
-    displayName: ArkWarden findings gate
-    name: arkwarden
-    env:
-      # The job token, mapped explicitly so it is visible here. Used only to post the status and
-      # the summary thread; a fork's pull request gets nothing posted.
-      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          # --trust-tree: run `terraform init` and `validate` on the checkout (they load the providers it
+          # names) and let the tree's own .trivyignore and .checkov.yaml apply. Without it Terraform
+          # validation is skipped and the gate exits 2 (inconclusive) on every pull request. It gives a
+          # pull request nothing it lacks already: its build runs the pull request's own copy of this
+          # file. Waivers in .arkwarden.yml still come from the target branch.
+          - script: >
+              akw assess "$(Build.SourcesDirectory)"
+              --trust-tree
+              --tools-enabled none,trivy,checkov
+              --report-to azure-devops
+            displayName: ArkWarden findings gate
+            name: arkwarden
+            env:
+              # The job token, mapped explicitly so it is visible here. Used only to post the status and
+              # the summary thread; a fork's pull request gets nothing posted.
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
-  # A later job can read the verdict as $[ dependencies.<job>.outputs['arkwarden.findings_gate'] ]
-  # (pass, fail or inconclusive).
+          # A later job can read the verdict as $[ dependencies.<job>.outputs['arkwarden.findings_gate'] ]
+          # (pass, fail or inconclusive).
+
+  # OPT-IN: plan and verdict (set the `planVerdict` parameter's default to true). The same split as
+  # the GitHub example remediate-advanced.yml: the plan runs in its own stage, the only one that
+  # holds a cloud credential, and a verdict stage with no credential and no model judges it.
+  # Nothing here runs a model. See docs/azure-devops.md, "Plan and verdict".
+  - ${{ if eq(parameters.planVerdict, true) }}:
+      # Holds the plan-only credential, and nothing else does. Azure Pipelines evaluates the
+      # service connection's checks before a STAGE starts, so its Approvals check makes this stage
+      # wait for a person, and the findings gate above does not wait with it. Only for a pull
+      # request from this repository, and only once the findings gate has passed.
+      - stage: plan
+        dependsOn: findings_gate
+        condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'), ne(variables['System.PullRequest.IsFork'], 'True'))
+        jobs:
+          - job: plan
+            timeoutInMinutes: 45
+            steps:
+              - checkout: self
+                persistCredentials: false
+                fetchDepth: 0 # the target branch, to measure the change against
+
+              - task: NodeTool@0
+                inputs:
+                  versionSpec: "24.x"
+
+              # Before the credential exists: the CLI and Terraform, pinned.
+              - script: |
+                  set -euo pipefail
+                  bin="$(Agent.TempDirectory)/bin"
+                  mkdir -p "$bin"
+                  cd "$(Agent.TempDirectory)"
+                  curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+                  echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
+                  unzip -q terraform.zip terraform -d "$bin"
+                  npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+                  echo "##vso[task.prependpath]$bin"
+                displayName: Install Terraform and ArkWarden
+
+              # The pull request's head commit, not the merge commit the build checked out: the
+              # verdict ties the plan to the commit the pull request stands on. Then refuse a change
+              # that adds a `data "external"` or `data "terraform_remote_state"`, a provider or module
+              # source, or touches the backend, BEFORE any step holds the credential. The pull
+              # request controls the text printed here, so `##` is defused on its way to the log.
+              - script: |
+                  set -euo pipefail
+                  git checkout --quiet --detach "$(System.PullRequest.SourceCommitId)"
+                  akw plan-preflight . --base "origin/${TARGET_BRANCH#refs/heads/}" 2>&1 | sed 's/##/# #/g'
+                displayName: Preflight the change
+                env:
+                  TARGET_BRANCH: $(System.PullRequest.TargetBranch)
+
+              # Plan-only credential: an Azure Resource Manager service connection with workload
+              # identity federation (no stored secret), scoped to read and plan only, with an
+              # Approvals check and pipeline permissions limited to this pipeline. The federated
+              # token lasts about ten minutes; a plan that takes longer needs the azurerm provider's
+              # own Azure DevOps flow instead (see docs/azure-devops.md).
+              - task: AzureCLI@2
+                name: bundle
+                displayName: Plan every root and write the bundle
+                inputs:
+                  azureSubscription: arkwarden-plan-readonly # the service connection's name
+                  scriptType: bash
+                  scriptLocation: inlineScript
+                  addSpnToEnvironment: true
+                  inlineScript: |
+                    set -euo pipefail
+                    export ARM_USE_OIDC=true ARM_OIDC_TOKEN="$idToken" ARM_CLIENT_ID="$servicePrincipalId" ARM_TENANT_ID="$tenantId"
+                    ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+                    export ARM_SUBSCRIPTION_ID
+                    out="$(Agent.TempDirectory)/plan-bundle/bundle.json"
+                    mkdir -p "$(dirname "$out")"
+                    akw plan-bundle . --trust-tree --out "$out" 2>&1 | sed 's/##/# #/g'
+                    # the verdict stage trusts this digest, carried as an output, not the artifact
+                    echo "##vso[task.setvariable variable=bundle_sha256;isOutput=true]$(sha256sum "$out" | cut -d' ' -f1)"
+
+              # Only the redacted bundle leaves the stage.
+              - task: PublishPipelineArtifact@1
+                inputs:
+                  targetPath: $(Agent.TempDirectory)/plan-bundle/bundle.json
+                  artifact: arkwarden-plan-bundle
+
+      # No credential, no model. Refuses a bundle of any other commit than the pull request's head
+      # and a file that does not hash to the plan stage's digest; posts the
+      # `arkwarden/plan-verdict` status (require it with a Status check policy) and one verdict
+      # thread, only while the pull request still stands on the planned commit.
+      - stage: verdict
+        dependsOn: plan
+        jobs:
+          - job: verdict
+            timeoutInMinutes: 15
+            variables:
+              BUNDLE_SHA256: $[ stageDependencies.plan.plan.outputs['bundle.bundle_sha256'] ]
+            steps:
+              - checkout: none
+
+              - task: NodeTool@0
+                inputs:
+                  versionSpec: "24.x"
+
+              - script: npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+                displayName: Install ArkWarden
+
+              - task: DownloadPipelineArtifact@2
+                inputs:
+                  buildType: current
+                  artifact: arkwarden-plan-bundle
+                  path: $(Agent.TempDirectory)/plan-bundle
+
+              # `--allow-replace "<addresses>"` takes what you accept being destroyed or replaced.
+              # A later job reads $(arkwarden_verdict.verdict) and $(arkwarden_verdict.needs_human).
+              - script: >
+                  akw plan-verdict "$(Agent.TempDirectory)/plan-bundle/bundle.json"
+                  --expect-sha "$(System.PullRequest.SourceCommitId)"
+                  --expect-sha256 "$(BUNDLE_SHA256)"
+                  --pr "$(System.PullRequest.PullRequestId)"
+                  --post --report-to azure-devops
+                  --out "$(Agent.TempDirectory)/verdict.json"
+                displayName: Judge the plan
+                name: arkwarden_verdict
+                env:
+                  SYSTEM_ACCESSTOKEN: $(System.AccessToken)

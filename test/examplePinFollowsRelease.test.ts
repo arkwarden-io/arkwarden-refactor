@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const EXAMPLES = [
   "examples/azure-pipelines/findings-gate.yml",
@@ -40,5 +41,115 @@ describe.each(EXAMPLES)("%s gate command", (example) => {
     const start = text.indexOf("akw assess");
     expect(start).toBeGreaterThan(-1);
     expect(text.slice(start, text.indexOf("--report-to", start))).toContain("--trust-tree");
+  });
+});
+
+/**
+ * The opt-in plan and verdict, in the same split as the GitHub example remediate-advanced.yml:
+ * only the plan job holds a cloud credential, it preflights before the credential exists and
+ * hands on only the redacted bundle and its digest, and a credential-free verdict job judges the
+ * bundle against the commit and the digest and posts through the host.
+ */
+describe("Azure Pipelines plan and verdict", () => {
+  const text = read("examples/azure-pipelines/findings-gate.yml");
+  const doc = parse(text) as {
+    parameters: { name: string; default: unknown }[];
+    stages: Record<string, unknown>[];
+  };
+  const optIn = doc.stages[1] as Record<string, Record<string, unknown>[]>;
+  const [key] = Object.keys(optIn);
+  const [plan, verdict] = optIn[key ?? ""] ?? [];
+  const steps = (stage: Record<string, unknown> | undefined) =>
+    (((stage?.jobs ?? []) as { steps: Record<string, unknown>[] }[])[0]?.steps ?? []).map((s) =>
+      JSON.stringify(s),
+    );
+
+  it("is off unless the planVerdict parameter is turned on", () => {
+    expect(doc.parameters).toContainEqual({ name: "planVerdict", type: "boolean", default: false });
+    expect(key).toBe(`$${"{{"} if eq(parameters.planVerdict, true) }}`);
+    expect(doc.stages[0]?.stage).toBe("findings_gate");
+  });
+
+  it("holds the credential in the plan stage only, for a pull request from this repository", () => {
+    expect(plan?.stage).toBe("plan");
+    expect(plan?.condition).toContain("ne(variables['System.PullRequest.IsFork'], 'True')");
+    expect(text.match(/azureSubscription:/g)).toHaveLength(1);
+    expect(steps(verdict).join("\n")).not.toMatch(/azureSubscription|AzureCLI|ARM_/);
+  });
+
+  it("checks out the pull request's head, preflights before the credential, then bundles", () => {
+    const s = steps(plan);
+    const preflight = s.findIndex((x) => x.includes("akw plan-preflight"));
+    const credential = s.findIndex((x) => x.includes("azureSubscription"));
+    expect(s[preflight]).toContain("System.PullRequest.SourceCommitId");
+    expect(preflight).toBeGreaterThan(-1);
+    expect(credential).toBeGreaterThan(preflight);
+    expect(s[credential]).toContain("akw plan-bundle . --trust-tree");
+    expect(s[credential]).not.toContain("npm");
+    expect(s[credential]).toContain("bundle_sha256;isOutput=true");
+  });
+
+  it("judges against the head commit and the plan stage's digest, and posts through the seam", () => {
+    const judge = steps(verdict).find((x) => x.includes("akw plan-verdict")) ?? "";
+    expect(judge).toContain('--expect-sha \\"$(System.PullRequest.SourceCommitId)\\"');
+    expect(judge).toContain('--expect-sha256 \\"$(BUNDLE_SHA256)\\"');
+    expect(judge).toContain("--post --report-to azure-devops");
+    expect(text).toContain("$[ stageDependencies.plan.plan.outputs['bundle.bundle_sha256'] ]");
+  });
+});
+
+describe("GitLab CI plan and verdict", () => {
+  const text = read("examples/gitlab-ci/findings-gate.gitlab-ci.yml");
+  const doc = parse(text) as Record<string, Record<string, unknown>>;
+  const plan = doc["arkwarden-plan"] ?? {};
+  const verdict = doc["arkwarden-plan-verdict"] ?? {};
+  const script = (job: Record<string, unknown>) => (job.script as string[]).join("\n");
+  const OPT_IN = '$ARKWARDEN_PLAN_VERDICT == "true"';
+
+  it("is off unless ARKWARDEN_PLAN_VERDICT is true, and only for a merge request from this project", () => {
+    for (const job of [plan, verdict]) {
+      const rules = job.rules as { if: string }[];
+      expect(rules).toHaveLength(1);
+      expect(rules[0]?.if).toContain(OPT_IN);
+      expect(rules[0]?.if).toContain("$CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID");
+    }
+  });
+
+  it("gives the ID token to the manual plan job only, behind the protected environment", () => {
+    expect(Object.keys(plan.id_tokens as object)).toEqual(["ARKWARDEN_AWS_TOKEN"]);
+    expect(verdict.id_tokens).toBeUndefined();
+    expect(doc["arkwarden-findings-gate"]?.id_tokens).toBeUndefined();
+    expect((plan.rules as { when: string }[])[0]?.when).toBe("manual");
+    expect((plan.environment as { name: string }).name).toBe("arkwarden-plan");
+  });
+
+  it("preflights before it bundles, keeps npm away from the token and hands on only the bundle", () => {
+    const s = script(plan);
+    expect(s.indexOf("akw plan-preflight")).toBeGreaterThan(-1);
+    expect(s.indexOf("akw plan-bundle . --trust-tree")).toBeGreaterThan(
+      s.indexOf("akw plan-preflight"),
+    );
+    expect(s).not.toContain("npm");
+    expect((plan.before_script as string[]).join("\n")).toContain(
+      "env -u ARKWARDEN_AWS_TOKEN npm install",
+    );
+    expect(plan.artifacts).toMatchObject({
+      paths: ["arkwarden-plan-bundle.json"],
+      reports: { dotenv: "arkwarden-plan.env" },
+    });
+  });
+
+  it("judges against the head commit and the plan job's digest, posts through the seam and fails on a fail", () => {
+    const s = script(verdict);
+    expect(s).toContain('--expect-sha "$CI_COMMIT_SHA"');
+    expect(s).toContain('--expect-sha256 "$bundle_sha256"');
+    expect(s).toContain("--post --report-to gitlab --exit-code");
+    expect(verdict.needs).toEqual([{ job: "arkwarden-plan", artifacts: true }]);
+  });
+
+  it("moves every version pin with the release", () => {
+    for (const line of text.split("\n").filter((l) => l.includes("ARKWARDEN_VERSION:"))) {
+      expect(line).toContain("x-release-please-version");
+    }
   });
 });

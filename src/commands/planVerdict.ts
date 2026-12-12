@@ -1,15 +1,27 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
+import { AzureDevOpsClient } from "#app/host/azureDevOps/client";
+import { azureDevOpsCiContext } from "#app/host/azureDevOps/context";
+import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
+import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
+import type { Env } from "#app/host/env";
 import { GitHubClient } from "#app/host/github/client";
+import { GitLabClient } from "#app/host/gitlab/client";
+import { gitlabCiContext } from "#app/host/gitlab/context";
+import { tokenOf } from "#app/host/gitlab/gateReport";
+import { GitLabLog, OUTPUTS_FILE } from "#app/host/gitlab/log";
+import { guardGitLabStdio } from "#app/host/gitlab/stdio";
+import { type CiLog, type GitHostClient, StaleStatusError } from "#app/host/types";
 import { NEEDS_HUMAN_LABEL } from "#app/mcp/guardrails/requiredLabels";
 import { isEngineBot } from "#app/mcp/outsiderText";
 import { parsePlanBundle } from "#app/mcp/terraform/planBundle";
 import { buildVerdict, VERDICT_MARKER, verdictMarkdown } from "#app/mcp/terraform/planVerdict";
 import { createOctokit, type OctokitWithPlugins } from "#app/utils/github/github";
-import { runnerEnv } from "#app/utils/processEnv";
+import { liveEnv, runnerEnv } from "#app/utils/processEnv";
 
 /**
  * `arkwarden-refactor plan-verdict <bundle.json>` — the verdict job of a split
@@ -32,6 +44,15 @@ import { runnerEnv } from "#app/utils/processEnv";
  * The token is `GITHUB_TOKEN`: `pull-requests: write` for the comment, label and
  * ready-for-review call, `statuses: write` (or `checks`) for the status.
  *
+ * With `--report-to azure-devops|gitlab` it runs in that host's pipeline instead: the
+ * `verdict` and `needs_human` outputs go to the host (an output variable, or `arkwarden.env`),
+ * and `--post` goes through the host seam. It posts one verdict thread on the pull request and
+ * resolves the previous one. On Azure DevOps it also sets the `arkwarden/plan-verdict` status a
+ * Status check policy can require. On GitLab, where the job result is the gate (as for the
+ * findings gate), it posts no status, and it resolves its own thread at once on a pass that needs
+ * no one. Labels and `--mark-ready` are GitHub only. The token is the host's own:
+ * `SYSTEM_ACCESSTOKEN` on Azure DevOps, `ARKWARDEN_GITLAB_TOKEN` on GitLab.
+ *
  * Exit: 0 when a verdict was reached (read it from the output; `--exit-code` makes a
  * `fail` exit 1), 1 on any error, 2 on bad arguments.
  */
@@ -51,13 +72,30 @@ options:
   --pr <number>           the pull request (required with --post)
   --repo <owner/name>     the repository (default: GITHUB_REPOSITORY)
   --mark-ready            with --post: take a draft out of draft on a pass that needs no one
+  --report-to <host>      azure-devops or gitlab: set that pipeline's outputs and post there
+                          (--mark-ready and --repo are GitHub only)
   -h, --help              show help`;
 
 const STATUS_NAME = "plan-verdict";
+/** Thread property that marks our verdict thread on a host posted through the seam, so a re-run finds it. */
+export const VERDICT_PROPERTY = "arkwarden.planVerdict";
+
+const REPORT_TARGETS = ["azure-devops", "gitlab"] as const;
+type ReportTarget = (typeof REPORT_TARGETS)[number];
+function isReportTarget(value: string): value is ReportTarget {
+  return (REPORT_TARGETS as readonly string[]).includes(value);
+}
+
+/** Injected for tests. With `env` set no stdio guard is installed. */
+interface HostDeps {
+  readonly env?: Env;
+  readonly log?: CiLog;
+  readonly client?: GitHostClient;
+}
 
 export async function runPlanVerdictCli(
   params: { args: string[]; prog: string; showHelp?: boolean },
-  deps: { octokit?: OctokitWithPlugins } = {},
+  deps: { octokit?: OctokitWithPlugins } & HostDeps = {},
 ): Promise<void> {
   let parsed: ReturnType<typeof parseArgs>;
   try {
@@ -80,6 +118,27 @@ export async function runPlanVerdictCli(
     process.exitCode = 2;
     return;
   }
+  const reportTo = parsed["--report-to"];
+  if (
+    reportTo !== undefined &&
+    (!isReportTarget(reportTo) || parsed["--mark-ready"] === true || parsed["--repo"] !== undefined)
+  ) {
+    console.error(
+      `plan-verdict: --report-to takes ${REPORT_TARGETS.join(" or ")}, and --mark-ready and --repo are GitHub only\n`,
+    );
+    console.error(USAGE.replace("<prog>", params.prog));
+    process.exitCode = 2;
+    return;
+  }
+  // The pipeline acts on logging commands anywhere in this process's output, and the plan the
+  // pull request produced (resource addresses, error text) reaches it: neutralise all of it, as
+  // `assess --report-to` does.
+  const guard: StdioGuard | undefined =
+    reportTo === undefined || deps.env !== undefined
+      ? undefined
+      : reportTo === "gitlab"
+        ? guardGitLabStdio()
+        : guardStdio();
   try {
     if (statSync(bundlePath).size > 256 * 1024 * 1024)
       throw new Error("the plan bundle is far too large");
@@ -113,12 +172,27 @@ export async function runPlanVerdictCli(
     else writeFileSync(out, json);
     const mdOut = parsed["--markdown-out"];
     if (mdOut !== undefined) writeFileSync(mdOut, markdown);
-    if (runnerEnv.GITHUB_ACTIONS === "true") {
+    if (reportTo !== undefined) {
+      const env = deps.env ?? liveEnv();
+      const log = deps.log ?? hostLog(reportTo, env, guard);
+      log.setOutput("verdict", verdict.verdict);
+      log.setOutput("needs-human", String(verdict.needs_human));
+      if (parsed["--post"] === true && pr !== undefined) {
+        await postThroughSeam({
+          client: deps.client ?? hostClient(reportTo, env, log),
+          postsStatus: reportTo === "azure-devops",
+          log,
+          pr,
+          markdown,
+          verdict,
+        });
+      }
+    } else if (runnerEnv.GITHUB_ACTIONS === "true") {
       core.setOutput("verdict", verdict.verdict);
       core.setOutput("needs-human", String(verdict.needs_human));
     }
 
-    if (parsed["--post"] === true && pr !== undefined) {
+    if (reportTo === undefined && parsed["--post"] === true && pr !== undefined) {
       await post({
         octokit: deps.octokit,
         repo: parsed["--repo"],
@@ -133,7 +207,103 @@ export async function runPlanVerdictCli(
     // the message names the problem, never the document
     console.error(`plan-verdict: ${errorMessage(error)}`);
     process.exitCode = 1;
+  } finally {
+    guard?.restore();
   }
+}
+
+function hostLog(target: ReportTarget, env: Env, guard: StdioGuard | undefined): CiLog {
+  if (target === "gitlab") {
+    return new GitLabLog({ outputsPath: join(gitlabCiContext(env).workspace, OUTPUTS_FILE) });
+  }
+  return new AzureDevOpsLog(guard === undefined ? undefined : (line) => guard.trusted(line));
+}
+
+function hostClient(target: ReportTarget, env: Env, log: CiLog): GitHostClient {
+  if (target === "gitlab") {
+    const ctx = gitlabCiContext(env);
+    const token = tokenOf(env);
+    log.setSecret(token);
+    if (ctx.repo.id === undefined) throw new Error("CI_PROJECT_ID is not set");
+    return new GitLabClient({ apiUrl: ctx.apiUrl, projectId: ctx.repo.id, token });
+  }
+  const ctx = azureDevOpsCiContext(env);
+  const token = env.SYSTEM_ACCESSTOKEN;
+  if (token === undefined || token === "") {
+    throw new Error(
+      "SYSTEM_ACCESSTOKEN is not set: map it on the step (env: SYSTEM_ACCESSTOKEN: $(System.AccessToken))",
+    );
+  }
+  log.setSecret(token);
+  if (ctx.repo.id === undefined) throw new Error("Build.Repository.ID is not set");
+  return new AzureDevOpsClient({
+    baseUrl: ctx.apiUrl,
+    project: env.SYSTEM_TEAMPROJECTID || env.SYSTEM_TEAMPROJECT || "",
+    repositoryId: ctx.repo.id,
+    auth: { type: "bearer", token },
+  });
+}
+
+/**
+ * Posts the verdict through the host seam (Azure DevOps, GitLab): the status first when the host
+ * gates on one, then one thread, then the previous verdict thread is resolved. Nothing is posted
+ * when the pull request no longer stands on the planned commit.
+ */
+async function postThroughSeam(input: {
+  client: GitHostClient;
+  /** Azure DevOps: a Status check policy requires the status. GitLab: the job result is the gate. */
+  postsStatus: boolean;
+  log: CiLog;
+  pr: number;
+  markdown: string;
+  verdict: ReturnType<typeof buildVerdict>;
+}): Promise<void> {
+  const { client, verdict, pr } = input;
+  const movedOn = (head: string | undefined) =>
+    new Error(
+      `pull request #${pr} has moved on to ${head === undefined ? "another commit" : head.slice(0, 12)}, not the planned commit ${verdict.sha.slice(0, 12)}: the plan no longer describes it, so nothing was posted`,
+    );
+  const head = (await client.getPullRequest(pr)).headSha;
+  if (head === undefined || head.toLowerCase() !== verdict.sha.toLowerCase()) throw movedOn(head);
+  if (input.postsStatus) {
+    try {
+      await client.setStatus(pr, {
+        name: STATUS_NAME,
+        state: verdict.verdict === "pass" ? "success" : "failure",
+        description: statusDescription(verdict),
+        commitSha: verdict.sha,
+      });
+    } catch (error) {
+      if (error instanceof StaleStatusError) throw movedOn(undefined);
+      throw error;
+    }
+  }
+  const previous = (await client.listThreads(pr)).filter(
+    (thread) => thread.state === "open" && thread.properties[VERDICT_PROPERTY] !== undefined,
+  );
+  const created = await client.createThread(pr, {
+    body: input.markdown,
+    properties: { [VERDICT_PROPERTY]: verdict.sha },
+  });
+  const stale = previous.map((thread) => thread.id);
+  // With no status, an open thread is what "all threads must be resolved" holds a merge on.
+  if (!input.postsStatus && verdict.verdict === "pass" && !verdict.needs_human) stale.push(created);
+  for (const id of stale) {
+    try {
+      await client.setThreadResolved(pr, id, true);
+    } catch (error) {
+      // housekeeping, not the verdict
+      input.log.warning(`could not resolve thread ${id}: ${errorMessage(error)}`);
+    }
+  }
+}
+
+function statusDescription(verdict: ReturnType<typeof buildVerdict>): string {
+  return verdict.verdict === "fail"
+    ? `plan verdict: fail (${verdict.reasons.length} reason(s))`
+    : verdict.needs_human
+      ? "plan verdict: pass, needs a person to look"
+      : "plan verdict: pass";
 }
 
 async function post(input: {
@@ -190,12 +360,7 @@ async function post(input: {
   await client.setStatus(input.pr, {
     name: STATUS_NAME,
     state: verdict.verdict === "pass" ? "success" : "failure",
-    description:
-      verdict.verdict === "fail"
-        ? `plan verdict: fail (${verdict.reasons.length} reason(s))`
-        : verdict.needs_human
-          ? "plan verdict: pass, needs a person to look"
-          : "plan verdict: pass",
+    description: statusDescription(verdict),
     commitSha: verdict.sha,
   });
   if (verdict.verdict === "fail" || verdict.needs_human) {
@@ -222,6 +387,7 @@ function parseArgs(argv: string[]) {
       "--pr": Number,
       "--repo": String,
       "--mark-ready": Boolean,
+      "--report-to": String,
       "--help": Boolean,
       "-h": "--help",
     },

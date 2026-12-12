@@ -50,7 +50,7 @@ export interface GitLabGateReportDeps {
  * notes and cannot create them (docs.gitlab.com/ci/jobs/ci_job_token, read 2026-12-07), so
  * finding only that is named as the setup error it is.
  */
-function tokenOf(env: Env): string {
+export function tokenOf(env: Env): string {
   const token = env.ARKWARDEN_GITLAB_TOKEN;
   if (token !== undefined && token !== "") return token;
   if (env.CI_JOB_TOKEN !== undefined && env.CI_JOB_TOKEN !== "") {
