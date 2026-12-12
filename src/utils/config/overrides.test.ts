@@ -5,6 +5,7 @@ import {
   isDeniedOverride,
   parseOverrides,
 } from "#app/utils/config/overrides";
+import { isCiRun } from "#app/utils/processEnv";
 
 vi.mock("@actions/core", () => ({
   setSecret: vi.fn(),
@@ -185,6 +186,45 @@ describe("applyOverrides", () => {
     expect(result.applied).toEqual(["ANTHROPIC_API_KEY"]);
     expect(env.CI).toBe("true");
     expect(env.INPUT_SHELL).toBeUndefined();
+  });
+
+  it("denies the Azure Pipelines agent's CI signal and its own variable families", () => {
+    for (const name of [
+      "TF_BUILD",
+      "tf_build",
+      "SYSTEM_ACCESSTOKEN",
+      "SYSTEM_COLLECTIONURI",
+      "SYSTEM_PULLREQUEST_ISFORK",
+      "AGENT_TEMPDIRECTORY",
+      "BUILD_REPOSITORY_ID",
+      "BUILD_SOURCESDIRECTORY",
+      "system_accesstoken",
+    ]) {
+      expect(isDeniedOverride(name), name).toBe(true);
+    }
+  });
+
+  it("cannot clear TF_BUILD, so an Azure Pipelines run stays a CI run", () => {
+    const names = ["CI", "GITHUB_ACTIONS", "TF_BUILD"] as const;
+    const saved = names.map((name) => [name, process.env[name]] as const);
+    try {
+      for (const name of names) delete process.env[name];
+      process.env.TF_BUILD = "True";
+      expect(isCiRun()).toBe(true);
+      const result = applyOverrides({
+        raw: '{"TF_BUILD":"False","SYSTEM_ACCESSTOKEN":"x","ANTHROPIC_API_KEY":"sk-test"}',
+        env: process.env,
+      });
+      expect(result.denied).toEqual(["TF_BUILD", "SYSTEM_ACCESSTOKEN"]);
+      expect(process.env.TF_BUILD).toBe("True");
+      expect(isCiRun()).toBe(true);
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      delete process.env.ANTHROPIC_API_KEY;
+    }
   });
 
   it("still allows provider keys, model settings and a staging API_URL", () => {
