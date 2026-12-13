@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.3...v0.2.4) (2026-12-13)
+
+
+### Build & Dependencies
+
+* **deps:** move to @arkwarden/core, sandbox, ci and attest 0.3.1 ([#132](https://github.com/arkwarden-io/arkwarden-refactor/issues/132)) ([f3785eb](https://github.com/arkwarden-io/arkwarden-refactor/commit/f3785eb7ed8b4d1a40931e6f659e944e8d49126bc633861a969fb37d43ff3280))
+
 ## [0.2.3](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.2...v0.2.3) (2026-12-13)
 
 
