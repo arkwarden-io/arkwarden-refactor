@@ -47,7 +47,8 @@ import {
 } from "#app/mcp/reviewComments";
 import { SelectModeTool } from "#app/mcp/selectMode";
 import { type ArkwardenTool, addTools, toolsForMode } from "#app/mcp/shared";
-import { KillBackgroundTool, ShellTool, signalBackgroundGroup } from "#app/mcp/shell";
+import { signalBackgroundGroup } from "#app/mcp/shell";
+import { KillBackgroundTool, ShellTool } from "#app/mcp/shellTool";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
   ComplianceCrosswalkTool,

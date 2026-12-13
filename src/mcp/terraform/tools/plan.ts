@@ -34,8 +34,8 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run, runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { noteModulesFetched } from "#app/mcp/thirdPartyText";
-import { FEDERATION_ENV_NAMES } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
+import { FEDERATION_ENV_NAMES } from "#app/utils/federationEnvNames";
 import { actionEnv, readRawEnv, runnerEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 

@@ -18,15 +18,17 @@ import { getModelProvider } from "@arkwarden/models/catalog";
 import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import type { AgentId } from "#app/external";
 import {
-  FEDERATION_ORGANIZATION_ID_ENV,
-  FEDERATION_RULE_ID_ENV,
   FEDERATION_SETUP_MARKER,
-  FEDERATION_TOKEN_FILE_ENV,
   hasAnthropicFederation,
   hasFederationTokenFile,
   hasPartialFederation,
 } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";
+import {
+  FEDERATION_ORGANIZATION_ID_ENV,
+  FEDERATION_RULE_ID_ENV,
+  FEDERATION_TOKEN_FILE_ENV,
+} from "#app/utils/federationEnvNames";
 import { fetchOidcIdToken, isRetryableOidcFailure, type OidcCreds } from "#app/utils/github/github";
 import { readRawEnv, runnerEnv, setEnvVar, unsetEnvVar } from "#app/utils/processEnv";
 import { registerSecret } from "#app/utils/redact";

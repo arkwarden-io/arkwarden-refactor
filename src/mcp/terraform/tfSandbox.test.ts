@@ -178,6 +178,35 @@ describe("terraform init in CI", () => {
     await network.resetShellNetwork();
   });
 
+  it("gives it none of the federation variables, even ones the workflow allow-listed, and hides the token file", async () => {
+    const names = [
+      "ANTHROPIC_FEDERATION_RULE_ID",
+      "ANTHROPIC_ORGANIZATION_ID",
+      "ANTHROPIC_IDENTITY_TOKEN_FILE",
+      "ANTHROPIC_SERVICE_ACCOUNT_ID",
+      "ANTHROPIC_WORKSPACE_ID",
+    ];
+    const token = join(tempDir, "identity-token");
+    writeFileSync(token, "x");
+    for (const name of names)
+      vi.stubEnv(name, name.endsWith("_FILE") ? token : "canary-federation");
+    const { setEnvAllowlist } = await import("@arkwarden/core/secrets");
+    setEnvAllowlist(names.join("\n"));
+    try {
+      probes({ unshare: 0, netns: 0 });
+      const { network, subprocess } = await load();
+      finishNext("ok");
+      await subprocess.runTfAsync(["init"], "/work/repo");
+      const { env, args } = spawned();
+      for (const name of names) expect(env, name).not.toHaveProperty(name);
+      expect(JSON.stringify(env)).not.toContain("canary-federation");
+      expect(args.at(-1)).toContain(`--bind /dev/null '${token}'`);
+      await network.resetShellNetwork();
+    } finally {
+      setEnvAllowlist("");
+    }
+  });
+
   it("is refused, and starts nothing, where the runner has no sandbox to give", async () => {
     probes({ unshare: 1, sudo: 1, netns: 1 });
     const { subprocess } = await load();

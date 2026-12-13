@@ -50,7 +50,7 @@ class FakeProc extends EventEmitter {
   });
 }
 
-type ShellModule = typeof import("#app/mcp/shell");
+type ShellModule = typeof import("#app/mcp/shell") & typeof import("#app/mcp/shellTool");
 
 /** fresh module instance so module-level caches (sandbox method, repo root)
  * don't leak between tests. The network policy is `open` here: these tests cover
@@ -60,7 +60,7 @@ async function loadShell(): Promise<ShellModule> {
   vi.resetModules();
   const network = await import("#app/mcp/shellNetwork");
   network.configureShellNetwork({ mode: "open", hosts: [] });
-  return await import("#app/mcp/shell");
+  return { ...(await import("#app/mcp/shell")), ...(await import("#app/mcp/shellTool")) };
 }
 
 function runTool(t: { execute: unknown }, params: Record<string, unknown>): Promise<ToolResult> {
@@ -291,6 +291,43 @@ describe("shell tool git-command rejection", () => {
 });
 
 describe("shell tool foreground execution (no sandbox)", () => {
+  it("gives the command none of the federation variables, in either mode, even allow-listed", async () => {
+    const names = [
+      "ANTHROPIC_FEDERATION_RULE_ID",
+      "ANTHROPIC_ORGANIZATION_ID",
+      "ANTHROPIC_IDENTITY_TOKEN_FILE",
+      "ANTHROPIC_SERVICE_ACCOUNT_ID",
+      "ANTHROPIC_WORKSPACE_ID",
+    ];
+    for (const name of names) vi.stubEnv(name, "canary-federation-value");
+    vi.stubEnv("TF_IN_AUTOMATION", "1");
+    const { setEnvAllowlist } = await import("@arkwarden/core/secrets");
+    setEnvAllowlist([...names, "TF_IN_AUTOMATION"].join("\n"));
+    try {
+      for (const mode of ["restricted", "enabled"]) {
+        cp.spawn.mockReset();
+        const shell = await loadShell();
+        const { ctx } = makeCtx({ shell: mode });
+        const proc = new FakeProc();
+        cp.spawn.mockReturnValue(proc);
+        const resultP = runTool(shell.ShellTool(ctx), { command: "env", description: "d" });
+        proc.emit("exit", 0);
+        await resultP;
+        const [, , opts] = cp.spawn.mock.calls[0] as [
+          string,
+          string[],
+          { env: Record<string, string> },
+        ];
+        const { env } = opts;
+        for (const name of names) expect(env, `${mode} ${name}`).not.toHaveProperty(name);
+        expect(JSON.stringify(env)).not.toContain("canary-federation-value");
+        expect(env.TF_IN_AUTOMATION, mode).toBe("1");
+      }
+    } finally {
+      setEnvAllowlist("");
+    }
+  });
+
   it("runs bash -c and returns trimmed output with the exit code", async () => {
     const shell = await loadShell();
     const { ctx } = makeCtx();
@@ -757,6 +794,17 @@ describe("shell tool sandbox command construction", () => {
     }
     // on top of the home's mounts, and before the command is reached
     expect(script.indexOf(`--bind /dev/null '${creds}'`)).toBeLessThan(script.indexOf(" ls"));
+  });
+
+  it("hides the federation token file this Action names, as it hides the generic pointers", async () => {
+    vi.stubEnv("CI", "true");
+    const token = join(tempDir, "identity-token");
+    writeFileSync(token, "x");
+    vi.stubEnv("ANTHROPIC_IDENTITY_TOKEN_FILE", token);
+    const script = await sandboxScript();
+
+    expect(script).toContain(`'/usr/bin/mount' --bind /dev/null '${token}'`);
+    expect(script.indexOf(`--bind /dev/null '${token}'`)).toBeLessThan(script.indexOf(" ls"));
   });
 
   it("seals each agent config tree whole, empty ones included, so nothing can be created in them", async () => {

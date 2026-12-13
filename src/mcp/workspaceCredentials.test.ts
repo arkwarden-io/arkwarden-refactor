@@ -3,11 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  CREDENTIAL_POINTER_VARS,
   credentialHideCommands,
   credentialPointerPaths,
-  findCredentialFiles,
   isCredentialPointerName,
+} from "#app/mcp/sandboxHost";
+import {
+  CREDENTIAL_POINTER_VARS,
+  credentialCover,
+  findCredentialFiles,
   resetCredentialRecord,
 } from "#app/mcp/workspaceCredentials";
 
@@ -232,5 +235,78 @@ describe("credentialHideCommands", () => {
       const later = credentialHideCommands({}, [repo, temp], MOUNT);
       expect(covers(later, key, "file")).toBe(true);
     });
+  });
+});
+
+describe("credentialCover", () => {
+  it("reads and covers the file a host pointer names, which a cover without it leaves alone", () => {
+    const token = join(temp, "agent-identity-token");
+    writeFileSync(token, "x");
+    const env = { MY_AGENT_TOKEN_FILE: token };
+    expect(credentialCover([]).credentialPointerPaths(env)).toEqual([]);
+    expect(
+      covers(credentialCover([]).credentialHideCommands(env, [repo], MOUNT), token, "file"),
+    ).toBe(false);
+    resetCredentialRecord();
+    const cover = credentialCover(["MY_AGENT_TOKEN_FILE"]);
+    expect(cover.credentialPointerPaths(env)).toEqual([token]);
+    expect(covers(cover.credentialHideCommands(env, [repo], MOUNT), token, "file")).toBe(true);
+  });
+
+  it("covers a host pointer's directory with a tmpfs, like the generic ones", () => {
+    const dir = join(root, "agent-config");
+    mkdirSync(dir);
+    const script = credentialCover(["MY_AGENT_CONFIG_DIR"]).credentialHideCommands(
+      { MY_AGENT_CONFIG_DIR: dir },
+      [repo],
+      MOUNT,
+    );
+    expect(covers(script, dir, "dir")).toBe(true);
+  });
+
+  it("names a host pointer whole and case-insensitively, and keeps every generic one", () => {
+    const cover = credentialCover(["MY_AGENT_TOKEN_FILE"]);
+    expect(cover.isCredentialPointerName("MY_AGENT_TOKEN_FILE")).toBe(true);
+    expect(cover.isCredentialPointerName("my_agent_token_file")).toBe(true);
+    expect(cover.isCredentialPointerName("MY_AGENT_TOKEN_FILE_PATH")).toBe(false);
+    expect(cover.isCredentialPointerName("MY_AGENT")).toBe(false);
+    const bare = credentialCover([]);
+    expect(bare.isCredentialPointerName("MY_AGENT_TOKEN_FILE")).toBe(false);
+    for (const name of CREDENTIAL_POINTER_VARS) {
+      expect(bare.isCredentialPointerName(name), name).toBe(true);
+      expect(cover.isCredentialPointerName(name.toLowerCase()), name).toBe(true);
+    }
+  });
+
+  it("still reads every generic pointer when the host adds its own", () => {
+    const gcp = join(root, "key.json");
+    const token = join(root, "token");
+    const cover = credentialCover(["MY_AGENT_TOKEN_FILE"]);
+    expect(
+      cover.credentialPointerPaths({
+        GOOGLE_APPLICATION_CREDENTIALS: gcp,
+        MY_AGENT_TOKEN_FILE: token,
+        KUBECONFIG: "/w/k1:/w/k2",
+      }),
+    ).toEqual([gcp, "/w/k1", "/w/k2", token]);
+  });
+
+  it("takes the host's list as it was when it was made", () => {
+    const pointers = ["MY_AGENT_TOKEN_FILE"];
+    const cover = credentialCover(pointers);
+    pointers.length = 0;
+    pointers.push("SOMETHING_ELSE");
+    expect(cover.isCredentialPointerName("MY_AGENT_TOKEN_FILE")).toBe(true);
+    expect(cover.isCredentialPointerName("SOMETHING_ELSE")).toBe(false);
+    expect(
+      cover.credentialPointerPaths({ MY_AGENT_TOKEN_FILE: "/t/a", SOMETHING_ELSE: "/t/b" }),
+    ).toEqual(["/t/a"]);
+  });
+
+  it("is what this Action binds: the federation token file on top of the generic list", () => {
+    const env = { ANTHROPIC_IDENTITY_TOKEN_FILE: "/r/t", ANTHROPIC_ORGANIZATION_ID: "/r/o" };
+    expect(credentialPointerPaths(env)).toEqual(["/r/t"]);
+    expect(credentialCover([]).credentialPointerPaths(env)).toEqual([]);
+    expect(isCredentialPointerName("ANTHROPIC_ORGANIZATION_ID")).toBe(false);
   });
 });

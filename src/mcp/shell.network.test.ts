@@ -34,7 +34,7 @@ class FakeProc extends EventEmitter {
 async function load() {
   vi.resetModules();
   const network = await import("#app/mcp/shellNetwork");
-  const shell = await import("#app/mcp/shell");
+  const shell = { ...(await import("#app/mcp/shell")), ...(await import("#app/mcp/shellTool")) };
   return { network, shell };
 }
 
