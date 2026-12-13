@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.5](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.4...v0.2.5) (2026-12-13)
+
+
+### Bug Fixes
+
+* **gate:** judge nested scanner config and skip ids against the target branch ([#134](https://github.com/arkwarden-io/arkwarden-refactor/issues/134)) ([33e6527](https://github.com/arkwarden-io/arkwarden-refactor/commit/33e65278b677aa1a72dbce77faf8c70c7f8bf8e02a5e0156ec260866e98430af))
+* **models:** pick up @arkwarden/models 0.2.4 for Zen's retired gpt-5-nano ([#135](https://github.com/arkwarden-io/arkwarden-refactor/issues/135)) ([861bed3](https://github.com/arkwarden-io/arkwarden-refactor/commit/861bed38c5b643dec60e319fb7b0c42b429470dd982c8e0219dc9d2ff911acce))
+
 ## [0.2.4](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.3...v0.2.4) (2026-12-13)
 
 
