@@ -477,6 +477,7 @@ export {
   type AssessmentLanguages,
   type AssessmentScorecard,
   buildAssessment,
+  countedScorecard,
   renderAssessmentMarkdown,
   runAssessmentPipeline,
 } from "#app/mcp/assess";

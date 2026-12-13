@@ -4,6 +4,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import {
+  countedScorecard,
   renderAssessmentMarkdown,
   runAssessmentPipeline,
   SEVERITY_SCHEMA,
@@ -98,7 +99,7 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
           disabled: selection.disabled,
           unknown_tokens: selection.unknownTokens,
         },
-        scorecard: shown ? scorecard : { ...scorecard, top_risks: [], waivers: [] },
+        scorecard: shown ? scorecard : countedScorecard(scorecard),
         markdown,
         ...(shown
           ? {}

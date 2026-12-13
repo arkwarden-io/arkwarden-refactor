@@ -52,9 +52,12 @@ import {
   changedTerraformFiles,
   clearScannerCache,
   concernId,
+  countedScorecard,
   parseToolSelection,
   resetTerraformCliCache,
+  runAssessmentPipeline,
 } from "#app/scan/index";
+import { decideFindingDetails } from "#app/utils/run/findingDetails";
 
 // --- fake subprocess plumbing ----------------------------------------------
 
@@ -616,6 +619,56 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
     expect(String(result.markdown)).toContain("AVD-AWS-0001");
     expect((result.scorecard as { top_risks: unknown[] }).top_risks.length).toBeGreaterThan(0);
     expect(result).not.toHaveProperty("details_hidden");
+  });
+
+  describe("the scorecard JSON, by repository visibility and `details`", () => {
+    /** the scorecard the tool hands over when the run decided the visibility and `details` */
+    async function scorecardJson(
+      visibility: "public" | "private" | "internal" | undefined,
+      details: "counts" | "full",
+    ): Promise<string> {
+      const cwd = makeDir({ "main.tf": tf });
+      dispatch = scannersDispatch();
+      const ctx = makeCtx(cwd);
+      decideFindingDetails(ctx.toolState, visibility, details);
+      const result = await runTool(TerraformAssessTool(ctx));
+      return JSON.stringify(result.scorecard, null, 2);
+    }
+
+    /** the scorecard as the pipeline builds it, before the tool decides what to show */
+    async function pipelineScorecard() {
+      const cwd = makeDir({ "main.tf": tf });
+      dispatch = scannersDispatch();
+      return (await runAssessmentPipeline(makeCtx(cwd), "low")).scorecard;
+    }
+
+    it.each([
+      ["a public", "public"],
+      ["an unknown", undefined],
+    ] as const)(
+      "%s repository with the default counts gets the counted scorecard",
+      async (_, visibility) => {
+        const json = await scorecardJson(visibility, "counts");
+        const full = await pipelineScorecard();
+        expect(full.top_risks.length).toBeGreaterThan(0);
+        expect(json).toBe(JSON.stringify(countedScorecard(full), null, 2));
+        expect(JSON.parse(json)).toMatchObject({ details: "counts", top_risks: [], waivers: [] });
+        expect(json).not.toContain("AVD-AWS-0001");
+        expect(json).not.toContain("main.tf");
+      },
+    );
+
+    it.each([
+      ["a private repository", "private", "counts"],
+      ["an internal repository", "internal", "counts"],
+      ["a public repository with details full", "public", "full"],
+      ["an unknown one with details full", undefined, "full"],
+    ] as const)("%s gets the full scorecard, byte for byte", async (_, visibility, details) => {
+      const json = await scorecardJson(visibility, details);
+      expect(json).toBe(JSON.stringify(await pipelineScorecard(), null, 2));
+      expect(json).toContain("AVD-AWS-0001");
+      expect(JSON.parse(json)).not.toHaveProperty("details");
+    });
   });
 
   it("surfaces a mistyped tools_enabled token instead of silently ignoring it", async () => {

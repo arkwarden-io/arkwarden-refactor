@@ -141,6 +141,24 @@ describe("arkwarden assess --report-to azure-devops — nothing from the scanned
     );
   });
 
+  // The scorecard JSON names every finding, and a report's stdout is the pipeline's log: the two
+  // never go out together, so the JSON cannot reach a public project's log.
+  it.each(["azure-devops", "gitlab"])(
+    "refuses --format json with --report-to %s before it scans, and prints no scorecard",
+    async (host) => {
+      visibility.value = "public";
+      await expect(
+        runAssessCli({
+          args: [dir, "--report-to", host, "--format", "json"],
+          prog: "arkwarden-refactor",
+        }),
+      ).rejects.toThrow("process.exit(2)");
+      expect(out.join("")).toBe("");
+      expect(err.join("")).toContain("--report-to cannot be combined with --format json");
+      expect(err.join("")).not.toContain("CKV_AWS_20");
+    },
+  );
+
   describe("what the log, the summary and the thread name, by project visibility", () => {
     const run = (...extra: string[]) =>
       expect(

@@ -329,6 +329,59 @@ export function buildAssessment(
   };
 }
 
+/** The scorecard as a surface that counts findings without naming them hands it out. */
+export type CountedScorecard = AssessmentScorecard & {
+  /** says the lists below were emptied: the scorecard counts findings, it does not name them */
+  details: "counts";
+  /** how many entries each emptied list held */
+  withheld: {
+    top_risks: number;
+    waivers: number;
+    controls_at_risk: number;
+    added_skips: number;
+  };
+};
+
+/**
+ * The scorecard with nothing in it that names a finding, for a public repository (or one whose
+ * visibility is unknown) unless the detail was asked for: the same things a counts-only report
+ * leaves out (`AssessRenderContext.countsOnly`). The top risks, the waivers, the Cyber Essentials
+ * controls at risk, the per-concern statuses (each carries the concern's id) and the skip comments
+ * the change adds are emptied, and a planned-name coverage gap gives its counted reason. The
+ * totals, severities, posture, crosswalk counts and coverage stay. Pure; `s` is not changed.
+ */
+export function countedScorecard(s: AssessmentScorecard): CountedScorecard {
+  const { verification } = s;
+  return {
+    ...s,
+    top_risks: [],
+    cyber_essentials: { ...s.cyber_essentials, controls_at_risk: [] },
+    waivers: [],
+    verification: {
+      ...verification,
+      concerns: [],
+      coverage: {
+        ...verification.coverage,
+        inconclusive: verification.coverage.inconclusive.map((t) =>
+          t.source === PLAN_NAMES_UNPLACED_CHECK
+            ? { ...t, reason: PLAN_NAMES_UNPLACED_COUNTED }
+            : t,
+        ),
+      },
+    },
+    ...(s.suppression_review
+      ? { suppression_review: { ...s.suppression_review, added_skips: [] } }
+      : {}),
+    details: "counts",
+    withheld: {
+      top_risks: s.top_risks.length,
+      waivers: s.waivers.length,
+      controls_at_risk: s.cyber_essentials.controls_at_risk.length,
+      added_skips: s.suppression_review?.added_skips.length ?? 0,
+    },
+  };
+}
+
 /** The reconciliation line. The banner counts every open concern at its stated
  *  severity; a posture counts only the ones the engine can PROVE fail. Naming
  *  that difference in the banner itself is what stops the two numbers reading as
