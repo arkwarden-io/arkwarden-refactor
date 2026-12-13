@@ -24,9 +24,9 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { LocalToolContext } from "#app/mcp/localContext";
 import { toPosixRepoPath } from "#app/mcp/terraform/gitScope";
 import { type PlanFile, parseTerraformPlanFile } from "#app/mcp/terraform/plan";
+import type { ScanContext, ScanPayload } from "#app/mcp/terraform/scanContext";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
@@ -102,9 +102,10 @@ function readPlan(path: string): PlanFile | undefined {
  * repository has not opted in to the rules that read one). The first call reads;
  * every later call in the run returns the same plan, absent or not.
  */
-export function suppliedPlanFor(
-  ctx: Pick<LocalToolContext, "payload" | "toolState">,
-): PlanFile | undefined {
+export function suppliedPlanFor(ctx: {
+  payload: Pick<ScanPayload, "cwd" | "naming">;
+  toolState: ScanContext["toolState"];
+}): PlanFile | undefined {
   if (!ctx.payload.naming) return undefined;
   const session = scanSessionOf(ctx.toolState);
   if (session.suppliedPlan) return session.suppliedPlan.plan;

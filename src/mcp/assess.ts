@@ -2,7 +2,6 @@ import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
 import type { GitHostKind } from "#app/host/types";
 import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
-import type { LocalToolContext } from "#app/mcp/localContext";
 import {
   type BaselineDelta,
   baselineDelta,
@@ -20,6 +19,7 @@ import {
   resolveLanguageScope,
 } from "#app/mcp/terraform/iacLanguages";
 import { count } from "#app/mcp/terraform/prose";
+import type { ScanContext } from "#app/mcp/terraform/scanContext";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets, type RunScannersOptions } from "#app/mcp/terraform/scanners";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
@@ -641,7 +641,7 @@ function severityEmoji(sev: Severity): string {
  * identical posture from the identical toolchain. Pure-ish (only the scanners do
  * I/O); no writes. */
 export async function runAssessmentPipeline(
-  ctx: LocalToolContext,
+  ctx: ScanContext,
   threshold: Severity,
 ): Promise<{
   cwd: string;
