@@ -8,15 +8,15 @@
  */
 
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import {
   type GateScanContext,
   type GateScanResult,
+  type PullRequestRunContext,
   type ScanScanners,
   scanGate,
-} from "#app/mcp/terraform/gateScan";
-import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
+} from "#app/scan/index";
 
 /** The gate scan's view of a tool context: the plan comes from the session. */
 export function gateScanContext(

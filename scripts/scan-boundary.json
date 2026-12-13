@@ -4,6 +4,7 @@
     "agentRules says why a file is agent code (a trailing / is a directory): the modes and agents, the agent tool plumbing in src/mcp (comment, staleFix, writableMode, shared, buildLocalContext, policy), toolState and external, the agent and prompt utilities, the import handoff, the remediation command, the Cloud client, i18n, src/mcp/terraform/tools/scan.ts, the agent-facing wrapper of the scan, and src/mcp/terraform/scanSession.ts, the agent's tool-to-tool session: the gate scan returns its result and the host records it there (src/mcp/terraform/gateScanSession.ts).",
     "agent lists only the agent files that scan code imports directly. A file reached only through an agent file (src/reviewQuality.ts, src/mcp/guardrails/paths.ts, src/modes/**, ...) is not in the scan closure and needs no entry.",
     "Classified as scan code although not scan-only: the sandboxed shell the scanners run under (src/mcp/shell*.ts but the agent's tools in src/mcp/shellTool.ts, src/mcp/sandboxSeal.ts, src/mcp/workspaceCredentials.ts, src/mcp/sandboxHost.ts, which binds the credential variables of the agents to it) and the text fences src/mcp/{untrustedContent,thirdPartyText}.ts. The tools over src/mcp/{assess,crosswalk,modules,providerSchema,roots}.ts are in src/mcp/terraform/tools/, outside the scan code.",
+    "src/scan/index.ts is the public API of the scan code (re-exports only, a seed). The files in consumers reach scan code only through it, type-only imports included; shared lists the domain-free helpers of the scan code (the brand constants, logging, the process environment, redaction, git and small collection helpers) that they may still import directly. Add a file to consumers once it imports through the index; the list only grows.",
     "Cutting an edge: remove it from allowedEdges (and the target from agent when nothing imports it any more). The check fails on an entry that no longer exists, so the lists only shrink."
   ],
   "seeds": [
@@ -23,6 +24,7 @@
     "src/mcp/terraform/tfSandbox.ts",
     "src/mcp/terraform/toolchainIntegrity.ts",
     "src/mcp/terraform/treeTrust.ts",
+    "src/scan/index.ts",
     "src/utils/config/scanConfig.ts"
   ],
   "agentRules": [
@@ -46,5 +48,28 @@
     "src/mcp/terraform/scanSession.ts"
   ],
   "agent": [],
-  "allowedEdges": []
+  "allowedEdges": [],
+  "consumers": [
+    "src/mcp/terraform/gateScanSession.ts",
+    "src/mcp/terraform/tools/emitSarif.ts",
+    "src/mcp/terraform/tools/equivalenceCheck.ts",
+    "src/mcp/terraform/tools/readFindings.ts",
+    "src/mcp/terraform/tools/verifyRemediation.ts",
+    "src/utils/cloud/cloudReport.ts",
+    "src/utils/cloud/scanSessionSeed.ts",
+    "src/utils/run/runLifecycle.ts"
+  ],
+  "shared": [
+    "src/brand.ts",
+    "src/utils/cli.ts",
+    "src/utils/collect.ts",
+    "src/utils/concurrency.ts",
+    "src/utils/env.ts",
+    "src/utils/gitExec.ts",
+    "src/utils/globals.ts",
+    "src/utils/log.ts",
+    "src/utils/markdownTable.ts",
+    "src/utils/processEnv.ts",
+    "src/utils/redact.ts"
+  ]
 }

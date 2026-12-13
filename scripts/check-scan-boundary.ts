@@ -19,6 +19,12 @@
  *     matches none of the `agentRules` (the classification must stay explainable),
  *   - a seed that is not in the graph (renamed or deleted).
  *
+ * The scan's public API is `src/scan/index.ts` (a seed). The files listed in
+ * `consumers` must reach scan code only through it, type-only imports included,
+ * except for the domain-free helpers listed in `shared`. The check fails on:
+ *   - a consumer import of a scan file that is neither the index nor shared,
+ *   - a consumer that does not exist, or a shared file that is not scan code.
+ *
  * The graph is esbuild's metafile, as in `check-entrypoint-imports.ts`. esbuild
  * drops type-only imports, so only runtime edges count. Only files under `src/`
  * are nodes: `package.json` (reached through `#package.json`) is shared.
@@ -26,7 +32,7 @@
  * `--list` prints the scan file set, one path per line, in code-unit order.
  */
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
@@ -43,7 +49,17 @@ export interface ScanBoundaryConfig {
   agent: string[];
   /** `"<scan file> -> <agent file>"`. */
   allowedEdges: string[];
+  /** Files outside the scan code that must import it only through {@link SCAN_INDEX}. */
+  consumers?: string[];
+  /** Scan files a consumer may still import directly: domain-free helpers both halves use. */
+  shared?: string[];
 }
+
+/** The scan's public API module. */
+export const SCAN_INDEX = "src/scan/index.ts";
+
+/** Repo-relative file -> its source text, for the files in `consumers`. */
+export type SourceTexts = Record<string, string | undefined>;
 
 /** File -> the `src/` files it imports at runtime. */
 export type ImportGraph = Record<string, readonly string[]>;
@@ -62,6 +78,24 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/**
+ * Every `src/` file a source imports or re-exports, type-only imports included:
+ * `#app/*` specifiers through the `imports` map in package.json, and relative ones.
+ */
+export function importedFiles(file: string, source: string): string[] {
+  const found = new Set<string>();
+  for (const match of source.matchAll(/\b(?:from|import)\s*\(?\s*["']([#.][^"']*)["']/g)) {
+    const specifier = match[1]!;
+    if (specifier === "#app/modes") found.add("src/modes/index.ts");
+    else if (specifier.startsWith("#app/")) found.add(`src/${specifier.slice(5)}.ts`);
+    else if (specifier.startsWith(".")) {
+      const path = posix.join(posix.dirname(file), specifier);
+      found.add(path.endsWith(".ts") ? path : `${path}.ts`);
+    }
+  }
+  return [...found].sort(compareText);
+}
+
 function matchesRule(file: string, rules: readonly string[]): boolean {
   return rules.some((rule) => (rule.endsWith("/") ? file.startsWith(rule) : file === rule));
 }
@@ -69,6 +103,7 @@ function matchesRule(file: string, rules: readonly string[]): boolean {
 export function checkScanBoundary(
   graph: ImportGraph,
   config: ScanBoundaryConfig,
+  sources: SourceTexts = {},
 ): ScanBoundaryResult {
   const listedAgent = new Set(config.agent);
   const isAgent = (file: string) => listedAgent.has(file) || matchesRule(file, config.agentRules);
@@ -118,11 +153,42 @@ export function checkScanBoundary(
     }
   }
 
+  const shared = new Set(config.shared ?? []);
+  for (const file of [...shared].sort(compareText)) {
+    if (!scan.has(file)) problems.push(`shared file is not scan code, remove it: ${file}`);
+  }
+  for (const consumer of [...(config.consumers ?? [])].sort(compareText)) {
+    const source = sources[consumer];
+    if (source === undefined) {
+      problems.push(`consumer ${consumer} does not exist`);
+      continue;
+    }
+    if (scan.has(consumer)) problems.push(`consumer ${consumer} is scan code`);
+    for (const imported of importedFiles(consumer, source)) {
+      if (imported !== SCAN_INDEX && scan.has(imported) && !shared.has(imported)) {
+        problems.push(`${consumer} imports scan code around ${SCAN_INDEX}: ${imported}`);
+      }
+    }
+  }
+
   return { scan: [...scan].sort(compareText), edges: sortedEdges, problems };
 }
 
 export function readConfig(path = configPath): ScanBoundaryConfig {
   return JSON.parse(readFileSync(path, "utf8")) as ScanBoundaryConfig;
+}
+
+/** The source text of each consumer; a file that cannot be read is left out. */
+export function readSources(files: readonly string[]): SourceTexts {
+  const sources: SourceTexts = {};
+  for (const file of files) {
+    try {
+      sources[file] = readFileSync(resolve(repoRoot, file), "utf8");
+    } catch {
+      // Reported by the check as a consumer that does not exist.
+    }
+  }
+  return sources;
 }
 
 /** The runtime import graph of the seeds, from esbuild's metafile. */
@@ -153,7 +219,11 @@ export async function loadImportGraph(seeds: readonly string[]): Promise<ImportG
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const config = readConfig();
-  const result = checkScanBoundary(await loadImportGraph(config.seeds), config);
+  const result = checkScanBoundary(
+    await loadImportGraph(config.seeds),
+    config,
+    readSources(config.consumers ?? []),
+  );
   if (process.argv.includes("--list")) {
     process.stdout.write(`${result.scan.join("\n")}\n`);
   }

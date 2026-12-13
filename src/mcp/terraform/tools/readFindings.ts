@@ -7,15 +7,16 @@ import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
-import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
-import { parseFindingsFile } from "#app/mcp/terraform/findings";
 import {
   type Concern,
+  docUrlsForGroup,
+  parseFindingsFile,
+  ruleDocUrl,
   SEVERITY_RANK,
   SEVERITY_SCHEMA,
   type Severity,
-} from "#app/mcp/terraform/types";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
+  UNTRUSTED_DATA_NOTICE,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 
