@@ -1035,7 +1035,8 @@ On a pull-request review the directive takes effect once it is merged: one the p
 not silence the finding it sits above in that review (the finding counts as introduced, and the gate reports
 the added directive as a coverage gap), the same rule that applies to a waiver in `.arkwarden.yml`.
 A scanner's own skip comment that the pull request adds (`#checkov:skip=…`, `#trivy:ignore:…`) is
-treated the same way: the finding it hid is raised again as an open one (see
+treated the same way: the finding it hid is raised again as an open one. One the target branch already
+has, on the same resource for the same check id, keeps working even if its justification is reworded (see
 [configuration](configuration.md#arkwardenyml-on-a-pull-request-gate-keys-come-from-the-base-ref)).
 
 ## Coverage gaps

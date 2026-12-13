@@ -17,7 +17,7 @@ import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { type Concern, type ScannerOutcome, skipped } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
+import { readFileAtBaseRef, resolveBaseCommitRef } from "#app/utils/config/baseRefRead";
 import { type GateBase, gateBase } from "#app/utils/config/gateBaseRef";
 import type { ResolvedToolSelection, ToolId } from "#app/utils/prompt/toolSelection";
 
@@ -26,15 +26,16 @@ import type { ResolvedToolSelection, ToolId } from "#app/utils/prompt/toolSelect
  *
  * Checkov, Trivy and TFLint drop a finding before the engine sees it when the tree carries a skip
  * comment (`#checkov:skip=`, `#trivy:ignore:`, `#tfsec:ignore:`, `# tflint-ignore:`) or, when the
- * tree is trusted, a config file of theirs that skips it (`.checkov.yaml`, `.trivyignore`,
- * `trivy.yaml`, `.tflint.hcl`). On a pull request's code that is policy the change wrote, like a
- * waiver in `.arkwarden.yml`, and it takes effect once merged.
+ * tree is trusted, a config file of theirs that skips it (`.trivyignore` and `trivy.yaml` at the
+ * root, `.checkov.yaml` and `.tflint.hcl` there and in a Terraform directory below it). On a pull
+ * request's code that is policy the change wrote, like a waiver in `.arkwarden.yml`, and it takes
+ * effect once merged.
  *
  * Not every scanner reports what it skipped (Trivy drops an inline-ignored misconfiguration without
  * a trace, and Checkov never evaluates a check its config skips), so this does not read their skip
- * reports. It scans a copy of the tree in which the skip comments the target branch does not carry
- * are defused and the scanner config files are the target branch's, and raises every finding that
- * copy has and the real scan does not.
+ * reports. It scans a copy of the tree in which the skipped checks the target branch does not carry
+ * (on the same resource, by the same scanner) are no longer skipped and the scanner config files are
+ * the target branch's, and raises every finding that copy has and the real scan does not.
  */
 
 /** The marker every raised finding's evidence carries. */
@@ -45,56 +46,142 @@ const SUPPRESSING_TOOLS: readonly ToolId[] = ["trivy", "checkov", "tflint"];
 const SUPPRESSING_SOURCES: ReadonlySet<string> = new Set(["trivy", "checkov", "tflint"]);
 
 /**
- * The config files at the scan root those scanners read on a trusted tree. Trivy reads `trivy.yaml`
- * and its ignore file from its working directory, Checkov `.checkov.yaml`/`.checkov.yml`, TFLint
- * `.tflint.hcl`.
+ * The config files only the scan root's copy of is read on a trusted tree: Trivy reads `trivy.yaml`
+ * and its ignore file from its working directory and nowhere else.
  */
-const SCANNER_CONFIG_FILES = [
-  ".checkov.yaml",
-  ".checkov.yml",
-  ".trivyignore",
-  ".trivyignore.yaml",
-  ".trivyignore.yml",
-  "trivy.yaml",
-  ".tflint.hcl",
-] as const;
+const ROOT_CONFIG_FILES = [".trivyignore", ".trivyignore.yaml", ".trivyignore.yml", "trivy.yaml"];
 
-/** A skip comment any of those scanners honours. Checkov also reads its old `bridgecrew:` prefix. */
-const SKIP_TOKEN = /(?:checkov|bridgecrew):skip=|(?:trivy|tfsec):ignore:|tflint-ignore/gi;
+/**
+ * The config files read in every Terraform directory, not only at the root. TFLint `--recursive`
+ * loads each module directory's own `.tflint.hcl` (or `.tflint.json`), and Checkov reads the config
+ * in the directory it is pointed at, which for a variable-file run is that root's directory.
+ */
+const DIRECTORY_CONFIG_FILES = [".checkov.yaml", ".checkov.yml", ".tflint.hcl", ".tflint.json"];
+
+const CONFIG_NAMES: ReadonlySet<string> = new Set([
+  ...ROOT_CONFIG_FILES,
+  ...DIRECTORY_CONFIG_FILES,
+]);
+
+/**
+ * The skip comments those scanners honour, each with the checks it names. Matched case-blind and
+ * anywhere on a line, more widely than the scanners read them, so nothing they honour is missed.
+ *
+ * - Checkov (and its `bridgecrew:`/`cortex:` prefixes): `checkov:skip=ID[,ID…][:justification]`.
+ * - Trivy and tfsec: a space-separated `trivy:ignore:ID[:exp:…][:ws:…]`, whose qualifiers widen or
+ *   narrow what it covers, so the whole of it is the check it names.
+ * - TFLint: `tflint-ignore: RULE[, RULE…]`, and `tflint-ignore-file:` for the whole file.
+ */
+const SKIP_DIRECTIVE =
+  /(?<checkov>(?:checkov|bridgecrew|cortex):skip= *)(?<checkovIds>[A-Za-z_\d-]+(?:,[A-Za-z_\d-]+)*)?|(?<trivy>(?:trivy|tfsec):)(?<trivyRest>[^ ]*)|(?<tflint>tflint-ignore(?<file>-file)?(?:: )?)(?<tflintIds>[^\n*/#]*)/gi;
+
+/** One skip directive on a line. */
+interface SkipDirective {
+  /** the prefix as written: the scanners match it exactly, so a changed prefix is another directive */
+  prefix: string;
+  /** offset of the prefix in the line */
+  at: number;
+  /** the checks it names, as written; a wildcard (`all`, `*`) is one more name, never a superset match */
+  ids: string[];
+  /** the span of the names, where a partly reviewed list is narrowed */
+  idsAt: number;
+  idsEnd: number;
+  /** it covers the whole file, not one resource */
+  fileWide: boolean;
+}
+
+function skipDirectives(line: string): SkipDirective[] {
+  const out: SkipDirective[] = [];
+  for (const m of line.matchAll(SKIP_DIRECTIVE)) {
+    const g = m.groups ?? {};
+    const prefix = g.checkov ?? g.trivy ?? g.tflint ?? "";
+    // a `trivy:` token is a skip only with an `ignore` section; anything else there is left alone
+    if (g.trivy !== undefined && !/(?:^|:)ignore:/i.test(g.trivyRest ?? "")) continue;
+    const raw = g.checkovIds ?? g.trivyRest ?? g.tflintIds ?? "";
+    const ids =
+      g.trivy !== undefined
+        ? [raw]
+        : raw
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean);
+    const idsAt = m.index + prefix.length;
+    out.push({
+      prefix,
+      at: m.index,
+      ids: ids.length > 0 ? ids : [""],
+      idsAt,
+      idsEnd: idsAt + raw.length,
+      fileWide: g.file !== undefined,
+    });
+  }
+  return out;
+}
 
 /** The most a file is read for its skip comments. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
-/** Same length, so every line keeps its number, and no longer a token any scanner reads. */
-function defuse(line: string): string {
-  return line.replace(SKIP_TOKEN, (token) => token.replace(/[:-]/, "_"));
+/**
+ * The resource a skip comment on line `i` (0-based) annotates: its enclosing block, else the next
+ * code line, which is the block header for the above-the-resource placement.
+ */
+function anchorOf(content: string, lines: readonly string[], i: number): string {
+  const enclosing = resourceAddressAt(content, i + 1);
+  if (enclosing !== null) return enclosing;
+  for (const next of lines.slice(i + 1)) {
+    const text = next.trim();
+    if (text === "" || text.startsWith("#") || text.startsWith("//")) continue;
+    return text;
+  }
+  return "";
 }
 
 /**
- * What a line carrying a skip comment is ABOUT, independent of its number: the file, the comment's
- * text, and the resource it annotates (its enclosing block, else the next code line, which is the
- * block header for the above-the-resource placement). The same comment on the same resource in two
- * trees has the same key.
+ * What one check a skip directive names is ABOUT, independent of its line and of the comment's other
+ * text: the file, the resource it annotates, the scanner's prefix and the check. A justification
+ * that changes keeps the key; another check, a wildcard, wider qualifiers or another resource do not.
  */
-function skipLineKeys(content: string, file: string): Map<number, string> {
-  const keys = new Map<number, string>();
+function skipKey(file: string, anchor: string, d: SkipDirective, id: string): string {
+  return [file, d.fileWide ? "" : anchor, d.prefix, id].join("\u0000");
+}
+
+/** Every skip key in a file's text. */
+function skipKeys(content: string, file: string): Set<string> {
+  const keys = new Set<string>();
   const lines = content.split(/\r?\n/);
   for (const [i, line] of lines.entries()) {
-    SKIP_TOKEN.lastIndex = 0;
-    if (!SKIP_TOKEN.test(line)) continue;
-    let anchor = resourceAddressAt(content, i + 1);
-    if (anchor === null) {
-      for (const next of lines.slice(i + 1)) {
-        const text = next.trim();
-        if (text === "" || text.startsWith("#") || text.startsWith("//")) continue;
-        anchor = text;
-        break;
-      }
-    }
-    const text = line.trim().replace(/\s+/g, " ").toLowerCase();
-    keys.set(i + 1, [file, text, anchor ?? ""].join("\u0000"));
+    const directives = skipDirectives(line);
+    if (directives.length === 0) continue;
+    const anchor = anchorOf(content, lines, i);
+    for (const d of directives) for (const id of d.ids) keys.add(skipKey(file, anchor, d, id));
   }
   return keys;
+}
+
+/**
+ * A line with only its reviewed checks left live: a directive none of whose checks the target branch
+ * carries is defused (`checkov:skip=` becomes `checkov_skip=`, which no scanner reads), and one only
+ * some of whose checks it carries is narrowed to those. The line never gains a line break, so every
+ * line keeps its number.
+ */
+function reviewedLine(
+  line: string,
+  directives: readonly SkipDirective[],
+  reviewed: (d: SkipDirective, id: string) => boolean,
+): { text: string; changed: boolean } {
+  let text = line;
+  let changed = false;
+  // right to left, so each edit leaves the offsets of the ones before it alone
+  for (const d of [...directives].reverse()) {
+    const kept = d.ids.filter((id) => reviewed(d, id));
+    if (kept.length === d.ids.length) continue;
+    changed = true;
+    text =
+      kept.length === 0
+        ? text.slice(0, d.at) + d.prefix.replace(/[:-]/, "_") + text.slice(d.at + d.prefix.length)
+        : text.slice(0, d.idsAt) + kept.join(",") + text.slice(d.idsEnd);
+  }
+  return { text, changed };
 }
 
 /** The files under `cwd` a skip comment could sit in: git's list, else the Terraform walk. */
@@ -169,13 +256,15 @@ function headEntry(cwd: string, rel: string): HeadEntry {
 /**
  * Write (or, with null, remove) `rel` in the copy at `root`. The copy keeps the checkout's links
  * as links, so the target is never written through one: a link at the target is removed first, the
- * file is created fresh (`wx`), and its directory must resolve inside the copy.
+ * file is created fresh (`wx`), and its directory must be the copy's own: no link on the way to it,
+ * not even one to elsewhere in the copy, which would write another directory's file.
  */
 function writeInCopy(root: string, rel: string, content: string | null): void {
   const dest = join(root, rel);
   const realRoot = realpathSync(root);
-  if (!within(realRoot, realpathSync(dirname(dest)))) {
-    throw new Error(`${rel} resolves outside the copy`);
+  const realDir = realpathSync(dirname(dest));
+  if (!within(realRoot, realDir) || realDir !== dirname(join(realRoot, rel))) {
+    throw new Error(`${rel} resolves outside its place in the copy`);
   }
   if (lstatOrNull(dest)) rmSync(dest, { recursive: true, force: true });
   if (content !== null) writeFileSync(dest, content, { flag: "wx" });
@@ -204,30 +293,37 @@ function baseFile(cwd: string, base: GateBase, file: string): string | null | "u
 function unreviewedSkips(
   cwd: string,
   base: GateBase,
+  files: readonly string[],
 ): { skips: UnreviewedSkips[]; outside: string[] } {
   const out: UnreviewedSkips[] = [];
   const outside: string[] = [];
-  for (const file of candidateFiles(cwd)) {
+  for (const file of files) {
     const entry = headEntry(cwd, file);
     if (entry.kind === "outside") outside.push(file);
     if (entry.kind !== "file" && entry.kind !== "link") continue;
     const head = entry.text;
-    const headKeys = skipLineKeys(head, file);
-    if (headKeys.size === 0) continue;
-    const onBase = entry.kind === "file" ? baseFile(cwd, base, file) : "unavailable";
-    // a target branch that cannot be read vouches for no comment, and none vouches for one read
-    // through a link: the copy replaces the link with a file, all of its skip comments defused
-    const baseKeys = new Set(
-      typeof onBase === "string" && onBase !== "unavailable"
-        ? skipLineKeys(onBase, file).values()
-        : [],
-    );
     const lines = head.split(/(?<=\n)/);
+    const bare = head.split(/\r?\n/);
+    if (!bare.some((line) => skipDirectives(line).length > 0)) continue;
+    const onBase = entry.kind === "file" ? baseFile(cwd, base, file) : "unavailable";
+    // a target branch that cannot be read vouches for no check, and none vouches for one read
+    // through a link: the copy replaces the link with a file, all of its skip comments defused
+    const baseKeys =
+      typeof onBase === "string" && onBase !== "unavailable"
+        ? skipKeys(onBase, file)
+        : new Set<string>();
     const sites: string[] = [];
-    for (const [line, key] of headKeys) {
-      if (baseKeys.has(key)) continue;
-      lines[line - 1] = defuse(lines[line - 1] ?? "");
-      sites.push(`${file}:${line}`);
+    for (const [i, line] of bare.entries()) {
+      const directives = skipDirectives(line);
+      if (directives.length === 0) continue;
+      const anchor = anchorOf(head, bare, i);
+      const { text, changed } = reviewedLine(line, directives, (d, id) =>
+        baseKeys.has(skipKey(file, anchor, d, id)),
+      );
+      if (!changed) continue;
+      // keep the line's own ending
+      lines[i] = text + (lines[i] ?? "").slice(line.length);
+      sites.push(`${file}:${i + 1}`);
     }
     if (sites.length > 0) out.push({ file, defused: lines.join(""), sites });
   }
@@ -241,14 +337,61 @@ interface ConfigChange {
   base: string | null;
 }
 
-function changedConfig(cwd: string, base: GateBase): ConfigChange[] {
+/**
+ * Where the scanners read config from: the root's files, and the per-directory ones in the root and
+ * in every directory holding Terraform (the directories TFLint recurses into and Checkov is pointed
+ * at). A directory with no Terraform in this tree is never scanned, whatever the base holds there.
+ */
+function configPaths(files: readonly string[]): string[] {
+  const dirs = new Set([""]);
+  for (const file of files) {
+    const rel = file.split(sep).join("/");
+    if (!/\.tf(?:\.json)?$/i.test(rel)) continue;
+    const slash = rel.lastIndexOf("/");
+    dirs.add(slash < 0 ? "" : rel.slice(0, slash));
+  }
+  const paths = [...ROOT_CONFIG_FILES];
+  for (const dir of dirs) {
+    for (const name of DIRECTORY_CONFIG_FILES) paths.push(dir ? `${dir}/${name}` : name);
+  }
+  return paths;
+}
+
+/**
+ * The scanner config files the target branch holds, by path, or `unavailable`. Listed once, so a
+ * tree with many Terraform directories costs one `git ls-tree`, not a read per path.
+ */
+function baseConfigPaths(cwd: string, base: GateBase): Set<string> | "unavailable" {
+  if (base.kind !== "base") return "unavailable";
+  try {
+    const ref = resolveBaseCommitRef(cwd, base.ref);
+    if (!ref) return "unavailable";
+    // paths relative to `cwd`, NUL-separated and never quoted
+    const listing = run("git", ["ls-tree", "-r", "-z", "--name-only", ref, "--", "."], cwd);
+    if (listing.status !== 0) return "unavailable";
+    return new Set(
+      listing.stdout
+        .split("\0")
+        .filter((path) => CONFIG_NAMES.has(path.slice(path.lastIndexOf("/") + 1))),
+    );
+  } catch {
+    return "unavailable";
+  }
+}
+
+function changedConfig(cwd: string, base: GateBase, files: readonly string[]): ConfigChange[] {
   const out: ConfigChange[] = [];
-  for (const file of SCANNER_CONFIG_FILES) {
+  const onBaseList = baseConfigPaths(cwd, base);
+  for (const file of configPaths(files)) {
     const st = lstatOrNull(join(cwd, file));
-    const onBase = baseFile(cwd, base, file);
-    // anything but a regular file (a link, a directory) is not compared: the copy gets the target
-    // branch's file in its place
-    const head = st?.isFile() ? readRegular(join(cwd, file)) : st ? undefined : null;
+    // anything but a regular file it can read (a link, a directory, one too large) is not compared:
+    // the copy gets the target branch's file in its place
+    const head = st?.isFile() ? (readRegular(join(cwd, file)) ?? undefined) : st ? undefined : null;
+    if (onBaseList === "unavailable") {
+      if (head !== null) out.push({ file, base: null });
+      continue;
+    }
+    const onBase = onBaseList.has(file) ? baseFile(cwd, base, file) : null;
     if (onBase === "unavailable") {
       if (head !== null) out.push({ file, base: null });
       continue;
@@ -306,8 +449,9 @@ export async function reviewScannerSuppressions(
   const base = deps.base ?? gateBase();
   if (base.kind === "not-a-pr") return undefined;
   const configApplies = untrustedTreeReason() === undefined;
-  const { skips, outside } = unreviewedSkips(cwd, base);
-  const config = changedConfig(cwd, base);
+  const files = candidateFiles(cwd);
+  const { skips, outside } = unreviewedSkips(cwd, base, files);
+  const config = changedConfig(cwd, base, files);
   const review: SuppressionReview = {
     reraised: [],
     addedSkips: skips.flatMap((s) => s.sites),

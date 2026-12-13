@@ -42,14 +42,18 @@ value applies" never depends on a per-key notion of stricter-or-looser.
 
 The scanners' own suppressions follow the same rule. Checkov, Trivy and TFLint drop a finding that
 a skip comment covers (`#checkov:skip=…`, `#trivy:ignore:…`, `#tfsec:ignore:…`, `# tflint-ignore:
-…`) and, on a trusted tree, one their config file skips (`.checkov.yaml`, `.checkov.yml`,
-`.trivyignore`, `.trivyignore.yaml`, `.trivyignore.yml`, `trivy.yaml`, `.tflint.hcl` at the scan
-root), before ArkWarden sees it. On a pull-request run ArkWarden scans a copy of the tree in which
-the skip comments the base does not carry are defused and those config files are the base's, and
-every finding that copy has and the real scan lacks counts as an open finding at its severity,
-labelled "suppressed in this change, not on the target branch". A skip comment is matched to the
-base by its file, its text and the resource it sits on, so one that only moves keeps working, and
-one whose text changed counts as new. The Assess summary lists the skip comments the PR adds and
+…`) and, on a trusted tree, one their config file skips (`.trivyignore`, `.trivyignore.yaml`,
+`.trivyignore.yml` and `trivy.yaml` at the scan root; `.checkov.yaml`, `.checkov.yml`, `.tflint.hcl`
+and `.tflint.json` at the root and in every Terraform directory below it, which TFLint's recursive
+scan and Checkov's per-root runs read), before ArkWarden sees it. On a pull-request run ArkWarden
+scans a copy of the tree in which the skipped checks the base does not carry are live again and
+those config files are the base's (or absent, where the base has none), and every finding that copy
+has and the real scan lacks counts as an open finding at its severity, labelled "suppressed in this
+change, not on the target branch". A skipped check is matched to the base by its file, the resource
+it sits on, the scanner and the check id, not by the comment's text: one that only moves within its
+resource, or whose justification is reworded, keeps working; one whose check id changes, that is
+widened to a wildcard (`#trivy:ignore:*`, `# tflint-ignore: all`) or a broader Trivy qualifier, or
+that moves to another resource counts as new. The Assess summary lists the skip comments the PR adds and
 says when it edits scanner config. If the copy cannot be scanned, the affected scanners are reported
 as not run, never as clean. A run that is not a pull request's (a push, a schedule, a local run)
 applies the tree's suppressions as before.

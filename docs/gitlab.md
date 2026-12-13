@@ -97,11 +97,14 @@ drop a finding that a skip comment covers (`#checkov:skip=…`, `#trivy:ignore:�
 `# tflint-ignore: …`), and with `--trust-tree` one their config file skips, before ArkWarden sees
 it; a merge request that added them used to pass the gate (shown live on Azure DevOps, see
 [`docs/azure-devops.md`](azure-devops.md#waivers-and-skips-on-a-pull-request)). ArkWarden now scans a
-copy of the tree in which the skip comments the target branch does not carry are defused and the
-scanner config files are the target branch's, and every finding that copy has and the real scan
-lacks counts as an open finding at its severity, labelled "suppressed in this change, not on the
-target branch". The summary lists the skip comments the merge request adds and says when it edits
-scanner config. If the copy cannot be scanned, those scanners are reported as not run and the job
+copy of the tree in which the skipped checks the target branch does not carry are live again and the
+scanner config files (Trivy's at the root, Checkov's and TFLint's in every Terraform directory) are
+the target branch's, and every finding that copy has and the real scan lacks counts as an open
+finding at its severity, labelled "suppressed in this change, not on the target branch". A skipped
+check is matched by file, resource, scanner and check id, so a reworded justification keeps
+working, while a changed check id, a wildcard (`#trivy:ignore:*`, `# tflint-ignore: all`) or a move
+to another resource counts as new. The summary lists the skip comments the merge request adds and
+says when it edits scanner config. If the copy cannot be scanned, those scanners are reported as not run and the job
 exits 2. The job fetches the target branch with `CI_JOB_TOKEN` (the `gitlab-ci-token` user), sent
 only to the host in `CI_SERVER_URL`, so `GIT_DEPTH: "1"` stays as it is. If the target branch
 cannot be fetched, no waiver, skip comment or scanner config of the tree applies and the report has

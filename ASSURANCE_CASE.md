@@ -144,21 +144,30 @@ read yields no waiver and no baseline, never the pull request's copy.
 The scanners' own skip mechanisms are held to the same rule. Checkov, Trivy and TFLint honour skip
 comments (`#checkov:skip=…`, `#trivy:ignore:…`, `#tfsec:ignore:…`, `# tflint-ignore:…`) in the
 checked-out tree before ArkWarden sees a finding, and on a trusted tree (`--trust-tree`, the Azure
-DevOps and GitLab template default) they also read its `.checkov.yaml`, `.trivyignore`, `trivy.yaml`
-and `.tflint.hcl`. Before this was closed, a pull request that added either passed the gate with its
+DevOps and GitLab template default) they also read its scanner config: Trivy's `trivy.yaml` and
+`.trivyignore` at the scan root only, and Checkov's `.checkov.yaml` and TFLint's `.tflint.hcl` (or
+`.tflint.json`) at the root and in each Terraform directory below it, since `tflint --recursive`
+loads each module directory's own config and Checkov reads the one in each root it scans with a
+variable file. Before this was closed, a pull request that added either passed the gate with its
 findings still in the code; both were shown live on Azure DevOps. Not every scanner reports what it
 skipped (Trivy drops an inline-ignored misconfiguration without a trace, and Checkov never runs a
 check its config skips), so on a pull request run
 [`src/mcp/terraform/suppressionReview.ts`](src/mcp/terraform/suppressionReview.ts) scans a copy of
-the tree in which every skip comment the base does not carry (matched by file, comment text and
-resource) is defused and those config files are the base's, and adds every finding the copy has and
-the real scan lacks as an open finding, labelled as suppressed in this change. The Assess summary
-lists the added skip comments and says when the change edits scanner config. The copy never writes
-through a link in the checkout, and a link that leaves the checkout, or a copy that cannot be
-scanned, reports the affected scanners as not run, never as clean. A pull request whose base cannot
-be read is judged as if the base had no suppression. A run that is not a pull request's applies the
-tree's suppressions as before. Not covered: config files below the scan root (only the root's are
-replaced), and a scanner's settings passed by the pipeline itself, which is the pipeline-file gap
+the tree in which every skipped check the base does not carry is live again and each of those config
+files the change adds, edits or removes is the base's (or absent, where the base has none), and adds
+every finding the copy has and the real scan lacks as an open finding, labelled as suppressed in this
+change. A skipped check is matched to the base by file, resource, scanner and check id, not by the
+comment's text: a pull request that only rewrites a skip's justification passes, while one that
+changes the check id, widens it (`#trivy:ignore:*`, `tflint-ignore: all`, a changed Trivy
+qualifier) or moves it to another resource has it re-raised; a list with one added id is narrowed to
+the base's ids in the copy. The Assess summary lists the added skip comments and says when the change
+edits scanner config. The copy never writes through a link in the checkout, and a link that leaves
+the checkout, or a copy that cannot be scanned, reports the affected scanners as not run, never as
+clean. A pull request whose base cannot be read is judged as if the base had no suppression. A run
+that is not a pull request's applies the tree's suppressions as before. Not covered: a file the
+base's own config points at (a Checkov `external-checks-dir`, an ignore file a base `trivy.yaml`
+names) whose content the change edits, and a scanner's settings passed by the pipeline itself,
+which is the pipeline-file gap
 below. That behaviour is unit-tested; it has not been re-run against the live organisation.
 
 Nor does it reach the pipeline file itself. An Azure DevOps pull request build runs the
