@@ -268,13 +268,17 @@ describe("gitlabProjectVisibility", () => {
     return { calls, client };
   };
 
-  it.each(["public", "private", "internal"])(
-    "takes CI_PROJECT_VISIBILITY=%s as the job states it, without asking the API",
-    async (value) => {
+  it.each([
+    ["public", "public"],
+    ["private", "private"],
+    ["internal", "public"],
+  ])(
+    "takes CI_PROJECT_VISIBILITY=%s as the job states it, without asking the API (%s)",
+    async (value, read) => {
       const r = reading(true);
       expect(
         await gitlabProjectVisibility({ ...MR_ENV, CI_PROJECT_VISIBILITY: value }, r.client),
-      ).toBe(value);
+      ).toBe(read);
       expect(r.calls).toHaveLength(0);
     },
   );

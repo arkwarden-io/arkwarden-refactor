@@ -208,8 +208,9 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
       },
     );
 
-    it.each(["private", "internal"])("a %s project gets the full detail", async (value) => {
-      visibility.value = value;
+    // GitLab's `internal` arrives here as public (`gitlabVisibility`, tested with the reader)
+    it("a private project gets the full detail", async () => {
+      visibility.value = "private";
       await run();
       expect(out.join("")).toContain("CKV_AWS_20");
       expect(reported().markdown).toContain("CKV_AWS_20");

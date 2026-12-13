@@ -35,9 +35,11 @@ The failed job is the gate: with **Pipelines must succeed** on, GitLab will not 
 request whose job failed. ArkWarden posts no commit status of its own.
 
 On a public project anyone can read the job log, the report artifact and the merge request thread,
-so there the report counts the findings without naming them (no rule, file or resource). A private
-or internal project gets the full report. The project's visibility comes from
-`CI_PROJECT_VISIBILITY`, which GitLab sets in every job, or else from the API with
+so there the report counts the findings without naming them (no rule, file or resource). An
+internal project counts as public, on GitLab.com and on a self-managed instance alike: every
+signed-in user of the instance can read it, and on GitLab.com anyone can sign up. A private
+project gets the full report. The project's visibility comes from `CI_PROJECT_VISIBILITY`, which
+GitLab sets in every job, or else from the API with
 `ARKWARDEN_GITLAB_TOKEN`; a project whose visibility cannot be read is treated as public. That is
 `--details auto`, the default: pass `--details full` to list the findings on a public project too,
 or `--details counts` to count them on a private one. The outputs and the exit code are the same

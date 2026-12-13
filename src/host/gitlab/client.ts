@@ -36,6 +36,18 @@ import {
  * note-to-discussion mapping it has seen, reading the discussions again when it has not.
  */
 
+/**
+ * A GitLab visibility level as the engine reads it. `internal` is readable by every signed-in
+ * user of the instance, which on GitLab.com is anyone who signs up, so it counts as `public`, on a
+ * self-managed instance too. `private` is private; anything else is unknown (`undefined`), which
+ * the caller treats as public.
+ */
+export function gitlabVisibility(value: unknown): "public" | "private" | undefined {
+  if (value === "private") return "private";
+  if (value === "public" || value === "internal") return "public";
+  return undefined;
+}
+
 /** The only host a token may be sent to: GitLab.com. A self-managed instance is not supported. */
 const ALLOWED_HOST = "gitlab.com";
 
@@ -124,9 +136,9 @@ export class GitLabClient implements GitHostClient, GitHostWriter {
     const project = rec((await this.request("GET", this.projectPath(""))).json);
     return {
       defaultBranch: str(project.default_branch),
-      // only a visibility the project states as private or internal: one it does not state is
-      // not taken for private, so a reader that hides findings on a public project fails closed
-      isPrivate: ["private", "internal"].includes(str(project.visibility)),
+      // only a project it states as private (`gitlabVisibility`): one it does not state is not
+      // taken for private, so a reader that hides findings on a public project fails closed
+      isPrivate: gitlabVisibility(project.visibility) === "private",
     };
   }
 

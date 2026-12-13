@@ -3,11 +3,11 @@
 import { join } from "node:path";
 import type { GateReport } from "#app/host/azureDevOps/gateReport";
 import type { Env } from "#app/host/env";
-import { GitLabClient, type GitLabClientOptions } from "#app/host/gitlab/client";
+import { GitLabClient, type GitLabClientOptions, gitlabVisibility } from "#app/host/gitlab/client";
 import { gitlabCiContext } from "#app/host/gitlab/context";
 import { GitLabLog, OUTPUTS_FILE, writeOwnFile } from "#app/host/gitlab/log";
 import type { CiLog, GitHostClient } from "#app/host/types";
-import { parseVisibility, type RepositoryVisibility } from "#app/host/visibility";
+import type { RepositoryVisibility } from "#app/host/visibility";
 
 /**
  * Reports an `assess` verdict to a GitLab job and, on a merge request pipeline, to the merge
@@ -67,13 +67,14 @@ export function tokenOf(env: Env): string {
 /**
  * The project's visibility, before anything is printed: `CI_PROJECT_VISIBILITY` when the job
  * states it, else the project as the token reads it (`isPrivate`), else unknown (`undefined`),
- * which the caller treats as public. Never throws: a visibility it cannot learn is unknown.
+ * which the caller treats as public. An `internal` project counts as public (`gitlabVisibility`).
+ * Never throws: a visibility it cannot learn is unknown.
  */
 export async function gitlabProjectVisibility(
   env: Env,
   client: (options: GitLabClientOptions) => GitHostClient = (options) => new GitLabClient(options),
 ): Promise<RepositoryVisibility | undefined> {
-  const stated = parseVisibility(env.CI_PROJECT_VISIBILITY);
+  const stated = gitlabVisibility(env.CI_PROJECT_VISIBILITY);
   if (stated) return stated;
   try {
     const ctx = gitlabCiContext(env);

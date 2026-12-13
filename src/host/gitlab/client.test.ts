@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { GitLabClient, type GitLabClientOptions, inert } from "#app/host/gitlab/client";
+import {
+  GitLabClient,
+  type GitLabClientOptions,
+  gitlabVisibility,
+  inert,
+} from "#app/host/gitlab/client";
 import { AnchorNotInDiffError, HostApiError, StaleStatusError } from "#app/host/types";
 
 /**
@@ -129,6 +134,20 @@ describe("GitLabClient construction", () => {
   });
 });
 
+describe("gitlabVisibility", () => {
+  it("counts internal as public, on GitLab.com and self-managed alike", () => {
+    expect(gitlabVisibility("internal")).toBe("public");
+    expect(gitlabVisibility("public")).toBe("public");
+    expect(gitlabVisibility("private")).toBe("private");
+  });
+
+  it("reads anything else as unknown", () => {
+    for (const other of ["Private", "", "organization", null, undefined, true]) {
+      expect(gitlabVisibility(other)).toBeUndefined();
+    }
+  });
+});
+
 describe("GitLabClient reads", () => {
   it("reads the project", async () => {
     const { client: c, calls } = client({
@@ -140,7 +159,8 @@ describe("GitLabClient reads", () => {
   });
 
   it.each([
-    ["internal", true],
+    ["private", true],
+    ["internal", false],
     ["public", false],
     [undefined, false],
   ])("reads a project visibility of %s as private: %s", async (visibility, isPrivate) => {
