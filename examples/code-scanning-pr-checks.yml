@@ -16,7 +16,9 @@
 # What you get:
 #   • Normalised SARIF uploaded to GitHub Code Scanning → findings in the Security
 #     tab + inline annotations on the PR's "Files changed" view.
-#   • The action itself also emits inline ::error/::warning annotations per finding.
+#   • The action also annotates the check: one ::error/::warning per finding on a
+#     private repository; on a public one, where anyone can read the check, a
+#     count that names no finding (the SARIF upload carries the detail).
 #   • A gate step that fails the check on `findings-gate == fail` — i.e. a NEW
 #     high/critical finding relative to a committed `.arkwarden.baseline.json`.
 #     A messy first scan (no baseline yet) won't bury you: commit the baseline once
