@@ -6,8 +6,8 @@
  * behind interfaces that GitHub and Azure DevOps both implement: a reader ({@link GitHostClient})
  * and a writer ({@link GitHostWriter}).
  *
- * Phase P1 of `plans/infraweaver-azure-devops-plan` (decision D6, provider layer first), and step A
- * of `plans/refactor-gitlab-bitbucket` (shared seam v2). The write calls of `mcp/pr.ts`,
+ * The provider layer comes first: a host is added behind these interfaces before any mode uses
+ * it. The write calls of `mcp/pr.ts`,
  * `mcp/labels.ts` and `mcp/checkout.ts` go through the writer; the read calls migrate one family at
  * a time, each with its own diff. GitLab and Bitbucket are recognised (detection and reporting)
  * but have no adapter yet.

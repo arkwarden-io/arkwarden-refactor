@@ -11,8 +11,8 @@ import { parseVisibility, type RepositoryVisibility } from "#app/host/visibility
 
 /**
  * Reports an `assess` verdict to a GitLab job and, on a merge request pipeline, to the merge
- * request: the read-only gate of `plans/refactor-gitlab-bitbucket` (phase P4), the counterpart of
- * the Azure DevOps gate.
+ * request. The gate is read-only, like the Azure DevOps gate it mirrors: it reports, and changes
+ * nothing in the repository.
  *
  * - Outputs `findings_gate`, `posture` and `concerns` in `arkwarden.env`, which the template
  *   publishes as a dotenv report for later jobs.
@@ -22,7 +22,7 @@ import { parseVisibility, type RepositoryVisibility } from "#app/host/visibility
  *   and a passing run's thread is resolved at once, so "All threads must be resolved" blocks a
  *   merge only while the gate does not pass.
  *
- * No commit status is posted (plan decision D7): the job's own result is the gate, and a required
+ * No commit status is posted: the job's own result is the gate, and a required
  * "Pipelines must succeed" turns a failed job into a blocked merge. A fork's merge request is
  * scanned but nothing is posted to it, and the job result still gates it.
  *

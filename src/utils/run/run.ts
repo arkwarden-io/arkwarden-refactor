@@ -49,7 +49,6 @@ export async function handleAgentResult(ctx: HandleAgentResultParams): Promise<M
   // (Review mode that submits a real review now flips wasUpdated via
   // create_pull_request_review, so the skip is redundant for the
   // substantive-review path but kept for symmetry with IncrementalReview.)
-  // See plans/review_progress_comment_cleanup_b0120f6c.plan.md.
   const toolState = ctx.toolContext.toolState;
   const mode = toolState.selectedMode;
   const isReviewMode =

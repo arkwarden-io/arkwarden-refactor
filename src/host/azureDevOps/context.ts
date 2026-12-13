@@ -19,7 +19,7 @@ const REASONS: Readonly<Record<string, CiEventKind>> = {
   Manual: "manual",
 };
 
-/** Hosts whose collection URI we accept. Azure DevOps Server (on-premises) is out of scope (decision D8). */
+/** Hosts whose collection URI we accept: Azure DevOps Services only. Azure DevOps Server (on-premises) is not supported. */
 const ORG_URL = [
   { re: /^https:\/\/dev\.azure\.com\/([^/]+)\/?$/i, base: "https://dev.azure.com" },
   { re: /^https:\/\/([^./]+)\.visualstudio\.com\/?$/i, base: undefined },

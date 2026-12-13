@@ -11,7 +11,7 @@ import type { RepositoryVisibility } from "#app/host/visibility";
 
 /**
  * Reports an `assess` verdict to Azure Pipelines and, on a pull request build, to the pull
- * request: the read-only gate of plan phase P1 (`plans/infraweaver-azure-devops-plan`, section 5).
+ * request. The gate is read-only: it reports, and changes nothing in the repository.
  *
  * - Pipeline outputs `findings_gate`, `posture` and `concerns`, readable by later jobs.
  * - The Markdown report on the run's summary page.
@@ -19,7 +19,7 @@ import type { RepositoryVisibility } from "#app/host/visibility";
  *   require, then one summary thread. The previous run's summary thread is resolved, so only the
  *   latest stays active.
  *
- * A fork's pull request is scanned but nothing is posted to it (plan: "a fork PR is scan-only").
+ * A fork's pull request is scanned but nothing is posted to it: a fork is scan-only.
  * The build's own result still gates it. A fork flag the agent did not set is not a "no": the
  * host is asked, and a pull request it cannot vouch for is treated as a fork.
  *
