@@ -51,7 +51,6 @@ import { gateBase } from "#app/utils/config/gateBaseRef";
 import type { ScanConfig } from "#app/utils/config/scanConfig";
 import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
-import { runnerEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /** The scanner entry points a scan runs through; tests pass doubles. */
@@ -578,11 +577,11 @@ async function scanGateInner(
     const concerns = scanned.head;
     if (scanned.delta) result.delta = scanned.delta;
     // the baseline is part of the verdict, so it is resolved NOW too — from the
-    // tree and git state as invoked, before the agent can change either.
-    result.baseline = loadBaselineForRun(
-      runnerEnv.GITHUB_WORKSPACE ?? ctx.payload.cwd ?? process.cwd(),
-    );
+    // tree and git state as invoked, before the agent can change either. It is the
+    // scanned directory's: its keys are relative to that directory, and it is where
+    // `assess --write-baseline` writes it and where the resolved ledger is read.
     const cwd = ctx.payload.cwd ?? process.cwd();
+    result.baseline = loadBaselineForRun(cwd);
     const lineageOf = lineageResolver(repoFileReader(cwd));
     result.lineage = new Map(concerns.map((c) => [c.id, lineageOf(c)]));
     result.resolved = loadResolvedLedger(cwd);

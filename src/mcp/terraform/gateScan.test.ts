@@ -9,8 +9,14 @@ const secretScan = vi.hoisted(() => ({
 }));
 vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
 
-import { type GateScanContext, runGateScan, type ScanScanners } from "#app/mcp/terraform/gateScan";
-import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { writeBaseline } from "#app/mcp/terraform/baseline";
+import {
+  type GateScanContext,
+  runGateScan,
+  type ScanScanners,
+  scanGate,
+} from "#app/mcp/terraform/gateScan";
+import { buildConcern, type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { parseToolSelection } from "#app/utils/config/toolSelection";
 
@@ -114,6 +120,24 @@ describe("runGateScan", () => {
 
     expect(await runGateScan(makeCtx(cwd), scanners)).toBeUndefined();
     expect(scanners.runScannersCached).not.toHaveBeenCalled();
+  });
+});
+
+describe("scanGate: the baseline", () => {
+  it("is the scanned directory's, where --write-baseline puts it, with the Action's cwd below the workspace", async () => {
+    // concern keys are relative to the scanned directory, and so is the baseline that holds them
+    const root = makeDir({ "infra/main.tf": TF });
+    const infra = join(root, "infra");
+    const c = concern("AVD-AWS-0001", "main.tf", "high");
+    writeBaseline(infra, [c], "2026-01-01");
+    for (const name of ["GITHUB_BASE_REF", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH"]) {
+      vi.stubEnv(name, undefined);
+    }
+    vi.stubEnv("GITHUB_WORKSPACE", root);
+
+    const result = await scanGate(makeCtx(infra), fakeScanners([c]));
+
+    expect(result?.baseline?.keys).toEqual(new Set([concernKeyOf(c)]));
   });
 });
 
