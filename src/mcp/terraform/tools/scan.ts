@@ -23,7 +23,7 @@ import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
 import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";

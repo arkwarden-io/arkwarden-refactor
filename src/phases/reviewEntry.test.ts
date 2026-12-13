@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { buildConcern, isReviewedTerraformFile } from "#app/mcp/terraform/types";
@@ -14,7 +14,7 @@ import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 
-vi.mock("#app/mcp/terraform/gateScan", () => ({ captureGateScan: vi.fn(async () => {}) }));
+vi.mock("#app/mcp/terraform/gateScanSession", () => ({ captureGateScan: vi.fn(async () => {}) }));
 vi.mock("#app/utils/run/runLifecycle", () => ({
   finalizeWithoutAgent: vi.fn(async () => {}),
   inconclusiveGateFailure: vi.fn((): string | undefined => undefined),

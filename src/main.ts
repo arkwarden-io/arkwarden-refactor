@@ -10,7 +10,7 @@ import { PRODUCT_SLUG } from "#app/brand";
 import { operatorAllowsWorkflowPaths } from "#app/mcp/guardrails/paths";
 import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
-import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
 import { DIAGRAM_GRAPH_PATH, prepareDiagramRenderer } from "#app/mcp/terraform/reviewDiagram";
 import { fullyScannedDelta, scanSessionOf } from "#app/mcp/terraform/scanSession";

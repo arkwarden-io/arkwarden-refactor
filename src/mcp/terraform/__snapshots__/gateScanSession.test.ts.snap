@@ -1,0 +1,683 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`gate scan session seeding snapshot > a gate scan of a checkout with no Terraform 1`] = `"<no session>"`;
+
+exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-bad 1`] = `
+"{
+  "gateBaseline": {
+    "keys": null
+  },
+  "gateLineage": {
+    "<Map>": [
+      [
+        "60e5339b4fe0",
+        "85a60ba08949f594"
+      ],
+      [
+        "65874ecb8690",
+        "7d04bf133d7a868c"
+      ],
+      [
+        "dfb056afb2e0",
+        "63e8febf1e2015cb"
+      ]
+    ]
+  },
+  "gateResolved": {
+    "<Map>": []
+  },
+  "gateConcerns": [
+    {
+      "id": "60e5339b4fe0",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-required-version",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "the repository root is where terraform runs — it declares infrastructure, and no directory in this repository configures a provider or a backend. It declares no \`required_version\`, so it will run under whatever CLI version happens to be installed",
+      "location": {
+        "file": "main.tf",
+        "line": 1
+      },
+      "remediation_hint": "Add \`required_version\` to the \`terraform { }\` block, constrained to the major you have tested — e.g. \`required_version = \\"~> 1.9\\"\`. Terraform state written by a newer CLI cannot be read by an older one, so an unconstrained root lets one contributor's upgrade lock everyone else out of the state."
+    },
+    {
+      "id": "65874ecb8690",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-required-providers",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "the repository root is where terraform runs — it declares infrastructure, and no directory in this repository configures a provider or a backend. It declares no \`required_providers\`, so every provider's source namespace AND version is implicit — \`init\` resolves the newest release of a namespace inferred from the local name",
+      "location": {
+        "file": "main.tf",
+        "line": 1
+      },
+      "remediation_hint": "Declare every provider in \`required_providers\` with an explicit \`source\` and a \`version\` confined to one major — e.g. \`aws = { source = \\"hashicorp/aws\\", version = \\"~> 5.0\\" }\`. The \`source\` matters as much as the version: without it the local name is resolved against \`hashicorp/\`, which is not always the right namespace."
+    },
+    {
+      "id": "dfb056afb2e0",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-provider-lock-file",
+      "severity": "low",
+      "category": "security",
+      "evidence": "the repository root is a Terraform root that uses providers, and there is no \`.terraform.lock.hcl\` beside it: nothing in the repository records which provider release was reviewed or its checksums, so every \`init\` trusts whatever the registry serves that day",
+      "location": {
+        "file": "main.tf",
+        "line": 1
+      },
+      "remediation_hint": "Run \`terraform init\` (or \`tofu init\`) in this directory and commit the \`.terraform.lock.hcl\` it writes, then add the other platforms your CI and developers use with \`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64\`. Take provider updates deliberately, in a pull request that changes the lock file. If a pipeline generates the file on purpose, suppress this finding with the reason. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    }
+  ],
+  "gateCoverage": {
+    "gaps": []
+  }
+}"
+`;
+
+exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-critical-multicloud 1`] = `
+"{
+  "gateBaseline": {
+    "keys": null
+  },
+  "gateLineage": {
+    "<Map>": [
+      [
+        "ab4214bc4ae4",
+        "6e2e1b920f68038c"
+      ],
+      [
+        "67dd83f39d0b",
+        "978b6f072544c86c"
+      ],
+      [
+        "23b8fea42e17",
+        "63e8febf1e2015cb"
+      ],
+      [
+        "8346883d62a4",
+        "6d8a956ec0639572"
+      ],
+      [
+        "f8c59a6eed4d",
+        "6d8a956ec0639572"
+      ]
+    ]
+  },
+  "gateResolved": {
+    "<Map>": []
+  },
+  "gateConcerns": [
+    {
+      "id": "ab4214bc4ae4",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:hardcoded-secret-argument",
+      "severity": "high",
+      "category": "security",
+      "evidence": "\`password\` in \`resource \\"aws_db_instance\\" \\"unencrypted\\"\` is a string literal, so the credential it holds is committed to the repository (value not quoted here)",
+      "location": {
+        "file": "main.tf",
+        "line": 68
+      },
+      "remediation_hint": "Rotate the credential first — it stays in the branch history after the line is changed. Then pass it in at run time: a \`sensitive\` variable with no default, or a read from a secret store (AWS Secrets Manager, Azure Key Vault, GCP Secret Manager)."
+    },
+    {
+      "id": "67dd83f39d0b",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:unpinned-required-version",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "\`required_version = \\">= 1.5.0\\"\` admits more than one major of the CLI, so contributors can run under any newer major — and state written by a newer CLI cannot be read by an older one, so the constraint does not do the one job it exists for",
+      "location": {
+        "file": "main.tf",
+        "line": 17
+      },
+      "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+    },
+    {
+      "id": "23b8fea42e17",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-provider-lock-file",
+      "severity": "low",
+      "category": "security",
+      "evidence": "the repository root is a Terraform root that uses providers, and there is no \`.terraform.lock.hcl\` beside it: nothing in the repository records which provider release was reviewed or its checksums, so every \`init\` trusts whatever the registry serves that day",
+      "location": {
+        "file": "main.tf",
+        "line": 18
+      },
+      "remediation_hint": "Run \`terraform init\` (or \`tofu init\`) in this directory and commit the \`.terraform.lock.hcl\` it writes, then add the other platforms your CI and developers use with \`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64\`. Take provider updates deliberately, in a pull request that changes the lock file. If a pipeline generates the file on purpose, suppress this finding with the reason. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    },
+    {
+      "id": "8346883d62a4",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:provider-version-range",
+      "severity": "low",
+      "category": "security",
+      "evidence": "provider \`azurerm\` (hashicorp/azurerm) in the repository root is constrained to \`~> 3.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+      "location": {
+        "file": "main.tf",
+        "line": 23
+      },
+      "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    },
+    {
+      "id": "f8c59a6eed4d",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:provider-version-range",
+      "severity": "low",
+      "category": "security",
+      "evidence": "provider \`aws\` (hashicorp/aws) in the repository root is constrained to \`~> 5.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+      "location": {
+        "file": "main.tf",
+        "line": 19
+      },
+      "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    }
+  ],
+  "gateCoverage": {
+    "gaps": []
+  }
+}"
+`;
+
+exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-dedup 1`] = `
+"{
+  "gateBaseline": {
+    "keys": null
+  },
+  "gateLineage": {
+    "<Map>": [
+      [
+        "2cf48c2894d6",
+        "978b6f072544c86c"
+      ],
+      [
+        "718ac6c85cdd",
+        "63e8febf1e2015cb"
+      ],
+      [
+        "f78090905427",
+        "6d8a956ec0639572"
+      ]
+    ]
+  },
+  "gateResolved": {
+    "<Map>": []
+  },
+  "gateConcerns": [
+    {
+      "id": "2cf48c2894d6",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:unpinned-required-version",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "\`required_version = \\">= 1.5.0\\"\` admits more than one major of the CLI, so contributors can run under any newer major — and state written by a newer CLI cannot be read by an older one, so the constraint does not do the one job it exists for",
+      "location": {
+        "file": "main.tf",
+        "line": 24
+      },
+      "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+    },
+    {
+      "id": "718ac6c85cdd",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-provider-lock-file",
+      "severity": "low",
+      "category": "security",
+      "evidence": "the repository root is a Terraform root that uses providers, and there is no \`.terraform.lock.hcl\` beside it: nothing in the repository records which provider release was reviewed or its checksums, so every \`init\` trusts whatever the registry serves that day",
+      "location": {
+        "file": "main.tf",
+        "line": 25
+      },
+      "remediation_hint": "Run \`terraform init\` (or \`tofu init\`) in this directory and commit the \`.terraform.lock.hcl\` it writes, then add the other platforms your CI and developers use with \`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64\`. Take provider updates deliberately, in a pull request that changes the lock file. If a pipeline generates the file on purpose, suppress this finding with the reason. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    },
+    {
+      "id": "f78090905427",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:provider-version-range",
+      "severity": "low",
+      "category": "security",
+      "evidence": "provider \`aws\` (hashicorp/aws) in the repository root is constrained to \`~> 5.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+      "location": {
+        "file": "main.tf",
+        "line": 26
+      },
+      "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    }
+  ],
+  "gateCoverage": {
+    "gaps": []
+  }
+}"
+`;
+
+exports[`gate scan session seeding snapshot > a gate scan whose scanner crashed 1`] = `
+"{
+  "gateInconclusive": [
+    "findings scan failed: scanner crashed"
+  ]
+}"
+`;
+
+exports[`gate scan session seeding snapshot > a gate scan with a committed baseline and a supplied plan 1`] = `
+"{
+  "suppliedPlan": {
+    "plan": {
+      "formatVersion": "1.2",
+      "terraformVersion": "",
+      "resourceChanges": [
+        {
+          "address": "azurerm_storage_account.logs",
+          "previousAddress": null,
+          "mode": "managed",
+          "type": "azurerm_storage_account",
+          "name": "logs",
+          "actions": [
+            "create"
+          ],
+          "before": null,
+          "after": {
+            "name": "st-Prod",
+            "location": "uksouth"
+          },
+          "afterUnknown": {},
+          "afterSensitive": "<undefined>"
+        }
+      ]
+    }
+  },
+  "gateBaseline": {
+    "keys": {
+      "<Set>": [
+        "k1",
+        "k2"
+      ]
+    }
+  },
+  "gateLineage": {
+    "<Map>": [
+      [
+        "2cf48c2894d6",
+        "978b6f072544c86c"
+      ],
+      [
+        "55079d91bf71",
+        "d70b1223994b4005"
+      ],
+      [
+        "718ac6c85cdd",
+        "63e8febf1e2015cb"
+      ],
+      [
+        "f78090905427",
+        "6d8a956ec0639572"
+      ]
+    ]
+  },
+  "gateResolved": {
+    "<Map>": []
+  },
+  "gateConcerns": [
+    {
+      "id": "2cf48c2894d6",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:unpinned-required-version",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "\`required_version = \\">= 1.5.0\\"\` admits more than one major of the CLI, so contributors can run under any newer major — and state written by a newer CLI cannot be read by an older one, so the constraint does not do the one job it exists for",
+      "location": {
+        "file": "main.tf",
+        "line": 24
+      },
+      "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+    },
+    {
+      "id": "55079d91bf71",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:name-invalid",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "The supplied plan creates \`azurerm_storage_account.logs\` with the name \\"st-Prod\\", which breaks Microsoft's naming rule, so Azure refuses it: \\"st-Prod\\" breaks the character rule: Lowercase letters and numbers",
+      "location": {
+        "file": "extra.tf",
+        "line": 3
+      },
+      "remediation_hint": "Choose a name that meets Microsoft's rule for Microsoft.Storage/storageAccounts: length 3-24; Lowercase letters and numbers. The name is global: it must also be unique across all of Azure. Azure refuses the name when it creates the resource, and the plan creates it, so nothing exists under the name and changing it replaces nothing. The name is built from other values, so change what feeds it or write it as a literal; this finding is read from the supplied plan, which a literal name that meets the rule clears, and any other change clears only in a new plan."
+    },
+    {
+      "id": "718ac6c85cdd",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-provider-lock-file",
+      "severity": "low",
+      "category": "security",
+      "evidence": "the repository root is a Terraform root that uses providers, and there is no \`.terraform.lock.hcl\` beside it: nothing in the repository records which provider release was reviewed or its checksums, so every \`init\` trusts whatever the registry serves that day",
+      "location": {
+        "file": "main.tf",
+        "line": 25
+      },
+      "remediation_hint": "Run \`terraform init\` (or \`tofu init\`) in this directory and commit the \`.terraform.lock.hcl\` it writes, then add the other platforms your CI and developers use with \`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64\`. Take provider updates deliberately, in a pull request that changes the lock file. If a pipeline generates the file on purpose, suppress this finding with the reason. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    },
+    {
+      "id": "f78090905427",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:provider-version-range",
+      "severity": "low",
+      "category": "security",
+      "evidence": "provider \`aws\` (hashicorp/aws) in the repository root is constrained to \`~> 5.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+      "location": {
+        "file": "main.tf",
+        "line": 26
+      },
+      "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    }
+  ],
+  "gateCoverage": {
+    "gaps": []
+  }
+}"
+`;
+
+exports[`gate scan session seeding snapshot > a review of a pull request that adds a fixture tree to another 1`] = `
+"{
+  "gateDelta": {
+    "introduced": [
+      {
+        "concern": {
+          "id": "09d7d4d1542a",
+          "source": "arkwarden",
+          "rule_id": "arkwarden:unpinned-required-version",
+          "severity": "medium",
+          "category": "correctness",
+          "evidence": "\`required_version = \\">= 1.5.0\\"\` admits more than one major of the CLI, so contributors can run under any newer major — and state written by a newer CLI cannot be read by an older one, so the constraint does not do the one job it exists for",
+          "location": {
+            "file": "multicloud.tf",
+            "line": 17
+          },
+          "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+        },
+        "address": null,
+        "block": "terraform"
+      },
+      {
+        "concern": {
+          "id": "dc0d2b0b4a06",
+          "source": "arkwarden",
+          "rule_id": "arkwarden:provider-version-range",
+          "severity": "low",
+          "category": "security",
+          "evidence": "provider \`azurerm\` (hashicorp/azurerm) in the repository root is constrained to \`~> 3.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+          "location": {
+            "file": "multicloud.tf",
+            "line": 23
+          },
+          "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+        },
+        "address": null,
+        "block": "terraform"
+      },
+      {
+        "concern": {
+          "id": "23352d69ca34",
+          "source": "arkwarden",
+          "rule_id": "arkwarden:hardcoded-secret-argument",
+          "severity": "high",
+          "category": "security",
+          "evidence": "\`password\` in \`resource \\"aws_db_instance\\" \\"unencrypted\\"\` is a string literal, so the credential it holds is committed to the repository (value not quoted here)",
+          "location": {
+            "file": "multicloud.tf",
+            "line": 68
+          },
+          "remediation_hint": "Rotate the credential first — it stays in the branch history after the line is changed. Then pass it in at run time: a \`sensitive\` variable with no default, or a read from a secret store (AWS Secrets Manager, Azure Key Vault, GCP Secret Manager)."
+        },
+        "address": "aws_db_instance.unencrypted"
+      }
+    ],
+    "resolved": [],
+    "unchanged": [
+      {
+        "concern": {
+          "id": "2cf48c2894d6",
+          "source": "arkwarden",
+          "rule_id": "arkwarden:unpinned-required-version",
+          "severity": "medium",
+          "category": "correctness",
+          "evidence": "\`required_version = \\">= 1.5.0\\"\` admits more than one major of the CLI, so contributors can run under any newer major — and state written by a newer CLI cannot be read by an older one, so the constraint does not do the one job it exists for",
+          "location": {
+            "file": "main.tf",
+            "line": 24
+          },
+          "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+        },
+        "address": null,
+        "block": "terraform"
+      },
+      {
+        "concern": {
+          "id": "718ac6c85cdd",
+          "source": "arkwarden",
+          "rule_id": "arkwarden:missing-provider-lock-file",
+          "severity": "low",
+          "category": "security",
+          "evidence": "the repository root is a Terraform root that uses providers, and there is no \`.terraform.lock.hcl\` beside it: nothing in the repository records which provider release was reviewed or its checksums, so every \`init\` trusts whatever the registry serves that day",
+          "location": {
+            "file": "main.tf",
+            "line": 25
+          },
+          "remediation_hint": "Run \`terraform init\` (or \`tofu init\`) in this directory and commit the \`.terraform.lock.hcl\` it writes, then add the other platforms your CI and developers use with \`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64\`. Take provider updates deliberately, in a pull request that changes the lock file. If a pipeline generates the file on purpose, suppress this finding with the reason. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+        },
+        "address": null,
+        "block": "terraform"
+      },
+      {
+        "concern": {
+          "id": "f78090905427",
+          "source": "arkwarden",
+          "rule_id": "arkwarden:provider-version-range",
+          "severity": "low",
+          "category": "security",
+          "evidence": "provider \`aws\` (hashicorp/aws) in the repository root is constrained to \`~> 5.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+          "location": {
+            "file": "main.tf",
+            "line": 26
+          },
+          "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+        },
+        "address": null,
+        "block": "terraform"
+      }
+    ],
+    "baseSha": "<base>",
+    "headSha": "<head>"
+  },
+  "gateBaseline": {
+    "keys": null
+  },
+  "gateLineage": {
+    "<Map>": [
+      [
+        "23352d69ca34",
+        "ad4b94ba4f7b27fb"
+      ],
+      [
+        "09d7d4d1542a",
+        "b6729cd099ec1efa"
+      ],
+      [
+        "2cf48c2894d6",
+        "978b6f072544c86c"
+      ],
+      [
+        "718ac6c85cdd",
+        "63e8febf1e2015cb"
+      ],
+      [
+        "dc0d2b0b4a06",
+        "3b08b7b05eaf53db"
+      ],
+      [
+        "f78090905427",
+        "6d8a956ec0639572"
+      ]
+    ]
+  },
+  "gateResolved": {
+    "<Map>": []
+  },
+  "gateConcerns": [
+    {
+      "id": "23352d69ca34",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:hardcoded-secret-argument",
+      "severity": "high",
+      "category": "security",
+      "evidence": "\`password\` in \`resource \\"aws_db_instance\\" \\"unencrypted\\"\` is a string literal, so the credential it holds is committed to the repository (value not quoted here)",
+      "location": {
+        "file": "multicloud.tf",
+        "line": 68
+      },
+      "remediation_hint": "Rotate the credential first — it stays in the branch history after the line is changed. Then pass it in at run time: a \`sensitive\` variable with no default, or a read from a secret store (AWS Secrets Manager, Azure Key Vault, GCP Secret Manager)."
+    },
+    {
+      "id": "09d7d4d1542a",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:unpinned-required-version",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "\`required_version = \\">= 1.5.0\\"\` admits more than one major of the CLI, so contributors can run under any newer major — and state written by a newer CLI cannot be read by an older one, so the constraint does not do the one job it exists for",
+      "location": {
+        "file": "multicloud.tf",
+        "line": 17
+      },
+      "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+    },
+    {
+      "id": "2cf48c2894d6",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:unpinned-required-version",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "\`required_version = \\">= 1.5.0\\"\` admits more than one major of the CLI, so contributors can run under any newer major — and state written by a newer CLI cannot be read by an older one, so the constraint does not do the one job it exists for",
+      "location": {
+        "file": "main.tf",
+        "line": 24
+      },
+      "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+    },
+    {
+      "id": "718ac6c85cdd",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-provider-lock-file",
+      "severity": "low",
+      "category": "security",
+      "evidence": "the repository root is a Terraform root that uses providers, and there is no \`.terraform.lock.hcl\` beside it: nothing in the repository records which provider release was reviewed or its checksums, so every \`init\` trusts whatever the registry serves that day",
+      "location": {
+        "file": "main.tf",
+        "line": 25
+      },
+      "remediation_hint": "Run \`terraform init\` (or \`tofu init\`) in this directory and commit the \`.terraform.lock.hcl\` it writes, then add the other platforms your CI and developers use with \`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64\`. Take provider updates deliberately, in a pull request that changes the lock file. If a pipeline generates the file on purpose, suppress this finding with the reason. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    },
+    {
+      "id": "dc0d2b0b4a06",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:provider-version-range",
+      "severity": "low",
+      "category": "security",
+      "evidence": "provider \`azurerm\` (hashicorp/azurerm) in the repository root is constrained to \`~> 3.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+      "location": {
+        "file": "multicloud.tf",
+        "line": 23
+      },
+      "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    },
+    {
+      "id": "f78090905427",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:provider-version-range",
+      "severity": "low",
+      "category": "security",
+      "evidence": "provider \`aws\` (hashicorp/aws) in the repository root is constrained to \`~> 5.0\`, a range, and this root has no \`.terraform.lock.hcl\` entry for it, so the next \`init\` installs whichever release in the range is newest that day",
+      "location": {
+        "file": "main.tf",
+        "line": 26
+      },
+      "remediation_hint": "Commit this root's \`.terraform.lock.hcl\` (\`terraform init\`, then commit the file), which pins the exact release and its checksums while the range stays as the policy for taking updates; or pin an exact version — \`version = \\"<x.y.z>\\"\` — in \`required_providers\`. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    }
+  ],
+  "gateCoverage": {
+    "gaps": [
+      "betterleaks did not run fully: not under test"
+    ]
+  }
+}"
+`;
+
+exports[`gate scan session seeding snapshot > a review whose base commit cannot be found 1`] = `
+"{
+  "gateBaseline": {
+    "keys": null
+  },
+  "gateLineage": {
+    "<Map>": [
+      [
+        "60e5339b4fe0",
+        "85a60ba08949f594"
+      ],
+      [
+        "65874ecb8690",
+        "7d04bf133d7a868c"
+      ],
+      [
+        "dfb056afb2e0",
+        "63e8febf1e2015cb"
+      ]
+    ]
+  },
+  "gateResolved": {
+    "<Map>": []
+  },
+  "gateConcerns": [
+    {
+      "id": "60e5339b4fe0",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-required-version",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "the repository root is where terraform runs — it declares infrastructure, and no directory in this repository configures a provider or a backend. It declares no \`required_version\`, so it will run under whatever CLI version happens to be installed",
+      "location": {
+        "file": "main.tf",
+        "line": 1
+      },
+      "remediation_hint": "Add \`required_version\` to the \`terraform { }\` block, constrained to the major you have tested — e.g. \`required_version = \\"~> 1.9\\"\`. Terraform state written by a newer CLI cannot be read by an older one, so an unconstrained root lets one contributor's upgrade lock everyone else out of the state."
+    },
+    {
+      "id": "65874ecb8690",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-required-providers",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "the repository root is where terraform runs — it declares infrastructure, and no directory in this repository configures a provider or a backend. It declares no \`required_providers\`, so every provider's source namespace AND version is implicit — \`init\` resolves the newest release of a namespace inferred from the local name",
+      "location": {
+        "file": "main.tf",
+        "line": 1
+      },
+      "remediation_hint": "Declare every provider in \`required_providers\` with an explicit \`source\` and a \`version\` confined to one major — e.g. \`aws = { source = \\"hashicorp/aws\\", version = \\"~> 5.0\\" }\`. The \`source\` matters as much as the version: without it the local name is resolved against \`hashicorp/\`, which is not always the right namespace."
+    },
+    {
+      "id": "dfb056afb2e0",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:missing-provider-lock-file",
+      "severity": "low",
+      "category": "security",
+      "evidence": "the repository root is a Terraform root that uses providers, and there is no \`.terraform.lock.hcl\` beside it: nothing in the repository records which provider release was reviewed or its checksums, so every \`init\` trusts whatever the registry serves that day",
+      "location": {
+        "file": "main.tf",
+        "line": 1
+      },
+      "remediation_hint": "Run \`terraform init\` (or \`tofu init\`) in this directory and commit the \`.terraform.lock.hcl\` it writes, then add the other platforms your CI and developers use with \`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64\`. Take provider updates deliberately, in a pull request that changes the lock file. If a pipeline generates the file on purpose, suppress this finding with the reason. Why it matters now: on 5 December 2026 two HashiCorp bot accounts pushed secret-stealing workflows to twelve HashiCorp repositories, apparently taking the release signing key and the Terraform Registry sync token, so a later HashiCorp release could be correctly signed and still hostile. No tampered release has been found, and HashiCorp has urged users to pause updates. Sources: HashiCorp's own bulletin HCSEC-2026-64 (https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844), then Aikido (https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk), StepSecurity (https://www.stepsecurity.io/blog/hashicorp-ci-bot-compromise-timeline) and The Hacker News on HashiCorp's guidance (https://thehackernews.com/2026/12/hashicorp-urges-users-to-pause.html)."
+    }
+  ],
+  "gateCoverage": {
+    "gaps": [
+      "betterleaks did not run: no base commit to scan from"
+    ]
+  }
+}"
+`;

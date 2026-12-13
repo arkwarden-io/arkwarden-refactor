@@ -7,7 +7,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import type { ScanScanners } from "#app/mcp/terraform/gateScan";
 import { type NamingPolicy, parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import { runScan } from "#app/mcp/terraform/tools/scan";
 import {
   runVerifyRemediation,

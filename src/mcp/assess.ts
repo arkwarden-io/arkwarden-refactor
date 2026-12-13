@@ -18,11 +18,12 @@ import {
   languageOfConcern,
   resolveLanguageScope,
 } from "#app/mcp/terraform/iacLanguages";
+import type { PlanFile } from "#app/mcp/terraform/plan";
 import { count } from "#app/mcp/terraform/prose";
 import type { ScanContext } from "#app/mcp/terraform/scanContext";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets, type RunScannersOptions } from "#app/mcp/terraform/scanners";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
 import {
   applySuppressionReview,
   RERAISED_LABEL,
@@ -639,10 +640,12 @@ function severityEmoji(sev: Severity): string {
  * + module-fetch credential) → crosswalk → verification taxonomy → scorecard.
  * Shared by `terraform_assess` and the evidence-bundle emitter so both report the
  * identical posture from the identical toolchain. Pure-ish (only the scanners do
- * I/O); no writes. */
+ * I/O); no writes. `suppliedPlan` is the plan the workflow supplied, as the run
+ * keeps it; without it the plan is read here (`readSuppliedPlan`). */
 export async function runAssessmentPipeline(
   ctx: ScanContext,
   threshold: Severity,
+  suppliedPlan: () => PlanFile | undefined = () => readSuppliedPlan(ctx),
 ): Promise<{
   cwd: string;
   selection: ResolvedToolSelection;
@@ -702,7 +705,7 @@ export async function runAssessmentPipeline(
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
     identifierStyle: ctx.payload.identifierStyle,
     naming: ctx.payload.naming,
-    plan: suppliedPlanFor(ctx),
+    plan: suppliedPlan(),
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
   };

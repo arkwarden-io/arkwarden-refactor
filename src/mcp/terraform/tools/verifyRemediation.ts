@@ -18,7 +18,7 @@ import {
   runScanners,
 } from "#app/mcp/terraform/scanners";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import {
   proofTreeFingerprint,
   settledFingerprint,

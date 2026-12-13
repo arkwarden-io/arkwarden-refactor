@@ -16,7 +16,8 @@
  * READ ONCE, KEPT IN THE SCAN SESSION. The scan, the standards report and the
  * ✗→✓ re-scan must all judge the same plan: a plan finding that vanished because
  * the file was gone by the re-scan would read as fixed. The re-scan therefore gets
- * the plan the scan read, not a fresh read.
+ * the plan the scan read, not a fresh read. This module only reads: the host keeps
+ * the first read for the run and hands it to each scan that takes a plan.
  *
  * Nothing is read unless the repository opted in with a `naming:` block, since
  * only the cloud-name rules read a plan.
@@ -26,8 +27,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { toPosixRepoPath } from "#app/mcp/terraform/gitScope";
 import { type PlanFile, parseTerraformPlanFile } from "#app/mcp/terraform/plan";
-import type { ScanContext, ScanPayload } from "#app/mcp/terraform/scanContext";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import type { ScanPayload } from "#app/mcp/terraform/scanContext";
 import { run } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
@@ -98,23 +98,19 @@ function readPlan(path: string): PlanFile | undefined {
 }
 
 /**
- * The plan the workflow supplied, or undefined when it supplied none (or the
- * repository has not opted in to the rules that read one). The first call reads;
- * every later call in the run returns the same plan, absent or not.
+ * Read the plan the workflow supplied: undefined when it supplied none (or the
+ * repository has not opted in to the rules that read one). Every call reads the
+ * file again: the host keeps the first read for the run, and a scan that is not
+ * handed one reads it here.
  */
-export function suppliedPlanFor(ctx: {
+export function readSuppliedPlan(ctx: {
   payload: Pick<ScanPayload, "cwd" | "naming">;
-  toolState: ScanContext["toolState"];
 }): PlanFile | undefined {
   if (!ctx.payload.naming) return undefined;
-  const session = scanSessionOf(ctx.toolState);
-  if (session.suppliedPlan) return session.suppliedPlan.plan;
   const cwd = ctx.payload.cwd ?? process.cwd();
   const notes: string[] = [];
   const configured = actionEnv.ARKWARDEN_PLAN_JSON_PATH;
   const path = configured ? resolve(cwd, configured) : findWorkflowPlanJson(cwd, notes);
   for (const note of notes) log.info(`» supplied plan: ${note}`);
-  const plan = path ? readPlan(path) : undefined;
-  session.suppliedPlan = { plan };
-  return plan;
+  return path ? readPlan(path) : undefined;
 }

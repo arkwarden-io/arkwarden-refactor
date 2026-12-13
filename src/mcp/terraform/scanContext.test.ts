@@ -6,7 +6,7 @@ import {
   localScanPayload,
   type ScanContext,
 } from "#app/mcp/terraform/scanContext";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
 
 const tmpdirs: string[] = [];
 afterEach(() => {
@@ -56,22 +56,20 @@ describe("localScanPayload", () => {
 });
 
 describe("buildLocalScanContext", () => {
-  it("builds a context with an empty scan session and a real tmpdir", () => {
+  it("builds a context with no session and a real tmpdir", () => {
     const ctx = buildLocalScanContext({ cwd: "/repo" });
     tmpdirs.push(ctx.tmpdir);
     expect(ctx.payload).toEqual(localScanPayload({ cwd: "/repo" }));
-    expect(ctx.toolState.scanSession).toEqual({});
+    expect(Object.keys(ctx).sort()).toEqual(["payload", "tmpdir"]);
     expect(existsSync(ctx.tmpdir)).toBe(true);
-    // no `naming:` block, so nothing reads a plan and the session stays empty
-    expect(suppliedPlanFor(ctx)).toBeUndefined();
-    expect(ctx.toolState.scanSession).toEqual({});
+    // no `naming:` block, so no plan is read
+    expect(readSuppliedPlan(ctx)).toBeUndefined();
   });
 
-  it("gives every context its own session and tmpdir", () => {
+  it("gives every context its own tmpdir", () => {
     const a = buildLocalScanContext({ cwd: "/repo" });
     const b = buildLocalScanContext({ cwd: "/repo" });
     tmpdirs.push(a.tmpdir, b.tmpdir);
-    expect(a.toolState.scanSession).not.toBe(b.toolState.scanSession);
     expect(a.tmpdir).not.toBe(b.tmpdir);
   });
 });

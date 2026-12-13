@@ -2,7 +2,7 @@ import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
-import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run } from "#app/mcp/terraform/subprocess";
 import { isReviewedTerraformFile } from "#app/mcp/terraform/types";

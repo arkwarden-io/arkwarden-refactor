@@ -1,7 +1,7 @@
 {
   "notes": [
     "Scan code is every src/ file the seeds import at runtime, walked without descending into agent files. Every reached file that is not an agent file is scan code; `pnpm check:scan-boundary --list` prints the set.",
-    "agentRules says why a file is agent code (a trailing / is a directory): the modes and agents, the agent tool plumbing in src/mcp (comment, staleFix, writableMode, shared, buildLocalContext, policy), toolState and external, the agent and prompt utilities, the import handoff, the remediation command, the Cloud client, i18n, and src/mcp/terraform/tools/scan.ts, the agent-facing wrapper of the scan.",
+    "agentRules says why a file is agent code (a trailing / is a directory): the modes and agents, the agent tool plumbing in src/mcp (comment, staleFix, writableMode, shared, buildLocalContext, policy), toolState and external, the agent and prompt utilities, the import handoff, the remediation command, the Cloud client, i18n, src/mcp/terraform/tools/scan.ts, the agent-facing wrapper of the scan, and src/mcp/terraform/scanSession.ts, the agent's tool-to-tool session: the gate scan returns its result and the host records it there (src/mcp/terraform/gateScanSession.ts).",
     "agent lists only the agent files that scan code imports directly. A file reached only through an agent file (src/reviewQuality.ts, src/mcp/guardrails/paths.ts, src/modes/**, ...) is not in the scan closure and needs no entry.",
     "Classified as scan code although not scan-only: the sandboxed shell the scanners run under (src/mcp/shell*.ts but the agent's tools in src/mcp/shellTool.ts, src/mcp/sandboxSeal.ts, src/mcp/workspaceCredentials.ts, src/mcp/sandboxHost.ts, which binds the credential variables of the agents to it) and the text fences src/mcp/{untrustedContent,thirdPartyText}.ts. The tools over src/mcp/{assess,crosswalk,modules,providerSchema,roots}.ts are in src/mcp/terraform/tools/, outside the scan code.",
     "Cutting an edge: remove it from allowedEdges (and the target from agent when nothing imports it any more). The check fails on an entry that no longer exists, so the lists only shrink."
@@ -16,7 +16,6 @@
     "src/mcp/terraform/nativeRules.ts",
     "src/mcp/terraform/nativeScan.ts",
     "src/mcp/terraform/scanDelta.ts",
-    "src/mcp/terraform/scanSession.ts",
     "src/mcp/terraform/scannerCache.ts",
     "src/mcp/terraform/scanners.ts",
     "src/mcp/terraform/secretScan.ts",
@@ -43,7 +42,8 @@
     "src/utils/github/remediationCommand.ts",
     "src/utils/cloud/cloudClient.ts",
     "src/i18n/",
-    "src/mcp/terraform/tools/scan.ts"
+    "src/mcp/terraform/tools/scan.ts",
+    "src/mcp/terraform/scanSession.ts"
   ],
   "agent": [],
   "allowedEdges": []

@@ -10,6 +10,7 @@ import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import type { Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
@@ -41,7 +42,9 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // reported a coverage gap while the SARIF still filtered by the pre-check
       // scope — silently claiming Security-tab coverage of a language nothing had
       // scanned. Sharing the pipeline also puts this call on the scanner cache.
-      const { cwd, concerns, suppressed } = await runAssessmentPipeline(ctx, threshold);
+      const { cwd, concerns, suppressed } = await runAssessmentPipeline(ctx, threshold, () =>
+        suppliedPlanFor(ctx),
+      );
       const suppressedCount = suppressed.length;
       const report = buildSarifReport(concerns, {
         lineageOf: lineageResolver(repoFileReader(cwd)),

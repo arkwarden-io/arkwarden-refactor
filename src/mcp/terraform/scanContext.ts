@@ -2,8 +2,9 @@
  * The context the read-only scan pipeline runs against.
  *
  * `runAssessmentPipeline` needs a workspace, the scanner settings that decide
- * what runs and what it sees, a scan session to keep the supplied plan in, and a
- * temporary directory. That is all of it: no mode, no agent run state, no GitHub.
+ * what runs and what it sees, and a temporary directory. That is all of it: no
+ * mode, no agent run state, no GitHub. The plan the workflow supplied is passed
+ * to it by the host, which keeps the one it read for the run.
  * The Action's tool context and the local stdio server's carry these fields and
  * more, so they satisfy `ScanContext` as they are; `arkwarden assess` builds just
  * this, through `buildLocalScanContext`.
@@ -18,7 +19,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCT_SLUG } from "#app/brand";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
-import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import { parseToolSelection } from "#app/utils/config/toolSelection";
 
@@ -51,8 +51,6 @@ export type ScanPayload = Pick<
 
 export interface ScanContext {
   payload: ScanPayload;
-  /** where the scan keeps what it read once for the run (the supplied plan). */
-  toolState: { scanSession?: ScanSession };
   tmpdir: string;
 }
 
@@ -103,7 +101,6 @@ export function localScanPayload(options: LocalScanOptions): ScanPayload {
 export function buildLocalScanContext(options: LocalScanOptions): ScanContext {
   return {
     payload: localScanPayload(options),
-    toolState: { scanSession: createScanSession() },
     tmpdir: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-mcp-`)),
   };
 }
