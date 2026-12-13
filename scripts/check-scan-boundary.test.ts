@@ -264,6 +264,37 @@ describe("the scan's public API", () => {
     expect(result.agentFiles).toEqual([]);
   });
 
+  it("holds a helper under test/ to the index once agent code imports it", () => {
+    const helper = 'import { helper } from "#app/scan/helper";';
+    const user = ['import { tool } from "#app/agent/tool";', 'import { h } from "./contract.ts";'];
+    expect(
+      problemsOf({
+        "test/harness/contract.ts": helper,
+        "test/harness/run.test.ts": user.join("\n"),
+      }),
+    ).toEqual([
+      "test/harness/contract.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+    ]);
+    const chained = {
+      "test/harness/contract.ts": 'import { deeper } from "./deeper.ts";',
+      "test/harness/deeper.ts": helper,
+      "test/harness/run.test.ts": user.join("\n"),
+    };
+    expect(problemsOf(chained)).toEqual([
+      "test/harness/deeper.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+    ]);
+  });
+
+  it("leaves a test alone that reaches scan code only through its helpers", () => {
+    const sources = {
+      "test/eval/harness.ts": 'import { helper } from "#app/scan/helper";',
+      "test/eval/accuracy.test.ts": 'import { capture } from "./harness.ts";',
+    };
+    const result = checkScanBoundary(apiGraph, apiConfig, sources);
+    expect(result.problems).toEqual([]);
+    expect(result.agentFiles).toEqual([]);
+  });
+
   it("fails on a JavaScript extension, a template literal, require and vi.importMock", () => {
     for (const line of [
       'import { helper } from "../scan/helper.js";',

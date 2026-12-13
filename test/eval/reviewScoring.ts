@@ -19,7 +19,7 @@
  *
  * Pure: file access goes through the reader the caller passes in.
  */
-import { parseBlocks } from "#app/mcp/terraform/hcl";
+import { parseBlocks } from "#app/scan/index";
 
 export interface LabelledIssue {
   id: string;

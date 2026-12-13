@@ -36,8 +36,9 @@
  * helpers, read like tests) is agent code and reaches scan code only through it,
  * type-only and dynamic imports, `vi.mock`, `vi.doMock` and `vi.importActual` included.
  * A test of scan code is not agent code: one beside a scan file, as above, or one
- * that imports no `src/` code outside the scan code (its fixtures aside), which under
- * `test/` holds for a helper as well as a `.test.ts` file. Agent
+ * that imports no `src/` code outside the scan code (its fixtures aside), itself or
+ * through its helpers under `test/`, which under `test/` holds for a helper as well as
+ * a `.test.ts` file. A helper under `test/` that agent code imports is agent code. Agent
  * code may still import two kinds of scan file directly: the domain-free helpers
  * listed in `shared`, which both halves keep a copy of, and the generic sandbox
  * listed in `sandbox`, which is to move to a package of its own. An agent test
@@ -179,16 +180,41 @@ export function importedFiles(file: string, source: string): string[] {
 
 /**
  * Is `test` a test of scan code: beside a scan file, or importing no `src/` code
- * but scan code and fixtures (and at least some scan code)? Every file under
- * `test/` is test code, so there a helper can be one too.
+ * but scan code and fixtures (and at least some scan code), itself or through the
+ * helpers under `test/` it imports? Every file under `test/` is test code, so there
+ * a helper can be one too.
  */
-export function isScanTest(test: string, source: string, scan: ReadonlySet<string>): boolean {
+export function isScanTest(
+  test: string,
+  source: string,
+  scan: ReadonlySet<string>,
+  sources: SourceTexts = {},
+): boolean {
   if (scanFileOfTest(test, scan) !== undefined) return true;
   if (!test.endsWith(".test.ts") && !test.startsWith("test/")) return false;
-  const reached = importedFiles(test, source).filter(
-    (file) => file.startsWith("src/") && !file.includes("/__fixtures__/"),
+  const reached = reachedSource(test, source, sources).filter(
+    (file) => !file.includes("/__fixtures__/"),
   );
   return reached.length > 0 && reached.every((file) => scan.has(file));
+}
+
+/** The `src/` files a file imports, itself or through the helpers under `test/` it imports. */
+function reachedSource(
+  file: string,
+  source: string,
+  sources: SourceTexts,
+  seen = new Set([file]),
+): string[] {
+  const reached: string[] = [];
+  for (const imported of importedFiles(file, source)) {
+    const helper = imported.startsWith("test/") ? sources[imported] : undefined;
+    if (imported.startsWith("src/")) reached.push(imported);
+    else if (helper !== undefined && !seen.has(imported)) {
+      seen.add(imported);
+      reached.push(...reachedSource(imported, helper, sources, seen));
+    }
+  }
+  return reached;
 }
 
 /** The scan file a test sits beside (`<stem>.test.ts`, `<stem>.<anything>.test.ts`), if any. */
@@ -286,12 +312,27 @@ export function checkScanBoundary(
   const direct = (file: string) => file === SCAN_INDEX || shared.has(file) || sandbox.has(file);
   const allowedMocks = new Set(config.allowedAgentMocks ?? []);
   const usedMocks = new Set<string>();
-  const agentFiles: string[] = [];
-  for (const file of Object.keys(sources).sort(compareText)) {
+  const agent = new Set<string>();
+  for (const file of Object.keys(sources)) {
     const source = sources[file];
     if (source === undefined || !/^(?:src|test)\//.test(file) || !file.endsWith(".ts")) continue;
-    if (scan.has(file) || isScanTest(file, source, scan)) continue;
-    agentFiles.push(file);
+    if (!scan.has(file) && !isScanTest(file, source, scan, sources)) agent.add(file);
+  }
+  // A helper under test/ that agent code imports is agent code too, or it would carry the
+  // agent code's imports of scan code around the index.
+  const pending = [...agent];
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    for (const imported of importedFiles(file, sources[file]!)) {
+      if (imported.startsWith("test/") && sources[imported] !== undefined && !agent.has(imported)) {
+        agent.add(imported);
+        pending.push(imported);
+      }
+    }
+  }
+  const agentFiles = [...agent].sort(compareText);
+  for (const file of agentFiles) {
+    const source = sources[file]!;
     const around = new Set<string>();
     for (const use of importUses(file, source)) {
       if (!scan.has(use.file) || direct(use.file)) continue;

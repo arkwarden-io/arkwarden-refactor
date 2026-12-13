@@ -22,7 +22,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type } from "arktype";
 import { parse as parseYaml } from "yaml";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import type { SourceFile } from "#app/scan/index";
 
 /** Where a fixture's declared outcome can land. Four come from the engine's own
  *  taxonomy; `not-applicable` is the fifth and belongs only to a fixture — it
