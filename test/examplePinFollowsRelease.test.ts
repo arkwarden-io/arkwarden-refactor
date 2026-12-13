@@ -161,6 +161,27 @@ describe("GitLab CI plan and verdict", () => {
     });
   });
 
+  // plan-bundle runs `terraform init` and `plan` in the sandbox, which refuses root, as the gate's
+  // `validate` does: as root nothing is planned and the job fails.
+  it("runs plan-preflight and plan-bundle as the node user, who can read the token file", () => {
+    const before = (plan.before_script as string[]).join("\n");
+    expect(before).toContain("sudo iproute2");
+    expect(before).toContain("/etc/sudoers.d/arkwarden");
+    expect(before).toContain('chown -R node:node "$CI_PROJECT_DIR"');
+    const s = script(plan);
+    const akw = s.split("\n").filter((line) => /\bakw plan-/.test(line));
+    expect(akw).toHaveLength(2);
+    for (const line of akw) {
+      expect(line.trim()).toMatch(
+        /^setpriv --reuid=node --regid=node --init-groups env HOME=\/home\/node akw plan-(preflight|bundle) /,
+      );
+    }
+    expect(s).toContain('chown node:node "$AWS_WEB_IDENTITY_TOKEN_FILE"');
+    expect(s.indexOf('chown node:node "$AWS_WEB_IDENTITY_TOKEN_FILE"')).toBeLessThan(
+      s.indexOf("akw plan-bundle"),
+    );
+  });
+
   it("judges against the head commit and the plan job's digest, posts through the seam and fails on a fail", () => {
     const s = script(verdict);
     expect(s).toContain('--expect-sha "$CI_COMMIT_SHA"');

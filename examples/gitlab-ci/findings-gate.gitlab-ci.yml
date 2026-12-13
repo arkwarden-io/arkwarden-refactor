@@ -137,7 +137,8 @@ arkwarden-plan:
     - |
       set -euo pipefail
       apt-get update -qq
-      apt-get install -y -qq --no-install-recommends unzip
+      # sudo and iproute2: the sandbox that runs `terraform init` and `plan` (below).
+      apt-get install -y -qq --no-install-recommends unzip sudo iproute2
       tmp="$(mktemp -d)"
       cd "$tmp"
       curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
@@ -145,20 +146,27 @@ arkwarden-plan:
       unzip -q terraform.zip terraform -d /usr/local/bin
       # npm does not see the ID token: it is passed to Terraform only, in the script below
       env -u ARKWARDEN_AWS_TOKEN npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+      # As in the findings gate: the sandbox refuses root, so `akw` runs as the image's `node` user,
+      # which owns the checkout and may use sudo to build the sandbox.
+      echo 'node ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/arkwarden
+      chmod 0440 /etc/sudoers.d/arkwarden
       cd "$CI_PROJECT_DIR"
+      chown -R node:node "$CI_PROJECT_DIR"
   script:
     # Refuse a change that adds a `data "external"` or `data "terraform_remote_state"`, a provider or
     # module source, or touches the backend, before Terraform runs with the role. The checkout is
     # the merge request's head commit, which the verdict ties the plan to.
-    - akw plan-preflight . --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+    - setpriv --reuid=node --regid=node --init-groups env HOME=/home/node akw plan-preflight . --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
     # Plans every root, redacts each plan and writes one bundle bound to this commit and tree. The
     # AWS provider assumes the role with the job's ID token, from a file outside the checkout
-    # (plan-bundle passes Terraform only the AWS_*, ARM_*, ... variables).
+    # (plan-bundle passes Terraform only the AWS_*, ARM_*, ... variables). The file is the `node`
+    # user's, so the plan can read it. As root, Terraform does not run and the job fails.
     - |
       set -euo pipefail
       export AWS_WEB_IDENTITY_TOKEN_FILE="$(mktemp)"
       printf '%s' "$ARKWARDEN_AWS_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
-      akw plan-bundle . --trust-tree --out arkwarden-plan-bundle.json
+      chown node:node "$AWS_WEB_IDENTITY_TOKEN_FILE"
+      setpriv --reuid=node --regid=node --init-groups env HOME=/home/node akw plan-bundle . --trust-tree --out arkwarden-plan-bundle.json
     - echo "bundle_sha256=$(sha256sum arkwarden-plan-bundle.json | cut -d' ' -f1)" > arkwarden-plan.env
   artifacts:
     expire_in: 1 day

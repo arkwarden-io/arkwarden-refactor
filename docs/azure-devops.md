@@ -159,7 +159,9 @@ To set it up:
 3. Add a **Status check** policy for `arkwarden/plan-verdict`, as for the findings gate.
 
 `--allow-replace "<addresses>"` on the verdict step names the resources you accept being
-destroyed or replaced. Labels (`needs-human`) and taking a draft out of draft are GitHub only.
+destroyed or replaced. On a `fail` verdict, or a pass that wants a person, the verdict step also adds
+the `needs-human` label (a pull request tag) to the pull request, as on GitHub; on a pass that needs
+no one it adds none. Taking a draft out of draft is GitHub only.
 
 The federated token the `AzureCLI@2` step hands to Terraform lasts about ten minutes. A plan that
 takes longer needs the azurerm provider's own Azure DevOps flow

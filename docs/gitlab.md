@@ -134,7 +134,12 @@ off until you set the CI/CD variable `ARKWARDEN_PLAN_VERDICT` to `true`. Neither
   (`akw plan-preflight`, measured against `CI_MERGE_REQUEST_DIFF_BASE_SHA`). Then it plans every
   root (`akw plan-bundle`). Only the redacted bundle `arkwarden-plan-bundle.json` leaves the job
   as an artifact, and its SHA-256 goes out as the dotenv variable `bundle_sha256`. npm runs with
-  the token removed from its environment.
+  the token removed from its environment. `plan-bundle` runs `terraform init` and `plan` in the
+  same sandbox as the findings gate's `validate`, and the sandbox refuses root, so the job does
+  what the gate does: it installs `sudo` and `iproute2`, gives the image's `node` user
+  passwordless sudo, hands it the checkout, and runs both `akw` commands as `node`. The ID token
+  file is chowned to `node` so the plan can read it. As root, Terraform does not run and the job
+  fails.
 - **`arkwarden-plan-verdict`**: no credential. It runs `akw plan-verdict --post --report-to gitlab
   --exit-code`. That refuses a bundle of any other commit than the merge request's head and a file
   that does not hash to the plan job's digest. It then posts one verdict thread and resolves the
@@ -165,7 +170,9 @@ To set it up:
    same token as the gate.
 
 `--allow-replace "<addresses>"` on the verdict command names the resources you accept being
-destroyed or replaced. Labels (`needs-human`) are GitHub only. A fork's merge request is never
+destroyed or replaced. On a `fail` verdict, or a pass that wants a person, the verdict job also adds
+the `needs-human` label to the merge request, as on GitHub; on a pass that needs no one it adds
+none. A fork's merge request is never
 planned, not even when a member runs its pipeline in this project: the rule requires the source
 project to be this one. In a merged results pipeline the checked-out commit is not the merge
 request's head, so the verdict refuses the bundle (see [Limits](#limits)).
