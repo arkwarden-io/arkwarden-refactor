@@ -391,8 +391,10 @@ repository, the findings a base comparison shows the pull request introduced are
 annotations, in the job summary's scan delta and in the review, whose inline comments sit on lines
 the pull request changed. They are already visible in its diff, and its author needs them to fix
 it. Everything else is counted: the findings that were already there, suppressions and skips,
-waivers, policy violations, the Assess report and scorecard, the step's failure message
-(`block_on_inconclusive`) and the engine's own log lines. A counted surface says how many there
+waivers, policy violations, the Assess report and scorecard, the Remediation Dashboard issue
+(whose waiting groups are counted by severity; its open remediation pull requests stay listed, as
+each is already public), the step's failure message (`block_on_inconclusive`) and the engine's own
+log lines. A counted surface says how many there
 are and names no rule, file, line or resource. A review comment that cites a finding the pull
 request did not introduce, or that could not be anchored to the diff, is counted in the review's
 body rather than posted. With no base comparison (a run that is not a pull request review, or one
