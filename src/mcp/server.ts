@@ -6,7 +6,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@arkwarden/core/errors";
 import { FastMCP } from "fastmcp";
 import { type AgentId, arkwardenMcpName } from "#app/external";
-import { TerraformAssessTool } from "#app/mcp/assess";
 import { TerraformChangeSummaryTool } from "#app/mcp/changeSummary";
 import { CheckoutPrTool } from "#app/mcp/checkout";
 import { GetCheckSuiteLogsTool } from "#app/mcp/checkSuite";
@@ -17,7 +16,6 @@ import {
   ReportProgressTool,
 } from "#app/mcp/comment";
 import { CommitInfoTool } from "#app/mcp/commitInfo";
-import { ComplianceCrosswalkTool } from "#app/mcp/crosswalk";
 import { UpsertRemediationDashboardTool } from "#app/mcp/dashboard";
 import {
   AwaitDependencyInstallationTool,
@@ -36,38 +34,34 @@ import { GetIssueEventsTool } from "#app/mcp/issueEvents";
 import { IssueInfoTool } from "#app/mcp/issueInfo";
 import { AddLabelsTool } from "#app/mcp/labels";
 import { ModuleExtractionCandidatesTool } from "#app/mcp/moduleExtraction";
-import {
-  ListModulesTool,
-  TerraformModuleGraphTool,
-  TerraformModuleInterfaceTool,
-} from "#app/mcp/modules";
 import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
 import { SetOutputTool } from "#app/mcp/output";
 import { PolicyCheckTool } from "#app/mcp/policy";
 import { CreatePullRequestTool, UpdatePullRequestBodyTool } from "#app/mcp/pr";
 import { PullRequestInfoTool } from "#app/mcp/prInfo";
-import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
 import { CreatePullRequestReviewTool, StageReviewTool } from "#app/mcp/review";
 import {
   GetReviewCommentsTool,
   ListPullRequestReviewsTool,
   ResolveReviewThreadTool,
 } from "#app/mcp/reviewComments";
-import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
 import { type ArkwardenTool, addTools, toolsForMode } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool, signalBackgroundGroup } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
+  ComplianceCrosswalkTool,
   ConsolidationCandidatesTool,
   DetectPlanDriftTool,
   InfracostDiffTool,
   IngestExternalFindingsTool,
+  ListModulesTool,
   NormalizationCandidatesTool,
   PolicyAuthorTool,
   ReadFindingsTool,
   ReviewScanDeltaTool,
   TerraformAdviseTool,
+  TerraformAssessTool,
   TerraformEmitCostTool,
   TerraformEmitEvidenceTool,
   TerraformEmitOscalTool,
@@ -78,11 +72,15 @@ import {
   TerraformFoldForEachTool,
   TerraformGenerateMovedTool,
   TerraformModuleDocsTool,
+  TerraformModuleGraphTool,
+  TerraformModuleInterfaceTool,
   TerraformModuleLookupTool,
   TerraformModuleSearchTool,
   TerraformPlanTool,
+  TerraformProviderSchemaTool,
   TerraformProviderUpgradeTool,
   TerraformQueryInventoryTool,
+  TerraformRootsTool,
   TerraformScanTool,
   TerraformStandardsReportTool,
   TerraformValidateTool,

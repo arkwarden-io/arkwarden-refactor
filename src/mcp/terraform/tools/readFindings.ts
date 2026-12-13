@@ -3,7 +3,7 @@ import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
@@ -14,7 +14,6 @@ import {
   SEVERITY_RANK,
   SEVERITY_SCHEMA,
   type Severity,
-  skipResult,
 } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";

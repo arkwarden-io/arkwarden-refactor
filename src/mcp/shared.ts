@@ -187,6 +187,33 @@ export const toolSkip = (
   detail: string,
 ): { ok: false; code: string; detail: string } => ({ ok: false, code, detail });
 
+/**
+ * A degrade-green skip result carrying the structured envelope
+ * (`ok: false` + machine `code` + human `detail`) PLUS the legacy alias the tool
+ * returned before it converged on the envelope — `ran`/`found` and
+ * `skipped_reason`/`reason` — so existing prompt + test contracts keep working.
+ * Additive, never breaking. `extra` folds in any tool-specific fields (e.g.
+ * read_findings' empty `concerns`/`groups`).
+ */
+export function skipResult(
+  code: string,
+  detail: string,
+  opts: {
+    key?: "ran" | "found";
+    reasonKey?: "skipped_reason" | "reason";
+    extra?: Record<string, any>;
+  } = {},
+): Record<string, any> {
+  const key = opts.key ?? "ran";
+  const reasonKey = opts.reasonKey ?? "skipped_reason";
+  return {
+    ...toolSkip(code, detail),
+    [key]: false,
+    [reasonKey]: detail,
+    ...(opts.extra ?? {}),
+  };
+}
+
 const handleToolSuccess = (data: Record<string, any> | string): ToolResult => {
   const text = typeof data === "string" ? data : toonEncode(data);
   return {

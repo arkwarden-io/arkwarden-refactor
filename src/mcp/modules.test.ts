@@ -10,7 +10,6 @@ import {
   dependencyOrderedModuleDirs,
   isExactVersion,
   isInHouseModule,
-  ListModulesTool,
   type ModuleGraph,
   moduleDirExists,
   parseModuleBlocks,
@@ -20,12 +19,15 @@ import {
   readTextCapped,
   readTextWithinCwd,
   splitModuleSource,
-  TerraformModuleGraphTool,
-  TerraformModuleInterfaceTool,
   walkFilesBySuffixDetailed,
   walkTfFiles,
 } from "#app/mcp/modules";
 import type { ToolContext } from "#app/mcp/server";
+import {
+  ListModulesTool,
+  TerraformModuleGraphTool,
+  TerraformModuleInterfaceTool,
+} from "#app/mcp/terraform/tools/modules";
 
 type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
 

@@ -35,10 +35,10 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   };
 });
 
-import { TerraformAssessTool } from "#app/mcp/assess";
 import type { ToolContext } from "#app/mcp/server";
 import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
 import { resetTerraformCliCache } from "#app/mcp/terraform/subprocess";
+import { TerraformAssessTool } from "#app/mcp/terraform/tools/assess";
 import { TerraformEmitSarifTool } from "#app/mcp/terraform/tools/emitSarif";
 import { TerraformVerifyRemediationTool } from "#app/mcp/terraform/tools/verifyRemediation";
 import { parseToolSelection } from "#app/utils/config/toolSelection";

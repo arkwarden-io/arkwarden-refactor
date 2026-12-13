@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import {
   type CostBreakdown,
   classifyCostEscalation,
@@ -12,7 +12,6 @@ import {
 } from "#app/mcp/terraform/cost";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 

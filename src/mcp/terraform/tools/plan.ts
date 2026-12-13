@@ -6,7 +6,7 @@ import { type } from "arktype";
 import { isGuardedModeName, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { redactForModel } from "#app/mcp/terraform/egressRedaction";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { resolveRoots } from "#app/mcp/terraform/paths";
@@ -33,7 +33,6 @@ import {
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run, runTfAsync } from "#app/mcp/terraform/subprocess";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { skipResult } from "#app/mcp/terraform/types";
 import { noteModulesFetched } from "#app/mcp/thirdPartyText";
 import { FEDERATION_ENV_NAMES } from "#app/utils/agent/federationEnv";
 import { log } from "#app/utils/cli";

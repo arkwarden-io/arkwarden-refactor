@@ -1,6 +1,5 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { ToolState } from "#app/toolState";
 
 /**
  * Text written by a third party that is not a GitHub user: a registry module's
@@ -11,18 +10,21 @@ import type { ToolState } from "#app/toolState";
  * stored: learnings and the PR summary are served to every later run of the
  * repository, including runs with write authority.
  *
- * A module with only type imports from the engine, like `mcp/outsiderGuard.ts`,
- * because `utils/cloud/learnings.ts` reaches it.
+ * It imports nothing from the rest of the engine, because `utils/cloud/learnings.ts`
+ * and the scanners reach it: it names the one field of the run state it reads and
+ * writes rather than importing the run state's type.
  */
+
+/** The part of the run state this module reads and writes. */
+interface ThirdPartyTextState {
+  thirdPartyTextReason?: string;
+}
 
 const REASON_FETCHED =
   "this run's workspace holds modules fetched by terraform init, whose text the agent can read";
 
 /** Record that the run read third-party text; the first reason is kept. */
-export function noteReadThirdPartyText(
-  toolState: Pick<ToolState, "thirdPartyTextReason">,
-  what: string,
-): void {
+export function noteReadThirdPartyText(toolState: ThirdPartyTextState, what: string): void {
   toolState.thirdPartyTextReason ??= `this run read ${what}, which a third party wrote`;
 }
 
@@ -92,7 +94,7 @@ function anyRootHoldsFetchedModule(cwd: string): boolean {
  * own init (remembered) and modules found under `cwd` count.
  */
 export function thirdPartyTextReason(
-  toolState: Pick<ToolState, "thirdPartyTextReason">,
+  toolState: ThirdPartyTextState,
   cwd: string,
 ): string | undefined {
   if (toolState.thirdPartyTextReason !== undefined) return toolState.thirdPartyTextReason;
