@@ -364,6 +364,21 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).toContain("@arkwarden fix all high-severity");
   });
 
+  it("points the single-finding command at Top risks only when the report lists them", () => {
+    const full = renderAssessmentMarkdown(assess([concern("high")]));
+    expect(full).toContain("`@arkwarden fix #<id>` — a single finding (the id from Top risks)");
+    const counts = renderAssessmentMarkdown(assess([concern("high")]), {
+      countsOnly: { note: "Counted, not listed." },
+    });
+    expect(counts).toContain("Fix it from here");
+    expect(counts).toContain("@arkwarden fix all high-severity");
+    expect(counts).not.toContain("Top risks");
+    expect(counts).not.toContain("fix #<id>");
+    expect(counts).toContain(
+      "`@arkwarden fix <file>` — one file's group (the SARIF file and the code scanning alerts name each finding's file)",
+    );
+  });
+
   it("omits the Remediate CTA on a clean report (nothing to fix)", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).not.toContain("@arkwarden fix");

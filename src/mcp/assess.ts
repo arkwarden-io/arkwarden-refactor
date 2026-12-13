@@ -450,16 +450,25 @@ function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
 /** The in-comment "fix it from here" call-to-action — names the exact
  *  `@arkwarden fix …` comment commands a reviewer can post to dispatch a scoped,
  *  `✗→✓`-verified remediation PR (the comment-trigger surface; it never merges).
- *  Only rendered when there's something open to fix. */
-function renderRemediationCta(): string[] {
+ *  Only rendered when there's something open to fix. A counts-only report (`named` false)
+ *  lists no Top risks, so no concern id is anywhere to read: it leaves the `fix #<id>` form out
+ *  and points the `fix <file>` form at the SARIF file and the code scanning alerts. */
+function renderRemediationCta(named = true): string[] {
   return [
     "> [!TIP]",
     `> **Fix it from here** — comment one of these and ${PRODUCT_NAME} opens a scoped PR that proves ` +
       "each concern cleared (`✗→✓`) for your review (it never merges):",
     ">",
     `> - \`${COMMENT_COMMAND} fix all high-severity\` — every concern at/above a severity`,
-    `> - \`${COMMENT_COMMAND} fix #<id>\` — a single finding (the id from Top risks)`,
-    `> - \`${COMMENT_COMMAND} fix <file>\` — one file's group`,
+    ...(named
+      ? [
+          `> - \`${COMMENT_COMMAND} fix #<id>\` — a single finding (the id from Top risks)`,
+          `> - \`${COMMENT_COMMAND} fix <file>\` — one file's group`,
+        ]
+      : [
+          `> - \`${COMMENT_COMMAND} fix <file>\` — one file's group (the SARIF file and the code ` +
+            "scanning alerts name each finding's file)",
+        ]),
     `> - \`${COMMENT_COMMAND} fix all\` — everything (bounded by \`max_prs\`)`,
   ];
 }
@@ -625,7 +634,7 @@ export function renderAssessmentMarkdown(
   // The comment command exists only on GitHub, so no other host is offered it.
   if (host === "github" && (s.languages.by_language.terraform ?? 0) > 0) {
     lines.push("");
-    lines.push(...renderRemediationCta());
+    lines.push(...renderRemediationCta(named));
   }
 
   lines.push("");
