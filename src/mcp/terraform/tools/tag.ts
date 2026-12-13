@@ -14,7 +14,7 @@ import {
   treeToolRoute,
 } from "#app/mcp/terraform/treeTools";
 import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 
 const TerraformTagParams = type({
   tags: type({ "[string]": "string" }).describe(

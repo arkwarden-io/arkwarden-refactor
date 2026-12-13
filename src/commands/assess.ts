@@ -50,9 +50,9 @@ import { writeBaseline } from "#app/mcp/terraform/baseline";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terraform/types";
+import { type ResolvedToolSelection, scannerToolId } from "#app/utils/config/toolSelection";
 import { setLogSink } from "#app/utils/log";
 import { liveEnv } from "#app/utils/processEnv";
-import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 /** the posture at (or above) which the command exits non-zero. */
 const FAIL_ON = ["action-required", "advisory", "never"] as const;

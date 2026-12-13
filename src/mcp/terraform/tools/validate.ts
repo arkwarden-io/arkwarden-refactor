@@ -16,7 +16,7 @@ import {
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { dedupe, skipped, sortConcerns } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const TerraformValidateParams = type({

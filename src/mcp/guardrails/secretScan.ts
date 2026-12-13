@@ -5,8 +5,8 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { resolveEnv } from "@arkwarden/core/secrets";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
 import { log } from "#app/utils/cli";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import { gitExec } from "#app/utils/gitExec";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 // --- secrets-safe diff scan -------------------------------------------

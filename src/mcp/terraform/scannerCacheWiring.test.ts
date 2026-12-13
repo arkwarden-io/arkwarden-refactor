@@ -41,7 +41,7 @@ import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
 import { resetTerraformCliCache } from "#app/mcp/terraform/subprocess";
 import { TerraformEmitSarifTool } from "#app/mcp/terraform/tools/emitSarif";
 import { TerraformVerifyRemediationTool } from "#app/mcp/terraform/tools/verifyRemediation";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 const TRIVY_CLEAN = JSON.stringify({ Results: [] });
 

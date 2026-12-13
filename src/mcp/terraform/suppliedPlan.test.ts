@@ -13,7 +13,7 @@ import {
   type VerifyScanners,
 } from "#app/mcp/terraform/tools/verifyRemediation";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 const dirs: string[] = [];
 const dir = (): string => {

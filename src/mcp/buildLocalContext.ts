@@ -16,7 +16,7 @@ import { DEFAULT_RELEASE_POLICY } from "#app/mcp/terraform/releaseHold";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import type { Severity } from "#app/mcp/terraform/types";
 import { initToolState } from "#app/toolState";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 export interface LocalMcpOptions {
   /** absolute workspace directory the tools operate on. */

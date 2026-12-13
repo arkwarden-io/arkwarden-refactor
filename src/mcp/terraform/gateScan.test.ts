@@ -17,7 +17,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 const tempDirs: string[] = [];
 

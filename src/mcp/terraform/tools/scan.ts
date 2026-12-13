@@ -31,7 +31,7 @@ import {
 } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /** concerns a `terraform_scan` result carries in full before it pages. */

@@ -8,16 +8,11 @@ import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
-import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
-import { type NamingPolicy, parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import {
   DEFAULT_MIN_RELEASE_AGE_DAYS,
   DEFAULT_RELEASE_POLICY,
   type ReleasePolicy,
 } from "#app/mcp/terraform/releaseHold";
-import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
-import { SEVERITIES } from "#app/mcp/terraform/severities";
-import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
 import { log } from "#app/utils/cli";
 import type { RepoSettings } from "#app/utils/cloud/runContext";
 import { loadArkwardenConfig } from "#app/utils/config/arkwardenConfig";
@@ -27,6 +22,8 @@ import {
   unreadableGateConfigReason,
 } from "#app/utils/config/baseRefConfig";
 import { gateBase } from "#app/utils/config/gateBaseRef";
+import { parseBooleanInput, parseEnumInput, parseGlobList } from "#app/utils/config/inputParsers";
+import { parseSeverityThreshold, resolveScanConfig } from "#app/utils/config/scanConfig";
 import {
   isOutsiderSteerableEvent,
   triggererBelowWriteReason,
@@ -58,7 +55,6 @@ import {
   withLanguageDirective,
   withRefactorSource,
 } from "#app/utils/prompt/promptDirectives";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 import packageJson from "#package.json" with { type: "json" };
 
 // E12 split: the vetted mode standards and the engine-owned prompt directives
@@ -330,85 +326,12 @@ function resolveNonPromptInputs() {
   });
 }
 
-/**
- * Read an input that takes one of a fixed set of words. Unset or blank is unset (the
- * consumer's default applies); a value outside the set fails the run. A typo used to be
- * dropped and the default applied without a word, so a threshold or scope an operator
- * believed was in force was not.
- */
-function parseEnumInput<T extends string>(
-  name: string,
-  raw: string | undefined,
-  allowed: ReadonlySet<string> | readonly T[],
-): T | undefined {
-  const v = raw?.trim().toLowerCase();
-  if (!v) return undefined;
-  const set: ReadonlySet<string> =
-    allowed instanceof Set ? allowed : new Set(allowed as readonly T[]);
-  if (set.has(v)) return v as T;
-  throw new Error(
-    `invalid ${name}: "${raw?.trim()}" is not one of ${[...set].join(", ")}. Fix or remove the input — ` +
-      "a value that cannot be read would otherwise be dropped and the default applied without notice.",
-  );
-}
-
-/** parse scan_scope; "diff" or "full" (default). Anything else fails the run. */
-function parseScanScope(raw: string | undefined): "diff" | "full" | undefined {
-  return parseEnumInput("scan_scope", raw, ["diff", "full"] as const);
-}
-
 /** parse the remediation grouping strategy; "file" (default — one PR per file,
  * smaller blast radius) or "rule" (one PR per rule across files — for sweeping,
  * low-risk fixes). undefined when unset, so the consumer default applies; anything
  * else fails the run. */
 function parseGrouping(raw: string | undefined): "file" | "rule" | undefined {
   return parseEnumInput("grouping", raw, ["file", "rule"] as const);
-}
-
-const SEVERITY_VALUES: ReadonlySet<string> = new Set(SEVERITIES);
-
-/**
- * The `repeated_literal_threshold` input as a whole number of at least 2. Unset is the
- * rule's own default; anything unusable — non-numeric, negative, fractional, or below 2
- * (a threshold of 1 makes every string in the repo a finding, which is not a setting
- * anyone means) — fails the run instead of being replaced by the default unannounced.
- */
-function parseRepeatThreshold(raw: string | undefined): number | undefined {
-  const text = raw?.trim();
-  if (!text) return undefined;
-  const n = Number(text);
-  if (!Number.isInteger(n) || n < 2) {
-    throw new Error(
-      `invalid repeated_literal_threshold: "${text}" is not a whole number of at least 2. Fix or remove the input — ` +
-        "a value that cannot be read would otherwise be dropped and the default applied without notice.",
-    );
-  }
-  return n;
-}
-
-/**
- * The `identifier_style` setting: `snake_case` turns the opt-in
- * `identifier-style` rule on, and unset or `off` leaves it off. An unknown
- * value leaves it off and says so, rather than failing the run over a style knob.
- */
-function parseIdentifierStyle(raw: string | undefined): IdentifierStyle {
-  const v = raw?.trim().toLowerCase();
-  if (!v || v === "off") return "off";
-  if (v === "snake_case") return "snake_case";
-  log.warning(
-    `identifier_style: unknown value "${raw}" (expected snake_case or off); the rule stays off`,
-  );
-  return "off";
-}
-
-/**
- * The `naming:` block, from the file only (it has no action input). A block that
- * cannot be read leaves the cloud-name rules off and says why.
- */
-function parseNaming(raw: string | undefined): NamingPolicy | null {
-  const { policy, warnings } = parseNamingPolicy(raw);
-  for (const w of warnings) log.warning(`» ${w}`);
-  return policy;
 }
 
 /** Inline comments one review posts when `review_comment_limit` is unset. */
@@ -454,19 +377,6 @@ function resolveShellNetworkSetting(
   const { policy, warnings } = resolveShellNetwork(hostsRaw, modeRaw, restoreRaw);
   for (const warning of warnings) log.warning(`» ${warning}`);
   return policy;
-}
-
-/** The `var_files` setting as mappings; a malformed entry is reported and left out. */
-function parseVarFiles(raw: string | undefined): VarFileMapping[] | undefined {
-  const { mappings, invalid } = parseVarFileMappings(raw);
-  for (const entry of invalid) {
-    log.warning(`» var_files: "${entry}" is not root=file — ignored`);
-  }
-  return mappings.length > 0 ? mappings : undefined;
-}
-
-function parseSeverityThreshold(name: string, raw: string | undefined): string | undefined {
-  return parseEnumInput(name, raw, SEVERITY_VALUES);
 }
 
 const WHOLE_NUMBER = /^\d+$/;
@@ -525,19 +435,6 @@ function parseCostIncreaseBlock(raw: string | undefined): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/** parse a comma- or newline-separated glob list (allowed_paths /
- * protected_paths); undefined when unset or empty after trimming. Newlines are
- * accepted so a YAML block scalar in the workflow — and a list in
- * `.arkwarden.yml` (joined with newlines) — parse the same as a comma list. */
-function parseGlobList(raw: string | undefined): string[] | undefined {
-  if (!raw) return undefined;
-  const globs = raw
-    .split(/[\n,]/)
-    .map((g) => g.trim())
-    .filter(Boolean);
-  return globs.length > 0 ? globs : undefined;
-}
-
 /** parseGlobList for a list of PATH globs (allowed_paths / protected_paths), warning about each
  * glob this dialect would match literally (`{a,b}`, `[ab]`, `!x`, `prod/`). On a protected list
  * such a glob fails open: it protects nothing and nothing else says so. The list is returned as
@@ -549,19 +446,6 @@ function parsePathGlobList(name: string, raw: string | undefined): string[] | un
     if (reason !== null) log.warning(`» ${name}: "${glob}" ${reason} — it is matched literally`);
   }
   return globs;
-}
-
-/** parse a boolean action input: true/1/yes/on and false/0/no/off, any case, trimmed; unset
- * or empty is false. Anything else fails the run: a typo like "ture" must not switch an
- * opt-in scanner or gate off (or an opt-in capability on) without a word. */
-function parseBooleanInput(name: string, raw: string | undefined): boolean {
-  const text = raw?.trim().toLowerCase();
-  if (!text || ["false", "0", "no", "off"].includes(text)) return false;
-  if (["true", "1", "yes", "on"].includes(text)) return true;
-  throw new Error(
-    `invalid ${name}: "${raw?.trim()}" is not a boolean. Use true or false — an input that cannot be ` +
-      "read would otherwise be taken as false and the gate it controls switched off without notice.",
-  );
 }
 
 /**
@@ -621,15 +505,6 @@ export const isArkwarden = (actor: string | null | undefined): boolean => {
   actor = actor?.replace("[bot]", "");
   return !!actor && (actor === PRODUCT_SLUG || actor === `${PRODUCT_SLUG}dev`);
 };
-
-/** Union the locally-configured required controls (action input / `.arkwarden.yml`)
- *  with the org's Cloud "required controls" policy (delivered over run-context).
- *  Either source can mandate a control; both are the org's own settings. Undefined
- *  when both are empty, to preserve the "no policy" shape the gate treats as a no-op. */
-function mergeRequiredControls(local: string[] | undefined, org: string[]): string[] | undefined {
-  const merged = [...new Set([...(local ?? []), ...org])];
-  return merged.length ? merged : undefined;
-}
 
 export function resolvePayload(
   resolvedPromptInput: ResolvedPromptInput,
@@ -800,6 +675,20 @@ export function resolvePayload(
   const language = parseLanguage(inputs.language ?? fileConfig.language);
   prompt = withLanguageDirective(prompt, language);
 
+  // whether a review of a pull request carries a diagram of the resources it changes, when
+  // the checkout has an ArkWarden Import graph. The workflow file decides: it adds a section to
+  // every review, and runs the renderer the workflow installed. Read before the scan settings,
+  // so an unreadable value is reported in the same order as before they were split out.
+  const diagram = parseBooleanInput("diagram", inputs.diagram);
+
+  // the scan settings (scanConfig.ts): scanner selection, scanner egress, scan scope,
+  // languages and the gate thresholds. Input wins, then `.arkwarden.yml`; the org's
+  // required controls are unioned in.
+  const scan = resolveScanConfig(inputs, fileConfig, {
+    orgRequiredControls,
+    gateConfigUnreadable: () => Boolean(unreadableGateConfigReason(cwd, gatedBase)),
+  });
+
   // build payload - precedence: inputs > .arkwarden.yml > repoSettings > fallbacks
   // note: modes are NOT in payload - they come from repoSettings in main()
   return {
@@ -839,25 +728,19 @@ export function resolvePayload(
     // workflow file's to set, never the network's (see NETWORK_FORBIDDEN_SETTINGS), and off for a
     // run steered by somebody below write access, like push.
     prApproveEnabled: prApproveRequested && !belowWriteReason,
-    // whether a review of a pull request carries a diagram of the resources it changes, when
-    // the checkout has an ArkWarden Import graph. The workflow file decides: it adds a section to
-    // every review, and runs the renderer the workflow installed.
-    diagram: parseBooleanInput("diagram", inputs.diagram),
+    diagram,
 
     // Terraform remediation config — consumed by mcp/terraform/ + the
     // Remediate mode. Defaults are applied at the consumer, not here, so
     // "unset" stays distinguishable from an explicit value.
     // Terraform policy fields accept a `.arkwarden.yml` fallback (input wins).
-    scanScope: parseScanScope(inputs.scan_scope ?? fileConfig.scan_scope),
+    scanScope: scan.scanScope,
     // multi-language Assess scope for the READ-ONLY surfaces only. Raw string
     // ("auto" | "terraform" | comma list); resolved against the tree by
     // resolveLanguageScope at scan time. Input wins, then `.arkwarden.yml`.
     // undefined → "auto" at the consumer. The fix loop ignores this (Terraform-first).
-    iacLanguages: (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
-    severityThreshold: parseSeverityThreshold(
-      "severity_threshold",
-      inputs.severity_threshold ?? fileConfig.severity_threshold,
-    ),
+    iacLanguages: scan.iacLanguages,
+    severityThreshold: scan.severityThreshold,
     // repo-wide default remediation grouping (input wins, then the
     // `.arkwarden.yml`/`.json` file). A per-scan `group_by` tool arg still wins
     // over this. undefined → the consumer default ("file").
@@ -904,15 +787,13 @@ export function resolvePayload(
       inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
     ),
     // how many copies of a string literal in one directory make it a `local`.
-    repeatedLiteralThreshold: parseRepeatThreshold(
-      inputs.repeated_literal_threshold ?? fileConfig.repeated_literal_threshold,
-    ),
+    repeatedLiteralThreshold: scan.repeatedLiteralThreshold,
     // the opt-in naming rule for resource, data and module labels.
-    identifierStyle: parseIdentifierStyle(inputs.identifier_style ?? fileConfig.identifier_style),
-    naming: parseNaming(fileConfig.naming),
+    identifierStyle: scan.identifierStyle,
+    naming: scan.naming,
     // `-var-file` files and the root each belongs to, for the files no
     // matching can place (`treeLayout.ts`).
-    varFiles: parseVarFiles(inputs.var_files ?? fileConfig.var_files),
+    varFiles: scan.varFiles,
     // inline comments one review posts; the rest are listed in its body.
     reviewCommentLimit: parseReviewCommentLimit(
       inputs.review_comment_limit ?? fileConfig.review_comment_limit,
@@ -922,22 +803,14 @@ export function resolvePayload(
     // binds the crosswalk to the gate). Matched by framework / control /
     // `framework|control` / title / theme / Cloud pack id. The local config (input
     // > `.arkwarden.yml`) is UNIONED with the org's Cloud policy (run-context).
-    requiredControls: mergeRequiredControls(
-      parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
-      orgRequiredControls,
-    ),
+    requiredControls: scan.requiredControls,
     // fail the step when `findings-gate` or `policy-gate` is inconclusive and no gate
-    // failed (input > `.arkwarden.yml`; read from the base ref on a pull request).
-    blockOnInconclusive: parseBooleanInput(
-      "block_on_inconclusive",
-      inputs.block_on_inconclusive ??
-        // gate settings that could not be read from a reviewed state are the defaults, which
-        // are looser than the repo's own: block unless the workflow said otherwise.
-        (unreadableGateConfigReason(cwd, gatedBase) ? "true" : fileConfig.block_on_inconclusive),
-    ),
+    // failed (input > `.arkwarden.yml`; read from the base ref on a pull request). Unset
+    // with gate settings that could not be read from a reviewed state, it blocks.
+    blockOnInconclusive: scan.blockOnInconclusive,
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
-    gitleaks: parseBooleanInput("gitleaks", inputs.gitleaks),
+    gitleaks: scan.gitleaks,
     // monthly $ increase at/above which a fix is escalated to a
     // human (needs-human). undefined disables cost escalation.
     costIncreaseBlockUsd: parseCostIncreaseBlock(inputs.cost_increase_block_usd),
@@ -948,7 +821,7 @@ export function resolvePayload(
     // opt in to scaffolding a Go Terratest smoke test + a native
     // `*.tftest.hcl` (both plan the module directly) when generating a reusable
     // module; also widens the push allow-list so the test files can be written.
-    terratest: parseBooleanInput("terratest", inputs.terratest),
+    terratest: scan.terratest,
     // opt in to evidence-backed module README generation on the refactor
     // flow (terraform_module_docs); also widens the push allow-list to the
     // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/arkwarden only).
@@ -957,12 +830,12 @@ export function resolvePayload(
     // for the agent (live Terraform Registry knowledge: current module versions
     // and provider argument shapes). Requires docker on the runner; degrades
     // green with a note when absent. See utils/terraformMcp.ts.
-    terraformMcp: parseBooleanInput("terraform_mcp", inputs.terraform_mcp),
+    terraformMcp: scan.terraformMcp,
     // opt in to the OpenTofu Registry MCP server (registry knowledge for an
     // OpenTofu repo) — the permissively-licensed sibling to terraform_mcp,
     // reached at OpenTofu's hosted endpoint (no docker, no credentials). See
     // utils/opentofuMcp.ts.
-    opentofuMcp: parseBooleanInput("opentofu_mcp", inputs.opentofu_mcp),
+    opentofuMcp: scan.opentofuMcp,
     // language for user-facing prose the run authors (PR bodies, review text, run
     // summary, dashboard note). Folded into the engine-owned task by
     // withLanguageDirective above; also threaded to the fixed-scaffolding renderers
@@ -978,12 +851,12 @@ export function resolvePayload(
     // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
     // booleans + the licence gate so every consumer agrees on which tools run.
-    toolsEnabled: parseToolSelection(inputs.tools_enabled ?? fileConfig.tools_enabled),
+    toolsEnabled: scan.toolsEnabled,
     // per-scanner egress policy (supply-chain 0.2). Deliberately INPUT-ONLY,
     // never `.arkwarden.yml`: a security posture must belong to the workflow
     // that dispatches the run, not to a file the scanned ref can edit.
     // unset is the default allow-list, not "open"
-    toolsNetwork: parseToolsNetwork(inputs.tools_network),
+    toolsNetwork: scan.toolsNetwork,
     // hosts the agent's native web fetch may reach: the defaults plus the workflow's
     // extras. INPUT-ONLY for the same reason as `tools_network`.
     webFetchHosts: resolveWebFetch(inputs.web_fetch_allow),

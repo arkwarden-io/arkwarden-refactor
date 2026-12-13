@@ -49,9 +49,9 @@ import {
 import { log } from "#app/utils/cli";
 import { unreadableGateConfigReason } from "#app/utils/config/baseRefConfig";
 import { gateBase } from "#app/utils/config/gateBaseRef";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { runnerEnv } from "#app/utils/processEnv";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };

@@ -28,7 +28,7 @@ import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { type Concern, concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
 import { log } from "#app/utils/cli";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const TerraformVerifyRemediationParams = type({

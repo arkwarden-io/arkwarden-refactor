@@ -49,7 +49,7 @@ import {
 } from "#app/mcp/terraform/verification";
 import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
-import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/config/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /**

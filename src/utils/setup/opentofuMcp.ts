@@ -28,7 +28,7 @@
  *     tools, so there is nothing mutating for the agent to reach.
  */
 
-import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/prompt/toolSelection";
+import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/config/toolSelection";
 
 /** OpenTofu's hosted streamable-HTTP MCP endpoint (first-party; public registry
  *  data; no credentials). The zero-install path — no docker, no npm pin. */

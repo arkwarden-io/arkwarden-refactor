@@ -99,8 +99,8 @@ import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 import { ARKWARDEN_DATA_DIR, bootstrapArkwardenDataDir } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
+import { type ResolvedToolSelection, scannerToolId } from "#app/utils/config/toolSelection";
 import { isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
-import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
 
 // dirs already `terraform init`-ed this process, each with the module calls and

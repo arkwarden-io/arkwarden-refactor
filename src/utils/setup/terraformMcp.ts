@@ -19,7 +19,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/prompt/toolSelection";
+import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/config/toolSelection";
 import { engineProgram } from "#app/utils/trustedBinary";
 
 /** pinned release of hashicorp/terraform-mcp-server — tag for humans, digest for
