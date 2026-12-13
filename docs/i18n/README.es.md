@@ -17,8 +17,6 @@ ArkWarden es una GitHub Action y un runtime de agente de código abierto ([AGPL-
 - **Consciente de módulos.** Las correcciones aterrizan en el módulo y no en cada llamador, las subidas de versión llegan como PRs acotados `chore(deps)`, y los montones de recursos se vuelven llamadas a módulo solo cuando una comprobación de equivalencia sin claves demuestra que no se destruye ni recrea nada.
 - **Trae tu propia clave.** ArkWarden se ejecuta en tu CI y no tiene un backend que reciba tu Terraform. Tu código solo llega al proveedor de modelos que configures. **Sin clave, la ejecución usa en su lugar un modelo alojado gratuito.**
 
-**¿Solo necesitas findings?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan) es el escáner: las mismas herramientas deterministas, findings, SARIF y PR gate, sin modelo y sin API key ([ejemplo](../../examples/code-scanning-pr-checks.yml)). Refactor corrige y ordena. `mode: assess`, las salidas `findings-*` y `akw assess` de Refactor siguen funcionando sin cambios, y ninguno se elimina antes de la 1.0; un workflow fijado nunca se mueve solo.
-
 ## Inicio rápido
 
 ### Antes de empezar
@@ -99,7 +97,7 @@ flowchart LR
 
 ## ¿Qué mode usar?
 
-Si solo necesitas findings y un PR gate, usa [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan), que no ejecuta ningún modelo. Dentro de Refactor, si dudas, empieza con `assess` (solo lectura). Los 12 modes y sus alias: [README en inglés](../../README.md#modes).
+Si dudas, empieza con `assess` (solo lectura). Los 12 modes y sus alias: [README en inglés](../../README.md#modes).
 
 | Quiero … | `mode:` | ¿Escribe código? |
 | --- | --- | --- |

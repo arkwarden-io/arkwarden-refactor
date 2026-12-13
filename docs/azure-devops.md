@@ -4,13 +4,6 @@ ArkWarden can gate pull requests in Azure Repos with the read-only `assess` scor
 same scan the GitHub Action runs in `mode: assess`, run by the `akw` command from npm, with no
 model and no API key. It never writes to the repository.
 
-**Only need findings and the gate?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan)
-is the scanner, and it has its own Azure Pipelines template,
-[`templates/azure-pipelines.yml`](https://github.com/arkwarden-io/arkwarden-scan/blob/main/templates/azure-pipelines.yml),
-set up as its [`docs/azure-devops.md`](https://github.com/arkwarden-io/arkwarden-scan/blob/main/docs/azure-devops.md) says.
-It runs the same scanners to the same verdict, with no model either. The `akw assess` gate on
-this page keeps working unchanged.
-
 The gate has run end to end against a live Azure DevOps Services organisation: the status
 satisfied a required Status check policy, and the summary thread was posted and replaced on the
 next push. It was then tested with a second account that holds only the project's Contributors

@@ -6,11 +6,6 @@
 # (arkwarden-findings-gate.md, a job artifact). No model, no API key, no writes to the repository.
 # The job's own result is the gate: it exits 1 when the gate fails and 2 when it could not run.
 #
-# New here and only need findings and the gate? ArkWarden Scan is the scanner and has its own
-# template, with the same scanners and verdict:
-# https://github.com/arkwarden-io/arkwarden-scan/blob/main/templates/gitlab-ci.yml
-# This file keeps working unchanged.
-#
 # Set up: see docs/gitlab.md. In short:
 #   1. Add this file to the repository as .gitlab-ci.yml, or copy the job into yours. Keep the
 #      `rules:` in the file that GitLab reads as the pipeline: a rule that only lives in an

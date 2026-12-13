@@ -31,12 +31,6 @@ or by rule) that gets its own pull request.
   reaches the model provider you configure. **If you set no key, the run uses a free hosted model
   instead** — see [What leaves the runner](#what-leaves-the-runner).
 
-**Only need findings?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan) is the
-scanner: the same deterministic tools, findings, SARIF and PR gate, with no model and no API key
-([example](examples/code-scanning-pr-checks.yml)). Refactor fixes and tidies. Refactor's
-`mode: assess`, its `findings-*` outputs and `akw assess` keep working unchanged, and none of them is
-removed before 1.0; a pinned workflow never moves on its own.
-
 ## Before you start
 
 You need four things. Missing any one of them is the usual reason a first run fails or opens no PR.
@@ -252,8 +246,7 @@ has no mode pinned and no task to run`. Full reference: **<https://arkwarden.io/
 
 ### Which mode?
 
-If you only need findings and a PR gate, use [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan),
-which runs no model. Within Refactor, if you are unsure, start with `assess`. It is read-only.
+If you are unsure, start with `assess`. It is read-only.
 
 | I want to… | Use `mode:` | Writes code? |
 | --- | --- | --- |
@@ -487,8 +480,8 @@ machine-generated references next to the code.
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
 | Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://arkwarden.io/docs/modes>          |
 | [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@arkwarden apply`                  | <https://arkwarden.io/docs/modes#terraform-code-review> |
-| [Azure Pipelines](docs/azure-devops.md) | The read-only findings gate on Azure Repos pull requests: `akw assess --report-to azure-devops`, the status policy and the template. For findings alone, ArkWarden Scan has its own template. | — |
-| [GitLab CI](docs/gitlab.md) | The read-only findings gate on GitLab.com merge requests: `akw assess --report-to gitlab`, the service account token and the template. For findings alone, ArkWarden Scan has its own template. | — |
+| [Azure Pipelines](docs/azure-devops.md) | The read-only findings gate on Azure Repos pull requests: `akw assess --report-to azure-devops`, the status policy and the template. | — |
+| [GitLab CI](docs/gitlab.md) | The read-only findings gate on GitLab.com merge requests: `akw assess --report-to gitlab`, the service account token and the template | — |
 | [After ArkWarden Import](docs/after-arkwarden-import.md) | Optional and **not in a release yet**: ArkWarden Import is a separate product, and if you use both, Refactor can open a tidy PR stacked on an Import PR | — |
 | [Configuration](docs/configuration.md)           | Comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules        | <https://arkwarden.io/docs/configuration>  |
 | [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://arkwarden.io/docs/security-model> |
