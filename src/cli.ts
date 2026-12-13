@@ -1,3 +1,6 @@
+// arktype reads its config when it builds its scopes: this must run before anything reaches
+// arktype (scripts/arkConfigOrder.ts checks the built entry).
+import "#app/mcp/arkConfig";
 import { basename } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";

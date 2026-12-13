@@ -2,6 +2,7 @@
 
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
+import { assertArkConfigFirst } from "./scripts/arkConfigOrder.ts";
 import { assertNoDuplicatedBundle } from "./scripts/bundleDuplication.ts";
 
 const pkg = JSON.parse(readFileSync("package.json", "utf-8"));
@@ -80,6 +81,15 @@ for (const [output, { imports }] of Object.entries(result.metafile.outputs)) {
     throw new Error(`${output} imports the CLI entry, which is renamed to cli.mjs after the build`);
   }
 }
+
+// arktype reads its config when it builds its scopes, so src/mcp/arkConfig.ts must run before
+// arktype starts up in every entry (see scripts/arkConfigOrder.ts).
+assertArkConfigFirst(
+  Object.entries(result.metafile.outputs)
+    .filter(([, output]) => output.entryPoint)
+    .map(([file]) => file),
+  (file) => readFileSync(file, "utf8"),
+);
 
 // esbuild gives every entry the same extension, but `bin` points at `cli.mjs`.
 // Nothing imports the CLI entry (it is an entry, not shared code), so renaming it
