@@ -561,3 +561,24 @@ describe("capturePolicyGate — an evaluation that crashed", () => {
     expect(session.policyGate?.inconclusive[0]?.reason).toContain("rules blob unreadable");
   });
 });
+
+describe("evaluatePolicyGate — an approved rule whose own example cannot be checked", () => {
+  it("says so, rather than that the rule could not be read", () => {
+    const cwd = makeDir({ "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "ok"\n}\n' });
+    const naming: PolicyRuleSpec = {
+      ...OWNER_TAG,
+      id: "bucket-naming",
+      attribute: "bucket",
+      operator: "matches",
+      value: "^[a-z0-9-]+$",
+      when_absent: "compliant",
+      example_compliant: "my-bucket",
+      example_violating: "X".repeat(5000),
+    };
+    const gate = evaluatePolicyGate(cwd, [naming], { conftest: noConftest });
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.inconclusive[0]?.message).toBe(
+      "approved Cloud rule's example is too long to check",
+    );
+  });
+});

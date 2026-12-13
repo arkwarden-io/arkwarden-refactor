@@ -5,6 +5,7 @@ import {
   POLICY_OPERATORS,
   type PolicyRuleSpec,
   selfTestSpec,
+  UNDETERMINED_MESSAGES,
   validateSpec,
 } from "@arkwarden/policy-spec/spec";
 import { type } from "arktype";
@@ -107,6 +108,18 @@ export function PolicyAuthorTool() {
       const spec = params as PolicyRuleSpec;
 
       const errors = validateSpec(spec);
+      // the `matches` examples could not be checked in time: the pattern is the
+      // problem, not the spec's shape — say so instead of "not valid".
+      const undetermined = (["too_slow", "too_long"] as const).find((u) =>
+        errors.includes(UNDETERMINED_MESSAGES[u]),
+      );
+      if (undetermined) {
+        return skipResult(
+          "undetermined",
+          `the rule's pattern could not be checked against its own examples: ${UNDETERMINED_MESSAGES[undetermined]}`,
+          { key: "found", reasonKey: "reason", extra: { errors, undetermined } },
+        );
+      }
       if (errors.length > 0) {
         return skipResult("invalid_spec", `the rule spec is not valid: ${errors.join("; ")}`, {
           key: "found",
@@ -120,6 +133,15 @@ export function PolicyAuthorTool() {
       // policy that contradicts its own description is worse than handing them
       // nothing, because it will be reviewed as if it worked.
       const selfTest = selfTestSpec(spec);
+      // a fixture that could not be checked proves nothing either way, even when
+      // `passed` counted it: the strict reading, and its own reason.
+      if (selfTest.undetermined) {
+        return skipResult(
+          "undetermined",
+          `the rule could not be checked against its own fixtures: ${UNDETERMINED_MESSAGES[selfTest.undetermined]}`,
+          { key: "found", reasonKey: "reason", extra: { self_test: selfTest } },
+        );
+      }
       if (!selfTest.passed) {
         const failed = selfTest.cases.filter((c) => !c.passed);
         const detail = !selfTest.denies_something

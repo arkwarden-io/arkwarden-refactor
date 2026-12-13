@@ -346,6 +346,25 @@ describe("policy gate on a pull request — a count or for_each fed from outside
     expect(gate?.inconclusive[0]?.reason).toContain("count");
   });
 
+  it("says 'could not be evaluated', not 'violates', when the value could not be checked", () => {
+    const naming: PolicyRuleSpec = {
+      ...RULE,
+      id: "sse-naming",
+      operator: "matches",
+      value: "^[a-z0-9:]+$",
+      example_compliant: "aws:kms",
+      example_violating: "AES 256",
+    };
+    const tooLong = "a".repeat(5000);
+    const cwd = prRepo(
+      { "main.tf": counted(tooLong), "prod.tfvars": "enabled = false\n" },
+      { "prod.tfvars": "enabled = true\n" },
+    );
+    const gate = evaluatePolicyGate(cwd, [naming], { baseRef: "main" });
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.inconclusive[0]?.reason).toMatch(/^could not be evaluated \(/);
+  });
+
   it("but passes when that block's literal value complies", () => {
     const cwd = prRepo(
       { "main.tf": counted("aws:kms"), "prod.tfvars": "enabled = false\n" },

@@ -12,6 +12,9 @@ import {
   authoredRuleId,
   evaluateSpec,
   type PolicyRuleSpec,
+  type SpecVerdict,
+  UNDETERMINED_MESSAGES,
+  type Undetermined,
   validateSpec,
 } from "@arkwarden/policy-spec/spec";
 import { PRODUCT_NAME } from "#app/brand";
@@ -106,10 +109,10 @@ export interface PolicyGateResult {
  *  an approved rule vanishing would read as a pass. */
 function coercePolicyRules(raw: unknown[]): {
   rules: PolicyRuleSpec[];
-  rejected: { id: string; reason: string }[];
+  rejected: { id: string; reason: string; undetermined?: Undetermined }[];
 } {
   const rules: PolicyRuleSpec[] = [];
-  const rejected: { id: string; reason: string }[] = [];
+  const rejected: { id: string; reason: string; undetermined?: Undetermined }[] = [];
   for (const item of raw) {
     const id =
       item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
@@ -131,8 +134,14 @@ function coercePolicyRules(raw: unknown[]): {
     } catch (error) {
       errors = [String(error)];
     }
-    if (errors.length > 0) rejected.push({ id, reason: errors.join("; ") });
-    else rules.push(item as PolicyRuleSpec);
+    if (errors.length > 0) {
+      // the rule's own `matches` example could not be checked: the rule is
+      // readable, it is its pattern that cannot be judged.
+      const undetermined = (["too_slow", "too_long"] as const).find((u) =>
+        errors.includes(UNDETERMINED_MESSAGES[u]),
+      );
+      rejected.push({ id, reason: errors.join("; "), ...(undetermined ? { undetermined } : {}) });
+    } else rules.push(item as PolicyRuleSpec);
   }
   return { rules, rejected };
 }
@@ -557,15 +566,18 @@ function evaluateRulesStatically(
               ...outcome(
                 spec,
                 resource,
-                `violates the rule (${verdict.reason}), but the block is unchanged and its \`count\`/\`for_each\` is not a literal — whether this change creates it needs a plan to judge`,
+                `${verdict.undetermined ? "could not be evaluated" : "violates the rule"} (${verdict.reason}), but the block is unchanged and its \`count\`/\`for_each\` is not a literal — whether this change creates it needs a plan to judge`,
               ),
               ...where,
             });
           }
           continue;
         }
+        // a value the rule could not check still counts as violating: the change
+        // controls both its length and how long the pattern takes on it, so neither
+        // may turn a fail into anything softer.
         if (verdict.violates)
-          violations.push({ ...outcome(spec, resource, verdict.reason), ...where });
+          violations.push({ ...outcome(spec, resource, violationReason(verdict)), ...where });
       }
     }
   }
@@ -591,11 +603,18 @@ function evaluateRulesAgainstPlan(
       if (spec.resource_type !== rc.type) continue;
       const verdict = evaluateSpec(spec, rc.change?.after ?? {});
       if (verdict.violates) {
-        violations.push(outcome(spec, rc.address ?? `${rc.type}`, verdict.reason));
+        violations.push(outcome(spec, rc.address ?? `${rc.type}`, violationReason(verdict)));
       }
     }
   }
   return violations;
+}
+
+/** A violation's reason, saying so when the rule could not check the value at all. */
+function violationReason(verdict: SpecVerdict): string {
+  if (!verdict.undetermined) return verdict.reason;
+  const why = verdict.undetermined === "too_slow" ? "pattern too slow" : "value too long";
+  return `could not be checked (${why}), counted as violating: ${verdict.reason}`;
 }
 
 // ── the gate ────────────────────────────────────────────────────────────────
@@ -873,7 +892,12 @@ export function evaluatePolicyGate(
   const inconclusive: RuleOutcome[] = rejected.map((r) => ({
     rule_id: authoredRuleId(r.id),
     severity: "high",
-    message: "approved Cloud rule could not be read",
+    message:
+      r.undetermined === "too_slow"
+        ? "approved Cloud rule's pattern is too slow to check"
+        : r.undetermined === "too_long"
+          ? "approved Cloud rule's example is too long to check"
+          : "approved Cloud rule could not be read",
     resource: "(rule)",
     reason: r.reason,
   }));
