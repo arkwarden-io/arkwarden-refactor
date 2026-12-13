@@ -30,8 +30,9 @@ refactor and the rest) still run on GitHub only;
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every pull
-request would exit 2. With it, the scanners also read the tree's own config (`.checkov.yaml`,
-`.checkov.yml`, `.trivyignore`, `.trivyignore.yaml`, `trivy.yaml`, `.tflint.hcl`). On a pull
+request would exit 2. With it, the scanners also read the tree's own config (`.trivyignore`,
+`.trivyignore.yaml`, `trivy.yaml` at the root; `.checkov.yaml`, `.checkov.yml`, `.tflint.hcl`,
+`.tflint.json` at the root and in each Terraform directory below it). On a pull
 request build that config is judged by the target branch's copy: a finding that a config file the
 pull request adds or edits would skip is raised again (see
 [Waivers and skips on a pull request](#waivers-and-skips-on-a-pull-request)), and the summary says
@@ -94,13 +95,15 @@ merged.
 The scanners' own suppressions follow the same rule. Checkov, Trivy and TFLint drop a finding that a
 skip comment covers (`#checkov:skip=…`, `#trivy:ignore:…`, `#tfsec:ignore:…`,
 `# tflint-ignore: …`) before ArkWarden sees it, with or without `--trust-tree`, and with
-`--trust-tree` one their config file skips. So ArkWarden scans a copy of the tree in which the skip
-comments the target branch does not carry are defused and the scanner config files are the target
-branch's, and every finding that copy has and the real scan lacks counts as an open finding at its
-severity, labelled "suppressed in this change, not on the target branch". The summary thread lists
-the skip comments the pull request adds and says when it edits scanner config. A skip comment the
-target branch already has keeps working, even if the pull request moves it; one whose text it
-changes counts as new. If the copy cannot be scanned, those scanners are reported as not run and the
+`--trust-tree` one their config file skips. So ArkWarden scans a copy of the tree in which the
+skipped checks the target branch does not carry are live again and the scanner config files, below
+the root too, are the target branch's, and every finding that copy has and the real scan lacks
+counts as an open finding at its severity, labelled "suppressed in this change, not on the target
+branch". The summary thread lists the skip comments the pull request adds and says when it edits
+scanner config. A skipped check is matched by file, resource, scanner and check id: one the target
+branch already has keeps working even if the pull request moves it within its resource or rewords
+its justification, while a changed check id, a wildcard (`#trivy:ignore:*`, `# tflint-ignore: all`)
+or a move to another resource counts as new. If the copy cannot be scanned, those scanners are reported as not run and the
 step exits 2. If the target branch cannot be read, no skip comment and no scanner config of the tree
 applies, as with the waivers.
 
@@ -192,8 +195,9 @@ What closes the gap is review, enforced by branch policy on `main`:
   gate's inputs. List under the files that require them the pipeline file and any template it uses.
   Scanner config and skip comments a pull request adds no longer pass the gate on their own (see
   [Waivers and skips on a pull request](#waivers-and-skips-on-a-pull-request)), but listing
-  `.checkov.yaml`, `.checkov.yml`, `.trivyignore`, `.trivyignore.yaml`, `trivy.yaml` and
-  `.tflint.hcl` too puts a change to what will apply once merged in front of the same group.
+  `.checkov.yaml`, `.checkov.yml`, `.trivyignore`, `.trivyignore.yaml`, `trivy.yaml`,
+  `.tflint.hcl` and `.tflint.json` (in any directory, for the Checkov and TFLint ones) too puts a
+  change to what will apply once merged in front of the same group.
 
 ### What was tested with two accounts
 

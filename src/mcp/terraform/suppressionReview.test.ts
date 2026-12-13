@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   parseCheckovOutput,
@@ -105,10 +105,14 @@ const read = (dir: string, file: string) =>
 function fakeScan(dir: string): ScannerOutcome[] {
   const tf = read(dir, "main.tf");
   const trivyIgnored =
-    /#\s*trivy:ignore:AVD-AWS-0086/i.test(tf) || /AVD-AWS-0086/.test(read(dir, ".trivyignore"));
+    /#\s*trivy:ignore:(?:AVD-AWS-0086|\*)/.test(tf) ||
+    /AVD-AWS-0086/.test(read(dir, ".trivyignore"));
   const checkovSkip =
-    /#\s*checkov:skip=CKV_AWS_20/i.test(tf) || /CKV_AWS_20/.test(read(dir, ".checkov.yaml"));
-  const tflintIgnored = /#\s*tflint-ignore:\s*terraform_required_providers/.test(tf);
+    /#\s*(?:checkov|cortex):skip=CKV_AWS_20/.test(tf) ||
+    /CKV_AWS_20/.test(read(dir, ".checkov.yaml"));
+  const tflintIgnored =
+    /#\s*tflint-ignore: [^#]*terraform_required_providers/.test(tf) ||
+    /terraform_required_providers/.test(read(dir, "mod/.tflint.hcl"));
   return [
     {
       source: "checkov",
@@ -134,18 +138,28 @@ const git = (...args: string[]) =>
   execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
 const BASE: GateBase = { kind: "base", ref: "main" };
 
+/** Write `text` at `f` under the repository, or with null remove it. */
+function put(f: string, text: string | null): void {
+  if (text === null) {
+    rmSync(join(dir, f));
+    return;
+  }
+  mkdirSync(dirname(join(dir, f)), { recursive: true });
+  writeFileSync(join(dir, f), text);
+}
+
 /** A repository whose `main` holds `base`, checked out on a branch that writes `head`. */
-function repo(base: Record<string, string>, head: Record<string, string>): void {
+function repo(base: Record<string, string>, head: Record<string, string | null>): void {
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
   git("config", "commit.gpgsign", "false");
-  for (const [f, text] of Object.entries(base)) writeFileSync(join(dir, f), text);
+  for (const [f, text] of Object.entries(base)) put(f, text);
   git("add", "-A");
   git("commit", "-q", "--allow-empty", "-m", "base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("checkout", "-q", "-b", "feature");
-  for (const [f, text] of Object.entries(head)) writeFileSync(join(dir, f), text);
+  for (const [f, text] of Object.entries(head)) put(f, text);
   git("add", "-A");
   git("commit", "-q", "--allow-empty", "-m", "pr");
 }
@@ -234,6 +248,119 @@ describe("tflint", () => {
     );
     const { result } = await review();
     expect(result?.reraised.map((c) => c.rule_id)).toEqual(["tflint:terraform_required_providers"]);
+  });
+});
+
+describe("a skip comment the pull request edits", () => {
+  const OTHER = `resource "aws_s3_bucket" "c" {\n  bucket = "y"\n}\n`;
+
+  it("keeps one whose justification alone changed: same check, same resource", async () => {
+    repo(
+      { "main.tf": `# checkov:skip=CKV_AWS_20: fine\n${BUCKET}` },
+      { "main.tf": `# checkov:skip=CKV_AWS_20: served through CloudFront only\n${BUCKET}` },
+    );
+    const { result, scan } = await review();
+    expect(result?.addedSkips).toEqual([]);
+    expect(result?.reraised).toEqual([]);
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it("raises again what one whose check id changed hides", async () => {
+    repo(
+      { "main.tf": `# checkov:skip=CKV_AWS_18: fine\n${BUCKET}` },
+      { "main.tf": `# checkov:skip=CKV_AWS_20: fine\n${BUCKET}` },
+    );
+    const { result } = await review();
+    expect(result?.addedSkips).toEqual(["main.tf:1"]);
+    expect(result?.reraised.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_20"]);
+  });
+
+  it("raises again what one widened to a wildcard hides", async () => {
+    repo(
+      { "main.tf": `#trivy:ignore:AVD-AWS-0089\n${BUCKET}` },
+      { "main.tf": `#trivy:ignore:*\n${BUCKET}` },
+    );
+    const { result } = await review();
+    expect(result?.addedSkips).toEqual(["main.tf:1"]);
+    expect(result?.reraised.map((c) => c.rule_id)).toEqual(["trivy:AVD-AWS-0086"]);
+  });
+
+  it("raises again what one moved to another resource hides", async () => {
+    repo(
+      { "main.tf": `${BUCKET}# checkov:skip=CKV_AWS_20: fine\n${OTHER}` },
+      { "main.tf": `# checkov:skip=CKV_AWS_20: fine\n${BUCKET}${OTHER}` },
+    );
+    const { result } = await review();
+    expect(result?.addedSkips).toEqual(["main.tf:1"]);
+    expect(result?.reraised.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_20"]);
+  });
+
+  it("narrows a list to the checks the target branch carries, raising only the added one", async () => {
+    const scan = vi.fn(async (cwd: string) => {
+      // the copy keeps the reviewed rule live and drops only the added one
+      expect(read(cwd, "main.tf").split("\n")[0]).toBe("# tflint-ignore: aws_unused");
+      return fakeScan(cwd);
+    });
+    repo(
+      { "main.tf": `# tflint-ignore: aws_unused\n${BUCKET}` },
+      { "main.tf": `# tflint-ignore: aws_unused, terraform_required_providers\n${BUCKET}` },
+    );
+    const result = await reviewScannerSuppressions(dir, fakeScan(dir), {}, tmp, {
+      scan,
+      base: BASE,
+    });
+    expect(scan).toHaveBeenCalledOnce();
+    expect(result?.reraised.map((c) => c.rule_id)).toEqual(["tflint:terraform_required_providers"]);
+  });
+
+  it("reads Checkov's cortex: prefix as a skip", async () => {
+    repo({ "main.tf": BUCKET }, { "main.tf": `#cortex:skip=CKV_AWS_20\n${BUCKET}` });
+    expect((await review()).result?.reraised.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_20"]);
+  });
+});
+
+describe("scanner config below the scan root", () => {
+  const TFLINT_OFF = 'rule "terraform_required_providers" {\n  enabled = false\n}\n';
+
+  it("judges a module directory's .tflint.hcl by the target branch's (none)", async () => {
+    repo({ "main.tf": BUCKET, "mod/main.tf": BUCKET }, { "mod/.tflint.hcl": TFLINT_OFF });
+    const { result } = await review();
+    expect(result?.configChanged).toEqual(["mod/.tflint.hcl"]);
+    expect(result?.reraised.map((c) => c.rule_id)).toEqual(["tflint:terraform_required_providers"]);
+  });
+
+  it("puts back a module directory's config the pull request deletes", async () => {
+    repo(
+      { "main.tf": BUCKET, "mod/main.tf": BUCKET, "mod/.tflint.hcl": "# base\n" },
+      {
+        "mod/.tflint.hcl": null,
+      },
+    );
+    const seen: string[] = [];
+    const scan = vi.fn(async (cwd: string) => {
+      seen.push(read(cwd, "mod/.tflint.hcl"));
+      return fakeScan(cwd);
+    });
+    const result = await reviewScannerSuppressions(dir, fakeScan(dir), {}, tmp, {
+      scan,
+      base: BASE,
+    });
+    expect(result?.configChanged).toEqual(["mod/.tflint.hcl"]);
+    expect(seen).toEqual(["# base\n"]);
+    expect(existsSync(join(dir, "mod/.tflint.hcl"))).toBe(false);
+  });
+
+  it("leaves alone config no scanner reads: Trivy's below the root, any in a directory with no Terraform", async () => {
+    repo(
+      { "main.tf": BUCKET, "mod/main.tf": BUCKET },
+      {
+        "mod/.trivyignore": "AVD-AWS-0086\n",
+        "docs/.checkov.yaml": "skip-check:\n  - CKV_AWS_20\n",
+      },
+    );
+    const { result, scan } = await review();
+    expect(result?.configChanged).toEqual([]);
+    expect(scan).not.toHaveBeenCalled();
   });
 });
 
@@ -330,6 +457,20 @@ describe.skipIf(!canSymlink)("links in the pull request's checkout", () => {
     const applied = applySuppressionReview(outcomes, result);
     expect(applied.filter((o) => o.ran)).toEqual([]);
     expect(applied.find((o) => o.source === "checkov")?.skipped_reason).toContain("links outside");
+  });
+
+  it("fails closed on a module directory's config that links out of the tree", async () => {
+    writeFileSync(join(outside, "victim.hcl"), "# victim\n");
+    repo({ "main.tf": BUCKET, "mod/main.tf": BUCKET }, {});
+    symlinkSync(join(outside, "victim.hcl"), join(dir, "mod", ".tflint.hcl"));
+
+    const scan = vi.fn(async (cwd: string) => fakeScan(cwd));
+    const outcomes = fakeScan(dir);
+    const result = await reviewScannerSuppressions(dir, outcomes, {}, tmp, { scan, base: BASE });
+
+    expect(readFileSync(join(outside, "victim.hcl"), "utf8")).toBe("# victim\n");
+    expect(scan).not.toHaveBeenCalled();
+    expect(applySuppressionReview(outcomes, result).filter((o) => o.ran)).toEqual([]);
   });
 
   it("replaces an in-tree config link with the target branch's copy, leaving its target alone", async () => {
