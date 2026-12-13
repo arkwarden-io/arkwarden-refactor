@@ -5,7 +5,10 @@
     "agent lists only the agent files that scan code imports directly. A file reached only through an agent file (src/reviewQuality.ts, src/mcp/guardrails/paths.ts, src/modes/**, ...) is not in the scan closure and needs no entry.",
     "Classified as scan code although not scan-only: the sandboxed shell the scanners run under (src/mcp/shell*.ts but the agent's tools in src/mcp/shellTool.ts, src/mcp/sandboxSeal.ts, src/mcp/workspaceCredentials.ts, src/mcp/sandboxHost.ts, which binds the credential variables of the agents to it) and the text fences src/mcp/{untrustedContent,thirdPartyText}.ts. The tools over src/mcp/{assess,crosswalk,modules,providerSchema,roots}.ts are in src/mcp/terraform/tools/, outside the scan code.",
     "src/scan/index.ts is the public API of the scan code (re-exports only, a seed). The files in consumers reach scan code only through it, type-only imports included; shared lists the domain-free helpers of the scan code (the brand constants, logging, the process environment, redaction, git and small collection helpers) that they may still import directly. Add a file to consumers once it imports through the index; the list only grows.",
-    "Cutting an edge: remove it from allowedEdges (and the target from agent when nothing imports it any more). The check fails on an entry that no longer exists, so the lists only shrink."
+    "Cutting an edge: remove it from allowedEdges (and the target from agent when nothing imports it any more). The check fails on an entry that no longer exists, so the lists only shrink.",
+    "Type-only imports count: esbuild drops them, so each scan file's source is also read as text, and an import of a src/ file outside the scan code, type-only included, is an edge like a runtime one.",
+    "The tests of scan code move with it. A test beside a scan file (<stem>.test.ts or <stem>.<anything>.test.ts) imports only scan code, its __fixtures__ and helpers outside src/; its imports are read as text, type-only ones and vi.mock / vi.importActual specifiers included. A case that needs agent code lives on the agent side, beside the agent module it exercises (src/mcp/terraform/tools/*.test.ts, gateScanSession.capture.test.ts, suppliedPlanSession.test.ts, ...).",
+    "allowedTestEdges lists the exceptions, as \"<test> -> <imported file>\", and can only shrink: the check fails on an entry that no longer exists. They are the tests of the sandboxed shell, src/mcp/shell.test.ts and src/mcp/shell.network.test.ts, which drive the shell through the agent's shell tool (src/mcp/shellTool.ts). The sandbox stack (src/mcp/shell*, sandboxSeal, workspaceCredentials, shellEgressProxy, shellNetwork*) is to move to a package of its own, and its tests are split then, not here."
   ],
   "seeds": [
     "src/commands/assess.ts",
@@ -16,11 +19,14 @@
     "src/mcp/terraform/nativeRuleScanners.ts",
     "src/mcp/terraform/nativeRules.ts",
     "src/mcp/terraform/nativeScan.ts",
+    "src/mcp/terraform/planDrift.ts",
+    "src/mcp/terraform/prowlerOcsf.ts",
     "src/mcp/terraform/scanDelta.ts",
     "src/mcp/terraform/scannerCache.ts",
     "src/mcp/terraform/scanners.ts",
     "src/mcp/terraform/secretScan.ts",
     "src/mcp/terraform/suppressionReview.ts",
+    "src/mcp/terraform/taxonomy.ts",
     "src/mcp/terraform/tfSandbox.ts",
     "src/mcp/terraform/toolchainIntegrity.ts",
     "src/mcp/terraform/treeTrust.ts",
@@ -49,6 +55,14 @@
   ],
   "agent": [],
   "allowedEdges": [],
+  "allowedTestEdges": [
+    "src/mcp/shell.network.test.ts -> src/mcp/server.ts",
+    "src/mcp/shell.network.test.ts -> src/mcp/shared.ts",
+    "src/mcp/shell.network.test.ts -> src/mcp/shellTool.ts",
+    "src/mcp/shell.test.ts -> src/mcp/server.ts",
+    "src/mcp/shell.test.ts -> src/mcp/shared.ts",
+    "src/mcp/shell.test.ts -> src/mcp/shellTool.ts"
+  ],
   "consumers": [
     "src/mcp/terraform/gateScanSession.ts",
     "src/mcp/terraform/tools/emitSarif.ts",

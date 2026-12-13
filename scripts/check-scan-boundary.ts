@@ -19,19 +19,31 @@
  *     matches none of the `agentRules` (the classification must stay explainable),
  *   - a seed that is not in the graph (renamed or deleted).
  *
+ * esbuild drops type-only imports, so every scan file's source is also read as
+ * text (`importedFiles`): an import from it, type-only included, of a `src/`
+ * file that is not scan code is an edge too, and must be listed like one.
+ *
+ * The scan code's tests move with it: a test beside a scan file
+ * (`<stem>.test.ts` or `<stem>.<anything>.test.ts`) may import only scan code,
+ * its fixtures (`__fixtures__/`) and helpers outside `src/`. Its imports are read
+ * as text too, type-only ones, `vi.mock` and `vi.importActual` included. Every
+ * import of other `src/` code must be listed in `allowedTestEdges`, which can only
+ * shrink: the check fails on an import not listed and on a listed one that no
+ * longer exists.
+ *
  * The scan's public API is `src/scan/index.ts` (a seed). The files listed in
  * `consumers` must reach scan code only through it, type-only imports included,
  * except for the domain-free helpers listed in `shared`. The check fails on:
  *   - a consumer import of a scan file that is neither the index nor shared,
  *   - a consumer that does not exist, or a shared file that is not scan code.
  *
- * The graph is esbuild's metafile, as in `check-entrypoint-imports.ts`. esbuild
- * drops type-only imports, so only runtime edges count. Only files under `src/`
- * are nodes: `package.json` (reached through `#package.json`) is shared.
+ * The graph is esbuild's metafile, as in `check-entrypoint-imports.ts`: the scan
+ * code is what the seeds reach at runtime. Only files under `src/` are nodes:
+ * `package.json` (reached through `#package.json`) is shared.
  *
  * `--list` prints the scan file set, one path per line, in code-unit order.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -49,6 +61,8 @@ export interface ScanBoundaryConfig {
   agent: string[];
   /** `"<scan file> -> <agent file>"`. */
   allowedEdges: string[];
+  /** `"<test of a scan file> -> <file outside the scan code>"`: the exceptions, which only shrink. */
+  allowedTestEdges?: string[];
   /** Files outside the scan code that must import it only through {@link SCAN_INDEX}. */
   consumers?: string[];
   /** Scan files a consumer may still import directly: domain-free helpers both halves use. */
@@ -58,7 +72,11 @@ export interface ScanBoundaryConfig {
 /** The scan's public API module. */
 export const SCAN_INDEX = "src/scan/index.ts";
 
-/** Repo-relative file -> its source text, for the files in `consumers`. */
+/**
+ * Repo-relative file -> its source text: the scan files, their tests and the
+ * files in `consumers`. A scan file whose text is absent is checked by its
+ * runtime imports alone.
+ */
 export type SourceTexts = Record<string, string | undefined>;
 
 /** File -> the `src/` files it imports at runtime. */
@@ -67,8 +85,10 @@ export type ImportGraph = Record<string, readonly string[]>;
 export interface ScanBoundaryResult {
   /** The scan files, sorted. */
   scan: string[];
-  /** Every edge from a scan file into an agent file, sorted. */
+  /** Every edge from a scan file into an agent file, type-only ones included, sorted. */
   edges: string[];
+  /** Every import of a scan file's test into code outside the scan code, sorted. */
+  testEdges: string[];
   /** Why the check fails; empty when it passes. */
   problems: string[];
 }
@@ -79,21 +99,37 @@ function compareText(a: string, b: string): number {
 }
 
 /**
- * Every `src/` file a source imports or re-exports, type-only imports included:
- * `#app/*` specifiers through the `imports` map in package.json, and relative ones.
+ * Every file a source imports or re-exports, type-only imports included, and
+ * every module a test mocks or loads through `vi.mock`, `vi.doMock` or
+ * `vi.importActual`: `#app/*` specifiers through the `imports` map in
+ * package.json, and relative ones (a `.ts` or `.json` extension is kept).
  */
 export function importedFiles(file: string, source: string): string[] {
   const found = new Set<string>();
-  for (const match of source.matchAll(/\b(?:from|import)\s*\(?\s*["']([#.][^"']*)["']/g)) {
+  const specifiers =
+    /(?:\b(?:from|import)\s*\(?|\bvi\.(?:mock|doMock|importActual)\s*(?:<[^>]*>\s*)?\()\s*["']([#.][^"']*)["']/g;
+  for (const match of source.matchAll(specifiers)) {
     const specifier = match[1]!;
     if (specifier === "#app/modes") found.add("src/modes/index.ts");
     else if (specifier.startsWith("#app/")) found.add(`src/${specifier.slice(5)}.ts`);
     else if (specifier.startsWith(".")) {
       const path = posix.join(posix.dirname(file), specifier);
-      found.add(path.endsWith(".ts") ? path : `${path}.ts`);
+      found.add(/\.(?:ts|json)$/.test(path) ? path : `${path}.ts`);
     }
   }
   return [...found].sort(compareText);
+}
+
+/** The scan file a test sits beside (`<stem>.test.ts`, `<stem>.<anything>.test.ts`), if any. */
+export function scanFileOfTest(test: string, scan: ReadonlySet<string>): string | undefined {
+  if (!test.endsWith(".test.ts")) return undefined;
+  let stem = test.slice(0, -".test.ts".length);
+  for (;;) {
+    if (scan.has(`${stem}.ts`)) return `${stem}.ts`;
+    const dot = stem.lastIndexOf(".");
+    if (dot <= stem.lastIndexOf("/")) return undefined;
+    stem = stem.slice(0, dot);
+  }
 }
 
 function matchesRule(file: string, rules: readonly string[]): boolean {
@@ -128,6 +164,19 @@ export function checkScanBoundary(
         edges.add(`${file} -> ${imported}`);
       } else if (!scan.has(imported)) {
         queue.push(imported);
+      }
+    }
+  }
+
+  // esbuild drops type-only imports: read every scan file's own imports too.
+  const outsideScan = (file: string) => file.startsWith("src/") && !scan.has(file);
+  for (const file of scan) {
+    const source = file.endsWith(".ts") ? sources[file] : undefined;
+    if (source === undefined) continue;
+    for (const imported of importedFiles(file, source)) {
+      if (outsideScan(imported)) {
+        reachedAgent.add(imported);
+        edges.add(`${file} -> ${imported}`);
       }
     }
   }
@@ -171,14 +220,47 @@ export function checkScanBoundary(
     }
   }
 
-  return { scan: [...scan].sort(compareText), edges: sortedEdges, problems };
+  const testEdges = new Set<string>();
+  for (const test of Object.keys(sources)) {
+    const source = sources[test];
+    if (source === undefined || scanFileOfTest(test, scan) === undefined) continue;
+    for (const imported of importedFiles(test, source)) {
+      if (outsideScan(imported) && !imported.includes("/__fixtures__/")) {
+        testEdges.add(`${test} -> ${imported}`);
+      }
+    }
+  }
+  const allowedTest = new Set(config.allowedTestEdges ?? []);
+  const sortedTestEdges = [...testEdges].sort(compareText);
+  for (const edge of sortedTestEdges) {
+    if (!allowedTest.has(edge)) problems.push(`a test of scan code imports agent code: ${edge}`);
+  }
+  for (const edge of [...allowedTest].sort(compareText)) {
+    if (!testEdges.has(edge))
+      problems.push(`allowed test edge no longer exists, remove it: ${edge}`);
+  }
+
+  return {
+    scan: [...scan].sort(compareText),
+    edges: sortedEdges,
+    testEdges: sortedTestEdges,
+    problems,
+  };
 }
 
 export function readConfig(path = configPath): ScanBoundaryConfig {
   return JSON.parse(readFileSync(path, "utf8")) as ScanBoundaryConfig;
 }
 
-/** The source text of each consumer; a file that cannot be read is left out. */
+/** Every `.ts` file under `src/`, repo-relative with `/` separators, sorted. */
+export function sourceFiles(): string[] {
+  return readdirSync(resolve(repoRoot, "src"), { recursive: true, encoding: "utf8" })
+    .map((file) => `src/${file.replaceAll("\\", "/")}`)
+    .filter((file) => file.endsWith(".ts"))
+    .sort(compareText);
+}
+
+/** The source text of each file; a file that cannot be read is left out. */
 export function readSources(files: readonly string[]): SourceTexts {
   const sources: SourceTexts = {};
   for (const file of files) {
@@ -222,7 +304,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const result = checkScanBoundary(
     await loadImportGraph(config.seeds),
     config,
-    readSources(config.consumers ?? []),
+    readSources([...sourceFiles(), ...(config.consumers ?? [])]),
   );
   if (process.argv.includes("--list")) {
     process.stdout.write(`${result.scan.join("\n")}\n`);
@@ -234,7 +316,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   }
   if (!process.argv.includes("--list")) {
     console.log(
-      `scan boundary check passed: ${result.scan.length} scan files, ${result.edges.length} allowed edges into agent code`,
+      `scan boundary check passed: ${result.scan.length} scan files, ${result.edges.length} allowed edges into agent code, ${result.testEdges.length} allowed test edges`,
     );
   }
 }
