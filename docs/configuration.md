@@ -382,15 +382,29 @@ those surfaces say:
 
 | Value | Public repository, or visibility unknown | Private or internal repository |
 | --- | --- | --- |
-| `auto` (default) | Counts. | The full detail. |
+| `auto` (default) | What the pull request introduced is named, the rest counted. | The full detail. |
 | `counts` | Counts. | Counts. |
 | `full` | The full detail. | The full detail. |
 
-When a run counts, the findings and policy annotations, the scan delta in the job summary, the
-engine's own log lines, the step's failure message (`block_on_inconclusive`) and the Assess report
-say how many findings there are and name no rule, file, line or resource. The visibility comes from
-the event, or else from the repository as the run's token reads it; one neither states is treated
-as public.
+**What the change introduced is named; the backlog is counted.** Under `auto` on a public
+repository, the findings a base comparison shows the pull request introduced are named: in their
+annotations, in the job summary's scan delta and in the review, whose inline comments sit on lines
+the pull request changed. They are already visible in its diff, and its author needs them to fix
+it. Everything else is counted: the findings that were already there, suppressions and skips,
+waivers, policy violations, the Assess report and scorecard, the step's failure message
+(`block_on_inconclusive`) and the engine's own log lines. A counted surface says how many there
+are and names no rule, file, line or resource. A review comment that cites a finding the pull
+request did not introduce, or that could not be anchored to the diff, is counted in the review's
+body rather than posted. With no base comparison (a run that is not a pull request review, or one
+whose base could not be checked out) nothing is known to be introduced, so everything is counted.
+
+`counts` counts the introduced findings too: the annotations and the scan delta count them, and a
+review posts no inline comment, only a body that counts its comments. `full` names everything. A
+fix pull request's own description, which says what that change fixes, is not changed by
+`details`.
+
+The visibility comes from the event, or else from the repository as the run's token reads it; one
+neither states is treated as public.
 
 The `findings-*` outputs, the gate, the SARIF file and the Cloud report are the same whatever the
 value, so a workflow step that gates on them behaves the same; upload the SARIF to code scanning

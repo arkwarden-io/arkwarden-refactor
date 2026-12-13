@@ -302,7 +302,8 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     it("counts the directive, naming no file, line or rule, when the run counts findings", async () => {
       const warning = vi.spyOn(log, "warning");
       try {
-        for (const findingDetails of [undefined, true]) {
+        // a suppression the change adds is counted unless the run names every finding
+        for (const findingDetails of [undefined, "none", "introduced", "all"] as const) {
           warning.mockClear();
           const { cwd, baseSha, headSha } = repoWith(
             BUCKET("logs"),
@@ -322,7 +323,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
           expect(counted).not.toContain("main.tf");
           const logged = warning.mock.calls.flat().join("\n");
           expect(logged).toContain("adds 1 inline suppression directive(s)");
-          if (findingDetails) expect(logged).toContain("infra/main.tf:1 AVD-AWS-0088");
+          if (findingDetails === "all") expect(logged).toContain("infra/main.tf:1 AVD-AWS-0088");
           else expect(logged).not.toContain("AVD-AWS-0088");
         }
       } finally {

@@ -8,9 +8,10 @@
  * map of where the repository is weak, so `details` (`--details` on the command line) decides
  * what these surfaces say:
  *
- * - `auto` (the default): counts only on a public repository, or one whose visibility the host
- *   does not state; the full detail on a private or internal one.
- * - `counts`: counts only, whatever the visibility.
+ * - `auto` (the default): on a public repository, or one whose visibility the host does not
+ *   state, the findings a base comparison shows the change introduced are named and everything
+ *   else is counted; a private or internal one gets the full detail.
+ * - `counts`: counts only, whatever the visibility, the introduced findings too.
  * - `full`: the full detail, whatever the visibility.
  *
  * Machine outputs (the `findings-*` outputs, the gate verdict, the SARIF file) and the Cloud
@@ -24,16 +25,35 @@ export const FINDING_DETAILS = ["auto", "counts", "full"] as const;
 export type FindingDetails = (typeof FINDING_DETAILS)[number];
 
 /**
- * Whether the human-readable surfaces may name findings. `undefined` is a visibility nobody
- * stated, which counts as public.
+ * What the human-readable surfaces may name:
+ *
+ * - `all`: every finding (`full`, or `auto` on a private or internal repository).
+ * - `introduced`: only the findings a base comparison shows the change introduced, which its
+ *   diff already shows and its author needs to fix it; the backlog, the suppressions and skips
+ *   and the waivers are counted (`auto` on a public repository, or one nobody stated).
+ * - `none`: every finding is counted, the introduced ones too (`counts`).
+ */
+export type FindingDisclosure = "all" | "introduced" | "none";
+
+/** What a run with this `details` on a repository of this visibility may name. */
+export function findingDisclosure(
+  visibility: RepositoryVisibility | undefined,
+  details: FindingDetails,
+): FindingDisclosure {
+  if (details === "full") return "all";
+  if (details === "counts") return "none";
+  return visibility === "private" || visibility === "internal" ? "all" : "introduced";
+}
+
+/**
+ * Whether the human-readable surfaces may name every finding, the backlog included. `undefined`
+ * is a visibility nobody stated, which counts as public.
  */
 export function showsFindingDetails(
   visibility: RepositoryVisibility | undefined,
   details: FindingDetails,
 ): boolean {
-  if (details === "full") return true;
-  if (details === "counts") return false;
-  return visibility === "private" || visibility === "internal";
+  return findingDisclosure(visibility, details) === "all";
 }
 
 /** Reads a visibility word as a host spells it; anything else is unknown. */

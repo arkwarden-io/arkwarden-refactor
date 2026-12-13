@@ -595,7 +595,7 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
   it("hands the agent a counts-only report on a public repository, and keeps the full set for the gate", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
-    const ctx = makeCtx(cwd, { toolState: { findingDetails: false } });
+    const ctx = makeCtx(cwd, { toolState: { findingDetails: "introduced" } });
 
     const result = await runTool(TerraformAssessTool(ctx));
 
@@ -613,7 +613,7 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
   it("lists the findings on a private repository", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
-    const ctx = makeCtx(cwd, { toolState: { findingDetails: true } });
+    const ctx = makeCtx(cwd, { toolState: { findingDetails: "all" } });
 
     const result = await runTool(TerraformAssessTool(ctx));
 

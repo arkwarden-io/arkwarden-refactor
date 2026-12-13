@@ -8,6 +8,7 @@ import {
 } from "#app/phases/reviewEntry";
 import {
   buildConcern,
+  type FindingDisclosure,
   type GateDelta,
   isReviewedTerraformFile,
   type PullRequestRunContext,
@@ -120,7 +121,7 @@ describe("runReviewWithoutAgent", () => {
   beforeEach(() => vi.clearAllMocks());
 
   // a private repository's run: the summary names findings
-  const input = (findingDetails = true) => ({
+  const input = (findingDetails: FindingDisclosure = "all") => ({
     payload: { cwd: "/repo", requiredControls: undefined } as unknown as ResolvedPayload,
     toolState: { findingDetails } as ToolState,
   });
@@ -164,7 +165,7 @@ describe("runReviewWithoutAgent", () => {
         mode: "TerraformCodeReview",
         showFindings: "never",
       } as unknown as ResolvedPayload,
-      toolState: { findingDetails: true } as ToolState,
+      toolState: { findingDetails: "all" } as ToolState,
     };
     const presentation = { mode: "TerraformCodeReview", showFindings: "never" };
     await runReviewWithoutAgent({ kind: "skip", pr: PR, reason: "a draft" }, run);
@@ -209,9 +210,23 @@ describe("runReviewWithoutAgent", () => {
     });
   };
 
-  it("a fork of a public repository gets a summary that counts the delta and names nothing", async () => {
+  it("a fork of a public repository (details: auto) gets a summary that names what it introduced", async () => {
     forkDelta();
-    await runReviewWithoutAgent({ kind: "scan-only", pr: { ...PR, fork: true } }, input(false));
+    await runReviewWithoutAgent(
+      { kind: "scan-only", pr: { ...PR, fork: true } },
+      input("introduced"),
+    );
+    const summary = vi.mocked(finalizeWithoutAgent).mock.calls[0]?.[0].summary ?? "";
+    expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
+    expect(summary).toContain(
+      "| high | `trivy:AVD-AWS-0088` | `main.tf:4` | `aws_s3_bucket.audit` |",
+    );
+    expect(summary).not.toContain("`details: full`");
+  });
+
+  it("a fork with details: counts gets a summary that counts the delta and names nothing", async () => {
+    forkDelta();
+    await runReviewWithoutAgent({ kind: "scan-only", pr: { ...PR, fork: true } }, input("none"));
     const summary = vi.mocked(finalizeWithoutAgent).mock.calls[0]?.[0].summary ?? "";
     expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
     expect(summary).toContain("`details: full`");

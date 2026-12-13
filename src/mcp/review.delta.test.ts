@@ -115,6 +115,8 @@ function setup(toolState: Record<string, unknown> = {}) {
       commentableLinesCheckoutSha: "sha1",
       checkoutSha: "sha1",
       scanSession: { gateDelta: delta },
+      // a private repository's run unless the test says otherwise: the review names its findings
+      findingDetails: "all",
       ...toolState,
     },
     octokit: {
@@ -566,30 +568,117 @@ describe("create_pull_request_review on a public repository (details)", () => {
     audit,
   };
   const logged = () => vi.mocked(log.info).mock.calls.map(([line]) => String(line));
+  const nudged = { findingAuditNudged: true, deltaCoverageNudged: true };
 
-  it("logs how many comments the audit calibrated, not where they are; the review itself is unchanged", async () => {
+  it.each(["introduced", "all"])(
+    "posts a comment on a finding the pull request introduced (%s)",
+    async (findingDetails) => {
+      const { run, posted, body } = setup({ ...nudged, findingDetails });
+      await run({ comments: [comment] });
+      expect(posted()?.[0]?.body).toContain("not encrypted");
+      expect(body()).toContain("trivy:AVD-AWS-0089");
+      expect(body()).not.toContain("counted, not");
+    },
+  );
+
+  it("logs how many comments the audit calibrated, not where they are, unless every finding may be named", async () => {
     vi.spyOn(log, "info");
-    const { run, posted } = setup({
-      findingAuditNudged: true,
-      deltaCoverageNudged: true,
-      findingDetails: false,
-    });
+    const { run, posted } = setup({ ...nudged, findingDetails: "introduced" });
     await run({ comments: [comment] });
     expect(logged()).toContain("» finding audit: 1 comment(s) calibrated");
     expect(logged().some((line) => line.includes("main.tf:2"))).toBe(false);
-    // a review's inline comments are the review the workflow asked for: not reduced
     expect(posted()?.[0]?.body).toContain("not encrypted");
   });
 
   it("logs each calibrated comment at its line on a private repository", async () => {
     vi.spyOn(log, "info");
-    const { run } = setup({
-      findingAuditNudged: true,
-      deltaCoverageNudged: true,
-      findingDetails: true,
-    });
+    const { run } = setup({ ...nudged, findingDetails: "all" });
     await run({ comments: [comment] });
     expect(logged().some((line) => line.startsWith("» finding audit: main.tf:2 →"))).toBe(true);
+  });
+
+  it("counts, and does not post, a comment citing a finding the pull request did not introduce", async () => {
+    vi.spyOn(log, "info");
+    const { run, posted, body } = setup({ ...nudged, findingDetails: "introduced" });
+    await run({
+      comments: [
+        comment,
+        { path: "main.tf", line: 6, body: "ℹ️ old problem: CKV_AWS_18", finding_id: "backlog-id" },
+      ],
+    });
+    expect(posted()).toHaveLength(1);
+    expect(posted()?.[0]?.body).toContain("not encrypted");
+    expect(body()).toContain(
+      "1 inline comment(s) about findings this pull request did not introduce",
+    );
+    expect(body()).not.toContain("CKV_AWS_18");
+    expect(logged().join("\n")).not.toContain("backlog-id");
+    expect(logged().join("\n")).not.toContain("CKV_AWS_18");
+  });
+
+  it("with no base comparison, counts every comment that cites a finding, and posts judgements", async () => {
+    const { run, posted, body } = setup({
+      findingDetails: "introduced",
+      scanSession: {},
+    });
+    await run({
+      comments: [
+        { path: "main.tf", line: 2, body: "ℹ️ CKV_AWS_18 here", finding_id: "some-id" },
+        { path: "main.tf", line: 6, body: "ℹ️ consider a lifecycle rule" },
+      ],
+    });
+    expect(posted()).toHaveLength(1);
+    expect(posted()?.[0]?.body).toContain("lifecycle rule");
+    expect(body()).toContain(
+      "1 inline comment(s) about findings this pull request did not introduce",
+    );
+    expect(body()).not.toContain("CKV_AWS_18");
+  });
+
+  it("counts the comments that missed the diff, naming no file, line or finding", async () => {
+    const { run, body } = setup({
+      ...nudged,
+      findingDetails: "introduced",
+      commentableLinesByFile: new Map([
+        ["main.tf", commentableLinesForFile("@@ -0,0 +5,3 @@\n+a\n+b\n+c")],
+      ]),
+    });
+    await run({
+      comments: [comment],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    });
+    expect(body()).toContain("1 inline comment(s) dropped because they could not be posted");
+    expect(body()).not.toContain("main.tf:2");
+    expect(body()).not.toContain("not encrypted");
+  });
+
+  it("details: counts posts no inline comment and a body that counts them, naming nothing", async () => {
+    vi.spyOn(log, "info");
+    const { run, posted, body } = setup({ ...nudged, findingDetails: "none" });
+    const result = await run({
+      comments: [comment],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    });
+    expect(posted() ?? []).toHaveLength(0);
+    expect(body()).toContain(
+      "1 inline comment(s) on lines this pull request changed, 1 of them blocking",
+    );
+    expect(body()).toContain("| 2 | 0 | 0 | ❌ fail |");
+    expect(body()).toContain("`details: full`");
+    for (const named of [
+      "AVD-AWS-0088",
+      "AVD-AWS-0089",
+      "main.tf",
+      "not encrypted",
+      "aws_s3_bucket",
+      "module default",
+    ]) {
+      expect(body()).not.toContain(named);
+    }
+    expect(result).toMatchObject({ success: true });
+    expect(logged()).toContain(
+      "» review: 1 inline comment(s) counted, not posted (`details: counts`)",
+    );
   });
 });
 

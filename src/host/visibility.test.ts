@@ -3,6 +3,9 @@
 import { describe, expect, it } from "vitest";
 import {
   countsOnlyNote,
+  type FindingDetails,
+  type FindingDisclosure,
+  findingDisclosure,
   parseVisibility,
   type RepositoryVisibility,
   showsFindingDetails,
@@ -31,6 +34,25 @@ describe("showsFindingDetails", () => {
       expect(showsFindingDetails(visibility, "full")).toBe(true);
     },
   );
+});
+
+describe("findingDisclosure", () => {
+  it.each<[RepositoryVisibility | undefined, FindingDetails, FindingDisclosure]>([
+    ["public", "auto", "introduced"],
+    [undefined, "auto", "introduced"],
+    ["private", "auto", "all"],
+    ["internal", "auto", "all"],
+    ["public", "counts", "none"],
+    [undefined, "counts", "none"],
+    ["private", "counts", "none"],
+    ["internal", "counts", "none"],
+    ["public", "full", "all"],
+    [undefined, "full", "all"],
+    ["private", "full", "all"],
+    ["internal", "full", "all"],
+  ])("a %s repository with details: %s names %s", (visibility, details, disclosure) => {
+    expect(findingDisclosure(visibility, details)).toBe(disclosure);
+  });
 });
 
 describe("parseVisibility", () => {

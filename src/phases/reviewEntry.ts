@@ -11,7 +11,7 @@ import type { ResolvedPayload } from "#app/utils/config/payload";
 import { isApplyCommand } from "#app/utils/github/applyCommand";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
-import { COUNTS_ONLY_NOTE, findingDetailsShown } from "#app/utils/run/findingDetails";
+import { COUNTS_ONLY_NOTE, introducedDetailsShown } from "#app/utils/run/findingDetails";
 import { findingsPresentationOf } from "#app/utils/run/findingsPresentation";
 import type { MainResult } from "#app/utils/run/run";
 import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
@@ -129,7 +129,8 @@ export async function runReviewWithoutAgent(
         verdict: deltaVerdict(session.gateDelta, requiredControls),
         heading: `${PRODUCT_NAME} Terraform review (scan only)`,
         note,
-        ...(findingDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
+        // the delta names only what the pull request introduced (`details`)
+        ...(introducedDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
       })
     : [
         `## ${PRODUCT_NAME} Terraform review (scan only)`,

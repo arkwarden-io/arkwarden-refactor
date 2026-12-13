@@ -106,7 +106,7 @@ function makeToolState(overrides: Partial<ToolState> = {}): ToolState {
     usageEntries: [],
     dispatchMetrics: new DispatchRecorder(),
     // a private repository's run unless a test says otherwise (`details`)
-    findingDetails: true,
+    findingDetails: "all",
     ...overrides,
   } as ToolState;
 }
@@ -857,7 +857,7 @@ describe("show_findings — which findings a run annotates", () => {
       [...vi.mocked(core.error).mock.calls, ...vi.mocked(core.warning).mock.calls].some(([m]) =>
         String(m).includes("details: full"),
       );
-    await finalizeSuccessRun(run({ mode: "Assess" }, { findingDetails: false }));
+    await finalizeSuccessRun(run({ mode: "Assess" }, { findingDetails: "introduced" }));
     const today = findingsOutputs();
     expect(counted(), "a public Assess run counts its findings").toBe(true);
     for (const payload of [
@@ -866,13 +866,13 @@ describe("show_findings — which findings a run annotates", () => {
       { mode: "Refactor", showFindings: "auto" },
     ]) {
       vi.clearAllMocks();
-      await finalizeSuccessRun(run(payload, { findingDetails: false }));
+      await finalizeSuccessRun(run(payload, { findingDetails: "introduced" }));
       expect(counted(), JSON.stringify(payload)).toBe(false);
       expect(findingsOutputs(), JSON.stringify(payload)).toEqual(today);
     }
     vi.clearAllMocks();
     await finalizeSuccessRun(
-      run({ mode: "Refactor", showFindings: "always" }, { findingDetails: false }),
+      run({ mode: "Refactor", showFindings: "always" }, { findingDetails: "introduced" }),
     );
     expect(counted(), "always in a tidy mode").toBe(true);
   });
@@ -902,22 +902,36 @@ describe("show_findings — which findings a run annotates", () => {
 });
 
 describe("finalizeSuccessRun — what a public repository's checks show (details)", () => {
-  const COUNTED_RUNS = [
+  /** the findings the base comparison shows it introduced are named, the rest counted */
+  const INTRODUCED_RUNS = [
     ["public", "public", "auto"],
     ["unknown", undefined, "auto"],
+  ] as const;
+  const COUNTED_RUNS = [
     ["private with details: counts", "private", "counts"],
+    ["public with details: counts", "public", "counts"],
   ] as const;
   const NAMED_RUNS = [
     ["private", "private", "auto"],
     ["internal", "internal", "auto"],
     ["public with details: full", "public", "full"],
   ] as const;
-  const VISIBILITIES = [...COUNTED_RUNS, ...NAMED_RUNS];
+  const VISIBILITIES = [...INTRODUCED_RUNS, ...COUNTED_RUNS, ...NAMED_RUNS];
+  const NAMES = [
+    "CKV_AWS_20",
+    "modules/s3",
+    "aws_s3_bucket.audit",
+    "public reads",
+    "policy/s3-sse-kms",
+    "aws:kms",
+  ];
 
   /** One run of a reviewed PR: a gating finding it introduced, a policy violation, a SARIF. */
   async function run(
     visibility: "public" | "private" | "internal" | undefined,
     details: FindingDetails,
+    /** false: no base comparison, so every finding is the tree's (no delta) */
+    compared = true,
   ) {
     vi.clearAllMocks();
     vi.mocked(evaluateGate).mockImplementation((active) => ({
@@ -962,7 +976,7 @@ describe("finalizeSuccessRun — what a public repository's checks show (details
       inconclusive: [],
     };
     const input = finalizeInput({
-      scanSession: { gateConcerns: [added], gateDelta, policyGate },
+      scanSession: { gateConcerns: [added], ...(compared ? { gateDelta } : {}), policyGate },
     } as never);
     decideFindingDetails(input.toolState, visibility, details);
     await finalizeSuccessRun(input);
@@ -985,7 +999,8 @@ describe("finalizeSuccessRun — what a public repository's checks show (details
       cloud: JSON.stringify(vi.mocked(reportToCloud).mock.calls, (key, value) =>
         key === "findingDetails" ? undefined : value,
       ),
-      summary: summaryText(),
+      // a run with no base comparison and no other summary writes none
+      summary: compared ? summaryText() : String(vi.mocked(writeSummary).mock.calls[0]?.[0] ?? ""),
       annotations,
     };
   }
@@ -1001,19 +1016,40 @@ describe("finalizeSuccessRun — what a public repository's checks show (details
     expect(runs[0]!.sarif).toHaveLength(1);
   });
 
+  it.each(INTRODUCED_RUNS)(
+    "a %s repository's annotations and scan delta name what the pull request introduced, and count the policy violations",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details);
+      expect(annotations).toContain("modules/s3/main.tf");
+      expect(annotations).toContain("ArkWarden: CKV_AWS_20");
+      expect(summary).toContain("`aws_s3_bucket.audit`");
+      // the policy gate judges the whole plan, not what the change introduced
+      expect(annotations).toContain("1 policy violation");
+      for (const named of ["policy/s3-sse-kms", "aws:kms"]) {
+        expect(annotations).not.toContain(named);
+      }
+    },
+  );
+
+  it.each(INTRODUCED_RUNS)(
+    "a %s repository with no base comparison counts every finding, none being known as introduced",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details, false);
+      for (const named of NAMES) {
+        expect(annotations).not.toContain(named);
+        expect(summary).not.toContain(named);
+      }
+      expect(annotations).toContain("1 finding, 1 of them failing the gate");
+      expect(annotations).toContain("details: full");
+    },
+  );
+
   it.each(COUNTED_RUNS)(
     "a %s repository's annotations and job summary count the findings and name none",
     async (_, visibility, details) => {
       const { annotations, summary } = await run(visibility, details);
       for (const text of [annotations, summary]) {
-        for (const named of [
-          "CKV_AWS_20",
-          "modules/s3",
-          "aws_s3_bucket.audit",
-          "public reads",
-          "policy/s3-sse-kms",
-          "aws:kms",
-        ]) {
+        for (const named of NAMES) {
           expect(text).not.toContain(named);
         }
         expect(text).toContain("details: full");

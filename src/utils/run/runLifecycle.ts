@@ -59,6 +59,7 @@ import {
   emitFindingAnnotations,
   emitPolicyAnnotations,
   findingDetailsShown,
+  introducedDetailsShown,
 } from "#app/utils/run/findingDetails";
 import {
   annotatesGateFindings,
@@ -223,7 +224,8 @@ export async function finalizeSuccessRun(input: {
           delta,
           verdict: deltaVerdict(delta, input.toolContext.payload.requiredControls ?? []),
           heading: `${PRODUCT_NAME} Terraform review — scan delta`,
-          ...(findingDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
+          // the delta names only what the pull request introduced (`details`)
+          ...(introducedDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
         })
       : undefined;
     // what the sandboxed shell was refused, so the repo can allow-list it (SEC-06).
@@ -494,11 +496,13 @@ async function emitFindingsOutputs(
     // PR inline annotations: a new high/critical OR a required-control violation →
     // error, everything else active → warning. Surfaces findings on the "Files
     // changed" view + the check summary. `show_findings` decides whether they are
-    // written (a tidy mode skips the backlog); on a public repository they count the
-    // findings instead (`details`). Nothing above or below depends on either.
+    // written (a tidy mode skips the backlog); `details` whether they name the findings or
+    // count them: what a base comparison shows the change introduced is named under
+    // `auto` on a public repository too, the backlog is not. Nothing above or below
+    // depends on either.
     if (annotatesGateFindings(presentation, delta !== undefined)) {
       const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
-      emitFindingAnnotations(toolState, judged, gatingIds);
+      emitFindingAnnotations(toolState, judged, gatingIds, delta !== undefined);
     }
     // ALWAYS the gate's own SARIF: an agent-emitted one reflects the agent's
     // threshold and possibly-edited tree, and the output must not move with it.

@@ -7,6 +7,7 @@ import {
   emitFindingAnnotations,
   emitPolicyAnnotations,
   findingDetailsShown,
+  introducedDetailsShown,
   resolveRepositoryVisibility,
   scanContextOf,
   visibilityFromEvent,
@@ -108,9 +109,28 @@ describe("resolveRepositoryVisibility", () => {
 describe("decideFindingDetails", () => {
   it("is held on the tool state, and a state never decided names nothing", () => {
     expect(findingDetailsShown({})).toBe(false);
+    expect(introducedDetailsShown({})).toBe(false);
     expect(findingDetailsShown(stateFor("private", "auto"))).toBe(true);
     expect(findingDetailsShown(stateFor("public", "auto"))).toBe(false);
   });
+});
+
+describe("introducedDetailsShown", () => {
+  it.each<[RepositoryVisibility | undefined, FindingDetails, boolean, boolean]>([
+    ["public", "auto", true, false],
+    [undefined, "auto", true, false],
+    ["private", "auto", true, true],
+    ["public", "counts", false, false],
+    ["private", "counts", false, false],
+    ["public", "full", true, true],
+  ])(
+    "a %s repository with details: %s names introduced findings: %s, the backlog: %s",
+    (visibility, details, introduced, all) => {
+      const state = stateFor(visibility, details);
+      expect(introducedDetailsShown(state)).toBe(introduced);
+      expect(findingDetailsShown(state)).toBe(all);
+    },
+  );
 });
 
 describe("scanContextOf", () => {
@@ -152,6 +172,29 @@ describe("emitFindingAnnotations", () => {
     for (const named of ["CKV_AWS_20", "modules/s3", "bucket is public", "block public"]) {
       expect(annotations()).not.toContain(named);
     }
+  });
+
+  it.each<[string, RepositoryVisibility | undefined]>([
+    ["public", "public"],
+    ["unknown", undefined],
+  ])(
+    "a %s repository with details: auto names the findings a base comparison shows were introduced",
+    (_, visibility) => {
+      emitFindingAnnotations(stateFor(visibility, "auto"), judged, gating, true);
+      expect(core.error).toHaveBeenCalledWith(expect.stringContaining("bucket is public"), {
+        title: "ArkWarden: CKV_AWS_20",
+        file: "modules/s3/main.tf",
+        startLine: 7,
+      });
+      expect(annotations()).not.toContain("`details: full`");
+    },
+  );
+
+  it("details: counts counts the introduced findings too", () => {
+    emitFindingAnnotations(stateFor("private", "counts"), judged, gating, true);
+    expect(core.error).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(core.error).mock.calls[0]![0]).toContain("2 findings, 1 of them failing");
+    expect(annotations()).not.toContain("CKV_AWS_20");
   });
 
   it("a counts-only annotation is a warning when nothing fails the gate, and absent with nothing found", () => {

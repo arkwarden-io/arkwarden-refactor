@@ -226,7 +226,7 @@ the whole review.
 | PR | What happens |
 | --- | --- |
 | Draft | Skipped until marked ready for review. |
-| From a fork | Its token is read-only and its secrets are withheld. The scan delta is published as annotations and a job summary, with no model call. On a public repository they give counts only unless the workflow sets `details: full`. |
+| From a fork | Its token is read-only and its secrets are withheld. The scan delta is published as annotations and a job summary, with no model call. They name the findings the pull request introduced; `details: counts` counts them instead. |
 | Changes no Terraform | Skipped. The gate reports `pass` and `findings-new-count` is `0`. |
 
 ## Permissions

@@ -104,9 +104,10 @@ To try ArkWarden without any write access, use `mode: assess`, `permissions: con
 no PR.
 
 **On a public repository** anyone can read a run's annotations, job summary and log, so by default
-(`details: auto`) they count the findings without naming them (no rule, file or resource). A private
-or internal repository gets the full detail. Set `details: full` to list the findings on a public
-repository too, or `details: counts` to count them on a private one. The `findings-*` outputs, the gate, the SARIF file and the Cloud report never change: upload
+(`details: auto`) they name only the findings a pull request introduced, which its diff already
+shows, and count the rest without naming them (no rule, file or resource). A private or internal
+repository gets the full detail. Set `details: full` to list every finding on a public repository
+too, or `details: counts` to count them all, the introduced ones included. The `findings-*` outputs, the gate, the SARIF file and the Cloud report never change: upload
 the SARIF to code scanning for the detail.
 
 **What you will see.** A remediate run opens a branch `remediate/<id>` and one PR. The PR body has a

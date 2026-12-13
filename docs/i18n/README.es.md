@@ -77,7 +77,7 @@ ArkWarden lee `GH_TOKEN`, no `GITHUB_TOKEN`. Sin `GH_TOKEN` (y sin la GitHub App
 
 **Qué sale del runner:** tu Terraform solo va al proveedor de modelos que configures. Sin clave, va al modelo alojado gratuito `opencode/big-pickle`. Al inicio de cada ejecución la Action descarga su CLI de `registry.npmjs.org`. Detalles: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
-**Repositorios públicos:** las anotaciones, el resumen del job y el log solo cuentan los hallazgos por defecto, sin nombrar regla, archivo ni recurso. Los repositorios privados e internos reciben todo el detalle; `details: full` los lista también en un repositorio público y `details: counts` los cuenta también en uno privado (por defecto: `details: auto`). Los outputs `findings-*`, el gate, el archivo SARIF y el informe de Cloud no cambian.
+**Repositorios públicos:** las anotaciones, el resumen del job y el log por defecto solo nombran los hallazgos que introdujo un pull request, que su diff ya muestra, y cuentan el resto sin nombrar regla, archivo ni recurso. Los repositorios privados e internos reciben todo el detalle; `details: full` los lista también en un repositorio público y `details: counts` los cuenta también en uno privado (por defecto: `details: auto`). Los outputs `findings-*`, el gate, el archivo SARIF y el informe de Cloud no cambian.
 
 > **Versionado:** usa siempre una etiqueta, nunca `@main`. `@v0.1` es el float de minor — recibe parches (0.1.0 → 0.1.1) pero nunca cruza un cambio incompatible: antes de 1.0 un cambio incompatible incrementa la minor, por lo que `@v0` sería el float equivocado. Detalles: [Versioning and pinning](../../README.md#versioning-and-pinning).
 

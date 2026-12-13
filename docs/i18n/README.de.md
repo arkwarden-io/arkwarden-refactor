@@ -77,7 +77,7 @@ ArkWarden liest `GH_TOKEN`, nicht `GITHUB_TOKEN`. Ohne `GH_TOKEN` (und ohne GitH
 
 **Was den Runner verlässt:** Ihr Terraform geht nur an den von Ihnen konfigurierten Modellanbieter. Ohne Key geht es an das kostenlose gehostete Modell `opencode/big-pickle`. Zu Beginn jedes Laufs lädt die Action ihre CLI von `registry.npmjs.org`. Details: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
-**Öffentliche Repositories:** Annotationen, Job-Zusammenfassung und Log zählen die Findings standardmäßig nur, ohne Regel, Datei oder Ressource zu nennen. Private und interne Repositories erhalten alle Details; `details: full` listet sie auch in einem öffentlichen Repository, `details: counts` zählt sie auch in einem privaten (Standard: `details: auto`). Die `findings-*`-Outputs, das Gate, die SARIF-Datei und der Cloud-Bericht bleiben gleich.
+**Öffentliche Repositories:** Annotationen, Job-Zusammenfassung und Log nennen standardmäßig nur die Findings, die ein Pull Request eingeführt hat und die sein Diff ohnehin zeigt, und zählen den Rest, ohne Regel, Datei oder Ressource zu nennen. Private und interne Repositories erhalten alle Details; `details: full` listet sie auch in einem öffentlichen Repository, `details: counts` zählt sie auch in einem privaten (Standard: `details: auto`). Die `findings-*`-Outputs, das Gate, die SARIF-Datei und der Cloud-Bericht bleiben gleich.
 
 > **Versionierung:** Verwende immer ein Tag, nie `@main`. `@v0.1` ist der Minor-Float — er liefert Patches (0.1.0 → 0.1.1), überspringt aber nie einen Breaking Change: vor 1.0 erhöht ein Breaking Change die Minor-Version, weshalb `@v0` hier der falsche Float wäre. Details: [Versioning and pinning](../../README.md#versioning-and-pinning).
 

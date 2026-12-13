@@ -84,7 +84,7 @@ import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields
 import { hasWriteRole } from "#app/utils/github/repositoryRole";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
-import { findingDetailsShown } from "#app/utils/run/findingDetails";
+import { COUNTS_ONLY_NOTE, disclosureOf, findingDetailsShown } from "#app/utils/run/findingDetails";
 
 export type { CommentableLines };
 
@@ -463,7 +463,19 @@ async function bindingVerdictAllowed(
   }
 }
 
-export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
+/**
+ * The note on the inline comments that could not be posted. A dropped comment missed the
+ * diff, so it may be about anything in the tree: with `named` false (a run whose `details`
+ * keeps the backlog counted) the note counts them and names no file, line or finding.
+ */
+export function formatDroppedCommentsNote(dropped: DroppedComment[], named = true): string {
+  if (!named) {
+    return (
+      `\n\n---\n\n` +
+      `**Note:** ${dropped.length} inline comment(s) dropped because they could not be posted as written. ` +
+      COUNTS_ONLY_NOTE
+    );
+  }
   const renderEntry = (d: DroppedComment): string => {
     const range =
       d.startLine != null && d.startLine !== d.line ? `${d.startLine}-${d.line}` : `${d.line}`;
@@ -482,6 +494,48 @@ export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
     `**Note:** ${dropped.length} inline comment(s) dropped because they could not be posted as written:\n` +
     shown.join("\n")
   );
+}
+
+/**
+ * The body of a review under `details: counts`, which names no finding, the ones the pull
+ * request introduced included: how many inline comments the review held and how many claimed a
+ * blocking severity, and with a base comparison its counts and gate. It replaces the agent's own
+ * body, which may name anything, and the review posts no inline comment.
+ */
+function countedReviewBody(input: {
+  comments: number;
+  blocking: number;
+  delta?: GateDelta | undefined;
+  gatePasses?: boolean | undefined;
+}): string {
+  const lines = [
+    `**${PRODUCT_NAME} review:** ${input.comments} inline comment(s) on lines this pull request ` +
+      `changed, ${input.blocking} of them blocking.`,
+  ];
+  if (input.delta) {
+    const { delta } = input;
+    lines.push(
+      "",
+      "| Introduced | Resolved | Unchanged | Gate |",
+      "| ---: | ---: | ---: | --- |",
+      `| ${delta.introduced.length} | ${delta.resolved.length} | ${delta.unchanged.length} | ${input.gatePasses ? "✅ pass" : "❌ fail"} |`,
+    );
+  }
+  lines.push("", `> ${COUNTS_ONLY_NOTE}`);
+  return lines.join("\n");
+}
+
+/**
+ * The comments a review whose `details` keeps the backlog counted may not post: each cites a
+ * `finding_id` that no base comparison shows this pull request introduced, so it names a finding
+ * that was already there (or one nobody can place).
+ */
+function backlogComments<T extends { finding_id?: string | undefined }>(
+  comments: readonly T[],
+  delta: GateDelta | undefined,
+): T[] {
+  const introduced = new Set(delta?.introduced.map((f) => f.concern.id));
+  return comments.filter((c) => c.finding_id !== undefined && !introduced.has(c.finding_id));
 }
 
 /**
@@ -1127,10 +1181,30 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         const reanchored = reanchorComments(comments, commentableMap, readReviewedFile);
         inlineComments = reanchored.comments;
         if (reanchored.moved.length > 0) {
+          // the log of a run that counts the backlog names no file or line (`details`)
           log.info(
-            `re-anchored ${reanchored.moved.length}/${comments.length} inline comment(s) that missed the diff:\n${formatReanchoredNote(reanchored.moved)}`,
+            `re-anchored ${reanchored.moved.length}/${comments.length} inline comment(s) that missed the diff` +
+              (findingDetailsShown(ctx.toolState)
+                ? `:\n${formatReanchoredNote(reanchored.moved)}`
+                : ""),
           );
         }
+      }
+
+      // a comment that cites a finding the change did not introduce names the backlog: under a
+      // `details` that keeps the backlog counted it is not posted, and the body counts it
+      const counted = findingDetailsShown(ctx.toolState)
+        ? []
+        : backlogComments(inlineComments, delta);
+      if (counted.length > 0) {
+        inlineComments = inlineComments.filter((c) => !counted.includes(c));
+        log.info(
+          `» review: ${counted.length} inline comment(s) cite a finding this pull request did not introduce — counted, not posted`,
+        );
+        const note =
+          `\n\n---\n\n**Note:** ${counted.length} inline comment(s) about findings this pull request ` +
+          `did not introduce are counted, not posted. ${COUNTS_ONLY_NOTE}`;
+        body = body ? body + note : note.replace(/^\n\n/, "");
       }
 
       // after re-anchoring, so a finding is audited at the line it will post at.
@@ -1146,7 +1220,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         for (const { kind } of classified.comments) {
           if (kind.kind === "judgement" && kind.unknownFindingId) {
             log.info(
-              `» review: finding_id ${kind.unknownFindingId} is not an introduced finding — posting that comment as a review judgement`,
+              `» review: finding_id ${findingDetailsShown(ctx.toolState) ? `${kind.unknownFindingId} ` : ""}is not an introduced finding — posting that comment as a review judgement`,
             );
           }
         }
@@ -1344,7 +1418,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // drop is visible and the agent can re-anchor on retry.
       droppedComments = [...sent.dropped, ...droppedComments];
       if (droppedComments.length > 0) {
-        const note = formatDroppedCommentsNote(droppedComments);
+        const note = formatDroppedCommentsNote(droppedComments, findingDetailsShown(ctx.toolState));
         body = body ? body + note : note.replace(/^\n\n/, "");
       }
       // Unlike a DROPPED comment — which the agent must see in order to
@@ -1492,6 +1566,25 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           reason: "all inline comments were invalid — nothing to post",
           droppedComments,
         };
+      }
+
+      // `details: counts` names no finding, the ones this pull request introduced included: the
+      // review counts its comments in a body of the engine's own and posts none of them. The
+      // verdict stands; only what a person reads changes.
+      if (disclosureOf(ctx.toolState) === "none" && (body || params.comments?.length)) {
+        const posted = params.comments ?? [];
+        body = countedReviewBody({
+          comments: posted.length,
+          blocking: posted.filter((c) => claimsBlockingSeverity(c.body)).length,
+          delta,
+          gatePasses: delta
+            ? deltaVerdict(delta, ctx.payload.requiredControls ?? []).pass
+            : undefined,
+        });
+        log.info(
+          `» review: ${posted.length} inline comment(s) counted, not posted (\`details: counts\`)`,
+        );
+        params.comments = [];
       }
 
       // How much of the diff was actually read before this submission. Recorded

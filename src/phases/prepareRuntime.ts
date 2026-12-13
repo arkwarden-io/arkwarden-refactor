@@ -145,16 +145,22 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
     collaboratorPermission,
   );
   toolState.model = payload.model;
-  // what the run's annotations, job summary and log show of its findings: under `details: auto`
-  // counts only on a public repository or one whose visibility nobody states; `counts` always
-  // counts and `full` always names them
+  // what the run's annotations, job summary, log and review show of its findings (`details`):
+  // under `auto` a public repository, or one whose visibility nobody states, names only what a
+  // base comparison shows the pull request introduced; `counts` always counts and `full` always
+  // names them
   const visibility = resolveRepositoryVisibility({
     eventPath: liveEnv().GITHUB_EVENT_PATH,
     repository: runContext.repo.data,
   });
-  if (!decideFindingDetails(toolState, visibility, payload.details)) {
+  const disclosure = decideFindingDetails(toolState, visibility, payload.details);
+  if (disclosure !== "all") {
+    const what =
+      disclosure === "introduced"
+        ? "named only where a base comparison shows the pull request introduced them, counted elsewhere"
+        : "counted, not named";
     log.info(
-      `» findings: counted, not listed, in annotations, the job summary and the log (${visibility ?? "unknown"} repository, \`details: ${payload.details}\`; \`details: full\` lists them)`,
+      `» findings: ${what} in annotations, the job summary, the log and the review (${visibility ?? "unknown"} repository, \`details: ${payload.details}\`; \`details: full\` lists them)`,
     );
   }
   // an ${IMPORT_HANDOFF_LABEL} is verified against GitHub and the checkout before anything else

@@ -510,6 +510,8 @@ export {
   countsOnlyNote,
   FINDING_DETAILS,
   type FindingDetails,
+  type FindingDisclosure,
+  findingDisclosure,
   parseVisibility,
   type RepositoryVisibility,
   showsFindingDetails,

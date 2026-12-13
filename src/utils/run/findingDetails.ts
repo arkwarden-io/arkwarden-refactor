@@ -4,10 +4,12 @@
  * `showsFindingDetails` (`#app/host/visibility`), which `arkwarden assess --report-to` applies too.
  *
  * Under `details: auto` (the default), on a public repository (or one whose visibility the event
- * does not state), the annotations, the scan delta in the job summary and the log lines the engine
- * writes count findings without naming them; `details: counts` counts them whatever the
- * visibility, and `details: full` names them whatever the visibility. The `findings-*` outputs, the
- * gate, the SARIF file and the Cloud report are the same either way.
+ * does not state), the findings a base comparison shows the pull request introduced are named in
+ * the annotations, the scan delta in the job summary and the review, and everything else (the
+ * backlog, suppressions and skips, waivers, the Assess report, the dashboard and the engine's log)
+ * is counted. `details: counts` counts them all whatever the visibility, the introduced ones too,
+ * and `details: full` names them all whatever the visibility. The `findings-*` outputs, the gate,
+ * the SARIF file and the Cloud report are the same either way.
  *
  * The decision is made once, at the start of the run, and held on the tool state
  * (`ToolState.findingDetails`): a tool state that never had it decided names no finding.
@@ -19,10 +21,11 @@ import {
   type Concern,
   countsOnlyNote,
   type FindingDetails,
+  type FindingDisclosure,
+  findingDisclosure,
   parseVisibility,
   type RepositoryVisibility,
   type ScanContext,
-  showsFindingDetails,
 } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
@@ -76,20 +79,36 @@ export function resolveRepositoryVisibility(input: {
   return visibilityOfRepository(input.repository);
 }
 
-/** Decide, once per run, whether the run's human-readable surfaces may name findings. */
+/** Decide, once per run, which findings the run's human-readable surfaces may name. */
 export function decideFindingDetails(
   toolState: ToolState,
   visibility: RepositoryVisibility | undefined,
   details: FindingDetails,
-): boolean {
-  const shown = showsFindingDetails(visibility, details);
-  toolState.findingDetails = shown;
-  return shown;
+): FindingDisclosure {
+  const disclosure = findingDisclosure(visibility, details);
+  toolState.findingDetails = disclosure;
+  return disclosure;
 }
 
-/** Whether this run's annotations, job summary and log may name findings. */
+/** What this run may name; a tool state that never decided names nothing. */
+export function disclosureOf(toolState: Pick<ToolState, "findingDetails">): FindingDisclosure {
+  return toolState.findingDetails ?? "none";
+}
+
+/**
+ * Whether this run's surfaces may name every finding, the backlog included: the annotations of a
+ * run with no base comparison, the job summary, the log, the Assess report and the dashboard.
+ */
 export function findingDetailsShown(toolState: Pick<ToolState, "findingDetails">): boolean {
-  return toolState.findingDetails === true;
+  return disclosureOf(toolState) === "all";
+}
+
+/**
+ * Whether this run may name the findings a base comparison shows the change introduced: in the
+ * annotations of a compared run, the scan delta table and the review.
+ */
+export function introducedDetailsShown(toolState: Pick<ToolState, "findingDetails">): boolean {
+  return disclosureOf(toolState) !== "none";
 }
 
 /**
@@ -107,16 +126,18 @@ export function scanContextOf(
 }
 
 /**
- * The findings' annotations: one per finding with its file and line when details are shown;
+ * The findings' annotations: one per finding with its file and line when they may be named;
  * otherwise one annotation that counts them, an error when any fails the gate. Nothing when
- * there is nothing to report.
+ * there is nothing to report. `introduced`: the judged findings are the ones a base comparison
+ * shows the change introduced, which `details: auto` names on a public repository too.
  */
 export function emitFindingAnnotations(
   toolState: Pick<ToolState, "findingDetails">,
   judged: Concern[],
   gatingIds: ReadonlySet<string>,
+  introduced = false,
 ): void {
-  if (findingDetailsShown(toolState)) {
+  if (introduced ? introducedDetailsShown(toolState) : findingDetailsShown(toolState)) {
     for (const a of buildFindingAnnotations(judged, gatingIds)) {
       const props = { title: a.title, file: a.file, startLine: a.startLine };
       if (a.level === "error") core.error(a.message, props);
