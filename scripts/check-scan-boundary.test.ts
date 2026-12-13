@@ -95,8 +95,15 @@ describe("the scan's public API", () => {
     shared: ["src/util/log.ts"],
     sandbox: ["src/sandbox/run.ts"],
   };
+  // an agent file that uses the shared and sandbox exemptions, so a case about something else
+  // does not also report them unused
+  const exemptUser = {
+    "src/agent/exempt.ts":
+      'import { log } from "#app/util/log";\nimport { run } from "#app/sandbox/run";',
+  };
+  const noExemptions: ScanBoundaryConfig = { ...apiConfig, shared: [], sandbox: [] };
   const problemsOf = (sources: Record<string, string>, config = apiConfig) =>
-    checkScanBoundary(apiGraph, config, sources).problems;
+    checkScanBoundary(apiGraph, config, { ...exemptUser, ...sources }).problems;
 
   it("passes an agent file that reaches scan code through the index, shared helpers and the sandbox", () => {
     const sources = {
@@ -222,14 +229,37 @@ describe("the scan's public API", () => {
 
   it("fails on a shared or sandbox file that is not scan code", () => {
     expect(
-      problemsOf(
-        {},
+      checkScanBoundary(
+        apiGraph,
         { ...apiConfig, shared: ["src/util/gone.ts"], sandbox: ["src/sandbox/gone.ts"] },
-      ),
+        {},
+      ).problems,
     ).toEqual([
       "shared file is not scan code, remove it: src/util/gone.ts",
       "sandbox file is not scan code, remove it: src/sandbox/gone.ts",
     ]);
+  });
+
+  it("fails on a shared or sandbox file that no agent file imports directly", () => {
+    // the exemption lets agent code import the file around the index: one nothing needs is a
+    // hole kept open for nothing
+    expect(
+      checkScanBoundary(apiGraph, apiConfig, {
+        "src/agent/user.ts": 'import { scan } from "#app/scan/index";',
+      }).problems,
+    ).toEqual([
+      "shared file no agent file imports, remove it: src/util/log.ts",
+      "sandbox file no agent file imports, remove it: src/sandbox/run.ts",
+    ]);
+    // scan code importing it does not count, a type-only import or a mock by agent code does
+    expect(
+      checkScanBoundary(apiGraph, apiConfig, {
+        "src/scan/helper.ts": 'import { log } from "#app/util/log";',
+        "src/agent/user.ts": 'import type { Log } from "#app/util/log";',
+        "src/agent/user.test.ts":
+          'import { tool } from "#app/agent/tool";\nvi.mock("#app/sandbox/run", () => ({}));',
+      }).problems,
+    ).toEqual([]);
   });
 
   it("holds the files under test/ to the index like agent tests, helpers included", () => {
@@ -246,7 +276,7 @@ describe("the scan's public API", () => {
         'import { helper } from "#app/scan/index";',
         'import { fixture } from "./fixtures.ts";',
       ].join("\n");
-      const result = checkScanBoundary(apiGraph, apiConfig, { [file]: through });
+      const result = checkScanBoundary(apiGraph, noExemptions, { [file]: through });
       expect(result.problems).toEqual([]);
       expect(result.agentFiles).toEqual([file]);
     }
@@ -259,7 +289,7 @@ describe("the scan's public API", () => {
       'import { fixture } from "./fixtures.ts";',
     ].join("\n");
     const sources = { "test/eval/harness.ts": only, "test/eval/accuracy.test.ts": only };
-    const result = checkScanBoundary(apiGraph, apiConfig, sources);
+    const result = checkScanBoundary(apiGraph, noExemptions, sources);
     expect(result.problems).toEqual([]);
     expect(result.agentFiles).toEqual([]);
   });
@@ -290,7 +320,7 @@ describe("the scan's public API", () => {
       "test/eval/harness.ts": 'import { helper } from "#app/scan/helper";',
       "test/eval/accuracy.test.ts": 'import { capture } from "./harness.ts";',
     };
-    const result = checkScanBoundary(apiGraph, apiConfig, sources);
+    const result = checkScanBoundary(apiGraph, noExemptions, sources);
     expect(result.problems).toEqual([]);
     expect(result.agentFiles).toEqual([]);
   });

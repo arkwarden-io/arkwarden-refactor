@@ -50,7 +50,8 @@
  *   - an agent file's import of a scan file that is not the index, shared or
  *     sandbox, and is not an allowed mock,
  *   - an allowed mock that no longer exists (the list only shrinks),
- *   - a shared or sandbox file that is not scan code.
+ *   - a shared or sandbox file that is not scan code,
+ *   - a shared or sandbox file no agent file imports (type-only imports and mocks count).
  *
  * The graph is esbuild's metafile, as in `check-entrypoint-imports.ts`: the scan
  * code is what the seeds reach at runtime. Only files under `src/` are nodes:
@@ -331,10 +332,12 @@ export function checkScanBoundary(
     }
   }
   const agentFiles = [...agent].sort(compareText);
+  const usedDirect = new Set<string>();
   for (const file of agentFiles) {
     const source = sources[file]!;
     const around = new Set<string>();
     for (const use of importUses(file, source)) {
+      if (shared.has(use.file) || sandbox.has(use.file)) usedDirect.add(use.file);
       if (!scan.has(use.file) || direct(use.file)) continue;
       const edge = `${file} -> ${use.file}`;
       if (use.mock && allowedMocks.has(edge)) usedMocks.add(edge);
@@ -347,6 +350,18 @@ export function checkScanBoundary(
   for (const edge of [...allowedMocks].sort(compareText)) {
     if (!usedMocks.has(edge))
       problems.push(`allowed agent mock no longer exists, remove it: ${edge}`);
+  }
+  // An exemption lets agent code import a scan file around the index; one no agent file uses
+  // would let the next one do so unchecked.
+  for (const [list, files] of [
+    ["shared", shared],
+    ["sandbox", sandbox],
+  ] as const) {
+    for (const file of [...files].sort(compareText)) {
+      if (scan.has(file) && !usedDirect.has(file)) {
+        problems.push(`${list} file no agent file imports, remove it: ${file}`);
+      }
+    }
   }
 
   const testEdges = new Set<string>();
