@@ -44,6 +44,7 @@ pnpm install --frozen-lockfile
    ```bash
    pnpm typecheck         # strict TypeScript (exactOptionalPropertyTypes is on)
    pnpm check:entrypoints # stdlib-only guard for the GHA entrypoints (see below)
+   pnpm check:scan-boundary # scanner code imports no agent code; listed files use src/scan/index.ts
    pnpm test              # vitest
    ```
 

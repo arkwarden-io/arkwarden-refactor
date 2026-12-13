@@ -6,9 +6,9 @@ import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import { gitExec } from "#app/utils/gitExec";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 
 /**
  * The narrow context the push-time guardrails read: the payload (allow-lists,

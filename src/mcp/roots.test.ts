@@ -8,9 +8,9 @@ import {
   discoverTerraformRoots,
   groupFilesByDir,
   isRootModuleHcl,
-  TerraformRootsTool,
 } from "#app/mcp/roots";
 import type { ToolContext } from "#app/mcp/server";
+import { TerraformRootsTool } from "#app/mcp/terraform/tools/roots";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
 describe("isRootModuleHcl", () => {

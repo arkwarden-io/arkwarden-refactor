@@ -4,10 +4,11 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { completeRange, fetchCommit, hasCommit, mergeBaseOf } from "#app/mcp/terraform/baseHistory";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
-import { annotateConcerns } from "#app/mcp/terraform/concernResult";
 import { checkOutDetached, relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
+import type { PlanFile } from "#app/mcp/terraform/plan";
+import { annotateConcerns, inChangedFiles } from "#app/mcp/terraform/reportedConcerns";
 import { coverageGaps, ranSet } from "#app/mcp/terraform/scanCoverage";
 import {
   computeScanDelta,
@@ -23,10 +24,9 @@ import {
   initFailures,
   type RunScannersOptions,
 } from "#app/mcp/terraform/scanners";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
 import {
   applySuppressionReview,
   reviewScannerSuppressions,
@@ -37,7 +37,6 @@ import {
   inlineDirectivesOf,
   type Suppression,
 } from "#app/mcp/terraform/suppressions";
-import { inChangedFiles, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { scopeFor, treeLayout } from "#app/mcp/terraform/treeLayout";
 import {
   type Concern,
@@ -49,12 +48,53 @@ import {
 import { log } from "#app/utils/cli";
 import { unreadableGateConfigReason } from "#app/utils/config/baseRefConfig";
 import { gateBase } from "#app/utils/config/gateBaseRef";
+import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { runnerEnv } from "#app/utils/processEnv";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
+/** The scanner entry points a scan runs through; tests pass doubles. */
+export interface ScanScanners {
+  runScannersCached: typeof runScannersCached;
+  changedTerraformFiles: typeof changedTerraformFiles;
+}
+
 const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
+
+/**
+ * What the gate scan reads from the run: its settings, its temporary directory,
+ * and the plan the workflow supplied. The host reads that plan once for the run
+ * and passes it in here, so every scan judges the same one; without it the scan
+ * reads the plan itself (`readSuppliedPlan`).
+ */
+export type GateScanContext = Pick<LocalToolContext, "payload" | "tmpdir"> & {
+  suppliedPlan?: () => PlanFile | undefined;
+};
+
+/**
+ * What the findings gate's scan found, for the host to record ({@link scanGate}).
+ * Each field is set in the order listed, and one the scan did not reach (it
+ * failed first) is absent:
+ *
+ *   - `delta`: a reviewed pull request's delta against its base; absent on
+ *     every other run, and when the base could not be scanned.
+ *   - `baseline`: the findings baseline, resolved with the scan from the tree
+ *     and git state as invoked.
+ *   - `lineage`: each concern's lineage key (`lineage.ts`), by concern id.
+ *   - `resolved`: the baseline file's resolved ledger.
+ *   - `concerns`: the gate's concern set, at the configured threshold and scope.
+ *   - `coverage`: what the scan could not look at (`scanCoverage.ts`).
+ *   - `inconclusive`: set only when the scan failed: why the gate judged nothing.
+ */
+export interface GateScanResult {
+  delta?: GateDelta;
+  baseline?: { keys: Set<string> | null; note?: string };
+  lineage?: Map<string, string>;
+  resolved?: Map<string, string>;
+  concerns?: Concern[];
+  coverage?: { gaps: string[] };
+  inconclusive?: string[];
+}
 
 /**
  * The findings gate's scan. Run by the engine, not the agent, before the agent
@@ -76,7 +116,7 @@ const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
  * unset, which is how a workflow tells "not scanned" from "scanned clean".
  */
 export async function runGateScan(
-  ctx: LocalToolContext,
+  ctx: GateScanContext,
   scanners: ScanScanners = realScanners,
 ): Promise<Concern[] | undefined> {
   return (await gateScanOf(ctx, scanners))?.head;
@@ -84,7 +124,7 @@ export async function runGateScan(
 
 /** {@link runGateScan} with what the scan could not look at (`scanCoverage.ts`). */
 async function gateScanOf(
-  ctx: LocalToolContext,
+  ctx: GateScanContext,
   scanners: ScanScanners,
 ): Promise<{ head: Concern[]; gaps: string[] } | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
@@ -110,7 +150,7 @@ async function gateScanOf(
 const reviewedConcern = (c: Concern): boolean => isReviewedTerraformFile(c.location.file);
 
 /** the changed-file set a `scan_scope: diff` run keeps; null = everything. */
-function diffScope(ctx: LocalToolContext, cwd: string, scanners: ScanScanners): Set<string> | null {
+function diffScope(ctx: GateScanContext, cwd: string, scanners: ScanScanners): Set<string> | null {
   return (ctx.payload.scanScope ?? "full") === "diff" ? scanners.changedTerraformFiles(cwd) : null;
 }
 
@@ -119,7 +159,7 @@ function diffScope(ctx: LocalToolContext, cwd: string, scanners: ScanScanners): 
  * `scope` limits it to those directories (`scopeFor`).
  */
 async function scanTree(
-  ctx: LocalToolContext,
+  ctx: GateScanContext,
   cwd: string,
   changed: Set<string> | null,
   scanners: ScanScanners,
@@ -144,7 +184,7 @@ async function scanTree(
     // without it, the base would have no plan findings and every create in the plan would count
     // as introduced by the PR, pre-existing advisory convention misses included. A resource the
     // base lacks, or whose name it wrote as a literal, maps to nothing there: introduced.
-    plan: suppliedPlanFor(ctx),
+    plan: ctx.suppliedPlan ? ctx.suppliedPlan() : readSuppliedPlan(ctx),
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
   };
@@ -265,7 +305,7 @@ function changedSince(cwd: string, mergeBase: string): string[] | null {
  * the review reports or the gate judges — only how long it takes. Undefined
  * (the whole tree) when the change cannot be attributed.
  */
-function reviewScope(ctx: LocalToolContext, cwd: string, base: BaseCheckout): string[] | undefined {
+function reviewScope(ctx: GateScanContext, cwd: string, base: BaseCheckout): string[] | undefined {
   const changed = changedSince(cwd, base.mergeBase);
   if (!changed) return undefined;
   const head = treeLayout(cwd, ctx.payload.varFiles);
@@ -288,7 +328,7 @@ function reviewScope(ctx: LocalToolContext, cwd: string, base: BaseCheckout): st
  * or scanned: the run then gates every finding, as a run without one always has.
  */
 async function reviewScans(
-  ctx: LocalToolContext,
+  ctx: GateScanContext,
   pr: Pick<PullRequestRunContext, "baseSha" | "headSha">,
   scanners: ScanScanners,
 ): Promise<{ head: Concern[]; delta?: GateDelta; gaps: string[] } | undefined> {
@@ -396,7 +436,7 @@ async function reviewScans(
  * gate's threshold and the repository's suppressions applied.
  */
 async function secretsOf(
-  ctx: LocalToolContext,
+  ctx: GateScanContext,
   cwd: string,
   base: BaseCheckout | undefined,
   gaps: string[],
@@ -471,57 +511,58 @@ function deltaOf(cwd: string, base: BaseCheckout, head: Concern[], baseConcerns:
 }
 
 /**
- * Record the gate scan on the session. A failure leaves `gateConcerns` unset and
- * marks the gate inconclusive (`gateInconclusive`) — never a pass — and must not
+ * The findings gate's scan, with what it found ({@link GateScanResult}) for the
+ * host to record. Undefined when the checkout has no Terraform. A failure is
+ * returned as `inconclusive` (never a pass, and no `concerns`) and must not
  * stop the run.
  *
  * With `review`, the run reviews that pull request: the base is scanned too and
  * the gate then judges only the findings the PR introduced.
  */
-export async function captureGateScan(
-  ctx: LocalToolContext,
+export async function scanGate(
+  ctx: GateScanContext,
   scanners: ScanScanners = realScanners,
   review?: Pick<PullRequestRunContext, "baseSha" | "headSha">,
-): Promise<void> {
+): Promise<GateScanResult | undefined> {
   const checkout = ctx.payload.cwd ?? process.cwd();
   const before = initArtefacts(checkout);
   try {
-    await captureGateScanInner(ctx, scanners, review);
+    return await scanGateInner(ctx, scanners, review);
   } finally {
     removeNewInitArtefacts(checkout, before, "findings gate");
   }
 }
 
-async function captureGateScanInner(
-  ctx: LocalToolContext,
+async function scanGateInner(
+  ctx: GateScanContext,
   scanners: ScanScanners,
   review: Pick<PullRequestRunContext, "baseSha" | "headSha"> | undefined,
-): Promise<void> {
+): Promise<GateScanResult | undefined> {
+  const result: GateScanResult = {};
   try {
     // a review scans its base too, and the gate then judges only what the PR
     // introduced
     const scanned: { head: Concern[]; delta?: GateDelta; gaps: string[] } | undefined = review
       ? await reviewScans(ctx, review, scanners)
       : await gateScanOf(ctx, scanners);
-    if (!scanned) return;
+    if (!scanned) return undefined;
     const concerns = scanned.head;
-    if (scanned.delta) scanSessionOf(ctx.toolState).gateDelta = scanned.delta;
-    const session = scanSessionOf(ctx.toolState);
+    if (scanned.delta) result.delta = scanned.delta;
     // the baseline is part of the verdict, so it is resolved NOW too — from the
     // tree and git state as invoked, before the agent can change either.
-    session.gateBaseline = loadBaselineForRun(
+    result.baseline = loadBaselineForRun(
       runnerEnv.GITHUB_WORKSPACE ?? ctx.payload.cwd ?? process.cwd(),
     );
     const cwd = ctx.payload.cwd ?? process.cwd();
     const lineageOf = lineageResolver(repoFileReader(cwd));
-    session.gateLineage = new Map(concerns.map((c) => [c.id, lineageOf(c)]));
-    session.gateResolved = loadResolvedLedger(cwd);
-    session.gateConcerns = concerns;
+    result.lineage = new Map(concerns.map((c) => [c.id, lineageOf(c)]));
+    result.resolved = loadResolvedLedger(cwd);
+    result.concerns = concerns;
     // gate settings that fell back to the defaults for want of a readable base are not the
     // repo's own: what the scan judged against is unknown, so a pass cannot stand.
     const configGap = unreadableGateConfigReason(cwd, gateBase());
     const gaps = configGap ? [...scanned.gaps, configGap] : scanned.gaps;
-    session.gateCoverage = { gaps };
+    result.coverage = { gaps };
     if (gaps.length > 0) {
       log.warning(
         `» findings gate: the scan did not cover everything, so a passing gate is inconclusive — ${gaps.join("; ")}`,
@@ -533,9 +574,10 @@ async function captureGateScanInner(
     // a gate that crashed has not judged anything: it is inconclusive, never a pass and
     // never "not evaluated", so block_on_inconclusive stops the step and the report says so.
     const reason = error instanceof Error ? error.message : String(error);
-    scanSessionOf(ctx.toolState).gateInconclusive = [`findings scan failed: ${reason}`];
+    result.inconclusive = [`findings scan failed: ${reason}`];
     log.warning(`» findings gate: scan failed, so findings-gate is inconclusive — ${reason}`);
   }
+  return result;
 }
 
 /**
@@ -545,7 +587,7 @@ async function captureGateScanInner(
  * Active concerns only.
  */
 export async function scanForProof(
-  ctx: LocalToolContext,
+  ctx: GateScanContext,
   cwd: string,
   files?: string[],
   scanners: ScanScanners = realScanners,

@@ -2,8 +2,6 @@ import { type } from "arktype";
 import { REMEDIATE_AND_REFACTOR_MODE, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
-import { checkOutDetached } from "#app/mcp/terraform/gitScope";
-import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { attributePair } from "#app/mcp/terraform/refactor/attribution";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
@@ -17,12 +15,21 @@ import {
   resolveBaseSha,
   workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
-import { initFailedRoots, initFailures, scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { proofTreeFingerprint, settledFingerprint } from "#app/mcp/terraform/treeFingerprint";
-import type { Concern, EquivalenceVerdict } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  checkOutDetached,
+  type EquivalenceVerdict,
+  initArtefacts,
+  initFailedRoots,
+  initFailures,
+  removeNewInitArtefacts,
+  resolveModuleCredentialEnv,
+  scanFmt,
+  scanValidate,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const TerraformEquivalenceCheckParams = type({});
 

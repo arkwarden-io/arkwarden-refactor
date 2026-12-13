@@ -18,7 +18,7 @@ import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
-import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import type { ToolState } from "#app/toolState";
 import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
@@ -248,7 +248,7 @@ vi.mock("#app/phases/reviewEntry", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/phases/reviewEntry")>()),
   runReviewWithoutAgent: vi.fn(async () => ({ success: true })),
 }));
-vi.mock("#app/mcp/terraform/gateScan", () => ({ captureGateScan: vi.fn(async () => {}) }));
+vi.mock("#app/mcp/terraform/gateScanSession", () => ({ captureGateScan: vi.fn(async () => {}) }));
 // Spread the real module: other package modules (e.g. sandbox's `$`/`spawn`)
 // import from this same specifier, so a factory that returns ONLY the stubbed
 // symbol would blank `resolveEnv` for the rest of the graph.

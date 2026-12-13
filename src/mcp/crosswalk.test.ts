@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   assertCrosswalkIntegrity,
   buildCrosswalkReport,
-  ComplianceCrosswalkTool,
   CROSSWALK_DIGEST,
   canonicalCrosswalkPayload,
   controlMatchTokens,
@@ -19,6 +18,7 @@ import {
 import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { canEmbedControlText, FRAMEWORKS } from "#app/mcp/frameworks";
 import type { ToolContext } from "#app/mcp/server";
+import { ComplianceCrosswalkTool } from "#app/mcp/terraform/tools/crosswalk";
 import type { Concern } from "#app/mcp/terraform/types";
 
 function concern(partial: Partial<Concern> = {}): Concern {

@@ -35,9 +35,11 @@
 import { type Dirent, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 import { ancestorsOf, SEAL_FAILED_STATUS, shSingleQuote, within } from "#app/mcp/sandboxSeal";
-import { FEDERATION_TOKEN_FILE_ENV } from "#app/utils/agent/federationEnv";
 
-/** Environment variables that hold the path of a credential file or directory. */
+/**
+ * Environment variables that hold the path of a credential file or directory. A host adds the
+ * ones its own tools read (`credentialCover`).
+ */
 export const CREDENTIAL_POINTER_VARS: readonly string[] = [
   // Google: the file `google-github-actions/auth` writes, and gcloud's own overrides
   "GOOGLE_APPLICATION_CREDENTIALS",
@@ -52,8 +54,6 @@ export const CREDENTIAL_POINTER_VARS: readonly string[] = [
   "AZURE_CONFIG_DIR",
   "AZURE_FEDERATED_TOKEN_FILE",
   "ARM_OIDC_TOKEN_FILE_PATH",
-  // Anthropic workload identity federation: the job's OIDC token the action keeps fresh
-  FEDERATION_TOKEN_FILE_ENV,
   // cluster, container, GitHub CLI, npm and Terraform client configs
   "KUBECONFIG",
   "DOCKER_CONFIG",
@@ -62,13 +62,6 @@ export const CREDENTIAL_POINTER_VARS: readonly string[] = [
   "NPM_CONFIG_GLOBALCONFIG",
   "TF_CLI_CONFIG_FILE",
 ];
-
-const POINTER_VAR = new Set(CREDENTIAL_POINTER_VARS);
-
-/** Is `name` an environment variable that points at a credential file the shell must not see? */
-export function isCredentialPointerName(name: string): boolean {
-  return POINTER_VAR.has(name.toUpperCase());
-}
 
 /** Base names of credential files, wherever in a workspace they sit. */
 const CREDENTIAL_FILE_NAMES: readonly RegExp[] = [
@@ -126,9 +119,9 @@ export function findCredentialFiles(roots: readonly string[], probe: Probe = dis
 }
 
 /** The paths the environment points at: each variable's value, `KUBECONFIG` as a `:` list. */
-export function credentialPointerPaths(env: NodeJS.ProcessEnv): string[] {
+function pointerPaths(env: NodeJS.ProcessEnv, pointers: readonly string[]): string[] {
   const out = new Set<string>();
-  for (const name of CREDENTIAL_POINTER_VARS) {
+  for (const name of pointers) {
     const value = env[name];
     if (!value) continue;
     for (const part of name === "KUBECONFIG" ? value.split(":") : [value]) {
@@ -163,27 +156,18 @@ export function resetCredentialRecord(): void {
   recorded = undefined;
 }
 
-/**
- * The commands, run as root inside the shell's namespace before the privilege drop, that
- * cover every credential file and directory (see the top of this file) so the shell reads an
- * empty file or directory instead. Run it after `homeSealCommands`, so the covers sit on top
- * of the home's own mounts. A path that does not exist is skipped, except one recorded at the
- * first launch: that one must still be where it was or be found elsewhere by its name, or
- * this throws, because the shell could have moved it.
- * One that exists and cannot be covered ends the launch with status 125. A directory that
- * holds or is a workspace is left alone (covering it would hide the checkout), like the
- * home's. `mount` is the absolute path of the mount program.
- */
-export function credentialHideCommands(
+/** `CredentialCover.credentialHideCommands` over `pointers`. */
+function hideCommands(
+  pointers: readonly string[],
   env: NodeJS.ProcessEnv,
   workspaces: readonly string[],
   mount: string,
-  probe: Probe = diskProbe,
+  probe: Probe,
 ): string {
   const roots = [...workspaces, ...(env.RUNNER_TEMP ? [env.RUNNER_TEMP] : [])];
   const spaces = workspaces.filter((ws) => ws && isAbsolute(ws)).map(normalize);
   const targets = new Map<string, { kind: Kind; id: string }>();
-  for (const path of [...credentialPointerPaths(env), ...findCredentialFiles(roots, probe)]) {
+  for (const path of [...pointerPaths(env, pointers), ...findCredentialFiles(roots, probe)]) {
     const found = inspect(path);
     if (!found) continue;
     if (found.kind === "dir" && spaces.some((ws) => within(ws, found.real))) continue;
@@ -228,4 +212,46 @@ export function credentialHideCommands(
     return `[ ! -e ${p} ] || ${cover} || { echo ${failed} >&2; exit ${SEAL_FAILED_STATUS}; };`;
   });
   return [...lineage, ...covers].join(" ");
+}
+
+/** The credential files of one sandbox: `CREDENTIAL_POINTER_VARS` and the host's own pointers. */
+export interface CredentialCover {
+  /** Is `name` a variable that points at a credential file the shell must not see? Matched whole and case-insensitively. */
+  isCredentialPointerName(name: string): boolean;
+  /** The paths the environment points at: each variable's value, `KUBECONFIG` as a `:` list. */
+  credentialPointerPaths(env: NodeJS.ProcessEnv): string[];
+  /**
+   * The commands, run as root inside the shell's namespace before the privilege drop, that
+   * cover every credential file and directory (see the top of this file) so the shell reads an
+   * empty file or directory instead. Run it after `homeSealCommands`, so the covers sit on top
+   * of the home's own mounts. A path that does not exist is skipped, except one recorded at the
+   * first launch: that one must still be where it was or be found elsewhere by its name, or
+   * this throws, because the shell could have moved it.
+   * One that exists and cannot be covered ends the launch with status 125. A directory that
+   * holds or is a workspace is left alone (covering it would hide the checkout), like the
+   * home's. `mount` is the absolute path of the mount program.
+   */
+  credentialHideCommands(
+    env: NodeJS.ProcessEnv,
+    workspaces: readonly string[],
+    mount: string,
+    probe?: Probe,
+  ): string;
+}
+
+/**
+ * The credential cover of a sandbox whose host adds `hostPointers`: the variables its own tools
+ * read a credential file's path from, which no generic list can know. They are read and hidden
+ * like `CREDENTIAL_POINTER_VARS`, after them. Required, so a host cannot leave them out by
+ * omission; the list is copied, so a later change to the caller's array changes nothing.
+ */
+export function credentialCover(hostPointers: readonly string[]): CredentialCover {
+  const pointers = [...CREDENTIAL_POINTER_VARS, ...hostPointers];
+  const pointerNames = new Set(pointers.map((name) => name.toUpperCase()));
+  return {
+    isCredentialPointerName: (name) => pointerNames.has(name.toUpperCase()),
+    credentialPointerPaths: (env) => pointerPaths(env, pointers),
+    credentialHideCommands: (env, workspaces, mount, probe = diskProbe) =>
+      hideCommands(pointers, env, workspaces, mount, probe),
+  };
 }

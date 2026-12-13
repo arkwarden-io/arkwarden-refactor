@@ -19,27 +19,21 @@
 import { FastMCP, type Tool } from "fastmcp";
 import { PRODUCT_SLUG } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
-import { TerraformAssessTool } from "#app/mcp/assess";
 import { buildLocalContext, type LocalMcpOptions } from "#app/mcp/buildLocalContext";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { ModuleExtractionCandidatesTool } from "#app/mcp/moduleExtraction";
-import {
-  ListModulesTool,
-  TerraformModuleGraphTool,
-  TerraformModuleInterfaceTool,
-} from "#app/mcp/modules";
 import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
-import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
-import { TerraformRootsTool } from "#app/mcp/roots";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import {
   ConsolidationCandidatesTool,
   DetectPlanDriftTool,
   InfracostDiffTool,
   IngestExternalFindingsTool,
+  ListModulesTool,
   NormalizationCandidatesTool,
   ReadFindingsTool,
   TerraformAdviseTool,
+  TerraformAssessTool,
   TerraformEmitCostTool,
   TerraformEmitEvidenceTool,
   TerraformEmitOscalTool,
@@ -50,11 +44,15 @@ import {
   TerraformFoldForEachTool,
   TerraformGenerateMovedTool,
   TerraformModuleDocsTool,
+  TerraformModuleGraphTool,
+  TerraformModuleInterfaceTool,
   TerraformModuleLookupTool,
   TerraformModuleSearchTool,
   TerraformPlanTool,
+  TerraformProviderSchemaTool,
   TerraformProviderUpgradeTool,
   TerraformQueryInventoryTool,
+  TerraformRootsTool,
   TerraformScanTool,
   TerraformStandardsReportTool,
   TerraformTagTool,

@@ -30,8 +30,8 @@ const { calls, dataDir } = vi.hoisted(() => ({
   dataDir: { path: `/tmp/iw-data-cfg-test-${process.pid}` },
 }));
 
-vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/agent/codexHome")>();
+vi.mock("#app/utils/setup/stateGuard", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/setup/stateGuard")>();
   return { ...actual, ARKWARDEN_DATA_DIR: dataDir.path };
 });
 

@@ -13,18 +13,10 @@ import {
   groupConcernsByRule,
   planBatches,
 } from "#app/mcp/terraform/decisions";
+import { annotateConcerns } from "#app/mcp/terraform/reportedConcerns";
 import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { type Suppression, suppressConcerns } from "#app/mcp/terraform/suppressions";
 import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
-import {
-  type Concern,
-  concernKeyOf,
-  dedupe,
-  isTerraformConcern,
-  SEVERITY_RANK,
-  type Severity,
-  sortConcerns,
-} from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, dedupe, type Severity } from "#app/mcp/terraform/types";
 import { recordConcernSites } from "#app/mcp/terraform/verifySites";
 
 export interface ConcernResult {
@@ -39,36 +31,6 @@ export interface ConcernResult {
   bySeverity: Record<string, number>;
   /** set only when `seedCaps` applied: what the caps held back of `active`. */
   capped?: Omit<SeedCapResult, "admitted">;
-}
-
-/**
- * The reported set: in-scope Terraform concerns ≥ threshold, sorted, with
- * suppressions annotated (not removed). Pure apart from reading the run's
- * suppression policy — no session state — so the findings gate can compute the
- * same set without touching the agent's verify baseline.
- */
-export function annotateConcerns(
-  rawConcerns: Concern[],
-  opts: {
-    cwd: string;
-    minRank: number;
-    inScope?: (c: Concern) => boolean;
-    /** which files count as Terraform; the fix loop's `isTerraformConcern` by default. */
-    isTerraform?: ((c: Concern) => boolean) | undefined;
-    /** which inline directives may suppress; all of them when absent. */
-    inlineAccepted?: ((directive: Suppression) => boolean) | undefined;
-  },
-): Concern[] {
-  const inScope = opts.inScope ?? (() => true);
-  return suppressConcerns(
-    sortConcerns(dedupe(rawConcerns))
-      .filter(opts.isTerraform ?? isTerraformConcern)
-      .filter(inScope)
-      .filter((c) => SEVERITY_RANK[c.severity] >= opts.minRank),
-    opts.cwd,
-    undefined,
-    opts.inlineAccepted,
-  );
 }
 
 /** The branch this run's PRs target, as `create_pull_request` resolves it: the

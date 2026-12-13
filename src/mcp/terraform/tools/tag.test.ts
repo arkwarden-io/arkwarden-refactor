@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { runTag, type TagRunners } from "#app/mcp/terraform/tools/tag";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 const sandbox = vi.hoisted(() => ({
   route: "host" as "sandbox" | "host" | "refused",

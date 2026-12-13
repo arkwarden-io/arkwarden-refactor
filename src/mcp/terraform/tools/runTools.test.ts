@@ -10,7 +10,7 @@ import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
 import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 // These suites prove the terraform tool orchestration is testable through the
 // injected runner/scanner seams alone — no `node:child_process` mock, no

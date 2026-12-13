@@ -1,8 +1,7 @@
 import { type } from "arktype";
 import type { BaseBranchContext } from "#app/mcp/baseBranch";
 import { resolveBaseBranch } from "#app/mcp/baseBranch";
-import { execute, tool, toolOk } from "#app/mcp/shared";
-import { skipResult } from "#app/mcp/terraform/types";
+import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { gitExecAsync } from "#app/utils/gitExec";
 import { parseDiffLines } from "#app/utils/unifiedDiff";

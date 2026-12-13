@@ -1,16 +1,20 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
 import { SARIF_FILE } from "#app/brand";
-import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
-import { execute, tool, toolOk } from "#app/mcp/shared";
-import { loadResolvedLedger } from "#app/mcp/terraform/baseline";
+import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
-import { buildSarifReport } from "#app/mcp/terraform/findings";
-import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { type Severity, skipResult } from "#app/mcp/terraform/types";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
+import {
+  buildSarifReport,
+  lineageResolver,
+  loadResolvedLedger,
+  repoFileReader,
+  runAssessmentPipeline,
+  type Severity,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 const TerraformEmitSarifParams = type({
@@ -41,7 +45,9 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // reported a coverage gap while the SARIF still filtered by the pre-check
       // scope — silently claiming Security-tab coverage of a language nothing had
       // scanned. Sharing the pipeline also puts this call on the scanner cache.
-      const { cwd, concerns, suppressed } = await runAssessmentPipeline(ctx, threshold);
+      const { cwd, concerns, suppressed } = await runAssessmentPipeline(ctx, threshold, () =>
+        suppliedPlanFor(ctx),
+      );
       const suppressedCount = suppressed.length;
       const report = buildSarifReport(concerns, {
         lineageOf: lineageResolver(repoFileReader(cwd)),

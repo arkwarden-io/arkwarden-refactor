@@ -78,14 +78,16 @@ function mkdirSync777(dir: string): void {
   chmodSync(dir, 0o777);
 }
 
-async function loadShell(): Promise<typeof import("#app/mcp/shell")> {
+type ShellModule = typeof import("#app/mcp/shell") & typeof import("#app/mcp/shellTool");
+
+async function loadShell(): Promise<ShellModule> {
   vi.resetModules();
   const network = await import("#app/mcp/shellNetwork");
   network.configureShellNetwork({ mode: "open", hosts: [] });
-  return await import("#app/mcp/shell");
+  return { ...(await import("#app/mcp/shell")), ...(await import("#app/mcp/shellTool")) };
 }
 
-async function runLs(shell: typeof import("#app/mcp/shell")): Promise<void> {
+async function runLs(shell: ShellModule): Promise<void> {
   const ctx = {
     payload: { shell: "restricted" },
     toolState: { backgroundProcesses: new Map() },

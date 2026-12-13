@@ -19,7 +19,7 @@ import { type Concern, type ScannerOutcome, skipped } from "#app/mcp/terraform/t
 import { log } from "#app/utils/cli";
 import { readFileAtBaseRef, resolveBaseCommitRef } from "#app/utils/config/baseRefRead";
 import { type GateBase, gateBase } from "#app/utils/config/gateBaseRef";
-import type { ResolvedToolSelection, ToolId } from "#app/utils/prompt/toolSelection";
+import type { ResolvedToolSelection, ToolId } from "#app/utils/config/toolSelection";
 
 /**
  * Suppressions the scanners apply themselves, judged against the target branch.

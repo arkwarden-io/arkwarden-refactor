@@ -20,7 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { shellEnv } from "#app/mcp/shellEnv";
+import { shellEnv } from "#app/mcp/sandboxHost";
 import { type Evidence, evidenceDir } from "../harness/evidence.ts";
 import {
   listingScript,

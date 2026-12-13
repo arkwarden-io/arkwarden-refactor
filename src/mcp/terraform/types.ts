@@ -1,37 +1,9 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { type } from "arktype";
-import { toolSkip } from "#app/mcp/shared";
 import type { IacLanguage } from "#app/mcp/terraform/iacLanguages";
 import type { EgressIsolation } from "#app/mcp/terraform/scannerNetns";
 import { SEVERITIES, type Severity } from "#app/mcp/terraform/severities";
-
-/**
- * A degrade-green skip result carrying the structured envelope
- * (`ok: false` + machine `code` + human `detail`) PLUS the legacy alias the tool
- * returned before it converged on the envelope — `ran`/`found` and
- * `skipped_reason`/`reason` — so existing prompt + test contracts keep working.
- * Additive, never breaking. `extra` folds in any tool-specific fields (e.g.
- * read_findings' empty `concerns`/`groups`).
- */
-export function skipResult(
-  code: string,
-  detail: string,
-  opts: {
-    key?: "ran" | "found";
-    reasonKey?: "skipped_reason" | "reason";
-    extra?: Record<string, any>;
-  } = {},
-): Record<string, any> {
-  const key = opts.key ?? "ran";
-  const reasonKey = opts.reasonKey ?? "skipped_reason";
-  return {
-    ...toolSkip(code, detail),
-    [key]: false,
-    [reasonKey]: detail,
-    ...(opts.extra ?? {}),
-  };
-}
 
 /**
  * Internal "concern" model — the Remediator's ground truth for "what is not

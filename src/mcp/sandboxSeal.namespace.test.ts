@@ -19,7 +19,7 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { shellEnv } from "#app/mcp/shellEnv";
+import { shellEnv } from "#app/mcp/sandboxHost";
 import { findTrustedBinary } from "#app/utils/trustedBinary";
 
 /** can this machine start the real sandbox: `sudo -n unshare` with the privilege drop? */

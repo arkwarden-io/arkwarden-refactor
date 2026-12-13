@@ -64,6 +64,7 @@ import {
 } from "#app/mcp/suggestionProver";
 import { deltaVerdict } from "#app/mcp/terraform/deltaSummary";
 import { scanForProof } from "#app/mcp/terraform/gateScan";
+import { gateScanContext } from "#app/mcp/terraform/gateScanSession";
 import { renderReviewDiagram } from "#app/mcp/terraform/reviewDiagram";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -1409,7 +1410,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             prove: (candidates) =>
               proveSuggestions(
                 { repoCwd: process.cwd(), tmpdir: ctx.tmpdir, candidates },
-                { scan: (cwd, files) => scanForProof(ctx, cwd, files) },
+                { scan: (cwd, files) => scanForProof(gateScanContext(ctx), cwd, files) },
               ),
             reply: async (commentId, replyBody) => {
               await ctx.octokit.rest.pulls.createReplyForReviewComment({
@@ -1950,7 +1951,7 @@ async function proveReviewSuggestions(
   if (candidates.length === 0) return proofs;
   const results = await proveSuggestions(
     { repoCwd: process.cwd(), tmpdir: ctx.tmpdir, candidates },
-    { scan: (cwd, files) => scanForProof(ctx, cwd, files) },
+    { scan: (cwd, files) => scanForProof(gateScanContext(ctx), cwd, files) },
   );
   for (const r of results) {
     proofs.set(r.index, r);

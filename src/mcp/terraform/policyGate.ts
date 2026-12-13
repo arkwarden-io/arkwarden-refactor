@@ -31,7 +31,6 @@ import {
   conftestSelectsNamespaces,
   DEFAULT_POLICY_DIRS,
   namespaceArgs,
-  PLAN_JSON_NAMES,
   type PolicyResult,
   runConftest,
 } from "#app/mcp/policy";
@@ -45,6 +44,7 @@ import {
 } from "#app/mcp/terraform/hcl";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run } from "#app/mcp/terraform/subprocess";
+import { findWorkflowPlanJson } from "#app/mcp/terraform/suppliedPlan";
 import { log } from "#app/utils/cli";
 import {
   readFileAtBaseRef,
@@ -794,38 +794,6 @@ function resolveRepoPolicy(
       `the base ref has no Rego policy set — this change's ${head}/ applies once merged, not to ` +
         "the change that adds it.",
     );
-  }
-  return null;
-}
-
-/**
- * A plan JSON a workflow step left in the workspace. One COMMITTED to the
- * repository is refused: a PR could otherwise supply its own "plan" that passes
- * every rule, and the gate would judge that instead of the configuration.
- *
- * Compared case-insensitively, because on a Windows or macOS runner a committed
- * `Plan.json` IS `plan.json`. And when git cannot answer (no `.git`, a dubious-
- * ownership refusal) the file is refused too: "could not tell" is not "untracked".
- */
-export function findWorkflowPlanJson(cwd: string, notes: string[]): string | null {
-  const present = PLAN_JSON_NAMES.filter((name) => existsSync(join(cwd, name)));
-  if (present.length === 0) return null;
-  const listing = run("git", ["ls-files", "-z"], cwd);
-  if (listing.status !== 0) {
-    notes.push(
-      `${present.join(", ")} ignored — git could not say whether it is committed, and only a plan the workflow produced is judged`,
-    );
-    return null;
-  }
-  const tracked = new Set(listing.stdout.split("\0").map((p) => posix(p).toLowerCase()));
-  for (const name of present) {
-    if (tracked.has(name.toLowerCase())) {
-      notes.push(
-        `${name} is committed to the repository — ignored; only a plan the workflow produced is judged`,
-      );
-      continue;
-    }
-    return join(cwd, name);
   }
   return null;
 }

@@ -9,9 +9,9 @@
  * free of GitHub context. Only static scanners run unless `--trust-tree` says the directory is the
  * operator's own code (see `applyLocalTreeTrust`).
  *
- * This is a thin wrapper: the same `runAssessmentPipeline` on the same
- * `buildLocalContext` the stdio MCP server uses, so a local gate reports the
- * IDENTICAL posture as CI from the identical toolchain. No model, no GitHub,
+ * This is a thin wrapper: the same `runAssessmentPipeline`, with the same local
+ * scan settings (`localScanPayload`) the stdio MCP server uses, so a local gate
+ * reports the IDENTICAL posture as CI from the identical toolchain. No model, no GitHub,
  * and no writes unless `--write-baseline` asks for the one file it writes.
  *
  * **Exit codes are the product.** `posture` is a three-value word the pipeline
@@ -44,15 +44,15 @@ import {
   renderAssessmentMarkdown,
   runAssessmentPipeline,
 } from "#app/mcp/assess";
-import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { writeBaseline } from "#app/mcp/terraform/baseline";
+import { buildLocalScanContext } from "#app/mcp/terraform/scanContext";
 import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terraform/types";
+import { type ResolvedToolSelection, scannerToolId } from "#app/utils/config/toolSelection";
 import { setLogSink } from "#app/utils/log";
 import { liveEnv } from "#app/utils/processEnv";
-import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 /** the posture at (or above) which the command exits non-zero. */
 const FAIL_ON = ["action-required", "advisory", "never"] as const;
@@ -365,11 +365,9 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
   // with an empty catalogue and no reason for it.
   warnUnexpandableOrgSources(parsed["--module-catalogue"], "arkwarden assess");
 
-  const ctx = buildLocalContext({
+  const ctx = buildLocalScanContext({
     cwd,
-    severityThreshold: severityRaw,
     iacLanguages: parsed["--iac-languages"],
-    moduleCatalogue: parsed["--module-catalogue"],
     toolsEnabled: parsed["--tools-enabled"],
     toolsNetwork: parsed["--tools-network"],
   });

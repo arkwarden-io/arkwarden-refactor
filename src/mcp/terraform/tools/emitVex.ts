@@ -7,6 +7,7 @@ import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import type { Severity } from "#app/mcp/terraform/types";
 import {
   buildVexDocument,
@@ -43,7 +44,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       // the operator's threshold only: a threshold the model picks could drop real findings from an
       // artefact that is signed or committed as evidence
       const threshold: Severity = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
-      const { cwd, open } = await runAssessmentPipeline(ctx, threshold);
+      const { cwd, open } = await runAssessmentPipeline(ctx, threshold, () => suppliedPlanFor(ctx));
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard
       // as terraform_emit_evidence / terraform_emit_sarif).

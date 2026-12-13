@@ -46,7 +46,7 @@ jobs:
             ':(glob)src/mcp/localContext.ts' \
             ':(glob)src/utils/cli.ts' \
             ':(glob)src/utils/github/remediationCommand.ts' \
-            ':(glob)src/utils/prompt/toolSelection.ts' \
+            ':(glob)src/utils/config/toolSelection.ts' \
             ':(glob)fixtures/**' \
             ':(glob)test/eval/**' \
             ':(glob)package.json' \

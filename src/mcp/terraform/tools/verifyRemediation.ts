@@ -1,35 +1,38 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { externalProofs } from "#app/mcp/terraform/externalProof";
-import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
-import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
-import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
-import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
-import {
-  computeRegressions,
-  computeRemediationVerdict,
-  initFailures,
-  partitionByKey,
-  regressionIdsByKey,
-  runScanners,
-} from "#app/mcp/terraform/scanners";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import {
   proofTreeFingerprint,
   settledFingerprint,
   unfingerprintable,
 } from "#app/mcp/terraform/treeFingerprint";
-import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { type Concern, concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { fileReader, resolvedAtSite, siteOf, skipFileReader } from "#app/mcp/terraform/verifySites";
+import {
+  type Concern,
+  computeConfidence,
+  computeRegressions,
+  computeRemediationVerdict,
+  concernKeyOf,
+  declaredAddresses,
+  dedupe,
+  type ExternalFixProof,
+  initArtefacts,
+  initFailures,
+  partitionByKey,
+  regressionIdsByKey,
+  removeNewInitArtefacts,
+  resolveModuleCredentialEnv,
+  resolveToolSelection,
+  runScanners,
+  untrustedTreeReason,
+  unverifiableSources,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
-import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const TerraformVerifyRemediationParams = type({
   concern_ids: type.string

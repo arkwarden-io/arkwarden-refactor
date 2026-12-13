@@ -6,8 +6,9 @@ import { BASELINE_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
+import type { ScanScanners } from "#app/mcp/terraform/gateScan";
 import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
+import { runScan } from "#app/mcp/terraform/tools/scan";
 import {
   runVerifyRemediation,
   type VerifyScanners,
@@ -21,7 +22,7 @@ import {
   skipped,
 } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 const tempDirs: string[] = [];
 

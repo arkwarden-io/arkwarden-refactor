@@ -5,7 +5,7 @@ import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
@@ -22,12 +22,7 @@ import {
   summarizeActionInvocations,
 } from "#app/mcp/terraform/planDrift";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import {
-  SEVERITY_RANK,
-  SEVERITY_SCHEMA,
-  type Severity,
-  skipResult,
-} from "#app/mcp/terraform/types";
+import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 

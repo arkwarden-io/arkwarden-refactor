@@ -4,7 +4,7 @@ import {
   resolveToolSelection,
   scannerToolId,
   type ToolSelectionFlags,
-} from "#app/utils/prompt/toolSelection";
+} from "#app/utils/config/toolSelection";
 
 describe("parseToolSelection", () => {
   it("returns undefined for an unset / blank input", () => {

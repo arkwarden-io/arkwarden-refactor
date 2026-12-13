@@ -5,8 +5,8 @@ import { filterEnv } from "@arkwarden/core/secrets";
 import { spawn } from "@arkwarden/sandbox/subprocess";
 import type { ShellPermission } from "#app/external";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
+import { shellEnv } from "#app/mcp/sandboxHost";
 import { capOutput, runSandboxed } from "#app/mcp/shell";
-import { shellEnv } from "#app/mcp/shellEnv";
 import { log } from "#app/utils/cli";
 import { neutralisingLineWriter } from "#app/utils/log";
 

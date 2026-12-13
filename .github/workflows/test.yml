@@ -90,6 +90,11 @@ jobs:
             exit 1
           }
       - run: pnpm check:entrypoints
+      # The Terraform scanner code is to stand on its own. This fails on a runtime
+      # import from it into agent code that scripts/scan-boundary.json does not list
+      # (the list only shrinks, and is empty), and on a listed consumer that imports
+      # scanner code other than through src/scan/index.ts.
+      - run: pnpm check:scan-boundary
       # The translated README summaries must be re-reviewed when the README
       # changes (the release `verify` job runs this too, but a README edit
       # should fail on its own pull request), and the generated reference docs

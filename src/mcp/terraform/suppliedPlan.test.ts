@@ -4,16 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import type { ScanScanners } from "#app/mcp/terraform/gateScan";
 import { type NamingPolicy, parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
-import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
+import { runScan } from "#app/mcp/terraform/tools/scan";
 import {
   runVerifyRemediation,
   type VerifyScanners,
 } from "#app/mcp/terraform/tools/verifyRemediation";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
-import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 const dirs: string[] = [];
 const dir = (): string => {

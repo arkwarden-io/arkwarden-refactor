@@ -1,6 +1,7 @@
 import { setEnvAllowlist } from "@arkwarden/core/secrets";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isPublishCredentialName, shellEnv } from "#app/mcp/shellEnv";
+import { shellEnv } from "#app/mcp/sandboxHost";
+import { createShellEnv, isPublishCredentialName } from "#app/mcp/shellEnv";
 
 /** every GitHub and registry credential the shell must never see */
 const CREDENTIALS = [
@@ -139,6 +140,85 @@ describe("shellEnv credential documents", () => {
     vi.stubEnv("PATH", "/usr/bin");
     for (const mode of ["restricted", "inherit"] as const) {
       expect(shellEnv(mode), mode).not.toHaveProperty("VERTEX_SERVICE_ACCOUNT_JSON");
+    }
+  });
+});
+
+describe("createShellEnv", () => {
+  const FEDERATION = [
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "ANTHROPIC_SERVICE_ACCOUNT_ID",
+    "ANTHROPIC_WORKSPACE_ID",
+  ];
+
+  function stubHostVars(names: readonly string[]): void {
+    for (const name of names) vi.stubEnv(name, "canary-host-value");
+    vi.stubEnv("PATH", "/usr/bin");
+    vi.stubEnv("TF_IN_AUTOMATION", "1");
+    setEnvAllowlist(names.join("\n"));
+  }
+
+  it("drops the host's names and pointers in both modes, whatever their case, allow-listed or not", () => {
+    stubHostVars(["MY_AGENT_RULE", "MY_AGENT_TOKEN_PATH"]);
+    const env = createShellEnv({ names: ["my_agent_rule"], pointers: ["My_Agent_Token_Path"] });
+    for (const mode of ["restricted", "inherit"] as const) {
+      const got = env(mode);
+      expect(got, mode).not.toHaveProperty("MY_AGENT_RULE");
+      expect(got, mode).not.toHaveProperty("MY_AGENT_TOKEN_PATH");
+      expect(JSON.stringify(got)).not.toContain("canary-host-value");
+      expect(got.PATH).toBe("/usr/bin");
+    }
+    expect(env("inherit").TF_IN_AUTOMATION).toBe("1");
+  });
+
+  it("keeps what the host does not name: an empty host still drops every generic credential", () => {
+    stubAll();
+    stubHostVars(["MY_AGENT_RULE"]);
+    setEnvAllowlist([...CREDENTIALS, "MY_AGENT_RULE", "AWS_SHARED_CREDENTIALS_FILE"].join("\n"));
+    vi.stubEnv("AWS_SHARED_CREDENTIALS_FILE", "/work/creds");
+    const env = createShellEnv({ names: [], pointers: [] });
+    for (const mode of ["restricted", "inherit"] as const) {
+      const got = env(mode);
+      for (const name of CREDENTIALS) expect(got, `${mode} ${name}`).not.toHaveProperty(name);
+      expect(got, mode).not.toHaveProperty("AWS_SHARED_CREDENTIALS_FILE");
+      // a variable only the host knows is a credential is the host's to name
+      expect(got.MY_AGENT_RULE, mode).toBe("canary-host-value");
+    }
+  });
+
+  it("drops a host pointer that is not in `names`, and a name that is not a pointer", () => {
+    stubHostVars(["ONLY_A_NAME", "ONLY_A_POINTER"]);
+    const env = createShellEnv({ names: ["ONLY_A_NAME"], pointers: ["ONLY_A_POINTER"] });
+    expect(env("inherit")).not.toHaveProperty("ONLY_A_NAME");
+    expect(env("inherit")).not.toHaveProperty("ONLY_A_POINTER");
+  });
+
+  it("takes the host's lists as they were when it was made", () => {
+    stubHostVars(["MY_AGENT_RULE", "MY_AGENT_TOKEN_PATH"]);
+    const names = ["MY_AGENT_RULE"];
+    const pointers = ["MY_AGENT_TOKEN_PATH"];
+    const env = createShellEnv({ names, pointers });
+    names.length = 0;
+    pointers.length = 0;
+    expect(env("inherit")).not.toHaveProperty("MY_AGENT_RULE");
+    expect(env("inherit")).not.toHaveProperty("MY_AGENT_TOKEN_PATH");
+  });
+
+  it("is what this Action binds: its shellEnv drops exactly the federation variables on top", () => {
+    stubAll();
+    stubHostVars(FEDERATION);
+    setEnvAllowlist([...CREDENTIALS, ...FEDERATION].join("\n"));
+    const bound = createShellEnv({
+      names: FEDERATION,
+      pointers: ["ANTHROPIC_IDENTITY_TOKEN_FILE"],
+    });
+    const bare = createShellEnv({ names: [], pointers: [] });
+    for (const mode of ["restricted", "inherit"] as const) {
+      expect(shellEnv(mode), mode).toEqual(bound(mode));
+      const dropped = Object.keys(bare(mode)).filter((name) => !(name in shellEnv(mode)));
+      expect(dropped.sort(), mode).toEqual([...FEDERATION].sort());
     }
   });
 });

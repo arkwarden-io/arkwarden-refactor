@@ -18,7 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@arkwarden/core/errors";
 import { packageManagerBinDir } from "@arkwarden/core/packageManager";
-import { type } from "arktype";
+import { credentialHideCommands } from "#app/mcp/sandboxHost";
 import {
   actionRootDirs,
   configSealPaths,
@@ -37,9 +37,6 @@ import {
   writablePathDirs,
   writeToolOutputFile,
 } from "#app/mcp/sandboxSeal";
-import type { ToolContext } from "#app/mcp/server";
-import { execute, tool } from "#app/mcp/shared";
-import { shellEnv } from "#app/mcp/shellEnv";
 import { privateHomeDirs, privateHomeEnv, shellHomeEnv } from "#app/mcp/shellHome";
 import {
   announceOpenShellNetwork,
@@ -56,22 +53,11 @@ import {
   shellNetworkPolicy,
   shellProxyEnv,
 } from "#app/mcp/shellNetwork";
-import { credentialHideCommands } from "#app/mcp/workspaceCredentials";
 import { getTempDir, readTempDir } from "#app/utils/env";
 import { isolatedGitEnv } from "#app/utils/gitExec";
 import { log } from "#app/utils/log";
 import { isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
 import { TRUSTED_PATH, trustedBinary } from "#app/utils/trustedBinary";
-
-export const ShellParams = type({
-  command: "string",
-  "description?": "string",
-  "timeout?": type.number.describe(
-    "Timeout in MILLISECONDS (not seconds). Default 30000 (30s), min 1000 (smaller values are raised to 1s), max 120000 (2m). e.g. timeout: 90000 for 90 seconds; timeout: 180 is raised to 1000ms, not 180 seconds.",
-  ),
-  "working_directory?": "string",
-  "background?": "boolean",
-});
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MIN_TIMEOUT_MS = 1_000;
@@ -1150,7 +1136,8 @@ export function createCappedBuffer(limit: number) {
 const GIT_INVOCATION =
   /(?:^|\$\(|[\n\r;&|`({])\s*(?:(?:sudo|env|command|exec|nohup)\s+)*git(?:\s|$)/;
 
-function isGitCommand(command: string): boolean {
+/** Does `command` invoke `git` (see `GIT_INVOCATION`)? The agent's shell tool refuses those. */
+export function isGitCommand(command: string): boolean {
   return GIT_INVOCATION.test(command.trim());
 }
 
@@ -1187,94 +1174,43 @@ export function resolveShellWorkingDirectory(requested: string | undefined): str
   return real;
 }
 
-export function ShellTool(ctx: ToolContext) {
-  return tool({
-    name: "shell",
-    timeoutMs: 120_000,
-    description: `Execute shell commands securely. Environment is filtered to remove API keys and secrets. NOT for git: any command running \`git\` is refused here — use the git tool (and push_branch / git_fetch).
-
-Example: \`shell({ command: "pnpm test", description: "run the test suite" })\`.
-
-Use this tool to:
-- Run shell commands (ls, cat, grep, find, etc.)
-- Execute build tools (npm, pnpm, cargo, make, etc.)
-- Run tests and linters
-
-Network access is limited to an allow-list (the Terraform and OpenTofu registries, PyPI's file host, GitHub's download hosts such as codeload.github.com; not the npm or yarn registries) reached through a proxy; any other host is refused and logged, and the repo owner adds hosts to the repo config. github.com is not reachable from here, and neither is pypi.org, unless the workflow opted in: fetch a GitHub archive from codeload.github.com, and use the git and push tools for git. Do not try to route around it.
-
-Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is returned and the captured output is saved to a tempfile (path included in the response). Re-read the tempfile with cat/tail/grep when you need more.
-
-Do NOT use this tool for git commands — use the dedicated git tools instead.`,
-    parameters: ShellParams,
-    execute: execute(async (params) => {
-      if (isGitCommand(params.command)) {
-        throw new Error(
-          "git commands are not allowed in the shell tool. use the dedicated git tools instead:\n" +
-            "- git: local operations (status, log, diff, add, commit, checkout, merge, rebase, etc.)\n" +
-            "- push_branch: push to remote (handles authentication)\n" +
-            "- git_fetch: fetch from remote (handles authentication)\n" +
-            "- checkout_pr: check out PR branches",
-        );
-      }
-
-      const timeout = resolveShellTimeout(params.timeout);
-      const cwd = resolveShellWorkingDirectory(params.working_directory);
-      // "enabled" widens the command surface, not credential access: inherit
-      // still denies secret-bearing names, so no shell mode exposes a secret, and
-      // `shellEnv` also strips every GitHub and registry token by name.
-      const env = shellEnv(ctx.payload.shell === "enabled" ? "inherit" : "restricted");
-      const networkReady = prepareShellNetwork();
-      if (networkReady) await networkReady;
-
-      if (params.background) {
-        const tempDir = getTempDir();
-        const handle = `bg-${randomUUID().slice(0, 8)}`;
-        const outputPath = join(tempDir, `${handle}.log`);
-        const pidPath = join(tempDir, `${handle}.pid`);
-        const logFd = openSync(outputPath, "ax", 0o644);
-        let proc: ChildProcess;
-        try {
-          proc = spawnShell({
-            command: params.command,
-            env,
-            cwd,
-            stdio: ["ignore", logFd, logFd],
-          });
-        } finally {
-          closeSync(logFd);
-        }
-        if (!proc.pid) {
-          throw new Error("failed to start background process");
-        }
-        proc.unref();
-        writeFileSync(pidPath, `${proc.pid}\n`, { flag: "wx" });
-        ctx.toolState.backgroundProcesses.set(handle, {
-          pid: proc.pid,
-          outputPath,
-          pidPath,
-        });
-        return {
-          handle,
-          outputPath,
-          pidPath,
-          message: `started background process ${handle} (pid ${proc.pid})`,
-        };
-      }
-
-      const result = await runSandboxed({ command: params.command, env, cwd, timeout });
-      const trimmed = result.output.trim();
-      if (result.exitCode !== 0) {
-        log.info(`shell command failed with exit code ${result.exitCode}: ${params.command}`);
-        if (trimmed) log.info(`output: ${trimmed}`);
-      }
-
-      return {
-        output: capOutput(trimmed),
-        exit_code: result.exitCode,
-        timed_out: result.timedOut,
-      };
-    }),
-  });
+/**
+ * Start `command` in the shell's sandbox, on the shell's network, without waiting for it, and
+ * say how to find it again: a `bg-` handle, its pid (its process group's), and its files. Its
+ * output goes to a new log file in the run's temp dir and its pid to a new pid file beside it
+ * (both created exclusively, never over an existing path). It runs until
+ * {@link killBackground} ends its process group. Throws when it did not start, and, like
+ * `runSandboxed`, when CI offers no sandbox or no network namespace for the allow-list.
+ */
+export async function startBackground(params: {
+  command: string;
+  env: Record<string, string | undefined>;
+  cwd: string;
+}): Promise<{ handle: string; pid: number; outputPath: string; pidPath: string }> {
+  const networkReady = prepareShellNetwork();
+  if (networkReady) await networkReady;
+  const tempDir = getTempDir();
+  const handle = `bg-${randomUUID().slice(0, 8)}`;
+  const outputPath = join(tempDir, `${handle}.log`);
+  const pidPath = join(tempDir, `${handle}.pid`);
+  const logFd = openSync(outputPath, "ax", 0o644);
+  let proc: ChildProcess;
+  try {
+    proc = spawnShell({
+      command: params.command,
+      env: params.env,
+      cwd: params.cwd,
+      stdio: ["ignore", logFd, logFd],
+    });
+  } finally {
+    closeSync(logFd);
+  }
+  if (!proc.pid) {
+    throw new Error("failed to start background process");
+  }
+  proc.unref();
+  writeFileSync(pidPath, `${proc.pid}\n`, { flag: "wx" });
+  return { handle, pid: proc.pid, outputPath, pidPath };
 }
 
 /**
@@ -1481,35 +1417,10 @@ export function runSandboxedOfflineSync(params: {
   };
 }
 
-export const KillBackgroundParams = type({
-  handle: type.string.describe("The handle of the background process to kill (e.g., bg-a1b2c3d4)"),
-});
-
-export function KillBackgroundTool(ctx: ToolContext) {
-  return tool({
-    mutates: true,
-    reach: "local",
-    name: "kill_background",
-    description: `Kill a background process by its handle. Use this to stop dev servers or other long-running processes started with shell({ background: true }).`,
-    parameters: KillBackgroundParams,
-    execute: execute(async (params) => {
-      const proc = ctx.toolState.backgroundProcesses.get(params.handle);
-      if (!proc) {
-        return {
-          success: false,
-          message: `no background process with handle ${params.handle}`,
-        };
-      }
-
-      // under sudo-unshare the group is root-owned — process.kill(-pid) EPERMs,
-      // so escalate straight through sudo. otherwise the unprivileged kill works.
-      await termThenKill((sig) => signalBackgroundGroup(proc.pid, sig));
-
-      ctx.toolState.backgroundProcesses.delete(params.handle);
-      return {
-        success: true,
-        message: `killed background process ${params.handle} (pid ${proc.pid})`,
-      };
-    }),
-  });
+/**
+ * End the process group of a command {@link startBackground} started: SIGTERM, then SIGKILL
+ * 200 ms later, through `sudo` where the group is root-owned (see {@link signalBackgroundGroup}).
+ */
+export async function killBackground(pid: number): Promise<void> {
+  await termThenKill((sig) => signalBackgroundGroup(pid, sig));
 }
