@@ -1,4 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import {
   buildAssessment,
   buildConcern,
@@ -6,6 +11,8 @@ import {
   buildVerificationSummary,
   groupConcerns,
   renderAssessmentMarkdown,
+  SEVERITY_RANK,
+  sortConcerns,
 } from "#app/scan/index";
 import { parseRemediationCommand, STRATEGY_REPLY_HINT } from "#app/utils/github/remediationCommand";
 import { withCommandScope } from "#app/utils/prompt/promptDirectives";
@@ -254,6 +261,61 @@ describe("the concern id the Assess report's Top risks show", () => {
       expect(groups.filter((g) => g.concern_ids.includes(ref)).map((g) => g.file)).toEqual([
         concern.location.file,
       ]);
+    }
+  });
+
+  it("names the finding the fix run keeps when two scanners report the same check on one resource", () => {
+    // trivy and checkov flag the one bucket's encryption: the fix run's scan merges the two into
+    // one concern, so the id of the one it drops is in no group and `fix #<id>` would act on nothing
+    const concerns = sortConcerns([
+      buildConcern({
+        source: "trivy",
+        rule: "AVD-AWS-0088",
+        severity: "high",
+        category: "security",
+        evidence: "unencrypted at rest",
+        file: "modules/s3/main.tf",
+        line: 7,
+        remediation_hint: null,
+      }),
+      buildConcern({
+        source: "checkov",
+        rule: "CKV_AWS_19",
+        severity: "high",
+        category: "security",
+        evidence: "no server-side encryption",
+        file: "modules/s3/main.tf",
+        line: 7,
+        remediation_hint: null,
+      }),
+    ]);
+    const md = renderAssessmentMarkdown(
+      buildAssessment(
+        concerns,
+        buildCrosswalkReport(
+          concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+        ),
+        buildVerificationSummary(concerns, []),
+      ),
+    );
+    const cwd = mkdtempSync(join(tmpdir(), "fix-id-"));
+    try {
+      // what terraform_scan hands the fix run: its groups and the ids in them
+      const { groups } = buildConcernResult(
+        { toolState: {}, payload: {} } as unknown as LocalToolContext,
+        concerns,
+        { cwd, minRank: SEVERITY_RANK.low, grouping: "file", autonomyThreshold: "high" },
+      );
+      const scoped = new Set(groups.flatMap((g) => g.concern_ids));
+      const shown = [...md.matchAll(/`#([0-9a-f]+)`/g)].map((m) => m[1] ?? "");
+      expect(shown).toHaveLength(2);
+      for (const id of shown) {
+        const command = parseRemediationCommand(`@arkwarden fix #${id}`);
+        const ref = command?.kind === "concern" ? command.concernRef : "";
+        expect(scoped.has(ref), `#${ref} is in a group of the fix run's scan`).toBe(true);
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
     }
   });
 });

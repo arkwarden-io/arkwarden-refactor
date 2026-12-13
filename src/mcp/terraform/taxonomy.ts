@@ -431,3 +431,19 @@ export function dedupeCrossScanner(concerns: Concern[]): Concern[] {
 
   return [...merged, ...passthrough];
 }
+
+/**
+ * The id each concern goes by once `dedupeCrossScanner` has run: its own, or, when it
+ * merged into another tool's report of the same check, the id of the concern it merged
+ * into. The fix loop's scan lists only the deduped set, so this is the id a person can
+ * hand it (`fix #<id>`).
+ */
+export function crossScannerIds(concerns: Concern[]): Map<string, string> {
+  const kept = new Map<string, string>();
+  for (const c of dedupeCrossScanner(concerns)) {
+    if ((c.flagged_by?.length ?? 0) >= 2) kept.set(`${c.canonical_class} ${c.location.file}`, c.id);
+  }
+  return new Map(
+    concerns.map((c) => [c.id, kept.get(`${canonicalClassOf(c)} ${c.location.file}`) ?? c.id]),
+  );
+}

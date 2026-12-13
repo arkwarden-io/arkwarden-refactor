@@ -35,6 +35,7 @@ import {
   type SuppressionReview,
 } from "#app/mcp/terraform/suppressionReview";
 import { inlineAcceptedForRun, suppressConcerns } from "#app/mcp/terraform/suppressions";
+import { crossScannerIds } from "#app/mcp/terraform/taxonomy";
 import {
   type Concern,
   dedupe,
@@ -86,7 +87,10 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 
 interface AssessTopRisk {
-  /** the concern's id, which `@arkwarden fix #<id>` takes */
+  /**
+   * the id `@arkwarden fix #<id>` takes: the concern's own, or, when the fix loop's scan merges
+   * it with another scanner's report of the same check (`crossScannerIds`), the one it keeps
+   */
   concern_id: string;
   rule_id: string;
   severity: Severity;
@@ -280,11 +284,12 @@ export function buildAssessment(
         truncated: false,
       };
 
+  const fixIds = crossScannerIds(concerns);
   const top_risks = [...concerns]
     .sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
     .slice(0, TOP_RISK_CAP)
     .map((c) => ({
-      concern_id: c.id,
+      concern_id: fixIds.get(c.id) ?? c.id,
       rule_id: c.rule_id,
       severity: c.severity,
       file: c.location.file,
