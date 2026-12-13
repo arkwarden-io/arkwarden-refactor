@@ -19,13 +19,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCT_SLUG } from "#app/brand";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
-import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { ScanConfig } from "#app/utils/config/scanConfig";
 import { parseToolSelection } from "#app/utils/config/toolSelection";
 
-/** The run settings the scan pipeline reads. */
+/**
+ * The run settings the scan pipeline reads: the scan settings it uses
+ * (`ScanConfig`), the workspace and the credentials for private modules. The
+ * Action's resolved payload carries these fields with these types and more.
+ */
 export type ScanPayload = Pick<
-  ResolvedPayload,
-  | "cwd"
+  ScanConfig,
   // multi-language Assess scope ("auto" | "terraform" | comma list)
   | "iacLanguages"
   // the tool selection and the dedicated opt-in inputs it folds in
@@ -34,11 +37,6 @@ export type ScanPayload = Pick<
   | "terratest"
   | "terraformMcp"
   | "opentofuMcp"
-  // credentials for private modules at init
-  | "moduleFetchToken"
-  | "moduleFetchSshKey"
-  | "registryToken"
-  | "registryHost"
   // per-scanner egress policy
   | "toolsNetwork"
   // the native rules' settings
@@ -47,7 +45,15 @@ export type ScanPayload = Pick<
   | "naming"
   // `-var-file` files the repo assigns to a root, loaded by trivy and checkov
   | "varFiles"
->;
+> & {
+  /** the workspace; undefined is the process's working directory. */
+  cwd: string | undefined;
+  // credentials for private modules at init
+  moduleFetchToken: string | undefined;
+  moduleFetchSshKey: string | undefined;
+  registryToken: string | undefined;
+  registryHost: string | undefined;
+};
 
 export interface ScanContext {
   payload: ScanPayload;

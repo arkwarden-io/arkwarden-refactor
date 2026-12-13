@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import type { CostDirection } from "#app/mcp/terraform/decisions";
 import { checkOutDetached } from "#app/mcp/terraform/gitScope";
 import { resolveBaseRef } from "#app/mcp/terraform/paths";
 import {
@@ -91,7 +92,7 @@ export interface CostDelta {
   currentMonthly: number | null;
   /** current − baseline, rounded to cents; null when either side is unknown. */
   deltaMonthly: number | null;
-  direction: "increase" | "decrease" | "no-change" | "unknown";
+  direction: CostDirection;
 }
 
 /** Pure cost-delta computation: current (post-fix) vs the base-branch baseline. */

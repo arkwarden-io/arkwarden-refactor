@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { posix } from "node:path";
-import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { completeRange, fetchCommit, hasCommit, mergeBaseOf } from "#app/mcp/terraform/baseHistory";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
@@ -9,6 +8,7 @@ import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initAr
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import type { PlanFile } from "#app/mcp/terraform/plan";
 import { annotateConcerns, inChangedFiles } from "#app/mcp/terraform/reportedConcerns";
+import type { ScanContext, ScanPayload } from "#app/mcp/terraform/scanContext";
 import { coverageGaps, ranSet } from "#app/mcp/terraform/scanCoverage";
 import {
   computeScanDelta,
@@ -48,6 +48,7 @@ import {
 import { log } from "#app/utils/cli";
 import { unreadableGateConfigReason } from "#app/utils/config/baseRefConfig";
 import { gateBase } from "#app/utils/config/gateBaseRef";
+import type { ScanConfig } from "#app/utils/config/scanConfig";
 import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { runnerEnv } from "#app/utils/processEnv";
@@ -67,9 +68,10 @@ const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
  * and passes it in here, so every scan judges the same one; without it the scan
  * reads the plan itself (`readSuppliedPlan`).
  */
-export type GateScanContext = Pick<LocalToolContext, "payload" | "tmpdir"> & {
+export interface GateScanContext extends ScanContext {
+  payload: ScanPayload & Pick<ScanConfig, "scanScope" | "severityThreshold">;
   suppliedPlan?: () => PlanFile | undefined;
-};
+}
 
 /**
  * What the findings gate's scan found, for the host to record ({@link scanGate}).
