@@ -33,7 +33,7 @@ export const COUNTS_ONLY_NOTE = countsOnlyNote("input");
  * The visibility a repository object states (an event's `repository`, or the REST answer for
  * the repository): its `visibility`, else its `private` flag. `undefined` when it states neither.
  */
-export function visibilityOfRepository(repository: unknown): RepositoryVisibility | undefined {
+function visibilityOfRepository(repository: unknown): RepositoryVisibility | undefined {
   if (typeof repository !== "object" || repository === null) return undefined;
   const { visibility, private: isPrivate } = repository as {
     visibility?: unknown;
