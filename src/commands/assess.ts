@@ -209,8 +209,12 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
     "                                or one whose visibility is unknown, the log, the report and the",
   );
   stream(
-    "                                thread count findings without naming them unless this is full",
+    "                                thread count findings without naming them unless this is full;",
   );
+  stream(
+    "                                without --report-to, assess prints to the terminal that runs it",
+  );
+  stream("                                and names every finding");
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");

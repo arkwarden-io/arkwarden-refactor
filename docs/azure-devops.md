@@ -42,6 +42,8 @@ public, so the visibility is read from the repository's project with `SYSTEM_ACC
 that token, or when the read fails, the project is treated as public. Pass `--details full` to list
 the findings on a public project too. The output variables, the status and the exit code are the
 same either way.
+Without `--report-to`, `akw assess` prints only to the terminal that runs it and names every
+finding, so use `--report-to azure-devops` in a public project's pipeline.
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every pull

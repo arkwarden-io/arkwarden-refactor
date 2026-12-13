@@ -47,6 +47,8 @@ or internal project gets the full report. The project's visibility comes from
 `CI_PROJECT_VISIBILITY`, which GitLab sets in every job, or else from the API with
 `ARKWARDEN_GITLAB_TOKEN`; a project whose visibility cannot be read is treated as public. Pass
 `--details full` to list the findings on a public project too. The outputs and the exit code are the same either way.
+Without `--report-to`, `akw assess` prints only to the terminal that runs it and names every
+finding, so use `--report-to gitlab` in a public project's pipeline.
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every merge

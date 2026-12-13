@@ -53,7 +53,9 @@ vi.mock("#app/host/azureDevOps/gateReport", () => ({
 }));
 
 const { runAssessCli } = await import("#app/commands/assess");
-const { reportGateToAzureDevOps } = await import("#app/host/azureDevOps/gateReport");
+const { azureDevOpsProjectVisibility, reportGateToAzureDevOps } = await import(
+  "#app/host/azureDevOps/gateReport"
+);
 
 function concern(file: string, evidence: string): Concern {
   return {
@@ -174,6 +176,23 @@ describe("arkwarden assess --report-to azure-devops — nothing from the scanned
       await run("--details", "full");
       expect(markdown()).toContain("CKV_AWS_20");
       expect(out.join("")).toContain("CKV_AWS_20");
+    });
+
+    it("a run without --report-to prints to the terminal that ran it, so it names every finding", async () => {
+      visibility.value = "public";
+      await expect(runAssessCli({ args: [dir], prog: "arkwarden-refactor" })).rejects.toThrow(
+        "process.exit(1)",
+      );
+      expect(out.join("")).toContain("CKV_AWS_20");
+      expect(out.join("")).not.toContain("`--details full`");
+      expect(vi.mocked(azureDevOpsProjectVisibility)).not.toHaveBeenCalled();
+    });
+
+    it("--help says a run without --report-to names every finding", async () => {
+      await runAssessCli({ args: ["--help"], prog: "arkwarden-refactor" });
+      expect(out.join("").replace(/\s+/g, " ")).toContain(
+        "without --report-to, assess prints to the terminal that runs it and names every finding",
+      );
     });
   });
 });
