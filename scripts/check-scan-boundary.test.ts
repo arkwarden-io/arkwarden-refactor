@@ -264,6 +264,21 @@ describe("the scan's public API", () => {
     expect(result.agentFiles).toEqual([]);
   });
 
+  it("fails on a JavaScript extension, a template literal, require and vi.importMock", () => {
+    for (const line of [
+      'import { helper } from "../scan/helper.js";',
+      "const m = await import(`#app/scan/helper`);",
+      "vi.mock(`../scan/helper.ts`);",
+      'const m = require("../scan/helper.ts");',
+      'const m = await vi.importMock("#app/scan/helper");',
+    ]) {
+      const test = ['import { tool } from "#app/agent/tool";', line].join("\n");
+      expect(problemsOf({ "src/agent/tool.test.ts": test }), line).toEqual([
+        "src/agent/tool.test.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+      ]);
+    }
+  });
+
   it("lets a listed test under test/ mock a scan module", () => {
     const config = {
       ...apiConfig,

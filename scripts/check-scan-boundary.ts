@@ -122,25 +122,29 @@ function compareText(a: string, b: string): number {
 export interface ImportUse {
   file: string;
   /**
-   * Named only to mock it: in `vi.mock`, `vi.doMock` or `vi.importActual`, or in the
-   * `typeof import(...)` type argument of `importOriginal` or `vi.importActual`.
+   * Named only to mock it: in `vi.mock`, `vi.doMock`, `vi.importActual` or `vi.importMock`,
+   * or in the `typeof import(...)` type argument of `importOriginal`, `vi.importActual` or
+   * `vi.importMock`.
    */
   mock: boolean;
 }
 
 /**
- * Every file a source names, in source order: what it imports or re-exports,
- * type-only imports included, and every module a test mocks or loads through
- * `vi.mock`, `vi.doMock` or `vi.importActual`. `#app/*` specifiers resolve through
+ * Every file a source names, in source order: what it imports, re-exports or
+ * `require`s, type-only imports included, and every module a test mocks or loads
+ * through `vi.mock`, `vi.doMock`, `vi.importActual` or `vi.importMock`, in quotes or
+ * a template literal without a placeholder. `#app/*` specifiers resolve through
  * the `imports` map in package.json, relative ones beside the source (a `.ts` or
- * `.json` extension is kept); package specifiers are left out.
+ * `.json` extension is kept, a `.js` one read as `.ts`); package specifiers are left out.
  */
 export function importUses(file: string, source: string): ImportUse[] {
   // A module named in a mock's type argument (`vi.importActual<typeof import("a")>("b")`) sits
   // inside the text the first pattern consumes, so type arguments are read on their own too.
   const patterns = [
-    /(?:\b(?:from|import)\s*\(?|\bvi\.(?:mock|doMock|importActual)\s*(?:<[^>]*>\s*)?\()\s*["']([#.][^"']*)["']/g,
+    /(?:\b(?:from|import|require)\s*\(?|\bvi\.(?:mock|doMock|importActual|importMock)\s*(?:<[^>]*>\s*)?\()\s*["']([#.][^"']*)["']/g,
     /\btypeof\s+import\s*\(\s*["']([#.][^"']*)["']/g,
+    // A call may name its module in a template literal; one without a placeholder is a plain path.
+    /(?:\b(?:import|require)\s*\(|\bvi\.(?:mock|doMock|importActual|importMock)\s*(?:<[^>]*>\s*)?\()\s*`([#.][^`$]*)`/g,
   ];
   const found = new Map<number, ImportUse>();
   for (const pattern of patterns) {
@@ -153,12 +157,15 @@ export function importUses(file: string, source: string): ImportUse[] {
       else if (specifier.startsWith("#app/")) path = `src/${specifier.slice(5)}.ts`;
       else if (specifier.startsWith(".")) {
         const joined = posix.join(posix.dirname(file), specifier);
-        path = /\.(?:ts|json)$/.test(joined) ? joined : `${joined}.ts`;
+        // Vitest and TypeScript both resolve `./a.js` to `./a.ts`.
+        path = /\.(?:ts|json)$/.test(joined) ? joined : `${joined.replace(/\.js$/, "")}.ts`;
       } else continue;
       const before = source.slice(Math.max(0, at - 80), at);
       const mock =
         match[0].startsWith("vi.") ||
-        /\b(?:importOriginal|vi\.importActual)\s*<\s*typeof\s+import\s*\(\s*["']$/.test(before);
+        /\b(?:importOriginal|vi\.import(?:Actual|Mock))\s*<\s*typeof\s+import\s*\(\s*["']$/.test(
+          before,
+        );
       found.set(at, { file: path, mock });
     }
   }
