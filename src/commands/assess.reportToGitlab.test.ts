@@ -15,6 +15,8 @@ const scan = vi.hoisted(() => ({
   concerns: [] as unknown[],
   chatter: "",
   posture: "action-required" as "action-required" | "clean",
+  /** whether the pipeline was told its log counts findings */
+  countsOnly: undefined as boolean | undefined,
 }));
 
 vi.mock("#app/mcp/assess", async (importOriginal) => {
@@ -24,24 +26,27 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
   const { log } = await import("#app/utils/log");
   return {
     ...actual,
-    runAssessmentPipeline: vi.fn(async (ctx: { payload: { cwd: string } }) => {
-      log.info(scan.chatter);
-      const concerns = scan.concerns as Concern[];
-      return {
-        cwd: ctx.payload.cwd,
-        concerns,
-        outcomes: [],
-        selection: { enabled: () => true },
-        scorecard: {
-          ...actual.buildAssessment(
-            concerns,
-            buildCrosswalkReport(concerns),
-            buildVerificationSummary([], []),
-          ),
-          posture: scan.posture,
-        },
-      };
-    }),
+    runAssessmentPipeline: vi.fn(
+      async (ctx: { payload: { cwd: string }; countsOnly?: boolean }) => {
+        scan.countsOnly = ctx.countsOnly;
+        log.info(scan.chatter);
+        const concerns = scan.concerns as Concern[];
+        return {
+          cwd: ctx.payload.cwd,
+          concerns,
+          outcomes: [],
+          selection: { enabled: () => true },
+          scorecard: {
+            ...actual.buildAssessment(
+              concerns,
+              buildCrosswalkReport(concerns),
+              buildVerificationSummary([], []),
+            ),
+            posture: scan.posture,
+          },
+        };
+      },
+    ),
   };
 });
 
@@ -187,6 +192,21 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
       // the verdict and the exit code do not change with it
       expect(verdict).toBe("fail");
     });
+
+    it.each([
+      ["public", "public", true],
+      ["unknown", undefined, true],
+      ["private", "private", false],
+    ])(
+      "tells the scan whether its log may name findings on a %s project",
+      async (_, value, counted) => {
+        visibility.value = value;
+        await run();
+        // decided before the scan runs, so what the scan logs about a suppression the change adds
+        // (its rule, file and line) is counted too
+        expect(scan.countsOnly).toBe(counted);
+      },
+    );
 
     it.each(["private", "internal"])("a %s project gets the full detail", async (value) => {
       visibility.value = value;

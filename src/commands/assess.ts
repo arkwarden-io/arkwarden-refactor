@@ -404,12 +404,31 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
   // with an empty catalogue and no reason for it.
   warnUnexpandableOrgSources(parsed["--module-catalogue"], "arkwarden assess");
 
-  const ctx = buildLocalScanContext({
-    cwd,
-    iacLanguages: parsed["--iac-languages"],
-    toolsEnabled: parsed["--tools-enabled"],
-    toolsNetwork: parsed["--tools-network"],
-  });
+  // A report goes to a pipeline's log, its summary and its pull request, which anyone can read
+  // on a public project: there, and where the visibility is unknown, every one of them counts
+  // findings without naming them unless `--details full` asks for them. Learned before the scan,
+  // whose own log lines (a suppression the change adds) count too. The exit code and the outputs
+  // do not change with it.
+  const countsOnly =
+    reportTo !== undefined &&
+    !showsFindingDetails(
+      reportTo === "gitlab"
+        ? await gitlabProjectVisibility(liveEnv())
+        : await azureDevOpsProjectVisibility(liveEnv()),
+      detailsRaw ?? "counts",
+    )
+      ? { note: countsOnlyNote("flag") }
+      : undefined;
+
+  const ctx = {
+    ...buildLocalScanContext({
+      cwd,
+      iacLanguages: parsed["--iac-languages"],
+      toolsEnabled: parsed["--tools-enabled"],
+      toolsNetwork: parsed["--tools-network"],
+    }),
+    countsOnly: countsOnly !== undefined,
+  };
   // the same sandbox rules as the action: `--tools-network terraform=open` takes effect here too
   configureTerraformSandbox(ctx.payload.toolsNetwork);
 
@@ -446,21 +465,6 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
     }
     return;
   }
-
-  // A report goes to a pipeline's log, its summary and its pull request, which anyone can read
-  // on a public project: there, and where the visibility is unknown, every one of them counts
-  // findings without naming them unless `--details full` asks for them. Learned before anything
-  // is printed. The exit code and the outputs do not change with it.
-  const countsOnly =
-    reportTo !== undefined &&
-    !showsFindingDetails(
-      reportTo === "gitlab"
-        ? await gitlabProjectVisibility(liveEnv())
-        : await azureDevOpsProjectVisibility(liveEnv()),
-      detailsRaw ?? "counts",
-    )
-      ? { note: countsOnlyNote("flag") }
-      : undefined;
 
   if (formatRaw === "json") {
     // the scorecard verbatim — same shape `terraform_assess` returns, so a gate
