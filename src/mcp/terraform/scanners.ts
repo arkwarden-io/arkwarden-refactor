@@ -96,12 +96,12 @@ import {
 } from "#app/mcp/terraform/types";
 import { noteModulesFetched } from "#app/mcp/thirdPartyText";
 import { TreeSnapshot } from "#app/mcp/treeSnapshot";
-import { ARKWARDEN_DATA_DIR, bootstrapArkwardenDataDir } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/config/toolSelection";
 import { isCiRun, liveEnv, runnerEnv } from "#app/utils/processEnv";
-import { fencedScratchDir } from "#app/utils/setup/fencedScratch";
+import { bootstrapArkwardenDataDir, fencedScratchDir } from "#app/utils/setup/fencedScratch";
+import { ARKWARDEN_DATA_DIR } from "#app/utils/setup/stateGuard";
 
 // dirs already `terraform init`-ed this process, each with the module calls and
 // provider requirements it was initialised for, so repeated scans don't re-init

@@ -37,13 +37,14 @@ const { calls, dataDir, bootstrap } = vi.hoisted(() => ({
   bootstrap: { fn: undefined as undefined | (() => void) },
 }));
 
-vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/agent/codexHome")>();
-  return {
-    ...actual,
-    ARKWARDEN_DATA_DIR: dataDir.path,
-    bootstrapArkwardenDataDir: () => bootstrap.fn?.(),
-  };
+vi.mock("#app/utils/setup/stateGuard", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/setup/stateGuard")>();
+  return { ...actual, ARKWARDEN_DATA_DIR: dataDir.path };
+});
+
+vi.mock("#app/utils/setup/fencedScratch", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/setup/fencedScratch")>();
+  return { ...actual, bootstrapArkwardenDataDir: () => bootstrap.fn?.() };
 });
 
 vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {

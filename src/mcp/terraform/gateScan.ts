@@ -4,10 +4,10 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { completeRange, fetchCommit, hasCommit, mergeBaseOf } from "#app/mcp/terraform/baseHistory";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
-import { annotateConcerns } from "#app/mcp/terraform/concernResult";
 import { checkOutDetached, relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
+import { annotateConcerns, inChangedFiles } from "#app/mcp/terraform/reportedConcerns";
 import { coverageGaps, ranSet } from "#app/mcp/terraform/scanCoverage";
 import {
   computeScanDelta,
@@ -37,7 +37,6 @@ import {
   inlineDirectivesOf,
   type Suppression,
 } from "#app/mcp/terraform/suppressions";
-import { inChangedFiles, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { scopeFor, treeLayout } from "#app/mcp/terraform/treeLayout";
 import {
   type Concern,
@@ -53,6 +52,12 @@ import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { runnerEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
+
+/** The scanner entry points a scan runs through; tests pass doubles. */
+export interface ScanScanners {
+  runScannersCached: typeof runScannersCached;
+  changedTerraformFiles: typeof changedTerraformFiles;
+}
 
 const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
 

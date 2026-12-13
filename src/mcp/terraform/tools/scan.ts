@@ -15,20 +15,17 @@ import {
   preventiveControlFor,
   ruleDocUrl,
 } from "#app/mcp/terraform/decisions";
+import type { ScanScanners } from "#app/mcp/terraform/gateScan";
 import { findReintroduced } from "#app/mcp/terraform/lineage";
 import { EMPTY_NOISE_PROFILE, explainNoiseAdjustment } from "#app/mcp/terraform/noiseProfile";
+import { inChangedFiles } from "#app/mcp/terraform/reportedConcerns";
 import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
 import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
-import {
-  type Concern,
-  SEVERITY_RANK,
-  SEVERITY_SCHEMA,
-  type Severity,
-} from "#app/mcp/terraform/types";
+import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/config/toolSelection";
@@ -58,19 +55,7 @@ const TerraformScanParams = type({
   ),
 });
 
-export interface ScanScanners {
-  runScannersCached: typeof runScannersCached;
-  changedTerraformFiles: typeof changedTerraformFiles;
-}
-
 const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
-
-/** The diff-scope predicate: `changed` null (full scope, or no base branch to
- *  diff against) keeps every concern. */
-export function inChangedFiles(changed: Set<string> | null): (c: Concern) => boolean {
-  return (c) =>
-    changed === null ? true : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
-}
 
 export async function runScan(
   ctx: LocalToolContext,

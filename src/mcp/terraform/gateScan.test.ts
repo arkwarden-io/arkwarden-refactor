@@ -10,11 +10,11 @@ const secretScan = vi.hoisted(() => ({
 }));
 vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
 
-import { captureGateScan, runGateScan } from "#app/mcp/terraform/gateScan";
+import { captureGateScan, runGateScan, type ScanScanners } from "#app/mcp/terraform/gateScan";
 import { parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
+import { runScan } from "#app/mcp/terraform/tools/scan";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { parseToolSelection } from "#app/utils/config/toolSelection";

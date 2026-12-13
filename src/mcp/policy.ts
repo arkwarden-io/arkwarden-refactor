@@ -7,6 +7,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
+import { PLAN_JSON_NAMES } from "#app/mcp/terraform/suppliedPlan";
 import {
   runTreeToolSandboxedSync,
   treeToolRefusal,
@@ -92,9 +93,6 @@ export function parseConftestOutput(stdout: string): PolicyResult {
 
 /** the default dirs a repo keeps Rego policies in (checked in order). */
 export const DEFAULT_POLICY_DIRS = ["policy", "policies", ".conftest"];
-
-/** the plan JSON a workflow step conventionally leaves in the workspace. */
-export const PLAN_JSON_NAMES = ["plan.json", "tfplan.json"];
 
 /** conftest reads its config from the directory it runs in. */
 export const CONFTEST_CONFIG = "conftest.toml";

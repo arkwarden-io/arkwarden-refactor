@@ -22,14 +22,50 @@
  * only the cloud-name rules read a plan.
  */
 
-import { readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { toPosixRepoPath } from "#app/mcp/terraform/gitScope";
 import { type PlanFile, parseTerraformPlanFile } from "#app/mcp/terraform/plan";
-import { findWorkflowPlanJson } from "#app/mcp/terraform/policyGate";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { run } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
+
+/** the plan JSON a workflow step conventionally leaves in the workspace. */
+export const PLAN_JSON_NAMES = ["plan.json", "tfplan.json"];
+
+/**
+ * A plan JSON a workflow step left in the workspace. One COMMITTED to the
+ * repository is refused: a PR could otherwise supply its own "plan" that passes
+ * every rule, and the gate would judge that instead of the configuration.
+ *
+ * Compared case-insensitively, because on a Windows or macOS runner a committed
+ * `Plan.json` IS `plan.json`. And when git cannot answer (no `.git`, a dubious-
+ * ownership refusal) the file is refused too: "could not tell" is not "untracked".
+ */
+export function findWorkflowPlanJson(cwd: string, notes: string[]): string | null {
+  const present = PLAN_JSON_NAMES.filter((name) => existsSync(join(cwd, name)));
+  if (present.length === 0) return null;
+  const listing = run("git", ["ls-files", "-z"], cwd);
+  if (listing.status !== 0) {
+    notes.push(
+      `${present.join(", ")} ignored — git could not say whether it is committed, and only a plan the workflow produced is judged`,
+    );
+    return null;
+  }
+  const tracked = new Set(listing.stdout.split("\0").map((p) => toPosixRepoPath(p).toLowerCase()));
+  for (const name of present) {
+    if (tracked.has(name.toLowerCase())) {
+      notes.push(
+        `${name} is committed to the repository — ignored; only a plan the workflow produced is judged`,
+      );
+      continue;
+    }
+    return join(cwd, name);
+  }
+  return null;
+}
 
 /** The largest plan document read: a plan is parsed whole, so one far beyond this is a hole, not a plan. */
 const MAX_PLAN_BYTES = 64 * 1024 * 1024;

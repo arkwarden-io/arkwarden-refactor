@@ -47,22 +47,13 @@
   ],
   "agent": [
     "src/mcp/buildLocalContext.ts",
-    "src/mcp/policy.ts",
     "src/mcp/shared.ts",
-    "src/mcp/staleFix.ts",
-    "src/mcp/terraform/tools/scan.ts",
-    "src/utils/agent/codexHome.ts",
     "src/utils/agent/federationEnv.ts"
   ],
   "allowedEdges": [
     "src/commands/assess.ts -> src/mcp/buildLocalContext.ts",
     "src/mcp/shell.ts -> src/mcp/shared.ts",
     "src/mcp/shellEnv.ts -> src/utils/agent/federationEnv.ts",
-    "src/mcp/terraform/concernResult.ts -> src/mcp/staleFix.ts",
-    "src/mcp/terraform/gateScan.ts -> src/mcp/terraform/tools/scan.ts",
-    "src/mcp/terraform/policyGate.ts -> src/mcp/policy.ts",
-    "src/mcp/terraform/scanners.ts -> src/utils/agent/codexHome.ts",
-    "src/mcp/workspaceCredentials.ts -> src/utils/agent/federationEnv.ts",
-    "src/utils/setup/fencedScratch.ts -> src/utils/agent/codexHome.ts"
+    "src/mcp/workspaceCredentials.ts -> src/utils/agent/federationEnv.ts"
   ]
 }
