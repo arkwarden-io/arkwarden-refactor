@@ -52,6 +52,7 @@ import {
   UNTYPED_VARIABLE,
 } from "#app/mcp/terraform/nativeRules";
 import { count, where } from "#app/mcp/terraform/prose";
+import { compareText } from "#app/mcp/terraform/text";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 import { codeSpan } from "#app/mcp/untrustedContent";
@@ -88,7 +89,7 @@ export function findInterfaceHygiene(files: readonly SourceFile[]): InterfaceHyg
 
   const out: InterfaceHygiene[] = [];
   for (const [dir, dirFiles] of byDir) {
-    const sorted = [...dirFiles].sort((a, b) => a.path.localeCompare(b.path));
+    const sorted = [...dirFiles].sort((a, b) => compareText(a.path, b.path));
 
     const untyped: InterfaceSite[] = [];
     const undocumentedVariables: InterfaceSite[] = [];

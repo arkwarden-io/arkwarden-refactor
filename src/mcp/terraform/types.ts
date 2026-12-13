@@ -4,6 +4,7 @@ import { type } from "arktype";
 import type { IacLanguage } from "#app/mcp/terraform/iacLanguages";
 import type { EgressIsolation } from "#app/mcp/terraform/scannerNetns";
 import { SEVERITIES, type Severity } from "#app/mcp/terraform/severities";
+import { compareText } from "#app/mcp/terraform/text";
 
 /**
  * Internal "concern" model — the Remediator's ground truth for "what is not
@@ -379,7 +380,7 @@ export function sortConcerns(concerns: Concern[]): Concern[] {
   return [...concerns].sort((a, b) => {
     const sev = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
     if (sev !== 0) return sev;
-    return a.id.localeCompare(b.id);
+    return compareText(a.id, b.id);
   });
 }
 

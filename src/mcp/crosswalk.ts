@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { FRAMEWORKS } from "#app/mcp/frameworks";
+import { compareText } from "#app/mcp/terraform/text";
 import type { Concern } from "#app/mcp/terraform/types";
 import {
   type ConcernVerificationStatus,
@@ -1238,11 +1239,11 @@ export function buildCrosswalkReport(concerns: ConcernForCrosswalk[]): Crosswalk
   }
   const by_framework: Record<string, { control: string; title: string }[]> = {};
   for (const [framework, controls] of [...byFramework.entries()].sort((a, b) =>
-    a[0].localeCompare(b[0]),
+    compareText(a[0], b[0]),
   )) {
     by_framework[framework] = [...controls.entries()]
       .map(([control, title]) => ({ control, title }))
-      .sort((a, b) => a.control.localeCompare(b.control));
+      .sort((a, b) => compareText(a.control, b.control));
   }
   return {
     version: ENGINE_CROSSWALK_VERSION,

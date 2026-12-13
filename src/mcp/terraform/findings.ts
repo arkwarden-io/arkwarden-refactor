@@ -9,6 +9,7 @@ import {
 import { NATIVE_SOURCE, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
 import { toRepoRelative } from "#app/mcp/terraform/paths";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
+import { compareText } from "#app/mcp/terraform/text";
 import {
   type Concern,
   concernId,
@@ -330,6 +331,8 @@ function occurrenceFingerprints(concerns: Concern[], lineageOf: (c: Concern) => 
       const cb = concerns[b] as Concern;
       return (
         (ca.location.line ?? 0) - (cb.location.line ?? 0) ||
+        // pinned to "en", not code-unit order like the rest of the scanner: the order numbers
+        // fingerprints alerts and baselines already hold, so changing it would renumber them
         ca.id.localeCompare(cb.id, "en") ||
         a - b
       );
@@ -390,7 +393,7 @@ export function buildSarifReport(
       shortDescription: { text: redactSecrets(c.evidence).slice(0, 200) },
     });
   }
-  const rules = [...rulesById.values()].sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
+  const rules = [...rulesById.values()].sort((a, b) => compareText(a.id ?? "", b.id ?? ""));
   const fingerprints = occurrenceFingerprints(concerns, lineageOf);
   const results: SarifResult[] = concerns.map((c, i) => ({
     ruleId: c.rule_id,

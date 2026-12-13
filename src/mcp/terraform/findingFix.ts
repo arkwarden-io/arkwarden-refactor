@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import { type CrosswalkCheck, crosswalkFor } from "#app/mcp/terraform/prowlerCrosswalk";
+import { compareText } from "#app/mcp/terraform/text";
 import { neutralizeCapped, neutralizeCappedOptional } from "#app/mcp/untrustedContent";
 
 /**
@@ -332,9 +333,9 @@ export function planFixes(
       .map(([k, p]) => ({ k, p }))
       .sort(
         (a, b) =>
-          (a.p[0]?.file ?? "").localeCompare(b.p[0]?.file ?? "") ||
+          compareText(a.p[0]?.file ?? "", b.p[0]?.file ?? "") ||
           (a.p[0]?.line ?? 0) - (b.p[0]?.line ?? 0) ||
-          a.k.localeCompare(b.k),
+          compareText(a.k, b.k),
       );
     const out: FixInstance[] = instances.map(({ k, p }) => ({
       address: p.map(SAFE_MODULE).join("."),

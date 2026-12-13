@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { parseModuleBlocks } from "#app/mcp/modules";
 import { BLOCK_LABEL } from "#app/mcp/terraform/hcl";
+import { compareText } from "#app/mcp/terraform/text";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 import { pushInto } from "#app/utils/collect";
@@ -75,7 +76,7 @@ export function discoverTerraformRoots(
       roots.push({ dir, hasBackend, hasProviderConfig, tfFileCount: entry.files.length });
     }
   }
-  return roots.sort((a, b) => a.dir.localeCompare(b.dir));
+  return roots.sort((a, b) => compareText(a.dir, b.dir));
 }
 
 // --- one definition of "root", shared by the rule pack -----------------------
@@ -150,7 +151,7 @@ export type FilesByDir = [string, SourceFile[]][];
 export function groupFilesByDir(files: readonly SourceFile[]): FilesByDir {
   const byDir = new Map<string, SourceFile[]>();
   for (const entry of files) pushInto(byDir, dirOf(entry.path), entry);
-  return [...byDir.entries()].sort(([a], [b]) => a.localeCompare(b));
+  return [...byDir.entries()].sort(([a], [b]) => compareText(a, b));
 }
 
 /** Classify every directory in an already-read tree as root or not. Pure. */
@@ -270,8 +271,8 @@ export function detectEnvironmentTwins(paths: string[]): EnvironmentTwinGroup[] 
     if (envMap.size < 2) continue;
     const members = [...envMap.entries()]
       .map(([environment, dir]) => ({ dir, environment }))
-      .sort((a, b) => a.environment.localeCompare(b.environment));
+      .sort((a, b) => compareText(a.environment, b.environment));
     groups.push({ pattern, members });
   }
-  return groups.sort((a, b) => a.pattern.localeCompare(b.pattern));
+  return groups.sort((a, b) => compareText(a.pattern, b.pattern));
 }

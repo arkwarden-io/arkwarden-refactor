@@ -42,6 +42,7 @@
 import { groupFilesByDir } from "#app/mcp/roots";
 import { commentOrHeredocEnd, lineMapFor, precedingChar, stringEnd } from "#app/mcp/terraform/hcl";
 import { BAND_SEVERITY, NATIVE_SOURCE, REPEATED_LITERAL } from "#app/mcp/terraform/nativeRules";
+import { compareText } from "#app/mcp/terraform/text";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 import { pushInto } from "#app/utils/collect";
@@ -177,13 +178,13 @@ export function findRepeatedLiterals(
   const out: RepeatedLiteral[] = [];
   for (const [dir, dirFiles] of groupFilesByDir(files)) {
     const byValue = new Map<string, LiteralOccurrence[]>();
-    for (const { path: file, hcl } of [...dirFiles].sort((a, b) => a.path.localeCompare(b.path))) {
+    for (const { path: file, hcl } of [...dirFiles].sort((a, b) => compareText(a.path, b.path))) {
       for (const { value, line } of hoistableLiterals(hcl)) {
         pushInto(byValue, value, { file, line });
       }
     }
     for (const [value, occurrences] of [...byValue.entries()].sort(([a], [b]) =>
-      a.localeCompare(b),
+      compareText(a, b),
     )) {
       if (occurrences.length < threshold) continue;
       out.push({ dir, value, occurrences });
