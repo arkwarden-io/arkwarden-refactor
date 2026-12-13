@@ -90,6 +90,11 @@ describe("buildAssessment", () => {
     expect(s.by_severity.low).toBe(1);
     // top risks are severity-ordered (critical → high → low)
     expect(s.top_risks.map((r) => r.severity)).toEqual(["critical", "high", "low"]);
+    expect(s.top_risks.map((r) => r.concern_id)).toEqual([
+      concerns[1]?.id,
+      concerns[2]?.id,
+      concerns[0]?.id,
+    ]);
     // encryption + public-exposure concerns map to controls; the required_version
     // one doesn't → unmapped. frameworks touched is non-empty.
     expect(s.compliance.frameworks.length).toBeGreaterThan(0);
@@ -311,6 +316,29 @@ describe("renderAssessmentMarkdown", () => {
     expect(counts).toContain(
       "> - `plan-names-unplaced` — the supplied plan gives resources a name that breaks a naming rule",
     );
+  });
+
+  it("shows each top risk's concern id in the form `fix #<id>` takes, on every host", () => {
+    const concerns = [
+      concern("critical", { id: "0a1b2c3d4e5f", rule_id: "trivy:AVD-AWS-0088" }),
+      concern("low", { id: "9f8e7d6c5b4a", rule_id: "tflint:terraform_required_version" }),
+    ];
+    for (const host of ["github", "gitlab", "azure-devops"] as const) {
+      const lines = renderAssessmentMarkdown(assess(concerns), { host })
+        .split("\n")
+        .filter((l) => l.startsWith("- ") && l.includes(" — "));
+      expect(lines).toEqual([
+        "- 🚨 `#0a1b2c3d4e5f` `trivy:AVD-AWS-0088` — `main.tf:1` — something is wrong",
+        "- ℹ️ `#9f8e7d6c5b4a` `tflint:terraform_required_version` — `main.tf:1` — something is wrong",
+      ]);
+    }
+  });
+
+  it("counts only: shows no concern id", () => {
+    const md = renderAssessmentMarkdown(assess([concern("high", { id: "0a1b2c3d4e5f" })]), {
+      countsOnly: { note: "Counted, not listed." },
+    });
+    expect(md).not.toContain("0a1b2c3d4e5f");
   });
 
   it("renders a zero-count banner with no top-risk section when there are no concerns", () => {

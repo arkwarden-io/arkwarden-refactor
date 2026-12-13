@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
+import {
+  buildAssessment,
+  buildConcern,
+  buildCrosswalkReport,
+  buildVerificationSummary,
+  groupConcerns,
+  renderAssessmentMarkdown,
+} from "#app/scan/index";
 import { parseRemediationCommand, STRATEGY_REPLY_HINT } from "#app/utils/github/remediationCommand";
+import { withCommandScope } from "#app/utils/prompt/promptDirectives";
 
 describe("parseRemediationCommand", () => {
   it("returns null when the body has no mention", () => {
@@ -195,5 +204,56 @@ describe("parseRemediationCommand — strategy selection", () => {
       concernRef: "3a9f1c2",
       strategy: "B",
     });
+  });
+});
+
+describe("the concern id the Assess report's Top risks show", () => {
+  it("round-trips: the id a Top risks line shows is the concern `fix #<id>` scopes the run to", () => {
+    const concerns = [
+      buildConcern({
+        source: "trivy",
+        rule: "AVD-AWS-0088",
+        severity: "critical",
+        category: "security",
+        evidence: "unencrypted at rest",
+        file: "modules/s3/main.tf",
+        line: 7,
+        remediation_hint: null,
+      }),
+      buildConcern({
+        source: "checkov",
+        rule: "CKV_AWS_18",
+        severity: "high",
+        category: "security",
+        evidence: "no access logging",
+        file: "logs.tf",
+        line: 2,
+        remediation_hint: null,
+      }),
+    ];
+    const scorecard = buildAssessment(
+      concerns,
+      buildCrosswalkReport(
+        concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+      ),
+      buildVerificationSummary(concerns, []),
+    );
+    const md = renderAssessmentMarkdown(scorecard);
+    const groups = groupConcerns(concerns);
+    for (const concern of concerns) {
+      const line = md.split("\n").find((l) => l.includes(concern.rule_id)) ?? "";
+      const shown = line.match(/`#([0-9a-f]+)`/)?.[1];
+      expect(shown).toBe(concern.id);
+
+      const command = parseRemediationCommand(`@arkwarden fix #${shown}`);
+      expect(command).toEqual({ kind: "concern", concernRef: concern.id });
+      const ref = command?.kind === "concern" ? command.concernRef : "";
+      expect(concerns.find((c) => c.id === ref)).toBe(concern);
+      // the run acts on the group the scan lists that id in
+      expect(withCommandScope("task", command)).toContain(`concern id \`${concern.id}\``);
+      expect(groups.filter((g) => g.concern_ids.includes(ref)).map((g) => g.file)).toEqual([
+        concern.location.file,
+      ]);
+    }
   });
 });

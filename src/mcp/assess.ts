@@ -86,6 +86,8 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 
 interface AssessTopRisk {
+  /** the concern's id, which `@arkwarden fix #<id>` takes */
+  concern_id: string;
   rule_id: string;
   severity: Severity;
   file: string;
@@ -282,6 +284,7 @@ export function buildAssessment(
     .sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
     .slice(0, TOP_RISK_CAP)
     .map((c) => ({
+      concern_id: c.id,
       rule_id: c.rule_id,
       severity: c.severity,
       file: c.location.file,
@@ -628,8 +631,9 @@ export function renderAssessmentMarkdown(
     lines.push("");
     for (const r of s.top_risks) {
       const loc = codeSpan(r.line !== null ? `${r.file}:${r.line}` : r.file);
+      // the id in the form `fix #<id>` takes, in a code span so no host links it as a reference
       lines.push(
-        `- ${severityEmoji(r.severity)} ${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
+        `- ${severityEmoji(r.severity)} ${codeSpan(`#${r.concern_id}`)} ${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
       );
     }
     lines.push("");
