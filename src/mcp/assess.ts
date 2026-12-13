@@ -23,9 +23,15 @@ import {
 } from "#app/mcp/terraform/iacLanguages";
 import { count } from "#app/mcp/terraform/prose";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { attachSourceSnippets } from "#app/mcp/terraform/scanners";
+import { attachSourceSnippets, type RunScannersOptions } from "#app/mcp/terraform/scanners";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlan";
+import {
+  applySuppressionReview,
+  RERAISED_LABEL,
+  reviewScannerSuppressions,
+  type SuppressionReview,
+} from "#app/mcp/terraform/suppressionReview";
 import { inlineAcceptedForRun, suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
@@ -156,6 +162,58 @@ export interface AssessmentScorecard {
    * the scanner coverage (verified vs inconclusive). Keeps a "clean" posture
    * honest — e.g. "clean, but tflint inconclusive (not run)". */
   verification: VerificationSummary;
+  /** set on a pull request's code only: the scanner suppressions this change adds, which the
+   *  target branch does not carry and which therefore do not apply (see suppressionReview.ts). */
+  suppression_review?: AssessSuppressionReview;
+}
+
+/** What a pull request changed in the scanners' own suppressions. */
+interface AssessSuppressionReview {
+  /** findings a suppression this change added hid, counted as open findings */
+  reraised: number;
+  /** skip comments this change added, as `file:line` */
+  added_skips: string[];
+  /** scanner config files this change adds, edits or removes */
+  config_changed: string[];
+  /** whether the scanners read the tree's config on this run (only on a trusted tree) */
+  config_applies: boolean;
+}
+
+function suppressionReviewOf(r: SuppressionReview): AssessSuppressionReview {
+  return {
+    reraised: r.reraised.length,
+    added_skips: r.addedSkips,
+    config_changed: r.configChanged,
+    config_applies: r.configApplies,
+  };
+}
+
+/** The summary block for {@link AssessSuppressionReview}; empty when the change added none. */
+function renderSuppressionReview(
+  r: AssessSuppressionReview | undefined,
+  host: GitHostKind,
+): string[] {
+  if (!r || (r.added_skips.length === 0 && r.config_changed.length === 0)) return [];
+  const lines = [`${callout("WARNING", host)}`, "> **This change adds scanner suppressions.**"];
+  if (r.added_skips.length > 0) {
+    const shown = r.added_skips.slice(0, 10).map(codeSpan).join(", ");
+    const more = r.added_skips.length > 10 ? ` and ${r.added_skips.length - 10} more` : "";
+    lines.push(
+      `> - ${count(r.added_skips.length, "skip comment")} the target branch does not carry: ${shown}${more}.`,
+    );
+  }
+  if (r.config_changed.length > 0) {
+    lines.push(
+      `> - It edits scanner config: ${r.config_changed.map(codeSpan).join(", ")}. ` +
+        (r.config_applies
+          ? "The target branch's copy is what the scan used."
+          : "The tree is untrusted, so the scanners did not read it."),
+    );
+  }
+  lines.push(
+    `> - ${count(r.reraised, "finding")} ${r.reraised === 1 ? "was" : "were"} ${RERAISED_LABEL}, and ${r.reraised === 1 ? "counts" : "count"} as open. These suppressions apply once merged.`,
+  );
+  return lines;
 }
 
 /** band from the severity distribution: any critical/high ⇒ action-required;
@@ -485,6 +543,12 @@ export function renderAssessmentMarkdown(
     lines.push("");
   }
 
+  const reviewBlock = renderSuppressionReview(s.suppression_review, host);
+  if (reviewBlock.length > 0) {
+    lines.push(...reviewBlock);
+    lines.push("");
+  }
+
   if (s.top_risks.length > 0) {
     lines.push("### Top risks");
     lines.push("");
@@ -634,7 +698,7 @@ export async function runAssessmentPipeline(
   // whole scanner suite 3–5 times over a tree that had not changed between them.
   // The cache is self-invalidating on any edit; the ✗→✓ verifier deliberately
   // does NOT come through here (see scannerCache.ts).
-  const outcomes = await runScannersCached(cwd, {
+  const scanOptions: RunScannersOptions = {
     selection,
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
       sshKeyDir: ctx.tmpdir,
@@ -651,7 +715,17 @@ export async function runAssessmentPipeline(
     plan: suppliedPlanFor(ctx),
     // and the same variable files, which decide what trivy and checkov see
     varFiles: ctx.payload.varFiles,
-  });
+  };
+  const scannedOutcomes = await runScannersCached(cwd, scanOptions);
+  // On a pull request's code the scanners' own skip comments and config come from the target
+  // branch too: a finding a suppression this change added hid is raised again as an open one.
+  const suppressionReview = await reviewScannerSuppressions(
+    cwd,
+    scannedOutcomes,
+    scanOptions,
+    ctx.tmpdir,
+  );
+  const outcomes = applySuppressionReview(scannedOutcomes, suppressionReview);
   // Re-check the scope against what ACTUALLY ran: a language whose only covering
   // scanner was skipped/disabled this run must report as a coverage gap, never
   // as scanned-clean-with-zero-findings.
@@ -688,6 +762,7 @@ export async function runAssessmentPipeline(
   );
   const verification = buildVerificationSummary(open, outcomes);
   const scorecard = buildAssessment(open, crosswalk, verification, suppressed, effectiveScope);
+  if (suppressionReview) scorecard.suppression_review = suppressionReviewOf(suppressionReview);
 
   // Run-to-run delta vs the committed baseline checkpoint (the engine's own
   // reference point); null when no baseline exists — nothing to compare against. On a pull request

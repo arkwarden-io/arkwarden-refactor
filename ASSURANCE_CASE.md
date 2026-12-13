@@ -141,15 +141,25 @@ findings baseline from the target branch (`gateBase` in
 [`src/utils/config/gateBaseRef.ts`](src/utils/config/gateBaseRef.ts)). A target branch that cannot be
 read yields no waiver and no baseline, never the pull request's copy.
 
-This does not reach the scanners' own skip mechanisms. Checkov and Trivy honour native skip comments
-(`#checkov:skip=…`, `#trivy:ignore:…`) in the checked-out tree before ArkWarden sees a finding, and
-under `--trust-tree` they also read the tree's `.checkov.yaml` and `.trivyignore`. A pull request
-that adds either can therefore pass the gate with its findings still in the code, and the summary
-does not list the skips. Both were shown live on Azure DevOps: a pull request whose gate had failed
-passed once it added scanner config, and again once it added native skip comments instead. The
-native comments are honoured on every host and without `--trust-tree`. Review of the diff is the
-only control; [`docs/azure-devops.md`](docs/azure-devops.md) names the branch policies that enforce
-it.
+The scanners' own skip mechanisms are held to the same rule. Checkov, Trivy and TFLint honour skip
+comments (`#checkov:skip=…`, `#trivy:ignore:…`, `#tfsec:ignore:…`, `# tflint-ignore:…`) in the
+checked-out tree before ArkWarden sees a finding, and on a trusted tree (`--trust-tree`, the Azure
+DevOps and GitLab template default) they also read its `.checkov.yaml`, `.trivyignore`, `trivy.yaml`
+and `.tflint.hcl`. Before this was closed, a pull request that added either passed the gate with its
+findings still in the code; both were shown live on Azure DevOps. Not every scanner reports what it
+skipped (Trivy drops an inline-ignored misconfiguration without a trace, and Checkov never runs a
+check its config skips), so on a pull request run
+[`src/mcp/terraform/suppressionReview.ts`](src/mcp/terraform/suppressionReview.ts) scans a copy of
+the tree in which every skip comment the base does not carry (matched by file, comment text and
+resource) is defused and those config files are the base's, and adds every finding the copy has and
+the real scan lacks as an open finding, labelled as suppressed in this change. The Assess summary
+lists the added skip comments and says when the change edits scanner config. The copy never writes
+through a link in the checkout, and a link that leaves the checkout, or a copy that cannot be
+scanned, reports the affected scanners as not run, never as clean. A pull request whose base cannot
+be read is judged as if the base had no suppression. A run that is not a pull request's applies the
+tree's suppressions as before. Not covered: config files below the scan root (only the root's are
+replaced), and a scanner's settings passed by the pipeline itself, which is the pipeline-file gap
+below. That behaviour is unit-tested; it has not been re-run against the live organisation.
 
 Nor does it reach the pipeline file itself. An Azure DevOps pull request build runs the
 `azure-pipelines.yml` of the pull request, and a GitLab merge request pipeline runs the
@@ -163,8 +173,7 @@ own token was refused when it posted the status, its own approval was not counte
 complete the pull request or change a policy. The templates' `--trust-tree` adds nothing to the
 pipeline-file gap. The mitigation is branch policy that requires someone else to approve the
 change. That means a required Build validation, a minimum-reviewers policy that prohibits the most
-recent pusher and resets votes on push, and required reviewers on the pipeline file and the scanner
-config files. [`docs/azure-devops.md`](docs/azure-devops.md) and [`docs/gitlab.md`](docs/gitlab.md)
+recent pusher and resets votes on push, and required reviewers on the pipeline file. [`docs/azure-devops.md`](docs/azure-devops.md) and [`docs/gitlab.md`](docs/gitlab.md)
 name the settings.
 
 **What would have to fail.** A new gate-relevant key misclassified as cosmetic. Every config key
@@ -390,10 +399,11 @@ someone could over-read the product.
   account, holding only the Contributors role, acted as the pull request author (see T2 and
   [`docs/azure-devops.md`](docs/azure-devops.md)). A fork, and a third account approving, were not
   exercised there. The other controls described here were exercised on GitHub.
-- **We do not claim the findings gate resists its pull request's author on its own.** A pull request
-  can silence its findings with native scanner skip comments or, under `--trust-tree`, with scanner
-  config, and on Azure DevOps it can edit the pipeline. Each was shown live (T2). The gate is a
-  control only together with the review policies named there.
+- **We do not claim the findings gate resists its pull request's author on its own.** On Azure
+  DevOps and GitLab the author can edit the pipeline file that runs the gate, and on Azure DevOps
+  post a passing status with the job token (shown live, T2). Scanner skip comments and scanner
+  config the pull request adds no longer pass the gate (T2), but the gate is a control only together
+  with the review policies named there.
 - **We do not claim the agent-hardening properties are test-protected.** Some — the pre-tool
   gate's `agent_id` ordering among them — are verified by reading the code, and no test fails if
   they are removed. Named here so a reader does not assume a suite stands behind them. (The gate

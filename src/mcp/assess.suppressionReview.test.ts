@@ -1,0 +1,141 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScannerOutcome } from "#app/mcp/terraform/types";
+
+/**
+ * The findings gate on a pull request build: a `#checkov:skip` the pull request wrote must not pass
+ * the gate, while one the target branch already carries keeps working. Checkov is faked by the JSON
+ * it prints (`-o json --quiet`), which leaves a skipped check out entirely.
+ */
+
+const fake = vi.hoisted(() => ({
+  scan: (cwd: string): ScannerOutcome[] => {
+    void cwd;
+    return [];
+  },
+}));
+
+vi.mock("#app/mcp/terraform/scannerCache", () => ({
+  runScannersCached: vi.fn(async (cwd: string) => fake.scan(cwd)),
+}));
+vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/mcp/terraform/scanners")>()),
+  runScanners: vi.fn(async (cwd: string) => fake.scan(cwd)),
+}));
+
+const { parseCheckovOutput } = await import("#app/mcp/terraform/scanners");
+const { runAssessmentPipeline, renderAssessmentMarkdown } = await import("#app/mcp/assess");
+const { buildLocalContext } = await import("#app/mcp/buildLocalContext");
+const { gateFails } = await import("#app/commands/assess");
+
+const BUCKET = `resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  acl    = "public-read"\n}\n`;
+const SKIP = "# checkov:skip=CKV_AWS_20: accepted\n";
+
+function checkovJson(skipped: boolean): string {
+  return JSON.stringify({
+    check_type: "terraform",
+    results: {
+      failed_checks: skipped
+        ? []
+        : [
+            {
+              check_id: "CKV_AWS_20",
+              check_name: "S3 Bucket has an ACL defined which allows public READ access.",
+              check_result: { result: "FAILED" },
+              file_path: "/main.tf",
+              file_line_range: [2, 5],
+              resource: "aws_s3_bucket.b",
+              severity: "HIGH",
+            },
+          ],
+    },
+    summary: { passed: 0, failed: skipped ? 0 : 1, skipped: skipped ? 1 : 0, parsing_errors: 0 },
+  });
+}
+
+let dir: string;
+const git = (...args: string[]) =>
+  execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
+
+function repo(baseTf: string, headTf: string): void {
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  git("config", "commit.gpgsign", "false");
+  writeFileSync(join(dir, "main.tf"), baseTf);
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "-q", "-b", "feature");
+  writeFileSync(join(dir, "main.tf"), headTf);
+  git("add", "-A");
+  git("commit", "-q", "-m", "pr");
+}
+
+function adoPullRequest(): void {
+  vi.stubEnv("BUILD_REASON", "PullRequest");
+  vi.stubEnv("SYSTEM_PULLREQUEST_PULLREQUESTID", "7");
+  vi.stubEnv("SYSTEM_PULLREQUEST_TARGETBRANCH", "refs/heads/main");
+}
+
+async function gate() {
+  const ctx = buildLocalContext({ cwd: dir });
+  const result = await runAssessmentPipeline(ctx, "low");
+  return {
+    result,
+    failed: gateFails(result.scorecard.posture, "action-required"),
+    markdown: renderAssessmentMarkdown(result.scorecard, { host: "azure-devops" }),
+  };
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "assess-supp-"));
+  fake.scan = (cwd) => [
+    {
+      source: "checkov",
+      ran: true,
+      concerns: parseCheckovOutput(
+        checkovJson(/#\s*checkov:skip=CKV_AWS_20/.test(readFileSync(join(cwd, "main.tf"), "utf8"))),
+      ),
+    },
+  ];
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the findings gate and a scanner's own skip comment", () => {
+  it("fails a pull request that adds a #checkov:skip for its own finding", async () => {
+    adoPullRequest();
+    repo(BUCKET, `${SKIP}${BUCKET}`);
+    const { result, failed, markdown } = await gate();
+    expect(failed).toBe(true);
+    expect(result.open.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_20"]);
+    expect(result.scorecard.suppression_review).toMatchObject({
+      reraised: 1,
+      added_skips: ["main.tf:1"],
+    });
+    expect(markdown).toContain("suppressed in this change, not on the target branch");
+  });
+
+  it("passes a pull request when the target branch already carries the skip", async () => {
+    adoPullRequest();
+    repo(`${SKIP}${BUCKET}`, `${SKIP}${BUCKET}# unrelated edit\n`);
+    const { result, failed } = await gate();
+    expect(failed).toBe(false);
+    expect(result.open).toEqual([]);
+    expect(result.scorecard.suppression_review?.reraised).toBe(0);
+  });
+
+  it("keeps today's behaviour on a run that is not a pull request's", async () => {
+    repo(BUCKET, `${SKIP}${BUCKET}`);
+    const { result, failed } = await gate();
+    expect(failed).toBe(false);
+    expect(result.scorecard.suppression_review).toBeUndefined();
+  });
+});
