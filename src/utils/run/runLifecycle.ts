@@ -31,7 +31,9 @@ import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
+import { shellNetworkSummary } from "#app/mcp/shellNetwork";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -40,8 +42,6 @@ import {
   evaluateGate,
   lineageKeyOf,
   requiredControlViolations,
-  shellNetworkSummary,
-  writeHarnessFile,
 } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";

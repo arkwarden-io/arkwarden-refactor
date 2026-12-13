@@ -1,7 +1,6 @@
 import * as core from "@actions/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RepositoryVisibility } from "#app/host/visibility";
-import type { Concern } from "#app/scan/index";
+import type { Concern, RepositoryVisibility } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import {
   decideFindingDetails,

@@ -346,8 +346,6 @@ export {
 // before the scanner leaves (published from it, or kept on the agent side).
 // The scanners' processes and their sandbox: subprocesses, the scanners' network
 // namespace and egress, tool isolation, the data dir and module credentials.
-export { writeHarnessFile } from "#app/mcp/sandboxSeal";
-export { shellNetworkSummary } from "#app/mcp/shellNetwork";
 export {
   egressEnvFor,
   parseToolsNetwork,
@@ -505,6 +503,14 @@ export { GitLabClient } from "#app/host/gitlab/client";
 export { gitlabCiContext } from "#app/host/gitlab/context";
 export { tokenOf } from "#app/host/gitlab/gateReport";
 export { GitLabLog, OUTPUTS_FILE } from "#app/host/gitlab/log";
+export {
+  countsOnlyNote,
+  FINDING_DETAILS,
+  type FindingDetails,
+  parseVisibility,
+  type RepositoryVisibility,
+  showsFindingDetails,
+} from "#app/host/visibility";
 export { guardGitLabStdio } from "#app/host/gitlab/stdio";
 export { appendMarkers, readMarkers } from "#app/host/markers";
 export {

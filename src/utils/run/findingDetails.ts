@@ -15,13 +15,13 @@ import { readFileSync } from "node:fs";
 import * as core from "@actions/core";
 import { PRODUCT_NAME } from "#app/brand";
 import {
+  type Concern,
   countsOnlyNote,
   type FindingDetails,
   parseVisibility,
   type RepositoryVisibility,
   showsFindingDetails,
-} from "#app/host/visibility";
-import type { Concern } from "#app/scan/index";
+} from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { redactSecrets } from "#app/utils/redact";

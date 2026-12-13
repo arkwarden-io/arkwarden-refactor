@@ -4,7 +4,8 @@
     "agentRules says why a file is agent code (a trailing / is a directory): the modes and agents, the agent tool plumbing in src/mcp (comment, staleFix, writableMode, shared, buildLocalContext, policy), toolState and external, the agent and prompt utilities, the import handoff, the remediation command, the Cloud client, i18n, src/mcp/terraform/tools/scan.ts, the agent-facing wrapper of the scan, and src/mcp/terraform/scanSession.ts, the agent's tool-to-tool session: the gate scan returns its result and the host records it there (src/mcp/terraform/gateScanSession.ts).",
     "agent lists only the agent files that scan code imports directly. A file reached only through an agent file (src/reviewQuality.ts, src/mcp/guardrails/paths.ts, src/modes/**, ...) is not in the scan closure and needs no entry.",
     "Classified as scan code although not scan-only: the sandboxed shell the scanners run under (src/mcp/shell*.ts but the agent's tools in src/mcp/shellTool.ts, src/mcp/sandboxSeal.ts, src/mcp/workspaceCredentials.ts, src/mcp/sandboxHost.ts, which binds the credential variables of the agents to it) and the text fences src/mcp/{untrustedContent,thirdPartyText}.ts. The tools over src/mcp/{assess,crosswalk,modules,providerSchema,roots}.ts are in src/mcp/terraform/tools/, outside the scan code.",
-    "src/scan/index.ts is the public API of the scan code (re-exports only, a seed). The files in consumers reach scan code only through it, type-only imports included; shared lists the domain-free helpers of the scan code (the brand constants, logging, the process environment, redaction, git and small collection helpers, the untrusted-text fences, and the post hook's path check, which the entrypoints import and which must stay free of npm packages) that they may still import directly. Add a file to consumers once it imports through the index; the list only grows.",
+    "src/scan/index.ts is the public API of the scan code (re-exports only, a seed). Every other src/ file is agent code, tests included, and reaches scan code only through it: type-only and dynamic imports, vi.mock, vi.doMock and vi.importActual included. A test of scan code is not agent code: one beside a scan file (see below) or one that imports no src/ code outside the scan code (its __fixtures__ aside). Agent code may still import two kinds of scan file directly. shared lists the domain-free helpers of the scan code (the brand constants, logging, the process environment, redaction, git and small collection helpers, the untrusted-text fences, and the stdlib-only path check of the post hook, which the entrypoints import and so cannot reach through the index), which both halves keep a copy of. sandbox lists the generic sandbox (the namespace runner, its seals, network, egress proxy, shell environment, home and credential cover, the trusted-binary lookup, and the host binding of the sandbox), which is to move to a package of its own; tfSandbox.ts and scannerNetns.ts stay scan code, behind the index.",
+    "allowedAgentMocks lists the agent tests that mock a scan module itself rather than src/scan/index.ts, as \"<test> -> <scan file>\": scan code the test runs calls that module too, so mocking the index would leave those calls real. An entry lets the test name the file in vi.mock, vi.doMock, vi.importActual and an importOriginal<typeof import(...)> type, and nowhere else; its imports still go through the index. The list can only shrink: the check fails on an entry that no longer exists.",
     "Cutting an edge: remove it from allowedEdges (and the target from agent when nothing imports it any more). The check fails on an entry that no longer exists, so the lists only shrink.",
     "Type-only imports count: esbuild drops them, so each scan file's source is also read as text, and an import of a src/ file outside the scan code, type-only included, is an edge like a runtime one.",
     "The tests of scan code move with it. A test beside a scan file (<stem>.test.ts or <stem>.<anything>.test.ts) imports only scan code, its __fixtures__ and helpers outside src/; its imports are read as text, type-only ones and vi.mock / vi.importActual specifiers included. A case that needs agent code lives on the agent side, beside the agent module it exercises (src/mcp/terraform/tools/*.test.ts, gateScanSession.capture.test.ts, suppliedPlanSession.test.ts, ...).",
@@ -63,16 +64,6 @@
     "src/mcp/shell.test.ts -> src/mcp/shared.ts",
     "src/mcp/shell.test.ts -> src/mcp/shellTool.ts"
   ],
-  "consumers": [
-    "src/mcp/terraform/gateScanSession.ts",
-    "src/mcp/terraform/tools/emitSarif.ts",
-    "src/mcp/terraform/tools/equivalenceCheck.ts",
-    "src/mcp/terraform/tools/readFindings.ts",
-    "src/mcp/terraform/tools/verifyRemediation.ts",
-    "src/utils/cloud/cloudReport.ts",
-    "src/utils/cloud/scanSessionSeed.ts",
-    "src/utils/run/runLifecycle.ts"
-  ],
   "shared": [
     "src/brand.ts",
     "src/mcp/untrustedContent.ts",
@@ -87,5 +78,26 @@
     "src/utils/processEnv.ts",
     "src/utils/redact.ts",
     "src/utils/setup/stateGuard.ts"
+  ],
+  "sandbox": [
+    "src/mcp/sandboxHost.ts",
+    "src/mcp/sandboxSeal.ts",
+    "src/mcp/shell.ts",
+    "src/mcp/shellEgressProxy.ts",
+    "src/mcp/shellEnv.ts",
+    "src/mcp/shellHome.ts",
+    "src/mcp/shellNetwork.ts",
+    "src/mcp/shellNetworkPolicy.ts",
+    "src/mcp/workspaceCredentials.ts",
+    "src/utils/trustedBinary.ts"
+  ],
+  "allowedAgentMocks": [
+    "src/mcp/terraform/costSandbox.test.ts -> src/mcp/terraform/subprocess.ts",
+    "src/mcp/terraform/evidenceScope.test.ts -> src/mcp/terraform/scannerCache.ts",
+    "src/mcp/terraform/gateBase.unreadable.test.ts -> src/utils/config/baseRefRead.ts",
+    "src/mcp/terraform/gateScanSession.capture.test.ts -> src/mcp/terraform/secretScan.ts",
+    "src/mcp/terraform/gateScanSession.test.ts -> src/mcp/terraform/secretScan.ts",
+    "src/mcp/terraform/scanInitUpgrade.test.ts -> src/mcp/terraform/subprocess.ts",
+    "src/mcp/terraform/tools.test.ts -> src/mcp/workspaceTool.ts"
   ]
 }
