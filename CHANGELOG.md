@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.2...v0.2.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **plan-verdict:** label needs-human on GitLab and Azure DevOps, and plan as non-root on GitLab ([#130](https://github.com/arkwarden-io/arkwarden-refactor/issues/130)) ([ccd44d7](https://github.com/arkwarden-io/arkwarden-refactor/commit/ccd44d7ded53f2f42cc388358a83de3c387a07acef74c1ab467a950b0b4ffd42))
+
 ## [0.2.2](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.1...v0.2.2) (2026-12-13)
 
 
