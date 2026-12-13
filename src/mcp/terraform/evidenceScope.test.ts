@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
-import { buildConcern } from "#app/mcp/terraform/types";
+import { buildConcern } from "#app/scan/index";
 
 const scanners = vi.hoisted(() => ({ concerns: [] as unknown[] }));
 

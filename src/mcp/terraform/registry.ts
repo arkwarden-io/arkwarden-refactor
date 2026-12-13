@@ -26,7 +26,7 @@ import {
   type PrivateRegistryAuth,
   PUBLIC_REGISTRY_HOST,
   splitModuleAddress,
-} from "#app/mcp/terraform/currency";
+} from "#app/scan/index";
 
 const SEARCH_LIMIT_DEFAULT = 10;
 const SEARCH_LIMIT_MAX = 25;

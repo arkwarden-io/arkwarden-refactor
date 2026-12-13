@@ -23,7 +23,6 @@ import { buildLocalContext, type LocalMcpOptions } from "#app/mcp/buildLocalCont
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { ModuleExtractionCandidatesTool } from "#app/mcp/moduleExtraction";
 import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
-import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import {
   ConsolidationCandidatesTool,
   DetectPlanDriftTool,
@@ -60,6 +59,7 @@ import {
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
 } from "#app/mcp/terraform/tools";
+import { configureTerraformSandbox } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 

@@ -32,8 +32,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 // the gates read the files they compare in one batch (`readGitFilesAtRef`); answer it from
 // the same `git show <ref>:<path>` mock the tests drive
-vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
+vi.mock("#app/scan/index", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/scan/index")>();
   return {
     ...actual,
     readGitFilesAtRef: (_cwd: string, ref: string, paths: string[]) =>
@@ -129,7 +129,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { gitBlobId, writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 import { pushedHeadKey } from "#app/toolState";
 import { log } from "#app/utils/cli";
 

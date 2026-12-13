@@ -1,4 +1,3 @@
-import { classifyRefusal } from "#app/mcp/terraform/decisions";
 import {
   applyNoisePenalty,
   EMPTY_NOISE_PROFILE,
@@ -7,7 +6,7 @@ import {
   type NoiseProfile,
   noiseAdjustmentFor,
 } from "#app/mcp/terraform/noiseProfile";
-import { type Concern, cvssScoreForSeverity } from "#app/mcp/terraform/types";
+import { type Concern, classifyRefusal, cvssScoreForSeverity } from "#app/scan/index";
 
 const EXPOSURE_SIGNAL =
   /(0\.0\.0\.0\/0|::\/0|\bpublic(ly)?\b|\binternet\b|\bingress\b|\bunrestricted\b|world[-\s]?readable|\banonymous\b|\bexposed?\b)/i;

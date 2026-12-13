@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { appendMarkers, readMarkers } from "#app/host/markers";
 import {
   AnchorNotInDiffError,
+  appendMarkers,
   type GitHostClient,
   type GitHostWriter,
   type HostCapabilities,
@@ -16,7 +16,8 @@ import {
   type NewStatus,
   type NewThread,
   type PullRequestUpdate,
-} from "#app/host/types";
+  readMarkers,
+} from "#app/scan/index";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 import { gitServerUrl } from "#app/utils/github/serverUrl";
 

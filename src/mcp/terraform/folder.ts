@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { run as runSubprocess } from "#app/mcp/terraform/subprocess";
+import { run as runSubprocess } from "#app/scan/index";
 
 /**
  * The fold engine, as the Action reaches it: `arkwarden-import fold`, which rewrites

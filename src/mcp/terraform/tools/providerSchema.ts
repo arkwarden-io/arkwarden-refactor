@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
 import { execute, tool } from "#app/mcp/shared";
+import { loadProvidersSchema, unknownArgsForResource } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 /** `terraform_provider_schema`, over the schema reader in `mcp/providerSchema.ts`. */

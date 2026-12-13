@@ -1,5 +1,4 @@
 import { type } from "arktype";
-import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -10,7 +9,7 @@ import {
   OSCAL_VERSION,
 } from "#app/mcp/terraform/oscal";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import type { Severity } from "#app/mcp/terraform/types";
+import { runAssessmentPipeline, type Severity } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 

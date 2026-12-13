@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { attributeAddresses, attributePair } from "#app/mcp/terraform/refactor/attribution";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import type { SourceFile } from "#app/scan/index";
 
 describe("attributeAddresses", () => {
   it("prefixes module-dir resources with their single caller, leaves root bare", () => {

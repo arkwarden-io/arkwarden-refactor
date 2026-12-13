@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FIX_MEMORY_FILE } from "#app/brand";
 import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
-import { bareRuleOf, type Concern } from "#app/mcp/terraform/types";
+import { bareRuleOf, type Concern } from "#app/scan/index";
 
 export const FIX_MEMORY_FILENAME = FIX_MEMORY_FILE;
 

@@ -34,12 +34,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   };
 });
 
-import { _clearProviderSchemaCache } from "#app/mcp/providerSchema";
 import type { ToolContext } from "#app/mcp/server";
-import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
-import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { resetTerraformCliCache } from "#app/mcp/terraform/subprocess";
 import {
   InfracostDiffTool,
   ReadFindingsTool,
@@ -50,9 +46,15 @@ import {
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
 } from "#app/mcp/terraform/tools";
-import { concernId } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { parseToolSelection } from "#app/utils/config/toolSelection";
+import {
+  _clearProviderSchemaCache,
+  changedTerraformFiles,
+  clearScannerCache,
+  concernId,
+  parseToolSelection,
+  resetTerraformCliCache,
+} from "#app/scan/index";
 
 // --- fake subprocess plumbing ----------------------------------------------
 

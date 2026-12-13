@@ -1,11 +1,10 @@
 import { type } from "arktype";
-import { packControlsForConcern } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { reviewedFindings } from "#app/mcp/terraform/deltaSummary";
-import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { fenceUntrusted, UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
+import { type DeltaFinding, packControlsForConcern } from "#app/scan/index";
 
 /**
  * The scan delta the engine computed before the agent started: the findings

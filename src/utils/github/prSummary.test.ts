@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "#app/mcp/server";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 import {
   fetchPreviousSnapshot,
   persistSummary,

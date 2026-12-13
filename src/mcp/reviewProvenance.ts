@@ -13,7 +13,7 @@
  * one that is neither is named in the summary as not addressed, so a silently
  * skipped finding is visible to the author rather than absent.
  */
-import { packControlsForConcern } from "#app/mcp/crosswalk";
+
 import { claimsBlockingSeverity, type WithheldFinding } from "#app/mcp/findingAudit";
 import {
   controlsTouched,
@@ -22,9 +22,14 @@ import {
   renderUndeclaredRenames,
   reviewedFindings,
 } from "#app/mcp/terraform/deltaSummary";
-import { count } from "#app/mcp/terraform/prose";
-import { type DeltaFinding, type GateDelta, undeclaredRenames } from "#app/mcp/terraform/scanDelta";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+import {
+  count,
+  type DeltaFinding,
+  type GateDelta,
+  packControlsForConcern,
+  undeclaredRenames,
+} from "#app/scan/index";
 
 /** An introduced finding the reviewer decided needs no comment, and why. */
 export interface Dismissal {

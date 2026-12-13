@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 
 function concern(overrides: Partial<Concern> = {}): Concern {

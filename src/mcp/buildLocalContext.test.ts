@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
-import { localScanPayload, type ScanContext } from "#app/mcp/terraform/scanContext";
+import { localScanPayload, type ScanContext } from "#app/scan/index";
 
 const tmpdirs: string[] = [];
 afterEach(() => {

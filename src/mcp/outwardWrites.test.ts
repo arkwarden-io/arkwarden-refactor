@@ -12,8 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 import { recordCheckedOutPull } from "#app/mcp/scope";
 import { buildOrchestratorTools, type ToolContext } from "#app/mcp/server";
 import { type ArkwardenTool, addTools, guardOutwardWrite } from "#app/mcp/shared";
+import { markRunStartedByOutsider } from "#app/scan/index";
 import { initToolState } from "#app/toolState";
-import { markRunStartedByOutsider } from "#app/utils/config/triggerTrust";
 
 const REASON =
   "this run read an issue comment written by @mallory (none), who has no write access to the repository";

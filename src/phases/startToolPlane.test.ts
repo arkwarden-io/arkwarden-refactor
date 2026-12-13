@@ -74,8 +74,8 @@ vi.mock("@arkwarden/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { armToolPlane, type BuiltToolContext, buildToolContext } from "#app/phases/startToolPlane";
+import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { seedLearningsFile } from "#app/utils/cloud/learnings";

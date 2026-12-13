@@ -34,20 +34,24 @@ import { type } from "arktype";
 import { LEARNINGS_FILE } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { BASELINE_FILENAME, loadBaselineFile, parseBaseline } from "#app/mcp/terraform/baseline";
 import { loadFixMemory, matchPatternsForConcerns } from "#app/mcp/terraform/fixMemory";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
+  BASELINE_FILENAME,
+  type GateBase,
+  gateBase,
+  loadBaselineFile,
   loadSuppressionPolicyForRun,
+  parseBaseline,
   parseInlineSuppressions,
   parseNativeSuppressions,
+  readFileAtBaseRef,
+  readTextCapped,
   type Suppression,
-} from "#app/mcp/terraform/suppressions";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
-import { type GateBase, gateBase } from "#app/utils/config/gateBaseRef";
+  walkTfFiles,
+} from "#app/scan/index";
 
 /** Most files one call reports on; a directory can expand past it. */
 const MAX_FILES = 50;

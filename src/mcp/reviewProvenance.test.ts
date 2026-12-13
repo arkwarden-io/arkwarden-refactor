@@ -12,8 +12,7 @@ import {
   MAX_REVIEWED_FINDINGS,
   reviewedFindings,
 } from "#app/mcp/terraform/deltaSummary";
-import type { GateDelta } from "#app/mcp/terraform/scanDelta";
-import { buildConcern } from "#app/mcp/terraform/types";
+import { buildConcern, type GateDelta } from "#app/scan/index";
 
 const concern = buildConcern({
   source: "trivy",

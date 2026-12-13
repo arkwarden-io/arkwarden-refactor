@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import * as core from "@actions/core";
-import type { CiLog } from "#app/host/types";
+import type { CiLog } from "#app/scan/index";
 import { neutraliseWorkflowCommands } from "#app/utils/log";
 
 /** {@link CiLog} over `@actions/core`, which already escapes workflow commands. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addressKey, isModuleAddress } from "#app/mcp/terraform/refactor/addresses";
 import { generateMovedBlocks, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
+import { addressKey, isModuleAddress } from "#app/scan/index";
 
 describe("parseMovedBlocks", () => {
   it("parses from/to addresses (root → module)", () => {

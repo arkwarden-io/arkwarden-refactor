@@ -1,18 +1,23 @@
 import { type } from "arktype";
-import type { CostDirection } from "#app/mcp/terraform/decisions";
-import { checkOutDetached } from "#app/mcp/terraform/gitScope";
-import { resolveBaseRef } from "#app/mcp/terraform/paths";
 import {
+  assertToolchainIntegrity,
+  type CostDirection,
+  checkOutDetached,
   egressEnvFor,
+  parseScannerJson,
+  prepareToolIsolation,
+  probeUnder,
+  type RunResult,
+  resolveBaseRef,
+  runAsync,
+  runTreeToolSandboxed,
   SCANNER_EGRESS_ALLOWLIST,
+  SUBPROCESS_TIMEOUT_MS,
+  scannerSpawn,
   type ToolsNetworkDirective,
-} from "#app/mcp/terraform/scannerEgress";
-import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
-import { probeUnder, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
-import { type RunResult, runAsync, SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
-import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
-import { prepareToolIsolation } from "#app/mcp/terraform/toolIsolation";
-import { runTreeToolSandboxed, treeToolRefusal, treeToolRoute } from "#app/mcp/terraform/treeTools";
+  treeToolRefusal,
+  treeToolRoute,
+} from "#app/scan/index";
 
 // --- infracost (cost lens) ------------------------------------------------
 

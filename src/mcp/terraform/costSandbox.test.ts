@@ -6,10 +6,12 @@
  * for a run with an agent in it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
-import { resetScannerNetns } from "#app/mcp/terraform/scannerNetns";
-import type { RunResult } from "#app/mcp/terraform/subprocess";
-import { resetToolVersionCache } from "#app/mcp/terraform/toolchainIntegrity";
+import {
+  parseToolsNetwork,
+  type RunResult,
+  resetScannerNetns,
+  resetToolVersionCache,
+} from "#app/scan/index";
 
 interface Call {
   via: "host" | "sandbox";
@@ -32,8 +34,8 @@ const state = vi.hoisted(() => ({
   runThrows: false,
 }));
 
-vi.mock("#app/mcp/terraform/toolIsolation", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/toolIsolation")>();
+vi.mock("#app/scan/index", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/scan/index")>();
   return {
     ...actual,
     prepareToolIsolation: () =>
@@ -48,13 +50,8 @@ vi.mock("#app/mcp/terraform/toolIsolation", async (importOriginal) => {
               },
             },
           },
-  };
-});
-
-vi.mock("#app/mcp/terraform/treeTools", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/treeTools")>();
-  return {
-    ...actual,
+    resolveBaseRef: () => "origin/main",
+    checkOutDetached: async () => ({ cwd: "/work/base", close: () => {} }),
     treeToolRoute: () => state.route,
     runTreeToolSandboxed: async (
       cmd: string,
@@ -104,16 +101,6 @@ vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
     runAsync: async (cmd: string, args: string[], cwd: string, env?: Record<string, string>) =>
       fake(cmd, args, cwd, env),
   };
-});
-
-vi.mock("#app/mcp/terraform/paths", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/paths")>();
-  return { ...actual, resolveBaseRef: () => "origin/main" };
-});
-
-vi.mock("#app/mcp/terraform/gitScope", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/gitScope")>();
-  return { ...actual, checkOutDetached: async () => ({ cwd: "/work/base", close: () => {} }) };
 });
 
 const { infracostBaseline, runInfracostBreakdown } = await import("#app/mcp/terraform/cost");

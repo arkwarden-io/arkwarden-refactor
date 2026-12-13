@@ -12,9 +12,8 @@ import {
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { runFixMemory } from "#app/mcp/terraform/tools/fixMemory";
 import { runVerifyRemediation } from "#app/mcp/terraform/tools/verifyRemediation";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
-import type { Concern } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
+import { type Concern, markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 
 function concern(over: Partial<Concern> = {}): Concern {
   return {

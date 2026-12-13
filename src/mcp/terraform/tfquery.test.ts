@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ALLOWED_PATHS } from "#app/mcp/guardrails";
 import * as tfquery from "#app/mcp/terraform/tfquery";
 import { isQueryFile, parseQueryFile, TFQUERY_SUFFIX } from "#app/mcp/terraform/tfquery";
-import { isTerraformFile } from "#app/mcp/terraform/types";
+import { isTerraformFile } from "#app/scan/index";
 
 const QUERY = [
   `list "google_compute_instance" "europe" {`,

@@ -5,13 +5,10 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
-import { resolveRoots } from "#app/mcp/terraform/paths";
 import { buildPlanBundle, serializePlanBundle } from "#app/mcp/terraform/planBundle";
-import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
-import { run } from "#app/mcp/terraform/subprocess";
-import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import { collectCloudCredentials, planOneRoot } from "#app/mcp/terraform/tools/plan";
 import { isUnfingerprintable, planTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { configureTerraformSandbox, parseToolsNetwork, resolveRoots, run } from "#app/scan/index";
 import { runnerEnv } from "#app/utils/processEnv";
 
 /**

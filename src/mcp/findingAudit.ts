@@ -22,10 +22,8 @@
  * deleted.
  */
 import { type } from "arktype";
-import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";
-import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
-import type { Severity } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+import { blockAddress, parseBlocks, resourceAddressAt, type Severity } from "#app/scan/index";
 
 /** Rules a finding must not FAIL to be posted. */
 const COHERENCE_RULES = {

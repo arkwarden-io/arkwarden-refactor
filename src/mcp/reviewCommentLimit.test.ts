@@ -5,8 +5,7 @@ import {
   limitInlineComments,
 } from "#app/mcp/reviewCommentLimit";
 import { findingKeysIn, renderCommentMarker } from "#app/mcp/reviewMarkers";
-import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
-import { buildConcern, type Severity } from "#app/mcp/terraform/types";
+import { buildConcern, findingKey, type GateDelta, type Severity } from "#app/scan/index";
 
 const at = (line: number, body: string) => ({ path: "main.tf", line, body });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findConsolidationGroups, shapeKey } from "#app/mcp/terraform/consolidation";
 import { generateMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import type { SourceFile } from "#app/scan/index";
 
 /**
  * The detector proposes a consolidation only when the shapes are EXACTLY the

@@ -4,7 +4,7 @@ import {
   type SubstitutionResult,
   verifyParameterSubstitution,
 } from "#app/mcp/terraform/refactor/substitution";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import type { SourceFile } from "#app/scan/index";
 
 const EVALUATING = "the value cannot be established without evaluating it";
 const ONE_SIDED = "set on one side only, and the provider's default is not known here";

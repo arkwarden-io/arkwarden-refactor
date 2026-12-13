@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { PRODUCT_NAME } from "#app/brand";
-import type { AssessmentScorecard } from "#app/mcp/assess";
-import type { CrosswalkReport } from "#app/mcp/crosswalk";
 import {
   buildOscalAssessmentResults,
   deterministicUuid,
   OSCAL_VERSION,
 } from "#app/mcp/terraform/oscal";
+import type { AssessmentScorecard, CrosswalkReport } from "#app/scan/index";
 import packageJson from "#package.json" with { type: "json" };
 
 const AT = "2026-06-19T00:00:00.000Z";

@@ -22,7 +22,6 @@
  */
 
 import { posix } from "node:path";
-import { parseModuleBlocks } from "#app/mcp/modules";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import {
   type Multiplicity,
@@ -32,7 +31,7 @@ import {
   type ResourceRef,
 } from "#app/mcp/terraform/refactor/resources";
 import type { FetchedModules } from "#app/mcp/terraform/refactor/workspace";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import { parseModuleBlocks, type SourceFile } from "#app/scan/index";
 import { pushInto } from "#app/utils/collect";
 
 /**

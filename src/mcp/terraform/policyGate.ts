@@ -20,13 +20,6 @@ import {
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
-  classifyModuleSource,
-  readTextCapped,
-  WALK_SKIP_DIRS,
-  walkFilesBySuffix,
-  walkFilesBySuffixDetailed,
-} from "#app/mcp/modules";
-import {
   CONFTEST_CONFIG,
   conftestSelectsNamespaces,
   DEFAULT_POLICY_DIRS,
@@ -34,25 +27,30 @@ import {
   type PolicyResult,
   runConftest,
 } from "#app/mcp/policy";
-import { relativeToPrefix, scanPrefixOrNull, toPosixRepoPath } from "#app/mcp/terraform/gitScope";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
+  classifyModuleSource,
+  findWorkflowPlanJson,
+  gateBase,
   isStringLiteral,
   parseBlocks,
+  readFileAtBaseRef,
+  readTextCapped,
+  readTreeAtBaseRef,
+  relativeToPrefix,
+  resolveBaseCommitRef,
+  run,
+  scanPrefixOrNull,
+  showAtRef,
   skipNonCode,
   stripTrailingComment,
+  toPosixRepoPath,
   topLevelEntries,
-} from "#app/mcp/terraform/hcl";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { run } from "#app/mcp/terraform/subprocess";
-import { findWorkflowPlanJson } from "#app/mcp/terraform/suppliedPlan";
+  WALK_SKIP_DIRS,
+  walkFilesBySuffix,
+  walkFilesBySuffixDetailed,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import {
-  readFileAtBaseRef,
-  readTreeAtBaseRef,
-  resolveBaseCommitRef,
-  showAtRef,
-} from "#app/utils/config/baseRefRead";
-import { gateBase } from "#app/utils/config/gateBaseRef";
 import { runnerEnv } from "#app/utils/processEnv";
 
 /**

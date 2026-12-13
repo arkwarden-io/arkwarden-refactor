@@ -34,7 +34,7 @@
  */
 
 import { isDeepStrictEqual } from "node:util";
-import type { PlanResourceChange } from "#app/mcp/terraform/plan";
+import type { PlanResourceChange } from "#app/scan/index";
 
 // --- ignore rules ------------------------------------------------------------
 

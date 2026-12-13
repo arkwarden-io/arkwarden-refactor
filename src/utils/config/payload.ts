@@ -10,28 +10,27 @@ import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/exter
 import { FINDING_DETAILS } from "#app/host/visibility";
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import {
-  DEFAULT_MIN_RELEASE_AGE_DAYS,
-  DEFAULT_RELEASE_POLICY,
-  type ReleasePolicy,
-} from "#app/mcp/terraform/releaseHold";
-import { log } from "#app/utils/cli";
-import type { RepoSettings } from "#app/utils/cloud/runContext";
-import { loadArkwardenConfig } from "#app/utils/config/arkwardenConfig";
-import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
-  unreadableGateConfigReason,
-} from "#app/utils/config/baseRefConfig";
-import { gateBase } from "#app/utils/config/gateBaseRef";
-import { parseBooleanInput, parseEnumInput, parseGlobList } from "#app/utils/config/inputParsers";
-import { parseSeverityThreshold, resolveScanConfig } from "#app/utils/config/scanConfig";
-import {
+  DEFAULT_MIN_RELEASE_AGE_DAYS,
+  DEFAULT_RELEASE_POLICY,
+  gateBase,
   isOutsiderSteerableEvent,
+  loadArkwardenConfig,
+  parseBooleanInput,
+  parseEnumInput,
+  parseGlobList,
+  parseSeverityThreshold,
+  type ReleasePolicy,
+  readPullRequestEvent,
+  resolveScanConfig,
   triggererBelowWriteReason,
-} from "#app/utils/config/triggerTrust";
+  unreadableGateConfigReason,
+} from "#app/scan/index";
+import { log } from "#app/utils/cli";
+import type { RepoSettings } from "#app/utils/cloud/runContext";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
-import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
 import { parseRemediationCommand } from "#app/utils/github/remediationCommand";
 import { readTriggerText } from "#app/utils/github/triggerEvent";
 import {

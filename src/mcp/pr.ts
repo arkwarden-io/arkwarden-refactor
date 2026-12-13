@@ -20,11 +20,11 @@ import {
   runStartSha,
 } from "#app/mcp/guardrails";
 import { requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
-import { parseModuleBlocks } from "#app/mcp/modules";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { assertWritableMode } from "#app/mcp/writableMode";
+import { parseModuleBlocks } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";

@@ -22,7 +22,7 @@ vi.mock("#app/mcp/terraform/tools/plan", async (importOriginal) => ({
 const { runPlanBundleCli } = await import("#app/commands/planBundle");
 const { parsePlanBundle } = await import("#app/mcp/terraform/planBundle");
 const { planTreeFingerprint } = await import("#app/mcp/terraform/treeFingerprint");
-const { resetTreeTrust } = await import("#app/mcp/terraform/treeTrust");
+const { resetTreeTrust } = await import("#app/scan/index");
 
 const SECRET = "canary-plan-bundle-secret";
 const RAW_PLAN = JSON.stringify({

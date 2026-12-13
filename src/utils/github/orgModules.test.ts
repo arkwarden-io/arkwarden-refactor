@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { classifyRef, parseModuleCatalogue, refPins, splitModuleSource } from "#app/mcp/modules";
+import { classifyRef, parseModuleCatalogue, refPins, splitModuleSource } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import {
   discoverOrgModules,

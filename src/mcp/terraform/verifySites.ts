@@ -24,8 +24,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
-import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
-import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, resourceAddressAt } from "#app/scan/index";
 
 /** A reader that returns each file under `cwd` once, or null when unreadable. */
 export function fileReader(cwd: string): (file: string) => string | null {

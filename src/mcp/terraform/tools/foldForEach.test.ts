@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import type { FoldGroup, FoldMove, FoldReport, FoldRequest } from "#app/mcp/terraform/folder";
 import { type FoldRunners, runFoldForEach } from "#app/mcp/terraform/tools/foldForEach";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },

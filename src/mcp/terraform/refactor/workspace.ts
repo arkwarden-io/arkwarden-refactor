@@ -18,10 +18,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { runMode } from "#app/mcp/guardrails/paths";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { splitModuleSource, walkTfFiles } from "#app/mcp/modules";
-import { readGitBlobs, run } from "#app/mcp/terraform/subprocess";
-import type { SourceFile } from "#app/mcp/terraform/tree";
 import { planTreeFingerprint, workingTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import {
+  readGitBlobs,
+  run,
+  type SourceFile,
+  splitModuleSource,
+  walkTfFiles,
+} from "#app/scan/index";
 
 /** read the `.tf`/`.tfvars` tree at a git ref into memory (the before-state), or the files
  * ending in `suffixes` when a caller needs another set (the plan preflight reads every

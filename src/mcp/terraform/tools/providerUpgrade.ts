@@ -1,8 +1,6 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { loadProvidersSchema } from "#app/mcp/providerSchema";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { collectProviderRequirements, collectResourceArguments } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   BUILTIN_TRANSFORM_PACKS,
@@ -14,6 +12,11 @@ import {
   type TransformMatch,
   type TransformPack,
 } from "#app/mcp/terraform/transformPacks";
+import {
+  collectProviderRequirements,
+  collectResourceArguments,
+  loadProvidersSchema,
+} from "#app/scan/index";
 
 const TerraformProviderUpgradeParams = type({});
 

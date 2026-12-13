@@ -14,9 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { DEFAULT_RELEASE_POLICY } from "#app/mcp/terraform/releaseHold";
-import { type LocalScanOptions, localScanPayload } from "#app/mcp/terraform/scanContext";
-import type { Severity } from "#app/mcp/terraform/types";
+import {
+  DEFAULT_RELEASE_POLICY,
+  type LocalScanOptions,
+  localScanPayload,
+  type Severity,
+} from "#app/scan/index";
 import { initToolState } from "#app/toolState";
 
 export interface LocalMcpOptions extends LocalScanOptions {

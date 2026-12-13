@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { collectModuleInterface } from "#app/mcp/modules";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import {
@@ -13,6 +12,7 @@ import {
 } from "#app/mcp/terraform/moduleDocs";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { collectModuleInterface } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
 

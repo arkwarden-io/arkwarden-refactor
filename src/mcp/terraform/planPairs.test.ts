@@ -8,7 +8,6 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { PlanResourceChange } from "#app/mcp/terraform/plan";
 import {
   analysePlanPairs,
   comparePair,
@@ -18,6 +17,7 @@ import {
   parseIgnoreRule,
   unknownPaths,
 } from "#app/mcp/terraform/planPairs";
+import type { PlanResourceChange } from "#app/scan/index";
 
 const change = (over: Partial<PlanResourceChange>): PlanResourceChange => ({
   address: "aws_s3_bucket.a",

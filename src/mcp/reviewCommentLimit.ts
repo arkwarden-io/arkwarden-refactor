@@ -30,8 +30,7 @@ import {
   renderCommentMarker,
   splitMarkers,
 } from "#app/mcp/reviewMarkers";
-import { type DeltaFinding, findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
-import type { Severity } from "#app/mcp/terraform/types";
+import { type DeltaFinding, findingKey, type GateDelta, type Severity } from "#app/scan/index";
 
 /** The note's share of GitHub's 65,536-character review body; the verdict, the
  *  reviewer's own text, the other notes, the delta summary and the footer

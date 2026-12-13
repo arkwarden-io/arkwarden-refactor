@@ -28,15 +28,6 @@
 
 import { PRODUCT_NAME } from "#app/brand";
 import { describeMissingMoves, type PairAnalysis } from "#app/mcp/terraform/planPairs";
-import {
-  instanceKeysOf,
-  isModuleAddress,
-  moduleHops,
-  normaliseAddress,
-  qualify,
-  stripIndices,
-  stripModuleHops,
-} from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, moveId } from "#app/mcp/terraform/refactor/movedBlocks";
 import {
   describeMultiplicity,
@@ -46,7 +37,16 @@ import {
   sameMultiplicity,
   sameMultiplicityLevels,
 } from "#app/mcp/terraform/refactor/resources";
-import type { EquivalenceVerdict } from "#app/mcp/terraform/types";
+import {
+  type EquivalenceVerdict,
+  instanceKeysOf,
+  isModuleAddress,
+  moduleHops,
+  normaliseAddress,
+  qualify,
+  stripIndices,
+  stripModuleHops,
+} from "#app/scan/index";
 import { pushInto } from "#app/utils/collect";
 
 export interface EquivalenceResult {

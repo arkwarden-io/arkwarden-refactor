@@ -10,7 +10,7 @@ import {
   parsePlanBundle,
   serializePlanBundle,
 } from "#app/mcp/terraform/planBundle";
-import { REDACTED } from "#app/mcp/terraform/planRedact";
+import { REDACTED } from "#app/scan/index";
 
 const SHA = "a".repeat(40);
 const FINGERPRINT = "b".repeat(64);

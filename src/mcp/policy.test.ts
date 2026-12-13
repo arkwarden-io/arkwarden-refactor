@@ -5,12 +5,15 @@ import { isAbsolute, join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PolicyCheckTool, parseConftestOutput } from "#app/mcp/policy";
 import type { ToolContext } from "#app/mcp/server";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 
 // the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
 // the name stands for "found", so the dispatch below can key on it
 const workspaceToolMock = vi.hoisted(() => vi.fn((name: string): string | undefined => name));
-vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: workspaceToolMock }));
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
+  workspaceToolBinary: workspaceToolMock,
+}));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();

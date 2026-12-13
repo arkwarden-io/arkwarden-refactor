@@ -34,11 +34,9 @@ import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { requiredControlViolations } from "#app/mcp/crosswalk";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
-import { evaluateGate } from "#app/mcp/terraform/baseline";
-import { buildSarifReport } from "#app/mcp/terraform/findings";
+import { buildSarifReport, evaluateGate, requiredControlViolations } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
@@ -77,14 +75,11 @@ vi.mock("#app/utils/cli", () => ({
   writeSummary: vi.fn(async () => {}),
   formatUsageSummary: vi.fn(() => ""),
 }));
-vi.mock("#app/mcp/terraform/baseline", () => ({
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
   evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
-}));
-vi.mock("#app/mcp/crosswalk", () => ({
   requiredControlViolations: vi.fn(() => []),
   packControlsForConcern: vi.fn(() => []),
-}));
-vi.mock("#app/mcp/terraform/findings", () => ({
   buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));

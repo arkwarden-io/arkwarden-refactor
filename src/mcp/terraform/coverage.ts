@@ -29,7 +29,7 @@ import {
   PRIORITY_BANDS,
   type PriorityBand,
   SEVERITY_RANK,
-} from "#app/mcp/terraform/types";
+} from "#app/scan/index";
 
 export interface PrioritySignals {
   /** concern keys the baseline's resolved ledger records as fixed */

@@ -17,7 +17,12 @@ vi.mock("#app/utils/cli", () => ({
     debug: (...args: unknown[]) => logged.push(args.join(" ")),
   },
 }));
-vi.mock("@actions/core", () => ({ setSecret: (value: string) => masked.push(value) }));
+// The real module around the one override: this test's import graph reaches the scan index,
+// which loads the logger that the retries report through.
+vi.mock("@actions/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@actions/core")>()),
+  setSecret: (value: string) => masked.push(value),
+}));
 
 import { gitBlobId } from "#app/mcp/terraform/emittedArtefacts";
 import type { ToolState } from "#app/toolState";

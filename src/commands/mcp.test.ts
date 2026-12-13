@@ -29,7 +29,7 @@ vi.mock("#app/utils/log", () => ({
 }));
 
 const { runMcpCli } = await import("#app/commands/mcp");
-const { resetTreeTrust, untrustedTreeReason } = await import("#app/mcp/terraform/treeTrust");
+const { resetTreeTrust, untrustedTreeReason } = await import("#app/scan/index");
 
 /** `process.exit` is `never`-typed; make it actually stop the flow under test. */
 class ExitError extends Error {

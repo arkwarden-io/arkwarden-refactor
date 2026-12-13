@@ -31,7 +31,8 @@ vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => ({
 
 // the files a pushed diff changed are read in one batch; answer it from the
 // `git show <ref>:<path>` mock the tests drive
-vi.mock("#app/mcp/terraform/subprocess", () => ({
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
   readGitFilesAtRef: (_cwd: string, ref: string, paths: string[]) =>
     new Map(
       paths.map((path) => {

@@ -2,13 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Ajv } from "ajv";
 import { describe, expect, it } from "vitest";
-import type { Concern } from "#app/mcp/terraform/types";
 import {
   buildVexDocument,
   CYCLONEDX_COMPATIBLE_SPEC_VERSION,
   CYCLONEDX_SPEC_VERSION,
   vexAnalysisState,
 } from "#app/mcp/terraform/vex";
+import type { Concern } from "#app/scan/index";
 import packageJson from "#package.json" with { type: "json" };
 
 function concern(partial: Partial<Concern> = {}): Concern {

@@ -7,17 +7,20 @@ import {
   type SeedCapResult,
   type SeedCaps,
 } from "#app/mcp/terraform/coverage";
+import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { recordConcernSites } from "#app/mcp/terraform/verifySites";
 import {
+  annotateConcerns,
   annotateGroups,
+  type Concern,
+  concernKeyOf,
+  dedupe,
+  dedupeCrossScanner,
   groupConcerns,
   groupConcernsByRule,
   planBatches,
-} from "#app/mcp/terraform/decisions";
-import { annotateConcerns } from "#app/mcp/terraform/reportedConcerns";
-import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
-import { type Concern, concernKeyOf, dedupe, type Severity } from "#app/mcp/terraform/types";
-import { recordConcernSites } from "#app/mcp/terraform/verifySites";
+  type Severity,
+} from "#app/scan/index";
 
 export interface ConcernResult {
   /** non-suppressed concerns ≥ threshold, sorted */

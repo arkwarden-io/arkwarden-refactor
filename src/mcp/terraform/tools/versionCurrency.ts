@@ -1,9 +1,8 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
-import { checkVersionCurrency } from "#app/mcp/terraform/currency";
+import { checkVersionCurrency, registryHosts } from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { registryHosts } from "#app/utils/setup/registryAuth";
 
 const TerraformVersionCurrencyParams = type({});
 

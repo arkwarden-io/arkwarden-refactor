@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parseModuleBlocks } from "#app/mcp/modules";
 import { tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
-import { guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
+import { guardVersionConstraints, parseModuleBlocks } from "#app/scan/index";
 
 describe("tfJsonToHcl", () => {
   it("keeps resources with their count and for_each", () => {

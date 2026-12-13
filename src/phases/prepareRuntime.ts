@@ -4,10 +4,14 @@ import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { bindTriggeringPull } from "#app/mcp/scope";
 import { configureShellNetwork } from "#app/mcp/shellNetwork";
-import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
-import { markAgentMayWriteTree } from "#app/mcp/terraform/treeTools";
-import { markTreeUntrusted, untrustedEventReason } from "#app/mcp/terraform/treeTrust";
 import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
+import {
+  configureTerraformSandbox,
+  markAgentMayWriteTree,
+  markRunStartedByOutsider,
+  markTreeUntrusted,
+  untrustedEventReason,
+} from "#app/scan/index";
 import { initToolState, type ToolState } from "#app/toolState";
 import { captureModelAuthority } from "#app/utils/agent/modelResolver";
 import { log } from "#app/utils/cli";
@@ -21,7 +25,6 @@ import {
   resolvePayload,
   resolvePromptInput,
 } from "#app/utils/config/payload";
-import { markRunStartedByOutsider } from "#app/utils/config/triggerTrust";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { getJobToken } from "#app/utils/github/token";
 import { lookupTriggererPermission } from "#app/utils/github/triggererPermission";

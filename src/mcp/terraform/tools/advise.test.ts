@@ -5,10 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASELINE_FILE, LEARNINGS_FILE } from "#app/brand";
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
-import { nextBaseline } from "#app/mcp/terraform/baseline";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runAdvise } from "#app/mcp/terraform/tools/advise";
-import type { Concern } from "#app/mcp/terraform/types";
+import { type Concern, nextBaseline } from "#app/scan/index";
 
 function concern(rule: string, file: string): Concern {
   return {

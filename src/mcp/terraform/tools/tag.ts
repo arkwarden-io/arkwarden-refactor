@@ -6,15 +6,17 @@ import { type } from "arktype";
 import { resolveAllowedPaths } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
-import { run as runSubprocess, SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
-import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
 import {
+  assertToolchainIntegrity,
+  notRunReason,
+  resolveToolSelection,
+  run as runSubprocess,
   runTreeToolSandboxedSync,
+  SUBPROCESS_TIMEOUT_MS,
   treeToolRefusal,
   treeToolRoute,
-} from "#app/mcp/terraform/treeTools";
-import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { resolveToolSelection } from "#app/utils/config/toolSelection";
+  untrustedTreeReason,
+} from "#app/scan/index";
 
 const TerraformTagParams = type({
   tags: type({ "[string]": "string" }).describe(

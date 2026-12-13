@@ -1,10 +1,10 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { renderStandardsReportMarkdown, standardsReport } from "#app/mcp/terraform/standardsReport";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
+import { walkTfFiles } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 const TerraformStandardsReportParams = type({

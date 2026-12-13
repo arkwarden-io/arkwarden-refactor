@@ -2,7 +2,7 @@ import {
   FEDERATION_ORGANIZATION_ID_ENV,
   FEDERATION_RULE_ID_ENV,
   FEDERATION_TOKEN_FILE_ENV,
-} from "#app/utils/federationEnvNames";
+} from "#app/scan/index";
 import { readRawEnv } from "#app/utils/processEnv";
 
 // Whether Anthropic's workload identity federation is set up for this run. The variable names

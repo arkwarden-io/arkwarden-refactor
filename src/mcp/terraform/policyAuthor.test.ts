@@ -12,7 +12,6 @@ import {
   valueSatisfies,
 } from "@arkwarden/policy-spec/spec";
 import { describe, expect, it } from "vitest";
-import { THEME_TO_NIST } from "#app/mcp/crosswalk";
 import {
   emitPlanFixture,
   emitPolicyHcl,
@@ -21,6 +20,7 @@ import {
   policyHclFidelity,
 } from "#app/mcp/terraform/policyAuthor";
 import { PolicyAuthorTool } from "#app/mcp/terraform/tools/authorPolicy";
+import { THEME_TO_NIST } from "#app/scan/index";
 
 /** Overrides for the baseline spec. `value: undefined` REMOVES the operand
  *  rather than setting it — the shape a no-operand operator needs, and one

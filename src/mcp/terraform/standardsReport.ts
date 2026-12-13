@@ -40,42 +40,45 @@
  * convention as a gate. They are counted apart, and the summary says so.
  */
 
-import { parseModuleInterfaceSites } from "#app/mcp/modules";
-import { classifyRootDirs, groupFilesByDir } from "#app/mcp/roots";
-import type { IdentifierStyle } from "#app/mcp/terraform/identifierStyle";
-import { hasConvention, type NamingPolicy } from "#app/mcp/terraform/namingPolicy";
-import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
+import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import {
   AUTO_MERGED_PROVIDER_UPDATES,
   CI_INIT_UPGRADE,
   COMMITTED_STATE_FILE,
+  type Concern,
+  classifyRootDirs,
+  count,
+  describeTruncation,
+  groupFilesByDir,
+  hasConvention,
   IDENTIFIER_STYLE,
+  type IdentifierStyle,
   MISSING_PROVIDER_LOCK_FILE,
   NAME_INVALID,
   NAME_OFF_CONVENTION,
   NATIVE_RULES,
   NATIVE_SOURCE,
+  type NamingPolicy,
   type NativeBand,
   type NativeRule,
   nativeRuleOf,
   OPT_IN_RULES,
+  PLAN_NAMES_UNPLACED_CHECK,
+  type PlanFile,
+  PROVIDER_SCHEMA_GAP,
   PROVIDER_VERSION_RANGE,
-  SCHEMA_BACKED_RULES,
-} from "#app/mcp/terraform/nativeRules";
-import { scanNative } from "#app/mcp/terraform/nativeScan";
-import type { PlanFile } from "#app/mcp/terraform/plan";
-import { count, verb } from "#app/mcp/terraform/prose";
-import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
-import { PLAN_NAMES_UNPLACED_CHECK } from "#app/mcp/terraform/scanCoverage";
-import { parseRequiredProviders, scanFmt } from "#app/mcp/terraform/scanners";
-import {
-  describeTruncation,
+  parseModuleInterfaceSites,
+  parseRequiredProviders,
   readTfTree,
+  SCHEMA_BACKED_RULES,
+  type ScannerOutcome,
   type SourceFile,
+  scanFmt,
+  scanNative,
+  spansMajors,
   type TreeTruncation,
-} from "#app/mcp/terraform/tree";
-import type { Concern, ScannerOutcome } from "#app/mcp/terraform/types";
-import { spansMajors } from "#app/mcp/terraform/versionGuard";
+  verb,
+} from "#app/scan/index";
 import { pushInto } from "#app/utils/collect";
 import { tableCell } from "#app/utils/markdownTable";
 

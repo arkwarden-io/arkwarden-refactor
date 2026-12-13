@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { ImportOutcome, Severity as WireSeverity } from "@arkwarden/report-contract/enums";
 import { capWire, WIRE_LIMITS } from "@arkwarden/report-contract/limits";
-import { type CloudRef, ruleToken } from "#app/mcp/terraform/cspm";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
+import { type CloudRef, ruleToken } from "#app/scan/index";
 
 /**
  * The live-cloud findings of a Cloud report, beyond the concerns of the scan.

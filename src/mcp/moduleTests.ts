@@ -3,9 +3,8 @@ import { join } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { collectModuleInterface, readTextWithinCwd } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { BLOCK_LABEL } from "#app/mcp/terraform/hcl";
+import { BLOCK_LABEL, collectModuleInterface, readTextWithinCwd } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 /**

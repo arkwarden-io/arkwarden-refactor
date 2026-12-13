@@ -1,7 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildAssessment } from "#app/mcp/assess";
-import { buildCrosswalkReport } from "#app/mcp/crosswalk";
-import { indexTfResources } from "#app/mcp/terraform/cspm";
 import {
   buildCostStatement,
   buildEgressStatement,
@@ -12,9 +9,16 @@ import {
 } from "#app/mcp/terraform/evidence";
 import { detectIdleFloor } from "#app/mcp/terraform/idleFloor";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
-import { resetScannerNetns, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
-import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
-import { buildVerificationSummary } from "#app/mcp/terraform/verification";
+import {
+  buildAssessment,
+  buildCrosswalkReport,
+  buildVerificationSummary,
+  type Concern,
+  concernKeyOf,
+  indexTfResources,
+  resetScannerNetns,
+  scannerSpawn,
+} from "#app/scan/index";
 
 let n = 0;
 function concern(partial: Partial<Concern> = {}): Concern {

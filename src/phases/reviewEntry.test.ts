@@ -1,17 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
-import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { buildConcern, isReviewedTerraformFile } from "#app/mcp/terraform/types";
 import {
   classifyReviewEntry,
   findReviewOfHead,
   runReviewWithoutAgent,
 } from "#app/phases/reviewEntry";
+import {
+  buildConcern,
+  type GateDelta,
+  isReviewedTerraformFile,
+  type PullRequestRunContext,
+} from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
-import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 
 vi.mock("#app/mcp/terraform/gateScanSession", () => ({ captureGateScan: vi.fn(async () => {}) }));

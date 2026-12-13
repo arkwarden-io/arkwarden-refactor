@@ -14,7 +14,7 @@ import {
   parseFixMemory,
   serializeFixMemory,
 } from "#app/mcp/terraform/fixMemory";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 
 function concern(over: Partial<Concern> = {}): Concern {
   return {

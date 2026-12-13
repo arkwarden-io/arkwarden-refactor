@@ -2,11 +2,12 @@ import type { EvidenceSubject } from "@arkwarden/attest/envelope";
 import { TOOL_NAME, VEX_FILE } from "#app/brand";
 import { deterministicUuid } from "#app/mcp/terraform/oscal";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
-import type { Concern, Severity } from "#app/mcp/terraform/types";
 import {
+  type Concern,
   type ConcernVerificationStatus,
   concernVerificationStatus,
-} from "#app/mcp/terraform/verification";
+  type Severity,
+} from "#app/scan/index";
 import { redactSecrets } from "#app/utils/redact";
 import packageJson from "#package.json" with { type: "json" };
 

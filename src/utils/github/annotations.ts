@@ -11,7 +11,7 @@
  * Pure: returns descriptors; the caller emits them via `@actions/core`.
  */
 import { PRODUCT_NAME } from "#app/brand";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 import { redactSecrets } from "#app/utils/redact";
 
 /** Max annotations emitted per run (GitHub throttles display well below this). */

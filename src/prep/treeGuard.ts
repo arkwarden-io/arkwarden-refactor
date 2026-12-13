@@ -1,4 +1,4 @@
-import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { untrustedTreeReason } from "#app/scan/index";
 
 /**
  * Thrown when a command is about to start on a tree that has become untrusted since the

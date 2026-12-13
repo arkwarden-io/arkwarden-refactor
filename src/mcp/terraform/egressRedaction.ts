@@ -1,4 +1,4 @@
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 import { redactSecrets } from "#app/utils/redact";
 
 /**

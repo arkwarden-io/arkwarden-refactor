@@ -19,15 +19,17 @@ vi.mock("#app/mcp/shell", async (importOriginal) => {
   };
 });
 vi.mock("#app/mcp/suggestionProver", () => ({ proveSuggestions: vi.fn() }));
-vi.mock("#app/mcp/terraform/gateScan", () => ({ scanForProof: vi.fn(async () => []) }));
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
+  scanForProof: vi.fn(async () => []),
+}));
 
 import { CreatePullRequestReviewTool, StageReviewTool } from "#app/mcp/review";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { parseCommentMarker, renderCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";
-import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
-import { buildConcern } from "#app/mcp/terraform/types";
+import { buildConcern, findingKey, type GateDelta } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 

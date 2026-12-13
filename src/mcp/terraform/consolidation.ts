@@ -53,12 +53,17 @@
  */
 
 import { posix } from "node:path";
-import { classifyRootDirs, detectEnvironmentTwins, groupFilesByDir } from "#app/mcp/roots";
-import { parseBlocks, topLevelEntries } from "#app/mcp/terraform/hcl";
-import { localSourceFrom } from "#app/mcp/terraform/localModules";
 import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { type Multiplicity, parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import {
+  classifyRootDirs,
+  detectEnvironmentTwins,
+  groupFilesByDir,
+  localSourceFrom,
+  parseBlocks,
+  type SourceFile,
+  topLevelEntries,
+} from "#app/scan/index";
 
 // --- reading a member's resources -------------------------------------------
 

@@ -32,8 +32,12 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { walkFilesBySuffix } from "#app/mcp/modules";
-import { parseBlocks, stripTrailingComment, topLevelAssignments } from "#app/mcp/terraform/hcl";
+import {
+  parseBlocks,
+  stripTrailingComment,
+  topLevelAssignments,
+  walkFilesBySuffix,
+} from "#app/scan/index";
 
 /** The extension Terraform reserves for query configuration. */
 export const TFQUERY_SUFFIX = ".tfquery.hcl";

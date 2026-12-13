@@ -15,8 +15,7 @@
  * Pure: HCL in, blocks out; blocks in, HCL out.
  */
 
-import { maskNonCode, matchBraceBody } from "#app/mcp/terraform/hcl";
-import { normaliseAddress, stripModuleHops } from "#app/mcp/terraform/refactor/addresses";
+import { maskNonCode, matchBraceBody, normaliseAddress, stripModuleHops } from "#app/scan/index";
 
 export interface MovedBlock {
   from: string;

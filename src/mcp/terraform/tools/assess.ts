@@ -1,10 +1,14 @@
 import { type } from "arktype";
-import { renderAssessmentMarkdown, runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
+import {
+  renderAssessmentMarkdown,
+  runAssessmentPipeline,
+  SEVERITY_SCHEMA,
+  type Severity,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { COUNTS_ONLY_NOTE, findingDetailsShown } from "#app/utils/run/findingDetails";
 

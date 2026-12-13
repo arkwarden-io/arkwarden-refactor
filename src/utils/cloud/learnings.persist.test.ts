@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "#app/mcp/server";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { persistLearnings } from "#app/utils/cloud/learnings";
 

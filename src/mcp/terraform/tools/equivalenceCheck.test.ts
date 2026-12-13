@@ -30,8 +30,8 @@ const validateStub = vi.hoisted(() => ({
   baseline: null as unknown,
   baselineCalls: 0,
 }));
-vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/scanners")>();
+vi.mock("#app/scan/index", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/scan/index")>();
   return {
     ...actual,
     scanFmt: async () => ({ source: "terraform-fmt", ran: false, concerns: [] }),
@@ -60,7 +60,7 @@ import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refa
 import { TerraformEquivalenceCheckTool } from "#app/mcp/terraform/tools/equivalenceCheck";
 import { TerraformGenerateMovedTool } from "#app/mcp/terraform/tools/generateMoved";
 import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
-import { buildConcern } from "#app/mcp/terraform/types";
+import { buildConcern } from "#app/scan/index";
 import { initToolState } from "#app/toolState";
 
 const tempDirs: string[] = [];

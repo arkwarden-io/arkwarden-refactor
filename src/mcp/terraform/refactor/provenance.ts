@@ -12,15 +12,15 @@
  * no tree of their own.
  */
 
+import { readWorkingTree } from "#app/mcp/terraform/refactor/workspace";
 import {
   isExactVersion,
   type ModuleSourceKind,
   parseModuleBlocks,
   type RefKind,
   refPins,
-} from "#app/mcp/modules";
-import { readWorkingTree } from "#app/mcp/terraform/refactor/workspace";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+  type SourceFile,
+} from "#app/scan/index";
 
 export interface ModuleProvenance {
   /** the local `module "<name>"` call name. */

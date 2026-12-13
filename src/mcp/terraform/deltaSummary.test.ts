@@ -6,8 +6,7 @@ import {
   renderDeltaSummary,
   renderUndeclaredRenames,
 } from "#app/mcp/terraform/deltaSummary";
-import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
-import { buildConcern, type Severity } from "#app/mcp/terraform/types";
+import { buildConcern, type DeltaFinding, type GateDelta, type Severity } from "#app/scan/index";
 
 const finding = (
   file: string,

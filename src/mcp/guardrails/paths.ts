@@ -2,11 +2,11 @@ import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { COST_FILE } from "#app/brand";
 import { isUnchangedEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { resolveToolSelection } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
-import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import { gitExec } from "#app/utils/gitExec";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 

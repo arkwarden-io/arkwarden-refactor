@@ -1,9 +1,8 @@
 import type { Octokit } from "@octokit/rest";
 import { describe, expect, it, vi } from "vitest";
 import { renderCommentMarker } from "#app/mcp/reviewMarkers";
-import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
-import { buildConcern } from "#app/mcp/terraform/types";
 import { resolveFixedFindingThreads } from "#app/phases/resolveFixedThreads";
+import { buildConcern, findingKey, type GateDelta } from "#app/scan/index";
 
 const concern = (rule: string) =>
   buildConcern({

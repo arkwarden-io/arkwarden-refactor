@@ -3,7 +3,6 @@ import { AWS_5_TO_6 as AWS } from "#app/mcp/terraform/packs/aws-5-6";
 import { AZURERM_3_TO_4 as AZ } from "#app/mcp/terraform/packs/azurerm-3-4";
 import { CLOUDFLARE_4_TO_5 as CF } from "#app/mcp/terraform/packs/cloudflare-4-5";
 import { GOOGLE_6_TO_7 as GOOGLE } from "#app/mcp/terraform/packs/google-6-7";
-import type { LocatedResource, ProviderRequirement } from "#app/mcp/terraform/scanners";
 import { type ScanSession, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import {
   BUILTIN_TRANSFORM_PACKS,
@@ -21,6 +20,7 @@ import {
   type UpgradeIntent,
   verifyEntry,
 } from "#app/mcp/terraform/transformPacks";
+import type { LocatedResource, ProviderRequirement } from "#app/scan/index";
 
 const noSchema: SchemaLookup = () => null;
 

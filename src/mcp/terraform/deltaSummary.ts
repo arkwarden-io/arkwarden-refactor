@@ -6,17 +6,19 @@
  * file name or a scanner message a fork author chose — so each cell is
  * neutralised and code-spanned before it reaches GitHub's renderer.
  */
-import { packControlsForConcern, requiredControlViolations } from "#app/mcp/crosswalk";
-import { evaluateGate } from "#app/mcp/terraform/baseline";
-import { count } from "#app/mcp/terraform/prose";
+
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import {
+  count,
   type DeltaFinding,
+  evaluateGate,
   type GateDelta,
+  packControlsForConcern,
+  requiredControlViolations,
+  SEVERITY_RANK,
   type UndeclaredRename,
   undeclaredRenames,
-} from "#app/mcp/terraform/scanDelta";
-import { SEVERITY_RANK } from "#app/mcp/terraform/types";
-import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+} from "#app/scan/index";
 
 /**
  * How many introduced findings one review answers individually. Past this the

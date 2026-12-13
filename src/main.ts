@@ -21,13 +21,13 @@ import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
 import { findReviewOfHead, runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
+import { triggererBelowWriteReason } from "#app/scan/index";
 import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
 import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
 import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
 import { emitTerminalActivity } from "#app/utils/cloud/activityFeed";
 import { markRunTerminalReported } from "#app/utils/cloud/runTerminalStatus";
-import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { resolveBody } from "#app/utils/github/body";
 import {
   createOctokit,

@@ -16,20 +16,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import {
-  collectModuleGraph,
-  collectModuleInterface,
-  isInHouseModule,
-  type ModuleCatalogueEntry,
-  type ModuleSourceKind,
-  parseModuleCatalogue,
-  parseModuleInterface,
-  walkTfFiles,
-} from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/currency";
-import { maskNonCode, RESOURCE_HEADER, unquoteLabel } from "#app/mcp/terraform/hcl";
-import { localSourceFrom } from "#app/mcp/terraform/localModules";
 import {
   findPartialInterfaces,
   MAX_PARTIAL_INTERFACE_FINDINGS,
@@ -44,6 +31,22 @@ import {
 } from "#app/mcp/terraform/refactor/workspace";
 import { isExamplePath, libraryScope, reportOnly } from "#app/mcp/terraform/refactorScope";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import {
+  collectModuleGraph,
+  collectModuleInterface,
+  isInHouseModule,
+  localSourceFrom,
+  type ModuleCatalogueEntry,
+  type ModuleSourceKind,
+  maskNonCode,
+  PUBLIC_REGISTRY_HOST,
+  parseModuleCatalogue,
+  parseModuleInterface,
+  RESOURCE_HEADER,
+  splitModuleAddress,
+  unquoteLabel,
+  walkTfFiles,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
 

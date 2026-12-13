@@ -20,7 +20,7 @@ import {
   computeBlastRadius,
   type DestroyClassification,
   type RootPlan,
-} from "#app/mcp/terraform/plan";
+} from "#app/scan/index";
 
 export interface PlanJudgement {
   agg: AggregatedPlan;

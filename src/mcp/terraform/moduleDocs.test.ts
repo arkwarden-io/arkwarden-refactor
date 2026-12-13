@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ModuleInterface } from "#app/mcp/modules";
-import { parseModuleInterface } from "#app/mcp/modules";
 import { buildModuleReadme, readFooterGitHead } from "#app/mcp/terraform/moduleDocs";
+import { type ModuleInterface, parseModuleInterface } from "#app/scan/index";
 
 /** a fixture module interface parsed from real HCL — the same machinery the
  * tool uses, so the table is grounded in variable/output blocks, not fixtures

@@ -3,8 +3,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { PlanSummary, RootPlan } from "#app/mcp/terraform/plan";
 import { judgePlans } from "#app/mcp/terraform/planJudgement";
+import type { PlanSummary, RootPlan } from "#app/scan/index";
 
 const summary = (changed: { address: string; action: string }[], moved = 0): PlanSummary => {
   const destructive = changed.filter((c) => c.action === "delete" || c.action === "replace");

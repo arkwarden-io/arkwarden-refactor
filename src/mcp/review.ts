@@ -63,17 +63,20 @@ import {
   type SuggestionProof,
 } from "#app/mcp/suggestionProver";
 import { deltaVerdict } from "#app/mcp/terraform/deltaSummary";
-import { scanForProof } from "#app/mcp/terraform/gateScan";
 import { gateScanContext } from "#app/mcp/terraform/gateScanSession";
 import { renderReviewDiagram } from "#app/mcp/terraform/reviewDiagram";
-import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import type { Severity } from "#app/mcp/terraform/types";
+import {
+  findingKey,
+  type GateDelta,
+  needsPermissionLookup,
+  type Severity,
+  scanForProof,
+} from "#app/scan/index";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { isArkwarden } from "#app/utils/config/payload";
-import { needsPermissionLookup } from "#app/utils/config/triggerTrust";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 import { ARKWARDEN_DIVIDER, buildArkwardenFooter } from "#app/utils/github/buildArkwardenFooter";

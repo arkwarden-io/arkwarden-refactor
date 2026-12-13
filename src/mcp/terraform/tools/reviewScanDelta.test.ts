@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { ReviewScanDeltaTool } from "#app/mcp/terraform/tools/reviewScanDelta";
-import { buildConcern } from "#app/mcp/terraform/types";
+import { buildConcern, type GateDelta } from "#app/scan/index";
 
 const run = async (gateDelta?: GateDelta) => {
   const ctx = {

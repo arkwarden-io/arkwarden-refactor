@@ -5,10 +5,8 @@ import { type } from "arktype";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
 import { COST_OPTIMIZATION_MODE, runMode } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
-import { indexTfResources } from "#app/mcp/terraform/cspm";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import {
   detectIdleFloor,
@@ -16,6 +14,7 @@ import {
   renderCostMarkdown,
 } from "#app/mcp/terraform/idleFloor";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { indexTfResources, walkTfFiles } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import packageJson from "#package.json" with { type: "json" };
 
