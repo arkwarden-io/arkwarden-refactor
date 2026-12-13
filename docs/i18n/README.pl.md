@@ -76,6 +76,8 @@ ArkWarden czyta `GH_TOKEN`, a nie `GITHUB_TOKEN`. Bez `GH_TOKEN` (i bez GitHub A
 
 **Co opuszcza runner:** Twój Terraform trafia tylko do skonfigurowanego dostawcy modelu. Bez klucza trafia do darmowego modelu hostowanego `opencode/big-pickle`. Na początku każdego uruchomienia Action pobiera swoje CLI z `registry.npmjs.org`. Szczegóły: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
+**Repozytoria publiczne:** adnotacje, podsumowanie joba i log domyślnie tylko liczą znaleziska, bez podawania reguły, pliku ani zasobu. Repozytoria prywatne i wewnętrzne dostają pełne szczegóły; `details: full` wymienia je także w repozytorium publicznym. Outputy `findings-*`, gate, plik SARIF i raport do Cloud się nie zmieniają.
+
 > **Wersjonowanie:** zawsze używaj tagu, nigdy `@main`. `@v0.1` to float wersji minor — dostarcza poprawki (0.1.0 → 0.1.1), ale nigdy nie przekracza zmiany łamiącej zgodność: przed 1.0 taka zmiana podnosi wersję minor, dlatego `@v0` byłby tu złym wyborem. Szczegóły: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 > **Gotowe workflowy:** [`examples/`](../../examples/) zawiera workflowy do skopiowania — zaplanowana [remediation](../../examples/remediate.yml), [refactory zachowujące zachowanie](../../examples/refactor.yml), [naprawy z komentarza](../../examples/comment-fix.yml) oraz pełna [konfiguracja SARIF + plan-gate + policy](../../examples/remediate-advanced.yml).

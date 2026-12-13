@@ -38,6 +38,7 @@ import { _clearProviderSchemaCache } from "#app/mcp/providerSchema";
 import type { ToolContext } from "#app/mcp/server";
 import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { resetTerraformCliCache } from "#app/mcp/terraform/subprocess";
 import {
   InfracostDiffTool,
@@ -583,6 +584,36 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
       disabled: [],
       unknown_tokens: [],
     });
+  });
+
+  it("hands the agent a counts-only report on a public repository, and keeps the full set for the gate", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd, { toolState: { findingDetails: false } });
+
+    const result = await runTool(TerraformAssessTool(ctx));
+
+    const markdown = String(result.markdown);
+    expect(markdown).toContain("`details: full`");
+    expect(markdown).not.toContain("AVD-AWS-0001");
+    expect(markdown).not.toContain("### Top risks");
+    expect(result.scorecard).toMatchObject({ top_risks: [], waivers: [] });
+    expect(String(result.details_hidden)).toContain("This repository is public");
+    // what feeds the outputs, the SARIF and the Cloud report is the whole concern set
+    const recorded = scanSessionOf(ctx.toolState).lastScanConcerns ?? [];
+    expect(recorded.some((c) => c.rule_id.includes("AVD-AWS-0001"))).toBe(true);
+  });
+
+  it("lists the findings on a private repository", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd, { toolState: { findingDetails: true } });
+
+    const result = await runTool(TerraformAssessTool(ctx));
+
+    expect(String(result.markdown)).toContain("AVD-AWS-0001");
+    expect((result.scorecard as { top_risks: unknown[] }).top_risks.length).toBeGreaterThan(0);
+    expect(result).not.toHaveProperty("details_hidden");
   });
 
   it("surfaces a mistyped tools_enabled token instead of silently ignoring it", async () => {

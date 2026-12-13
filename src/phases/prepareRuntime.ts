@@ -33,6 +33,7 @@ import {
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import { assertNoCloudCredentials } from "#app/utils/run/cloudCredentialGuard";
+import { decideFindingDetails, resolveRepositoryVisibility } from "#app/utils/run/findingDetails";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
 
@@ -141,6 +142,17 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
     collaboratorPermission,
   );
   toolState.model = payload.model;
+  // what the run's annotations, job summary and log show of its findings: on a public
+  // repository, or one whose visibility nobody states, counts only unless `details: full`
+  const visibility = resolveRepositoryVisibility({
+    eventPath: liveEnv().GITHUB_EVENT_PATH,
+    repository: runContext.repo.data,
+  });
+  if (!decideFindingDetails(toolState, visibility, payload.details)) {
+    log.info(
+      `» findings: counted, not listed, in annotations, the job summary and the log (${visibility ?? "unknown"} repository; \`details: full\` lists them)`,
+    );
+  }
   // an ${IMPORT_HANDOFF_LABEL} is verified against GitHub and the checkout before anything else
   // runs: the PR must be open, in this repository, and on the branch the workflow was handed.
   // From here its PR number is where the run reports (a no-op, a failure) and what the stacked

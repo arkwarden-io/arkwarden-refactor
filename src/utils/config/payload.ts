@@ -7,6 +7,7 @@ import { type } from "arktype";
 import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
+import { FINDING_DETAILS } from "#app/host/visibility";
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import {
   DEFAULT_MIN_RELEASE_AGE_DAYS,
@@ -162,6 +163,7 @@ export const Inputs = type({
   // which gate findings become annotations: auto (tidy modes only what the change
   // introduced) | always | never. Presentation only; see findingsPresentation.ts.
   "show_findings?": type.string.or("undefined"),
+  "details?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
   "module_catalogue?": type.string.or("undefined"),
@@ -301,6 +303,7 @@ function resolveNonPromptInputs() {
     required_controls: core.getInput("required_controls") || undefined,
     block_on_inconclusive: core.getInput("block_on_inconclusive") || undefined,
     show_findings: core.getInput("show_findings") || undefined,
+    details: core.getInput("details") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
     module_catalogue: core.getInput("module_catalogue") || undefined,
@@ -820,6 +823,10 @@ export function resolvePayload(
       inputs.show_findings,
       SHOW_FINDINGS_VALUES,
     ),
+    // what a public repository's annotations, job summary and log show of the findings: counts
+    // (the default) or the full detail. Action-input only, never the repo file: a pull request
+    // must not be able to publish findings it can edit itself into showing.
+    details: parseEnumInput("details", inputs.details, FINDING_DETAILS) ?? "counts",
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
     gitleaks: scan.gitleaks,

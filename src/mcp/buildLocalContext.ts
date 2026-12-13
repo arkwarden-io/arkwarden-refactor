@@ -65,7 +65,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       // happens on the full Action run, so enabling it here is offer-only.
       fixMemory: true,
     },
-    toolState: initToolState({ progressComment: undefined }),
+    // the operator's own machine: no public check, summary or log to keep findings out of
+    toolState: { ...initToolState({ progressComment: undefined }), findingDetails: true },
     tmpdir: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-mcp-`)),
     // the one surface where terraform_plan executes terraform: the operator's own tree, machine and
     // credentials, and only once they passed --trust-tree (runPlan refuses an untrusted tree)

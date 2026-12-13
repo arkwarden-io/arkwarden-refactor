@@ -7,6 +7,7 @@ import { GitLabClient, type GitLabClientOptions } from "#app/host/gitlab/client"
 import { gitlabCiContext } from "#app/host/gitlab/context";
 import { GitLabLog, OUTPUTS_FILE, writeOwnFile } from "#app/host/gitlab/log";
 import type { CiLog, GitHostClient } from "#app/host/types";
+import { parseVisibility, type RepositoryVisibility } from "#app/host/visibility";
 
 /**
  * Reports an `assess` verdict to a GitLab job and, on a merge request pipeline, to the merge
@@ -61,6 +62,32 @@ export function tokenOf(env: Env): string {
   throw new Error(
     "ARKWARDEN_GITLAB_TOKEN is not set: store a service account token with the api scope as a masked CI/CD variable (see docs/gitlab.md)",
   );
+}
+
+/**
+ * The project's visibility, before anything is printed: `CI_PROJECT_VISIBILITY` when the job
+ * states it, else the project as the token reads it (`isPrivate`), else unknown (`undefined`),
+ * which the caller treats as public. Never throws: a visibility it cannot learn is unknown.
+ */
+export async function gitlabProjectVisibility(
+  env: Env,
+  client: (options: GitLabClientOptions) => GitHostClient = (options) => new GitLabClient(options),
+): Promise<RepositoryVisibility | undefined> {
+  const stated = parseVisibility(env.CI_PROJECT_VISIBILITY);
+  if (stated) return stated;
+  try {
+    const ctx = gitlabCiContext(env);
+    const projectId = ctx.repo.id;
+    if (projectId === undefined) return undefined;
+    const project = await client({
+      apiUrl: ctx.apiUrl,
+      projectId,
+      token: tokenOf(env),
+    }).getRepository();
+    return project.isPrivate ? "private" : "public";
+  } catch {
+    return undefined;
+  }
 }
 
 export async function reportGateToGitLab(

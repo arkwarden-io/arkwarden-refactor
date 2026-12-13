@@ -243,6 +243,47 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).not.toContain("`w`.tf`");
   });
 
+  it("counts only: names no rule, file, evidence, waiver or control, and says why", () => {
+    const waived = {
+      ...concern("high", {
+        rule_id: "checkov:CKV_AWS_18",
+        location: { file: "waived/logs.tf", line: 2 },
+      }),
+      suppression: { reason: "accepted by the owner", source: "policy", expires: null },
+    } as Concern;
+    const open = concern("critical", {
+      rule_id: "trivy:AVD-AWS-0088",
+      location: { file: "modules/s3/main.tf", line: 7 },
+      evidence: "unencrypted at rest",
+    });
+    const s = buildAssessment(
+      [open],
+      buildCrosswalkReport([{ id: open.id, rule_id: open.rule_id, evidence: open.evidence }]),
+      buildVerificationSummary([], []),
+      [waived],
+    );
+    const full = renderAssessmentMarkdown(s);
+    const counts = renderAssessmentMarkdown(s, { countsOnly: { note: "Counted, not listed." } });
+    expect(full).toContain("trivy:AVD-AWS-0088");
+    expect(full).toContain("accepted by the owner");
+    expect(counts).toContain("**1 critical/high concern found**");
+    expect(counts).toContain("`critical: 1`");
+    expect(counts).toContain("> Counted, not listed.");
+    expect(counts).toContain("1 accepted / waived finding.");
+    for (const named of [
+      "AVD-AWS-0088",
+      "modules/s3",
+      "unencrypted",
+      "CKV_AWS_18",
+      "waived/logs.tf",
+      "accepted by the owner",
+      "### Top risks",
+      ...s.cyber_essentials.controls_at_risk,
+    ]) {
+      expect(counts).not.toContain(named);
+    }
+  });
+
   it("renders a zero-count banner with no top-risk section when there are no concerns", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).toContain("[!NOTE]");

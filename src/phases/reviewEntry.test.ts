@@ -116,9 +116,10 @@ describe("isReviewedTerraformFile", () => {
 describe("runReviewWithoutAgent", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  const input = () => ({
+  // a private repository's run: the summary names findings
+  const input = (findingDetails = true) => ({
     payload: { cwd: "/repo", requiredControls: undefined } as unknown as ResolvedPayload,
-    toolState: {} as ToolState,
+    toolState: { findingDetails } as ToolState,
   });
 
   it("a skip writes why and still emits the gate outputs", async () => {
@@ -161,6 +162,41 @@ describe("runReviewWithoutAgent", () => {
     expect(finalizeWithoutAgent).toHaveBeenCalledWith(
       expect.objectContaining({ noTerraformChanged: true }),
     );
+  });
+
+  const forkDelta = () => {
+    const added = buildConcern({
+      source: "trivy",
+      rule: "AVD-AWS-0088",
+      file: "main.tf",
+      line: 4,
+      severity: "high",
+      category: "security",
+      evidence: "bucket has no encryption",
+      remediation_hint: null,
+    });
+    const delta: GateDelta = {
+      baseSha: PR.baseSha,
+      headSha: PR.headSha,
+      introduced: [{ concern: added, address: "aws_s3_bucket.audit" }],
+      resolved: [],
+      unchanged: [],
+    };
+    vi.mocked(captureGateScan).mockImplementationOnce(async (ctx) => {
+      scanSessionOf(ctx.toolState).gateConcerns = [added];
+      scanSessionOf(ctx.toolState).gateDelta = delta;
+    });
+  };
+
+  it("a fork of a public repository gets a summary that counts the delta and names nothing", async () => {
+    forkDelta();
+    await runReviewWithoutAgent({ kind: "scan-only", pr: { ...PR, fork: true } }, input(false));
+    const summary = vi.mocked(finalizeWithoutAgent).mock.calls[0]?.[0].summary ?? "";
+    expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
+    expect(summary).toContain("`details: full`");
+    for (const named of ["AVD-AWS-0088", "main.tf", "aws_s3_bucket.audit", "encryption"]) {
+      expect(summary).not.toContain(named);
+    }
   });
 
   it("a fork scans base and head and summarises the delta", async () => {

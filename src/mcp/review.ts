@@ -81,6 +81,7 @@ import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields
 import { hasWriteRole } from "#app/utils/github/repositoryRole";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
+import { findingDetailsShown } from "#app/utils/run/findingDetails";
 
 export type { CommentableLines };
 
@@ -1152,7 +1153,11 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       inlineComments = auditedComments;
       const findingAudit = audited.report;
       findingAudit.withheld.push(...kindWithheld);
-      for (const c of findingAudit.calibrated) {
+      // the log of a public repository names no finding (`details`), only how many were audited
+      if (!findingDetailsShown(ctx.toolState) && findingAudit.calibrated.length > 0) {
+        log.info(`» finding audit: ${findingAudit.calibrated.length} comment(s) calibrated`);
+      }
+      for (const c of findingDetailsShown(ctx.toolState) ? findingAudit.calibrated : []) {
         log.info(
           `» finding audit: ${c.path}:${c.line} → ${c.severity} (hazard ${c.hazard})` +
             (c.claimed ? `, claimed ${c.claimed}` : "") +

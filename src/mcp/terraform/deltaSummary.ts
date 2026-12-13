@@ -119,6 +119,12 @@ export function renderDeltaSummary(input: {
   heading: string;
   /** a line under the heading, e.g. why no model ran. */
   note?: string;
+  /**
+   * Counts only: no rule, location, resource, rename or control is named, and this line says
+   * why. Set on a public repository unless the workflow asked for the detail. Default: the full
+   * summary.
+   */
+  countsOnly?: string;
 }): string {
   const { delta, verdict } = input;
   const gate = verdict.pass ? "✅ pass" : "❌ fail";
@@ -143,6 +149,10 @@ export function renderDeltaSummary(input: {
       "",
       `The gate fails on ${n} introduced finding${n === 1 ? "" : "s"}: ${why.join(", ")}.`,
     );
+  }
+  if (input.countsOnly !== undefined) {
+    lines.push("", `> ${input.countsOnly}`);
+    return lines.join("\n");
   }
   const renames = renderUndeclaredRenames(undeclaredRenames(delta.introduced), cell);
   if (renames) lines.push("", renames);

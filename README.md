@@ -106,6 +106,12 @@ To try ArkWarden without any write access, use `mode: assess`, `permissions: con
 `max_prs`. It reports the findings in the job summary and the `findings-gate` output, and opens
 no PR.
 
+**On a public repository** anyone can read a run's annotations, job summary and log, so by default
+they count the findings without naming them (no rule, file or resource). A private or internal
+repository gets the full detail. Set `details: full` to list the findings on a public repository
+too. The `findings-*` outputs, the gate, the SARIF file and the Cloud report never change: upload
+the SARIF to code scanning for the detail.
+
 **What you will see.** A remediate run opens a branch `remediate/<id>` and one PR. The PR body has a
 **Validation (✗ → ✓)** section. A risky fix also gets the `needs-human` label and a warning banner.
 A run that finds nothing at or above `severity_threshold` opens no PR and says so in the log. If a run

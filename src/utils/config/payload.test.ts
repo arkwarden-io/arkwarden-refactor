@@ -969,6 +969,15 @@ describe("resolvePayload — shell permission resolution", () => {
     expect(resolvePayload("p", makeRepoSettings()).prApproveEnabled).toBe(true);
   });
 
+  it("reads details as counts unless the workflow asks for full, and refuses anything else", () => {
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings()).details).toBe("counts");
+    setInputs({ details: " Full " });
+    expect(resolvePayload("p", makeRepoSettings()).details).toBe("full");
+    setInputs({ details: "all" });
+    expect(() => resolvePayload("p", makeRepoSettings())).toThrow(/invalid details/);
+  });
+
   describe("a triggerer known to be below write access", () => {
     const dispatched = (authorPermission: string) =>
       JsonPayload.assert({

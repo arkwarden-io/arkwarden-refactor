@@ -47,7 +47,11 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 
 // The gate report talks to GitLab over HTTP; here it only has to be called and to print one line.
 const reportGateToGitLab = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("#app/host/gitlab/gateReport", () => ({ reportGateToGitLab }));
+const visibility = vi.hoisted(() => ({ value: "private" as string | undefined }));
+vi.mock("#app/host/gitlab/gateReport", () => ({
+  reportGateToGitLab,
+  gitlabProjectVisibility: vi.fn(async () => visibility.value),
+}));
 
 const { runAssessCli } = await import("#app/commands/assess");
 
@@ -97,6 +101,7 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
       ),
     ];
     scan.posture = "action-required";
+    visibility.value = "private";
     scan.chatter = `scanner says\n${INJECTED[0]}\nmid ${INJECTED[1]}`;
   });
   afterEach(() => {
@@ -149,5 +154,66 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
       runAssessCli({ args: [dir, "--report-to", "gitlab"], prog: "arkwarden-refactor" }),
     ).rejects.toThrow("process.exit(2)");
     expect(err.join("")).toContain("could not report to GitLab: ARKWARDEN_GITLAB_TOKEN is not set");
+  });
+
+  describe("what the log, the report and the merge request thread name, by project visibility", () => {
+    const run = (...extra: string[]) =>
+      expect(
+        runAssessCli({
+          args: [dir, "--report-to", "gitlab", ...extra],
+          prog: "arkwarden-refactor",
+        }),
+      ).rejects.toThrow("process.exit(1)");
+    const reported = () =>
+      (
+        reportGateToGitLab.mock.calls.at(-1) as unknown as [{ markdown: string; verdict: string }]
+      )[0];
+
+    it.each([
+      ["public", "public"],
+      ["unknown", undefined],
+    ])("a %s project gets counts only in the log and the report", async (_, value) => {
+      visibility.value = value;
+      await run();
+      const stdout = out.join("");
+      const { markdown, verdict } = reported();
+      for (const text of [stdout, markdown]) {
+        expect(text).not.toContain("CKV_AWS_20");
+        expect(text).not.toContain("modules/");
+        expect(text).not.toContain("open to the world");
+        expect(text).toContain("1 critical/high concern");
+        expect(text).toContain("`--details full`");
+      }
+      // the verdict and the exit code do not change with it
+      expect(verdict).toBe("fail");
+    });
+
+    it.each(["private", "internal"])("a %s project gets the full detail", async (value) => {
+      visibility.value = value;
+      await run();
+      expect(out.join("")).toContain("CKV_AWS_20");
+      expect(reported().markdown).toContain("CKV_AWS_20");
+      expect(reported().markdown).not.toContain("--details full");
+    });
+
+    it("--details full lists the findings on a public project", async () => {
+      visibility.value = "public";
+      await run("--details", "full");
+      expect(out.join("")).toContain("CKV_AWS_20");
+      expect(reported().markdown).toContain("CKV_AWS_20");
+    });
+
+    it("refuses an unknown level, and --details without --report-to", async () => {
+      await expect(
+        runAssessCli({
+          args: [dir, "--report-to", "gitlab", "--details", "some"],
+          prog: "arkwarden-refactor",
+        }),
+      ).rejects.toThrow("process.exit(2)");
+      await expect(
+        runAssessCli({ args: [dir, "--details", "full"], prog: "arkwarden-refactor" }),
+      ).rejects.toThrow("process.exit(2)");
+      expect(err.join("")).toContain("--details applies to --report-to only");
+    });
   });
 });

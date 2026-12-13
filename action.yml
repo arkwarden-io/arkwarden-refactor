@@ -41,6 +41,9 @@ inputs:
   severity_threshold:
     description: "Terraform remediation: minimum concern severity to act on (critical|high|medium|low|info). Default: low."
     required: false
+  details:
+    description: "Findings output: what a public repository's checks show of the findings, 'counts' or 'full'. On a public repository, or one whose visibility the event does not state, anyone can read the annotations, the job summary and the log, so with 'counts' the findings and policy annotations, the scan delta in the job summary, the engine's own log lines and the Assess report count the findings without naming them (no rule, file, line or resource). Set 'full' to list them as on a private repository. A private or internal repository always gets the full detail. The `findings-*` outputs, the gate, the SARIF file and the Cloud report are the same either way; upload the SARIF to code scanning for the detail. What the agent itself writes (a review's comments on the pull request it reviews, a fix pull request, its progress comment) is not changed by this input. Action input only, never read from .arkwarden.yml. Any other value fails the run. Default: counts."
+    required: false
   concern_ids:
     description: "Terraform remediation: comma-separated concern ids to focus the run on (the Cloud dashboard 'Remediate' button targets specific findings). When set, the Action acts ONLY on the group(s) containing these concerns instead of the highest-severity group. This is structured SCOPE — the task itself stays Action-owned (the vetted Remediate standard); the workflow only forwards the id list. Default: unset (act on the highest-severity group)."
     required: false

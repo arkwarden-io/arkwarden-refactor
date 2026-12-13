@@ -48,6 +48,7 @@ import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
+import { decideFindingDetails } from "#app/utils/run/findingDetails";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
   finalizeSuccessRun,
@@ -79,7 +80,10 @@ vi.mock("#app/utils/cli", () => ({
 vi.mock("#app/mcp/terraform/baseline", () => ({
   evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
 }));
-vi.mock("#app/mcp/crosswalk", () => ({ requiredControlViolations: vi.fn(() => []) }));
+vi.mock("#app/mcp/crosswalk", () => ({
+  requiredControlViolations: vi.fn(() => []),
+  packControlsForConcern: vi.fn(() => []),
+}));
 vi.mock("#app/mcp/terraform/findings", () => ({
   buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
@@ -101,6 +105,8 @@ function makeToolState(overrides: Partial<ToolState> = {}): ToolState {
     hadProgressComment: false,
     usageEntries: [],
     dispatchMetrics: new DispatchRecorder(),
+    // a private repository's run unless a test says otherwise (`details`)
+    findingDetails: true,
     ...overrides,
   } as ToolState;
 }
@@ -868,6 +874,137 @@ describe("show_findings — which findings a run annotates", () => {
     expect(annotated()).toBe(false);
     expect(outputValue("findings-gate")).toBe("fail");
   });
+});
+
+describe("finalizeSuccessRun — what a public repository's checks show (details)", () => {
+  const VISIBILITIES = [
+    ["public", "public", "counts"],
+    ["unknown", undefined, "counts"],
+    ["private", "private", "counts"],
+    ["internal", "internal", "counts"],
+    ["public with details: full", "public", "full"],
+  ] as const;
+
+  /** One run of a reviewed PR: a gating finding it introduced, a policy violation, a SARIF. */
+  async function run(
+    visibility: "public" | "private" | "internal" | undefined,
+    details: "counts" | "full",
+  ) {
+    vi.clearAllMocks();
+    vi.mocked(evaluateGate).mockImplementation((active) => ({
+      newConcerns: active,
+      gating: active,
+      pass: active.length === 0,
+      hasBaseline: false,
+    }));
+    vi.mocked(buildFindingAnnotations).mockImplementation((judged) =>
+      judged.map((c) => ({
+        level: "error" as const,
+        message: "bucket allows public reads",
+        title: `ArkWarden: ${c.rule_id}`,
+        file: "modules/s3/main.tf",
+        startLine: 7,
+      })),
+    );
+    const added = concern("c1", {
+      rule_id: "CKV_AWS_20",
+      location: { file: "modules/s3/main.tf", line: 7 },
+    });
+    const gateDelta = {
+      baseSha: "b".repeat(40),
+      headSha: "h".repeat(40),
+      introduced: [{ concern: added, address: "aws_s3_bucket.audit" }],
+      resolved: [],
+      unchanged: [],
+    };
+    const policyGate = {
+      verdict: "fail",
+      violations: [
+        {
+          rule_id: "policy/s3-sse-kms",
+          severity: "high",
+          message: "S3 encryption must use aws:kms",
+          resource: "aws_s3_bucket_server_side_encryption_configuration.b",
+          reason: "sse_algorithm is AES256",
+          file: "main.tf",
+          line: 4,
+        },
+      ],
+      inconclusive: [],
+    };
+    const input = finalizeInput({
+      scanSession: { gateConcerns: [added], gateDelta, policyGate },
+    } as never);
+    decideFindingDetails(input.toolState, visibility, details);
+    await finalizeSuccessRun(input);
+    vi.mocked(evaluateGate).mockReset();
+    vi.mocked(evaluateGate).mockImplementation(() => ({
+      newConcerns: [],
+      gating: [],
+      pass: true,
+      hasBaseline: false,
+    }));
+    const annotations = JSON.stringify([
+      ...vi.mocked(core.error).mock.calls,
+      ...vi.mocked(core.warning).mock.calls,
+    ]);
+    return {
+      outputs: vi.mocked(core.setOutput).mock.calls.filter(([name]) => name !== "pull-requests"),
+      sarif: vi.mocked(writeHarnessFile).mock.calls.map(([, content]) => content),
+      sarifInput: vi.mocked(buildSarifReport).mock.calls,
+      // the report is built from the tool state, which also holds the decision itself: drop it
+      cloud: JSON.stringify(vi.mocked(reportToCloud).mock.calls, (key, value) =>
+        key === "findingDetails" ? undefined : value,
+      ),
+      summary: summaryText(),
+      annotations,
+    };
+  }
+
+  it("keeps the outputs, the gate, the SARIF and the Cloud report byte for byte across visibilities", async () => {
+    const runs = [];
+    for (const [, visibility, details] of VISIBILITIES) runs.push(await run(visibility, details));
+    const [first, ...rest] = runs.map(({ outputs, sarif, sarifInput, cloud }) =>
+      JSON.stringify({ outputs, sarif, sarifInput, cloud }),
+    );
+    for (const other of rest) expect(other).toBe(first);
+    expect(runs[0]!.outputs).toContainEqual(["findings-gate", "fail"]);
+    expect(runs[0]!.sarif).toHaveLength(1);
+  });
+
+  it.each(VISIBILITIES.slice(0, 2))(
+    "a %s repository's annotations and job summary count the findings and name none",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details);
+      for (const text of [annotations, summary]) {
+        for (const named of [
+          "CKV_AWS_20",
+          "modules/s3",
+          "aws_s3_bucket.audit",
+          "public reads",
+          "policy/s3-sse-kms",
+          "aws:kms",
+        ]) {
+          expect(text).not.toContain(named);
+        }
+        expect(text).toContain("details: full");
+      }
+      expect(annotations).toContain("1 finding, 1 of them failing the gate");
+      expect(annotations).toContain("1 policy violation");
+      expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
+    },
+  );
+
+  it.each(VISIBILITIES.slice(2))(
+    "a %s repository's annotations and job summary name the findings",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details);
+      expect(annotations).toContain("modules/s3/main.tf");
+      expect(annotations).toContain("policy/s3-sse-kms");
+      expect(summary).toContain("`aws_s3_bucket.audit`");
+      expect(summary).not.toContain("details: full");
+    },
+  );
 });
 
 describe("finalizeSuccessRun — policy outputs", () => {

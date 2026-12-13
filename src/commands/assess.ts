@@ -33,12 +33,22 @@ import { isAbsolute, resolve } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { BASELINE_FILE, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
-import { type GateVerdict, reportGateToAzureDevOps } from "#app/host/azureDevOps/gateReport";
+import {
+  azureDevOpsProjectVisibility,
+  type GateVerdict,
+  reportGateToAzureDevOps,
+} from "#app/host/azureDevOps/gateReport";
 import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
 import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
 import { detectHost } from "#app/host/detect";
-import { reportGateToGitLab } from "#app/host/gitlab/gateReport";
+import { gitlabProjectVisibility, reportGateToGitLab } from "#app/host/gitlab/gateReport";
 import { guardGitLabStdio } from "#app/host/gitlab/stdio";
+import {
+  countsOnlyNote,
+  FINDING_DETAILS,
+  type FindingDetails,
+  showsFindingDetails,
+} from "#app/host/visibility";
 import {
   type AssessSeverityBand,
   renderAssessmentMarkdown,
@@ -83,6 +93,9 @@ function isFailOn(value: string): value is FailOnFlag {
 }
 function isFormat(value: string): value is OutputFormat {
   return (OUTPUT_FORMATS as readonly string[]).includes(value);
+}
+function isFindingDetails(value: string): value is FindingDetails {
+  return (FINDING_DETAILS as readonly string[]).includes(value);
 }
 
 /**
@@ -189,6 +202,15 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream(
     "                                thread (needs ARKWARDEN_GITLAB_TOKEN, a masked CI/CD variable)",
   );
+  stream(
+    "  --details <level>             with --report-to: counts (default) | full. On a public project,",
+  );
+  stream(
+    "                                or one whose visibility is unknown, the log, the report and the",
+  );
+  stream(
+    "                                thread count findings without naming them unless this is full",
+  );
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
@@ -220,6 +242,7 @@ function parseAssessArgs(args: string[]) {
       "--allow-missing-scanners": Boolean,
       "--trust-tree": Boolean,
       "--report-to": String,
+      "--details": String,
       "-h": "--help",
       "-q": "--quiet",
     },
@@ -319,6 +342,18 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
     }
   }
 
+  const detailsRaw = parsed["--details"];
+  if (detailsRaw !== undefined) {
+    if (!isFindingDetails(detailsRaw)) {
+      console.error(`invalid --details: ${detailsRaw} (expected ${FINDING_DETAILS.join("|")})`);
+      process.exit(ASSESS_EXIT.USAGE);
+    }
+    if (reportTo === undefined) {
+      console.error("assess: --details applies to --report-to only");
+      process.exit(ASSESS_EXIT.USAGE);
+    }
+  }
+
   // Azure Pipelines acts on a `##vso[` or `##[` anywhere in a line of the step's output, and a pull
   // request controls much of what this command prints (finding paths and evidence, scanner output,
   // error text). So on that agent every write to stdout and stderr is neutralised, and only the
@@ -408,6 +443,21 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
     return;
   }
 
+  // A report goes to a pipeline's log, its summary and its pull request, which anyone can read
+  // on a public project: there, and where the visibility is unknown, every one of them counts
+  // findings without naming them unless `--details full` asks for them. Learned before anything
+  // is printed. The exit code and the outputs do not change with it.
+  const countsOnly =
+    reportTo !== undefined &&
+    !showsFindingDetails(
+      reportTo === "gitlab"
+        ? await gitlabProjectVisibility(liveEnv())
+        : await azureDevOpsProjectVisibility(liveEnv()),
+      detailsRaw ?? "counts",
+    )
+      ? { note: countsOnlyNote("flag") }
+      : undefined;
+
   if (formatRaw === "json") {
     // the scorecard verbatim — same shape `terraform_assess` returns, so a gate
     // written against one works against the other.
@@ -415,7 +465,7 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
   } else if (parsed["--quiet"]) {
     console.log(postureLine(scorecard.posture, scorecard.total));
   } else {
-    console.log(renderAssessmentMarkdown(scorecard, { delta: result.delta }));
+    console.log(renderAssessmentMarkdown(scorecard, { delta: result.delta, countsOnly }));
   }
 
   const failed = gateFails(scorecard.posture, failOnRaw);
@@ -430,7 +480,11 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
       posture: scorecard.posture,
       concerns: scorecard.total,
       line: postureLine(scorecard.posture, scorecard.total),
-      markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta, host: reportTo }),
+      markdown: renderAssessmentMarkdown(scorecard, {
+        delta: result.delta,
+        host: reportTo,
+        countsOnly,
+      }),
     };
     try {
       if (reportTo === "gitlab") {

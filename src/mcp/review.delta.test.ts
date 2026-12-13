@@ -28,6 +28,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 
 const TF = [
@@ -551,6 +552,42 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     });
     expect(posted()?.[0]?.body).toContain("**Review judgement**");
     expect(posted()?.[0]?.body).not.toContain("**Scanner:**");
+  });
+});
+
+describe("create_pull_request_review on a public repository (details)", () => {
+  const comment = {
+    path: "main.tf",
+    line: 2,
+    body: "🚨 not encrypted",
+    finding_id: LOGS.id,
+    audit,
+  };
+  const logged = () => vi.mocked(log.info).mock.calls.map(([line]) => String(line));
+
+  it("logs how many comments the audit calibrated, not where they are; the review itself is unchanged", async () => {
+    vi.spyOn(log, "info");
+    const { run, posted } = setup({
+      findingAuditNudged: true,
+      deltaCoverageNudged: true,
+      findingDetails: false,
+    });
+    await run({ comments: [comment] });
+    expect(logged()).toContain("» finding audit: 1 comment(s) calibrated");
+    expect(logged().some((line) => line.includes("main.tf:2"))).toBe(false);
+    // a review's inline comments are the review the workflow asked for: not reduced
+    expect(posted()?.[0]?.body).toContain("not encrypted");
+  });
+
+  it("logs each calibrated comment at its line on a private repository", async () => {
+    vi.spyOn(log, "info");
+    const { run } = setup({
+      findingAuditNudged: true,
+      deltaCoverageNudged: true,
+      findingDetails: true,
+    });
+    await run({ comments: [comment] });
+    expect(logged().some((line) => line.startsWith("» finding audit: main.tf:2 →"))).toBe(true);
   });
 });
 

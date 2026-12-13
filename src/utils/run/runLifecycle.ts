@@ -49,12 +49,17 @@ import { reportToCloud } from "#app/utils/cloud/cloudReport";
 import { persistLearnings } from "#app/utils/cloud/learnings";
 import { cloudScopeNotice } from "#app/utils/cloud/runContext";
 import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
-import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
+import {
+  COUNTS_ONLY_NOTE,
+  emitFindingAnnotations,
+  emitPolicyAnnotations,
+  findingDetailsShown,
+} from "#app/utils/run/findingDetails";
 import {
   annotatesGateFindings,
   type FindingsPresentation,
@@ -218,6 +223,7 @@ export async function finalizeSuccessRun(input: {
           delta,
           verdict: deltaVerdict(delta, input.toolContext.payload.requiredControls ?? []),
           heading: `${PRODUCT_NAME} Terraform review — scan delta`,
+          ...(findingDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
         })
       : undefined;
     // what the sandboxed shell was refused, so the repo can allow-list it (SEC-06).
@@ -476,14 +482,11 @@ async function emitFindingsOutputs(
     // PR inline annotations: a new high/critical OR a required-control violation →
     // error, everything else active → warning. Surfaces findings on the "Files
     // changed" view + the check summary. `show_findings` decides whether they are
-    // written (a tidy mode skips the backlog); nothing above or below depends on it.
+    // written (a tidy mode skips the backlog); on a public repository they count the
+    // findings instead (`details`). Nothing above or below depends on either.
     if (annotatesGateFindings(presentation, delta !== undefined)) {
       const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
-      for (const a of buildFindingAnnotations(judged, gatingIds)) {
-        const props = { title: a.title, file: a.file, startLine: a.startLine };
-        if (a.level === "error") core.error(a.message, props);
-        else core.warning(a.message, props);
-      }
+      emitFindingAnnotations(toolState, judged, gatingIds);
     }
     // ALWAYS the gate's own SARIF: an agent-emitted one reflects the agent's
     // threshold and possibly-edited tree, and the output must not move with it.
@@ -552,14 +555,7 @@ function emitPolicyOutputs(toolState: ToolState): void {
     core.setOutput("policy-gate", gate.verdict);
     core.setOutput("policy-violations", String(gate.violations.length));
     core.setOutput("policy-inconclusive", String(gate.inconclusive.length));
-    for (const v of gate.violations) {
-      if (!v.file) continue;
-      core.error(redactSecrets(`${v.message} (${v.resource}: ${v.reason})`), {
-        title: `policy ${v.rule_id}`,
-        file: v.file,
-        ...(v.line ? { startLine: v.line } : {}),
-      });
-    }
+    emitPolicyAnnotations(toolState, gate.violations);
   } catch (error) {
     log.debug(`policy output emit failed: ${error}`);
   }

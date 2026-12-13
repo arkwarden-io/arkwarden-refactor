@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { AzureDevOpsClientOptions } from "#app/host/azureDevOps/client";
 import {
+  azureDevOpsProjectVisibility,
   type GateReport,
   reportGateToAzureDevOps,
   SUMMARY_PROPERTY,
@@ -295,5 +296,42 @@ describe("reportGateToAzureDevOps", () => {
     expect(body.length).toBe(140_000);
     expect(body).toMatch(/summary page\.$/);
     expect(r.files["/agent/_work/_temp/arkwarden-findings-gate.md"]).toBe(long);
+  });
+});
+
+describe("azureDevOpsProjectVisibility", () => {
+  const reading = (isPrivate: boolean | Error) => {
+    const calls: AzureDevOpsClientOptions[] = [];
+    const client = (o: AzureDevOpsClientOptions) => {
+      calls.push(o);
+      return {
+        getRepository: async () => {
+          if (isPrivate instanceof Error) throw isPrivate;
+          return { defaultBranch: "main", isPrivate };
+        },
+      } as unknown as GitHostClient;
+    };
+    return { calls, client };
+  };
+
+  it("reads the project's visibility with SYSTEM_ACCESSTOKEN", async () => {
+    const r = reading(false);
+    expect(await azureDevOpsProjectVisibility(PR_ENV, r.client)).toBe("public");
+    expect(r.calls[0]).toMatchObject({
+      project: PR_ENV.SYSTEM_TEAMPROJECTID,
+      auth: { type: "bearer", token: "job-token" },
+    });
+    expect(await azureDevOpsProjectVisibility(PR_ENV, reading(true).client)).toBe("private");
+  });
+
+  it("is unknown without the token (the environment states none) and on a failed read", async () => {
+    const r = reading(true);
+    expect(
+      await azureDevOpsProjectVisibility({ ...PR_ENV, SYSTEM_ACCESSTOKEN: undefined }, r.client),
+    ).toBeUndefined();
+    expect(r.calls).toHaveLength(0);
+    expect(
+      await azureDevOpsProjectVisibility(PR_ENV, reading(new Error("401")).client),
+    ).toBeUndefined();
   });
 });

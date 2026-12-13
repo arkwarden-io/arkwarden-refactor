@@ -7,6 +7,7 @@ import { azureDevOpsCiContext } from "#app/host/azureDevOps/context";
 import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
 import type { Env } from "#app/host/env";
 import { type CiLog, type GitHostClient, type NewStatus, StaleStatusError } from "#app/host/types";
+import type { RepositoryVisibility } from "#app/host/visibility";
 
 /**
  * Reports an `assess` verdict to Azure Pipelines and, on a pull request build, to the pull
@@ -62,6 +63,35 @@ const STATUS_STATE: Record<GateVerdict, NewStatus["state"]> = {
   // The step exits 2, so the gate blocks: an unverified tree must not read as passed.
   inconclusive: "error",
 };
+
+/**
+ * The project's visibility, before anything is printed. Azure Pipelines states none in the
+ * environment, so it is read from the repository (its project's `visibility`) with
+ * `SYSTEM_ACCESSTOKEN` when the step maps it. Without the token, or when the read fails, it is
+ * unknown (`undefined`), which the caller treats as public. Never throws.
+ */
+export async function azureDevOpsProjectVisibility(
+  env: Env,
+  client: (options: AzureDevOpsClientOptions) => GitHostClient = (options) =>
+    new AzureDevOpsClient(options),
+): Promise<RepositoryVisibility | undefined> {
+  const token = env.SYSTEM_ACCESSTOKEN;
+  if (token === undefined || token === "") return undefined;
+  try {
+    const ctx = azureDevOpsCiContext(env);
+    const repositoryId = ctx.repo.id;
+    if (repositoryId === undefined) return undefined;
+    const repository = await client({
+      baseUrl: ctx.apiUrl,
+      project: env.SYSTEM_TEAMPROJECTID || env.SYSTEM_TEAMPROJECT || "",
+      repositoryId,
+      auth: { type: "bearer", token },
+    }).getRepository();
+    return repository.isPrivate ? "private" : "public";
+  } catch {
+    return undefined;
+  }
+}
 
 export async function reportGateToAzureDevOps(
   report: GateReport,

@@ -329,6 +329,10 @@ export interface ToolState {
   // when GitHub cancels the job (`utils/run/jobDeadline`), unset when it is not known. The
   // optional finalisation steps read it to stay inside what is left of the job.
   jobEndsAtMs?: number | undefined;
+  // whether the run's annotations, job summary and log may name findings (rule, file,
+  // resource), decided once from the repository's visibility and the `details` input
+  // (`utils/run/findingDetails`). Unset counts as no: a public repository's checks are public.
+  findingDetails?: boolean | undefined;
 }
 
 interface InitToolStateParams {

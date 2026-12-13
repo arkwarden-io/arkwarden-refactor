@@ -6,6 +6,7 @@ import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSessio
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { COUNTS_ONLY_NOTE, findingDetailsShown } from "#app/utils/run/findingDetails";
 
 /** `terraform_assess`, over the read-only pipeline in `mcp/assess.ts`. */
 
@@ -50,7 +51,14 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       // the report path, but lastScanConcerns was only ever set by terraform_scan
       // (Remediate), so Cloud reporting silently no-opped in Assess.
       recordScanConcerns(scanSessionOf(ctx.toolState), concerns);
-      const markdown = renderAssessmentMarkdown(scorecard, { delta });
+      // On a public repository the report the agent posts counts findings without naming them,
+      // and the scorecard it is handed names none either (`details`). The concern set above,
+      // which feeds the outputs, the SARIF and the Cloud report, is the full one.
+      const shown = findingDetailsShown(ctx.toolState);
+      const markdown = renderAssessmentMarkdown(scorecard, {
+        delta,
+        ...(shown ? {} : { countsOnly: { note: COUNTS_ONLY_NOTE } }),
+      });
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
       // a mistyped tools_enabled token is otherwise silently ignored; in a
@@ -86,8 +94,15 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
           disabled: selection.disabled,
           unknown_tokens: selection.unknownTokens,
         },
-        scorecard,
+        scorecard: shown ? scorecard : { ...scorecard, top_risks: [], waivers: [] },
         markdown,
+        ...(shown
+          ? {}
+          : {
+              details_hidden:
+                "This repository is public: post the markdown as it is, and name no finding " +
+                "(rule, file, resource) anywhere a person can read it.",
+            }),
       });
     }),
   });

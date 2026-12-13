@@ -189,6 +189,7 @@ function suppressionReviewOf(r: SuppressionReview): AssessSuppressionReview {
 function renderSuppressionReview(
   r: AssessSuppressionReview | undefined,
   host: GitHostKind,
+  named = true,
 ): string[] {
   if (!r || (r.added_skips.length === 0 && r.config_changed.length === 0)) return [];
   const lines = [`${callout("WARNING", host)}`, "> **This change adds scanner suppressions.**"];
@@ -196,7 +197,7 @@ function renderSuppressionReview(
     const shown = r.added_skips.slice(0, 10).map(codeSpan).join(", ");
     const more = r.added_skips.length > 10 ? ` and ${r.added_skips.length - 10} more` : "";
     lines.push(
-      `> - ${count(r.added_skips.length, "skip comment")} the target branch does not carry: ${shown}${more}.`,
+      `> - ${count(r.added_skips.length, "skip comment")} the target branch does not carry${named ? `: ${shown}${more}` : ""}.`,
     );
   }
   if (r.config_changed.length > 0) {
@@ -379,6 +380,12 @@ export interface AssessRenderContext {
   /** Where the report is posted (default GitHub). Elsewhere callouts use a portable form and the
    *  `@arkwarden fix` tip is left out: that comment command exists only on GitHub. */
   host?: GitHostKind;
+  /**
+   * Counts only: the report names no finding (no rule, file, line, evidence, waiver or skip
+   * comment, no Cyber Essentials control) and says why with `note`. Set on a public repository
+   * unless the workflow asked for the detail (`#app/host/visibility`). Default: the full report.
+   */
+  countsOnly?: { note: string } | undefined;
 }
 
 const CALLOUT_TITLES = { NOTE: "Note", WARNING: "Warning", CAUTION: "Caution" } as const;
@@ -394,10 +401,10 @@ function callout(kind: keyof typeof CALLOUT_TITLES, host: GitHostKind): string {
 
 /** The Cyber Essentials posture headline — the CISO-facing number the report
  *  leads with (mirrors a "Failed (22%)"-style lead, but as a 0–100 score). */
-function renderCyberEssentialsHeadline(s: AssessmentScorecard): string {
+function renderCyberEssentialsHeadline(s: AssessmentScorecard, named = true): string {
   const { score, controls_at_risk } = s.cyber_essentials;
   const atRisk = controls_at_risk.length
-    ? `${controls_at_risk.length} control(s) at risk: ${controls_at_risk.join(", ")}`
+    ? `${controls_at_risk.length} control(s) at risk${named ? `: ${controls_at_risk.join(", ")}` : ""}`
     : "no mapped controls at risk";
   return `> **Cyber Essentials posture: ${score} / 100** (indicative) — ${atRisk}.`;
 }
@@ -509,10 +516,11 @@ export function renderAssessmentMarkdown(
   ctx: AssessRenderContext = {},
 ): string {
   const host = ctx.host ?? "github";
+  const named = ctx.countsOnly === undefined;
   const lines: string[] = [];
   lines.push(renderSeverityBanner(s, host));
   lines.push("");
-  lines.push(renderCyberEssentialsHeadline(s));
+  lines.push(renderCyberEssentialsHeadline(s, named));
   lines.push("");
   // Title reflects the breadth honestly: "Terraform" when that's all that was
   // scanned (the common case), "IaC" when Assess widened to other languages.
@@ -540,13 +548,16 @@ export function renderAssessmentMarkdown(
     lines.push("");
   }
 
-  const reviewBlock = renderSuppressionReview(s.suppression_review, host);
+  const reviewBlock = renderSuppressionReview(s.suppression_review, host, named);
   if (reviewBlock.length > 0) {
     lines.push(...reviewBlock);
     lines.push("");
   }
 
-  if (s.top_risks.length > 0) {
+  if (ctx.countsOnly) {
+    lines.push(`${callout("NOTE", host)}\n> ${ctx.countsOnly.note}`);
+    lines.push("");
+  } else if (s.top_risks.length > 0) {
     lines.push("### Top risks");
     lines.push("");
     for (const r of s.top_risks) {
@@ -602,7 +613,8 @@ export function renderAssessmentMarkdown(
 
   if (s.waivers.length > 0) {
     lines.push("");
-    lines.push(...renderWaiverBlock(s.waivers));
+    if (named) lines.push(...renderWaiverBlock(s.waivers));
+    else lines.push(`🤝 ${count(s.waivers.length, "accepted / waived finding")}.`);
   }
 
   // The "@arkwarden fix …" CTA is offered ONLY when there's a Terraform concern

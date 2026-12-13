@@ -155,6 +155,35 @@ describe("renderDeltaSummary", () => {
     expect(md).toContain("possibly pre-existing");
   });
 
+  it("counts only, naming no rule, location, resource, rename or control, when asked", () => {
+    const d = delta([
+      {
+        ...finding("main.tf", "high"),
+        renamedFrom: { address: "aws_s3_bucket.old", file: "a.tf" },
+      },
+    ]);
+    const md = renderDeltaSummary({
+      delta: d,
+      verdict: deltaVerdict(d, [ENCRYPTION]),
+      heading: "Review",
+      countsOnly: "Findings are counted, not listed.",
+    });
+    expect(md).toContain("| 1 | 1 | 0 | ❌ fail |");
+    expect(md).toContain(
+      "The gate fails on 1 introduced finding: 1 high/critical, 1 on a required control.",
+    );
+    expect(md).toContain("> Findings are counted, not listed.");
+    for (const named of [
+      "AVD-AWS-0088",
+      "main.tf",
+      "aws_s3_bucket",
+      "Controls touched",
+      "### Introduced",
+    ]) {
+      expect(md).not.toContain(named);
+    }
+  });
+
   it("defuses markup a fork author put in a file name", () => {
     const d = delta([finding("x`|<img src=y>\n# owned.tf", "high")]);
     const md = renderDeltaSummary({ delta: d, verdict: deltaVerdict(d, []), heading: "Review" });
