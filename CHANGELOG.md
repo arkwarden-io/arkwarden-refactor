@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.1...v0.2.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **gate:** judge the scanners' own suppressions against the target branch ([#128](https://github.com/arkwarden-io/arkwarden-refactor/issues/128)) ([ed9a968](https://github.com/arkwarden-io/arkwarden-refactor/commit/ed9a96889539e56ef3009ee7e3bfb4d74462e58bc858476849fc70bd616c67b2))
+
 ## [0.2.1](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.0...v0.2.1) (2026-12-12)
 
 
