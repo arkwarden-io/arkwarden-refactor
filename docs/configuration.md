@@ -359,6 +359,11 @@ annotations:
 "As before" is every unsuppressed finding of the gate scan, except on a `terraformcodereview` pull
 request run, which annotates the findings the pull request introduced.
 
+On a public repository, or one whose visibility the event does not state, the annotations count
+the findings instead of naming them unless the workflow sets `details: full`. `show_findings`
+decides which findings are annotated, `details` how: with `never` there is no annotation, counted
+or not.
+
 A tidy run restructures, upgrades or rightsizes the tree; it does not fix findings. Its gate scan
 reads the tree before the change, so everything it reports was already there, and annotating it
 on a run whose pull request neither added nor fixes it is noise. A tidy run is not compared with a
