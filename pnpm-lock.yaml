@@ -30,14 +30,14 @@ importers:
         specifier: 2.1.334
         version: 2.1.334
       '@arkwarden/attest':
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: ^0.3.1
+        version: 0.3.1
       '@arkwarden/ci':
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: ^0.3.1
+        version: 0.3.1
       '@arkwarden/core':
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: ^0.3.1
+        version: 0.3.1
       '@arkwarden/crosswalk':
         specifier: ^0.2.1
         version: 0.2.1
@@ -54,8 +54,8 @@ importers:
         specifier: ^0.2.2
         version: 0.2.2
       '@arkwarden/sandbox':
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: ^0.3.1
+        version: 0.3.1
       '@biomejs/biome':
         specifier: 2.6.9
         version: 2.6.9
@@ -265,16 +265,16 @@ packages:
   '@ark/util@0.56.9':
     resolution: {integrity: sha512-/yA1me+AMmI75VaQ5owz1A1owopAJ0ZZFXy9SI1Q69kErJfxuglQBYjGeOTFyygJjZ9Rf4UjCtD5XTuEiNiGHw==}
 
-  '@arkwarden/attest@0.3.0':
-    resolution: {integrity: sha512-lBkh8roB+F21hsr0l+42lkjFJU6/qUYGBdLBf/bynqD6eWOYtyr2Yu2cJK4D4zSuaSJlELNLkME+5HufXC23mA==}
+  '@arkwarden/attest@0.3.1':
+    resolution: {integrity: sha512-SCzBorv1VkmJKbgGzYgjYE6xuIpbszhHCne152kwtNXecsvP6yKq2cSMkQzG/HBj4Bf0bLGn59bQIlgcA9uhvQ==}
     engines: {node: '>=24'}
 
-  '@arkwarden/ci@0.3.0':
-    resolution: {integrity: sha512-sr/YcO4eeISGQ4swqVAJVVwN15gyLpE0H1vRxHt5SGYQjiZde+bncZCU1V7WR2qAwsic30A8LLAnyO/aeRp/cA==}
+  '@arkwarden/ci@0.3.1':
+    resolution: {integrity: sha512-YTSZk1X4FaMwIl5EIK1jfM7mab9swJlQhJ331k9mDdIS1cfVGkgrEKvh/QT9Re9dFO/KR0cM5s89xjQcz1maSQ==}
     engines: {node: '>=24'}
 
-  '@arkwarden/core@0.3.0':
-    resolution: {integrity: sha512-90FdBrHyDDphoEKeaJiProkPcjl4tD/kAIrqP/3gngPoKrgXeHADwRvWcu9/1l66qRsnWmE14GRfo/zBh11Bgg==}
+  '@arkwarden/core@0.3.1':
+    resolution: {integrity: sha512-bwo0GjW5D2gUP4p1NWMIkp0n66I0/3qn0KKhwC66P3LYktWxKhijK4QwQdYjjdrfEYUKWax+hnlGr98Kl1dLqw==}
     engines: {node: '>=24'}
 
   '@arkwarden/crosswalk@0.2.1':
@@ -297,8 +297,8 @@ packages:
     resolution: {integrity: sha512-2r7+FZnIjBVzvGamKnWUC/9rDYtwERp1Cla65bUjs+AXydRBLo9Npt47HMu06TVk3/Q1Mg/w7j5wG1BNTQszbg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.3.0':
-    resolution: {integrity: sha512-SSNgV/KT+ygcjRTHWtjUinW9BhYlMLHlPW42C7foMZHA6/Bn/IIBk+R+X9PWIJue/61JVRi1zyjjWjuoSVsMTg==}
+  '@arkwarden/sandbox@0.3.1':
+    resolution: {integrity: sha512-V4C1shLh/yqH0lJZ023GpEw7GrUckw6vgE74y3w0i/OkX5FLajAAnBcGZDxoyEz2Ap/sCs6Q/zrlsIVB5mLFhw==}
     engines: {node: '>=24'}
 
   '@babel/code-frame@8.0.6':
@@ -3180,16 +3180,16 @@ snapshots:
 
   '@ark/util@0.56.9': {}
 
-  '@arkwarden/attest@0.3.0':
+  '@arkwarden/attest@0.3.1':
     dependencies:
-      '@arkwarden/core': 0.3.0
+      '@arkwarden/core': 0.3.1
 
-  '@arkwarden/ci@0.3.0':
+  '@arkwarden/ci@0.3.1':
     dependencies:
-      '@arkwarden/core': 0.3.0
-      '@arkwarden/sandbox': 0.3.0
+      '@arkwarden/core': 0.3.1
+      '@arkwarden/sandbox': 0.3.1
 
-  '@arkwarden/core@0.3.0':
+  '@arkwarden/core@0.3.1':
     dependencies:
       semver: 7.8.6
 
@@ -3206,9 +3206,9 @@ snapshots:
 
   '@arkwarden/report-contract@0.2.2': {}
 
-  '@arkwarden/sandbox@0.3.0':
+  '@arkwarden/sandbox@0.3.1':
     dependencies:
-      '@arkwarden/core': 0.3.0
+      '@arkwarden/core': 0.3.1
 
   '@babel/code-frame@8.0.6':
     dependencies:
