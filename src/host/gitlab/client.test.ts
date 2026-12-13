@@ -139,6 +139,15 @@ describe("GitLabClient reads", () => {
     expect(calls[0]?.init.redirect).toBe("error");
   });
 
+  it.each([
+    ["internal", true],
+    ["public", false],
+    [undefined, false],
+  ])("reads a project visibility of %s as private: %s", async (visibility, isPrivate) => {
+    const { client: c } = client({ [`GET ${PROJECT}`]: { default_branch: "trunk", visibility } });
+    expect((await c.getRepository()).isPrivate).toBe(isPrivate);
+  });
+
   it("reads a merge request", async () => {
     const { client: c } = client({ [`GET ${MR}`]: MR_BODY });
     expect(await c.getPullRequest(22)).toEqual({

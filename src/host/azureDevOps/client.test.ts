@@ -244,11 +244,26 @@ describe("getPullRequest and getRepository", () => {
     expect(second.isFork).toBe(true);
   });
 
-  it("returns the default branch without refs/heads and treats the repository as private", async () => {
+  it("returns the default branch without refs/heads and the project's visibility", async () => {
     const { client: c } = client({
-      [`GET ${REPO_PATH}`]: { id: REPO, defaultBranch: "refs/heads/main" },
+      [`GET ${REPO_PATH}`]: {
+        id: REPO,
+        defaultBranch: "refs/heads/main",
+        project: { visibility: "private" },
+      },
     });
     expect(await c.getRepository()).toEqual({ defaultBranch: "main", isPrivate: true });
+  });
+
+  it.each([
+    ["public", false],
+    ["organization", true],
+    [undefined, false],
+  ])("reads a project visibility of %s as private: %s", async (visibility, isPrivate) => {
+    const { client: c } = client({
+      [`GET ${REPO_PATH}`]: { id: REPO, defaultBranch: "refs/heads/main", project: { visibility } },
+    });
+    expect((await c.getRepository()).isPrivate).toBe(isPrivate);
   });
 });
 

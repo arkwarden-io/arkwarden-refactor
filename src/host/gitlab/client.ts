@@ -124,7 +124,9 @@ export class GitLabClient implements GitHostClient, GitHostWriter {
     const project = rec((await this.request("GET", this.projectPath(""))).json);
     return {
       defaultBranch: str(project.default_branch),
-      isPrivate: str(project.visibility) !== "public",
+      // only a visibility the project states as private or internal: one it does not state is
+      // not taken for private, so a reader that hides findings on a public project fails closed
+      isPrivate: ["private", "internal"].includes(str(project.visibility)),
     };
   }
 
