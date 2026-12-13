@@ -38,8 +38,8 @@ import { parseArgs } from "node:util";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { parseToolSelection } from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { parseToolSelection } from "#app/utils/config/toolSelection";
 import { type ReviewLabels, scoreDelta } from "./reviewScoring.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");

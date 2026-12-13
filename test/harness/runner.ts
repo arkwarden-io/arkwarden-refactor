@@ -14,7 +14,6 @@
  */
 
 import { posix } from "node:path";
-import { parseModuleBlocks } from "#app/mcp/modules";
 import {
   describePartialInterface,
   findPartialInterfaces,
@@ -26,7 +25,7 @@ import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { staleReferenceReason, staleReferences } from "#app/mcp/terraform/refactor/references";
 import type { SubstitutionResult } from "#app/mcp/terraform/refactor/substitution";
 import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import { parseModuleBlocks, type SourceFile } from "#app/scan/index";
 import type { FixtureVerdict } from "./contract.ts";
 
 export interface StaticResult {

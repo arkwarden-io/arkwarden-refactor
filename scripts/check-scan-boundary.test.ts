@@ -232,6 +232,49 @@ describe("the scan's public API", () => {
     ]);
   });
 
+  it("holds the files under test/ to the index like agent tests, helpers included", () => {
+    for (const file of ["test/harness/runner.ts", "test/eval/run.test.ts"]) {
+      const source = [
+        'import { tool } from "#app/agent/tool";',
+        'import { helper } from "../../src/scan/helper.ts";',
+      ].join("\n");
+      expect(problemsOf({ [file]: source }), file).toEqual([
+        `${file} imports scan code around src/scan/index.ts: src/scan/helper.ts`,
+      ]);
+      const through = [
+        'import { tool } from "#app/agent/tool";',
+        'import { helper } from "#app/scan/index";',
+        'import { fixture } from "./fixtures.ts";',
+      ].join("\n");
+      const result = checkScanBoundary(apiGraph, apiConfig, { [file]: through });
+      expect(result.problems).toEqual([]);
+      expect(result.agentFiles).toEqual([file]);
+    }
+  });
+
+  it("leaves a file under test/ alone that reaches scan code only, a helper as well as a test", () => {
+    const only = [
+      'import { helper } from "#app/scan/helper";',
+      'import type { Seed } from "../../src/scan/index.ts";',
+      'import { fixture } from "./fixtures.ts";',
+    ].join("\n");
+    const sources = { "test/eval/harness.ts": only, "test/eval/accuracy.test.ts": only };
+    const result = checkScanBoundary(apiGraph, apiConfig, sources);
+    expect(result.problems).toEqual([]);
+    expect(result.agentFiles).toEqual([]);
+  });
+
+  it("lets a listed test under test/ mock a scan module", () => {
+    const config = {
+      ...apiConfig,
+      allowedAgentMocks: ["test/harness/run.test.ts -> src/scan/helper.ts"],
+    };
+    const mock = ['import { tool } from "#app/agent/tool";', 'vi.mock("#app/scan/helper");'].join(
+      "\n",
+    );
+    expect(problemsOf({ "test/harness/run.test.ts": mock }, config)).toEqual([]);
+  });
+
   it("tells a mock from an import", () => {
     expect(
       importUses(
@@ -429,6 +472,14 @@ describe("the tests of scan code", () => {
 });
 
 describe("the committed scan boundary", () => {
+  it("reads the files under test/ as well as src/", () => {
+    const files = sourceFiles();
+    expect(files).toContain("src/scan/index.ts");
+    expect(files).toContain("test/harness/runner.ts");
+    expect(files).toContain("test/fixtures/vendor/provenance.test.ts");
+    expect(files.every((file) => file.endsWith(".ts"))).toBe(true);
+  });
+
   it("matches the real import graph", async () => {
     const committed = readConfig();
     const result = checkScanBoundary(

@@ -32,10 +32,12 @@
  * longer exists.
  *
  * The scan's public API is `src/scan/index.ts` (a seed). Every other `src/` file,
- * tests included, is agent code and reaches scan code only through it, type-only
- * and dynamic imports, `vi.mock`, `vi.doMock` and `vi.importActual` included.
+ * tests included, and every `.ts` file under `test/` (the harnesses, evals and their
+ * helpers, read like tests) is agent code and reaches scan code only through it,
+ * type-only and dynamic imports, `vi.mock`, `vi.doMock` and `vi.importActual` included.
  * A test of scan code is not agent code: one beside a scan file, as above, or one
- * that imports no `src/` code outside the scan code (its fixtures aside). Agent
+ * that imports no `src/` code outside the scan code (its fixtures aside), which under
+ * `test/` holds for a helper as well as a `.test.ts` file. Agent
  * code may still import two kinds of scan file directly: the domain-free helpers
  * listed in `shared`, which both halves keep a copy of, and the generic sandbox
  * listed in `sandbox`, which is to move to a package of its own. An agent test
@@ -90,8 +92,8 @@ export interface ScanBoundaryConfig {
 export const SCAN_INDEX = "src/scan/index.ts";
 
 /**
- * Repo-relative file -> its source text: every `.ts` file under `src/`. A scan
- * file whose text is absent is checked by its runtime imports alone.
+ * Repo-relative file -> its source text: every `.ts` file under `src/` and `test/`.
+ * A scan file whose text is absent is checked by its runtime imports alone.
  */
 export type SourceTexts = Record<string, string | undefined>;
 
@@ -170,11 +172,12 @@ export function importedFiles(file: string, source: string): string[] {
 
 /**
  * Is `test` a test of scan code: beside a scan file, or importing no `src/` code
- * but scan code and fixtures (and at least some scan code)?
+ * but scan code and fixtures (and at least some scan code)? Every file under
+ * `test/` is test code, so there a helper can be one too.
  */
 export function isScanTest(test: string, source: string, scan: ReadonlySet<string>): boolean {
   if (scanFileOfTest(test, scan) !== undefined) return true;
-  if (!test.endsWith(".test.ts")) return false;
+  if (!test.endsWith(".test.ts") && !test.startsWith("test/")) return false;
   const reached = importedFiles(test, source).filter(
     (file) => file.startsWith("src/") && !file.includes("/__fixtures__/"),
   );
@@ -279,7 +282,7 @@ export function checkScanBoundary(
   const agentFiles: string[] = [];
   for (const file of Object.keys(sources).sort(compareText)) {
     const source = sources[file];
-    if (source === undefined || !file.startsWith("src/") || !file.endsWith(".ts")) continue;
+    if (source === undefined || !/^(?:src|test)\//.test(file) || !file.endsWith(".ts")) continue;
     if (scan.has(file) || isScanTest(file, source, scan)) continue;
     agentFiles.push(file);
     const around = new Set<string>();
@@ -331,10 +334,14 @@ export function readConfig(path = configPath): ScanBoundaryConfig {
   return JSON.parse(readFileSync(path, "utf8")) as ScanBoundaryConfig;
 }
 
-/** Every `.ts` file under `src/`, repo-relative with `/` separators, sorted. */
+/** Every `.ts` file under `src/` and `test/`, repo-relative with `/` separators, sorted. */
 export function sourceFiles(): string[] {
-  return readdirSync(resolve(repoRoot, "src"), { recursive: true, encoding: "utf8" })
-    .map((file) => `src/${file.replaceAll("\\", "/")}`)
+  return ["src", "test"]
+    .flatMap((dir) =>
+      readdirSync(resolve(repoRoot, dir), { recursive: true, encoding: "utf8" }).map(
+        (file) => `${dir}/${file.replaceAll("\\", "/")}`,
+      ),
+    )
     .filter((file) => file.endsWith(".ts"))
     .sort(compareText);
 }
