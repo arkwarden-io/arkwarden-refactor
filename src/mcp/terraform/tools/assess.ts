@@ -109,7 +109,8 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
           ? {}
           : {
               details_hidden:
-                "This repository is public: post the markdown as it is, and name no finding " +
+                "This run counts findings (the repository is public, its visibility is unknown, or " +
+                "`details: counts` is set): post the markdown as it is, and name no finding " +
                 "(rule, file, resource) anywhere a person can read it.",
             }),
       });

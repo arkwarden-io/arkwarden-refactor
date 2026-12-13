@@ -196,6 +196,14 @@ describe("arkwarden assess --report-to azure-devops — nothing from the scanned
       expect(out.join("")).toContain("CKV_AWS_20");
     });
 
+    it("--details counts counts the findings on a private project", async () => {
+      await run("--details", "counts");
+      for (const text of [out.join(""), markdown()]) {
+        expect(text).not.toContain("CKV_AWS_20");
+        expect(text).toContain("`--details counts`");
+      }
+    });
+
     it("a run without --report-to prints to the terminal that ran it, so it names every finding", async () => {
       visibility.value = "public";
       await expect(runAssessCli({ args: [dir], prog: "arkwarden-refactor" })).rejects.toThrow(

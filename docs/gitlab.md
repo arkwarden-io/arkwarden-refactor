@@ -38,8 +38,10 @@ On a public project anyone can read the job log, the report artifact and the mer
 so there the report counts the findings without naming them (no rule, file or resource). A private
 or internal project gets the full report. The project's visibility comes from
 `CI_PROJECT_VISIBILITY`, which GitLab sets in every job, or else from the API with
-`ARKWARDEN_GITLAB_TOKEN`; a project whose visibility cannot be read is treated as public. Pass
-`--details full` to list the findings on a public project too. The outputs and the exit code are the same either way.
+`ARKWARDEN_GITLAB_TOKEN`; a project whose visibility cannot be read is treated as public. That is
+`--details auto`, the default: pass `--details full` to list the findings on a public project too,
+or `--details counts` to count them on a private one. The outputs and the exit code are the same
+whatever it says.
 Without `--report-to`, `akw assess` prints only to the terminal that runs it and names every
 finding, so use `--report-to gitlab` in a public project's pipeline.
 

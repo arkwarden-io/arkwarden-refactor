@@ -3,10 +3,11 @@
  * can read the repository's checks, given its visibility. The rule itself is
  * `showsFindingDetails` (`#app/host/visibility`), which `arkwarden assess --report-to` applies too.
  *
- * On a public repository (or one whose visibility the event does not state) the annotations, the
- * scan delta in the job summary and the log lines the engine writes count findings without
- * naming them, unless the workflow sets `details: full`. The `findings-*` outputs, the gate,
- * the SARIF file and the Cloud report are the same either way.
+ * Under `details: auto` (the default), on a public repository (or one whose visibility the event
+ * does not state), the annotations, the scan delta in the job summary and the log lines the engine
+ * writes count findings without naming them; `details: counts` counts them whatever the
+ * visibility, and `details: full` names them whatever the visibility. The `findings-*` outputs, the
+ * gate, the SARIF file and the Cloud report are the same either way.
  *
  * The decision is made once, at the start of the run, and held on the tool state
  * (`ToolState.findingDetails`): a tool state that never had it decided names no finding.

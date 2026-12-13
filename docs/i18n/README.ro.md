@@ -77,7 +77,7 @@ ArkWarden citește `GH_TOKEN`, nu `GITHUB_TOKEN`. Fără `GH_TOKEN` (și fără 
 
 **Ce părăsește runner-ul:** Terraform-ul tău ajunge doar la furnizorul de modele configurat de tine. Fără cheie, ajunge la modelul găzduit gratuit `opencode/big-pickle`. La începutul fiecărei rulări Action-ul descarcă CLI-ul său de pe `registry.npmjs.org`. Detalii: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
-**Repository-uri publice:** adnotările, rezumatul job-ului și log-ul doar numără implicit constatările, fără a numi regula, fișierul sau resursa. Repository-urile private și interne primesc toate detaliile; `details: full` le listează și într-un repository public. Output-urile `findings-*`, gate-ul, fișierul SARIF și raportul către Cloud rămân neschimbate.
+**Repository-uri publice:** adnotările, rezumatul job-ului și log-ul doar numără implicit constatările, fără a numi regula, fișierul sau resursa. Repository-urile private și interne primesc toate detaliile; `details: full` le listează și într-un repository public, iar `details: counts` le numără și într-unul privat (implicit: `details: auto`). Output-urile `findings-*`, gate-ul, fișierul SARIF și raportul către Cloud rămân neschimbate.
 
 > **Versionare:** folosește întotdeauna un tag, niciodată `@main`. `@v0.1` este float-ul de minor — aduce patch-uri (0.1.0 → 0.1.1), dar nu trece niciodată peste o modificare incompatibilă: înainte de 1.0 o astfel de modificare incrementează versiunea minor, motiv pentru care `@v0` ar fi float-ul greșit. Detalii: [Versioning and pinning](../../README.md#versioning-and-pinning).
 

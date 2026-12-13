@@ -1,6 +1,6 @@
 import * as core from "@actions/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Concern, RepositoryVisibility } from "#app/scan/index";
+import type { Concern, FindingDetails, RepositoryVisibility } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import {
   decideFindingDetails,
@@ -44,7 +44,7 @@ function annotations(): string {
   ]);
 }
 
-function stateFor(visibility: RepositoryVisibility | undefined, details: "counts" | "full") {
+function stateFor(visibility: RepositoryVisibility | undefined, details: FindingDetails) {
   const toolState = {} as ToolState;
   decideFindingDetails(toolState, visibility, details);
   return toolState;
@@ -108,8 +108,8 @@ describe("resolveRepositoryVisibility", () => {
 describe("decideFindingDetails", () => {
   it("is held on the tool state, and a state never decided names nothing", () => {
     expect(findingDetailsShown({})).toBe(false);
-    expect(findingDetailsShown(stateFor("private", "counts"))).toBe(true);
-    expect(findingDetailsShown(stateFor("public", "counts"))).toBe(false);
+    expect(findingDetailsShown(stateFor("private", "auto"))).toBe(true);
+    expect(findingDetailsShown(stateFor("public", "auto"))).toBe(false);
   });
 });
 
@@ -127,9 +127,9 @@ describe("scanContextOf", () => {
       tmpdir: "/t",
       countsOnly: true,
     });
-    expect(scanContextOf(ctx(stateFor("public", "counts"))).countsOnly).toBe(true);
-    expect(scanContextOf(ctx(stateFor(undefined, "counts"))).countsOnly).toBe(true);
-    expect(scanContextOf(ctx(stateFor("private", "counts"))).countsOnly).toBe(false);
+    expect(scanContextOf(ctx(stateFor("public", "auto"))).countsOnly).toBe(true);
+    expect(scanContextOf(ctx(stateFor(undefined, "auto"))).countsOnly).toBe(true);
+    expect(scanContextOf(ctx(stateFor("private", "auto"))).countsOnly).toBe(false);
     expect(scanContextOf(ctx(stateFor("public", "full"))).countsOnly).toBe(false);
   });
 });
@@ -142,7 +142,7 @@ describe("emitFindingAnnotations", () => {
     ["public", "public"],
     ["unknown", undefined],
   ])("a %s repository gets one annotation that counts the findings", (_, visibility) => {
-    emitFindingAnnotations(stateFor(visibility, "counts"), judged, gating);
+    emitFindingAnnotations(stateFor(visibility, "auto"), judged, gating);
     expect(core.error).toHaveBeenCalledTimes(1);
     expect(core.warning).not.toHaveBeenCalled();
     const [message, props] = vi.mocked(core.error).mock.calls[0]!;
@@ -155,18 +155,18 @@ describe("emitFindingAnnotations", () => {
   });
 
   it("a counts-only annotation is a warning when nothing fails the gate, and absent with nothing found", () => {
-    emitFindingAnnotations(stateFor("public", "counts"), judged, new Set());
+    emitFindingAnnotations(stateFor("public", "auto"), judged, new Set());
     expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("2 findings."), {
       title: "ArkWarden findings",
     });
     vi.clearAllMocks();
-    emitFindingAnnotations(stateFor("public", "counts"), [], new Set());
+    emitFindingAnnotations(stateFor("public", "auto"), [], new Set());
     expect(annotations()).toBe("[]");
   });
 
-  it.each<[string, RepositoryVisibility | undefined, "counts" | "full"]>([
-    ["private", "private", "counts"],
-    ["internal", "internal", "counts"],
+  it.each<[string, RepositoryVisibility | undefined, FindingDetails]>([
+    ["private", "private", "auto"],
+    ["internal", "internal", "auto"],
     ["public, with details: full,", "public", "full"],
   ])("a %s repository gets one annotation per finding at its line", (_, visibility, details) => {
     emitFindingAnnotations(stateFor(visibility, details), judged, gating);
@@ -181,7 +181,7 @@ describe("emitFindingAnnotations", () => {
 
 describe("emitPolicyAnnotations", () => {
   it("counts the violations on a public repository", () => {
-    emitPolicyAnnotations(stateFor("public", "counts"), [VIOLATION, VIOLATION]);
+    emitPolicyAnnotations(stateFor("public", "auto"), [VIOLATION, VIOLATION]);
     expect(core.error).toHaveBeenCalledTimes(1);
     expect(vi.mocked(core.error).mock.calls[0]![0]).toContain("2 policy violations");
     for (const named of ["deny-public-buckets", "aws_s3_bucket.logs", "main.tf", "public-read"]) {
@@ -190,7 +190,7 @@ describe("emitPolicyAnnotations", () => {
   });
 
   it("annotates each located violation on a private repository", () => {
-    emitPolicyAnnotations(stateFor("private", "counts"), [VIOLATION]);
+    emitPolicyAnnotations(stateFor("private", "auto"), [VIOLATION]);
     expect(core.error).toHaveBeenCalledWith(
       "public bucket (aws_s3_bucket.logs: acl is public-read)",
       { title: "policy deny-public-buckets", file: "main.tf", startLine: 3 },

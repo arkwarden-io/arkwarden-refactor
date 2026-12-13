@@ -331,7 +331,8 @@ export interface ToolState {
   jobEndsAtMs?: number | undefined;
   // whether the run's annotations, job summary and log may name findings (rule, file,
   // resource), decided once from the repository's visibility and the `details` input
-  // (`utils/run/findingDetails`). Unset counts as no: a public repository's checks are public.
+  // (`utils/run/findingDetails`). Unset counts as no: a public repository's checks are public,
+  // and a run that never decided cannot know it is not one.
   findingDetails?: boolean | undefined;
 }
 

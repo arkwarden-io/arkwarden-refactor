@@ -36,7 +36,12 @@ import { SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
-import { buildSarifReport, evaluateGate, requiredControlViolations } from "#app/scan/index";
+import {
+  buildSarifReport,
+  evaluateGate,
+  type FindingDetails,
+  requiredControlViolations,
+} from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
@@ -897,18 +902,22 @@ describe("show_findings — which findings a run annotates", () => {
 });
 
 describe("finalizeSuccessRun — what a public repository's checks show (details)", () => {
-  const VISIBILITIES = [
-    ["public", "public", "counts"],
-    ["unknown", undefined, "counts"],
-    ["private", "private", "counts"],
-    ["internal", "internal", "counts"],
+  const COUNTED_RUNS = [
+    ["public", "public", "auto"],
+    ["unknown", undefined, "auto"],
+    ["private with details: counts", "private", "counts"],
+  ] as const;
+  const NAMED_RUNS = [
+    ["private", "private", "auto"],
+    ["internal", "internal", "auto"],
     ["public with details: full", "public", "full"],
   ] as const;
+  const VISIBILITIES = [...COUNTED_RUNS, ...NAMED_RUNS];
 
   /** One run of a reviewed PR: a gating finding it introduced, a policy violation, a SARIF. */
   async function run(
     visibility: "public" | "private" | "internal" | undefined,
-    details: "counts" | "full",
+    details: FindingDetails,
   ) {
     vi.clearAllMocks();
     vi.mocked(evaluateGate).mockImplementation((active) => ({
@@ -992,7 +1001,7 @@ describe("finalizeSuccessRun — what a public repository's checks show (details
     expect(runs[0]!.sarif).toHaveLength(1);
   });
 
-  it.each(VISIBILITIES.slice(0, 2))(
+  it.each(COUNTED_RUNS)(
     "a %s repository's annotations and job summary count the findings and name none",
     async (_, visibility, details) => {
       const { annotations, summary } = await run(visibility, details);
@@ -1015,7 +1024,7 @@ describe("finalizeSuccessRun — what a public repository's checks show (details
     },
   );
 
-  it.each(VISIBILITIES.slice(2))(
+  it.each(NAMED_RUNS)(
     "a %s repository's annotations and job summary name the findings",
     async (_, visibility, details) => {
       const { annotations, summary } = await run(visibility, details);
@@ -1326,7 +1335,7 @@ describe("block_on_inconclusive and the inconclusive warnings on a public reposi
   function stateFor(
     scanSession: Record<string, unknown>,
     visibility: "public" | "private" | undefined,
-    details: "counts" | "full" = "counts",
+    details: FindingDetails = "auto",
   ) {
     const toolState = makeToolState({ scanSession } as never);
     decideFindingDetails(toolState, visibility, details);
@@ -1364,7 +1373,7 @@ describe("block_on_inconclusive and the inconclusive warnings on a public reposi
 
   it("a private repository's message, and one with details: full, still name them", async () => {
     for (const [visibility, details] of [
-      ["private", "counts"],
+      ["private", "auto"],
       ["public", "full"],
     ] as const) {
       const toolState = stateFor({ policyGate: policyInconclusive }, visibility, details);
@@ -1372,6 +1381,13 @@ describe("block_on_inconclusive and the inconclusive warnings on a public reposi
       expect(message).toContain("policy/s3-sse-kms on aws_s3_bucket.b");
       expect(message).not.toContain("details: full");
     }
+  });
+
+  it("counts them on a private repository with details: counts", async () => {
+    const toolState = stateFor({ policyGate: policyInconclusive }, "private", "counts");
+    const message = inconclusiveGateFailure(toolState, true) ?? "";
+    expect(message).toContain("policy-gate is inconclusive (2 policy checks could not be judged");
+    for (const named of NAMED) expect(message).not.toContain(named);
   });
 
   it("keeps why a policy gate that crashed could not judge, which names no finding", async () => {

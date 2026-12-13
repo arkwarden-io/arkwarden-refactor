@@ -203,14 +203,15 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
     "                                thread (needs ARKWARDEN_GITLAB_TOKEN, a masked CI/CD variable)",
   );
   stream(
-    "  --details <level>             with --report-to: counts (default) | full. On a public project,",
+    "  --details <level>             with --report-to: auto (default) | counts | full. auto counts",
   );
   stream(
-    "                                or one whose visibility is unknown, the log, the report and the",
+    "                                findings without naming them in the log, the report and the",
   );
   stream(
-    "                                thread count findings without naming them unless this is full;",
+    "                                thread on a public project or one whose visibility is unknown;",
   );
+  stream("                                counts always counts them, full always names them;");
   stream(
     "                                without --report-to, assess prints to the terminal that runs it",
   );
@@ -415,7 +416,7 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
       reportTo === "gitlab"
         ? await gitlabProjectVisibility(liveEnv())
         : await azureDevOpsProjectVisibility(liveEnv()),
-      detailsRaw ?? "counts",
+      detailsRaw ?? "auto",
     )
       ? { note: countsOnlyNote("flag") }
       : undefined;

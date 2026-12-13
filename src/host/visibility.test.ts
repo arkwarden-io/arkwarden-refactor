@@ -14,9 +14,16 @@ describe("showsFindingDetails", () => {
     [undefined, false],
     ["private", true],
     ["internal", true],
-  ])("with details: counts, a %s repository names findings: %s", (visibility, shown) => {
-    expect(showsFindingDetails(visibility, "counts")).toBe(shown);
+  ])("with details: auto, a %s repository names findings: %s", (visibility, shown) => {
+    expect(showsFindingDetails(visibility, "auto")).toBe(shown);
   });
+
+  it.each<RepositoryVisibility | undefined>(["public", undefined, "private", "internal"])(
+    "with details: counts, a %s repository names no finding",
+    (visibility) => {
+      expect(showsFindingDetails(visibility, "counts")).toBe(false);
+    },
+  );
 
   it.each<RepositoryVisibility | undefined>(["public", undefined, "private", "internal"])(
     "with details: full, a %s repository names findings",
@@ -39,5 +46,10 @@ describe("countsOnlyNote", () => {
   it("names the way to get the detail on each surface", () => {
     expect(countsOnlyNote("input")).toContain("`details: full`");
     expect(countsOnlyNote("flag")).toContain("`--details full`");
+  });
+
+  it("names both reasons a run counts, so it reads true for auto and for counts", () => {
+    expect(countsOnlyNote("input")).toMatch(/public.*`details: counts`/);
+    expect(countsOnlyNote("flag")).toMatch(/public.*`--details counts`/);
   });
 });

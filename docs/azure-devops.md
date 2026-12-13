@@ -32,9 +32,10 @@ On a public project anyone can read the build log, the summary page and the pull
 so there the report counts the findings without naming them (no rule, file or resource). A private
 project gets the full report. Azure Pipelines sets no variable that says whether the project is
 public, so the visibility is read from the repository's project with `SYSTEM_ACCESSTOKEN`; without
-that token, or when the read fails, the project is treated as public. Pass `--details full` to list
-the findings on a public project too. The output variables, the status and the exit code are the
-same either way.
+that token, or when the read fails, the project is treated as public. That is `--details auto`, the
+default: pass `--details full` to list the findings on a public project too, or `--details counts`
+to count them on a private one. The output variables, the status and the exit code are the same
+whatever it says.
 Without `--report-to`, `akw assess` prints only to the terminal that runs it and names every
 finding, so use `--report-to azure-devops` in a public project's pipeline.
 

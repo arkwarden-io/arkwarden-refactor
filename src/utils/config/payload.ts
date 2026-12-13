@@ -822,10 +822,11 @@ export function resolvePayload(
       inputs.show_findings,
       SHOW_FINDINGS_VALUES,
     ),
-    // what a public repository's annotations, job summary and log show of the findings: counts
-    // (the default) or the full detail. Action-input only, never the repo file: a pull request
-    // must not be able to publish findings it can edit itself into showing.
-    details: parseEnumInput("details", inputs.details, FINDING_DETAILS) ?? "counts",
+    // what the annotations, job summary and log show of the findings: auto (the default; counts
+    // on a public or unknown repository, the detail on a private or internal one), counts or
+    // full. Action-input only, never the repo file: a pull request must not be able to publish
+    // findings it can edit itself into showing.
+    details: parseEnumInput("details", inputs.details, FINDING_DETAILS) ?? "auto",
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
     gitleaks: scan.gitleaks,

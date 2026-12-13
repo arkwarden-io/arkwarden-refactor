@@ -359,10 +359,8 @@ annotations:
 "As before" is every unsuppressed finding of the gate scan, except on a `terraformcodereview` pull
 request run, which annotates the findings the pull request introduced.
 
-On a public repository, or one whose visibility the event does not state, the annotations count
-the findings instead of naming them unless the workflow sets `details: full`. `show_findings`
-decides which findings are annotated, `details` how: with `never` there is no annotation, counted
-or not.
+`show_findings` decides which findings are annotated, [`details`](#what-a-run-shows-of-its-findings-details)
+how: with `never` there is no annotation, counted or not.
 
 A tidy run restructures, upgrades or rightsizes the tree; it does not fix findings. Its gate scan
 reads the tree before the change, so everything it reports was already there, and annotating it
@@ -375,6 +373,30 @@ Whatever the value, `findings-count`, `findings-new-count`, `findings-required-c
 `findings-gate`, `findings-sarif-path`, the SARIF file and the gate verdict are unchanged, so a
 workflow step that gates on them behaves the same. The input is read from the workflow only, never
 from `.arkwarden.yml`, and any value other than the three fails the run.
+
+## What a run shows of its findings: `details`
+
+Anyone can read a public repository's annotations, job summary and log. A finding's rule, file,
+line and resource are a map of where the repository is weak, so the `details` input decides what
+those surfaces say:
+
+| Value | Public repository, or visibility unknown | Private or internal repository |
+| --- | --- | --- |
+| `auto` (default) | Counts. | The full detail. |
+| `counts` | Counts. | Counts. |
+| `full` | The full detail. | The full detail. |
+
+When a run counts, the findings and policy annotations, the scan delta in the job summary, the
+engine's own log lines, the step's failure message (`block_on_inconclusive`) and the Assess report
+say how many findings there are and name no rule, file, line or resource. The visibility comes from
+the event, or else from the repository as the run's token reads it; one neither states is treated
+as public.
+
+The `findings-*` outputs, the gate, the SARIF file and the Cloud report are the same whatever the
+value, so a workflow step that gates on them behaves the same; upload the SARIF to code scanning
+for the detail. The input is read from the workflow only, never from `.arkwarden.yml` (a pull
+request must not be able to turn the detail on), and any value other than the three fails the run.
+On GitLab and Azure DevOps, `akw assess --details` takes the same three values.
 
 ## Multi-language Assess
 

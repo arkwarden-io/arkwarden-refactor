@@ -53,6 +53,7 @@ import {
   clearScannerCache,
   concernId,
   countedScorecard,
+  type FindingDetails,
   parseToolSelection,
   resetTerraformCliCache,
   runAssessmentPipeline,
@@ -603,7 +604,7 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
     expect(markdown).not.toContain("AVD-AWS-0001");
     expect(markdown).not.toContain("### Top risks");
     expect(result.scorecard).toMatchObject({ top_risks: [], waivers: [] });
-    expect(String(result.details_hidden)).toContain("This repository is public");
+    expect(String(result.details_hidden)).toContain("name no finding");
     // what feeds the outputs, the SARIF and the Cloud report is the whole concern set
     const recorded = scanSessionOf(ctx.toolState).lastScanConcerns ?? [];
     expect(recorded.some((c) => c.rule_id.includes("AVD-AWS-0001"))).toBe(true);
@@ -625,7 +626,7 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
     /** the scorecard the tool hands over when the run decided the visibility and `details` */
     async function scorecardJson(
       visibility: "public" | "private" | "internal" | undefined,
-      details: "counts" | "full",
+      details: FindingDetails,
     ): Promise<string> {
       const cwd = makeDir({ "main.tf": tf });
       dispatch = scannersDispatch();
@@ -643,24 +644,23 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
     }
 
     it.each([
-      ["a public", "public"],
-      ["an unknown", undefined],
-    ] as const)(
-      "%s repository with the default counts gets the counted scorecard",
-      async (_, visibility) => {
-        const json = await scorecardJson(visibility, "counts");
-        const full = await pipelineScorecard();
-        expect(full.top_risks.length).toBeGreaterThan(0);
-        expect(json).toBe(JSON.stringify(countedScorecard(full), null, 2));
-        expect(JSON.parse(json)).toMatchObject({ details: "counts", top_risks: [], waivers: [] });
-        expect(json).not.toContain("AVD-AWS-0001");
-        expect(json).not.toContain("main.tf");
-      },
-    );
+      ["a public repository with the default auto", "public", "auto"],
+      ["an unknown repository with the default auto", undefined, "auto"],
+      ["a private repository with details counts", "private", "counts"],
+      ["an internal repository with details counts", "internal", "counts"],
+    ] as const)("%s gets the counted scorecard", async (_, visibility, details) => {
+      const json = await scorecardJson(visibility, details);
+      const full = await pipelineScorecard();
+      expect(full.top_risks.length).toBeGreaterThan(0);
+      expect(json).toBe(JSON.stringify(countedScorecard(full), null, 2));
+      expect(JSON.parse(json)).toMatchObject({ details: "counts", top_risks: [], waivers: [] });
+      expect(json).not.toContain("AVD-AWS-0001");
+      expect(json).not.toContain("main.tf");
+    });
 
     it.each([
-      ["a private repository", "private", "counts"],
-      ["an internal repository", "internal", "counts"],
+      ["a private repository", "private", "auto"],
+      ["an internal repository", "internal", "auto"],
       ["a public repository with details full", "public", "full"],
       ["an unknown one with details full", undefined, "full"],
     ] as const)("%s gets the full scorecard, byte for byte", async (_, visibility, details) => {

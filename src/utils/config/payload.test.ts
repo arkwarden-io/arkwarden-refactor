@@ -969,11 +969,15 @@ describe("resolvePayload — shell permission resolution", () => {
     expect(resolvePayload("p", makeRepoSettings()).prApproveEnabled).toBe(true);
   });
 
-  it("reads details as counts unless the workflow asks for full, and refuses anything else", () => {
+  it("reads details as auto unless the workflow asks for counts or full, and refuses anything else", () => {
     setInputs({});
-    expect(resolvePayload("p", makeRepoSettings()).details).toBe("counts");
+    expect(resolvePayload("p", makeRepoSettings()).details).toBe("auto");
     setInputs({ details: " Full " });
     expect(resolvePayload("p", makeRepoSettings()).details).toBe("full");
+    setInputs({ details: "COUNTS" });
+    expect(resolvePayload("p", makeRepoSettings()).details).toBe("counts");
+    setInputs({ details: "auto" });
+    expect(resolvePayload("p", makeRepoSettings()).details).toBe("auto");
     setInputs({ details: "all" });
     expect(() => resolvePayload("p", makeRepoSettings())).toThrow(/invalid details/);
   });

@@ -223,6 +223,17 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
       expect(reported().markdown).toContain("CKV_AWS_20");
     });
 
+    it("--details counts counts the findings on a private project, and --details auto is the default", async () => {
+      visibility.value = "private";
+      await run("--details", "counts");
+      expect(out.join("")).not.toContain("CKV_AWS_20");
+      expect(reported().markdown).not.toContain("CKV_AWS_20");
+      expect(reported().markdown).toContain("`--details counts`");
+      expect(scan.countsOnly).toBe(true);
+      await run("--details", "auto");
+      expect(reported().markdown).toContain("CKV_AWS_20");
+    });
+
     it("refuses an unknown level, and --details without --report-to", async () => {
       await expect(
         runAssessCli({
