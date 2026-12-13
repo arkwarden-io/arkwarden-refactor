@@ -1,7 +1,7 @@
 import * as core from "@actions/core";
+import type { AgentUsage } from "@arkwarden/models/usage";
 import pc from "picocolors";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentUsage } from "#app/agents/shared";
 import {
   formatIndentedField,
   formatJsonValue,

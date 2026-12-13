@@ -17,8 +17,6 @@ import {
 } from "#app/mcp/crosswalk";
 import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { canEmbedControlText, FRAMEWORKS } from "#app/mcp/frameworks";
-import type { ToolContext } from "#app/mcp/server";
-import { ComplianceCrosswalkTool } from "#app/mcp/terraform/tools/crosswalk";
 import type { Concern } from "#app/mcp/terraform/types";
 
 function concern(partial: Partial<Concern> = {}): Concern {
@@ -238,33 +236,6 @@ describe("requiredControlViolations", () => {
     const enc = concern();
     expect(requiredControlViolations([enc], ["unmatched-control"])).toHaveLength(0);
     expect(requiredControlViolations([enc], [])).toHaveLength(0);
-  });
-});
-
-describe("ComplianceCrosswalkTool", () => {
-  it("wraps the report in the ok envelope with the indicative-crosswalk note", async () => {
-    const tool = ComplianceCrosswalkTool({} as unknown as ToolContext);
-    const exec = tool.execute as (
-      p: unknown,
-      c: unknown,
-    ) => Promise<{ content: [{ type: "text"; text: string }]; isError?: boolean }>;
-    const result = await exec(
-      {
-        concerns: [
-          { id: "a", rule_id: "trivy:AVD-AWS-0088", evidence: "bucket lacks encryption" },
-          { id: "z", rule_id: "none", evidence: "completely unrelated text" },
-        ],
-      },
-      {},
-    );
-
-    const text = result.content[0].text;
-    expect(result.isError).toBeUndefined();
-    expect(text).toContain("ok: true");
-    expect(text).toContain("concern_id: a");
-    expect(text).toContain("unmapped_concern_ids[1]: z");
-    expect(text).toContain("Indicative crosswalk");
-    expect(text).toContain("not an audit verdict");
   });
 });
 

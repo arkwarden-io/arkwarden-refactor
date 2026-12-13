@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import {
   CLI_BIN,
   COMMENT_COMMAND,
@@ -20,8 +19,6 @@ import {
   TOOL_NAME,
   VEX_FILE,
 } from "#app/brand";
-
-const AGENT_NAME_RE = /loupe/;
 
 const trackedFiles = (): string[] =>
   execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
@@ -56,19 +53,6 @@ describe("brand constants", () => {
     expect(COST_FILE).toBe("cost.md");
   });
 
-  it("confines the reviewer agent name to its definition in reviewer.ts", () => {
-    // Renaming the reviewer agent must stay a one-line change: no other source
-    // file may embed the literal in executable code (comments are fine).
-    const offenders: string[] = [];
-    for (const file of trackedFiles()) {
-      if (!file.startsWith("src/") || !file.endsWith(".ts")) continue;
-      if (file === "src/agents/reviewer.ts" || file === "src/brand.test.ts") continue;
-      const code = stripComments(readFileSync(file, "utf8"));
-      if (AGENT_NAME_RE.test(code)) offenders.push(file);
-    }
-    expect(offenders).toEqual([]);
-  });
-
   it("keeps action.yml (static YAML, cannot import) in sync with brand.ts", () => {
     const actionYml = readFileSync("action.yml", "utf8");
     expect(actionYml).toContain(`name: "${PRODUCT_NAME} Refactor"`);
@@ -90,10 +74,5 @@ describe("brand constants", () => {
       if (displayWord.test(code)) offenders.push(file);
     }
     expect(offenders).toEqual([]);
-  });
-
-  it("exposes the reviewer agent name as a constant", () => {
-    expect(REVIEWER_AGENT_NAME.length).toBeGreaterThan(0);
-    expect(REVIEWER_AGENT_NAME).toBe(REVIEWER_AGENT_NAME.toLowerCase());
   });
 });

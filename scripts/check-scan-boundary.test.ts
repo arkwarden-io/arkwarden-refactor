@@ -8,6 +8,8 @@ import {
   readConfig,
   readSources,
   type ScanBoundaryConfig,
+  scanFileOfTest,
+  sourceFiles,
 } from "./check-scan-boundary.ts";
 
 const graph: ImportGraph = {
@@ -136,6 +138,15 @@ describe("the scan's public API", () => {
     ]);
   });
 
+  it("reads mocked and actual-imported modules, and keeps a JSON extension", () => {
+    expect(
+      importedFiles(
+        "src/scan/x.test.ts",
+        'vi.mock("#app/a");\nvi.doMock("../b");\nawait vi.importActual("#app/c");\nimport d from "./d.json";',
+      ),
+    ).toEqual(["src/a.ts", "src/b.ts", "src/c.ts", "src/scan/d.json"]);
+  });
+
   it("resolves the modes barrel and relative specifiers like the imports map", () => {
     expect(
       importedFiles(
@@ -146,15 +157,166 @@ describe("the scan's public API", () => {
   });
 });
 
+describe("type-only imports from scan code", () => {
+  const typeGraph: ImportGraph = {
+    "src/scan/seed.ts": ["src/scan/helper.ts"],
+    "src/scan/helper.ts": [],
+  };
+  const typeConfig: ScanBoundaryConfig = {
+    seeds: ["src/scan/seed.ts"],
+    agentRules: ["src/agent/"],
+    agent: [],
+    allowedEdges: [],
+  };
+
+  it("counts a type-only import of agent code as an edge, though esbuild drops it", () => {
+    const sources = {
+      "src/scan/seed.ts": 'import { helper } from "./helper.ts";',
+      "src/scan/helper.ts": 'import type { Tool } from "#app/agent/tool";',
+    };
+    expect(checkScanBoundary(typeGraph, typeConfig, sources).problems).toEqual([
+      "new edge from scan code into agent code: src/scan/helper.ts -> src/agent/tool.ts",
+      'agent file reached but not listed in "agent": src/agent/tool.ts',
+    ]);
+  });
+
+  it("counts a type-only import of any file outside the scan code, not only one agentRules names", () => {
+    const sources = { "src/scan/helper.ts": 'import type { Payload } from "#app/run/payload";' };
+    const result = checkScanBoundary(typeGraph, typeConfig, sources);
+    expect(result.edges).toEqual(["src/scan/helper.ts -> src/run/payload.ts"]);
+    expect(result.problems).toContain(
+      "new edge from scan code into agent code: src/scan/helper.ts -> src/run/payload.ts",
+    );
+  });
+
+  it("passes type-only imports of scan code, JSON beside it and packages", () => {
+    const sources = {
+      "src/scan/seed.ts": [
+        'import type { Helper } from "#app/scan/helper";',
+        'import data from "./data.json" with { type: "json" };',
+        'import type { Static } from "arktype";',
+      ].join("\n"),
+    };
+    const graph = {
+      ...typeGraph,
+      "src/scan/seed.ts": ["src/scan/helper.ts", "src/scan/data.json"],
+    };
+    expect(checkScanBoundary(graph, typeConfig, sources).problems).toEqual([]);
+  });
+
+  it("lets an allowed type-only edge pass, like a runtime one", () => {
+    const sources = { "src/scan/helper.ts": 'import type { Tool } from "#app/agent/tool";' };
+    const result = checkScanBoundary(
+      typeGraph,
+      {
+        ...typeConfig,
+        agent: ["src/agent/tool.ts"],
+        allowedEdges: ["src/scan/helper.ts -> src/agent/tool.ts"],
+      },
+      sources,
+    );
+    expect(result.problems).toEqual([]);
+  });
+});
+
+describe("the tests of scan code", () => {
+  const testGraph: ImportGraph = {
+    "src/scan/seed.ts": ["src/scan/helper.ts"],
+    "src/scan/helper.ts": [],
+  };
+  const testConfig: ScanBoundaryConfig = {
+    seeds: ["src/scan/seed.ts"],
+    agentRules: ["src/agent/"],
+    agent: [],
+    allowedEdges: [],
+  };
+  const problemsOf = (sources: Record<string, string>, config = testConfig) =>
+    checkScanBoundary(testGraph, config, sources).problems;
+
+  it("passes a test that imports scan code, its fixtures and helpers outside src/", () => {
+    const test = [
+      'import { helper } from "#app/scan/helper";',
+      'import report from "./__fixtures__/report.json" with { type: "json" };',
+      'import { siblings } from "../../test/siblings.ts";',
+      'vi.mock("#app/scan/seed", async (importOriginal) => ({',
+      '  ...(await importOriginal<typeof import("#app/scan/seed")>()),',
+      "}));",
+    ].join("\n");
+    expect(problemsOf({ "src/scan/helper.test.ts": test })).toEqual([]);
+  });
+
+  it("fails on a test of scan code that reaches agent code, however it names it", () => {
+    for (const line of [
+      'import { tool } from "#app/agent/tool";',
+      'import type { Tool } from "#app/agent/tool";',
+      'vi.mock("#app/agent/tool", () => ({}));',
+      'vi.doMock("#app/agent/tool", () => ({}));',
+      'const real = await vi.importActual<typeof import("#app/scan/helper")>("#app/agent/tool");',
+      'type T = typeof import("#app/agent/tool");',
+      'import { tool } from "../agent/tool.ts";',
+    ]) {
+      expect(problemsOf({ "src/scan/helper.test.ts": line }), line).toEqual([
+        "a test of scan code imports agent code: src/scan/helper.test.ts -> src/agent/tool.ts",
+      ]);
+    }
+  });
+
+  it("checks every test beside a scan file, and no other", () => {
+    const line = 'import { tool } from "#app/agent/tool";';
+    expect(
+      problemsOf({
+        "src/scan/helper.network.test.ts": line,
+        "src/scan/seed.test.ts": line,
+        "src/agent/tool.test.ts": line,
+        "src/scan/other.test.ts": line,
+        "src/scan/helper.ts": "",
+      }),
+    ).toEqual([
+      "a test of scan code imports agent code: src/scan/helper.network.test.ts -> src/agent/tool.ts",
+      "a test of scan code imports agent code: src/scan/seed.test.ts -> src/agent/tool.ts",
+    ]);
+  });
+
+  it("lets a listed exception pass, and fails on one that no longer exists", () => {
+    const config = {
+      ...testConfig,
+      allowedTestEdges: [
+        "src/scan/helper.test.ts -> src/agent/tool.ts",
+        "src/scan/seed.test.ts -> src/agent/gone.ts",
+      ],
+    };
+    expect(
+      problemsOf(
+        { "src/scan/helper.test.ts": 'import type { Tool } from "#app/agent/tool";' },
+        config,
+      ),
+    ).toEqual([
+      "allowed test edge no longer exists, remove it: src/scan/seed.test.ts -> src/agent/gone.ts",
+    ]);
+  });
+
+  it("finds the scan file a test sits beside", () => {
+    const scan = new Set(["src/scan/shell.ts", "src/scan/crosswalk.aws.json"]);
+    expect(scanFileOfTest("src/scan/shell.test.ts", scan)).toBe("src/scan/shell.ts");
+    expect(scanFileOfTest("src/scan/shell.network.test.ts", scan)).toBe("src/scan/shell.ts");
+    expect(scanFileOfTest("src/scan/shell.a.b.test.ts", scan)).toBe("src/scan/shell.ts");
+    expect(scanFileOfTest("src/scan/shellTool.test.ts", scan)).toBeUndefined();
+    expect(scanFileOfTest("src/scan/crosswalk.test.ts", scan)).toBeUndefined();
+    expect(scanFileOfTest("src/scan/shell.ts", scan)).toBeUndefined();
+    expect(scanFileOfTest("src/scan.x/y.test.ts", new Set(["src/scan.ts"]))).toBeUndefined();
+  });
+});
+
 describe("the committed scan boundary", () => {
   it("matches the real import graph", async () => {
     const committed = readConfig();
     const result = checkScanBoundary(
       await loadImportGraph(committed.seeds),
       committed,
-      readSources(committed.consumers ?? []),
+      readSources([...sourceFiles(), ...(committed.consumers ?? [])]),
     );
     expect(result.problems).toEqual([]);
     expect(result.edges).toEqual(committed.allowedEdges);
+    expect(result.testEdges).toEqual(committed.allowedTestEdges);
   });
 });

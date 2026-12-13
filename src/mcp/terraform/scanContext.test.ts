@@ -1,11 +1,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildLocalContext } from "#app/mcp/buildLocalContext";
-import {
-  buildLocalScanContext,
-  localScanPayload,
-  type ScanContext,
-} from "#app/mcp/terraform/scanContext";
+import { buildLocalScanContext, localScanPayload } from "#app/mcp/terraform/scanContext";
 import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
 
 const tmpdirs: string[] = [];
@@ -43,15 +38,6 @@ describe("localScanPayload", () => {
     });
     expect(payload.toolsEnabled?.explicit.get("tflint")).toBe(true);
     expect(payload.toolsNetwork.perTool.get("terraform")).toBe("open");
-  });
-
-  it("is the scan half of the local MCP server's payload", () => {
-    const options = { cwd: "/repo", toolsEnabled: "tflint", toolsNetwork: "terraform=open" };
-    const local = buildLocalContext(options);
-    tmpdirs.push(local.tmpdir);
-    // the stdio server's context still serves wherever a scan context is asked for
-    const asScan: ScanContext = local;
-    expect(asScan.payload).toMatchObject(localScanPayload(options));
   });
 });
 

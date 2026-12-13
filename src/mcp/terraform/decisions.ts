@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { PRODUCT_NAME } from "#app/brand";
-import type { CostDelta } from "#app/mcp/terraform/cost";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import {
   type Autonomy,
@@ -327,6 +326,9 @@ export function shouldSuggestInline(opts: {
 
 type Confidence = "high" | "medium" | "low";
 
+/** Which way a fix moves the monthly cost (`CostDelta` in `cost.ts`). */
+export type CostDirection = "increase" | "decrease" | "no-change" | "unknown";
+
 export interface ConfidenceSignals {
   /** every targeted concern id was cleared by the re-scan. */
   verified: boolean;
@@ -337,7 +339,7 @@ export interface ConfidenceSignals {
   /** blast tier. undefined when plan didn't run. */
   blastTier?: BlastTier | undefined;
   /** cost direction. undefined when infracost didn't run. */
-  costDirection?: CostDelta["direction"] | undefined;
+  costDirection?: CostDirection | undefined;
 }
 
 export interface ConfidenceResult {

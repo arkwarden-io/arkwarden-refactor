@@ -28,7 +28,7 @@ vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => ({
 
 const { parseCheckovOutput } = await import("#app/mcp/terraform/scanners");
 const { runAssessmentPipeline, renderAssessmentMarkdown } = await import("#app/mcp/assess");
-const { buildLocalContext } = await import("#app/mcp/buildLocalContext");
+const { buildLocalScanContext } = await import("#app/mcp/terraform/scanContext");
 const { gateFails } = await import("#app/commands/assess");
 
 const BUCKET = `resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  acl    = "public-read"\n}\n`;
@@ -82,7 +82,7 @@ function adoPullRequest(): void {
 }
 
 async function gate() {
-  const ctx = buildLocalContext({ cwd: dir });
+  const ctx = buildLocalScanContext({ cwd: dir });
   const result = await runAssessmentPipeline(ctx, "low");
   return {
     result,

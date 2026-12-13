@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import type { PayloadEvent } from "#app/external";
 import { liveEnv } from "#app/utils/processEnv";
 
 /**
@@ -25,8 +24,32 @@ export interface PullRequestRunContext {
   beforeSha?: string;
 }
 
+/**
+ * The fields every payload event of a `pull_request` run carries. A type alias,
+ * not an interface: only an alias is assignable to the index signature of the
+ * agent's event types.
+ */
+type PullRequestEventFields = {
+  issue_number: number;
+  is_pr: true;
+  title: string;
+  body: string | null;
+  branch: string;
+};
+
+/**
+ * The payload event of a `pull_request` run: the events among the agent's
+ * `PayloadEvent` (`src/external.ts`) that this parser builds, written here so the
+ * scanner code does not read the agent's event types. `PayloadEvent` accepts it.
+ */
+type PullRequestPayloadEvent =
+  | (PullRequestEventFields & { trigger: "pull_request_opened" })
+  | (PullRequestEventFields & { trigger: "pull_request_ready_for_review" })
+  | (PullRequestEventFields & { trigger: "unknown" })
+  | (PullRequestEventFields & { trigger: "pull_request_synchronize"; before_sha: string });
+
 export interface ParsedPullRequestEvent {
-  event: PayloadEvent;
+  event: PullRequestPayloadEvent;
   pr: PullRequestRunContext;
 }
 
@@ -89,7 +112,7 @@ export function parsePullRequestEvent(
     body: typeof pr.body === "string" ? pr.body : null,
     branch: str(head?.ref) ?? "",
   };
-  let event: PayloadEvent;
+  let event: PullRequestPayloadEvent;
   if (action === "opened" || action === "reopened") {
     event = { trigger: "pull_request_opened", ...common };
   } else if (action === "ready_for_review") {
