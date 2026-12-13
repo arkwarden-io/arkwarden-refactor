@@ -715,6 +715,161 @@ describe("finalizeSuccessRun — findings outputs", () => {
   });
 });
 
+describe("show_findings — which findings a run annotates", () => {
+  const BACKLOG = [concern("old-1"), concern("old-2", { severity: "low" })];
+  const ANNOTATIONS = [
+    { level: "error", message: "backlog error", title: "t", file: "main.tf", startLine: 3 },
+    { level: "warning", message: "backlog warning", title: "t2", file: "main.tf", startLine: 9 },
+  ];
+
+  /** A finalize input with a gate scan of the backlog, run in `mode`. */
+  function run(
+    payload: { mode?: string; showFindings?: string },
+    state: Record<string, unknown> = {},
+  ) {
+    const toolState = makeToolState({
+      scanSession: { gateConcerns: BACKLOG },
+      ...state,
+    } as Partial<ToolState>);
+    const toolContext = { toolState, payload: { requiredControls: [], ...payload } };
+    return {
+      toolContext: toolContext as unknown as ToolContext,
+      toolState,
+      result: { success: true } as AgentResult,
+      repo: REPO,
+    };
+  }
+
+  /** Every findings output the run set, by name, and the SARIF it wrote. */
+  function findingsOutputs() {
+    const outputs = vi
+      .mocked(core.setOutput)
+      .mock.calls.filter(([key]) => String(key).startsWith("findings-"));
+    return { outputs, sarif: vi.mocked(writeHarnessFile).mock.calls.map(([, c]) => c) };
+  }
+
+  function annotated(): boolean {
+    const messages = [...vi.mocked(core.error).mock.calls, ...vi.mocked(core.warning).mock.calls];
+    return messages.some(([m]) => m === "backlog error" || m === "backlog warning");
+  }
+
+  beforeEach(() => {
+    vi.mocked(buildFindingAnnotations).mockReturnValue(ANNOTATIONS as never);
+    vi.mocked(evaluateGate).mockImplementation((active) => ({
+      newConcerns: active,
+      gating: active.slice(0, 1),
+      pass: false,
+      hasBaseline: false,
+    }));
+  });
+
+  afterEach(() => {
+    vi.mocked(buildFindingAnnotations).mockReset().mockReturnValue([]);
+    vi.mocked(evaluateGate)
+      .mockReset()
+      .mockReturnValue({ newConcerns: [], gating: [], pass: true, hasBaseline: false });
+  });
+
+  const TIDY = ["Refactor", "UpdateDependencies", "ModernizeDeprecated", "CostOptimization"];
+
+  it("a tidy mode adds no backlog annotations, and its outputs, gate and SARIF are today's", async () => {
+    await finalizeSuccessRun(run({ mode: "Assess" }));
+    const today = findingsOutputs();
+    expect(annotated()).toBe(true);
+    expect(today.outputs.map(([k]) => k)).toEqual([
+      "findings-count",
+      "findings-new-count",
+      "findings-required-count",
+      "findings-gate",
+      "findings-sarif-path",
+    ]);
+    for (const mode of TIDY) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ mode }));
+      expect(annotated(), mode).toBe(false);
+      expect(findingsOutputs(), mode).toEqual(today);
+    }
+  });
+
+  it("reads the tidy mode the agent selected when no mode is pinned", async () => {
+    await finalizeSuccessRun(run({}, { selectedMode: "Refactor" }));
+    expect(annotated()).toBe(false);
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+
+  it("still annotates in a tidy mode what a base comparison judged the change introduced", async () => {
+    const introduced = concern("new-1");
+    await finalizeSuccessRun(
+      run(
+        { mode: "Refactor" },
+        {
+          scanSession: {
+            gateConcerns: BACKLOG,
+            gateDelta: { introduced: [{ concern: introduced }] },
+          },
+        },
+      ),
+    );
+    expect(buildFindingAnnotations).toHaveBeenCalledWith([introduced], expect.any(Set));
+    expect(annotated()).toBe(true);
+  });
+
+  it("show_findings: always restores the backlog annotations in a tidy mode", async () => {
+    for (const mode of TIDY) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ mode, showFindings: "always" }));
+      expect(annotated(), mode).toBe(true);
+      expect(buildFindingAnnotations).toHaveBeenCalledWith(BACKLOG, expect.any(Set));
+    }
+  });
+
+  it("show_findings: never adds no findings annotations in any mode, and changes no output", async () => {
+    await finalizeSuccessRun(run({ mode: "Assess" }));
+    const today = findingsOutputs();
+    for (const mode of ["Assess", "TerraformCodeReview", "Remediate", "Refactor", undefined]) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ ...(mode ? { mode } : {}), showFindings: "never" }));
+      expect(annotated(), String(mode)).toBe(false);
+      expect(findingsOutputs(), String(mode)).toEqual(today);
+    }
+  });
+
+  it("show_findings: auto leaves every other mode as it was", async () => {
+    for (const mode of ["Assess", "TerraformCodeReview", "Remediate", "RemediateAndRefactor"]) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ mode, showFindings: "auto" }));
+      expect(annotated(), mode).toBe(true);
+      expect(buildFindingAnnotations).toHaveBeenCalledWith(BACKLOG, expect.any(Set));
+    }
+    vi.clearAllMocks();
+    await finalizeSuccessRun(run({}));
+    expect(annotated(), "an unpinned run that selected no mode").toBe(true);
+  });
+
+  it("applies on the catch path too", async () => {
+    const { toolState } = run({});
+    await writeRunErrorOutputs({
+      rendered: { comment: "c", summary: "s" } as never,
+      toolState,
+      presentation: { mode: "Refactor" },
+    });
+    expect(annotated()).toBe(false);
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+
+  it("applies to a run that finished without an agent", async () => {
+    const { toolState } = run({});
+    await finalizeWithoutAgent({
+      toolState,
+      requiredControls: [],
+      summary: "scan only",
+      presentation: { mode: "TerraformCodeReview", showFindings: "never" },
+    });
+    expect(annotated()).toBe(false);
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+});
+
 describe("finalizeSuccessRun — policy outputs", () => {
   const violation = {
     rule_id: "policy/s3-sse-kms",

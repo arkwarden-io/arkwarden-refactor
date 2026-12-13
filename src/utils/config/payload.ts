@@ -55,6 +55,7 @@ import {
   withLanguageDirective,
   withRefactorSource,
 } from "#app/utils/prompt/promptDirectives";
+import { SHOW_FINDINGS_VALUES, type ShowFindings } from "#app/utils/run/findingsPresentation";
 import packageJson from "#package.json" with { type: "json" };
 
 // E12 split: the vetted mode standards and the engine-owned prompt directives
@@ -158,6 +159,9 @@ export const Inputs = type({
   "review_comment_limit?": type.string.or("undefined"),
   "required_controls?": type.string.or("undefined"),
   "block_on_inconclusive?": type.string.or("undefined"),
+  // which gate findings become annotations: auto (tidy modes only what the change
+  // introduced) | always | never. Presentation only; see findingsPresentation.ts.
+  "show_findings?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
   "module_catalogue?": type.string.or("undefined"),
@@ -296,6 +300,7 @@ function resolveNonPromptInputs() {
     review_comment_limit: core.getInput("review_comment_limit") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
     block_on_inconclusive: core.getInput("block_on_inconclusive") || undefined,
+    show_findings: core.getInput("show_findings") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
     module_catalogue: core.getInput("module_catalogue") || undefined,
@@ -808,6 +813,13 @@ export function resolvePayload(
     // failed (input > `.arkwarden.yml`; read from the base ref on a pull request). Unset
     // with gate settings that could not be read from a reviewed state, it blocks.
     blockOnInconclusive: scan.blockOnInconclusive,
+    // which gate findings become annotations (action input only). Unset is `auto`: a
+    // tidy mode annotates only what the change introduced. Outputs and gate unaffected.
+    showFindings: parseEnumInput<ShowFindings>(
+      "show_findings",
+      inputs.show_findings,
+      SHOW_FINDINGS_VALUES,
+    ),
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
     gitleaks: scan.gitleaks,

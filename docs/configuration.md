@@ -344,6 +344,33 @@ grace turn**: the reserve is carved out of a budget, whereas a turn past the cap
 overdraft the cap exists to prevent. Like the other limits it is a workflow input only, never read
 from `.arkwarden.yml`.
 
+## Which findings are annotated: `show_findings`
+
+Every run that scans writes the findings gate's results as the `findings-*` outputs and a SARIF
+file, and annotates the findings on the workflow run. The `show_findings` input decides only the
+annotations:
+
+| Value | Tidy modes (`refactor`, `updatedependencies`, `modernizedeprecated`, `costoptimization`) | Every other mode |
+| --- | --- | --- |
+| `auto` (default) | Only findings the change introduced. The existing backlog is not annotated. | As before. |
+| `always` | As before: every unsuppressed finding of the gate scan. | As before. |
+| `never` | None. | None. |
+
+"As before" is every unsuppressed finding of the gate scan, except on a `terraformcodereview` pull
+request run, which annotates the findings the pull request introduced.
+
+A tidy run restructures, upgrades or rightsizes the tree; it does not fix findings. Its gate scan
+reads the tree before the change, so everything it reports was already there, and annotating it
+on a run whose pull request neither added nor fixes it is noise. A tidy run is not compared with a
+base today, so under `auto` it writes no findings annotations at all; if one ever is, the findings
+the comparison shows the change introduced are still annotated. Set `show_findings: always` to
+keep the previous behaviour.
+
+Whatever the value, `findings-count`, `findings-new-count`, `findings-required-count`,
+`findings-gate`, `findings-sarif-path`, the SARIF file and the gate verdict are unchanged, so a
+workflow step that gates on them behaves the same. The input is read from the workflow only, never
+from `.arkwarden.yml`, and any value other than the three fails the run.
+
 ## Multi-language Assess
 
 `Assess` (and the read-only SARIF / evidence surfaces) is Terraform-first but reads every IaC

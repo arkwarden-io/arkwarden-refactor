@@ -1122,6 +1122,8 @@ describe("main – error path", () => {
     expect(writeRunErrorOutputs).toHaveBeenCalledWith({
       rendered: { summary: "rendered-summary", comment: "rendered-comment" },
       toolState: getToolState(),
+      // no mode pinned or selected and no show_findings: annotated as `auto` outside a tidy mode
+      presentation: { mode: undefined, showFindings: undefined },
     });
     expect(persistRunArtifacts).toHaveBeenCalledWith(getToolContext());
     const tracker = vi.mocked(createTodoTracker).mock.results[0]?.value as TodoTracker;

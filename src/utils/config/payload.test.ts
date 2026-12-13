@@ -1205,6 +1205,23 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
     }
   });
 
+  it("reads show_findings from the input only: auto, always or never, trimmed and in any case", () => {
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings()).showFindings).toBeUndefined();
+    for (const [raw, want] of [
+      ["auto", "auto"],
+      [" Always ", "always"],
+      ["NEVER", "never"],
+    ] as const) {
+      setInputs({ show_findings: raw });
+      expect(resolvePayload("p", makeRepoSettings()).showFindings).toBe(want);
+    }
+    setInputs({ show_findings: "sometimes" });
+    expect(() => resolvePayload("p", makeRepoSettings())).toThrow(
+      /invalid show_findings: "sometimes"/,
+    );
+  });
+
   it("fails the run on a block_on_inconclusive it cannot read, instead of turning the block off", () => {
     for (const typo of ["ture", "enabled", "y"]) {
       setInputs({ block_on_inconclusive: typo });

@@ -38,6 +38,7 @@ import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchW
 import { getMcpTokenRefresh, resolveTokens } from "#app/utils/github/token";
 import { resolveRun } from "#app/utils/github/workflow";
 import { dropOidcCreds } from "#app/utils/oidcHandoff";
+import { findingsPresentationOf } from "#app/utils/run/findingsPresentation";
 import { handleAgentResult, type MainResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
@@ -425,6 +426,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       rendered,
       toolState,
       requiredControls: payload.requiredControls,
+      presentation: findingsPresentationOf(payload, toolState),
     });
 
     // ACT-1 — close the live trail on the failure path too. Without this the

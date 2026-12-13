@@ -55,6 +55,11 @@ import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
+import {
+  annotatesGateFindings,
+  type FindingsPresentation,
+  findingsPresentationOf,
+} from "#app/utils/run/findingsPresentation";
 import { optionalStepFits } from "#app/utils/run/jobDeadline";
 import { type RenderedRunError, renderRunError } from "#app/utils/run/runErrorRenderer";
 
@@ -240,7 +245,11 @@ export async function finalizeSuccessRun(input: {
   }
 
   await emitPullRequestsOutput(input.toolState, input.toolContext);
-  await emitGateOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
+  await emitGateOutputs(
+    input.toolState,
+    input.toolContext.payload.requiredControls ?? [],
+    findingsPresentationOf(input.toolContext.payload, input.toolState),
+  );
 
   // best-effort report to ArkWarden Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
@@ -282,6 +291,8 @@ export async function finalizeWithoutAgent(input: {
    * for this output would otherwise hold every docs-only PR forever.
    */
   noTerraformChanged?: boolean;
+  /** which findings are annotated (`show_findings`); unset annotates as `auto` with no mode. */
+  presentation?: FindingsPresentation;
 }): Promise<void> {
   try {
     await writeSummary([input.summary, cloudScopeNotice()].filter(Boolean).join("\n\n"));
@@ -289,7 +300,7 @@ export async function finalizeWithoutAgent(input: {
     log.debug(`job summary write failed: ${error}`);
   }
   await emitPullRequestsOutput(input.toolState);
-  await emitGateOutputs(input.toolState, input.requiredControls);
+  await emitGateOutputs(input.toolState, input.requiredControls, input.presentation);
   if (input.noTerraformChanged && !scanSessionOf(input.toolState).gateConcerns) {
     core.setOutput("findings-new-count", "0");
     core.setOutput("findings-gate", "pass");
@@ -349,10 +360,14 @@ const ORG_POLICY_NOT_APPLIED =
  * agent starts, so they are emitted on the success AND the catch path: an agent
  * that throws must not turn a computed `fail` into an unset output. Once per run.
  */
-async function emitGateOutputs(toolState: ToolState, requiredControls: string[]): Promise<void> {
+async function emitGateOutputs(
+  toolState: ToolState,
+  requiredControls: string[],
+  presentation: FindingsPresentation = {},
+): Promise<void> {
   if (gateOutputsEmitted.has(toolState)) return;
   gateOutputsEmitted.add(toolState);
-  await emitFindingsOutputs(toolState, requiredControls);
+  await emitFindingsOutputs(toolState, requiredControls, presentation);
   emitPolicyOutputs(toolState);
 }
 
@@ -377,6 +392,7 @@ async function emitGateOutputs(toolState: ToolState, requiredControls: string[])
 async function emitFindingsOutputs(
   toolState: ToolState,
   requiredControls: string[],
+  presentation: FindingsPresentation,
 ): Promise<void> {
   const session = scanSessionOf(toolState);
   // never lastScanConcerns: the agent picks that set's threshold and scope, and
@@ -459,12 +475,15 @@ async function emitFindingsOutputs(
 
     // PR inline annotations: a new high/critical OR a required-control violation →
     // error, everything else active → warning. Surfaces findings on the "Files
-    // changed" view + the check summary.
-    const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
-    for (const a of buildFindingAnnotations(judged, gatingIds)) {
-      const props = { title: a.title, file: a.file, startLine: a.startLine };
-      if (a.level === "error") core.error(a.message, props);
-      else core.warning(a.message, props);
+    // changed" view + the check summary. `show_findings` decides whether they are
+    // written (a tidy mode skips the backlog); nothing above or below depends on it.
+    if (annotatesGateFindings(presentation, delta !== undefined)) {
+      const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
+      for (const a of buildFindingAnnotations(judged, gatingIds)) {
+        const props = { title: a.title, file: a.file, startLine: a.startLine };
+        if (a.level === "error") core.error(a.message, props);
+        else core.warning(a.message, props);
+      }
     }
     // ALWAYS the gate's own SARIF: an agent-emitted one reflects the agent's
     // threshold and possibly-edited tree, and the output must not move with it.
@@ -617,6 +636,8 @@ export async function writeRunErrorOutputs(input: {
   toolState: ToolState;
   /** the run's `required_controls`, which the findings gate applies. */
   requiredControls?: string[] | undefined;
+  /** which findings are annotated (`show_findings`); unset annotates as `auto` with no mode. */
+  presentation?: FindingsPresentation;
 }): Promise<void> {
   try {
     const usageSummary = formatUsageSummary(input.toolState.usageEntries);
@@ -646,5 +667,5 @@ export async function writeRunErrorOutputs(input: {
   }
 
   await emitPullRequestsOutput(input.toolState);
-  await emitGateOutputs(input.toolState, input.requiredControls ?? []);
+  await emitGateOutputs(input.toolState, input.requiredControls ?? [], input.presentation);
 }

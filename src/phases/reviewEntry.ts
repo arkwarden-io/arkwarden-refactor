@@ -13,6 +13,7 @@ import { isApplyCommand } from "#app/utils/github/applyCommand";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
+import { findingsPresentationOf } from "#app/utils/run/findingsPresentation";
 import type { MainResult } from "#app/utils/run/run";
 import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 import { sharedTempDirectory } from "#app/utils/setup/setup";
@@ -101,6 +102,7 @@ export async function runReviewWithoutAgent(
       requiredControls,
       summary: `## ${PRODUCT_NAME} Terraform review\n\nNot reviewed: ${entry.reason}.`,
       noTerraformChanged: entry.noTerraform === true,
+      presentation: findingsPresentationOf(input.payload, input.toolState),
     });
     return { success: true };
   }
@@ -139,7 +141,12 @@ export async function runReviewWithoutAgent(
             "`fetch-depth: 0` on actions/checkout restores the comparison."
           : "No Terraform was scanned.",
       ].join("\n");
-  await finalizeWithoutAgent({ toolState: input.toolState, requiredControls, summary });
+  await finalizeWithoutAgent({
+    toolState: input.toolState,
+    requiredControls,
+    summary,
+    presentation: findingsPresentationOf(input.payload, input.toolState),
+  });
   const blocked = inconclusiveGateFailure(input.toolState, input.payload.blockOnInconclusive);
   if (blocked) return { success: false, error: blocked };
   return { success: true };
