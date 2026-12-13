@@ -17,6 +17,8 @@ ArkWarden este o GitHub Action și un runtime de agent open-source ([AGPL-3.0-or
 - **Conștient de module.** Rezolvările ajung în modul, nu în fiecare apelant, upgrade-urile de versiune vin ca PR-uri delimitate `chore(deps)`, iar grămezile de resurse devin apeluri de modul doar când o verificare de echivalență fără chei dovedește că nu se distruge și nu se recreează nimic.
 - **Bring your own key.** ArkWarden rulează în CI-ul tău și nu are un backend care să primească Terraform-ul tău. Codul ajunge doar la furnizorul de modele pe care îl configurezi. **Fără cheie, rularea folosește în schimb un model găzduit gratuit.**
 
+**Ai nevoie doar de findings?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan) este scannerul: aceleași instrumente deterministe, findings, SARIF și PR gate, fără model și fără cheie API ([exemplu](../../examples/code-scanning-pr-checks.yml)). Refactor repară și face ordine. `mode: assess`, ieșirile `findings-*` și `akw assess` din Refactor funcționează în continuare neschimbate și niciunul nu este eliminat înainte de 1.0; un workflow fixat nu se mută niciodată singur.
+
 ## Pornire rapidă
 
 ### Înainte să începi
@@ -95,7 +97,7 @@ flowchart LR
 
 ## Ce mode să alegi?
 
-Dacă ești nesigur, începe cu `assess` (doar citire). Toate cele 12 mode-uri și aliasurile lor: [README-ul în engleză](../../README.md#modes).
+Dacă ai nevoie doar de findings și de un PR gate, folosește [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan), care nu rulează niciun model. În Refactor, dacă ești nesigur, începe cu `assess` (doar citire). Toate cele 12 mode-uri și aliasurile lor: [README-ul în engleză](../../README.md#modes).
 
 | Vreau să … | `mode:` | Scrie cod? |
 | --- | --- | --- |

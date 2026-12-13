@@ -17,6 +17,8 @@ ArkWarden ist eine quelloffene ([AGPL-3.0-or-later](../../README.md#licence)) Gi
 - **Modul-bewusst.** Fixes landen im Modul statt in jedem Aufrufer, Versions-Upgrades kommen als scoped `chore(deps)`-PRs, und Ressourcenhaufen werden nur dann zu Modulaufrufen, wenn eine schlüsselfreie Äquivalenzprüfung beweist, dass nichts zerstört oder neu erzeugt wird.
 - **Bring your own key.** ArkWarden läuft in Ihrer CI und hat kein Backend, das Ihr Terraform empfängt. Ihr Code geht nur an den Modellanbieter, den Sie konfigurieren. **Ohne Key nutzt der Lauf stattdessen ein kostenloses gehostetes Modell.**
 
+**Sie brauchen nur Findings?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan) ist der Scanner: dieselben deterministischen Werkzeuge, Findings, SARIF und PR-Gate, ohne Modell und ohne API-Key ([Beispiel](../../examples/code-scanning-pr-checks.yml)). Refactor behebt und räumt auf. `mode: assess`, die `findings-*`-Outputs und `akw assess` von Refactor funktionieren unverändert weiter, und keins davon wird vor 1.0 entfernt; ein gepinnter Workflow bewegt sich nie von selbst.
+
 ## Schnellstart
 
 ### Bevor Sie starten
@@ -95,7 +97,7 @@ flowchart LR
 
 ## Welcher Mode?
 
-Im Zweifel starten Sie mit `assess` (nur lesend). Alle 12 Modes und ihre Aliase: [englische README](../../README.md#modes).
+Brauchen Sie nur Findings und ein PR-Gate, nehmen Sie [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan), das kein Modell ausführt. Innerhalb von Refactor starten Sie im Zweifel mit `assess` (nur lesend). Alle 12 Modes und ihre Aliase: [englische README](../../README.md#modes).
 
 | Ich möchte … | `mode:` | Schreibt Code? |
 | --- | --- | --- |

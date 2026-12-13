@@ -17,6 +17,8 @@ ArkWarden to otwartoźródłowa ([AGPL-3.0-or-later](../../README.md#licence)) G
 - **Świadomy modułów.** Naprawy trafiają do modułu, a nie do każdego wywołującego, aktualizacje wersji przychodzą jako zakresowe PR-y `chore(deps)`, a sterty zasobów stają się wywołaniami modułu tylko wtedy, gdy bezkluczowa kontrola równoważności dowodzi, że nic nie zostanie zniszczone ani utworzone na nowo.
 - **Bring your own key.** ArkWarden działa w Twoim CI i nie ma backendu, który odbiera Twój Terraform. Kod trafia tylko do skonfigurowanego przez Ciebie dostawcy modelu. **Bez klucza uruchomienie używa zamiast tego darmowego modelu hostowanego.**
 
+**Potrzebujesz tylko findings?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan) to skaner: te same deterministyczne narzędzia, findings, SARIF i bramka PR, bez modelu i bez klucza API ([przykład](../../examples/code-scanning-pr-checks.yml)). Refactor naprawia i porządkuje. `mode: assess`, wyjścia `findings-*` i `akw assess` w Refactor działają dalej bez zmian i żadne z nich nie zostanie usunięte przed 1.0; przypięty workflow nigdy nie przesuwa się sam.
+
 ## Szybki start
 
 ### Zanim zaczniesz
@@ -95,7 +97,7 @@ flowchart LR
 
 ## Który mode wybrać?
 
-Jeśli nie wiesz, zacznij od `assess` (tylko odczyt). Wszystkie 12 mode'ów i ich aliasy: [README po angielsku](../../README.md#modes).
+Jeśli potrzebujesz tylko findings i bramki PR, użyj [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan), który nie uruchamia żadnego modelu. W Refactor, jeśli nie wiesz, zacznij od `assess` (tylko odczyt). Wszystkie 12 mode'ów i ich aliasy: [README po angielsku](../../README.md#modes).
 
 | Chcę … | `mode:` | Zapisuje kod? |
 | --- | --- | --- |
