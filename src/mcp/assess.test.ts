@@ -334,6 +334,23 @@ describe("renderAssessmentMarkdown", () => {
     }
   });
 
+  it("shows no id on a top risk outside Terraform, which the fix loop never acts on", () => {
+    const md = renderAssessmentMarkdown(
+      assess([
+        concern("critical", {
+          id: "0a1b2c3d4e5f",
+          rule_id: "checkov:CKV_K8S_20",
+          location: { file: "k8s/deploy.yaml", line: 3 },
+          language: "kubernetes",
+        }),
+        concern("high", { id: "9f8e7d6c5b4a", location: { file: "main.tf", line: 2 } }),
+      ]),
+    );
+    expect(md).not.toContain("0a1b2c3d4e5f");
+    expect(md).toContain("- 🚨 `checkov:CKV_K8S_20` — `k8s/deploy.yaml:3` — something is wrong");
+    expect(md).toContain("`#9f8e7d6c5b4a`");
+  });
+
   it("counts only: shows no concern id", () => {
     const md = renderAssessmentMarkdown(assess([concern("high", { id: "0a1b2c3d4e5f" })]), {
       countsOnly: { note: "Counted, not listed." },

@@ -39,6 +39,7 @@ import { crossScannerIds } from "#app/mcp/terraform/taxonomy";
 import {
   type Concern,
   dedupe,
+  isTerraformFile,
   type ScannerOutcome,
   SEVERITIES,
   SEVERITY_RANK,
@@ -636,9 +637,11 @@ export function renderAssessmentMarkdown(
     lines.push("");
     for (const r of s.top_risks) {
       const loc = codeSpan(r.line !== null ? `${r.file}:${r.line}` : r.file);
-      // the id in the form `fix #<id>` takes, in a code span so no host links it as a reference
+      // the id in the form `fix #<id>` takes, in a code span so no host links it as a reference;
+      // none outside Terraform, which the fix loop never acts on
+      const id = isTerraformFile(r.file) ? `${codeSpan(`#${r.concern_id}`)} ` : "";
       lines.push(
-        `- ${severityEmoji(r.severity)} ${codeSpan(`#${r.concern_id}`)} ${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
+        `- ${severityEmoji(r.severity)} ${id}${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
       );
     }
     lines.push("");
