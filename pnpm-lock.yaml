@@ -48,8 +48,8 @@ importers:
         specifier: ^0.1.6
         version: 0.1.6
       '@arkwarden/policy-spec':
-        specifier: ^0.2.1
-        version: 0.2.1
+        specifier: ^0.2.5
+        version: 0.2.5
       '@arkwarden/report-contract':
         specifier: ^0.2.2
         version: 0.2.2
@@ -281,6 +281,10 @@ packages:
     resolution: {integrity: sha512-bswJCuFilIKZ4EkiSZU/+iWRHjdbExQfCg0bDV3ZjRBsdBtZ/SRAP9Jgs8P20TfsW5ORFGmP4l/c5ORWzdfDXw==}
     engines: {node: '>=24'}
 
+  '@arkwarden/crosswalk@0.2.2':
+    resolution: {integrity: sha512-9nWdEnoaujDZ9ha+RUY+lCM3wRMFXPRc6ZrcTj9xpdgei4tSyVrNWCw8JnAuA7iMBAKVTdcgCN1ndM74ekM6/g==}
+    engines: {node: '>=24'}
+
   '@arkwarden/models@0.2.4':
     resolution: {integrity: sha512-cLL2Y1HWce9Ba+VherZClDzj7ENW6wS7sjjlP9eo2ti1C4qE0EC9ANkgZ5QitOsqfAYOXwsp+ae4lXLCHajX6A==}
     engines: {node: '>=24'}
@@ -289,12 +293,16 @@ packages:
     resolution: {integrity: sha512-X+dl//K5sRbqqg+p9RAkUsIyi9o7yHEv8qBTrLwNLVyQYDFqc0jZoJGxeuMEttHwL/YC2ORlFdl+Yd0iMi7DpQ==}
     engines: {node: '>=20'}
 
-  '@arkwarden/policy-spec@0.2.1':
-    resolution: {integrity: sha512-/m8NGj9kfcFoyOeFEJmFhPoTXdw6pCjvAXs4kNawpCO8XWV+JoguonPVX9RBSC9UxyIp3DwIq6lQDKjjDiR/Zw==}
+  '@arkwarden/policy-spec@0.2.5':
+    resolution: {integrity: sha512-IyqkOCUJLZZEEVnbyA2/rDMSEGgjWGEputjCmelAYuUJOyBdJpop/xs1rTTXaH1+4RS8CBCCslfO3Ik2tisbpQ==}
     engines: {node: '>=24'}
 
   '@arkwarden/report-contract@0.2.2':
     resolution: {integrity: sha512-2r7+FZnIjBVzvGamKnWUC/9rDYtwERp1Cla65bUjs+AXydRBLo9Npt47HMu06TVk3/Q1Mg/w7j5wG1BNTQszbg==}
+    engines: {node: '>=24'}
+
+  '@arkwarden/report-contract@0.2.3':
+    resolution: {integrity: sha512-hl0SqfEI0R6eDWbSbEN3TH/mIrSQc/bckHgh+OEcY5HIdCRiPsk43KkqMhrVpJT11fYLFHF9DaLp1j+c+ts8Eg==}
     engines: {node: '>=24'}
 
   '@arkwarden/sandbox@0.3.1':
@@ -3195,16 +3203,20 @@ snapshots:
 
   '@arkwarden/crosswalk@0.2.1': {}
 
+  '@arkwarden/crosswalk@0.2.2': {}
+
   '@arkwarden/models@0.2.4': {}
 
   '@arkwarden/nomenclature@0.1.6': {}
 
-  '@arkwarden/policy-spec@0.2.1':
+  '@arkwarden/policy-spec@0.2.5':
     dependencies:
-      '@arkwarden/crosswalk': 0.2.1
-      '@arkwarden/report-contract': 0.2.2
+      '@arkwarden/crosswalk': 0.2.2
+      '@arkwarden/report-contract': 0.2.3
 
   '@arkwarden/report-contract@0.2.2': {}
+
+  '@arkwarden/report-contract@0.2.3': {}
 
   '@arkwarden/sandbox@0.3.1':
     dependencies:

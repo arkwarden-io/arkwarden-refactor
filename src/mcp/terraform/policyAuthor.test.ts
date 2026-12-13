@@ -600,6 +600,21 @@ describe("PolicyAuthorTool", () => {
     expect(text).not.toContain("deny contains msg");
   });
 
+  it("says the pattern could not be checked, not that the spec is invalid", async () => {
+    const text = await runTool(
+      spec({
+        operator: "matches",
+        value: "^[A-Z0-9]+$",
+        example_compliant: "AES256",
+        example_violating: "a".repeat(5000),
+      }),
+    );
+    expect(text).toContain("code: undetermined");
+    expect(text).not.toContain("code: invalid_spec");
+    expect(text).toContain("could not be checked against its own examples");
+    expect(text).not.toContain("deny contains msg");
+  });
+
   it("refuses a rule that can never fire, and says why", async () => {
     const s = spec({ operator: "present", when_absent: "compliant" });
     delete (s as { value?: unknown }).value;
