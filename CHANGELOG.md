@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.6](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.5...v0.2.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* **policy:** say when a rule could not be checked ([#137](https://github.com/arkwarden-io/arkwarden-refactor/issues/137)) ([7534cf2](https://github.com/arkwarden-io/arkwarden-refactor/commit/7534cf250a91e423340195e4227f9afea74fea70d4f9a76e98adeeaae199766d))
+
 ## [0.2.5](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.4...v0.2.5) (2026-12-13)
 
 
