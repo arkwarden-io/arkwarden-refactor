@@ -15,7 +15,12 @@ import { gitlabCiContext } from "#app/host/gitlab/context";
 import { tokenOf } from "#app/host/gitlab/gateReport";
 import { GitLabLog, OUTPUTS_FILE } from "#app/host/gitlab/log";
 import { guardGitLabStdio } from "#app/host/gitlab/stdio";
-import { type CiLog, type GitHostClient, StaleStatusError } from "#app/host/types";
+import {
+  type CiLog,
+  type GitHostClient,
+  type GitHostWriter,
+  StaleStatusError,
+} from "#app/host/types";
 import { NEEDS_HUMAN_LABEL } from "#app/mcp/guardrails/requiredLabels";
 import { isEngineBot } from "#app/mcp/outsiderText";
 import { parsePlanBundle } from "#app/mcp/terraform/planBundle";
@@ -50,7 +55,8 @@ import { liveEnv, runnerEnv } from "#app/utils/processEnv";
  * resolves the previous one. On Azure DevOps it also sets the `arkwarden/plan-verdict` status a
  * Status check policy can require. On GitLab, where the job result is the gate (as for the
  * findings gate), it posts no status, and it resolves its own thread at once on a pass that needs
- * no one. Labels and `--mark-ready` are GitHub only. The token is the host's own:
+ * no one. It adds the `needs-human` label by the same rule as on GitHub; `--mark-ready` is
+ * GitHub only. The token is the host's own:
  * `SYSTEM_ACCESSTOKEN` on Azure DevOps, `ARKWARDEN_GITLAB_TOKEN` on GitLab.
  *
  * Exit: 0 when a verdict was reached (read it from the output; `--exit-code` makes a
@@ -68,7 +74,7 @@ options:
   --out <file>            write the verdict JSON here (default: stdout)
   --markdown-out <file>   write the comment body here
   --exit-code             exit 1 when the verdict is fail
-  --post                  post the comment, status and label on the pull request (GitHub)
+  --post                  post the comment, status and label on the pull request
   --pr <number>           the pull request (required with --post)
   --repo <owner/name>     the repository (default: GITHUB_REPOSITORY)
   --mark-ready            with --post: take a draft out of draft on a pass that needs no one
@@ -86,11 +92,14 @@ function isReportTarget(value: string): value is ReportTarget {
   return (REPORT_TARGETS as readonly string[]).includes(value);
 }
 
+/** What posting through the seam calls: the client, and the writer's label call. */
+type SeamClient = GitHostClient & Pick<GitHostWriter, "addLabels">;
+
 /** Injected for tests. With `env` set no stdio guard is installed. */
 interface HostDeps {
   readonly env?: Env;
   readonly log?: CiLog;
-  readonly client?: GitHostClient;
+  readonly client?: SeamClient;
 }
 
 export async function runPlanVerdictCli(
@@ -219,7 +228,7 @@ function hostLog(target: ReportTarget, env: Env, guard: StdioGuard | undefined):
   return new AzureDevOpsLog(guard === undefined ? undefined : (line) => guard.trusted(line));
 }
 
-function hostClient(target: ReportTarget, env: Env, log: CiLog): GitHostClient {
+function hostClient(target: ReportTarget, env: Env, log: CiLog): SeamClient {
   if (target === "gitlab") {
     const ctx = gitlabCiContext(env);
     const token = tokenOf(env);
@@ -246,11 +255,12 @@ function hostClient(target: ReportTarget, env: Env, log: CiLog): GitHostClient {
 
 /**
  * Posts the verdict through the host seam (Azure DevOps, GitLab): the status first when the host
- * gates on one, then one thread, then the previous verdict thread is resolved. Nothing is posted
+ * gates on one, then one thread and the `needs-human` label when the verdict wants a person,
+ * then the previous verdict thread is resolved. Nothing is posted
  * when the pull request no longer stands on the planned commit.
  */
 async function postThroughSeam(input: {
-  client: GitHostClient;
+  client: SeamClient;
   /** Azure DevOps: a Status check policy requires the status. GitLab: the job result is the gate. */
   postsStatus: boolean;
   log: CiLog;
@@ -285,6 +295,10 @@ async function postThroughSeam(input: {
     body: input.markdown,
     properties: { [VERDICT_PROPERTY]: verdict.sha },
   });
+  // the same rule as on GitHub; a host whose pull requests carry no labels gets none
+  if ((verdict.verdict === "fail" || verdict.needs_human) && client.capabilities.labels) {
+    await client.addLabels(pr, [NEEDS_HUMAN_LABEL]);
+  }
   const stale = previous.map((thread) => thread.id);
   // With no status, an open thread is what "all threads must be resolved" holds a merge on.
   if (!input.postsStatus && verdict.verdict === "pass" && !verdict.needs_human) stale.push(created);

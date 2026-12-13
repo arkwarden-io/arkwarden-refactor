@@ -7,6 +7,7 @@ import { runPlanVerdictCli, VERDICT_PROPERTY } from "#app/commands/planVerdict";
 import {
   type CiLog,
   type GitHostClient,
+  type GitHostWriter,
   type HostThread,
   type NewThread,
   StaleStatusError,
@@ -328,7 +329,12 @@ describe("plan-verdict --post", () => {
 
 describe("plan-verdict --report-to (through the host seam)", () => {
   const seam = (
-    over: { head?: string; threads?: HostThread[]; status?: () => Promise<void> } = {},
+    over: {
+      head?: string;
+      threads?: HostThread[];
+      status?: () => Promise<void>;
+      labels?: boolean;
+    } = {},
   ) => {
     const outputs: Record<string, string> = {};
     const warnings: string[] = [];
@@ -348,13 +354,15 @@ describe("plan-verdict --report-to (through the host seam)", () => {
       listThreads: vi.fn(async () => over.threads ?? []),
       createThread: vi.fn(async () => 300),
       setThreadResolved: vi.fn(async () => {}),
+      capabilities: { labels: over.labels ?? true },
+      addLabels: vi.fn(async (_pr: number, labels: readonly string[]) => [...labels]),
     };
     return { log, client, outputs, warnings };
   };
   const report = (host: string, path: string, extra: string[], d: ReturnType<typeof seam>) =>
     runPlanVerdictCli(
       { args: [path, "--report-to", host, ...extra], prog: "x" },
-      { env: {}, log: d.log, client: d.client as unknown as GitHostClient },
+      { env: {}, log: d.log, client: d.client as unknown as GitHostClient & GitHostWriter },
     );
   const ours = (id: number, state: "open" | "resolved" = "open"): HostThread => ({
     id,
@@ -421,6 +429,42 @@ describe("plan-verdict --report-to (through the host seam)", () => {
     );
     expect(d.outputs["needs-human"]).toBe("true");
     expect(d.client.setThreadResolved).not.toHaveBeenCalled();
+    expect(d.client.addLabels.mock.calls).toEqual([[7, ["needs-human"]]]);
+  });
+
+  it("labels needs-human through the seam on a fail, on both hosts, and never on a clean pass", async () => {
+    for (const host of ["gitlab", "azure-devops"]) {
+      const failed = seam();
+      await report(
+        host,
+        bundleFile([rc("aws_db_instance.main", ["delete", "create"])]),
+        ["--post", "--pr", "7"],
+        failed,
+      );
+      expect(failed.client.addLabels.mock.calls).toEqual([[7, ["needs-human"]]]);
+
+      const clean = seam();
+      await report(
+        host,
+        bundleFile([rc("aws_sqs_queue.q", ["create"])]),
+        ["--post", "--pr", "7"],
+        clean,
+      );
+      expect(clean.outputs["needs-human"]).toBe("false");
+      expect(clean.client.addLabels).not.toHaveBeenCalled();
+    }
+  });
+
+  it("adds no label on a host whose pull requests carry none", async () => {
+    const d = seam({ labels: false });
+    await report(
+      "gitlab",
+      bundleFile([rc("aws_db_instance.main", ["delete", "create"])]),
+      ["--post", "--pr", "7"],
+      d,
+    );
+    expect(process.exitCode).toBeUndefined();
+    expect(d.client.addLabels).not.toHaveBeenCalled();
   });
 
   it("posts nothing when the pull request moved on, or the status was refused as stale", async () => {
