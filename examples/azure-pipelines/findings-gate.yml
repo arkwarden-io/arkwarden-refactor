@@ -45,6 +45,8 @@ variables:
   TRIVY_VERSION: "0.76.2"
   TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
   CHECKOV_VERSION: "3.3.22"
+  # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so it is raised after.
+  ASTEVAL_VERSION: "1.0.10"
 
 stages:
   - stage: findings_gate
@@ -75,6 +77,7 @@ stages:
               echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
               tar -xzf trivy.tar.gz -C "$bin" trivy
               pip install --quiet "checkov==${CHECKOV_VERSION}"
+              pip install --quiet "asteval==${ASTEVAL_VERSION}"
               npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
               echo "##vso[task.prependpath]$bin"
             displayName: Install the scanners and ArkWarden

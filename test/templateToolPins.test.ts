@@ -119,7 +119,7 @@ function checkovInstalls(): { file: string; spec: string }[] {
   const out: { file: string; spec: string }[] = [];
   for (const file of templateFiles()) {
     for (const m of readFileSync(file, "utf8").matchAll(
-      /(?:pipx install|pip3? install(?: --user)?) (checkov\S*)/g,
+      /(?:pipx install|pip3? install(?: --user)?) (checkov[^\s;]*)/g,
     )) {
       out.push({ file: file.slice(repoRoot.length).replace(/\\/g, "/"), spec: m[1] ?? "" });
     }
@@ -144,5 +144,83 @@ describe("shipped templates: Checkov tool pinning", () => {
     const image = /ARG CHECKOV_VERSION=(\S+)/.exec(dockerfile)?.[1];
     expect(image).toBeDefined();
     expect([...new Set(installs.map((i) => i.spec))]).toEqual([`checkov==${image}`]);
+  });
+});
+
+/**
+ * checkov pins asteval==1.0.6 exactly, below the sandbox-escape fixes in asteval 1.0.9, so
+ * installing checkov alone gives a customer's runner the vulnerable asteval. The image installs
+ * the hashed docker/checkov-requirements.txt (which overrides the pin); a template that installs
+ * checkov with pipx or pip must raise asteval to that file's pin right after.
+ */
+describe("shipped templates: asteval raised past checkov's pin", () => {
+  const requirements = readFileSync(join(repoRoot, "docker", "checkov-requirements.txt"), "utf8");
+  const asteval = /^asteval==(\S+)/m.exec(requirements)?.[1] ?? "";
+
+  /** the file's text with `${NAME}` replaced by its `NAME: "value"` variable (GitLab, Azure). */
+  function expand(text: string): string {
+    return text.replace(/\$\{([A-Z_]+)\}/g, (whole, name: string) => {
+      const value = new RegExp(`^\\s*${name}:\\s*"([^"]+)"`, "m").exec(text)?.[1];
+      return value ?? whole;
+    });
+  }
+
+  interface Site {
+    file: string;
+    line: number;
+    /** the asteval install found on the install's line or the three after it, or null */
+    raise: string | null;
+  }
+
+  function sites(): Site[] {
+    const out: Site[] = [];
+    for (const file of templateFiles()) {
+      const lines = expand(readFileSync(file, "utf8")).split(/\r?\n/);
+      lines.forEach((line, i) => {
+        const install = /\b(?:pipx install|pip3? install)\b[^\n]*?\bcheckov==/.exec(line);
+        if (!install) return;
+        // the rest of this line after the checkov install, then the next three lines
+        const window = [
+          line.slice(install.index + install[0].length),
+          ...lines.slice(i + 1, i + 4),
+        ];
+        const raise =
+          window
+            .map(
+              (l) =>
+                /pipx runpip checkov install(?: --quiet)? (asteval==\S+)/.exec(l)?.[1] ??
+                /pip3? install(?: --user| --quiet)* "?(asteval==[^\s"]+)/.exec(l)?.[1],
+            )
+            .find(Boolean) ?? null;
+        out.push({ file: file.slice(repoRoot.length).replace(/\\/g, "/"), line: i + 1, raise });
+      });
+    }
+    return out;
+  }
+
+  const found = sites();
+
+  it("reads the asteval pin and finds the install sites (guards the parser)", () => {
+    expect(asteval).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(found.length).toBeGreaterThan(30);
+  });
+
+  it("raises asteval to the image's pin after every checkov install", () => {
+    const missing = found
+      .filter((s) => s.raise !== `asteval==${asteval}`)
+      .map((s) => `${s.file}:${s.line} ${s.raise ?? "(none)"}`);
+    expect(missing).toEqual([]);
+  });
+
+  it("names the asteval pin in every checkov cache key, so a cached venv cannot skip the raise", () => {
+    const stale: string[] = [];
+    for (const file of templateFiles()) {
+      for (const m of readFileSync(file, "utf8").matchAll(/key: (checkov-\S+)/g)) {
+        if (!m[1]?.includes(`-asteval-${asteval}-`)) {
+          stale.push(`${file.slice(repoRoot.length)}: ${m[1]}`);
+        }
+      }
+    }
+    expect(stale).toEqual([]);
   });
 });

@@ -52,7 +52,10 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+      # checkov przypina asteval dokładnie na 1.0.6; dopiero 1.0.9 naprawia ucieczki z piaskownicy, więc podnieś wersję.
+      - run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1

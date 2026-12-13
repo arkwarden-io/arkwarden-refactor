@@ -36,6 +36,8 @@ arkwarden-findings-gate:
     TRIVY_VERSION: "0.76.2"
     TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
     CHECKOV_VERSION: "3.3.22"
+    # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so it is raised after.
+    ASTEVAL_VERSION: "1.0.10"
     # The default is a shallow clone of the pipeline's commit, which is all the scan needs.
     GIT_DEPTH: "1"
   rules:
@@ -59,6 +61,7 @@ arkwarden-findings-gate:
       tar -xzf trivy.tar.gz -C /usr/local/bin trivy
       python3 -m venv /opt/checkov
       /opt/checkov/bin/pip install --quiet "checkov==${CHECKOV_VERSION}"
+      /opt/checkov/bin/pip install --quiet "asteval==${ASTEVAL_VERSION}"
       ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
       npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
       # The job runs as root, and the sandbox refuses root: a root command could undo its seals. So
