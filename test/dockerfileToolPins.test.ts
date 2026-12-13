@@ -87,6 +87,21 @@ describe("checkov's dependency tree is pinned by hash", () => {
       /uv pip install [^\n]*--require-hashes[^\n]*-r \/tmp\/checkov-requirements\.txt/,
     );
   });
+
+  // checkov pins asteval==1.0.6 exactly, below the sandbox-escape fixes in 1.0.9, so the file is
+  // compiled with an override and installed as the complete set it is, without re-resolving.
+  it("pins asteval at 1.0.9 or later", () => {
+    const version = /^asteval==(\d+)\.(\d+)\.(\d+)/m.exec(requirements);
+    expect(version, "asteval pin").not.toBeNull();
+    const [major = 0, minor = 0, patch = 0] = (version ?? []).slice(1).map(Number);
+    expect(major * 1e6 + minor * 1e3 + patch).toBeGreaterThanOrEqual(1_000_009);
+  });
+
+  it("is installed with --no-deps, since the override conflicts with checkov's own pin", () => {
+    expect(dockerfile).toMatch(
+      /uv pip install [^\n]*--no-deps[^\n]*-r \/tmp\/checkov-requirements\.txt/,
+    );
+  });
 });
 
 describe("the image installs nothing by piping a remote script into a shell", () => {
