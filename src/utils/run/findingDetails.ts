@@ -30,6 +30,7 @@ import {
 import type { ToolState } from "#app/toolState";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { redactSecrets } from "#app/utils/redact";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 /** The note a counts-only surface of the Action carries. */
 export const COUNTS_ONLY_NOTE = countsOnlyNote("input");
@@ -79,7 +80,10 @@ export function resolveRepositoryVisibility(input: {
   return visibilityOfRepository(input.repository);
 }
 
-/** Decide, once per run, which findings the run's human-readable surfaces may name. */
+/**
+ * Decide, once per run, which findings the run's human-readable surfaces may name, and whether
+ * its log may carry the agent's text and tool calls (`transcriptDetail`).
+ */
 export function decideFindingDetails(
   toolState: ToolState,
   visibility: RepositoryVisibility | undefined,
@@ -87,6 +91,8 @@ export function decideFindingDetails(
 ): FindingDisclosure {
   const disclosure = findingDisclosure(visibility, details);
   toolState.findingDetails = disclosure;
+  // the agent's text and its tool calls can name any finding, the backlog included
+  setTranscriptNamed(disclosure === "all");
   return disclosure;
 }
 

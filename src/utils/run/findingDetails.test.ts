@@ -12,6 +12,7 @@ import {
   scanContextOf,
   visibilityFromEvent,
 } from "#app/utils/run/findingDetails";
+import { setTranscriptNamed, transcriptNamed } from "#app/utils/transcriptDetail";
 
 vi.mock("@actions/core", () => ({ error: vi.fn(), warning: vi.fn() }));
 
@@ -107,6 +108,20 @@ describe("resolveRepositoryVisibility", () => {
 });
 
 describe("decideFindingDetails", () => {
+  it("lets the log carry the agent's text and tool calls only when every finding is shown", () => {
+    for (const [visibility, details, named] of [
+      ["private", "auto", true],
+      ["public", "full", true],
+      ["public", "auto", false],
+      [undefined, "auto", false],
+      ["private", "counts", false],
+    ] as const) {
+      decideFindingDetails({} as ToolState, visibility, details);
+      expect(transcriptNamed()).toBe(named);
+    }
+    setTranscriptNamed(false);
+  });
+
   it("is held on the tool state, and a state never decided names nothing", () => {
     expect(findingDetailsShown({})).toBe(false);
     expect(introducedDetailsShown({})).toBe(false);

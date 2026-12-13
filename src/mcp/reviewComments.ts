@@ -15,6 +15,7 @@ import { getTempDir } from "#app/utils/env";
 import { resolveBodyAssets } from "#app/utils/github/body";
 import { stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
 import { log } from "#app/utils/log";
+import { transcriptNamed } from "#app/utils/transcriptDetail";
 import { type HunkHeader, parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
@@ -694,7 +695,7 @@ async function getReviewThreads(
     if (thread?.comments?.nodes && thread.comments.nodes.length >= 50) {
       truncated = true;
       log.warning(
-        `PR ${input.owner}/${input.name}#${input.pullNumber}: review thread at ${thread.path}:${thread.line} has 50 comments (limit reached, some comments may be missing)`,
+        `PR ${input.owner}/${input.name}#${input.pullNumber}: review thread${transcriptNamed() ? ` at ${thread.path}:${thread.line}` : ""} has 50 comments (limit reached, some comments may be missing)`,
       );
     }
   }

@@ -68,6 +68,7 @@ import {
   detectProviderError,
   logAssistantText,
   logToolCall,
+  logToolError,
   prepareAgentHome,
   pushRolling,
   resolveOptionalMcpServers,
@@ -986,7 +987,11 @@ function onUserEvent(state: ClaudeRunState, event: ClaudeUserEvent): void {
             : String(block.content);
 
       if (block.is_error) {
-        log.info(withLabel(label, `» tool error: ${outputContent}`));
+        logToolError(
+          label,
+          block.tool_use_id ? state.toolNames.get(block.tool_use_id) : undefined,
+          outputContent,
+        );
       } else {
         log.debug(withLabel(label, `» tool output: ${outputContent}`));
       }

@@ -33,6 +33,8 @@ import {
   type ReviewThreadComment,
 } from "#app/mcp/reviewComments";
 import type { ToolContext } from "#app/mcp/server";
+import { log } from "#app/utils/log";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 // fixtures captured by scripts/refresh-test-fixtures.ts; re-run
 // (with creds) when GitHub's review/threads/listFiles response shape
@@ -368,6 +370,28 @@ describe("GetReviewCommentsTool", () => {
     expect(readFileSync(gate, "utf8")).toBe("// the gate\n");
     expect(readFileSync(String(result.commentsPath), "utf8")).toContain("## src/foo.ts:12");
   });
+
+  for (const named of [false, true]) {
+    it(`${named ? "names" : "leaves out"} a full thread's file and line in the log (transcript named: ${named})`, async () => {
+      process.env.ARKWARDEN_TEMP_DIR = scratch();
+      setTranscriptNamed(named);
+      const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+      try {
+        const full = thread({
+          path: "modules/iam/main.tf",
+          comments: { nodes: Array.from({ length: 50 }, () => comment()) },
+        });
+        const ctx = makeCtx({ octokit: octokitFor([full]) });
+        await runTool(GetReviewCommentsTool(ctx), { pull_number: 5, review_id: TARGET_REVIEW_ID });
+        const text = warning.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(text).toContain("has 50 comments");
+        expect(text.includes("modules/iam/main.tf:12")).toBe(named);
+      } finally {
+        warning.mockRestore();
+        setTranscriptNamed(false);
+      }
+    });
+  }
 
   it("writes the formatted threads to ARKWARDEN_TEMP_DIR and returns the TOC", async () => {
     process.env.ARKWARDEN_TEMP_DIR = scratch();

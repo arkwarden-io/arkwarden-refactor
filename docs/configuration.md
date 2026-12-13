@@ -394,7 +394,9 @@ it. Everything else is counted: the findings that were already there, suppressio
 waivers, policy violations, the Assess report and scorecard, the Remediation Dashboard issue
 (whose waiting groups are counted by severity; its open remediation pull requests stay listed, as
 each is already public), the step's failure message (`block_on_inconclusive`) and the engine's own
-log lines. A counted surface says how many there
+log lines. The agent reads the whole repository, so on such a run its text, its reasoning and each
+tool call's input and error are logged at debug level only, and the info log names the tool and
+the size of the text. A counted surface says how many there
 are and names no rule, file, line or resource. A review comment that cites a finding the pull
 request did not introduce, or that could not be anchored to the diff, is counted in the review's
 body rather than posted. With no base comparison (a run that is not a pull request review, or one
