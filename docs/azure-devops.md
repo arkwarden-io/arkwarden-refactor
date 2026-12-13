@@ -36,8 +36,10 @@ that token, or when the read fails, the project is treated as public. That is `-
 default: pass `--details full` to list the findings on a public project too, or `--details counts`
 to count them on a private one. The output variables, the status and the exit code are the same
 whatever it says.
-Without `--report-to`, `akw assess` prints only to the terminal that runs it and names every
-finding, so use `--report-to azure-devops` in a public project's pipeline.
+The same holds without `--report-to`: in an Azure Pipelines job `akw assess` reads the project's
+visibility and counts the findings in the build log unless `--details full` asks for them. Only a
+terminal outside a pipeline is treated as the user's own, where `--details auto` names every
+finding.
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every pull

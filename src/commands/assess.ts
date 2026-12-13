@@ -203,19 +203,21 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
     "                                thread (needs ARKWARDEN_GITLAB_TOKEN, a masked CI/CD variable)",
   );
   stream(
-    "  --details <level>             with --report-to: auto (default) | counts | full. auto counts",
+    "  --details <level>             auto (default) | counts | full. In GitLab CI or Azure Pipelines",
   );
   stream(
-    "                                findings without naming them in the log, the report and the",
+    "                                (with or without --report-to), auto counts findings without",
   );
   stream(
-    "                                thread on a public project or one whose visibility is unknown;",
+    "                                naming them in the log, the report and the thread on a public",
   );
-  stream("                                counts always counts them, full always names them;");
   stream(
-    "                                without --report-to, assess prints to the terminal that runs it",
+    "                                project or one whose visibility is unknown; counts always counts",
   );
-  stream("                                and names every finding");
+  stream(
+    "                                them, full always names them. Elsewhere assess prints to the",
+  );
+  stream("                                terminal that runs it, and auto names every finding");
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
@@ -353,10 +355,6 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
       console.error(`invalid --details: ${detailsRaw} (expected ${FINDING_DETAILS.join("|")})`);
       process.exit(ASSESS_EXIT.USAGE);
     }
-    if (reportTo === undefined) {
-      console.error("assess: --details applies to --report-to only");
-      process.exit(ASSESS_EXIT.USAGE);
-    }
   }
 
   // Azure Pipelines acts on a `##vso[` or `##[` anywhere in a line of the step's output, and a pull
@@ -405,21 +403,25 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
   // with an empty catalogue and no reason for it.
   warnUnexpandableOrgSources(parsed["--module-catalogue"], "arkwarden assess");
 
-  // A report goes to a pipeline's log, its summary and its pull request, which anyone can read
-  // on a public project: there, and where the visibility is unknown, every one of them counts
-  // findings without naming them unless `--details full` asks for them. Learned before the scan,
-  // whose own log lines (a suppression the change adds) count too. The exit code and the outputs
-  // do not change with it.
-  const countsOnly =
-    reportTo !== undefined &&
-    !showsFindingDetails(
-      reportTo === "gitlab"
-        ? await gitlabProjectVisibility(liveEnv())
-        : await azureDevOpsProjectVisibility(liveEnv()),
-      detailsRaw ?? "auto",
-    )
-      ? { note: countsOnlyNote("flag") }
-      : undefined;
+  // A pipeline's log, its summary and its pull request can be read by anyone on a public
+  // project, with or without --report-to: there, and where the visibility is unknown, every one of
+  // them counts findings without naming them unless `--details full` asks for them. A terminal
+  // that is not one of those pipelines is the user's own, and `auto` names everything there.
+  // Learned before the scan, whose own log lines (a suppression the change adds) count too. The
+  // exit code and the outputs do not change with it.
+  const pipeline =
+    reportTo ?? (reportHost === "gitlab" || reportHost === "azure-devops" ? reportHost : undefined);
+  const details = detailsRaw ?? "auto";
+  const named =
+    pipeline === undefined
+      ? details !== "counts"
+      : showsFindingDetails(
+          pipeline === "gitlab"
+            ? await gitlabProjectVisibility(liveEnv())
+            : await azureDevOpsProjectVisibility(liveEnv()),
+          details,
+        );
+  const countsOnly = named ? undefined : { note: countsOnlyNote("flag") };
 
   const ctx = {
     ...buildLocalScanContext({

@@ -110,6 +110,7 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
     scan.chatter = `scanner says\n${INJECTED[0]}\nmid ${INJECTED[1]}`;
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     process.stdout.write = realStdout;
@@ -235,17 +236,70 @@ describe("arkwarden assess --report-to gitlab — nothing from the scanned tree 
       expect(reported().markdown).toContain("CKV_AWS_20");
     });
 
-    it("refuses an unknown level, and --details without --report-to", async () => {
+    it("refuses an unknown level", async () => {
       await expect(
         runAssessCli({
           args: [dir, "--report-to", "gitlab", "--details", "some"],
           prog: "arkwarden-refactor",
         }),
       ).rejects.toThrow("process.exit(2)");
-      await expect(
-        runAssessCli({ args: [dir, "--details", "full"], prog: "arkwarden-refactor" }),
-      ).rejects.toThrow("process.exit(2)");
-      expect(err.join("")).toContain("--details applies to --report-to only");
+      expect(err.join("")).toContain("invalid --details: some");
+    });
+
+    describe("in GitLab CI without --report-to", () => {
+      beforeEach(() => {
+        vi.stubEnv("GITHUB_ACTIONS", undefined);
+        vi.stubEnv("TF_BUILD", undefined);
+        vi.stubEnv("GITLAB_CI", "true");
+      });
+      const runBare = (...extra: string[]) =>
+        expect(runAssessCli({ args: [dir, ...extra], prog: "arkwarden-refactor" })).rejects.toThrow(
+          "process.exit(1)",
+        );
+
+      it.each([
+        ["public", "public"],
+        ["unknown", undefined],
+      ])("a %s project gets counts only in the job log", async (_, value) => {
+        visibility.value = value;
+        await runBare();
+        expect(out.join("")).not.toContain("CKV_AWS_20");
+        expect(out.join("")).not.toContain("modules/");
+        expect(out.join("")).toContain("`--details full`");
+        expect(scan.countsOnly).toBe(true);
+        // nothing is reported without --report-to
+        expect(reportGateToGitLab).not.toHaveBeenCalled();
+      });
+
+      it("a private project, or --details full, names the findings", async () => {
+        visibility.value = "private";
+        await runBare();
+        expect(out.join("")).toContain("CKV_AWS_20");
+        expect(scan.countsOnly).toBe(false);
+        visibility.value = "public";
+        out.length = 0;
+        await runBare("--details", "full");
+        expect(out.join("")).toContain("CKV_AWS_20");
+      });
+
+      it("--details counts counts on a private project", async () => {
+        visibility.value = "private";
+        await runBare("--details", "counts");
+        expect(out.join("")).not.toContain("CKV_AWS_20");
+        expect(out.join("")).toContain("`--details counts`");
+      });
+    });
+
+    it("a run off a pipeline names every finding under auto", async () => {
+      vi.stubEnv("GITHUB_ACTIONS", undefined);
+      vi.stubEnv("TF_BUILD", undefined);
+      vi.stubEnv("GITLAB_CI", undefined);
+      visibility.value = "public";
+      await expect(runAssessCli({ args: [dir], prog: "arkwarden-refactor" })).rejects.toThrow(
+        "process.exit(1)",
+      );
+      expect(out.join("")).toContain("CKV_AWS_20");
+      expect(scan.countsOnly).toBe(false);
     });
   });
 });

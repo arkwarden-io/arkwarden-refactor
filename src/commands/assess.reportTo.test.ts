@@ -106,6 +106,7 @@ describe("arkwarden assess --report-to azure-devops — nothing from the scanned
     scan.chatter = `scanner says\n${INJECTED[0]}\nmid ${INJECTED[1]}`;
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     process.stdout.write = realStdout;
@@ -204,20 +205,64 @@ describe("arkwarden assess --report-to azure-devops — nothing from the scanned
       }
     });
 
-    it("a run without --report-to prints to the terminal that ran it, so it names every finding", async () => {
-      visibility.value = "public";
-      await expect(runAssessCli({ args: [dir], prog: "arkwarden-refactor" })).rejects.toThrow(
+    /** which CI the run is in: none (a terminal of the user's own), or Azure Pipelines */
+    const onPipeline = (azure: boolean) => {
+      vi.stubEnv("GITHUB_ACTIONS", undefined);
+      vi.stubEnv("GITLAB_CI", undefined);
+      vi.stubEnv("TF_BUILD", azure ? "True" : undefined);
+    };
+    const runBare = (...extra: string[]) =>
+      expect(runAssessCli({ args: [dir, ...extra], prog: "arkwarden-refactor" })).rejects.toThrow(
         "process.exit(1)",
       );
+
+    it("a run off a pipeline prints to the terminal that ran it, so auto names every finding", async () => {
+      onPipeline(false);
+      visibility.value = "public";
+      await runBare();
       expect(out.join("")).toContain("CKV_AWS_20");
       expect(out.join("")).not.toContain("`--details full`");
       expect(vi.mocked(azureDevOpsProjectVisibility)).not.toHaveBeenCalled();
     });
 
-    it("--help says a run without --report-to names every finding", async () => {
+    it("a run off a pipeline counts with --details counts", async () => {
+      onPipeline(false);
+      await runBare("--details", "counts");
+      expect(out.join("")).not.toContain("CKV_AWS_20");
+      expect(out.join("")).toContain("`--details counts`");
+    });
+
+    it.each([
+      ["public", "public"],
+      ["unknown", undefined],
+    ])(
+      "in Azure Pipelines without --report-to, a %s project gets counts only",
+      async (_, value) => {
+        onPipeline(true);
+        visibility.value = value;
+        await runBare();
+        expect(out.join("")).not.toContain("CKV_AWS_20");
+        expect(out.join("")).toContain("`--details full`");
+        expect(vi.mocked(reportGateToAzureDevOps)).not.toHaveBeenCalled();
+      },
+    );
+
+    it("in Azure Pipelines without --report-to, a private project and --details full name the findings", async () => {
+      onPipeline(true);
+      await runBare();
+      expect(out.join("")).toContain("CKV_AWS_20");
+      visibility.value = "public";
+      out.length = 0;
+      await runBare("--details", "full");
+      expect(out.join("")).toContain("CKV_AWS_20");
+    });
+
+    it("--help says where auto names every finding", async () => {
       await runAssessCli({ args: ["--help"], prog: "arkwarden-refactor" });
-      expect(out.join("").replace(/\s+/g, " ")).toContain(
-        "without --report-to, assess prints to the terminal that runs it and names every finding",
+      const help = out.join("").replace(/\s+/g, " ");
+      expect(help).toContain("In GitLab CI or Azure Pipelines (with or without --report-to)");
+      expect(help).toContain(
+        "Elsewhere assess prints to the terminal that runs it, and auto names every finding",
       );
     });
   });
