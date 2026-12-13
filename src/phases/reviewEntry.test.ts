@@ -157,6 +157,24 @@ describe("runReviewWithoutAgent", () => {
     expect(await runReviewWithoutAgent(entry, run)).toEqual({ success: true });
   });
 
+  it("hands the run's show_findings and mode to the finalize step, on a skip and a fork scan", async () => {
+    const run = {
+      payload: {
+        cwd: "/repo",
+        mode: "TerraformCodeReview",
+        showFindings: "never",
+      } as unknown as ResolvedPayload,
+      toolState: { findingDetails: true } as ToolState,
+    };
+    const presentation = { mode: "TerraformCodeReview", showFindings: "never" };
+    await runReviewWithoutAgent({ kind: "skip", pr: PR, reason: "a draft" }, run);
+    await runReviewWithoutAgent({ kind: "scan-only", pr: { ...PR, fork: true } }, run);
+    expect(vi.mocked(finalizeWithoutAgent).mock.calls.map(([i]) => i.presentation)).toEqual([
+      presentation,
+      presentation,
+    ]);
+  });
+
   it("a PR with no Terraform tells the gate it passes; a draft does not", async () => {
     const docs = classifyReviewEntry(payload({}), () => ["README.md"]);
     expect(docs).toMatchObject({ kind: "skip", noTerraform: true });

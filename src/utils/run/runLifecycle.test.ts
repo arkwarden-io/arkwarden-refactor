@@ -847,6 +847,31 @@ describe("show_findings — which findings a run annotates", () => {
     expect(annotated(), "an unpinned run that selected no mode").toBe(true);
   });
 
+  it("on a public repository: never and a tidy mode's auto write no counted annotation either", async () => {
+    const counted = () =>
+      [...vi.mocked(core.error).mock.calls, ...vi.mocked(core.warning).mock.calls].some(([m]) =>
+        String(m).includes("details: full"),
+      );
+    await finalizeSuccessRun(run({ mode: "Assess" }, { findingDetails: false }));
+    const today = findingsOutputs();
+    expect(counted(), "a public Assess run counts its findings").toBe(true);
+    for (const payload of [
+      { mode: "Assess", showFindings: "never" },
+      { mode: "Refactor" },
+      { mode: "Refactor", showFindings: "auto" },
+    ]) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run(payload, { findingDetails: false }));
+      expect(counted(), JSON.stringify(payload)).toBe(false);
+      expect(findingsOutputs(), JSON.stringify(payload)).toEqual(today);
+    }
+    vi.clearAllMocks();
+    await finalizeSuccessRun(
+      run({ mode: "Refactor", showFindings: "always" }, { findingDetails: false }),
+    );
+    expect(counted(), "always in a tidy mode").toBe(true);
+  });
+
   it("applies on the catch path too", async () => {
     const { toolState } = run({});
     await writeRunErrorOutputs({
