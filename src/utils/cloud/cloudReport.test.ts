@@ -33,7 +33,8 @@ vi.mock("#app/utils/github/github", async () => {
 
 // Mock the OIDC token mint so the tokenless path is deterministic. Default: no
 // id-token permission (throws) — individual tests opt in with mockResolvedValue.
-vi.mock("@actions/core", () => ({
+vi.mock("@actions/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@actions/core")>()),
   getIDToken: vi.fn(async () => {
     throw new Error("no id-token permission");
   }),
