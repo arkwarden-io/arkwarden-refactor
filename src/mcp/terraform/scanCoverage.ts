@@ -16,10 +16,23 @@ export const READ_ERRORS_CHECK = "scanner-read-errors";
  */
 export const PLAN_NAMES_UNPLACED_CHECK = "plan-names-unplaced";
 
+/**
+ * The {@link PLAN_NAMES_UNPLACED_CHECK} gap as a surface that counts findings without naming them
+ * says it (a public repository's checks and log): the gap's own reason lists the resources whose
+ * planned names break a rule, which are findings.
+ */
+export const PLAN_NAMES_UNPLACED_COUNTED =
+  "the supplied plan gives resources a name that breaks a naming rule, but they could not be " +
+  "placed in source, so nothing was reported or cleared for them";
+
 const BLIND_CHECKS: ReadonlySet<string> = new Set([READ_ERRORS_CHECK, PLAN_NAMES_UNPLACED_CHECK]);
 
-function readErrors(o: ScannerOutcome): string[] {
-  return (o.partial ?? []).filter((g) => BLIND_CHECKS.has(g.check)).map((g) => g.reason);
+function readErrors(o: ScannerOutcome, countsOnly = false): string[] {
+  return (o.partial ?? [])
+    .filter((g) => BLIND_CHECKS.has(g.check))
+    .map((g) =>
+      countsOnly && g.check === PLAN_NAMES_UNPLACED_CHECK ? PLAN_NAMES_UNPLACED_COUNTED : g.reason,
+    );
 }
 
 /**
@@ -30,10 +43,13 @@ function readErrors(o: ScannerOutcome): string[] {
  * parsed. A scanner the run turned off (`tools_enabled`, a licence gate) is a
  * configuration choice and is not a gap; one that was on but could not run (a
  * missing binary, a timeout, output that failed its shape check) is.
+ *
+ * With `countsOnly` a gap whose reason names findings says it without naming them.
  */
 export function coverageGaps(
   outcomes: readonly ScannerOutcome[],
   initFailures: readonly { root: string; error: string }[] = [],
+  { countsOnly = false }: { countsOnly?: boolean } = {},
 ): string[] {
   const gaps: string[] = [];
   for (const o of outcomes) {
@@ -44,7 +60,7 @@ export function coverageGaps(
       if ((o.unvalidated ?? 0) > 0) {
         gaps.push(`${o.source} could not validate ${o.unvalidated} root module(s)`);
       }
-      for (const reason of readErrors(o)) gaps.push(`${o.source} ${reason}`);
+      for (const reason of readErrors(o, countsOnly)) gaps.push(`${o.source} ${reason}`);
     }
   }
   for (const f of initFailures) {

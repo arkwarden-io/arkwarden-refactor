@@ -21,6 +21,10 @@ import {
 import type { PlanFile } from "#app/mcp/terraform/plan";
 import { count } from "#app/mcp/terraform/prose";
 import type { ScanContext } from "#app/mcp/terraform/scanContext";
+import {
+  PLAN_NAMES_UNPLACED_CHECK,
+  PLAN_NAMES_UNPLACED_COUNTED,
+} from "#app/mcp/terraform/scanCoverage";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets, type RunScannersOptions } from "#app/mcp/terraform/scanners";
 import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
@@ -609,7 +613,12 @@ export function renderAssessmentMarkdown(
     lines.push(
       `${callout("WARNING", host)}\n> **Inconclusive** (a coverage gap, not a pass) — these checks did not run:`,
     );
-    for (const t of v.coverage.inconclusive) lines.push(`> - \`${t.source}\` — ${t.reason}`);
+    for (const t of v.coverage.inconclusive) {
+      // a planned name's gap lists the resources whose names break a rule: counted here
+      const reason =
+        !named && t.source === PLAN_NAMES_UNPLACED_CHECK ? PLAN_NAMES_UNPLACED_COUNTED : t.reason;
+      lines.push(`> - \`${t.source}\` — ${reason}`);
+    }
   }
   if (v.counts.not_code_verifiable > 0) {
     lines.push("");

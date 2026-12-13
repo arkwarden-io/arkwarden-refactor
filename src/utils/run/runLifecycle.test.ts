@@ -38,7 +38,7 @@ import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { buildSarifReport, evaluateGate, requiredControlViolations } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
-import { writeSummary } from "#app/utils/cli";
+import { log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
 import { persistLearnings } from "#app/utils/cloud/learnings";
 import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
@@ -1254,6 +1254,165 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
     expect(
       await judged({ gateConcerns: [], gateCoverage: { gaps }, policyGate: policyFail }, true),
     ).toBeUndefined();
+  });
+});
+
+describe("block_on_inconclusive and the inconclusive warnings on a public repository (details)", () => {
+  // what the full message names, from the gates' own records
+  const NAMED = [
+    "policy/s3-sse-kms",
+    "aws_s3_bucket.b",
+    "sse_algorithm",
+    "infra/main.tf:3",
+    "AVD-AWS-0088",
+  ];
+  const policyInconclusive = {
+    verdict: "inconclusive",
+    violations: [],
+    inconclusive: [
+      {
+        rule_id: "policy/s3-sse-kms",
+        severity: "high",
+        message: "encryption",
+        resource: "aws_s3_bucket.b",
+        reason: "sse_algorithm is set by a variable and needs a plan",
+      },
+      {
+        rule_id: "policy/s3-sse-kms",
+        severity: "high",
+        message: "encryption",
+        resource: "aws_s3_bucket.c",
+        reason: "sse_algorithm is set by a variable and needs a plan",
+      },
+    ],
+    repo: { skipped: "no plan JSON from the workflow in the workspace" },
+  };
+  const gateCoverage = {
+    gaps: [
+      "trivy did not run: trivy not installed",
+      "this pull request adds 1 inline suppression directive(s) (infra/main.tf:3 AVD-AWS-0088); they apply once merged",
+    ],
+    counted: [
+      "trivy did not run: trivy not installed",
+      "this pull request adds 1 inline suppression directive(s); they apply once merged",
+    ],
+  };
+
+  function stateFor(
+    scanSession: Record<string, unknown>,
+    visibility: "public" | "private" | undefined,
+    details: "counts" | "full" = "counts",
+  ) {
+    const toolState = makeToolState({ scanSession } as never);
+    decideFindingDetails(toolState, visibility, details);
+    return toolState;
+  }
+
+  const warnings = () =>
+    JSON.stringify([
+      ...vi.mocked(core.warning).mock.calls,
+      ...vi.mocked(core.error).mock.calls,
+      ...vi.mocked(log.warning).mock.calls,
+    ]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ["public", "public"],
+    ["unknown", undefined],
+  ] as const)(
+    "a %s repository's run counts the policy checks and names no rule or resource",
+    async (_, visibility) => {
+      const input = finalizeInput();
+      input.toolState = stateFor({ policyGate: policyInconclusive }, visibility);
+      input.toolContext = makeCtx(input.toolState);
+      await finalizeSuccessRun(input);
+      const message = inconclusiveGateFailure(input.toolState, true) ?? "";
+      expect(message).toContain("policy-gate is inconclusive (2 policy checks could not be judged");
+      expect(message).toContain("repo policy: no plan JSON");
+      expect(message).toContain("details: full");
+      for (const named of NAMED) expect(message).not.toContain(named);
+    },
+  );
+
+  it("a private repository's message, and one with details: full, still name them", async () => {
+    for (const [visibility, details] of [
+      ["private", "counts"],
+      ["public", "full"],
+    ] as const) {
+      const toolState = stateFor({ policyGate: policyInconclusive }, visibility, details);
+      const message = inconclusiveGateFailure(toolState, true) ?? "";
+      expect(message).toContain("policy/s3-sse-kms on aws_s3_bucket.b");
+      expect(message).not.toContain("details: full");
+    }
+  });
+
+  it("keeps why a policy gate that crashed could not judge, which names no finding", async () => {
+    const crashed = {
+      verdict: "inconclusive",
+      violations: [],
+      inconclusive: [
+        {
+          rule_id: "(policy gate)",
+          severity: "high",
+          message: "the policy gate could not be evaluated",
+          resource: "(policy gate)",
+          reason: "evaluation failed: conftest exploded",
+        },
+      ],
+      notes: [],
+    };
+    const message = inconclusiveGateFailure(stateFor({ policyGate: crashed }, "public"), true);
+    expect(message).toContain("policy-gate is inconclusive (evaluation failed: conftest exploded)");
+    expect(message).not.toContain("details: full");
+  });
+
+  it("the success path: the findings gate's message, warning and log line count what its gaps name", async () => {
+    const input = finalizeInput();
+    input.toolState = stateFor({ gateConcerns: [], gateCoverage }, "public");
+    input.toolContext = makeCtx(input.toolState);
+    await finalizeSuccessRun(input);
+    const message = inconclusiveGateFailure(input.toolState, true) ?? "";
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+    for (const text of [message, warnings()]) {
+      expect(text).toContain("adds 1 inline suppression directive(s); they apply once merged");
+      expect(text).toContain("trivy did not run: trivy not installed");
+      for (const named of NAMED) expect(text).not.toContain(named);
+    }
+    expect(message).toContain("details: full");
+  });
+
+  it("a private repository's findings gate names what its gaps name", async () => {
+    const input = finalizeInput();
+    input.toolState = stateFor({ gateConcerns: [], gateCoverage }, "private");
+    input.toolContext = makeCtx(input.toolState);
+    await finalizeSuccessRun(input);
+    const message = inconclusiveGateFailure(input.toolState, true) ?? "";
+    for (const text of [message, warnings()]) {
+      expect(text).toContain("infra/main.tf:3 AVD-AWS-0088");
+    }
+    expect(message).not.toContain("details: full");
+  });
+
+  it("the error path: the inconclusive warning and log line count what the gaps name", async () => {
+    const toolState = stateFor({ gateConcerns: [], gateCoverage }, "public");
+    await writeRunErrorOutputs({ rendered: { comment: "c", summary: "s" } as never, toolState });
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+    expect(warnings()).toContain("adds 1 inline suppression directive(s); they apply once merged");
+    for (const named of NAMED) expect(warnings()).not.toContain(named);
+  });
+
+  it("a review that ends without an agent: the message and warning count what the gaps name", async () => {
+    const toolState = stateFor({ gateConcerns: [], gateCoverage }, undefined);
+    await finalizeWithoutAgent({ toolState, requiredControls: [], summary: "## scan only" });
+    const message = inconclusiveGateFailure(toolState, true) ?? "";
+    expect(message).toContain("findings-gate is inconclusive");
+    for (const text of [message, warnings()]) {
+      expect(text).toContain("adds 1 inline suppression directive(s); they apply once merged");
+      for (const named of NAMED) expect(text).not.toContain(named);
+    }
   });
 });
 

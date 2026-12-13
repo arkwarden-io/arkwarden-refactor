@@ -148,8 +148,9 @@ export interface ScanSession {
   // what the gate scan could not look at (scanCoverage.ts): an enabled scanner
   // that did not run, validate roots it could not parse, roots whose init failed.
   // Empty/undefined = every enabled scanner ran. A gate that would pass with
-  // gaps is emitted as "inconclusive", never "pass".
-  gateCoverage?: { gaps: string[] };
+  // gaps is emitted as "inconclusive", never "pass". `counted` holds the same gaps as a
+  // surface that counts findings says them (a public repository's checks and log).
+  gateCoverage?: { gaps: string[]; counted?: string[] };
   // the gaps behind a findings-gate emitted as "inconclusive" (never set for a pass or
   // a fail), read by `inconclusiveGateFailure` when `block_on_inconclusive` is on.
   gateInconclusive?: string[];

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { coverageGaps, ranSet, unverifiableSources } from "#app/mcp/terraform/scanCoverage";
+import {
+  coverageGaps,
+  PLAN_NAMES_UNPLACED_COUNTED,
+  ranSet,
+  unverifiableSources,
+} from "#app/mcp/terraform/scanCoverage";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
 
 const ran = (source: ScannerOutcome["source"], extra: Partial<ScannerOutcome> = {}) =>
@@ -66,6 +71,15 @@ describe("planned names that could not be placed in source", () => {
       "native the supplied plan gives 1 resource a bad name",
     ]);
     expect(unverifiableSources([unplaced]).get("native")).toContain("bad name");
+  });
+
+  it("names no resource when the surface counts findings", () => {
+    expect(coverageGaps([unplaced], [], { countsOnly: true })).toEqual([
+      `native ${PLAN_NAMES_UNPLACED_COUNTED}`,
+    ]);
+    expect(coverageGaps([ran("checkov"), notRun("trivy")], [], { countsOnly: true })).toEqual([
+      "trivy did not run: boom",
+    ]);
   });
 });
 

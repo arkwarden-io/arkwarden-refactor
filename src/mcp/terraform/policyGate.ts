@@ -957,6 +957,9 @@ function repoViolations(result: PolicyResult): RuleOutcome[] {
   }));
 }
 
+/** The rule id and resource of the one inconclusive outcome a crashed evaluation records. */
+export const POLICY_GATE_UNEVALUATED = "(policy gate)";
+
 /** Record the policy gate on the session. Never throws: an evaluation that
  *  crashed is recorded as an inconclusive gate, never a pass and never unset. */
 export function capturePolicyGate(ctx: LocalToolContext): void {
@@ -993,10 +996,10 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
       violations: [],
       inconclusive: [
         {
-          rule_id: "(policy gate)",
+          rule_id: POLICY_GATE_UNEVALUATED,
           severity: "high",
           message: "the policy gate could not be evaluated",
-          resource: "(policy gate)",
+          resource: POLICY_GATE_UNEVALUATED,
           reason: `evaluation failed: ${reason}`,
         },
       ],

@@ -24,6 +24,7 @@ import {
   scanNative,
 } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
+import { log } from "#app/utils/cli";
 
 const tempDirs: string[] = [];
 
@@ -141,7 +142,10 @@ describe("captureGateScan — gate settings that could not be read from a review
     const ctx = makeCtx(makeDir({ "main.tf": TF }));
     await captureGateScan(ctx, fakeScanners([]));
     vi.unstubAllEnvs();
-    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage).toEqual({ gaps: [] });
+    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage).toEqual({
+      gaps: [],
+      counted: [],
+    });
   });
 });
 
@@ -154,7 +158,10 @@ describe("captureGateScan — what the scan could not look at", () => {
   it("records no gaps when every enabled scanner ran", async () => {
     const ctx = makeCtx(makeDir({ "main.tf": TF }));
     await captureGateScan(ctx, outcomesOf([{ source: "trivy", ran: true, concerns: [] }]));
-    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage).toEqual({ gaps: [] });
+    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage).toEqual({
+      gaps: [],
+      counted: [],
+    });
   });
 
   it("records a scanner that did not run, so a zero count is not read as clean", async () => {
@@ -290,6 +297,37 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
       expect(session.gateDelta?.introduced.map((f) => f.address)).toEqual(["aws_s3_bucket.audit"]);
       expect(session.gateConcerns?.filter((c) => !c.suppression)).toHaveLength(2);
       expect(session.gateCoverage?.gaps.join("\n")).toMatch(/adds 1 inline suppression/);
+    });
+
+    it("counts the directive, naming no file, line or rule, when the run counts findings", async () => {
+      const warning = vi.spyOn(log, "warning");
+      try {
+        for (const findingDetails of [undefined, true]) {
+          warning.mockClear();
+          const { cwd, baseSha, headSha } = repoWith(
+            BUCKET("logs"),
+            `${DIRECTIVE}${BUCKET("audit")}${BUCKET("logs")}`,
+          );
+          const ctx = makeCtx(cwd);
+          (ctx.toolState as ToolState).findingDetails = findingDetails;
+          await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
+
+          const coverage = scanSessionOf(ctx.toolState as ToolState).gateCoverage;
+          expect(coverage?.gaps.join("\n")).toContain("infra/main.tf:1 AVD-AWS-0088");
+          const counted = coverage?.counted?.join("\n") ?? "";
+          expect(counted).toContain(
+            "adds 1 inline suppression directive(s); they apply once merged",
+          );
+          expect(counted).not.toContain("AVD-AWS-0088");
+          expect(counted).not.toContain("main.tf");
+          const logged = warning.mock.calls.flat().join("\n");
+          expect(logged).toContain("adds 1 inline suppression directive(s)");
+          if (findingDetails) expect(logged).toContain("infra/main.tf:1 AVD-AWS-0088");
+          else expect(logged).not.toContain("AVD-AWS-0088");
+        }
+      } finally {
+        warning.mockRestore();
+      }
     });
 
     it("still honours a directive the base already carries", async () => {

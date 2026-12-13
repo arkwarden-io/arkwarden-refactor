@@ -35,8 +35,8 @@ import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { shellNetworkSummary } from "#app/mcp/shellNetwork";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
-import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { POLICY_GATE_UNEVALUATED, type PolicyGateResult } from "#app/mcp/terraform/policyGate";
+import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   buildSarifReport,
   evaluateGate,
@@ -378,6 +378,19 @@ async function emitGateOutputs(
 }
 
 /**
+ * What makes a findings gate that would pass inconclusive: the scan's coverage gaps, then the
+ * org's Cloud policy when it never arrived. `counted`: as a surface that counts findings says them
+ * (a public repository's), where a gap that names a finding is counted instead.
+ */
+function findingsGateGaps(session: ScanSession, counted: boolean): string[] {
+  const coverage = session.gateCoverage;
+  return [
+    ...((counted ? coverage?.counted : undefined) ?? coverage?.gaps ?? []),
+    ...(session.policyRules === null ? [ORG_POLICY_NOT_APPLIED] : []),
+  ];
+}
+
+/**
  * when the engine's gate scan ran this run (`captureGateScan` populated
  * `gateConcerns`), expose its concern set to downstream workflow steps: the
  * `findings-count` / `findings-gate` / `findings-sarif-path` action outputs, plus a
@@ -454,18 +467,17 @@ async function emitFindingsOutputs(
     // (`policyRules` is null only when the Cloud is configured but its policy did not
     // arrive: no credential on a fork PR, an auth refusal, a 5xx). They were judged as an
     // empty list, so a pass without them is not a pass, whatever `block_on_inconclusive` says.
-    const gaps = [
-      ...(session.gateCoverage?.gaps ?? []),
-      ...(session.policyRules === null ? [ORG_POLICY_NOT_APPLIED] : []),
-    ];
+    const gaps = findingsGateGaps(session, false);
     const verdict = !pass ? "fail" : gaps.length > 0 ? "inconclusive" : "pass";
     core.setOutput("findings-gate", verdict);
     if (verdict !== "inconclusive") session.gateVerdict = verdict;
     if (verdict === "inconclusive") {
       session.gateInconclusive = gaps;
-      log.warning(`» gate: INCONCLUSIVE — ${gaps.join("; ")}`);
+      // on a public repository a gap that names a finding is counted (`details`)
+      const said = findingsGateGaps(session, !findingDetailsShown(toolState)).join("; ");
+      log.warning(`» gate: INCONCLUSIVE — ${said}`);
       core.warning(
-        `findings-gate is inconclusive, not a pass: the scan did not cover everything (${gaps.join("; ")}).`,
+        `findings-gate is inconclusive, not a pass: the scan did not cover everything (${said}).`,
         { title: "findings gate inconclusive" },
       );
     }
@@ -561,9 +573,24 @@ function emitPolicyOutputs(toolState: ToolState): void {
   }
 }
 
-/** why a policy gate that is "inconclusive" could not judge, from its own records. */
-function policyInconclusiveReasons(gate: PolicyGateResult): string[] {
-  const reasons = gate.inconclusive.map((o) => `${o.rule_id} on ${o.resource}: ${o.reason}`);
+/**
+ * why a policy gate that is "inconclusive" could not judge, from its own records. With `named`
+ * false (a public repository's run, `details`) the rule and resource pairs it could not judge are
+ * counted; why the gate itself could not run, and why the repo policy was skipped, name no
+ * finding and stay.
+ */
+function policyInconclusiveReasons(gate: PolicyGateResult, named: boolean): string[] {
+  const judged = gate.inconclusive.filter((o) => o.rule_id !== POLICY_GATE_UNEVALUATED);
+  const reasons = named
+    ? gate.inconclusive.map((o) => `${o.rule_id} on ${o.resource}: ${o.reason}`)
+    : [
+        ...gate.inconclusive.filter((o) => !judged.includes(o)).map((o) => o.reason),
+        ...(judged.length > 0
+          ? [
+              `${judged.length} policy ${judged.length === 1 ? "check" : "checks"} could not be judged`,
+            ]
+          : []),
+      ];
   if (gate.repo && "skipped" in gate.repo) reasons.push(`repo policy: ${gate.repo.skipped}`);
   return reasons.length > 0 ? reasons : ["the repo policy could not be read from the base branch"];
 }
@@ -583,7 +610,9 @@ function listReasons(reasons: string[]): string {
  * not a pass, and neither is a run whose Cloud policy never arrived. Undefined (the step
  * stands) when the input is off, when neither gate is inconclusive and the Cloud policy was
  * applied, or when either gate FAILED: the Action never fails the step on a `fail` (it sets the output and the workflow decides), and this input does not
- * change that. Names what did not run, from the gate's own gaps and reasons.
+ * change that. Names what did not run, from the gate's own gaps and reasons. On a public
+ * repository (`details`) it counts what would name a finding (a rule, a resource, a file and
+ * line) and says why: the message is the step's failure, which anyone can read there.
  */
 export function inconclusiveGateFailure(
   toolState: ToolState,
@@ -591,23 +620,45 @@ export function inconclusiveGateFailure(
 ): string | undefined {
   if (!enabled) return undefined;
   const session = scanSessionOf(toolState);
+  if (session.gateVerdict === "fail" || session.policyGate?.verdict === "fail") return undefined;
+  const { parts, counted } = inconclusiveParts(session, findingDetailsShown(toolState));
+  if (parts.length === 0) return undefined;
+  const message =
+    `block_on_inconclusive: ${parts.join("; ")}. An inconclusive gate is not a pass.` +
+    (counted ? ` ${COUNTS_ONLY_NOTE}` : "");
+  return redactSecrets(message);
+}
+
+/**
+ * The parts of {@link inconclusiveGateFailure}'s message. With `named` false a reason that names
+ * a finding is counted, and `counted` says whether any was.
+ */
+function inconclusiveParts(
+  session: ScanSession,
+  named: boolean,
+): { parts: string[]; counted: boolean } {
   const policy = session.policyGate;
-  if (session.gateVerdict === "fail" || policy?.verdict === "fail") return undefined;
   const parts: string[] = [];
+  let counted = false;
   if (session.gateInconclusive) {
-    parts.push(`findings-gate is inconclusive (${listReasons(session.gateInconclusive)})`);
+    // from the gaps of a scan that ran; a scan that crashed (no concerns) has only its error
+    const reasons =
+      named || !session.gateConcerns ? session.gateInconclusive : findingsGateGaps(session, true);
+    counted ||= reasons.join("\n") !== session.gateInconclusive.join("\n");
+    parts.push(`findings-gate is inconclusive (${listReasons(reasons)})`);
   }
   if (policy?.verdict === "inconclusive") {
-    parts.push(`policy-gate is inconclusive (${listReasons(policyInconclusiveReasons(policy))})`);
+    counted ||= !named && policy.inconclusive.some((o) => o.rule_id !== POLICY_GATE_UNEVALUATED);
+    parts.push(
+      `policy-gate is inconclusive (${listReasons(policyInconclusiveReasons(policy, named))})`,
+    );
   }
   // the org's required controls are not part of either gate's own record: when the Cloud's
   // policy never arrived they were judged as an empty list, which is not a pass either
   if (cloudScopeNotice()) {
     parts.push("the org's Cloud policy (required controls, approved rules) was not applied");
   }
-  if (parts.length === 0) return undefined;
-  const message = `block_on_inconclusive: ${parts.join("; ")}. An inconclusive gate is not a pass.`;
-  return redactSecrets(message);
+  return { parts, counted };
 }
 
 /**

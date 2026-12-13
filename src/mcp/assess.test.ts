@@ -284,6 +284,30 @@ describe("renderAssessmentMarkdown", () => {
     }
   });
 
+  it("counts only: a planned-name coverage gap names no resource", () => {
+    const outcomes: ScannerOutcome[] = [
+      {
+        source: "native" as ScannerOutcome["source"],
+        ran: true,
+        concerns: [],
+        partial: [
+          {
+            check: "plan-names-unplaced",
+            reason:
+              "the supplied plan gives 1 resource a name that breaks a naming rule, but it could not be placed in source (`azurerm_storage_account.audit`)",
+          },
+        ],
+      },
+    ];
+    const s = assess([concern("high")], undefined, outcomes);
+    expect(renderAssessmentMarkdown(s)).toContain("azurerm_storage_account.audit");
+    const counts = renderAssessmentMarkdown(s, { countsOnly: { note: "Counted, not listed." } });
+    expect(counts).not.toContain("azurerm_storage_account.audit");
+    expect(counts).toContain(
+      "> - `plan-names-unplaced` — the supplied plan gives resources a name that breaks a naming rule",
+    );
+  });
+
   it("renders a zero-count banner with no top-risk section when there are no concerns", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).toContain("[!NOTE]");
