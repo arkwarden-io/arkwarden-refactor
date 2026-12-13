@@ -131,7 +131,7 @@ Env vars: `OPENCODE_API_KEY`.
 | `opencode/kimi-k2` | Kimi K2 | `opencode/kimi-k3` | — |
 | `opencode/minimax-m3` | MiniMax M3 | `opencode/minimax-m3` | — |
 | `opencode/minimax-m2.5` | MiniMax M2.5 | `opencode/minimax-m2.5` | — |
-| `opencode/gpt-5-nano` | GPT Nano | `opencode/gpt-5-nano` | — |
+| `opencode/gpt-5-nano` | GPT Nano | `opencode/gpt-5-nano` | deprecated — resolves via `opencode/gpt-luna` |
 | `opencode/mimo-v2-pro-free` | MiMo V2 Pro | `opencode/mimo-v2-pro-free` | free — no API key required; deprecated — resolves via `opencode/big-pickle` |
 | `opencode/minimax-m2.5-free` | MiniMax M2.5 | `opencode/minimax-m2.5-free` | free — no API key required; hidden — left out of auto-select and the pickers; an explicit request still resolves; deprecated — resolves via `opencode/big-pickle` |
 
