@@ -23,6 +23,7 @@ import {
 } from "#app/mcp/terraform/suppressionReview";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
 import type { GateBase } from "#app/utils/config/gateBaseRef";
 
 /**
@@ -177,6 +178,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   resetTreeTrust();
   rmSync(dir, { recursive: true, force: true });
   rmSync(tmp, { recursive: true, force: true });
@@ -497,5 +499,33 @@ describe.skipIf(!canSymlink)("links in the pull request's checkout", () => {
     expect(result?.addedSkips).toContain("main.tf:1");
     expect(result?.reraised.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_20"]);
     expect(read(dir, "real/bucket.txt")).toBe(skipped);
+  });
+});
+
+describe("the log of a run that counts findings without naming them", () => {
+  const logged = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+
+  it("counts the skip comments this pull request adds without naming where they are", async () => {
+    repo({ "main.tf": BUCKET }, { "main.tf": `# checkov:skip=CKV_AWS_20: fine\n${BUCKET}` });
+    const warning = vi.spyOn(log, "warning");
+    const scan = vi.fn(async (cwd: string) => fakeScan(cwd));
+    const result = await reviewScannerSuppressions(dir, fakeScan(dir), {}, tmp, {
+      scan,
+      base: BASE,
+      countsOnly: true,
+    });
+    // the review itself is unchanged: the site is recorded, the finding raised again
+    expect(result?.addedSkips).toEqual(["main.tf:1"]);
+    expect(result?.reraised.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_20"]);
+    expect(logged(warning)).toContain("adds 1 scanner skip comment(s)");
+    expect(logged(warning)).not.toContain("main.tf");
+  });
+
+  it("names them on a run that may", async () => {
+    repo({ "main.tf": BUCKET }, { "main.tf": `# checkov:skip=CKV_AWS_20: fine\n${BUCKET}` });
+    const warning = vi.spyOn(log, "warning");
+    await review();
+    expect(logged(warning)).toContain("main.tf:1");
   });
 });

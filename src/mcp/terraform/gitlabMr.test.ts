@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASELINE_FILENAME, loadBaselineWithMetaForRun } from "#app/mcp/terraform/baseline";
 import { inlineAcceptedForRun, suppressConcerns } from "#app/mcp/terraform/suppressions";
 import type { Concern } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
 import { gateBase } from "#app/utils/config/gateBaseRef";
 
@@ -61,6 +62,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -114,6 +116,30 @@ describe("waivers on a GitLab merge request pipeline", () => {
     expect(
       accepted?.({ file: "main.tf", line: 1, rule: "CKV_AWS_20", tool: "checkov" } as never),
     ).toBe(false);
+  });
+
+  it("says it ignores a skip the merge request wrote without naming it when the log counts findings", () => {
+    mrPipeline();
+    const warning = vi.spyOn(log, "warning");
+    const out = suppressConcerns(
+      [concern("main.tf", 2)],
+      dir,
+      undefined,
+      inlineAcceptedForRun(dir, { countsOnly: true }),
+    );
+    expect(out[0]?.suppression).toBeUndefined();
+    const logged = warning.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+    expect(logged).toContain("ignoring an inline suppression this pull request wrote");
+    expect(logged).not.toContain("CKV_AWS_20");
+    expect(logged).not.toContain("main.tf");
+  });
+
+  it("names the skip it ignores when the log may name findings", () => {
+    mrPipeline();
+    const warning = vi.spyOn(log, "warning");
+    suppressConcerns([concern("main.tf", 2)], dir, undefined, inlineAcceptedForRun(dir));
+    const logged = warning.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+    expect(logged).toContain('"checkov:CKV_AWS_20" at main.tf:1');
   });
 
   it("leaves a branch pipeline alone", () => {

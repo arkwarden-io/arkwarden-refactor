@@ -71,11 +71,6 @@ const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
 export interface GateScanContext extends ScanContext {
   payload: ScanPayload & Pick<ScanConfig, "scanScope" | "severityThreshold">;
   suppliedPlan?: () => PlanFile | undefined;
-  /**
-   * The run's log counts findings without naming them (a public repository): the gaps the scan
-   * logs are then the `counted` ones.
-   */
-  countsOnly?: boolean;
 }
 
 /**
@@ -150,7 +145,7 @@ async function gateScanOf(
     (o) => {
       outcomes = o;
     },
-    inlineAcceptedForRun(cwd),
+    inlineAcceptedForRun(cwd, { countsOnly: ctx.countsOnly }),
     true,
   );
   const failures = initFailures(cwd);
@@ -219,6 +214,7 @@ async function scanTree(
         scanned,
         await reviewScannerSuppressions(cwd, scanned, options, ctx.tmpdir, {
           scan: scanners.runScannersCached,
+          countsOnly: ctx.countsOnly,
         }),
       )
     : scanned;

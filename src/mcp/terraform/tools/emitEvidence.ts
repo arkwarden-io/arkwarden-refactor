@@ -26,6 +26,7 @@ import {
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
+import { scanContextOf } from "#app/utils/run/findingDetails";
 
 const TerraformEmitEvidenceParams = type({
   "output_path?": type.string.describe(
@@ -67,7 +68,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         );
       }
       const { cwd, open, scorecard, crosswalk, outcomes, omittedBelowThreshold } =
-        await runAssessmentPipeline(ctx, threshold, () => suppliedPlanFor(ctx));
+        await runAssessmentPipeline(scanContextOf(ctx), threshold, () => suppliedPlanFor(ctx));
 
       // refactor statement (omitted on a non-refactor run): the recorded keys-free
       // equivalence proof + adopted-module provenance + the proposed-unproven marker.

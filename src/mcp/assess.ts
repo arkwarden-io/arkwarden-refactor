@@ -812,6 +812,7 @@ export async function runAssessmentPipeline(
     scannedOutcomes,
     scanOptions,
     ctx.tmpdir,
+    { countsOnly: ctx.countsOnly },
   );
   const outcomes = applySuppressionReview(scannedOutcomes, suppressionReview);
   // Re-check the scope against what ACTUALLY ran: a language whose only covering
@@ -834,7 +835,12 @@ export async function runAssessmentPipeline(
   // stays the full annotated set the Cloud report carries.
   // On a pull request build the waivers come from the target branch, never from the tree the PR
   // wrote: the `suppressions:` policy and the inline skips alike.
-  const concerns = suppressConcerns(scanned, cwd, undefined, inlineAcceptedForRun(cwd));
+  const concerns = suppressConcerns(
+    scanned,
+    cwd,
+    undefined,
+    inlineAcceptedForRun(cwd, { countsOnly: ctx.countsOnly }),
+  );
   const open = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.filter((c) => c.suppression);
 

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,6 +11,7 @@ vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
 
 import { type GateScanContext, runGateScan, type ScanScanners } from "#app/mcp/terraform/gateScan";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
 import { parseToolSelection } from "#app/utils/config/toolSelection";
 
 const tempDirs: string[] = [];
@@ -26,6 +28,7 @@ function makeDir(files: Record<string, string> = {}): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -111,5 +114,56 @@ describe("runGateScan", () => {
 
     expect(await runGateScan(makeCtx(cwd), scanners)).toBeUndefined();
     expect(scanners.runScannersCached).not.toHaveBeenCalled();
+  });
+});
+
+describe("the gate scan's log on a run that counts findings without naming them", () => {
+  /** A merge request whose head adds an inline skip and a scanner skip comment over `main`. */
+  function mergeRequest(): string {
+    const cwd = makeDir({ "main.tf": TF });
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "ignore"] });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("checkout", "-q", "-b", "feature");
+    writeFileSync(
+      join(cwd, "main.tf"),
+      `# arkwarden:ignore:AVD-AWS-0001: accepted risk\n# checkov:skip=CKV_AWS_20: fine\n${TF}`,
+    );
+    git("commit", "-q", "-am", "mr");
+    vi.stubEnv("GITLAB_CI", "true");
+    vi.stubEnv("CI_PIPELINE_SOURCE", "merge_request_event");
+    vi.stubEnv("CI_MERGE_REQUEST_IID", "22");
+    vi.stubEnv("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "feature");
+    vi.stubEnv("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "main");
+    return cwd;
+  }
+  const logged = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+
+  it("names no rule, file or line of the suppressions the change adds", async () => {
+    const cwd = mergeRequest();
+    const warning = vi.spyOn(log, "warning");
+    const c = concern("AVD-AWS-0001", "main.tf", "high");
+    const gate = await runGateScan({ ...makeCtx(cwd), countsOnly: true }, fakeScanners([c]));
+    // the gate is the same: the change's own waiver does not apply
+    expect(gate?.[0]?.suppression).toBeUndefined();
+    const text = logged(warning);
+    expect(text).toContain("ignoring an inline suppression this pull request wrote");
+    expect(text).toContain("adds 1 scanner skip comment(s)");
+    expect(text).not.toContain("AVD-AWS-0001");
+    expect(text).not.toContain("main.tf");
+  });
+
+  it("names them when the run's log may", async () => {
+    const cwd = mergeRequest();
+    const warning = vi.spyOn(log, "warning");
+    await runGateScan(makeCtx(cwd), fakeScanners([concern("AVD-AWS-0001", "main.tf", "high")]));
+    expect(logged(warning)).toContain("main.tf:");
   });
 });

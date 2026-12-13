@@ -8,6 +8,7 @@ import {
   emitPolicyAnnotations,
   findingDetailsShown,
   resolveRepositoryVisibility,
+  scanContextOf,
   visibilityFromEvent,
 } from "#app/utils/run/findingDetails";
 
@@ -109,6 +110,27 @@ describe("decideFindingDetails", () => {
     expect(findingDetailsShown({})).toBe(false);
     expect(findingDetailsShown(stateFor("private", "counts"))).toBe(true);
     expect(findingDetailsShown(stateFor("public", "counts"))).toBe(false);
+  });
+});
+
+describe("scanContextOf", () => {
+  const ctx = (toolState: Partial<ToolState>) => ({
+    payload: { cwd: "/w" } as never,
+    tmpdir: "/t",
+    toolState,
+    other: "not handed on",
+  });
+
+  it("tells the scan pipeline its log counts findings unless the run may name them", () => {
+    expect(scanContextOf(ctx({}))).toEqual({
+      payload: { cwd: "/w" },
+      tmpdir: "/t",
+      countsOnly: true,
+    });
+    expect(scanContextOf(ctx(stateFor("public", "counts"))).countsOnly).toBe(true);
+    expect(scanContextOf(ctx(stateFor(undefined, "counts"))).countsOnly).toBe(true);
+    expect(scanContextOf(ctx(stateFor("private", "counts"))).countsOnly).toBe(false);
+    expect(scanContextOf(ctx(stateFor("public", "full"))).countsOnly).toBe(false);
   });
 });
 

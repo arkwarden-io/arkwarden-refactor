@@ -12,6 +12,7 @@ import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import { runAssessmentPipeline, type Severity } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
+import { scanContextOf } from "#app/utils/run/findingDetails";
 
 const TerraformEmitOscalParams = type({
   "output_path?": type.string.describe(
@@ -36,8 +37,10 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
       // the operator's threshold only: a threshold the model picks could drop real findings from an
       // artefact that is signed or committed as evidence
       const threshold: Severity = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
-      const { cwd, scorecard, crosswalk } = await runAssessmentPipeline(ctx, threshold, () =>
-        suppliedPlanFor(ctx),
+      const { cwd, scorecard, crosswalk } = await runAssessmentPipeline(
+        scanContextOf(ctx),
+        threshold,
+        () => suppliedPlanFor(ctx),
       );
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as

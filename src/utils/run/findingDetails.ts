@@ -20,6 +20,7 @@ import {
   type FindingDetails,
   parseVisibility,
   type RepositoryVisibility,
+  type ScanContext,
   showsFindingDetails,
 } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
@@ -88,6 +89,20 @@ export function decideFindingDetails(
 /** Whether this run's annotations, job summary and log may name findings. */
 export function findingDetailsShown(toolState: Pick<ToolState, "findingDetails">): boolean {
   return toolState.findingDetails === true;
+}
+
+/**
+ * The context a tool hands the read-only scan pipeline (`runAssessmentPipeline`): the run's
+ * workspace and settings, and whether the pipeline's log may name findings.
+ */
+export function scanContextOf(
+  ctx: ScanContext & { toolState: Pick<ToolState, "findingDetails"> },
+): ScanContext {
+  return {
+    payload: ctx.payload,
+    tmpdir: ctx.tmpdir,
+    countsOnly: !findingDetailsShown(ctx.toolState),
+  };
 }
 
 /**

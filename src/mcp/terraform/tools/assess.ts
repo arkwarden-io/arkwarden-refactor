@@ -11,7 +11,11 @@ import {
   type Severity,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { COUNTS_ONLY_NOTE, findingDetailsShown } from "#app/utils/run/findingDetails";
+import {
+  COUNTS_ONLY_NOTE,
+  findingDetailsShown,
+  scanContextOf,
+} from "#app/utils/run/findingDetails";
 
 /** `terraform_assess`, over the read-only pipeline in `mcp/assess.ts`. */
 
@@ -42,7 +46,7 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
       const { cwd, selection, languageScope, outcomes, concerns, scorecard, delta } =
-        await runAssessmentPipeline(ctx, threshold, () => suppliedPlanFor(ctx));
+        await runAssessmentPipeline(scanContextOf(ctx), threshold, () => suppliedPlanFor(ctx));
       // a mistyped iac_languages token is silently ignored otherwise — surface it
       // like a mistyped tools_enabled token so the operator knows their scope
       // narrowing didn't take.
