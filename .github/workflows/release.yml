@@ -416,7 +416,7 @@ jobs:
           gh release upload "$TAG_NAME" \
             arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json \
             --clobber
-      # Consumers pin `arkwarden-io/arkwarden-refactor@v0.1` (the minor float; `@v0`
+      # Consumers pin `arkwarden-io/arkwarden-refactor@v0.2` (the minor float; `@v0`
       # also exists), so those float tags must follow the newest exact version tag
       # in their line. Last step on purpose: only move them once npm and the Release
       # are both good.

@@ -108,7 +108,7 @@ jobs:
           fi
 
       - name: ArkWarden self-heal (RefreshRemediation)
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           # Vetted, Action-owned sweep: finds open remediation PRs, re-derives the
           # ones whose base moved OR whose CI is red, re-proves green or escalates.

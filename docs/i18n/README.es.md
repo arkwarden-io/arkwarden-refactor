@@ -58,7 +58,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: remediate
           severity_threshold: medium # actuar solo en concerns medium+
@@ -79,7 +79,7 @@ ArkWarden lee `GH_TOKEN`, no `GITHUB_TOKEN`. Sin `GH_TOKEN` (y sin la GitHub App
 
 **Repositorios públicos:** las anotaciones, el resumen del job y el log por defecto solo nombran los hallazgos que introdujo un pull request, que su diff ya muestra, y cuentan el resto sin nombrar regla, archivo ni recurso. Los repositorios privados e internos reciben todo el detalle; `details: full` los lista también en un repositorio público y `details: counts` los cuenta también en uno privado (por defecto: `details: auto`). Los outputs `findings-*`, el gate, el archivo SARIF y el informe de Cloud no cambian.
 
-> **Versionado:** usa siempre una etiqueta, nunca `@main`. `@v0.1` es el float de minor — recibe parches (0.1.0 → 0.1.1) pero nunca cruza un cambio incompatible: antes de 1.0 un cambio incompatible incrementa la minor, por lo que `@v0` sería el float equivocado. Detalles: [Versioning and pinning](../../README.md#versioning-and-pinning).
+> **Versionado:** usa siempre una etiqueta, nunca `@main`. `@v0.2` es el float de minor — recibe parches (0.2.0 → 0.2.1) pero nunca cruza un cambio incompatible: antes de 1.0 un cambio incompatible incrementa la minor, por lo que `@v0` sería el float equivocado. Detalles: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 > **Workflows listos para usar:** [`examples/`](../../examples/) tiene workflows para copiar y pegar — [remediation](../../examples/remediate.yml) programada, [refactors que preservan el comportamiento](../../examples/refactor.yml), [fixes por comentario](../../examples/comment-fix.yml) y la [configuración completa de SARIF + plan-gate + policy](../../examples/remediate-advanced.yml).
 

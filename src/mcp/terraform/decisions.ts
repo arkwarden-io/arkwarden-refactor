@@ -549,7 +549,7 @@ export function preventiveControlFor(
         snippet: [
           "# .github/workflows/arkwarden-pr-gate.yml",
           "- id: assess",
-          "  uses: arkwarden-io/arkwarden-refactor@v0.1",
+          "  uses: arkwarden-io/arkwarden-refactor@v0.2",
           "  with:",
           "    mode: assess",
           "- if: steps.assess.outputs.findings-gate != 'pass'",

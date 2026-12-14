@@ -12,7 +12,7 @@ Conventional-Commit prefixes DERIVE the version — merging the release PR on `m
 cuts the tag, publishes to npm via OIDC trusted publishing, and moves the `vN` /
 `vN.M` float tags. Never hand-edit `version` in package.json, `CHANGELOG.md` or
 `.release-please-manifest.json`; release-please owns all three. Consumers pin
-`@v0.1` (the MINOR float; a `v0` float exists too) — pre-1.0 a breaking change bumps the minor, so `@v0`
+`@v0.2` (the MINOR float; a `v0` float exists too) — pre-1.0 a breaking change bumps the minor, so `@v0`
 would drag them across breaking changes. The dogfood workflow runs the Action as `uses: ./`
 (the checked-out commit), never `@main`. The release's `build` job (install, build, SBOM, pack) has
 read-only scopes; only `publish` holds the OIDC capability and it runs no install or build.

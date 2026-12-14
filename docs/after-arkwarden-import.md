@@ -3,7 +3,7 @@
 # After ArkWarden Import (opt-in)
 
 > **Not in a release yet.** The `import_branch`, `import_pr` and `import_stage` inputs exist on `main` only
-> (the latest release is v0.1.4). On `@v0.1` GitHub warns `Unexpected input(s)` and the Action ignores them.
+> (the latest release is v0.2.6). On `@v0.2` GitHub warns `Unexpected input(s)` and the Action ignores them.
 > Wait for the release that lists them in [`CHANGELOG.md`](../CHANGELOG.md).
 
 ArkWarden Import and ArkWarden Refactor are separate products, and Refactor needs nothing from Import. If you

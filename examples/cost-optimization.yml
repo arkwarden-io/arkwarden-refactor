@@ -85,7 +85,7 @@ jobs:
 
       - name: Run ArkWarden
         id: arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: costoptimization
           max_prs: ${{ inputs.max_prs || '1' }}

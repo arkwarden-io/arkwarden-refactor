@@ -86,7 +86,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -138,7 +138,7 @@ ArkWarden only runs it when you name it. Install it and name it in `tools_enable
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
           tflint_version: v0.66.0
-      - uses: arkwarden-io/arkwarden-refactor@v0.1
+      - uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: remediate
           tools_enabled: +tflint # without this line tflint is installed but never run
@@ -524,21 +524,21 @@ decides both the changelog section and the version bump. See
 Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
 
 ```yaml
-- uses: arkwarden-io/arkwarden-refactor@v0.1 # recommended
+- uses: arkwarden-io/arkwarden-refactor@v0.2 # recommended
 ```
 
-Every release adds an exact tag (such as `v0.1.4`) and moves two float tags, `v0` and the minor tag
-(`v0.1`). You can also pin a commit SHA. Which one you pick is a real trade-off:
+Every release adds an exact tag (such as `v0.2.6`) and moves two float tags, `v0` and the minor tag
+(`v0.2`). You can also pin a commit SHA. Which one you pick is a real trade-off:
 
 | Pin        | Example                | Picks up                          | Use when                                        |
 | ---------- | ---------------------- | --------------------------------- | ----------------------------------------------- |
-| Minor      | `@v0.1`                | patches only (0.1.4 → 0.1.5)      | **Default.** Fixes without surprises.           |
+| Minor      | `@v0.2`                | patches only (0.2.6 → 0.2.7)      | **Default.** Fixes without surprises.           |
 | Major      | `@v0`                  | every 0.x release                 | After 1.0. Before 1.0 a breaking change bumps the minor, so `@v0` can break you. |
-| Exact      | `@v0.1.4`              | nothing — frozen                  | You bump deliberately, without a bot.           |
-| Commit SHA | `@a1b2c3d… # v0.1.4`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
+| Exact      | `@v0.2.6`              | nothing — frozen                  | You bump deliberately, without a bot.           |
+| Commit SHA | `@a1b2c3d… # v0.2.6`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
 
 ```yaml
-- uses: arkwarden-io/arkwarden-refactor@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.1.4
+- uses: arkwarden-io/arkwarden-refactor@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.2.6
 ```
 
 Dependabot and Renovate both understand this form and will raise a PR that rewrites the SHA and the
@@ -546,9 +546,9 @@ comment together — so a SHA pin costs you nothing in upkeep but does mean you 
 you merge that PR.
 
 **Documentation on `main` can run ahead of the latest release.** These inputs are in `main` but in no
-release yet (the latest is v0.1.4): `import_branch`, `import_pr` and `import_stage`, and the
+release yet (the latest is v0.2.6): `import_branch`, `import_pr` and `import_stage`, and the
 [After ArkWarden Import](docs/after-arkwarden-import.md) guide and
-[`examples/refactor-after-import.yml`](examples/refactor-after-import.yml) that use them. On `@v0.1`
+[`examples/refactor-after-import.yml`](examples/refactor-after-import.yml) that use them. On `@v0.2`
 GitHub warns `Unexpected input(s) 'import_branch'…` and the Action ignores them. Wait for the release
 that lists them in [`CHANGELOG.md`](CHANGELOG.md). Read the changelog before you move to a new minor
 version.

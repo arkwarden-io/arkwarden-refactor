@@ -74,7 +74,7 @@ jobs:
           fi
 
       - name: ArkWarden refresh sweep
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: RefreshRemediation
           max_prs: ${{ inputs.max_prs || '5' }}

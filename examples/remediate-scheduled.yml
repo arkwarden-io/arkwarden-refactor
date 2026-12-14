@@ -77,7 +77,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Remediate (bounded batch)
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate
@@ -129,7 +129,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Refresh open remediation PRs + dashboard
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           # RefreshRemediation: re-derive stale PRs on the current base, close the
