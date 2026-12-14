@@ -679,6 +679,28 @@ describe("writer", () => {
     expect(calls[3]?.body).toEqual({ title: "Draft: New" });
   });
 
+  it("a title-only update keeps the draft state the merge request has", async () => {
+    const draft = client({
+      [`PUT ${MR}`]: { iid: 22 },
+      [`GET ${MR}`]: { ...MR_BODY, title: "Draft: Open the bucket" },
+    });
+    await draft.client.updatePullRequest(22, { title: "New" });
+    expect(draft.calls.at(-1)?.body).toEqual({ title: "Draft: New" });
+    const ready = client({
+      [`PUT ${MR}`]: { iid: 22 },
+      [`GET ${MR}`]: { ...MR_BODY, title: "Open the bucket" },
+    });
+    await ready.client.updatePullRequest(22, { title: "New" });
+    expect(ready.calls.at(-1)?.body).toEqual({ title: "New" });
+  });
+
+  it("reads a merge request with a missing project id as a fork", async () => {
+    const { client: c } = client({
+      [`GET ${MR}`]: { ...MR_BODY, source_project_id: undefined, target_project_id: undefined },
+    });
+    await expect(c.getPullRequest(22)).resolves.toMatchObject({ isFork: true });
+  });
+
   it("adds labels with add_labels and returns the labels the response lists", async () => {
     const { client: c, calls } = client({
       [`PUT ${MR}`]: { iid: 22, labels: ["bug", "needs-human"] },

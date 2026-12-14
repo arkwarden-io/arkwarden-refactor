@@ -157,7 +157,12 @@ export class GitLabClient implements GitHostClient, GitHostWriter {
       baseRef: str(mr.target_branch),
       headRef: str(mr.source_branch),
       headSha: optStr(rec(mr.diff_refs).head_sha) ?? optStr(mr.sha),
-      isFork: mr.source_project_id !== mr.target_project_id,
+      // not a fork only when both ids are there and agree: a missing id reads as a fork
+      isFork: !(
+        mr.source_project_id !== undefined &&
+        mr.source_project_id !== null &&
+        mr.source_project_id === mr.target_project_id
+      ),
       labels: arr(mr.labels)
         .map((label) => (typeof label === "string" ? label : str(rec(label).name)))
         .filter((name) => name !== ""),
@@ -341,7 +346,9 @@ export class GitLabClient implements GitHostClient, GitHostWriter {
         update.title ?? str(rec((await this.request("GET", this.mrPath(number, ""))).json).title);
       payload.title = draftTitle(title, update.draft);
     } else if (update.title !== undefined) {
-      payload.title = update.title;
+      // a new title keeps the draft state the merge request has: the prefix is part of the title
+      const current = str(rec((await this.request("GET", this.mrPath(number, ""))).json).title);
+      payload.title = draftTitle(update.title, DRAFT_PREFIX.test(current));
     }
     if (update.body !== undefined) payload.description = cap(inert(update.body));
     if (update.state !== undefined) {
