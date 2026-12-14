@@ -494,7 +494,8 @@ describe("a module reached through another module", () => {
 });
 
 describe("planFixes at scale", () => {
-  it("handles 20,000 findings through 2,000 module calls in under a second", () => {
+  // a wall-clock ceiling: a loaded runner can miss it once, a quadratic regression misses it every time
+  it("handles 20,000 findings through 2,000 module calls in under a second", { retry: 2 }, () => {
     const modules: FixModuleCall[] = Array.from({ length: 2000 }, (_, i) => ({
       name: `m${i}`,
       file: "main.tf",

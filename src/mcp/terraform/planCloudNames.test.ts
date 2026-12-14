@@ -326,7 +326,8 @@ resource "azurerm_storage_account" "sa" {
     const other = badStorage({ after: { name: "st-Prod" }, sensitive: { admin_password: true } });
     expect(summary(STORAGE, plan(other))).toEqual([["arkwarden:name-invalid", "main.tf", 3]]);
   });
-  it("is linear in the number of instances of one name argument", () => {
+  // a wall-clock ceiling: a loaded runner can miss it once, a quadratic regression misses it every time
+  it("is linear in the number of instances of one name argument", { retry: 2 }, () => {
     const hcl = `resource "azurerm_storage_account" "logs" {
   count    = 40000
   location = "uksouth"
