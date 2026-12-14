@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
@@ -11,6 +13,7 @@ import {
   buildReviewReportBody,
   cyberEssentialsScore,
   derivePosture,
+  encodeReportBody,
   pullRequestNumber,
   reportToCloud,
 } from "#app/utils/cloud/cloudReport";
@@ -90,6 +93,11 @@ function stubFetch(status = 200): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async () => new Response("{}", { status }));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
+}
+
+/** The JSON a fetch call carried: the report goes out gzipped, so the body is bytes, not text. */
+function sentJson(init: RequestInit): any {
+  return JSON.parse(gunzipSync(init.body as Uint8Array).toString("utf8"));
 }
 
 afterEach(() => {
@@ -678,7 +686,7 @@ describe("reportToCloud", () => {
       Authorization: "Bearer akw_secret",
       "content-type": "application/json",
     });
-    const parsed = JSON.parse(init.body as string);
+    const parsed = sentJson(init);
     expect(parsed.findings).toHaveLength(1);
     expect(parsed.posture).toBe("action-required");
   });
@@ -705,7 +713,98 @@ describe("reportToCloud", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(init.body as string).posture).toBe("clean");
+    expect(sentJson(init).posture).toBe("clean");
+  });
+});
+
+/**
+ * The Cloud's host refuses a request body over 4.5 MB before the route runs, and a report
+ * for a large estate is past that as plain JSON, so the report is sent gzipped.
+ */
+describe("reportToCloud wire — gzip", () => {
+  const state = () => toolState({ lastScanConcerns: [concern()] });
+
+  it("sends the JSON gzipped, with the headers that say so, and it round-trips exactly", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    const st = state();
+
+    await reportToCloud({ toolState: st, repo: { owner: "o", name: "r" }, apiToken: "akw_x" });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({
+      "content-type": "application/json",
+      "content-encoding": "gzip",
+    });
+    const raw = init.body as Uint8Array;
+    // the gzip magic number: the bytes on the wire are compressed, not plain JSON
+    expect([raw[0], raw[1]]).toEqual([0x1f, 0x8b]);
+    const parsed = JSON.parse(gunzipSync(raw).toString("utf8"));
+    expect(parsed).toEqual(JSON.parse(JSON.stringify(buildReportBody(st))));
+    expect(parsed.findings).toHaveLength(1);
+  });
+
+  it("resends the same compressed bytes on a retry", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 502 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({ toolState: state(), repo: { owner: "o", name: "r" }, apiToken: "akw_x" });
+
+    const bodies = fetchMock.mock.calls.map((c) => (c[1] as RequestInit).body as Uint8Array);
+    expect(bodies).toHaveLength(2);
+    expect(Buffer.from(bodies[1] as Uint8Array).equals(Buffer.from(bodies[0] as Uint8Array))).toBe(
+      true,
+    );
+  });
+
+  it("refuses a body that is still over 4 MB gzipped, naming its size, and sends nothing", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    // incompressible text, at the per-field caps, across the findings cap
+    const noise = (n: number) => randomBytes(n).toString("base64").slice(0, 2000);
+    const many = Array.from({ length: 2000 }, (_, i) =>
+      concern({
+        id: `id${i}`,
+        evidence: noise(1600),
+        remediation_hint: noise(1600),
+        location: { file: noise(300), line: i + 1 },
+      }),
+    );
+
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: many }),
+      repo: { owner: "o", name: "r" },
+      apiToken: "akw_x",
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /cloud report not sent: the report is \d+ bytes gzipped, against at most 4000000/,
+      ),
+    );
+  });
+
+  it("refuses JSON over 16,000,000 bytes before compressing it, naming the size", () => {
+    const huge = { text: "a".repeat(16_000_001) };
+    expect(() => encodeReportBody(huge)).toThrow(/\d+ bytes of JSON, against at most 16000000/);
+    expect(() => encodeReportBody({ text: "a".repeat(1000) })).not.toThrow();
+  });
+
+  it("surfaces a 413 from the Cloud as an error that names the size, without retrying", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch(413);
+
+    await reportToCloud({ toolState: state(), repo: { owner: "o", name: "r" }, apiToken: "akw_x" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringMatching(/cloud report rejected \(413\): .*too large.*\d+ bytes gzipped/),
+    );
   });
 });
 
@@ -955,9 +1054,7 @@ describe("review runs — PR-scoped report", () => {
       repo: { owner: "acme", name: "infra" },
       apiToken: "akw_x",
     });
-    const posted = JSON.parse(
-      String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body),
-    );
+    const posted = sentJson(fetchMock.mock.calls[0]?.[1] as RequestInit);
     expect(posted.run.model).toBe("openai/gpt-6-sol");
   });
 
@@ -971,7 +1068,7 @@ describe("review runs — PR-scoped report", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const sent = JSON.parse(String(init.body));
+    const sent = sentJson(init);
     expect(sent.run.mode).toBe("terraformcodereview");
     expect(sent.run.review.introduced).toBe(2);
     expect(sent.findings).toEqual([]);
