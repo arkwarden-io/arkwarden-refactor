@@ -20,13 +20,13 @@ import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
 import { DEFAULT_ALLOWED_PATHS, VENDORED_MODULE_PATHS } from "#app/mcp/guardrails/paths";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
-import { count } from "#app/mcp/terraform/prose";
 import {
   type ApplyEdit,
   applyEdits,
   planApply,
   type SkippedSuggestion,
 } from "#app/phases/applyPlan";
+import { count } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import { hasWriteRole } from "#app/utils/github/repositoryRole";

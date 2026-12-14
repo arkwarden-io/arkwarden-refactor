@@ -1,7 +1,6 @@
 import { basename } from "node:path";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
-import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -16,14 +15,18 @@ import {
 } from "#app/mcp/terraform/evidence";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { collectWorkspaceProvenance } from "#app/mcp/terraform/refactor/provenance";
-import { treeHash } from "#app/mcp/terraform/scannerCache";
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import { probedToolVersions } from "#app/mcp/terraform/toolchainIntegrity";
-import type { Severity } from "#app/mcp/terraform/types";
+import {
+  probedToolVersions,
+  runAssessmentPipeline,
+  type Severity,
+  treeHash,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
+import { scanContextOf } from "#app/utils/run/findingDetails";
 
 const TerraformEmitEvidenceParams = type({
   "output_path?": type.string.describe(
@@ -65,7 +68,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         );
       }
       const { cwd, open, scorecard, crosswalk, outcomes, omittedBelowThreshold } =
-        await runAssessmentPipeline(ctx, threshold, () => suppliedPlanFor(ctx));
+        await runAssessmentPipeline(scanContextOf(ctx), threshold, () => suppliedPlanFor(ctx));
 
       // refactor statement (omitted on a non-refactor run): the recorded keys-free
       // equivalence proof + adopted-module provenance + the proposed-unproven marker.

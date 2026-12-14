@@ -1,16 +1,17 @@
 import { parse as parseYaml } from "yaml";
-import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
-import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";
-import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
-import { collectNativeSkips } from "#app/mcp/terraform/suppressions";
-import { CANONICAL_CLASSES } from "#app/mcp/terraform/taxonomy";
+import { type SkipFileRead, siteOf } from "#app/mcp/terraform/verifySites";
 import {
+  blockAddress,
+  CANONICAL_CLASSES,
   type Concern,
   canonicalTrivyRule,
+  collectNativeSkips,
   concernKeyOf,
+  declaredAddresses,
+  type ExternalFixProof,
+  parseBlocks,
   type ScannerSkips,
-} from "#app/mcp/terraform/types";
-import { type SkipFileRead, siteOf } from "#app/mcp/terraform/verifySites";
+} from "#app/scan/index";
 
 /**
  * What proves a fix to an ingested cloud finding, after the fix.

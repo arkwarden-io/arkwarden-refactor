@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PRODUCT_NAME } from "#app/brand";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
+import { compareText } from "#app/mcp/terraform/text";
 import {
   type Autonomy,
   type BlastTier,
@@ -32,7 +33,7 @@ function sortGroups(groups: ConcernGroup[]): ConcernGroup[] {
   return groups.sort((a, b) => {
     const sev = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
     if (sev !== 0) return sev;
-    return a.id.localeCompare(b.id);
+    return compareText(a.id, b.id);
   });
 }
 
@@ -606,5 +607,5 @@ export function clusterByLocation(concerns: Concern[]): LocationCluster[] {
       sources,
     });
   }
-  return clusters.sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
+  return clusters.sort((a, b) => compareText(a.file, b.file) || (a.line ?? 0) - (b.line ?? 0));
 }

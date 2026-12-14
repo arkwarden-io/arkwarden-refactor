@@ -47,11 +47,17 @@
  */
 
 import { posix } from "node:path";
-import { matchBraceBody, parseBlocks, topLevelEntries } from "#app/mcp/terraform/hcl";
-import { moduleHops, normaliseAddress, stripIndices } from "#app/mcp/terraform/refactor/addresses";
 import { type Expr, parseExpression, type Step } from "#app/mcp/terraform/refactor/expressions";
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import {
+  matchBraceBody,
+  moduleHops,
+  normaliseAddress,
+  parseBlocks,
+  type SourceFile,
+  stripIndices,
+  topLevelEntries,
+} from "#app/scan/index";
 
 interface ValueSubstitution {
   /** the root module the resource belongs to. */

@@ -9,28 +9,28 @@ import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
 import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import {
-  DEFAULT_MIN_RELEASE_AGE_DAYS,
-  DEFAULT_RELEASE_POLICY,
-  type ReleasePolicy,
-} from "#app/mcp/terraform/releaseHold";
-import { log } from "#app/utils/cli";
-import type { RepoSettings } from "#app/utils/cloud/runContext";
-import { loadArkwardenConfig } from "#app/utils/config/arkwardenConfig";
-import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
-  unreadableGateConfigReason,
-} from "#app/utils/config/baseRefConfig";
-import { gateBase } from "#app/utils/config/gateBaseRef";
-import { parseBooleanInput, parseEnumInput, parseGlobList } from "#app/utils/config/inputParsers";
-import { parseSeverityThreshold, resolveScanConfig } from "#app/utils/config/scanConfig";
-import {
+  DEFAULT_MIN_RELEASE_AGE_DAYS,
+  DEFAULT_RELEASE_POLICY,
+  FINDING_DETAILS,
+  gateBase,
   isOutsiderSteerableEvent,
+  loadArkwardenConfig,
+  parseBooleanInput,
+  parseEnumInput,
+  parseGlobList,
+  parseSeverityThreshold,
+  type ReleasePolicy,
+  readPullRequestEvent,
+  resolveScanConfig,
   triggererBelowWriteReason,
-} from "#app/utils/config/triggerTrust";
+  unreadableGateConfigReason,
+} from "#app/scan/index";
+import { log } from "#app/utils/cli";
+import type { RepoSettings } from "#app/utils/cloud/runContext";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
-import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
 import { parseRemediationCommand } from "#app/utils/github/remediationCommand";
 import { readTriggerText } from "#app/utils/github/triggerEvent";
 import {
@@ -55,6 +55,7 @@ import {
   withLanguageDirective,
   withRefactorSource,
 } from "#app/utils/prompt/promptDirectives";
+import { SHOW_FINDINGS_VALUES, type ShowFindings } from "#app/utils/run/findingsPresentation";
 import packageJson from "#package.json" with { type: "json" };
 
 // E12 split: the vetted mode standards and the engine-owned prompt directives
@@ -158,6 +159,10 @@ export const Inputs = type({
   "review_comment_limit?": type.string.or("undefined"),
   "required_controls?": type.string.or("undefined"),
   "block_on_inconclusive?": type.string.or("undefined"),
+  // which gate findings become annotations: auto (tidy modes only what the change
+  // introduced) | always | never. Presentation only; see findingsPresentation.ts.
+  "show_findings?": type.string.or("undefined"),
+  "details?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
   "module_catalogue?": type.string.or("undefined"),
@@ -296,6 +301,8 @@ function resolveNonPromptInputs() {
     review_comment_limit: core.getInput("review_comment_limit") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
     block_on_inconclusive: core.getInput("block_on_inconclusive") || undefined,
+    show_findings: core.getInput("show_findings") || undefined,
+    details: core.getInput("details") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
     module_catalogue: core.getInput("module_catalogue") || undefined,
@@ -808,6 +815,18 @@ export function resolvePayload(
     // failed (input > `.arkwarden.yml`; read from the base ref on a pull request). Unset
     // with gate settings that could not be read from a reviewed state, it blocks.
     blockOnInconclusive: scan.blockOnInconclusive,
+    // which gate findings become annotations (action input only). Unset is `auto`: a
+    // tidy mode annotates only what the change introduced. Outputs and gate unaffected.
+    showFindings: parseEnumInput<ShowFindings>(
+      "show_findings",
+      inputs.show_findings,
+      SHOW_FINDINGS_VALUES,
+    ),
+    // what the annotations, job summary and log show of the findings: auto (the default; counts
+    // on a public or unknown repository, the detail on a private or internal one), counts or
+    // full. Action-input only, never the repo file: a pull request must not be able to publish
+    // findings it can edit itself into showing.
+    details: parseEnumInput("details", inputs.details, FINDING_DETAILS) ?? "auto",
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
     gitleaks: scan.gitleaks,

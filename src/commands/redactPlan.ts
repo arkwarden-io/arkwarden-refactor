@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
-import { redactPlanJson } from "#app/mcp/terraform/planRedact";
+import { redactPlanJson } from "#app/scan/index";
 
 /**
  * `arkwarden-refactor redact-plan <plan.json> --out <redacted.json>` — the one step

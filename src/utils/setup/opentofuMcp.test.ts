@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseToolSelection } from "#app/utils/config/toolSelection";
+import { parseToolSelection } from "#app/scan/index";
 import { OPENTOFU_MCP_URL, resolveOpenTofuMcp } from "#app/utils/setup/opentofuMcp";
 
 describe("resolveOpenTofuMcp", () => {

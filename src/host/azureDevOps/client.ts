@@ -133,8 +133,9 @@ export class AzureDevOpsClient implements GitHostClient, GitHostWriter {
     const repo = await this.get(this.repoPath(""));
     return {
       defaultBranch: branchName(str(repo.defaultBranch)),
-      // Public projects are retired in Azure DevOps Services, so every repository is private.
-      isPrivate: true,
+      // The project's visibility: an organisation that already allowed public projects may still
+      // have them. One the response does not state is not taken for private.
+      isPrivate: ["private", "organization"].includes(str(rec(repo.project).visibility)),
     };
   }
 

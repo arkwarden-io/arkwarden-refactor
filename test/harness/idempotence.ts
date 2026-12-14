@@ -26,7 +26,7 @@
 
 import { findExtractionCandidates } from "#app/mcp/moduleExtraction";
 import { findConsolidationGroups } from "#app/mcp/terraform/consolidation";
-import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
+import { findNormalizationCandidates } from "#app/scan/index";
 import { readTree } from "./contract.ts";
 
 export interface Proposals {

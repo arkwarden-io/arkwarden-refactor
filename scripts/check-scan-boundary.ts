@@ -31,11 +31,27 @@
  * shrink: the check fails on an import not listed and on a listed one that no
  * longer exists.
  *
- * The scan's public API is `src/scan/index.ts` (a seed). The files listed in
- * `consumers` must reach scan code only through it, type-only imports included,
- * except for the domain-free helpers listed in `shared`. The check fails on:
- *   - a consumer import of a scan file that is neither the index nor shared,
- *   - a consumer that does not exist, or a shared file that is not scan code.
+ * The scan's public API is `src/scan/index.ts` (a seed). Every other `src/` file,
+ * tests included, and every `.ts` file under `test/` (the harnesses, evals and their
+ * helpers, read like tests) is agent code and reaches scan code only through it,
+ * type-only and dynamic imports, `vi.mock`, `vi.doMock` and `vi.importActual` included.
+ * A test of scan code is not agent code: one beside a scan file, as above, or one
+ * that imports no `src/` code outside the scan code (its fixtures aside), itself or
+ * through its helpers under `test/`, which under `test/` holds for a helper as well as
+ * a `.test.ts` file. A helper under `test/` that agent code imports is agent code. Agent
+ * code may still import two kinds of scan file directly: the domain-free helpers
+ * listed in `shared`, which both halves keep a copy of, and the generic sandbox
+ * listed in `sandbox`, which is to move to a package of its own. An agent test
+ * that has to mock a scan module itself, because scan code it runs calls the
+ * module too, is listed in `allowedAgentMocks` as `"<test> -> <scan file>"`: the
+ * entry lets the test name the file in `vi.mock`, `vi.doMock`, `vi.importActual`
+ * and an `importOriginal<typeof import(...)>` type, and nowhere else. The check
+ * fails on:
+ *   - an agent file's import of a scan file that is not the index, shared or
+ *     sandbox, and is not an allowed mock,
+ *   - an allowed mock that no longer exists (the list only shrinks),
+ *   - a shared or sandbox file that is not scan code,
+ *   - a shared or sandbox file no agent file imports (type-only imports and mocks count).
  *
  * The graph is esbuild's metafile, as in `check-entrypoint-imports.ts`: the scan
  * code is what the seeds reach at runtime. Only files under `src/` are nodes:
@@ -63,19 +79,23 @@ export interface ScanBoundaryConfig {
   allowedEdges: string[];
   /** `"<test of a scan file> -> <file outside the scan code>"`: the exceptions, which only shrink. */
   allowedTestEdges?: string[];
-  /** Files outside the scan code that must import it only through {@link SCAN_INDEX}. */
-  consumers?: string[];
-  /** Scan files a consumer may still import directly: domain-free helpers both halves use. */
+  /** Scan files agent code may still import directly: domain-free helpers both halves use. */
   shared?: string[];
+  /** Scan files agent code may still import directly: the generic sandbox, bound for a package. */
+  sandbox?: string[];
+  /**
+   * `"<agent test> -> <scan file>"`: an agent test that mocks a scan module itself rather than
+   * {@link SCAN_INDEX}. The exceptions, which only shrink.
+   */
+  allowedAgentMocks?: string[];
 }
 
 /** The scan's public API module. */
 export const SCAN_INDEX = "src/scan/index.ts";
 
 /**
- * Repo-relative file -> its source text: the scan files, their tests and the
- * files in `consumers`. A scan file whose text is absent is checked by its
- * runtime imports alone.
+ * Repo-relative file -> its source text: every `.ts` file under `src/` and `test/`.
+ * A scan file whose text is absent is checked by its runtime imports alone.
  */
 export type SourceTexts = Record<string, string | undefined>;
 
@@ -89,6 +109,8 @@ export interface ScanBoundaryResult {
   edges: string[];
   /** Every import of a scan file's test into code outside the scan code, sorted. */
   testEdges: string[];
+  /** The agent files whose imports were checked against the index, sorted. */
+  agentFiles: string[];
   /** Why the check fails; empty when it passes. */
   problems: string[];
 }
@@ -98,26 +120,102 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** One file a source names in an import, a re-export, a dynamic import or a mock. */
+export interface ImportUse {
+  file: string;
+  /**
+   * Named only to mock it: in `vi.mock`, `vi.doMock`, `vi.importActual` or `vi.importMock`,
+   * or in the `typeof import(...)` type argument of `importOriginal`, `vi.importActual` or
+   * `vi.importMock`.
+   */
+  mock: boolean;
+}
+
 /**
- * Every file a source imports or re-exports, type-only imports included, and
- * every module a test mocks or loads through `vi.mock`, `vi.doMock` or
- * `vi.importActual`: `#app/*` specifiers through the `imports` map in
- * package.json, and relative ones (a `.ts` or `.json` extension is kept).
+ * Every file a source names, in source order: what it imports, re-exports or
+ * `require`s, type-only imports included, and every module a test mocks or loads
+ * through `vi.mock`, `vi.doMock`, `vi.importActual` or `vi.importMock`, in quotes or
+ * a template literal without a placeholder. `#app/*` specifiers resolve through
+ * the `imports` map in package.json, relative ones beside the source (a `.ts` or
+ * `.json` extension is kept, a `.js` one read as `.ts`); package specifiers are left out.
  */
-export function importedFiles(file: string, source: string): string[] {
-  const found = new Set<string>();
-  const specifiers =
-    /(?:\b(?:from|import)\s*\(?|\bvi\.(?:mock|doMock|importActual)\s*(?:<[^>]*>\s*)?\()\s*["']([#.][^"']*)["']/g;
-  for (const match of source.matchAll(specifiers)) {
-    const specifier = match[1]!;
-    if (specifier === "#app/modes") found.add("src/modes/index.ts");
-    else if (specifier.startsWith("#app/")) found.add(`src/${specifier.slice(5)}.ts`);
-    else if (specifier.startsWith(".")) {
-      const path = posix.join(posix.dirname(file), specifier);
-      found.add(/\.(?:ts|json)$/.test(path) ? path : `${path}.ts`);
+export function importUses(file: string, source: string): ImportUse[] {
+  // A module named in a mock's type argument (`vi.importActual<typeof import("a")>("b")`) sits
+  // inside the text the first pattern consumes, so type arguments are read on their own too.
+  const patterns = [
+    /(?:\b(?:from|import|require)\s*\(?|\bvi\.(?:mock|doMock|importActual|importMock)\s*(?:<[^>]*>\s*)?\()\s*["']([#.][^"']*)["']/g,
+    /\btypeof\s+import\s*\(\s*["']([#.][^"']*)["']/g,
+    // A call may name its module in a template literal; one without a placeholder is a plain path.
+    /(?:\b(?:import|require)\s*\(|\bvi\.(?:mock|doMock|importActual|importMock)\s*(?:<[^>]*>\s*)?\()\s*`([#.][^`$]*)`/g,
+  ];
+  const found = new Map<number, ImportUse>();
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) {
+      const specifier = match[1]!;
+      const at = match.index + match[0].length - specifier.length - 1;
+      if (found.has(at)) continue;
+      let path: string;
+      if (specifier === "#app/modes") path = "src/modes/index.ts";
+      else if (specifier.startsWith("#app/")) path = `src/${specifier.slice(5)}.ts`;
+      else if (specifier.startsWith(".")) {
+        const joined = posix.join(posix.dirname(file), specifier);
+        // Vitest and TypeScript both resolve `./a.js` to `./a.ts`.
+        path = /\.(?:ts|json)$/.test(joined) ? joined : `${joined.replace(/\.js$/, "")}.ts`;
+      } else continue;
+      const before = source.slice(Math.max(0, at - 80), at);
+      const mock =
+        match[0].startsWith("vi.") ||
+        /\b(?:importOriginal|vi\.import(?:Actual|Mock))\s*<\s*typeof\s+import\s*\(\s*["']$/.test(
+          before,
+        );
+      found.set(at, { file: path, mock });
     }
   }
-  return [...found].sort(compareText);
+  return [...found].sort(([a], [b]) => a - b).map(([, use]) => use);
+}
+
+/** Every file {@link importUses} finds, once each, sorted. */
+export function importedFiles(file: string, source: string): string[] {
+  return [...new Set(importUses(file, source).map((use) => use.file))].sort(compareText);
+}
+
+/**
+ * Is `test` a test of scan code: beside a scan file, or importing no `src/` code
+ * but scan code and fixtures (and at least some scan code), itself or through the
+ * helpers under `test/` it imports? Every file under `test/` is test code, so there
+ * a helper can be one too.
+ */
+export function isScanTest(
+  test: string,
+  source: string,
+  scan: ReadonlySet<string>,
+  sources: SourceTexts = {},
+): boolean {
+  if (scanFileOfTest(test, scan) !== undefined) return true;
+  if (!test.endsWith(".test.ts") && !test.startsWith("test/")) return false;
+  const reached = reachedSource(test, source, sources).filter(
+    (file) => !file.includes("/__fixtures__/"),
+  );
+  return reached.length > 0 && reached.every((file) => scan.has(file));
+}
+
+/** The `src/` files a file imports, itself or through the helpers under `test/` it imports. */
+function reachedSource(
+  file: string,
+  source: string,
+  sources: SourceTexts,
+  seen = new Set([file]),
+): string[] {
+  const reached: string[] = [];
+  for (const imported of importedFiles(file, source)) {
+    const helper = imported.startsWith("test/") ? sources[imported] : undefined;
+    if (imported.startsWith("src/")) reached.push(imported);
+    else if (helper !== undefined && !seen.has(imported)) {
+      seen.add(imported);
+      reached.push(...reachedSource(imported, helper, sources, seen));
+    }
+  }
+  return reached;
 }
 
 /** The scan file a test sits beside (`<stem>.test.ts`, `<stem>.<anything>.test.ts`), if any. */
@@ -206,16 +304,62 @@ export function checkScanBoundary(
   for (const file of [...shared].sort(compareText)) {
     if (!scan.has(file)) problems.push(`shared file is not scan code, remove it: ${file}`);
   }
-  for (const consumer of [...(config.consumers ?? [])].sort(compareText)) {
-    const source = sources[consumer];
-    if (source === undefined) {
-      problems.push(`consumer ${consumer} does not exist`);
-      continue;
+  const sandbox = new Set(config.sandbox ?? []);
+  for (const file of [...sandbox].sort(compareText)) {
+    if (!scan.has(file)) problems.push(`sandbox file is not scan code, remove it: ${file}`);
+  }
+
+  // Agent code reaches scan code only through the index.
+  const direct = (file: string) => file === SCAN_INDEX || shared.has(file) || sandbox.has(file);
+  const allowedMocks = new Set(config.allowedAgentMocks ?? []);
+  const usedMocks = new Set<string>();
+  const agent = new Set<string>();
+  for (const file of Object.keys(sources)) {
+    const source = sources[file];
+    if (source === undefined || !/^(?:src|test)\//.test(file) || !file.endsWith(".ts")) continue;
+    if (!scan.has(file) && !isScanTest(file, source, scan, sources)) agent.add(file);
+  }
+  // A helper under test/ that agent code imports is agent code too, or it would carry the
+  // agent code's imports of scan code around the index.
+  const pending = [...agent];
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    for (const imported of importedFiles(file, sources[file]!)) {
+      if (imported.startsWith("test/") && sources[imported] !== undefined && !agent.has(imported)) {
+        agent.add(imported);
+        pending.push(imported);
+      }
     }
-    if (scan.has(consumer)) problems.push(`consumer ${consumer} is scan code`);
-    for (const imported of importedFiles(consumer, source)) {
-      if (imported !== SCAN_INDEX && scan.has(imported) && !shared.has(imported)) {
-        problems.push(`${consumer} imports scan code around ${SCAN_INDEX}: ${imported}`);
+  }
+  const agentFiles = [...agent].sort(compareText);
+  const usedDirect = new Set<string>();
+  for (const file of agentFiles) {
+    const source = sources[file]!;
+    const around = new Set<string>();
+    for (const use of importUses(file, source)) {
+      if (shared.has(use.file) || sandbox.has(use.file)) usedDirect.add(use.file);
+      if (!scan.has(use.file) || direct(use.file)) continue;
+      const edge = `${file} -> ${use.file}`;
+      if (use.mock && allowedMocks.has(edge)) usedMocks.add(edge);
+      else around.add(use.file);
+    }
+    for (const imported of [...around].sort(compareText)) {
+      problems.push(`${file} imports scan code around ${SCAN_INDEX}: ${imported}`);
+    }
+  }
+  for (const edge of [...allowedMocks].sort(compareText)) {
+    if (!usedMocks.has(edge))
+      problems.push(`allowed agent mock no longer exists, remove it: ${edge}`);
+  }
+  // An exemption lets agent code import a scan file around the index; one no agent file uses
+  // would let the next one do so unchecked.
+  for (const [list, files] of [
+    ["shared", shared],
+    ["sandbox", sandbox],
+  ] as const) {
+    for (const file of [...files].sort(compareText)) {
+      if (scan.has(file) && !usedDirect.has(file)) {
+        problems.push(`${list} file no agent file imports, remove it: ${file}`);
       }
     }
   }
@@ -244,6 +388,7 @@ export function checkScanBoundary(
     scan: [...scan].sort(compareText),
     edges: sortedEdges,
     testEdges: sortedTestEdges,
+    agentFiles,
     problems,
   };
 }
@@ -252,24 +397,22 @@ export function readConfig(path = configPath): ScanBoundaryConfig {
   return JSON.parse(readFileSync(path, "utf8")) as ScanBoundaryConfig;
 }
 
-/** Every `.ts` file under `src/`, repo-relative with `/` separators, sorted. */
+/** Every `.ts` file under `src/` and `test/`, repo-relative with `/` separators, sorted. */
 export function sourceFiles(): string[] {
-  return readdirSync(resolve(repoRoot, "src"), { recursive: true, encoding: "utf8" })
-    .map((file) => `src/${file.replaceAll("\\", "/")}`)
+  return ["src", "test"]
+    .flatMap((dir) =>
+      readdirSync(resolve(repoRoot, dir), { recursive: true, encoding: "utf8" }).map(
+        (file) => `${dir}/${file.replaceAll("\\", "/")}`,
+      ),
+    )
     .filter((file) => file.endsWith(".ts"))
     .sort(compareText);
 }
 
-/** The source text of each file; a file that cannot be read is left out. */
+/** The source text of each file. */
 export function readSources(files: readonly string[]): SourceTexts {
   const sources: SourceTexts = {};
-  for (const file of files) {
-    try {
-      sources[file] = readFileSync(resolve(repoRoot, file), "utf8");
-    } catch {
-      // Reported by the check as a consumer that does not exist.
-    }
-  }
+  for (const file of files) sources[file] = readFileSync(resolve(repoRoot, file), "utf8");
   return sources;
 }
 
@@ -304,7 +447,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const result = checkScanBoundary(
     await loadImportGraph(config.seeds),
     config,
-    readSources([...sourceFiles(), ...(config.consumers ?? [])]),
+    readSources(sourceFiles()),
   );
   if (process.argv.includes("--list")) {
     process.stdout.write(`${result.scan.join("\n")}\n`);
@@ -316,7 +459,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   }
   if (!process.argv.includes("--list")) {
     console.log(
-      `scan boundary check passed: ${result.scan.length} scan files, ${result.edges.length} allowed edges into agent code, ${result.testEdges.length} allowed test edges`,
+      `scan boundary check passed: ${result.scan.length} scan files, ${result.edges.length} allowed edges into agent code, ${result.testEdges.length} allowed test edges, ${result.agentFiles.length} agent files through ${SCAN_INDEX} (${config.allowedAgentMocks?.length ?? 0} allowed mocks)`,
     );
   }
 }

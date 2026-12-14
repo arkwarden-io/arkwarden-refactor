@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { GateReport } from "#app/host/azureDevOps/gateReport";
 import type { GitLabClientOptions } from "#app/host/gitlab/client";
-import { reportGateToGitLab } from "#app/host/gitlab/gateReport";
+import { gitlabProjectVisibility, reportGateToGitLab } from "#app/host/gitlab/gateReport";
 import type { CiLog, GitHostClient, HostThread, NewThread } from "#app/host/types";
 
 const MR_ENV: Record<string, string | undefined> = {
@@ -250,5 +250,53 @@ describe("reportGateToGitLab", () => {
     expect(body.length).toBe(100_000);
     expect(body).toMatch(/arkwarden-findings-gate\.md\.$/);
     expect(r.files["/builds/fabrikam/infra/arkwarden-findings-gate.md"]).toBe(long);
+  });
+});
+
+describe("gitlabProjectVisibility", () => {
+  const reading = (isPrivate: boolean | Error) => {
+    const calls: GitLabClientOptions[] = [];
+    const client = (o: GitLabClientOptions) => {
+      calls.push(o);
+      return {
+        getRepository: async () => {
+          if (isPrivate instanceof Error) throw isPrivate;
+          return { defaultBranch: "main", isPrivate };
+        },
+      } as unknown as GitHostClient;
+    };
+    return { calls, client };
+  };
+
+  it.each([
+    ["public", "public"],
+    ["private", "private"],
+    ["internal", "public"],
+  ])(
+    "takes CI_PROJECT_VISIBILITY=%s as the job states it, without asking the API (%s)",
+    async (value, read) => {
+      const r = reading(true);
+      expect(
+        await gitlabProjectVisibility({ ...MR_ENV, CI_PROJECT_VISIBILITY: value }, r.client),
+      ).toBe(read);
+      expect(r.calls).toHaveLength(0);
+    },
+  );
+
+  it("asks the project with the token when the job does not say (isPrivate)", async () => {
+    const r = reading(false);
+    expect(await gitlabProjectVisibility(MR_ENV, r.client)).toBe("public");
+    expect(r.calls[0]).toMatchObject({ projectId: "4242", token: "glpat-secret" });
+    expect(await gitlabProjectVisibility(MR_ENV, reading(true).client)).toBe("private");
+  });
+
+  it("is unknown without a token, on a failed read, and outside GitLab CI", async () => {
+    const r = reading(true);
+    expect(
+      await gitlabProjectVisibility({ ...MR_ENV, ARKWARDEN_GITLAB_TOKEN: undefined }, r.client),
+    ).toBeUndefined();
+    expect(r.calls).toHaveLength(0);
+    expect(await gitlabProjectVisibility(MR_ENV, reading(new Error("403")).client)).toBeUndefined();
+    expect(await gitlabProjectVisibility({}, r.client)).toBeUndefined();
   });
 });

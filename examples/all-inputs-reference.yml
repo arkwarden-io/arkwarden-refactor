@@ -52,9 +52,12 @@ jobs:
           path: |
             ~/.local/pipx/venvs/checkov
             ~/.local/bin/checkov
-          key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
+          key: checkov-3.3.22-asteval-1.0.10-${{ runner.os }}-py${{ steps.python.outputs.version }}
       - if: steps.checkov-cache.outputs.cache-hit != 'true'
-        run: pipx install checkov==3.3.22
+        # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so raise it.
+        run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
       # - run: |   # optional: conftest (OPA) for the policy_check gate
       #     CONFTEST_VERSION=0.56.0
       #     curl -sSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin conftest

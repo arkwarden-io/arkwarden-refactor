@@ -10,7 +10,6 @@ import {
 } from "@arkwarden/policy-spec/spec";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
-import { hubControlsForThemes, packControlsForThemes } from "#app/mcp/crosswalk";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import {
   emitPlanFixture,
@@ -23,7 +22,7 @@ import {
   policyTestFileName,
   regoFileName,
 } from "#app/mcp/terraform/policyAuthor";
-import { SEVERITY_SCHEMA } from "#app/mcp/terraform/types";
+import { hubControlsForThemes, packControlsForThemes, SEVERITY_SCHEMA } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 /** The themes an author may cite, taken from the shared vocabulary `validateSpec`

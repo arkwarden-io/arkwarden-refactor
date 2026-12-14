@@ -23,7 +23,6 @@ import { buildLocalContext, type LocalMcpOptions } from "#app/mcp/buildLocalCont
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { ModuleExtractionCandidatesTool } from "#app/mcp/moduleExtraction";
 import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
-import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
 import {
   ConsolidationCandidatesTool,
   DetectPlanDriftTool,
@@ -60,8 +59,10 @@ import {
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
 } from "#app/mcp/terraform/tools";
+import { configureTerraformSandbox } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 /**
  * The local tool set. Append-only review rule: anything added here must be
@@ -123,6 +124,8 @@ export async function startLocalMcpServer(
   options: LocalMcpOptions,
 ): Promise<{ stop: () => Promise<void> }> {
   const ctx = buildLocalContext(options);
+  // a local terminal is the user's own: tool errors are logged as they are
+  setTranscriptNamed(true);
   // `tools_network: terraform=open` applies to this server's Terraform as it does in the action
   configureTerraformSandbox(ctx.payload.toolsNetwork);
   const server = new FastMCP({

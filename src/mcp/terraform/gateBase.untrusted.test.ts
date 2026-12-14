@@ -4,12 +4,15 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASELINE_FILE } from "#app/brand";
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
-import { loadBaselineForRun, nextBaseline } from "#app/mcp/terraform/baseline";
 import { evaluatePolicyGate } from "#app/mcp/terraform/policyGate";
-import { loadSuppressionPolicyForRun } from "#app/mcp/terraform/suppressions";
 import { runAdvise } from "#app/mcp/terraform/tools/advise";
-import type { Concern } from "#app/mcp/terraform/types";
-import { resetCheckedOutPrBase } from "#app/utils/config/gateBaseRef";
+import {
+  type Concern,
+  loadBaselineForRun,
+  loadSuppressionPolicyForRun,
+  nextBaseline,
+  resetCheckedOutPrBase,
+} from "#app/scan/index";
 
 // A run on an event that checks out a PR's own code (here a `workflow_run` that no
 // PR triggered) names no base branch. Its tree is what the change wrote, so the

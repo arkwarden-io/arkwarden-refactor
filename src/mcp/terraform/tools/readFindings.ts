@@ -7,6 +7,7 @@ import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
   type Concern,
   docUrlsForGroup,
@@ -15,7 +16,6 @@ import {
   SEVERITY_RANK,
   SEVERITY_SCHEMA,
   type Severity,
-  UNTRUSTED_DATA_NOTICE,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";

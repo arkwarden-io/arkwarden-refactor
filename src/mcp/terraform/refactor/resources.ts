@@ -27,7 +27,7 @@ import {
   topLevelAssignments,
   topLevelEntries,
   unquoteLabel,
-} from "#app/mcp/terraform/hcl";
+} from "#app/scan/index";
 
 export interface ResourceRef {
   /** the ROOT MODULE this resource belongs to — the repo-relative posix dir of

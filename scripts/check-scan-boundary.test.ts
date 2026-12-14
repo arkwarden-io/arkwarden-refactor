@@ -4,6 +4,7 @@ import {
   checkScanBoundary,
   type ImportGraph,
   importedFiles,
+  importUses,
   loadImportGraph,
   readConfig,
   readSources,
@@ -81,60 +82,299 @@ describe("checkScanBoundary", () => {
 
 describe("the scan's public API", () => {
   const apiGraph: ImportGraph = {
-    "src/scan/index.ts": ["src/scan/helper.ts", "src/util/log.ts"],
-    "src/scan/helper.ts": ["src/util/log.ts"],
+    "src/scan/index.ts": ["src/scan/helper.ts", "src/util/log.ts", "src/sandbox/run.ts"],
+    "src/scan/helper.ts": ["src/util/log.ts", "src/sandbox/run.ts"],
     "src/util/log.ts": [],
+    "src/sandbox/run.ts": [],
   };
   const apiConfig: ScanBoundaryConfig = {
     seeds: ["src/scan/index.ts"],
     agentRules: ["src/agent/"],
     agent: [],
     allowedEdges: [],
-    consumers: ["src/agent/user.ts"],
     shared: ["src/util/log.ts"],
+    sandbox: ["src/sandbox/run.ts"],
   };
+  // an agent file that uses the shared and sandbox exemptions, so a case about something else
+  // does not also report them unused
+  const exemptUser = {
+    "src/agent/exempt.ts":
+      'import { log } from "#app/util/log";\nimport { run } from "#app/sandbox/run";',
+  };
+  const noExemptions: ScanBoundaryConfig = { ...apiConfig, shared: [], sandbox: [] };
+  const problemsOf = (sources: Record<string, string>, config = apiConfig) =>
+    checkScanBoundary(apiGraph, config, { ...exemptUser, ...sources }).problems;
 
-  it("passes when a consumer imports scan code through the index and shared helpers", () => {
+  it("passes an agent file that reaches scan code through the index, shared helpers and the sandbox", () => {
     const sources = {
       "src/agent/user.ts": [
         'import { scan } from "#app/scan/index";',
+        'import type { Scan } from "../scan/index.ts";',
         'import { log } from "#app/util/log";',
+        'import { run } from "#app/sandbox/run";',
         'import { other } from "#app/agent/other";',
+        'const m = await import("#app/scan/index");',
       ].join("\n"),
     };
-    expect(checkScanBoundary(apiGraph, apiConfig, sources).problems).toEqual([]);
+    const result = checkScanBoundary(apiGraph, apiConfig, sources);
+    expect(result.problems).toEqual([]);
+    expect(result.agentFiles).toEqual(["src/agent/user.ts"]);
   });
 
-  it("fails on an import around the index, type-only, relative and dynamic ones included", () => {
+  it("holds every file outside the scan code to the index, not only a listed one", () => {
+    for (const file of ["src/agent/user.ts", "src/other/elsewhere.ts", "src/cli.ts"]) {
+      expect(problemsOf({ [file]: 'import { helper } from "#app/scan/helper";' })).toEqual([
+        `${file} imports scan code around src/scan/index.ts: src/scan/helper.ts`,
+      ]);
+    }
+  });
+
+  it("fails on an import around the index, type-only, relative, dynamic and re-exports included", () => {
     for (const line of [
       'import { helper } from "#app/scan/helper";',
       'import type { Helper } from "#app/scan/helper";',
       'export { helper } from "#app/scan/helper";',
       'import { helper } from "../scan/helper.ts";',
       'const m = await import("#app/scan/helper");',
+      'type H = typeof import("#app/scan/helper");',
     ]) {
-      expect(
-        checkScanBoundary(apiGraph, apiConfig, { "src/agent/user.ts": line }).problems,
-      ).toEqual([
+      expect(problemsOf({ "src/agent/user.ts": line }), line).toEqual([
         "src/agent/user.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
       ]);
     }
   });
 
-  it("fails on a consumer that does not exist or is scan code, and on a shared file that is not scan code", () => {
-    const problems = checkScanBoundary(
-      apiGraph,
-      {
-        ...apiConfig,
-        consumers: ["src/agent/gone.ts", "src/scan/helper.ts"],
-        shared: ["src/util/gone.ts"],
-      },
-      { "src/scan/helper.ts": "" },
-    ).problems;
-    expect(problems).toEqual([
+  it("holds an agent test to the index, its mocks included", () => {
+    for (const line of [
+      'import { helper } from "#app/scan/helper";',
+      'vi.mock("#app/scan/helper", () => ({}));',
+      'vi.doMock("#app/scan/helper", () => ({}));',
+      'const real = await vi.importActual("#app/scan/helper");',
+      'vi.mock("#app/scan/index", async (o) => ({ ...(await o<typeof import("#app/scan/helper")>()) }));',
+    ]) {
+      const test = ['import { tool } from "#app/agent/tool";', line].join("\n");
+      expect(problemsOf({ "src/agent/tool.test.ts": test }), line).toEqual([
+        "src/agent/tool.test.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+      ]);
+    }
+  });
+
+  it("lets an agent test mock the index instead", () => {
+    const test = [
+      'import { tool } from "#app/agent/tool";',
+      'import { helper } from "#app/scan/index";',
+      'vi.mock("#app/scan/index", async (importOriginal) => ({',
+      '  ...(await importOriginal<typeof import("#app/scan/index")>()),',
+      "  helper: vi.fn(),",
+      "}));",
+    ].join("\n");
+    expect(problemsOf({ "src/agent/tool.test.ts": test })).toEqual([]);
+  });
+
+  it("leaves the tests of scan code alone: beside a scan file, or importing scan code only", () => {
+    const deep = 'import { helper } from "#app/scan/helper";\nvi.mock("#app/scan/helper");';
+    expect(
+      problemsOf({
+        "src/scan/helper.test.ts": deep,
+        "src/scan/helperBehaviour.test.ts": `${deep}\nimport data from "./__fixtures__/a.json";`,
+      }),
+    ).toEqual([]);
+    expect(
+      checkScanBoundary(apiGraph, apiConfig, { "src/scan/helperBehaviour.test.ts": deep })
+        .agentFiles,
+    ).toEqual([]);
+  });
+
+  it("lets a listed agent test mock a scan module, but still not import it", () => {
+    const config = {
+      ...apiConfig,
+      allowedAgentMocks: ["src/agent/tool.test.ts -> src/scan/helper.ts"],
+    };
+    const mock = [
+      'import { tool } from "#app/agent/tool";',
+      'import { helper } from "#app/scan/index";',
+      'vi.mock("#app/scan/helper", async (importOriginal) => ({',
+      '  ...(await importOriginal<typeof import("#app/scan/helper")>()),',
+      "}));",
+      'const actual = await vi.importActual<typeof import("#app/scan/helper")>("#app/scan/helper");',
+    ].join("\n");
+    expect(problemsOf({ "src/agent/tool.test.ts": mock }, config)).toEqual([]);
+    expect(
+      problemsOf(
+        { "src/agent/tool.test.ts": `${mock}\nimport { other } from "#app/scan/helper";` },
+        config,
+      ),
+    ).toEqual([
+      "src/agent/tool.test.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+    ]);
+  });
+
+  it("fails on an allowed agent mock that no longer exists", () => {
+    const config = {
+      ...apiConfig,
+      allowedAgentMocks: ["src/agent/tool.test.ts -> src/scan/helper.ts"],
+    };
+    expect(
+      problemsOf(
+        {
+          "src/agent/tool.test.ts":
+            'import { tool } from "#app/agent/tool";\nvi.mock("#app/scan/index");',
+        },
+        config,
+      ),
+    ).toEqual([
+      "allowed agent mock no longer exists, remove it: src/agent/tool.test.ts -> src/scan/helper.ts",
+    ]);
+  });
+
+  it("fails on a shared or sandbox file that is not scan code", () => {
+    expect(
+      checkScanBoundary(
+        apiGraph,
+        { ...apiConfig, shared: ["src/util/gone.ts"], sandbox: ["src/sandbox/gone.ts"] },
+        {},
+      ).problems,
+    ).toEqual([
       "shared file is not scan code, remove it: src/util/gone.ts",
-      "consumer src/agent/gone.ts does not exist",
-      "consumer src/scan/helper.ts is scan code",
+      "sandbox file is not scan code, remove it: src/sandbox/gone.ts",
+    ]);
+  });
+
+  it("fails on a shared or sandbox file that no agent file imports directly", () => {
+    // the exemption lets agent code import the file around the index: one nothing needs is a
+    // hole kept open for nothing
+    expect(
+      checkScanBoundary(apiGraph, apiConfig, {
+        "src/agent/user.ts": 'import { scan } from "#app/scan/index";',
+      }).problems,
+    ).toEqual([
+      "shared file no agent file imports, remove it: src/util/log.ts",
+      "sandbox file no agent file imports, remove it: src/sandbox/run.ts",
+    ]);
+    // scan code importing it does not count, a type-only import or a mock by agent code does
+    expect(
+      checkScanBoundary(apiGraph, apiConfig, {
+        "src/scan/helper.ts": 'import { log } from "#app/util/log";',
+        "src/agent/user.ts": 'import type { Log } from "#app/util/log";',
+        "src/agent/user.test.ts":
+          'import { tool } from "#app/agent/tool";\nvi.mock("#app/sandbox/run", () => ({}));',
+      }).problems,
+    ).toEqual([]);
+  });
+
+  it("holds the files under test/ to the index like agent tests, helpers included", () => {
+    for (const file of ["test/harness/runner.ts", "test/eval/run.test.ts"]) {
+      const source = [
+        'import { tool } from "#app/agent/tool";',
+        'import { helper } from "../../src/scan/helper.ts";',
+      ].join("\n");
+      expect(problemsOf({ [file]: source }), file).toEqual([
+        `${file} imports scan code around src/scan/index.ts: src/scan/helper.ts`,
+      ]);
+      const through = [
+        'import { tool } from "#app/agent/tool";',
+        'import { helper } from "#app/scan/index";',
+        'import { fixture } from "./fixtures.ts";',
+      ].join("\n");
+      const result = checkScanBoundary(apiGraph, noExemptions, { [file]: through });
+      expect(result.problems).toEqual([]);
+      expect(result.agentFiles).toEqual([file]);
+    }
+  });
+
+  it("leaves a file under test/ alone that reaches scan code only, a helper as well as a test", () => {
+    const only = [
+      'import { helper } from "#app/scan/helper";',
+      'import type { Seed } from "../../src/scan/index.ts";',
+      'import { fixture } from "./fixtures.ts";',
+    ].join("\n");
+    const sources = { "test/eval/harness.ts": only, "test/eval/accuracy.test.ts": only };
+    const result = checkScanBoundary(apiGraph, noExemptions, sources);
+    expect(result.problems).toEqual([]);
+    expect(result.agentFiles).toEqual([]);
+  });
+
+  it("holds a helper under test/ to the index once agent code imports it", () => {
+    const helper = 'import { helper } from "#app/scan/helper";';
+    const user = ['import { tool } from "#app/agent/tool";', 'import { h } from "./contract.ts";'];
+    expect(
+      problemsOf({
+        "test/harness/contract.ts": helper,
+        "test/harness/run.test.ts": user.join("\n"),
+      }),
+    ).toEqual([
+      "test/harness/contract.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+    ]);
+    const chained = {
+      "test/harness/contract.ts": 'import { deeper } from "./deeper.ts";',
+      "test/harness/deeper.ts": helper,
+      "test/harness/run.test.ts": user.join("\n"),
+    };
+    expect(problemsOf(chained)).toEqual([
+      "test/harness/deeper.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+    ]);
+  });
+
+  it("leaves a test alone that reaches scan code only through its helpers", () => {
+    const sources = {
+      "test/eval/harness.ts": 'import { helper } from "#app/scan/helper";',
+      "test/eval/accuracy.test.ts": 'import { capture } from "./harness.ts";',
+    };
+    const result = checkScanBoundary(apiGraph, noExemptions, sources);
+    expect(result.problems).toEqual([]);
+    expect(result.agentFiles).toEqual([]);
+  });
+
+  it("fails on a JavaScript extension, a template literal, require and vi.importMock", () => {
+    for (const line of [
+      'import { helper } from "../scan/helper.js";',
+      "const m = await import(`#app/scan/helper`);",
+      "vi.mock(`../scan/helper.ts`);",
+      'const m = require("../scan/helper.ts");',
+      'const m = await vi.importMock("#app/scan/helper");',
+    ]) {
+      const test = ['import { tool } from "#app/agent/tool";', line].join("\n");
+      expect(problemsOf({ "src/agent/tool.test.ts": test }), line).toEqual([
+        "src/agent/tool.test.ts imports scan code around src/scan/index.ts: src/scan/helper.ts",
+      ]);
+    }
+  });
+
+  it("lets a listed test under test/ mock a scan module", () => {
+    const config = {
+      ...apiConfig,
+      allowedAgentMocks: ["test/harness/run.test.ts -> src/scan/helper.ts"],
+    };
+    const mock = ['import { tool } from "#app/agent/tool";', 'vi.mock("#app/scan/helper");'].join(
+      "\n",
+    );
+    expect(problemsOf({ "test/harness/run.test.ts": mock }, config)).toEqual([]);
+  });
+
+  it("tells a mock from an import", () => {
+    expect(
+      importUses(
+        "src/agent/x.test.ts",
+        [
+          'import { a } from "#app/a";',
+          'vi.mock("#app/b", async (importOriginal) => ({',
+          '  ...(await importOriginal<typeof import("#app/c")>()),',
+          "}));",
+          'const d = await vi.importActual<typeof import("#app/d")>("#app/e");',
+          'type F = typeof import("#app/f");',
+          'const g = await import("#app/g");',
+          'vi.doMock("../h");',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      { file: "src/a.ts", mock: false },
+      { file: "src/b.ts", mock: true },
+      { file: "src/c.ts", mock: true },
+      { file: "src/d.ts", mock: true },
+      { file: "src/e.ts", mock: true },
+      { file: "src/f.ts", mock: false },
+      { file: "src/g.ts", mock: false },
+      { file: "src/h.ts", mock: true },
     ]);
   });
 
@@ -308,12 +548,20 @@ describe("the tests of scan code", () => {
 });
 
 describe("the committed scan boundary", () => {
+  it("reads the files under test/ as well as src/", () => {
+    const files = sourceFiles();
+    expect(files).toContain("src/scan/index.ts");
+    expect(files).toContain("test/harness/runner.ts");
+    expect(files).toContain("test/fixtures/vendor/provenance.test.ts");
+    expect(files.every((file) => file.endsWith(".ts"))).toBe(true);
+  });
+
   it("matches the real import graph", async () => {
     const committed = readConfig();
     const result = checkScanBoundary(
       await loadImportGraph(committed.seeds),
       committed,
-      readSources([...sourceFiles(), ...(committed.consumers ?? [])]),
+      readSources(sourceFiles()),
     );
     expect(result.problems).toEqual([]);
     expect(result.edges).toEqual(committed.allowedEdges);

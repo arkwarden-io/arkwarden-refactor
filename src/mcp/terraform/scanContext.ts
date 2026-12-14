@@ -58,6 +58,11 @@ export type ScanPayload = Pick<
 export interface ScanContext {
   payload: ScanPayload;
   tmpdir: string;
+  /**
+   * The run's log counts findings without naming them (a public repository's): what the scan
+   * logs about a suppression the change adds then names no rule, file or line.
+   */
+  countsOnly?: boolean | undefined;
 }
 
 export interface LocalScanOptions {

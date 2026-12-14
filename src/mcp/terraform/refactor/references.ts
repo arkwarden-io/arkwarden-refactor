@@ -11,9 +11,8 @@
  * dropped as noise. This check reads the tree and needs neither.
  */
 import { posix } from "node:path";
-import { lineOf, skipNonCode } from "#app/mcp/terraform/hcl";
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import { lineOf, type SourceFile, skipNonCode } from "#app/scan/index";
 
 export interface StaleReference {
   file: string;

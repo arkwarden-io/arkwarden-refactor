@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { isOutsiderSteerableEvent, type TriggerText } from "#app/utils/config/triggerTrust";
+import { isOutsiderSteerableEvent, type TriggerText } from "#app/scan/index";
 import { liveEnv } from "#app/utils/processEnv";
 
 type Json = Record<string, unknown>;

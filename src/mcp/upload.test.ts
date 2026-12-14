@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { UploadFileTool } from "#app/mcp/upload";
+import { MODULE_FETCH_CRED_SUBDIR } from "#app/scan/index";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
-import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/setup/moduleFetch";
 
 vi.mock("#app/utils/cloud/cloudClient", () => ({ cloudRequest: vi.fn() }));
 vi.mock("#app/utils/cli", () => ({

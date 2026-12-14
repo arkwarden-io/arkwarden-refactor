@@ -2,7 +2,6 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
-import { WALK_SKIP_DIRS } from "#app/mcp/modules";
 import {
   PREFLIGHT_SUFFIXES,
   pathProblems,
@@ -11,8 +10,8 @@ import {
   TOOL_OWNED_DIRS,
 } from "#app/mcp/terraform/planPreflight";
 import { readTreeAtRef } from "#app/mcp/terraform/refactor/workspace";
-import { run } from "#app/mcp/terraform/subprocess";
 import { FINGERPRINT_WALK_MAX_DEPTH } from "#app/mcp/terraform/treeFingerprint";
+import { run, WALK_SKIP_DIRS } from "#app/scan/index";
 
 /**
  * `arkwarden-refactor plan-preflight <dir> --base <ref>` — the gate in front of the

@@ -14,9 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { DEFAULT_RELEASE_POLICY } from "#app/mcp/terraform/releaseHold";
-import { type LocalScanOptions, localScanPayload } from "#app/mcp/terraform/scanContext";
-import type { Severity } from "#app/mcp/terraform/types";
+import {
+  DEFAULT_RELEASE_POLICY,
+  type LocalScanOptions,
+  localScanPayload,
+  type Severity,
+} from "#app/scan/index";
 import { initToolState } from "#app/toolState";
 
 export interface LocalMcpOptions extends LocalScanOptions {
@@ -65,7 +68,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       // happens on the full Action run, so enabling it here is offer-only.
       fixMemory: true,
     },
-    toolState: initToolState({ progressComment: undefined }),
+    // the operator's own machine: no public check, summary or log to keep findings out of
+    toolState: { ...initToolState({ progressComment: undefined }), findingDetails: "all" },
     tmpdir: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-mcp-`)),
     // the one surface where terraform_plan executes terraform: the operator's own tree, machine and
     // credentials, and only once they passed --trust-tree (runPlan refuses an untrusted tree)

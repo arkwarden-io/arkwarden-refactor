@@ -21,7 +21,7 @@
  */
 
 import { COMMENT_COMMAND } from "#app/brand";
-import { SEVERITIES, type Severity } from "#app/mcp/terraform/severities";
+import { SEVERITIES, type Severity } from "#app/scan/index";
 
 export type RemediationCommand =
   | { kind: "concern"; concernRef: string; strategy?: string }

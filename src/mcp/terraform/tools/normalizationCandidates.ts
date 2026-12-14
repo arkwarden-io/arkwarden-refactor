@@ -1,8 +1,8 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
 import { isExamplePath, libraryScope, reportOnly } from "#app/mcp/terraform/refactorScope";
+import { findNormalizationCandidates } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 // --- the tool ----------------------------------------------------------------

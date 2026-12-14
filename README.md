@@ -80,7 +80,10 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+      # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so raise it.
+      - run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
@@ -99,6 +102,13 @@ jobs:
 To try ArkWarden without any write access, use `mode: assess`, `permissions: contents: read` and drop
 `max_prs`. It reports the findings in the job summary and the `findings-gate` output, and opens
 no PR.
+
+**On a public repository** anyone can read a run's annotations, job summary and log, so by default
+(`details: auto`) they name only the findings a pull request introduced, which its diff already
+shows, and count the rest without naming them (no rule, file or resource). A private or internal
+repository gets the full detail. Set `details: full` to list every finding on a public repository
+too, or `details: counts` to count them all, the introduced ones included. The `findings-*` outputs, the gate, the SARIF file and the Cloud report never change: upload
+the SARIF to code scanning for the detail.
 
 **What you will see.** A remediate run opens a branch `remediate/<id>` and one PR. The PR body has a
 **Validation (✗ → ✓)** section. A risky fix also gets the `needs-human` label and a warning banner.

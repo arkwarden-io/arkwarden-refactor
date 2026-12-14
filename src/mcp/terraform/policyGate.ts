@@ -20,13 +20,6 @@ import {
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
-  classifyModuleSource,
-  readTextCapped,
-  WALK_SKIP_DIRS,
-  walkFilesBySuffix,
-  walkFilesBySuffixDetailed,
-} from "#app/mcp/modules";
-import {
   CONFTEST_CONFIG,
   conftestSelectsNamespaces,
   DEFAULT_POLICY_DIRS,
@@ -34,25 +27,30 @@ import {
   type PolicyResult,
   runConftest,
 } from "#app/mcp/policy";
-import { relativeToPrefix, scanPrefixOrNull, toPosixRepoPath } from "#app/mcp/terraform/gitScope";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
+  classifyModuleSource,
+  findWorkflowPlanJson,
+  gateBase,
   isStringLiteral,
   parseBlocks,
+  readFileAtBaseRef,
+  readTextCapped,
+  readTreeAtBaseRef,
+  relativeToPrefix,
+  resolveBaseCommitRef,
+  run,
+  scanPrefixOrNull,
+  showAtRef,
   skipNonCode,
   stripTrailingComment,
+  toPosixRepoPath,
   topLevelEntries,
-} from "#app/mcp/terraform/hcl";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { run } from "#app/mcp/terraform/subprocess";
-import { findWorkflowPlanJson } from "#app/mcp/terraform/suppliedPlan";
+  WALK_SKIP_DIRS,
+  walkFilesBySuffix,
+  walkFilesBySuffixDetailed,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import {
-  readFileAtBaseRef,
-  readTreeAtBaseRef,
-  resolveBaseCommitRef,
-  showAtRef,
-} from "#app/utils/config/baseRefRead";
-import { gateBase } from "#app/utils/config/gateBaseRef";
 import { runnerEnv } from "#app/utils/processEnv";
 
 /**
@@ -959,6 +957,9 @@ function repoViolations(result: PolicyResult): RuleOutcome[] {
   }));
 }
 
+/** The rule id and resource of the one inconclusive outcome a crashed evaluation records. */
+export const POLICY_GATE_UNEVALUATED = "(policy gate)";
+
 /** Record the policy gate on the session. Never throws: an evaluation that
  *  crashed is recorded as an inconclusive gate, never a pass and never unset. */
 export function capturePolicyGate(ctx: LocalToolContext): void {
@@ -995,10 +996,10 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
       violations: [],
       inconclusive: [
         {
-          rule_id: "(policy gate)",
+          rule_id: POLICY_GATE_UNEVALUATED,
           severity: "high",
           message: "the policy gate could not be evaluated",
-          resource: "(policy gate)",
+          resource: POLICY_GATE_UNEVALUATED,
           reason: `evaluation failed: ${reason}`,
         },
       ],

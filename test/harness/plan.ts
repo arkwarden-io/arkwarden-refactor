@@ -57,13 +57,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import {
-  isNoOpPlan,
-  movedAddresses,
-  type PlanFile,
-  parseTerraformPlanFile,
-} from "#app/mcp/terraform/plan";
 import { flattenAttributes } from "#app/mcp/terraform/planPairs";
+import { isNoOpPlan, movedAddresses, type PlanFile, parseTerraformPlanFile } from "#app/scan/index";
 import { withoutCloudCredentials } from "./credentials.ts";
 
 /** true when a `terraform` binary is on PATH. */

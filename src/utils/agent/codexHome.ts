@@ -40,10 +40,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { bootstrapArkwardenDataDir } from "#app/scan/index";
 import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/agent/codexOAuth";
 import { log } from "#app/utils/cli";
 import { isCiRun, readRawEnv, setEnvVar } from "#app/utils/processEnv";
-import { bootstrapArkwardenDataDir } from "#app/utils/setup/fencedScratch";
 import { ARKWARDEN_DATA_DIR } from "#app/utils/setup/stateGuard";
 
 const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";

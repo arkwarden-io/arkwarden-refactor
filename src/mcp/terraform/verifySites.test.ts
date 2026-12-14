@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
-import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
 import { resolvedAtSite } from "#app/mcp/terraform/verifySites";
+import { declaredAddresses, resourceAddressAt } from "#app/scan/index";
 
 const declared = () => new Set(["aws_security_group.a", "aws_security_group.b"]);
 const first = new Map([

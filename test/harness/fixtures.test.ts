@@ -18,10 +18,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { findExtractionCandidates } from "#app/mcp/moduleExtraction";
 import { findConsolidationGroups } from "#app/mcp/terraform/consolidation";
-import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
-import { scanNative } from "#app/mcp/terraform/nativeScan";
-import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
 import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
+import { findNormalizationCandidates, NATIVE_SOURCE, scanNative } from "#app/scan/index";
 import {
   consolidationExpectations,
   declinedGroupExpectations,

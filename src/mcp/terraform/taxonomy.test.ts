@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CANONICAL_CLASSES,
   canonicalClassOf,
+  crossScannerIds,
   dedupeCrossScanner,
 } from "#app/mcp/terraform/taxonomy";
 import type { Concern } from "#app/mcp/terraform/types";
@@ -263,5 +264,42 @@ describe("dedupeCrossScanner", () => {
       location: { file: "b.tf", line: 1 },
     });
     expect(dedupeCrossScanner([a, b])).toHaveLength(2);
+  });
+});
+
+describe("crossScannerIds", () => {
+  it("names a merged concern by the id of the one the dedupe kept, and every other by its own", () => {
+    const trivy = concern({ id: "t", severity: "high" });
+    const checkov = concern({
+      id: "c",
+      source: "checkov",
+      rule_id: "checkov:CKV_AWS_19",
+      severity: "critical",
+    });
+    const elsewhere = concern({ id: "e", location: { file: "other.tf", line: 1 } });
+    const unclassed = concern({ id: "u", rule_id: "tflint:terraform_required_version" });
+    const concerns = [trivy, checkov, elsewhere, unclassed];
+    const kept = new Set(dedupeCrossScanner(concerns).map((c) => c.id));
+    expect(Object.fromEntries(crossScannerIds(concerns))).toEqual({
+      t: "c",
+      c: "c",
+      e: "e",
+      u: "u",
+    });
+    for (const id of crossScannerIds(concerns).values()) expect(kept.has(id)).toBe(true);
+  });
+
+  it("keeps every id of a bucket that does not merge (two resources of one tool)", () => {
+    const concerns = [
+      concern({ id: "a", source: "checkov", rule_id: "checkov:CKV_AWS_19" }),
+      concern({
+        id: "b",
+        source: "checkov",
+        rule_id: "checkov:CKV_AWS_19",
+        location: { file: "s3.tf", line: 40 },
+      }),
+      concern({ id: "t" }),
+    ];
+    expect(Object.fromEntries(crossScannerIds(concerns))).toEqual({ a: "a", b: "b", t: "t" });
   });
 });

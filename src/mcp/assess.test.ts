@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildAssessment, renderAssessmentMarkdown, severityBand } from "#app/mcp/assess";
+import {
+  buildAssessment,
+  countedScorecard,
+  renderAssessmentMarkdown,
+  severityBand,
+} from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import type { LanguageScope } from "#app/mcp/terraform/iacLanguages";
 import type { Concern, ScannerOutcome, Severity } from "#app/mcp/terraform/types";
@@ -85,6 +90,11 @@ describe("buildAssessment", () => {
     expect(s.by_severity.low).toBe(1);
     // top risks are severity-ordered (critical → high → low)
     expect(s.top_risks.map((r) => r.severity)).toEqual(["critical", "high", "low"]);
+    expect(s.top_risks.map((r) => r.concern_id)).toEqual([
+      concerns[1]?.id,
+      concerns[2]?.id,
+      concerns[0]?.id,
+    ]);
     // encryption + public-exposure concerns map to controls; the required_version
     // one doesn't → unmapped. frameworks touched is non-empty.
     expect(s.compliance.frameworks.length).toBeGreaterThan(0);
@@ -243,6 +253,111 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).not.toContain("`w`.tf`");
   });
 
+  it("counts only: names no rule, file, evidence, waiver or control, and says why", () => {
+    const waived = {
+      ...concern("high", {
+        rule_id: "checkov:CKV_AWS_18",
+        location: { file: "waived/logs.tf", line: 2 },
+      }),
+      suppression: { reason: "accepted by the owner", source: "policy", expires: null },
+    } as Concern;
+    const open = concern("critical", {
+      rule_id: "trivy:AVD-AWS-0088",
+      location: { file: "modules/s3/main.tf", line: 7 },
+      evidence: "unencrypted at rest",
+    });
+    const s = buildAssessment(
+      [open],
+      buildCrosswalkReport([{ id: open.id, rule_id: open.rule_id, evidence: open.evidence }]),
+      buildVerificationSummary([], []),
+      [waived],
+    );
+    const full = renderAssessmentMarkdown(s);
+    const counts = renderAssessmentMarkdown(s, { countsOnly: { note: "Counted, not listed." } });
+    expect(full).toContain("trivy:AVD-AWS-0088");
+    expect(full).toContain("accepted by the owner");
+    expect(counts).toContain("**1 critical/high concern found**");
+    expect(counts).toContain("`critical: 1`");
+    expect(counts).toContain("> Counted, not listed.");
+    expect(counts).toContain("1 accepted / waived finding.");
+    for (const named of [
+      "AVD-AWS-0088",
+      "modules/s3",
+      "unencrypted",
+      "CKV_AWS_18",
+      "waived/logs.tf",
+      "accepted by the owner",
+      "### Top risks",
+      ...s.cyber_essentials.controls_at_risk,
+    ]) {
+      expect(counts).not.toContain(named);
+    }
+  });
+
+  it("counts only: a planned-name coverage gap names no resource", () => {
+    const outcomes: ScannerOutcome[] = [
+      {
+        source: "native" as ScannerOutcome["source"],
+        ran: true,
+        concerns: [],
+        partial: [
+          {
+            check: "plan-names-unplaced",
+            reason:
+              "the supplied plan gives 1 resource a name that breaks a naming rule, but it could not be placed in source (`azurerm_storage_account.audit`)",
+          },
+        ],
+      },
+    ];
+    const s = assess([concern("high")], undefined, outcomes);
+    expect(renderAssessmentMarkdown(s)).toContain("azurerm_storage_account.audit");
+    const counts = renderAssessmentMarkdown(s, { countsOnly: { note: "Counted, not listed." } });
+    expect(counts).not.toContain("azurerm_storage_account.audit");
+    expect(counts).toContain(
+      "> - `plan-names-unplaced` — the supplied plan gives resources a name that breaks a naming rule",
+    );
+  });
+
+  it("shows each top risk's concern id in the form `fix #<id>` takes, on every host", () => {
+    const concerns = [
+      concern("critical", { id: "0a1b2c3d4e5f", rule_id: "trivy:AVD-AWS-0088" }),
+      concern("low", { id: "9f8e7d6c5b4a", rule_id: "tflint:terraform_required_version" }),
+    ];
+    for (const host of ["github", "gitlab", "azure-devops"] as const) {
+      const lines = renderAssessmentMarkdown(assess(concerns), { host })
+        .split("\n")
+        .filter((l) => l.startsWith("- ") && l.includes(" — "));
+      expect(lines).toEqual([
+        "- 🚨 `#0a1b2c3d4e5f` `trivy:AVD-AWS-0088` — `main.tf:1` — something is wrong",
+        "- ℹ️ `#9f8e7d6c5b4a` `tflint:terraform_required_version` — `main.tf:1` — something is wrong",
+      ]);
+    }
+  });
+
+  it("shows no id on a top risk outside Terraform, which the fix loop never acts on", () => {
+    const md = renderAssessmentMarkdown(
+      assess([
+        concern("critical", {
+          id: "0a1b2c3d4e5f",
+          rule_id: "checkov:CKV_K8S_20",
+          location: { file: "k8s/deploy.yaml", line: 3 },
+          language: "kubernetes",
+        }),
+        concern("high", { id: "9f8e7d6c5b4a", location: { file: "main.tf", line: 2 } }),
+      ]),
+    );
+    expect(md).not.toContain("0a1b2c3d4e5f");
+    expect(md).toContain("- 🚨 `checkov:CKV_K8S_20` — `k8s/deploy.yaml:3` — something is wrong");
+    expect(md).toContain("`#9f8e7d6c5b4a`");
+  });
+
+  it("counts only: shows no concern id", () => {
+    const md = renderAssessmentMarkdown(assess([concern("high", { id: "0a1b2c3d4e5f" })]), {
+      countsOnly: { note: "Counted, not listed." },
+    });
+    expect(md).not.toContain("0a1b2c3d4e5f");
+  });
+
   it("renders a zero-count banner with no top-risk section when there are no concerns", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).toContain("[!NOTE]");
@@ -323,6 +438,21 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).toContain("@arkwarden fix all high-severity");
   });
 
+  it("points the single-finding command at Top risks only when the report lists them", () => {
+    const full = renderAssessmentMarkdown(assess([concern("high")]));
+    expect(full).toContain("`@arkwarden fix #<id>` — a single finding (the id from Top risks)");
+    const counts = renderAssessmentMarkdown(assess([concern("high")]), {
+      countsOnly: { note: "Counted, not listed." },
+    });
+    expect(counts).toContain("Fix it from here");
+    expect(counts).toContain("@arkwarden fix all high-severity");
+    expect(counts).not.toContain("Top risks");
+    expect(counts).not.toContain("fix #<id>");
+    expect(counts).toContain(
+      "`@arkwarden fix <file>` — one file's group (the SARIF file and the code scanning alerts name each finding's file)",
+    );
+  });
+
   it("omits the Remediate CTA on a clean report (nothing to fix)", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).not.toContain("@arkwarden fix");
@@ -353,6 +483,140 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).toContain("> [!CAUTION]");
     expect(md).toContain("> [!TIP]");
     expect(md).toContain("@arkwarden fix all high-severity");
+  });
+});
+
+describe("countedScorecard", () => {
+  // a scorecard that names something in every field that can: a top risk, a waiver, a Cyber
+  // Essentials control, a per-concern status, a planned-name gap and a skip comment the change adds
+  function namingScorecard() {
+    const open = concern("critical", {
+      id: "0a1b2c3d4e5f",
+      rule_id: "trivy:AVD-AWS-0088",
+      location: { file: "modules/s3/main.tf", line: 7 },
+      evidence: "unencrypted at rest",
+    });
+    const iam = concern("high", {
+      id: "9f8e7d6c5b4a",
+      rule_id: "checkov:CKV_AWS_40",
+      location: { file: "iam/policy.tf", line: 4 },
+      evidence: "IAM policy attached to a user, not least privilege",
+    });
+    const waived = {
+      ...concern("high", {
+        rule_id: "checkov:CKV_AWS_18",
+        location: { file: "waived/logs.tf", line: 2 },
+      }),
+      suppression: { reason: "accepted by the owner", source: "policy", expires: null },
+    } as Concern;
+    const outcomes: ScannerOutcome[] = [
+      {
+        source: "native" as ScannerOutcome["source"],
+        ran: true,
+        concerns: [],
+        partial: [
+          {
+            check: "plan-names-unplaced",
+            reason:
+              "the supplied plan gives 1 resource a name that breaks a naming rule, but it could not be placed in source (`azurerm_storage_account.audit`)",
+          },
+        ],
+      },
+    ];
+    const concerns = [open, iam];
+    const s = buildAssessment(
+      concerns,
+      buildCrosswalkReport(
+        concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+      ),
+      buildVerificationSummary(concerns, outcomes),
+      [waived],
+    );
+    return {
+      ...s,
+      suppression_review: {
+        reraised: 1,
+        added_skips: ["skipped/main.tf:12"],
+        config_changed: [".checkov.yaml"],
+        config_applies: false,
+      },
+    };
+  }
+
+  it("names no rule, file, line, evidence, waiver, control, concern or skip comment", () => {
+    const s = namingScorecard();
+    const full = JSON.stringify(s);
+    const counted = JSON.stringify(countedScorecard(s));
+    const named = [
+      "AVD-AWS-0088",
+      "CKV_AWS_40",
+      "CKV_AWS_18",
+      "modules/s3",
+      "iam/policy.tf",
+      "waived/logs.tf",
+      "unencrypted",
+      "accepted by the owner",
+      "0a1b2c3d4e5f",
+      "9f8e7d6c5b4a",
+      "azurerm_storage_account.audit",
+      "skipped/main.tf",
+      ...s.cyber_essentials.controls_at_risk,
+      ...s.verification.concerns.flatMap((c) => (c.reason ? [c.reason] : [])),
+    ];
+    expect(s.cyber_essentials.controls_at_risk.length).toBeGreaterThan(0);
+    expect(s.verification.concerns.some((c) => c.reason)).toBe(true);
+    for (const text of named) {
+      expect(full).toContain(text);
+      expect(counted).not.toContain(text);
+    }
+  });
+
+  it("keeps the totals, severities, verdict and coverage, counts what it empties, and says it is counted", () => {
+    const s = namingScorecard();
+    const c = countedScorecard(s);
+    expect(c).toMatchObject({
+      details: "counts",
+      posture: s.posture,
+      total: s.total,
+      by_severity: s.by_severity,
+      languages: s.languages,
+      compliance: s.compliance,
+      top_risks: [],
+      waivers: [],
+      cyber_essentials: { score: s.cyber_essentials.score, controls_at_risk: [] },
+      verification: {
+        concerns: [],
+        counts: s.verification.counts,
+        note: s.verification.note,
+      },
+      suppression_review: {
+        reraised: 1,
+        added_skips: [],
+        config_changed: [".checkov.yaml"],
+        config_applies: false,
+      },
+      withheld: {
+        top_risks: 2,
+        waivers: 1,
+        controls_at_risk: s.cyber_essentials.controls_at_risk.length,
+        added_skips: 1,
+      },
+    });
+    expect(c.verification.coverage.verified).toEqual(s.verification.coverage.verified);
+    expect(c.verification.coverage.inconclusive).toEqual([
+      { source: "plan-names-unplaced", reason: expect.stringContaining("could not be placed") },
+    ]);
+  });
+
+  it("leaves the full scorecard as it was", () => {
+    const s = namingScorecard();
+    const before = JSON.stringify(s);
+    countedScorecard(s);
+    expect(JSON.stringify(s)).toBe(before);
+  });
+
+  it("adds no suppression review to a scorecard that has none", () => {
+    expect(countedScorecard(assess([concern("high")]))).not.toHaveProperty("suppression_review");
   });
 });
 

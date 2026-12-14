@@ -1,10 +1,8 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
-import { splitModuleAddress } from "#app/mcp/terraform/currency";
 import { fetchModuleDetail } from "#app/mcp/terraform/registry";
-import { noteReadThirdPartyText } from "#app/mcp/thirdPartyText";
-import { registryHosts } from "#app/utils/setup/registryAuth";
+import { noteReadThirdPartyText, registryHosts, splitModuleAddress } from "#app/scan/index";
 
 const TerraformModuleLookupParams = type({
   source: type("string").describe(

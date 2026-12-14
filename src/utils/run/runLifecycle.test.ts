@@ -34,13 +34,16 @@ import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { requiredControlViolations } from "#app/mcp/crosswalk";
 import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
-import { evaluateGate } from "#app/mcp/terraform/baseline";
-import { buildSarifReport } from "#app/mcp/terraform/findings";
+import {
+  buildSarifReport,
+  evaluateGate,
+  type FindingDetails,
+  requiredControlViolations,
+} from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
-import { writeSummary } from "#app/utils/cli";
+import { log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
 import { persistLearnings } from "#app/utils/cloud/learnings";
 import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
@@ -48,6 +51,7 @@ import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
+import { decideFindingDetails } from "#app/utils/run/findingDetails";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
   finalizeSuccessRun,
@@ -76,11 +80,11 @@ vi.mock("#app/utils/cli", () => ({
   writeSummary: vi.fn(async () => {}),
   formatUsageSummary: vi.fn(() => ""),
 }));
-vi.mock("#app/mcp/terraform/baseline", () => ({
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
   evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
-}));
-vi.mock("#app/mcp/crosswalk", () => ({ requiredControlViolations: vi.fn(() => []) }));
-vi.mock("#app/mcp/terraform/findings", () => ({
+  requiredControlViolations: vi.fn(() => []),
+  packControlsForConcern: vi.fn(() => []),
   buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
@@ -101,6 +105,8 @@ function makeToolState(overrides: Partial<ToolState> = {}): ToolState {
     hadProgressComment: false,
     usageEntries: [],
     dispatchMetrics: new DispatchRecorder(),
+    // a private repository's run unless a test says otherwise (`details`)
+    findingDetails: "all",
     ...overrides,
   } as ToolState;
 }
@@ -715,6 +721,357 @@ describe("finalizeSuccessRun — findings outputs", () => {
   });
 });
 
+describe("show_findings — which findings a run annotates", () => {
+  const BACKLOG = [concern("old-1"), concern("old-2", { severity: "low" })];
+  const ANNOTATIONS = [
+    { level: "error", message: "backlog error", title: "t", file: "main.tf", startLine: 3 },
+    { level: "warning", message: "backlog warning", title: "t2", file: "main.tf", startLine: 9 },
+  ];
+
+  /** A finalize input with a gate scan of the backlog, run in `mode`. */
+  function run(
+    payload: { mode?: string; showFindings?: string },
+    state: Record<string, unknown> = {},
+  ) {
+    const toolState = makeToolState({
+      scanSession: { gateConcerns: BACKLOG },
+      ...state,
+    } as Partial<ToolState>);
+    const toolContext = { toolState, payload: { requiredControls: [], ...payload } };
+    return {
+      toolContext: toolContext as unknown as ToolContext,
+      toolState,
+      result: { success: true } as AgentResult,
+      repo: REPO,
+    };
+  }
+
+  /** Every findings output the run set, by name, and the SARIF it wrote. */
+  function findingsOutputs() {
+    const outputs = vi
+      .mocked(core.setOutput)
+      .mock.calls.filter(([key]) => String(key).startsWith("findings-"));
+    return { outputs, sarif: vi.mocked(writeHarnessFile).mock.calls.map(([, c]) => c) };
+  }
+
+  function annotated(): boolean {
+    const messages = [...vi.mocked(core.error).mock.calls, ...vi.mocked(core.warning).mock.calls];
+    return messages.some(([m]) => m === "backlog error" || m === "backlog warning");
+  }
+
+  beforeEach(() => {
+    vi.mocked(buildFindingAnnotations).mockReturnValue(ANNOTATIONS as never);
+    vi.mocked(evaluateGate).mockImplementation((active) => ({
+      newConcerns: active,
+      gating: active.slice(0, 1),
+      pass: false,
+      hasBaseline: false,
+    }));
+  });
+
+  afterEach(() => {
+    vi.mocked(buildFindingAnnotations).mockReset().mockReturnValue([]);
+    vi.mocked(evaluateGate)
+      .mockReset()
+      .mockReturnValue({ newConcerns: [], gating: [], pass: true, hasBaseline: false });
+  });
+
+  const TIDY = ["Refactor", "UpdateDependencies", "ModernizeDeprecated", "CostOptimization"];
+
+  it("a tidy mode adds no backlog annotations, and its outputs, gate and SARIF are today's", async () => {
+    await finalizeSuccessRun(run({ mode: "Assess" }));
+    const today = findingsOutputs();
+    expect(annotated()).toBe(true);
+    expect(today.outputs.map(([k]) => k)).toEqual([
+      "findings-count",
+      "findings-new-count",
+      "findings-required-count",
+      "findings-gate",
+      "findings-sarif-path",
+    ]);
+    for (const mode of TIDY) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ mode }));
+      expect(annotated(), mode).toBe(false);
+      expect(findingsOutputs(), mode).toEqual(today);
+    }
+  });
+
+  it("reads the tidy mode the agent selected when no mode is pinned", async () => {
+    await finalizeSuccessRun(run({}, { selectedMode: "Refactor" }));
+    expect(annotated()).toBe(false);
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+
+  it("still annotates in a tidy mode what a base comparison judged the change introduced", async () => {
+    const introduced = concern("new-1");
+    await finalizeSuccessRun(
+      run(
+        { mode: "Refactor" },
+        {
+          scanSession: {
+            gateConcerns: BACKLOG,
+            gateDelta: { introduced: [{ concern: introduced }] },
+          },
+        },
+      ),
+    );
+    expect(buildFindingAnnotations).toHaveBeenCalledWith([introduced], expect.any(Set));
+    expect(annotated()).toBe(true);
+  });
+
+  it("show_findings: always restores the backlog annotations in a tidy mode", async () => {
+    for (const mode of TIDY) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ mode, showFindings: "always" }));
+      expect(annotated(), mode).toBe(true);
+      expect(buildFindingAnnotations).toHaveBeenCalledWith(BACKLOG, expect.any(Set));
+    }
+  });
+
+  it("show_findings: never adds no findings annotations in any mode, and changes no output", async () => {
+    await finalizeSuccessRun(run({ mode: "Assess" }));
+    const today = findingsOutputs();
+    for (const mode of ["Assess", "TerraformCodeReview", "Remediate", "Refactor", undefined]) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ ...(mode ? { mode } : {}), showFindings: "never" }));
+      expect(annotated(), String(mode)).toBe(false);
+      expect(findingsOutputs(), String(mode)).toEqual(today);
+    }
+  });
+
+  it("show_findings: auto leaves every other mode as it was", async () => {
+    for (const mode of ["Assess", "TerraformCodeReview", "Remediate", "RemediateAndRefactor"]) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run({ mode, showFindings: "auto" }));
+      expect(annotated(), mode).toBe(true);
+      expect(buildFindingAnnotations).toHaveBeenCalledWith(BACKLOG, expect.any(Set));
+    }
+    vi.clearAllMocks();
+    await finalizeSuccessRun(run({}));
+    expect(annotated(), "an unpinned run that selected no mode").toBe(true);
+  });
+
+  it("on a public repository: never and a tidy mode's auto write no counted annotation either", async () => {
+    const counted = () =>
+      [...vi.mocked(core.error).mock.calls, ...vi.mocked(core.warning).mock.calls].some(([m]) =>
+        String(m).includes("details: full"),
+      );
+    await finalizeSuccessRun(run({ mode: "Assess" }, { findingDetails: "introduced" }));
+    const today = findingsOutputs();
+    expect(counted(), "a public Assess run counts its findings").toBe(true);
+    for (const payload of [
+      { mode: "Assess", showFindings: "never" },
+      { mode: "Refactor" },
+      { mode: "Refactor", showFindings: "auto" },
+    ]) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(run(payload, { findingDetails: "introduced" }));
+      expect(counted(), JSON.stringify(payload)).toBe(false);
+      expect(findingsOutputs(), JSON.stringify(payload)).toEqual(today);
+    }
+    vi.clearAllMocks();
+    await finalizeSuccessRun(
+      run({ mode: "Refactor", showFindings: "always" }, { findingDetails: "introduced" }),
+    );
+    expect(counted(), "always in a tidy mode").toBe(true);
+  });
+
+  it("applies on the catch path too", async () => {
+    const { toolState } = run({});
+    await writeRunErrorOutputs({
+      rendered: { comment: "c", summary: "s" } as never,
+      toolState,
+      presentation: { mode: "Refactor" },
+    });
+    expect(annotated()).toBe(false);
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+
+  it("applies to a run that finished without an agent", async () => {
+    const { toolState } = run({});
+    await finalizeWithoutAgent({
+      toolState,
+      requiredControls: [],
+      summary: "scan only",
+      presentation: { mode: "TerraformCodeReview", showFindings: "never" },
+    });
+    expect(annotated()).toBe(false);
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+});
+
+describe("finalizeSuccessRun — what a public repository's checks show (details)", () => {
+  /** the findings the base comparison shows it introduced are named, the rest counted */
+  const INTRODUCED_RUNS = [
+    ["public", "public", "auto"],
+    ["unknown", undefined, "auto"],
+  ] as const;
+  const COUNTED_RUNS = [
+    ["private with details: counts", "private", "counts"],
+    ["public with details: counts", "public", "counts"],
+  ] as const;
+  const NAMED_RUNS = [
+    ["private", "private", "auto"],
+    ["internal", "internal", "auto"],
+    ["public with details: full", "public", "full"],
+  ] as const;
+  const VISIBILITIES = [...INTRODUCED_RUNS, ...COUNTED_RUNS, ...NAMED_RUNS];
+  const NAMES = [
+    "CKV_AWS_20",
+    "modules/s3",
+    "aws_s3_bucket.audit",
+    "public reads",
+    "policy/s3-sse-kms",
+    "aws:kms",
+  ];
+
+  /** One run of a reviewed PR: a gating finding it introduced, a policy violation, a SARIF. */
+  async function run(
+    visibility: "public" | "private" | "internal" | undefined,
+    details: FindingDetails,
+    /** false: no base comparison, so every finding is the tree's (no delta) */
+    compared = true,
+  ) {
+    vi.clearAllMocks();
+    vi.mocked(evaluateGate).mockImplementation((active) => ({
+      newConcerns: active,
+      gating: active,
+      pass: active.length === 0,
+      hasBaseline: false,
+    }));
+    vi.mocked(buildFindingAnnotations).mockImplementation((judged) =>
+      judged.map((c) => ({
+        level: "error" as const,
+        message: "bucket allows public reads",
+        title: `ArkWarden: ${c.rule_id}`,
+        file: "modules/s3/main.tf",
+        startLine: 7,
+      })),
+    );
+    const added = concern("c1", {
+      rule_id: "CKV_AWS_20",
+      location: { file: "modules/s3/main.tf", line: 7 },
+    });
+    const gateDelta = {
+      baseSha: "b".repeat(40),
+      headSha: "h".repeat(40),
+      introduced: [{ concern: added, address: "aws_s3_bucket.audit" }],
+      resolved: [],
+      unchanged: [],
+    };
+    const policyGate = {
+      verdict: "fail",
+      violations: [
+        {
+          rule_id: "policy/s3-sse-kms",
+          severity: "high",
+          message: "S3 encryption must use aws:kms",
+          resource: "aws_s3_bucket_server_side_encryption_configuration.b",
+          reason: "sse_algorithm is AES256",
+          file: "main.tf",
+          line: 4,
+        },
+      ],
+      inconclusive: [],
+    };
+    const input = finalizeInput({
+      scanSession: { gateConcerns: [added], ...(compared ? { gateDelta } : {}), policyGate },
+    } as never);
+    decideFindingDetails(input.toolState, visibility, details);
+    await finalizeSuccessRun(input);
+    vi.mocked(evaluateGate).mockReset();
+    vi.mocked(evaluateGate).mockImplementation(() => ({
+      newConcerns: [],
+      gating: [],
+      pass: true,
+      hasBaseline: false,
+    }));
+    const annotations = JSON.stringify([
+      ...vi.mocked(core.error).mock.calls,
+      ...vi.mocked(core.warning).mock.calls,
+    ]);
+    return {
+      outputs: vi.mocked(core.setOutput).mock.calls.filter(([name]) => name !== "pull-requests"),
+      sarif: vi.mocked(writeHarnessFile).mock.calls.map(([, content]) => content),
+      sarifInput: vi.mocked(buildSarifReport).mock.calls,
+      // the report is built from the tool state, which also holds the decision itself: drop it
+      cloud: JSON.stringify(vi.mocked(reportToCloud).mock.calls, (key, value) =>
+        key === "findingDetails" ? undefined : value,
+      ),
+      // a run with no base comparison and no other summary writes none
+      summary: compared ? summaryText() : String(vi.mocked(writeSummary).mock.calls[0]?.[0] ?? ""),
+      annotations,
+    };
+  }
+
+  it("keeps the outputs, the gate, the SARIF and the Cloud report byte for byte across visibilities", async () => {
+    const runs = [];
+    for (const [, visibility, details] of VISIBILITIES) runs.push(await run(visibility, details));
+    const [first, ...rest] = runs.map(({ outputs, sarif, sarifInput, cloud }) =>
+      JSON.stringify({ outputs, sarif, sarifInput, cloud }),
+    );
+    for (const other of rest) expect(other).toBe(first);
+    expect(runs[0]!.outputs).toContainEqual(["findings-gate", "fail"]);
+    expect(runs[0]!.sarif).toHaveLength(1);
+  });
+
+  it.each(INTRODUCED_RUNS)(
+    "a %s repository's annotations and scan delta name what the pull request introduced, and count the policy violations",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details);
+      expect(annotations).toContain("modules/s3/main.tf");
+      expect(annotations).toContain("ArkWarden: CKV_AWS_20");
+      expect(summary).toContain("`aws_s3_bucket.audit`");
+      // the policy gate judges the whole plan, not what the change introduced
+      expect(annotations).toContain("1 policy violation");
+      for (const named of ["policy/s3-sse-kms", "aws:kms"]) {
+        expect(annotations).not.toContain(named);
+      }
+    },
+  );
+
+  it.each(INTRODUCED_RUNS)(
+    "a %s repository with no base comparison counts every finding, none being known as introduced",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details, false);
+      for (const named of NAMES) {
+        expect(annotations).not.toContain(named);
+        expect(summary).not.toContain(named);
+      }
+      expect(annotations).toContain("1 finding, 1 of them failing the gate");
+      expect(annotations).toContain("details: full");
+    },
+  );
+
+  it.each(COUNTED_RUNS)(
+    "a %s repository's annotations and job summary count the findings and name none",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details);
+      for (const text of [annotations, summary]) {
+        for (const named of NAMES) {
+          expect(text).not.toContain(named);
+        }
+        expect(text).toContain("details: full");
+      }
+      expect(annotations).toContain("1 finding, 1 of them failing the gate");
+      expect(annotations).toContain("1 policy violation");
+      expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
+    },
+  );
+
+  it.each(NAMED_RUNS)(
+    "a %s repository's annotations and job summary name the findings",
+    async (_, visibility, details) => {
+      const { annotations, summary } = await run(visibility, details);
+      expect(annotations).toContain("modules/s3/main.tf");
+      expect(annotations).toContain("policy/s3-sse-kms");
+      expect(summary).toContain("`aws_s3_bucket.audit`");
+      expect(summary).not.toContain("details: full");
+    },
+  );
+});
+
 describe("finalizeSuccessRun — policy outputs", () => {
   const violation = {
     rule_id: "policy/s3-sse-kms",
@@ -967,6 +1324,172 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
     expect(
       await judged({ gateConcerns: [], gateCoverage: { gaps }, policyGate: policyFail }, true),
     ).toBeUndefined();
+  });
+});
+
+describe("block_on_inconclusive and the inconclusive warnings on a public repository (details)", () => {
+  // what the full message names, from the gates' own records
+  const NAMED = [
+    "policy/s3-sse-kms",
+    "aws_s3_bucket.b",
+    "sse_algorithm",
+    "infra/main.tf:3",
+    "AVD-AWS-0088",
+  ];
+  const policyInconclusive = {
+    verdict: "inconclusive",
+    violations: [],
+    inconclusive: [
+      {
+        rule_id: "policy/s3-sse-kms",
+        severity: "high",
+        message: "encryption",
+        resource: "aws_s3_bucket.b",
+        reason: "sse_algorithm is set by a variable and needs a plan",
+      },
+      {
+        rule_id: "policy/s3-sse-kms",
+        severity: "high",
+        message: "encryption",
+        resource: "aws_s3_bucket.c",
+        reason: "sse_algorithm is set by a variable and needs a plan",
+      },
+    ],
+    repo: { skipped: "no plan JSON from the workflow in the workspace" },
+  };
+  const gateCoverage = {
+    gaps: [
+      "trivy did not run: trivy not installed",
+      "this pull request adds 1 inline suppression directive(s) (infra/main.tf:3 AVD-AWS-0088); they apply once merged",
+    ],
+    counted: [
+      "trivy did not run: trivy not installed",
+      "this pull request adds 1 inline suppression directive(s); they apply once merged",
+    ],
+  };
+
+  function stateFor(
+    scanSession: Record<string, unknown>,
+    visibility: "public" | "private" | undefined,
+    details: FindingDetails = "auto",
+  ) {
+    const toolState = makeToolState({ scanSession } as never);
+    decideFindingDetails(toolState, visibility, details);
+    return toolState;
+  }
+
+  const warnings = () =>
+    JSON.stringify([
+      ...vi.mocked(core.warning).mock.calls,
+      ...vi.mocked(core.error).mock.calls,
+      ...vi.mocked(log.warning).mock.calls,
+    ]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ["public", "public"],
+    ["unknown", undefined],
+  ] as const)(
+    "a %s repository's run counts the policy checks and names no rule or resource",
+    async (_, visibility) => {
+      const input = finalizeInput();
+      input.toolState = stateFor({ policyGate: policyInconclusive }, visibility);
+      input.toolContext = makeCtx(input.toolState);
+      await finalizeSuccessRun(input);
+      const message = inconclusiveGateFailure(input.toolState, true) ?? "";
+      expect(message).toContain("policy-gate is inconclusive (2 policy checks could not be judged");
+      expect(message).toContain("repo policy: no plan JSON");
+      expect(message).toContain("details: full");
+      for (const named of NAMED) expect(message).not.toContain(named);
+    },
+  );
+
+  it("a private repository's message, and one with details: full, still name them", async () => {
+    for (const [visibility, details] of [
+      ["private", "auto"],
+      ["public", "full"],
+    ] as const) {
+      const toolState = stateFor({ policyGate: policyInconclusive }, visibility, details);
+      const message = inconclusiveGateFailure(toolState, true) ?? "";
+      expect(message).toContain("policy/s3-sse-kms on aws_s3_bucket.b");
+      expect(message).not.toContain("details: full");
+    }
+  });
+
+  it("counts them on a private repository with details: counts", async () => {
+    const toolState = stateFor({ policyGate: policyInconclusive }, "private", "counts");
+    const message = inconclusiveGateFailure(toolState, true) ?? "";
+    expect(message).toContain("policy-gate is inconclusive (2 policy checks could not be judged");
+    for (const named of NAMED) expect(message).not.toContain(named);
+  });
+
+  it("keeps why a policy gate that crashed could not judge, which names no finding", async () => {
+    const crashed = {
+      verdict: "inconclusive",
+      violations: [],
+      inconclusive: [
+        {
+          rule_id: "(policy gate)",
+          severity: "high",
+          message: "the policy gate could not be evaluated",
+          resource: "(policy gate)",
+          reason: "evaluation failed: conftest exploded",
+        },
+      ],
+      notes: [],
+    };
+    const message = inconclusiveGateFailure(stateFor({ policyGate: crashed }, "public"), true);
+    expect(message).toContain("policy-gate is inconclusive (evaluation failed: conftest exploded)");
+    expect(message).not.toContain("details: full");
+  });
+
+  it("the success path: the findings gate's message, warning and log line count what its gaps name", async () => {
+    const input = finalizeInput();
+    input.toolState = stateFor({ gateConcerns: [], gateCoverage }, "public");
+    input.toolContext = makeCtx(input.toolState);
+    await finalizeSuccessRun(input);
+    const message = inconclusiveGateFailure(input.toolState, true) ?? "";
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+    for (const text of [message, warnings()]) {
+      expect(text).toContain("adds 1 inline suppression directive(s); they apply once merged");
+      expect(text).toContain("trivy did not run: trivy not installed");
+      for (const named of NAMED) expect(text).not.toContain(named);
+    }
+    expect(message).toContain("details: full");
+  });
+
+  it("a private repository's findings gate names what its gaps name", async () => {
+    const input = finalizeInput();
+    input.toolState = stateFor({ gateConcerns: [], gateCoverage }, "private");
+    input.toolContext = makeCtx(input.toolState);
+    await finalizeSuccessRun(input);
+    const message = inconclusiveGateFailure(input.toolState, true) ?? "";
+    for (const text of [message, warnings()]) {
+      expect(text).toContain("infra/main.tf:3 AVD-AWS-0088");
+    }
+    expect(message).not.toContain("details: full");
+  });
+
+  it("the error path: the inconclusive warning and log line count what the gaps name", async () => {
+    const toolState = stateFor({ gateConcerns: [], gateCoverage }, "public");
+    await writeRunErrorOutputs({ rendered: { comment: "c", summary: "s" } as never, toolState });
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+    expect(warnings()).toContain("adds 1 inline suppression directive(s); they apply once merged");
+    for (const named of NAMED) expect(warnings()).not.toContain(named);
+  });
+
+  it("a review that ends without an agent: the message and warning count what the gaps name", async () => {
+    const toolState = stateFor({ gateConcerns: [], gateCoverage }, undefined);
+    await finalizeWithoutAgent({ toolState, requiredControls: [], summary: "## scan only" });
+    const message = inconclusiveGateFailure(toolState, true) ?? "";
+    expect(message).toContain("findings-gate is inconclusive");
+    for (const text of [message, warnings()]) {
+      expect(text).toContain("adds 1 inline suppression directive(s); they apply once merged");
+      for (const named of NAMED) expect(text).not.toContain(named);
+    }
   });
 });
 

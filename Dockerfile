@@ -103,7 +103,8 @@ RUN ARCH="$(dpkg --print-architecture)" \
 # faster than pip, and it needs neither python3-venv nor pip in the image. Its
 # dependency tree is pinned too, by version and sha256 (docker/checkov-requirements.txt,
 # installed with --require-hashes), so a re-pointed or newly published dependency
-# fails the build instead of landing in the image.
+# fails the build instead of landing in the image. --no-deps installs that file as the
+# complete set it is: it overrides checkov's exact asteval pin (see its header).
 #
 # These pins are HAND-MAINTAINED. Renovate's custom regex manager used to
 # bump them in place; Dependabot has no equivalent (its Docker support covers
@@ -151,7 +152,7 @@ RUN ARCH="$(dpkg --print-architecture)" \
     && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy \
     && rm /tmp/trivy.tar.gz \
     && UV_PYTHON_DOWNLOADS=never uv venv --quiet --python /usr/bin/python3 /opt/checkov \
-    && uv pip install --quiet --no-cache --require-hashes --python /opt/checkov/bin/python -r /tmp/checkov-requirements.txt \
+    && uv pip install --quiet --no-cache --no-deps --require-hashes --python /opt/checkov/bin/python -r /tmp/checkov-requirements.txt \
     && rm /tmp/checkov-requirements.txt \
     && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
 

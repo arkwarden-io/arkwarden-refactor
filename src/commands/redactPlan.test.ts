@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runRedactPlanCli } from "#app/commands/redactPlan";
-import { REDACTED } from "#app/mcp/terraform/planRedact";
+import { REDACTED } from "#app/scan/index";
 
 const SECRET = "canary-cli-secret";
 const PLAN = {

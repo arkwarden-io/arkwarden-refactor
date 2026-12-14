@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const runTfAsyncMock = vi.hoisted(() => vi.fn());
-vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#app/mcp/terraform/subprocess")>()),
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
   runTfAsync: runTfAsyncMock,
 }));
 vi.mock("#app/utils/cli", () => ({

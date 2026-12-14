@@ -51,7 +51,7 @@
  */
 import { authoredRuleId, buildFixtures, type PolicyRuleSpec } from "@arkwarden/policy-spec/spec";
 import { PRODUCT_NAME } from "#app/brand";
-import type { Severity } from "#app/mcp/terraform/types";
+import type { Severity } from "#app/scan/index";
 
 // ── Rego emission ────────────────────────────────────────────────────────────
 

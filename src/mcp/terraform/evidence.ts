@@ -6,31 +6,32 @@ import {
   type EvidenceSuppressionSummary,
 } from "@arkwarden/attest/envelope";
 import { EVIDENCE_FILE, TOOL_NAME } from "#app/brand";
-import type { AssessmentLanguages, AssessmentScorecard } from "#app/mcp/assess";
-import { CROSSWALK_DIGEST, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { type EidasSeal, eidasSealFor } from "#app/mcp/terraform/eidas";
 import {
   IDLE_FLOOR_DOES_NOT_ASSERT,
   type IdleFloorReport,
   idleFloorAsserts,
 } from "#app/mcp/terraform/idleFloor";
-import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
-import { SCANNER_EGRESS_ALLOWLIST } from "#app/mcp/terraform/scannerEgress";
-import { type EgressIsolation, egressIsolationOf } from "#app/mcp/terraform/scannerNetns";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
 import type { UpgradeEvidenceStatement } from "#app/mcp/terraform/transformPacks";
 import {
+  type AssessmentLanguages,
+  type AssessmentScorecard,
   type Concern,
+  CROSSWALK_DIGEST,
+  type CrosswalkReport,
   concernKeyOf,
+  type DriftEvidenceStatement,
+  type EgressIsolation,
+  egressIsolationOf,
+  SCANNER_EGRESS_ALLOWLIST,
   type ScannerOutcome,
   type Severity,
-} from "#app/mcp/terraform/types";
-import {
   VERIFICATION_STATUS_LABEL,
   type VerificationStatus,
   type VerificationSummary,
-} from "#app/mcp/terraform/verification";
+} from "#app/scan/index";
 import packageJson from "#package.json" with { type: "json" };
 
 /**

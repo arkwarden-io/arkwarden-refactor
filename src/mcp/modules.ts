@@ -2,6 +2,7 @@ import { closeSync, existsSync, fstatSync, readdirSync, readFileSync, statSync }
 import { join } from "node:path";
 import { openWithinCwd, resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { MODULE_HEADER, maskNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
+import { compareText } from "#app/mcp/terraform/text";
 import { log } from "#app/utils/cli";
 
 /**
@@ -793,7 +794,7 @@ export function walkFilesBySuffixDetailed(
     // clusters, the candidates its own cap truncates, and the selection reason a
     // PR ends up stating all vary by machine. The per-candidate ranking is a
     // total order for exactly this reason; the input it ranks has to be one too.
-    entries.sort((a, b) => a.name.localeCompare(b.name, "en"));
+    entries.sort((a, b) => compareText(a.name, b.name));
     for (const e of entries) {
       if (out.length >= cap) {
         hitCap = true;
@@ -898,7 +899,7 @@ export function collectModuleGraph(cwd: string): ModuleGraph {
   }
   const localModuleDirs = [...byDir.entries()]
     .map(([dir, callers]) => ({ dir, callers: [...callers].sort() }))
-    .sort((a, b) => a.dir.localeCompare(b.dir));
+    .sort((a, b) => compareText(a.dir, b.dir));
 
   // Called dirs are modules by definition — something adopted them. The rest
   // have to earn it structurally.
@@ -907,7 +908,7 @@ export function collectModuleGraph(cwd: string): ModuleGraph {
     if (!dir || houseDirs.has(dir)) continue;
     if (isModuleDir(text)) houseDirs.add(dir);
   }
-  const houseModuleDirs = [...houseDirs].sort((a, b) => a.localeCompare(b, "en"));
+  const houseModuleDirs = [...houseDirs].sort((a, b) => compareText(a, b));
 
   return { modules, localModuleDirs, houseModuleDirs, externalCount };
 }
@@ -959,10 +960,10 @@ export function dependencyOrderedModuleDirs(graph: ModuleGraph): string[] {
   while (remaining.size > 0) {
     const ready = [...remaining]
       .filter((d) => [...(dependsOn.get(d) ?? [])].every((dep) => done.has(dep)))
-      .sort((a, b) => a.localeCompare(b));
+      .sort((a, b) => compareText(a, b));
     if (ready.length === 0) {
       // a cycle — append the rest deterministically and stop.
-      for (const d of [...remaining].sort((a, b) => a.localeCompare(b))) emitted.push(d);
+      for (const d of [...remaining].sort((a, b) => compareText(a, b))) emitted.push(d);
       break;
     }
     for (const d of ready) {
@@ -1144,7 +1145,7 @@ export function collectModuleInterface(cwd: string, moduleDir: string): ModuleIn
   try {
     // sorted: the concatenation stops at a byte cap, so filesystem order decides
     // WHICH files a large module's interface was read from.
-    for (const f of readdirSync(full).sort((a, b) => a.localeCompare(b, "en"))) {
+    for (const f of readdirSync(full).sort((a, b) => compareText(a, b))) {
       if (!f.endsWith(".tf")) continue;
       if (text.length >= MAX_TF_TOTAL_BYTES) break;
       const t = readTextWithinCwd(cwd, join(full, f));

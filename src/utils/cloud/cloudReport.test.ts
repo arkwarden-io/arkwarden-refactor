@@ -1,8 +1,7 @@
 import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ENGINE_CROSSWALK_VERSION } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
-import type { Concern } from "#app/mcp/terraform/types";
+import { type Concern, ENGINE_CROSSWALK_VERSION } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import {

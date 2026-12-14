@@ -10,6 +10,7 @@ import type { PushConfirmation } from "#app/mcp/pushConfirmation";
 import type { StagedReview } from "#app/mcp/review";
 import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";
 import type { PrepResult } from "#app/prep/types";
+import type { FindingDisclosure } from "#app/scan/index";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { log } from "#app/utils/cli";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
@@ -329,6 +330,12 @@ export interface ToolState {
   // when GitHub cancels the job (`utils/run/jobDeadline`), unset when it is not known. The
   // optional finalisation steps read it to stay inside what is left of the job.
   jobEndsAtMs?: number | undefined;
+  // which findings the run's annotations, job summary, log and review may name (rule, file,
+  // resource): all, only those the change introduced, or none. Decided once from the
+  // repository's visibility and the `details` input (`utils/run/findingDetails`). Unset counts as
+  // none: a public repository's checks are public, and a run that never decided cannot know it is
+  // not one.
+  findingDetails?: FindingDisclosure | undefined;
 }
 
 interface InitToolStateParams {

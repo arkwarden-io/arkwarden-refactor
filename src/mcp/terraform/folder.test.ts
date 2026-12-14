@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { arkwardenImportFolder, foldArgs, parseFoldReport } from "#app/mcp/terraform/folder";
-import type { RunResult } from "#app/mcp/terraform/subprocess";
+import type { RunResult } from "#app/scan/index";
 
 const REPORT = {
   groups: [

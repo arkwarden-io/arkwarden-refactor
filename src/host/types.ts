@@ -3,14 +3,13 @@
 /**
  * The Git-host seam: everything the engine needs to know about WHERE it runs (the CI
  * context) and everything it needs to ask of the host it runs against (the client),
- * behind interfaces that GitHub and Azure DevOps both implement: a reader ({@link GitHostClient})
+ * behind interfaces that GitHub, Azure DevOps and GitLab implement: a reader ({@link GitHostClient})
  * and a writer ({@link GitHostWriter}).
  *
- * Phase P1 of `plans/infraweaver-azure-devops-plan` (decision D6, provider layer first), and step A
- * of `plans/refactor-gitlab-bitbucket` (shared seam v2). The write calls of `mcp/pr.ts`,
- * `mcp/labels.ts` and `mcp/checkout.ts` go through the writer; the read calls migrate one family at
- * a time, each with its own diff. GitLab and Bitbucket are recognised (detection and reporting)
- * but have no adapter yet.
+ * The provider layer comes first: a host is added behind these interfaces before any mode uses
+ * it. The write calls of `mcp/pr.ts`, `mcp/labels.ts` and `mcp/checkout.ts` go through the
+ * writer; the read calls migrate one family at a time, each with its own diff. Bitbucket is
+ * recognised (detection and reporting) but has no adapter yet.
  *
  * Conventions that hold for every implementation:
  * - Branch names are bare (`main`, never `refs/heads/main`). The full ref of the checked-out

@@ -8,7 +8,10 @@ vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@arkwarden/sandbox/shell")>()),
   $: shellMock,
 }));
-vi.mock("#app/mcp/terraform/subprocess", () => ({ readGitFilesAtRef: readFilesMock }));
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
+  readGitFilesAtRef: readFilesMock,
+}));
 
 import { gitShowManyOrNull, gitShowOrNull } from "#app/mcp/gitShow";
 

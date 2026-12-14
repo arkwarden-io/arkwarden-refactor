@@ -36,7 +36,19 @@ import {
  * note-to-discussion mapping it has seen, reading the discussions again when it has not.
  */
 
-/** The only host a token may be sent to in this release (plan decision D5). */
+/**
+ * A GitLab visibility level as the engine reads it. `internal` is readable by every signed-in
+ * user of the instance, which on GitLab.com is anyone who signs up, so it counts as `public`, on a
+ * self-managed instance too. `private` is private; anything else is unknown (`undefined`), which
+ * the caller treats as public.
+ */
+export function gitlabVisibility(value: unknown): "public" | "private" | undefined {
+  if (value === "private") return "private";
+  if (value === "public" || value === "internal") return "public";
+  return undefined;
+}
+
+/** The only host a token may be sent to: GitLab.com. A self-managed instance is not supported. */
 const ALLOWED_HOST = "gitlab.com";
 
 const PAGE_SIZE = 100;
@@ -124,7 +136,9 @@ export class GitLabClient implements GitHostClient, GitHostWriter {
     const project = rec((await this.request("GET", this.projectPath(""))).json);
     return {
       defaultBranch: str(project.default_branch),
-      isPrivate: str(project.visibility) !== "public",
+      // only a project it states as private (`gitlabVisibility`): one it does not state is not
+      // taken for private, so a reader that hides findings on a public project fails closed
+      isPrivate: gitlabVisibility(project.visibility) === "private",
     };
   }
 
@@ -258,7 +272,7 @@ export class GitLabClient implements GitHostClient, GitHostWriter {
 
   /**
    * Commits - Set commit pipeline status, on the merge request's head commit. Not used by the
-   * gate (plan decision D7: the job result is the gate), kept so a caller that wants a named status
+   * gate (the job's own result is the gate), kept so a caller that wants a named status
    * has one. With `commitSha` the status goes on exactly that commit, and a commit the merge
    * request no longer has as its head throws {@link StaleStatusError}: a status for an older push
    * must not land on the newer code.

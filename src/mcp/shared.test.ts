@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ArkwardenTool, PROGRESS_HEARTBEAT_MS, withProgressHeartbeat } from "#app/mcp/shared";
+import {
+  type ArkwardenTool,
+  execute,
+  PROGRESS_HEARTBEAT_MS,
+  withProgressHeartbeat,
+} from "#app/mcp/shared";
+import { log } from "#app/utils/cli";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -39,4 +46,33 @@ describe("withProgressHeartbeat", () => {
 
     expect(reportProgress).not.toHaveBeenCalled();
   });
+});
+
+describe("execute's error log", () => {
+  afterEach(() => setTranscriptNamed(false));
+
+  for (const named of [false, true]) {
+    it(`${named ? "logs" : "keeps out of the info log"} a tool's error message (transcript named: ${named})`, async () => {
+      setTranscriptNamed(named);
+      const info = vi.spyOn(log, "info").mockImplementation(() => {});
+      const debug = vi.spyOn(log, "debug").mockImplementation(() => {});
+      try {
+        const run = execute(async () => {
+          throw new Error("unread TOC regions: modules/iam/main.tf (4 lines, 1-4)");
+        }, "create_pull_request_review");
+        await run({});
+        const text = info.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(text.includes("modules/iam/main.tf")).toBe(named);
+        expect(text).toContain("[create_pull_request_review] error");
+        if (!named) {
+          expect(debug.mock.calls.map((c) => String(c[0])).join("\n")).toContain(
+            "modules/iam/main.tf",
+          );
+        }
+      } finally {
+        info.mockRestore();
+        debug.mockRestore();
+      }
+    });
+  }
 });

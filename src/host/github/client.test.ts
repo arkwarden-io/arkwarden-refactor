@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { GitHubClient } from "#app/host/github/client";
-import { AnchorNotInDiffError } from "#app/host/types";
+import { AnchorNotInDiffError } from "#app/scan/index";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 const PULL = {

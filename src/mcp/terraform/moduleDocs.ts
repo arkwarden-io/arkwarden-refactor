@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "#app/brand";
-import type { ModuleInterface } from "#app/mcp/modules";
+import type { ModuleInterface } from "#app/scan/index";
 import { tableCell } from "#app/utils/markdownTable";
 import packageJson from "#package.json" with { type: "json" };
 

@@ -20,10 +20,16 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { checkOutDetached, relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
-import { repoFileReader } from "#app/mcp/terraform/lineage";
-import { computeScanDelta, type DeltaFinding } from "#app/mcp/terraform/scanDelta";
-import { bareRuleOf, type Concern } from "#app/mcp/terraform/types";
+import {
+  bareRuleOf,
+  type Concern,
+  checkOutDetached,
+  computeScanDelta,
+  type DeltaFinding,
+  relativeToPrefix,
+  repoFileReader,
+  scanPrefix,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 export interface SuggestionCandidate {

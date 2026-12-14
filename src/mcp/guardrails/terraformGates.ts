@@ -14,22 +14,8 @@ import {
   runMode,
   runStartSha,
 } from "#app/mcp/guardrails/paths";
-import { type ModuleBlock, parseModuleBlocks, walkFilesBySuffixDetailed } from "#app/mcp/modules";
-import {
-  type DialectMarker,
-  findDialectMarkers,
-  foreignDialectIntroductions,
-} from "#app/mcp/terraform/dialect";
-import { maskNonCode, stringEnd } from "#app/mcp/terraform/hcl";
 import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
-import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
-import {
-  addressKey,
-  isModuleAddress,
-  moduleHops,
-  stripIndices,
-} from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import {
   enumerateInstanceKeys,
@@ -39,13 +25,26 @@ import {
 } from "#app/mcp/terraform/refactor/resources";
 import { planTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import type { SourceFile } from "#app/mcp/terraform/tree";
 import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import {
+  addressKey,
   type ConstraintChange,
+  type DialectMarker,
   describeAfter,
+  findDialectMarkers,
+  foreignDialectIntroductions,
   guardVersionConstraints,
-} from "#app/mcp/terraform/versionGuard";
+  isModuleAddress,
+  type ModuleBlock,
+  maskNonCode,
+  moduleHops,
+  parseModuleBlocks,
+  type SourceFile,
+  STATEFUL_RESOURCE_TYPES,
+  stringEnd,
+  stripIndices,
+  walkFilesBySuffixDetailed,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
 

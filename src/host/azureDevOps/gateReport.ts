@@ -7,10 +7,11 @@ import { azureDevOpsCiContext } from "#app/host/azureDevOps/context";
 import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
 import type { Env } from "#app/host/env";
 import { type CiLog, type GitHostClient, type NewStatus, StaleStatusError } from "#app/host/types";
+import type { RepositoryVisibility } from "#app/host/visibility";
 
 /**
  * Reports an `assess` verdict to Azure Pipelines and, on a pull request build, to the pull
- * request: the read-only gate of plan phase P1 (`plans/infraweaver-azure-devops-plan`, section 5).
+ * request. The gate is read-only: it reports, and changes nothing in the repository.
  *
  * - Pipeline outputs `findings_gate`, `posture` and `concerns`, readable by later jobs.
  * - The Markdown report on the run's summary page.
@@ -18,7 +19,7 @@ import { type CiLog, type GitHostClient, type NewStatus, StaleStatusError } from
  *   require, then one summary thread. The previous run's summary thread is resolved, so only the
  *   latest stays active.
  *
- * A fork's pull request is scanned but nothing is posted to it (plan: "a fork PR is scan-only").
+ * A fork's pull request is scanned but nothing is posted to it: a fork is scan-only.
  * The build's own result still gates it. A fork flag the agent did not set is not a "no": the
  * host is asked, and a pull request it cannot vouch for is treated as a fork.
  *
@@ -62,6 +63,35 @@ const STATUS_STATE: Record<GateVerdict, NewStatus["state"]> = {
   // The step exits 2, so the gate blocks: an unverified tree must not read as passed.
   inconclusive: "error",
 };
+
+/**
+ * The project's visibility, before anything is printed. Azure Pipelines states none in the
+ * environment, so it is read from the repository (its project's `visibility`) with
+ * `SYSTEM_ACCESSTOKEN` when the step maps it. Without the token, or when the read fails, it is
+ * unknown (`undefined`), which the caller treats as public. Never throws.
+ */
+export async function azureDevOpsProjectVisibility(
+  env: Env,
+  client: (options: AzureDevOpsClientOptions) => GitHostClient = (options) =>
+    new AzureDevOpsClient(options),
+): Promise<RepositoryVisibility | undefined> {
+  const token = env.SYSTEM_ACCESSTOKEN;
+  if (token === undefined || token === "") return undefined;
+  try {
+    const ctx = azureDevOpsCiContext(env);
+    const repositoryId = ctx.repo.id;
+    if (repositoryId === undefined) return undefined;
+    const repository = await client({
+      baseUrl: ctx.apiUrl,
+      project: env.SYSTEM_TEAMPROJECTID || env.SYSTEM_TEAMPROJECT || "",
+      repositoryId,
+      auth: { type: "bearer", token },
+    }).getRepository();
+    return repository.isPrivate ? "private" : "public";
+  } catch {
+    return undefined;
+  }
+}
 
 export async function reportGateToAzureDevOps(
   report: GateReport,

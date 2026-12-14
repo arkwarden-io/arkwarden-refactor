@@ -30,6 +30,7 @@ const { parseCheckovOutput } = await import("#app/mcp/terraform/scanners");
 const { runAssessmentPipeline, renderAssessmentMarkdown } = await import("#app/mcp/assess");
 const { buildLocalScanContext } = await import("#app/mcp/terraform/scanContext");
 const { gateFails } = await import("#app/commands/assess");
+const { log } = await import("#app/utils/cli");
 
 const BUCKET = `resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  acl    = "public-read"\n}\n`;
 const SKIP = "# checkov:skip=CKV_AWS_20: accepted\n";
@@ -105,6 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -137,5 +139,35 @@ describe("the findings gate and a scanner's own skip comment", () => {
     const { result, failed } = await gate();
     expect(failed).toBe(false);
     expect(result.scorecard.suppression_review).toBeUndefined();
+  });
+});
+
+describe("the pipeline's log when the run counts findings without naming them", () => {
+  const logged = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+
+  it("names no rule, file or line of a skip the pull request adds", async () => {
+    adoPullRequest();
+    repo(BUCKET, `${SKIP}${BUCKET}`);
+    const warning = vi.spyOn(log, "warning");
+    const result = await runAssessmentPipeline(
+      { ...buildLocalScanContext({ cwd: dir }), countsOnly: true },
+      "low",
+    );
+    // what the gate judges is unchanged
+    expect(result.open.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_20"]);
+    expect(result.scorecard.suppression_review?.added_skips).toEqual(["main.tf:1"]);
+    const text = logged(warning);
+    expect(text).toContain("adds 1 scanner skip comment(s)");
+    expect(text).not.toContain("main.tf");
+    expect(text).not.toContain("CKV_AWS_20");
+  });
+
+  it("names them on a run whose log may", async () => {
+    adoPullRequest();
+    repo(BUCKET, `${SKIP}${BUCKET}`);
+    const warning = vi.spyOn(log, "warning");
+    await gate();
+    expect(logged(warning)).toContain("main.tf:1");
   });
 });

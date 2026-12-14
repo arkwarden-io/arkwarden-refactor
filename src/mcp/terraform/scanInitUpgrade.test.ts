@@ -34,7 +34,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 async function validate(upgrade: boolean | undefined): Promise<void> {
   vi.resetModules();
-  const { scanValidate, resetTerraformInitCache } = await import("#app/mcp/terraform/scanners");
+  const { scanValidate, resetTerraformInitCache } = await import("#app/scan/index");
   resetTerraformInitCache();
   await scanValidate(dir, undefined, upgrade);
 }

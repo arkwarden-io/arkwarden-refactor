@@ -22,6 +22,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BASELINE_FILE } from "#app/brand";
+import { compareText } from "#app/mcp/terraform/text";
 import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
 import { BaseRefUnavailableError, readFileAtBaseRef } from "#app/utils/config/baseRefRead";
 import { type GateBase, gateBase } from "#app/utils/config/gateBaseRef";
@@ -101,13 +102,13 @@ export function nextBaseline(
     }
   }
   const sortedIndex = Object.fromEntries(
-    Object.entries(index).sort(([a], [b]) => a.localeCompare(b)),
+    Object.entries(index).sort(([a], [b]) => compareText(a, b)),
   );
   return {
     ...next,
     ...(Object.keys(sortedIndex).length > 0 ? { index: sortedIndex } : {}),
     ...(resolved.size > 0
-      ? { resolved: [...resolved.values()].sort((a, b) => a.key.localeCompare(b.key)) }
+      ? { resolved: [...resolved.values()].sort((a, b) => compareText(a.key, b.key)) }
       : {}),
   };
 }

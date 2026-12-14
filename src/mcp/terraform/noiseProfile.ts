@@ -40,7 +40,7 @@
  * (same shape and trust posture as the proven-fix library) and is coerced
  * here before anything reads it.
  */
-import type { Concern, Severity } from "#app/mcp/terraform/types";
+import type { Concern, Severity } from "#app/scan/index";
 
 /** Distinct repos that must have waived a rule before it is treated as fleet
  *  noise rather than one team's decision. */

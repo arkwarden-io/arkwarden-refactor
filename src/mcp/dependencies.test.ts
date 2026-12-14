@@ -7,8 +7,8 @@ import {
 } from "#app/mcp/dependencies";
 import type { ToolContext } from "#app/mcp/server";
 import { getSandboxMethod, type SandboxMethod } from "#app/mcp/shell";
-import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { type PrepResult, runPrepPhase } from "#app/prep/index";
+import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 
 vi.mock("#app/prep/index", () => ({

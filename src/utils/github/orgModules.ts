@@ -45,7 +45,7 @@ import {
   ORG_SOURCE_PREFIX,
   parseOrgSources,
   tokenizeCatalogue,
-} from "#app/mcp/modules";
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import type { OctokitWithPlugins } from "#app/utils/github/github";

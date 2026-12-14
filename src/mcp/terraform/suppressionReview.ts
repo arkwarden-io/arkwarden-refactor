@@ -417,6 +417,8 @@ export interface SuppressionReview {
 interface SuppressionReviewDeps {
   scan?: typeof runScanners;
   base?: GateBase;
+  /** the run's log counts findings without naming them: a skip comment's file and line are left out */
+  countsOnly?: boolean | undefined;
 }
 
 /** Only the scanners with suppressions of their own, and only those the run already had on. */
@@ -480,7 +482,9 @@ export async function reviewScannerSuppressions(
   if (skips.length > 0) {
     log.warning(
       `» this change adds ${review.addedSkips.length} scanner skip comment(s) the target branch does ` +
-        `not carry (${review.addedSkips.slice(0, 5).join(", ")}${review.addedSkips.length > 5 ? ", …" : ""}); ` +
+        (deps.countsOnly
+          ? "not carry; "
+          : `not carry (${review.addedSkips.slice(0, 5).join(", ")}${review.addedSkips.length > 5 ? ", …" : ""}); `) +
         "re-scanning without them",
     );
   }

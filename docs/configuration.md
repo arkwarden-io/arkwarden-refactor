@@ -344,6 +344,87 @@ grace turn**: the reserve is carved out of a budget, whereas a turn past the cap
 overdraft the cap exists to prevent. Like the other limits it is a workflow input only, never read
 from `.arkwarden.yml`.
 
+## Which findings are annotated: `show_findings`
+
+Every run that scans writes the findings gate's results as the `findings-*` outputs and a SARIF
+file, and annotates the findings on the workflow run. The `show_findings` input decides only the
+annotations:
+
+| Value | Tidy modes (`refactor`, `updatedependencies`, `modernizedeprecated`, `costoptimization`) | Every other mode |
+| --- | --- | --- |
+| `auto` (default) | Only findings the change introduced. The existing backlog is not annotated. | As before. |
+| `always` | As before: every unsuppressed finding of the gate scan. | As before. |
+| `never` | None. | None. |
+
+"As before" is every unsuppressed finding of the gate scan, except on a `terraformcodereview` pull
+request run, which annotates the findings the pull request introduced.
+
+`show_findings` decides which findings are annotated, [`details`](#what-a-run-shows-of-its-findings-details)
+how: with `never` there is no annotation, counted or not.
+
+A tidy run restructures, upgrades or rightsizes the tree; it does not fix findings. Its gate scan
+reads the tree before the change, so everything it reports was already there, and annotating it
+on a run whose pull request neither added nor fixes it is noise. A tidy run is not compared with a
+base today, so under `auto` it writes no findings annotations at all; if one ever is, the findings
+the comparison shows the change introduced are still annotated. Set `show_findings: always` to
+keep the previous behaviour.
+
+Whatever the value, `findings-count`, `findings-new-count`, `findings-required-count`,
+`findings-gate`, `findings-sarif-path`, the SARIF file and the gate verdict are unchanged, so a
+workflow step that gates on them behaves the same. The input is read from the workflow only, never
+from `.arkwarden.yml`, and any value other than the three fails the run.
+
+## What a run shows of its findings: `details`
+
+Anyone can read a public repository's annotations, job summary and log. A finding's rule, file,
+line and resource are a map of where the repository is weak, so the `details` input decides what
+those surfaces say:
+
+| Value | Public repository, or visibility unknown | Private or internal repository |
+| --- | --- | --- |
+| `auto` (default) | What the pull request introduced is named, the rest counted. | The full detail. |
+| `counts` | Counts. | Counts. |
+| `full` | The full detail. | The full detail. |
+
+**What the change introduced is named; the backlog is counted.** Under `auto` on a public
+repository, the findings a base comparison shows the pull request introduced are named: in their
+annotations, in the job summary's scan delta and in the review, whose inline comments sit on lines
+the pull request changed. They are already visible in its diff, and its author needs them to fix
+it. Everything else is counted: the findings that were already there, suppressions and skips,
+waivers, policy violations, the Assess report and scorecard, the Remediation Dashboard issue
+(whose waiting groups are counted by severity; its open remediation pull requests stay listed, as
+each is already public), the step's failure message (`block_on_inconclusive`) and the engine's own
+log lines. The agent reads the whole repository, so on such a run its text, its reasoning and each
+tool call's input and error are logged at debug level only, and the info log names the tool and
+the size of the text. A counted surface says how many there
+are and names no rule, file, line or resource. A review comment that cites a finding the pull
+request did not introduce, or that could not be anchored to the diff, is counted in the review's
+body rather than posted. With no base comparison (a run that is not a pull request review, or one
+whose base could not be checked out) nothing is known to be introduced, so everything is counted.
+
+`counts` counts the introduced findings too: the annotations and the scan delta count them, and a
+review posts no inline comment, only a body that counts its comments. `full` names everything. A
+fix pull request's own description, which says what that change fixes, is not changed by
+`details`.
+
+**Not covered: what the agent writes itself.** The review body, the progress comment and the
+summary the agent writes are its own text, and `details` does not filter them. `details: counts`
+stops the inline comments.
+
+The visibility comes from the event, or else from the repository as the run's token reads it; one
+neither states is treated as public.
+
+The `findings-*` outputs, the gate, the SARIF file and the Cloud report are the same whatever the
+value, so a workflow step that gates on them behaves the same; upload the SARIF to code scanning
+for the detail. The input is read from the workflow only, never from `.arkwarden.yml` (a pull
+request must not be able to turn the detail on), and any value other than the three fails the run.
+`akw assess --details` takes the same three values in a job on every CI host it detects (GitHub
+Actions, GitLab CI, Azure Pipelines and Bitbucket Pipelines), with or without `--report-to`; in a
+terminal outside a pipeline, `auto` names every finding. On GitHub Actions the visibility comes
+from the event, as for the Action. A GitLab project whose visibility is `internal` counts as
+public, and an Azure DevOps project visible to its organization as private. Bitbucket Pipelines
+states no visibility, so there it is unknown and `auto` counts.
+
 ## Multi-language Assess
 
 `Assess` (and the read-only SARIF / evidence surfaces) is Terraform-first but reads every IaC

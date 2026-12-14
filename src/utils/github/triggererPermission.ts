@@ -1,7 +1,7 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
+import { needsPermissionLookup } from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { needsPermissionLookup } from "#app/utils/config/triggerTrust";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
 import { repositoryRole } from "#app/utils/github/repositoryRole";
 import { readTriggerText } from "#app/utils/github/triggerEvent";

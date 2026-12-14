@@ -94,8 +94,9 @@ jobs:
       # from it into agent code, type-only ones included, that
       # scripts/scan-boundary.json does not list (the list only shrinks, and is
       # empty), on a test of scanner code that imports agent code outside the
-      # listed exceptions, and on a listed consumer that imports scanner code other
-      # than through src/scan/index.ts.
+      # listed exceptions, and on any other src/ file, tests included, that reaches
+      # scanner code other than through src/scan/index.ts (the shared helpers, the
+      # generic sandbox and the listed mocks excepted).
       - run: pnpm check:scan-boundary
       # The translated README summaries must be re-reviewed when the README
       # changes (the release `verify` job runs this too, but a README edit

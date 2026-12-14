@@ -45,8 +45,11 @@ import { AWS_5_TO_6 } from "#app/mcp/terraform/packs/aws-5-6";
 import { AZURERM_3_TO_4 } from "#app/mcp/terraform/packs/azurerm-3-4";
 import { CLOUDFLARE_4_TO_5 } from "#app/mcp/terraform/packs/cloudflare-4-5";
 import { GOOGLE_6_TO_7 } from "#app/mcp/terraform/packs/google-6-7";
-import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
-import type { LocatedResource, ProviderRequirement } from "#app/mcp/terraform/scanners";
+import {
+  type LocatedResource,
+  type ProviderRequirement,
+  STATEFUL_RESOURCE_TYPES,
+} from "#app/scan/index";
 
 /**
  * The built-in packs.

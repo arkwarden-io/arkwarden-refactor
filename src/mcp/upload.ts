@@ -6,12 +6,12 @@ import { fileTypeFromBuffer } from "file-type";
 import { nativeReadDenyReason } from "#app/agents/nativeReadDenies";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
+import { MODULE_FETCH_CRED_SUBDIR } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { resolveApiUrl } from "#app/utils/cloud/cloudFetchCore";
 import { storageUrl } from "#app/utils/cloud/evidenceUpload";
 import { liveEnv, runnerEnv } from "#app/utils/processEnv";
-import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/setup/moduleFetch";
 
 /** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
  *  oversized file is rejected before being buffered into memory. */

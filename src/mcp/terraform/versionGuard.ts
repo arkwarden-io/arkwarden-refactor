@@ -47,6 +47,7 @@ import { findMinimumForRange, type SemVer, satisfies } from "verkit";
 import { parseModuleBlocks, splitModuleSource } from "#app/mcp/modules";
 import { terraformConstraintToRange } from "#app/mcp/terraform/currency";
 import { parseRequiredProviders } from "#app/mcp/terraform/scanners";
+import { compareText } from "#app/mcp/terraform/text";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
 /**
@@ -272,7 +273,7 @@ export function findConstraintChanges(
     });
   }
 
-  return out.sort((x, y) => x.kind.localeCompare(y.kind) || x.name.localeCompare(y.name));
+  return out.sort((x, y) => compareText(x.kind, y.kind) || compareText(x.name, y.name));
 }
 
 /**

@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { detectEnvironmentTwins, discoverTerraformRoots } from "#app/mcp/roots";
 import { execute, tool } from "#app/mcp/shared";
+import { detectEnvironmentTwins, discoverTerraformRoots } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 /** `terraform_roots`, over the root discovery in `mcp/roots.ts`. */

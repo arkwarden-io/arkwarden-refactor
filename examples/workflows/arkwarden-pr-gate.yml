@@ -63,10 +63,17 @@ jobs:
           path: |
             ~/.local/pipx/venvs/checkov
             ~/.local/bin/checkov
-          key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
+          key: checkov-3.3.22-asteval-1.0.10-${{ runner.os }}-py${{ steps.python.outputs.version }}
       - name: Install checkov
         if: steps.checkov-cache.outputs.cache-hit != 'true'
-        run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
+        # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so raise it.
+        run: |
+          if pipx install checkov==3.3.22; then
+            pipx runpip checkov install asteval==1.0.10
+          else
+            pip3 install --user checkov==3.3.22
+            pip3 install --user asteval==1.0.10
+          fi
 
       - name: ArkWarden assess
         id: assess

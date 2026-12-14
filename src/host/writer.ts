@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { GitHubClient } from "#app/host/github/client";
-import type { GitHostWriter } from "#app/host/types";
+import type { GitHostWriter } from "#app/scan/index";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 /**

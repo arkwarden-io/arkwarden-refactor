@@ -16,7 +16,7 @@
 import type { OpenArkwardenThread } from "#app/mcp/reviewComments";
 import { renderCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 import type { SuggestionCandidate, SuggestionProof } from "#app/mcp/suggestionProver";
-import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
+import { findingKey, type GateDelta } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 

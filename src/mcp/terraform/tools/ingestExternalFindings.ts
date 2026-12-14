@@ -4,37 +4,37 @@ import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
+import { type CloudFeed, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
+  docUrlsForGroup,
   type ExternalFinding,
   ExternalFindingsFile,
-  indexTfModuleCalls,
-  indexTfResources,
-  MAX_EXTERNAL_FINDINGS,
-  mapExternalFindings,
-} from "#app/mcp/terraform/cspm";
-import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
-import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
-import {
+  type ExternalFixProof,
   type IacInventory,
   type InventoryRejectCode,
-  parseIacInventory,
-} from "#app/mcp/terraform/iacInventory";
-import {
+  indexTfModuleCalls,
+  indexTfResources,
   isProwlerOcsf,
   isUnterminatedJsonArray,
+  MAX_EXTERNAL_FINDINGS,
   MAX_PASS_RECORDS,
+  mapExternalFindings,
   type ProwlerParseResult,
+  parseIacInventory,
   parseProwlerOcsf,
-} from "#app/mcp/terraform/prowlerOcsf";
-import { type CloudFeed, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
+  readTextCapped,
+  ruleDocUrl,
+  SEVERITY_RANK,
+  SEVERITY_SCHEMA,
+  type Severity,
+  walkTfFiles,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 

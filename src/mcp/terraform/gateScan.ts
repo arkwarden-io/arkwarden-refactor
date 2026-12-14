@@ -51,7 +51,6 @@ import { gateBase } from "#app/utils/config/gateBaseRef";
 import type { ScanConfig } from "#app/utils/config/scanConfig";
 import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
-import { runnerEnv } from "#app/utils/processEnv";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /** The scanner entry points a scan runs through; tests pass doubles. */
@@ -85,7 +84,10 @@ export interface GateScanContext extends ScanContext {
  *   - `lineage`: each concern's lineage key (`lineage.ts`), by concern id.
  *   - `resolved`: the baseline file's resolved ledger.
  *   - `concerns`: the gate's concern set, at the configured threshold and scope.
- *   - `coverage`: what the scan could not look at (`scanCoverage.ts`).
+ *   - `coverage`: what the scan could not look at (`scanCoverage.ts`): `gaps`, and `counted`, the
+ *     same gaps in the same order as a surface that counts findings says them (one that names a
+ *     finding, an inline suppression directive the PR adds or a planned name that breaks a
+ *     rule, says it without naming it).
  *   - `inconclusive`: set only when the scan failed: why the gate judged nothing.
  */
 export interface GateScanResult {
@@ -94,7 +96,7 @@ export interface GateScanResult {
   lineage?: Map<string, string>;
   resolved?: Map<string, string>;
   concerns?: Concern[];
-  coverage?: { gaps: string[] };
+  coverage?: { gaps: string[]; counted: string[] };
   inconclusive?: string[];
 }
 
@@ -128,7 +130,7 @@ export async function runGateScan(
 async function gateScanOf(
   ctx: GateScanContext,
   scanners: ScanScanners,
-): Promise<{ head: Concern[]; gaps: string[] } | undefined> {
+): Promise<ScannedGate | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
   let outcomes: ScannerOutcome[] = [];
@@ -142,10 +144,23 @@ async function gateScanOf(
     (o) => {
       outcomes = o;
     },
-    inlineAcceptedForRun(cwd),
+    inlineAcceptedForRun(cwd, { countsOnly: ctx.countsOnly }),
     true,
   );
-  return { head, gaps: coverageGaps(outcomes, initFailures(cwd)) };
+  const failures = initFailures(cwd);
+  return {
+    head,
+    gaps: coverageGaps(outcomes, failures),
+    counted: coverageGaps(outcomes, failures, { countsOnly: true }),
+  };
+}
+
+/** The gate's scan: what it found, and its gaps as {@link GateScanResult}'s `coverage` holds them. */
+interface ScannedGate {
+  head: Concern[];
+  delta?: GateDelta;
+  gaps: string[];
+  counted: string[];
 }
 
 /** What a pull-request review judges: its own file scope, JSON syntax included. */
@@ -198,6 +213,7 @@ async function scanTree(
         scanned,
         await reviewScannerSuppressions(cwd, scanned, options, ctx.tmpdir, {
           scan: scanners.runScannersCached,
+          countsOnly: ctx.countsOnly,
         }),
       )
     : scanned;
@@ -333,7 +349,7 @@ async function reviewScans(
   ctx: GateScanContext,
   pr: Pick<PullRequestRunContext, "baseSha" | "headSha">,
   scanners: ScanScanners,
-): Promise<{ head: Concern[]; delta?: GateDelta; gaps: string[] } | undefined> {
+): Promise<ScannedGate | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
   const base = await checkOutBase(cwd, pr, ctx.tmpdir);
@@ -376,30 +392,39 @@ async function reviewScans(
       secretsOf(ctx, cwd, base, secretGaps),
     ]);
     if (head.status === "rejected") throw head.reason;
-    const gaps = [...coverageGaps(headOutcomes, initFailures(cwd)), ...secretGaps];
+    const failures = initFailures(cwd);
+    const gaps = [...coverageGaps(headOutcomes, failures), ...secretGaps];
+    const counted = [...coverageGaps(headOutcomes, failures, { countsOnly: true }), ...secretGaps];
+    /** a gap, and how a surface that counts findings says it (the same when it names none) */
+    const gap = (text: string, countedText = text) => {
+      gaps.push(text);
+      counted.push(countedText);
+    };
     if (reviewedInline) {
       const pending = unreviewedInlineDirectives(cwd, reviewedInline);
       if (pending.length > 0) {
         const shown = pending.slice(0, 5).join(", ");
         const more = pending.length > 5 ? ` and ${pending.length - 5} more` : "";
-        gaps.push(
-          `this pull request adds ${pending.length} inline suppression directive(s) (${shown}${more}); ` +
-            "they apply once merged, so what a scanner's own skip comment hides is raised again as open",
+        const effect =
+          "they apply once merged, so what a scanner's own skip comment hides is raised again as open";
+        gap(
+          `this pull request adds ${pending.length} inline suppression directive(s) (${shown}${more}); ${effect}`,
+          `this pull request adds ${pending.length} inline suppression directive(s); ${effect}`,
         );
       }
     } else if (head.value.some((c) => c.suppression?.source === "inline")) {
-      gaps.push(
+      gap(
         "the base could not be checked out, so inline suppression directives could not be told from " +
           "the ones this pull request adds",
       );
     }
-    if (!base) return { head: head.value, gaps };
+    if (!base) return { head: head.value, gaps, counted };
     const added = secrets.status === "fulfilled" ? secrets.value : [];
     if (baseScan.status === "rejected") {
       log.warning(
         `» scan delta: base scan failed, every finding is treated as new — ${baseScan.reason}`,
       );
-      return { head: head.value, gaps };
+      return { head: head.value, gaps, counted };
     }
     // A delta compares what the head's scanners found with what the base's did.
     // If a scanner ran on one side only, its findings are missing from the other:
@@ -411,8 +436,8 @@ async function reviewScans(
         "» scan delta: the same scanners did not run on the base and the head " +
           `(base: [${ranSet(baseOutcomes)}], head: [${ranSet(headOutcomes)}]) — no delta, every finding is judged on the head`,
       );
-      gaps.push("the base and head scans ran different scanners, so no delta was computed");
-      return { head: head.value, gaps };
+      gap("the base and head scans ran different scanners, so no delta was computed");
+      return { head: head.value, gaps, counted };
     }
     const delta = deltaOf(cwd, base, head.value, baseScan.value);
     // every secret the PR's commits add is introduced by the PR
@@ -426,6 +451,7 @@ async function reviewScans(
       head: [...head.value, ...added],
       delta: { ...delta, baseSha: base.mergeBase, headSha: pr.headSha },
       gaps,
+      counted,
     };
   } finally {
     base?.close();
@@ -544,18 +570,18 @@ async function scanGateInner(
   try {
     // a review scans its base too, and the gate then judges only what the PR
     // introduced
-    const scanned: { head: Concern[]; delta?: GateDelta; gaps: string[] } | undefined = review
+    const scanned: ScannedGate | undefined = review
       ? await reviewScans(ctx, review, scanners)
       : await gateScanOf(ctx, scanners);
     if (!scanned) return undefined;
     const concerns = scanned.head;
     if (scanned.delta) result.delta = scanned.delta;
     // the baseline is part of the verdict, so it is resolved NOW too — from the
-    // tree and git state as invoked, before the agent can change either.
-    result.baseline = loadBaselineForRun(
-      runnerEnv.GITHUB_WORKSPACE ?? ctx.payload.cwd ?? process.cwd(),
-    );
+    // tree and git state as invoked, before the agent can change either. It is the
+    // scanned directory's: its keys are relative to that directory, and it is where
+    // `assess --write-baseline` writes it and where the resolved ledger is read.
     const cwd = ctx.payload.cwd ?? process.cwd();
+    result.baseline = loadBaselineForRun(cwd);
     const lineageOf = lineageResolver(repoFileReader(cwd));
     result.lineage = new Map(concerns.map((c) => [c.id, lineageOf(c)]));
     result.resolved = loadResolvedLedger(cwd);
@@ -564,10 +590,11 @@ async function scanGateInner(
     // repo's own: what the scan judged against is unknown, so a pass cannot stand.
     const configGap = unreadableGateConfigReason(cwd, gateBase());
     const gaps = configGap ? [...scanned.gaps, configGap] : scanned.gaps;
-    result.coverage = { gaps };
+    const counted = configGap ? [...scanned.counted, configGap] : scanned.counted;
+    result.coverage = { gaps, counted };
     if (gaps.length > 0) {
       log.warning(
-        `» findings gate: the scan did not cover everything, so a passing gate is inconclusive — ${gaps.join("; ")}`,
+        `» findings gate: the scan did not cover everything, so a passing gate is inconclusive — ${(ctx.countsOnly ? counted : gaps).join("; ")}`,
       );
     }
     const active = concerns.filter((c) => !c.suppression).length;

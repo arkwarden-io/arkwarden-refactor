@@ -2,7 +2,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { searchRegistryModules } from "#app/mcp/terraform/registry";
-import { noteReadThirdPartyText } from "#app/mcp/thirdPartyText";
+import { noteReadThirdPartyText } from "#app/scan/index";
 
 const TerraformModuleSearchParams = type({
   query: type("string").describe("free-text search, e.g. `vpc`, `eks cluster`, `s3 bucket`."),

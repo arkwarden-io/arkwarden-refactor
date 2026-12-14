@@ -52,7 +52,10 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+      # checkov przypina asteval dokładnie na 1.0.6; dopiero 1.0.9 naprawia ucieczki z piaskownicy, więc podnieś wersję.
+      - run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
@@ -73,6 +76,8 @@ ArkWarden czyta `GH_TOKEN`, a nie `GITHUB_TOKEN`. Bez `GH_TOKEN` (i bez GitHub A
 **tflint jest domyślnie wyłączony** (MPL-2.0). Aby go włączyć, zainstaluj go (`terraform-linters/setup-tflint`) i dodaj `tools_enabled: +tflint` — zob. [README po angielsku](../../README.md#turn-on-tflint).
 
 **Co opuszcza runner:** Twój Terraform trafia tylko do skonfigurowanego dostawcy modelu. Bez klucza trafia do darmowego modelu hostowanego `opencode/big-pickle`. Na początku każdego uruchomienia Action pobiera swoje CLI z `registry.npmjs.org`. Szczegóły: [What leaves the runner](../../README.md#what-leaves-the-runner).
+
+**Repozytoria publiczne:** adnotacje, podsumowanie joba i log domyślnie wymieniają tylko znaleziska wprowadzone przez pull request, które i tak widać w jego diffie, a resztę liczą, bez podawania reguły, pliku ani zasobu. Repozytoria prywatne i wewnętrzne dostają pełne szczegóły; `details: full` wymienia je także w repozytorium publicznym, a `details: counts` liczy je także w prywatnym (domyślnie: `details: auto`). Outputy `findings-*`, gate, plik SARIF i raport do Cloud się nie zmieniają.
 
 > **Wersjonowanie:** zawsze używaj tagu, nigdy `@main`. `@v0.1` to float wersji minor — dostarcza poprawki (0.1.0 → 0.1.1), ale nigdy nie przekracza zmiany łamiącej zgodność: przed 1.0 taka zmiana podnosi wersję minor, dlatego `@v0` byłby tu złym wyborem. Szczegóły: [Versioning and pinning](../../README.md#versioning-and-pinning).
 

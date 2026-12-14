@@ -56,7 +56,7 @@ import {
   skipNonCode,
   stripTrailingComment,
   topLevelEntries,
-} from "#app/mcp/terraform/hcl";
+} from "#app/scan/index";
 
 export interface TfFile {
   /** path relative to the checkout, forward slashes. */

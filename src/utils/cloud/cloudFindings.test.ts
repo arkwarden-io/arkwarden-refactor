@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import {
   cloudOnlyFindings,

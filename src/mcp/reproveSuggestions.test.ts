@@ -3,8 +3,7 @@ import { reproveStaleSuggestions } from "#app/mcp/reproveSuggestions";
 import type { OpenArkwardenThread } from "#app/mcp/reviewComments";
 import { parseCommentMarker, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { SuggestionCandidate } from "#app/mcp/suggestionProver";
-import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
-import { buildConcern } from "#app/mcp/terraform/types";
+import { buildConcern, findingKey, type GateDelta } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 const HEAD = "a".repeat(40);

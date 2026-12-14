@@ -20,13 +20,14 @@ import {
   resetDiagramWarning,
   runRenderer,
 } from "#app/mcp/terraform/reviewDiagram";
-import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
-import type { RunResult } from "#app/mcp/terraform/subprocess";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern, DeltaFinding, RunResult } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 const treeTools = vi.hoisted(() => ({ runTreeToolSandboxed: vi.fn() }));
-vi.mock("#app/mcp/terraform/treeTools", () => treeTools);
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/scan/index")>()),
+  ...treeTools,
+}));
 
 const node = (over: Record<string, unknown>) => ({ kind: "resource", account: "1", ...over });
 

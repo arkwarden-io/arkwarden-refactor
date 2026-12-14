@@ -42,6 +42,7 @@ import {
   isHashicorpProvider,
   LAST_RELEASE_BEFORE_BREACH,
 } from "#app/mcp/terraform/supplyChainIncident";
+import { compareText } from "#app/mcp/terraform/text";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern, type CoverageGap } from "#app/mcp/terraform/types";
 
@@ -105,7 +106,7 @@ function anchorFor(files: readonly SourceFile[]): { file: string; line: number }
         return { file: f.path, line: lineOf(f.hcl, m.index + (m[0].startsWith("\n") ? 1 : 0)) };
     }
   }
-  const first = [...files].sort((a, b) => a.path.localeCompare(b.path))[0];
+  const first = [...files].sort((a, b) => compareText(a.path, b.path))[0];
   return { file: first?.path ?? "", line: 1 };
 }
 
@@ -180,7 +181,7 @@ export function scanProviderLockFiles(input: LockScanInput): {
   }
 
   // --- the lock files themselves -------------------------------------------------
-  for (const [path, text] of [...lockFiles].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [path, text] of [...lockFiles].sort(([a], [b]) => compareText(a, b))) {
     const entries = parseLockFile(text);
 
     const thin = entries.filter((e) => e.h1 <= 1 && e.zh <= 1);

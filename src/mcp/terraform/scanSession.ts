@@ -1,16 +1,9 @@
-import type { CloudRef, UnmanagedFinding } from "#app/mcp/terraform/cspm";
-import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
 import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
 import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
-import type { PlanFile } from "#app/mcp/terraform/plan";
-import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
 import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
-import type { ProwlerPass } from "#app/mcp/terraform/prowlerOcsf";
-import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
-import type { NativeSkip } from "#app/mcp/terraform/suppressions";
 import {
   buildUpgradeStatement,
   type ProvenTransform,
@@ -18,7 +11,17 @@ import {
   type UpgradeEvidenceStatement,
   type UpgradeIntent,
 } from "#app/mcp/terraform/transformPacks";
-import type { Concern } from "#app/mcp/terraform/types";
+import type {
+  CloudRef,
+  Concern,
+  DriftEvidenceStatement,
+  ExternalFixProof,
+  GateDelta,
+  NativeSkip,
+  PlanFile,
+  ProwlerPass,
+  UnmanagedFinding,
+} from "#app/scan/index";
 
 /**
  * The terraform tool-to-tool session: the explicit, typed channel the terraform
@@ -145,8 +148,9 @@ export interface ScanSession {
   // what the gate scan could not look at (scanCoverage.ts): an enabled scanner
   // that did not run, validate roots it could not parse, roots whose init failed.
   // Empty/undefined = every enabled scanner ran. A gate that would pass with
-  // gaps is emitted as "inconclusive", never "pass".
-  gateCoverage?: { gaps: string[] };
+  // gaps is emitted as "inconclusive", never "pass". `counted` holds the same gaps as a
+  // surface that counts findings says them (a public repository's checks and log).
+  gateCoverage?: { gaps: string[]; counted?: string[] };
   // the gaps behind a findings-gate emitted as "inconclusive" (never set for a pass or
   // a fail), read by `inconclusiveGateFailure` when `block_on_inconclusive` is on.
   gateInconclusive?: string[];

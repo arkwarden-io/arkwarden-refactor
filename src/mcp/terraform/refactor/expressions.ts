@@ -14,7 +14,7 @@
  * Pure.
  */
 
-import { skipNonCode } from "#app/mcp/terraform/hcl";
+import { skipNonCode } from "#app/scan/index";
 
 export type Step = { attr: string } | { index: Expr };
 

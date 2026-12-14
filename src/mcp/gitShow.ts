@@ -1,4 +1,4 @@
-import { readGitFilesAtRef } from "#app/mcp/terraform/subprocess";
+import { readGitFilesAtRef } from "#app/scan/index";
 import { gitExec } from "#app/utils/gitExec";
 
 /** what `git show <ref>:<path>` prints when the path is not in that commit */

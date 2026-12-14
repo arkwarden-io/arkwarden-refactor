@@ -21,7 +21,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { BLOCK_LABEL, parseBlocks } from "#app/mcp/terraform/hcl";
+import { BLOCK_LABEL, parseBlocks } from "#app/scan/index";
 
 /**
  * true for a path inside an `examples/` directory at any depth, or an `example/`

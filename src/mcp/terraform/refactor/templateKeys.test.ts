@@ -6,7 +6,7 @@
 import { expect, it } from "vitest";
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import type { SourceFile } from "#app/scan/index";
 
 const tagged = (envLocal: string) => `
 locals {

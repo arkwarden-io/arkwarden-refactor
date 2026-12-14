@@ -6,17 +6,19 @@
  * file name or a scanner message a fork author chose — so each cell is
  * neutralised and code-spanned before it reaches GitHub's renderer.
  */
-import { packControlsForConcern, requiredControlViolations } from "#app/mcp/crosswalk";
-import { evaluateGate } from "#app/mcp/terraform/baseline";
-import { count } from "#app/mcp/terraform/prose";
+
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import {
+  count,
   type DeltaFinding,
+  evaluateGate,
   type GateDelta,
+  packControlsForConcern,
+  requiredControlViolations,
+  SEVERITY_RANK,
   type UndeclaredRename,
   undeclaredRenames,
-} from "#app/mcp/terraform/scanDelta";
-import { SEVERITY_RANK } from "#app/mcp/terraform/types";
-import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+} from "#app/scan/index";
 
 /**
  * How many introduced findings one review answers individually. Past this the
@@ -119,6 +121,12 @@ export function renderDeltaSummary(input: {
   heading: string;
   /** a line under the heading, e.g. why no model ran. */
   note?: string;
+  /**
+   * Counts only: no rule, location, resource, rename or control is named, and this line says
+   * why. Set on a public repository unless the workflow asked for the detail. Default: the full
+   * summary.
+   */
+  countsOnly?: string;
 }): string {
   const { delta, verdict } = input;
   const gate = verdict.pass ? "✅ pass" : "❌ fail";
@@ -143,6 +151,10 @@ export function renderDeltaSummary(input: {
       "",
       `The gate fails on ${n} introduced finding${n === 1 ? "" : "s"}: ${why.join(", ")}.`,
     );
+  }
+  if (input.countsOnly !== undefined) {
+    lines.push("", `> ${input.countsOnly}`);
+    return lines.join("\n");
   }
   const renames = renderUndeclaredRenames(undeclaredRenames(delta.introduced), cell);
   if (renames) lines.push("", renames);

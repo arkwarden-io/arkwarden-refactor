@@ -14,8 +14,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 });
 
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { _clearModuleDiscoveryCache } from "#app/mcp/terraform/currency";
 import { TerraformVersionCurrencyTool } from "#app/mcp/terraform/tools/versionCurrency";
+import { _clearModuleDiscoveryCache } from "#app/scan/index";
 
 const tempDirs: string[] = [];
 

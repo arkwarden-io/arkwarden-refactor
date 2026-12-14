@@ -4,10 +4,15 @@ import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { bindTriggeringPull } from "#app/mcp/scope";
 import { configureShellNetwork } from "#app/mcp/shellNetwork";
-import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
-import { markAgentMayWriteTree } from "#app/mcp/terraform/treeTools";
-import { markTreeUntrusted, untrustedEventReason } from "#app/mcp/terraform/treeTrust";
 import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
+import {
+  configureTerraformSandbox,
+  markAgentMayWriteTree,
+  markRunStartedByOutsider,
+  markTreeUntrusted,
+  resolveRepositoryVisibility,
+  untrustedEventReason,
+} from "#app/scan/index";
 import { initToolState, type ToolState } from "#app/toolState";
 import { captureModelAuthority } from "#app/utils/agent/modelResolver";
 import { log } from "#app/utils/cli";
@@ -21,7 +26,6 @@ import {
   resolvePayload,
   resolvePromptInput,
 } from "#app/utils/config/payload";
-import { markRunStartedByOutsider } from "#app/utils/config/triggerTrust";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { getJobToken } from "#app/utils/github/token";
 import { lookupTriggererPermission } from "#app/utils/github/triggererPermission";
@@ -33,6 +37,7 @@ import {
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import { assertNoCloudCredentials } from "#app/utils/run/cloudCredentialGuard";
+import { decideFindingDetails } from "#app/utils/run/findingDetails";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
 
@@ -141,6 +146,24 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
     collaboratorPermission,
   );
   toolState.model = payload.model;
+  // what the run's annotations, job summary, log and review show of its findings (`details`):
+  // under `auto` a public repository, or one whose visibility nobody states, names only what a
+  // base comparison shows the pull request introduced; `counts` always counts and `full` always
+  // names them
+  const visibility = resolveRepositoryVisibility({
+    eventPath: liveEnv().GITHUB_EVENT_PATH,
+    repository: runContext.repo.data,
+  });
+  const disclosure = decideFindingDetails(toolState, visibility, payload.details);
+  if (disclosure !== "all") {
+    const what =
+      disclosure === "introduced"
+        ? "named only where a base comparison shows the pull request introduced them, counted elsewhere"
+        : "counted, not named";
+    log.info(
+      `» findings: ${what} in annotations, the job summary, the log and the review (${visibility ?? "unknown"} repository, \`details: ${payload.details}\`; \`details: full\` lists them)`,
+    );
+  }
   // an ${IMPORT_HANDOFF_LABEL} is verified against GitHub and the checkout before anything else
   // runs: the PR must be open, in this repository, and on the branch the workflow was handed.
   // From here its PR number is where the run reports (a no-op, a failure) and what the stacked

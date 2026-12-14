@@ -46,6 +46,7 @@ import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
 import type { ToolState } from "#app/toolState";
 import { installCodexAuth } from "#app/utils/agent/codexHome";
 import { seedModelsCatalog } from "#app/utils/agent/openCodeCatalog";
+import { log } from "#app/utils/cli";
 import {
   AGENT_ACTIVITY_TIMEOUT_MS,
   AGENT_FIRST_EVENT_TIMEOUT_MS,
@@ -54,6 +55,7 @@ import {
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { OPENTOFU_MCP_URL } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_IMAGE } from "#app/utils/setup/terraformMcp";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 // the harness spawns the opencode server binary directly — fake the child
 // process so tests never start a real subprocess on any OS.
@@ -847,6 +849,67 @@ describe("bootOpencodeServer", () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe("the transcript of a run that counts its findings", () => {
+  let info: ReturnType<typeof vi.spyOn>;
+  let debug: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    info = vi.spyOn(log, "info").mockImplementation(() => {});
+    debug = vi.spyOn(log, "debug").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    info.mockRestore();
+    debug.mockRestore();
+    setTranscriptNamed(false);
+  });
+  const infoText = () => info.mock.calls.map((c: unknown[]) => String(c[0])).join("\n");
+  const debugText = () => debug.mock.calls.map((c: unknown[]) => String(c[0])).join("\n");
+  const reasoning = {
+    id: "prt_r",
+    sessionID: ORCH_SESSION,
+    messageID: "msg_1",
+    type: "reasoning",
+    text: "aws_s3_bucket.logs in storage.tf is public",
+    time: { start: 0, end: 2_000 },
+  } as unknown as Part;
+  const failed = sdkToolPart({
+    tool: "read",
+    callID: "call_f",
+    status: "error",
+    error: "no such file: modules/iam/main.tf",
+  });
+  const finished = (ctx: RunnerContext) => {
+    ctx.taskDispatchByCallID.set("call_task", { label: "lens:security", startedAt: 0 });
+    return sdkToolPart({
+      tool: "task",
+      callID: "call_task",
+      status: "completed",
+      output: "aws_iam_policy.admin grants *:*",
+    });
+  };
+
+  for (const named of [false, true]) {
+    it(`${named ? "names" : "keeps out of the info log"} the reasoning, a failed call's message and a subagent's words`, async () => {
+      setTranscriptNamed(named);
+      const ctx = makeRunnerCtx(makeClient());
+      ctx.currentTurn = newTurn();
+      await dispatchEvent(ctx, partUpdated(reasoning));
+      processTerminalToolPart(ctx, failed, "orchestrator", true);
+      processTerminalToolPart(ctx, finished(ctx), "orchestrator", true);
+      for (const text of ["storage.tf", "modules/iam/main.tf", "aws_iam_policy.admin"]) {
+        expect(infoText().includes(text)).toBe(named);
+      }
+      expect(infoText()).toContain("» thinking");
+      expect(infoText()).toContain(named ? "» read(" : "» read");
+      expect(infoText()).toContain(named ? "» tool call failed: " : "» tool call failed (read)");
+      expect(infoText()).toContain("» subagent finished: lens:security");
+      // a counted run keeps the content at debug level
+      if (!named) expect(debugText()).toContain("storage.tf");
+      // the turn still records the error for the retry logic
+      expect(ctx.currentTurn.lastToolError).toBe("no such file: modules/iam/main.tf");
+    });
+  }
 });
 
 describe("dispatchEvent", () => {

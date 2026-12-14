@@ -52,7 +52,10 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+      # checkov fija asteval exactamente en 1.0.6; la 1.0.9 corrigió sus escapes del sandbox, así que se sube.
+      - run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
@@ -73,6 +76,8 @@ ArkWarden lee `GH_TOKEN`, no `GITHUB_TOKEN`. Sin `GH_TOKEN` (y sin la GitHub App
 **tflint está desactivado por defecto** (MPL-2.0). Para activarlo, instálalo (`terraform-linters/setup-tflint`) y añade `tools_enabled: +tflint` — véase el [README en inglés](../../README.md#turn-on-tflint).
 
 **Qué sale del runner:** tu Terraform solo va al proveedor de modelos que configures. Sin clave, va al modelo alojado gratuito `opencode/big-pickle`. Al inicio de cada ejecución la Action descarga su CLI de `registry.npmjs.org`. Detalles: [What leaves the runner](../../README.md#what-leaves-the-runner).
+
+**Repositorios públicos:** las anotaciones, el resumen del job y el log por defecto solo nombran los hallazgos que introdujo un pull request, que su diff ya muestra, y cuentan el resto sin nombrar regla, archivo ni recurso. Los repositorios privados e internos reciben todo el detalle; `details: full` los lista también en un repositorio público y `details: counts` los cuenta también en uno privado (por defecto: `details: auto`). Los outputs `findings-*`, el gate, el archivo SARIF y el informe de Cloud no cambian.
 
 > **Versionado:** usa siempre una etiqueta, nunca `@main`. `@v0.1` es el float de minor — recibe parches (0.1.0 → 0.1.1) pero nunca cruza un cambio incompatible: antes de 1.0 un cambio incompatible incrementa la minor, por lo que `@v0` sería el float equivocado. Detalles: [Versioning and pinning](../../README.md#versioning-and-pinning).
 

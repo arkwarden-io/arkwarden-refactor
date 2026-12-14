@@ -3,11 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASELINE_FILE } from "#app/brand";
-import { loadBaselineForRun, nextBaseline } from "#app/mcp/terraform/baseline";
 import { evaluatePolicyGate } from "#app/mcp/terraform/policyGate";
-import { loadSuppressionPolicyForRun } from "#app/mcp/terraform/suppressions";
-import type { Concern } from "#app/mcp/terraform/types";
-import { resetCheckedOutPrBase } from "#app/utils/config/gateBaseRef";
+import {
+  type Concern,
+  loadBaselineForRun,
+  loadSuppressionPolicyForRun,
+  nextBaseline,
+  resetCheckedOutPrBase,
+} from "#app/scan/index";
 
 // A pull request run whose base ref cannot be read: git names no commit for it, so
 // there is no reviewed state to take a gate input from. The head tree is the

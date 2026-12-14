@@ -1,4 +1,4 @@
-// this must be imported first
+// this must be imported first: arktype reads its config when it builds its scopes
 import "#app/mcp/arkConfig";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";

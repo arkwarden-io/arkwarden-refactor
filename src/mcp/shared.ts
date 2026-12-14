@@ -10,6 +10,7 @@ import type { ToolState } from "#app/toolState";
 import { formatJsonValue, log } from "#app/utils/cli";
 import { startSpan, telemetryEnabled } from "#app/utils/telemetry";
 import { toonEncode } from "#app/utils/toon";
+import { transcriptNamed } from "#app/utils/transcriptDetail";
 
 /**
  * A FastMCP tool augmented with arkwarden's `mutates` flag: `true` marks a
@@ -239,6 +240,20 @@ const handleToolError = (error: unknown): ToolResult => {
  * @param fn - the function to execute
  * @param toolName - optional tool name for error logging
  */
+/**
+ * Log a tool's error. The message can quote what the call was about (a pre-flight lists the
+ * files and lines it wants read), so a run that counts its findings logs it at debug level and
+ * names only the tool at info.
+ */
+function logToolPlaneError(prefix: string, error: unknown): void {
+  if (transcriptNamed()) {
+    log.info(`${prefix} error: ${errorMessage(error)}`);
+    return;
+  }
+  log.info(`${prefix} error (at debug level: \`details\`)`);
+  log.debug(`${prefix} error: ${errorMessage(error)}`);
+}
+
 export const execute = <T, R extends Record<string, any> | string>(
   fn: (params: T, context?: ElicitationHost) => Promise<R>,
   toolName?: string,
@@ -251,7 +266,7 @@ export const execute = <T, R extends Record<string, any> | string>(
       return handleToolSuccess(result);
     } catch (error) {
       const prefix = toolName ? `[${toolName}]` : "tool";
-      log.info(`${prefix} error: ${errorMessage(error)}`);
+      logToolPlaneError(prefix, error);
       log.debug(`${prefix} params: ${formatJsonValue(params)}`);
       return handleToolError(error);
     }
@@ -388,7 +403,7 @@ export function guardOutwardWrite(
           "Nothing is written to GitHub through this tool for the rest of this run; report_progress still reports the outcome on the thread that started it. Ask a maintainer to start a new run if the change should go out.",
         );
       } catch (error) {
-        log.info(`[${tool.name}] error: ${errorMessage(error)}`);
+        logToolPlaneError(`[${tool.name}]`, error);
         return handleToolError(error);
       }
       return await inner(...args);

@@ -78,6 +78,7 @@ import {
   detectProviderError,
   logAssistantText,
   logToolCall,
+  logToolError,
   prepareAgentHome,
   pushRolling,
   resolveOptionalMcpServers,
@@ -145,6 +146,7 @@ import { cloudEnv, liveEnv } from "#app/utils/processEnv";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { OPENTOFU_MCP_SERVER_NAME } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
+import { transcriptNamed } from "#app/utils/transcriptDetail";
 
 const installCli = async () => {
   const cliPath = await installOpencodeCli({ binPath: "bin/opencode.exe" });
@@ -845,6 +847,12 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     const text = part.text.trim();
     if (!text) return;
     const dur = formatPartDuration(part.time);
+    if (!transcriptNamed()) {
+      // a run that counts its findings logs the model's reasoning at debug level only
+      log.info(withLabel(label, `» thinking${dur}`));
+      log.debug(withLabel(label, `» thinking (full): ${text}`));
+      return;
+    }
     const preview = text.length > 280 ? `${text.slice(0, 280)}…` : text;
     log.info(withLabel(label, `» thinking${dur}: ${preview.replace(/\n+/g, " ")}`));
     if (text.length > 280) log.debug(withLabel(label, `» thinking (full): ${text}`));
@@ -962,7 +970,7 @@ export function processTerminalToolPart(
   if (state.status === "completed") {
     log.debug(withLabel(label, `  output: ${state.output}`));
   } else {
-    log.info(withLabel(label, `» tool call failed: ${state.error}`));
+    logToolError(label, toolName, state.error, "tool call failed");
     if (isOrchestrator && ctx.currentTurn) {
       ctx.currentTurn.lastToolError = state.error;
     }
@@ -979,9 +987,10 @@ export function processTerminalToolPart(
         typeof outputStr === "string" && outputStr.length > 120
           ? `${outputStr.slice(0, 120)}…`
           : outputStr;
+      // the preview is the subagent's own words: a run that counts its findings leaves it out
       log.info(
         `» subagent finished: ${dispatch.label} (${dur}s, status=${state.status})` +
-          (preview ? ` — ${String(preview).replace(/\n/g, " ")}` : ""),
+          (preview && transcriptNamed() ? ` — ${String(preview).replace(/\n/g, " ")}` : ""),
       );
       ctx.taskDispatchByCallID.delete(toolId);
     }

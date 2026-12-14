@@ -39,7 +39,17 @@ describe("Dockerfile scanner pins match every other place they are written", () 
     expect(/TF_VERSION: "([^"]+)"/.exec(text)?.[1]).toBe(TF);
     expect(/tflint_version: (\S+)/.exec(text)?.[1]).toBe(TFLINT);
     expect(/^\s+version: (v[\d.]+)/m.exec(text)?.[1]).toBe(TRIVY);
-    expect(/checkov==([\d.]+)/.exec(text)?.[1]).toBe(CHECKOV);
+    expect(/expected checkov ([\d.]+)/.exec(text)?.[1]).toBe(CHECKOV);
+  });
+
+  // pipx would resolve checkov's own exact asteval==1.0.6 pin; the image's hashed file overrides it.
+  it("eval-scan.yml installs checkov from the image's hashed requirements, not by resolving", () => {
+    const text = read(".github/workflows/eval-scan.yml");
+    expect(text).not.toMatch(/pipx install[^\n]*checkov/);
+    expect(text).toMatch(
+      /uv pip install [^\n]*--no-deps[^\n]*--require-hashes[^\n]*-r docker\/checkov-requirements\.txt/,
+    );
+    expect(/uv venv [^\n]*--python (3\.\d+)/.exec(text)?.[1]).toBe("3.13");
   });
 
   it("plan-oracle.yml installs the same terraform", () => {
@@ -85,6 +95,21 @@ describe("checkov's dependency tree is pinned by hash", () => {
     );
     expect(dockerfile).toMatch(
       /uv pip install [^\n]*--require-hashes[^\n]*-r \/tmp\/checkov-requirements\.txt/,
+    );
+  });
+
+  // checkov pins asteval==1.0.6 exactly, below the sandbox-escape fixes in 1.0.9, so the file is
+  // compiled with an override and installed as the complete set it is, without re-resolving.
+  it("pins asteval at 1.0.9 or later", () => {
+    const version = /^asteval==(\d+)\.(\d+)\.(\d+)/m.exec(requirements);
+    expect(version, "asteval pin").not.toBeNull();
+    const [major = 0, minor = 0, patch = 0] = (version ?? []).slice(1).map(Number);
+    expect(major * 1e6 + minor * 1e3 + patch).toBeGreaterThanOrEqual(1_000_009);
+  });
+
+  it("is installed with --no-deps, since the override conflicts with checkov's own pin", () => {
+    expect(dockerfile).toMatch(
+      /uv pip install [^\n]*--no-deps[^\n]*-r \/tmp\/checkov-requirements\.txt/,
     );
   });
 });

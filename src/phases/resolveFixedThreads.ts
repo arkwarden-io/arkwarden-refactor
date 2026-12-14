@@ -1,7 +1,7 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
-import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
+import { findingKey, type GateDelta } from "#app/scan/index";
 import type { FixedThreads } from "#app/toolState";
 import { log } from "#app/utils/cli";
 

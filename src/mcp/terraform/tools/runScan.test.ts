@@ -5,8 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BASELINE_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
-import type { ExternalFixProof } from "#app/mcp/terraform/findingFix";
-import type { ScanScanners } from "#app/mcp/terraform/gateScan";
 import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan } from "#app/mcp/terraform/tools/scan";
 import {
@@ -14,15 +12,17 @@ import {
   type VerifyScanners,
 } from "#app/mcp/terraform/tools/verifyRemediation";
 import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
   buildConcern,
   type Concern,
   concernKeyOf,
+  type ExternalFixProof,
+  parseToolSelection,
   type ScannerOutcome,
+  type ScanScanners,
   skipped,
-} from "#app/mcp/terraform/types";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { parseToolSelection } from "#app/utils/config/toolSelection";
+} from "#app/scan/index";
 
 const tempDirs: string[] = [];
 

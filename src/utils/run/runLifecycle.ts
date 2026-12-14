@@ -31,17 +31,17 @@ import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
+import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
+import { shellNetworkSummary } from "#app/mcp/shellNetwork";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
-import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { POLICY_GATE_UNEVALUATED, type PolicyGateResult } from "#app/mcp/terraform/policyGate";
+import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   buildSarifReport,
   evaluateGate,
   lineageKeyOf,
   requiredControlViolations,
-  shellNetworkSummary,
-  writeHarnessFile,
 } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
@@ -49,12 +49,23 @@ import { reportToCloud } from "#app/utils/cloud/cloudReport";
 import { persistLearnings } from "#app/utils/cloud/learnings";
 import { cloudScopeNotice } from "#app/utils/cloud/runContext";
 import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
-import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
 import { runnerEnv } from "#app/utils/processEnv";
 import { redactSecrets } from "#app/utils/redact";
+import {
+  COUNTS_ONLY_NOTE,
+  emitFindingAnnotations,
+  emitPolicyAnnotations,
+  findingDetailsShown,
+  introducedDetailsShown,
+} from "#app/utils/run/findingDetails";
+import {
+  annotatesGateFindings,
+  type FindingsPresentation,
+  findingsPresentationOf,
+} from "#app/utils/run/findingsPresentation";
 import { optionalStepFits } from "#app/utils/run/jobDeadline";
 import { type RenderedRunError, renderRunError } from "#app/utils/run/runErrorRenderer";
 
@@ -213,6 +224,8 @@ export async function finalizeSuccessRun(input: {
           delta,
           verdict: deltaVerdict(delta, input.toolContext.payload.requiredControls ?? []),
           heading: `${PRODUCT_NAME} Terraform review — scan delta`,
+          // the delta names only what the pull request introduced (`details`)
+          ...(introducedDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
         })
       : undefined;
     // what the sandboxed shell was refused, so the repo can allow-list it (SEC-06).
@@ -240,7 +253,11 @@ export async function finalizeSuccessRun(input: {
   }
 
   await emitPullRequestsOutput(input.toolState, input.toolContext);
-  await emitGateOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
+  await emitGateOutputs(
+    input.toolState,
+    input.toolContext.payload.requiredControls ?? [],
+    findingsPresentationOf(input.toolContext.payload, input.toolState),
+  );
 
   // best-effort report to ArkWarden Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
@@ -282,6 +299,8 @@ export async function finalizeWithoutAgent(input: {
    * for this output would otherwise hold every docs-only PR forever.
    */
   noTerraformChanged?: boolean;
+  /** which findings are annotated (`show_findings`); unset annotates as `auto` with no mode. */
+  presentation?: FindingsPresentation;
 }): Promise<void> {
   try {
     await writeSummary([input.summary, cloudScopeNotice()].filter(Boolean).join("\n\n"));
@@ -289,7 +308,7 @@ export async function finalizeWithoutAgent(input: {
     log.debug(`job summary write failed: ${error}`);
   }
   await emitPullRequestsOutput(input.toolState);
-  await emitGateOutputs(input.toolState, input.requiredControls);
+  await emitGateOutputs(input.toolState, input.requiredControls, input.presentation);
   if (input.noTerraformChanged && !scanSessionOf(input.toolState).gateConcerns) {
     core.setOutput("findings-new-count", "0");
     core.setOutput("findings-gate", "pass");
@@ -349,11 +368,28 @@ const ORG_POLICY_NOT_APPLIED =
  * agent starts, so they are emitted on the success AND the catch path: an agent
  * that throws must not turn a computed `fail` into an unset output. Once per run.
  */
-async function emitGateOutputs(toolState: ToolState, requiredControls: string[]): Promise<void> {
+async function emitGateOutputs(
+  toolState: ToolState,
+  requiredControls: string[],
+  presentation: FindingsPresentation = {},
+): Promise<void> {
   if (gateOutputsEmitted.has(toolState)) return;
   gateOutputsEmitted.add(toolState);
-  await emitFindingsOutputs(toolState, requiredControls);
+  await emitFindingsOutputs(toolState, requiredControls, presentation);
   emitPolicyOutputs(toolState);
+}
+
+/**
+ * What makes a findings gate that would pass inconclusive: the scan's coverage gaps, then the
+ * org's Cloud policy when it never arrived. `counted`: as a surface that counts findings says them
+ * (a public repository's), where a gap that names a finding is counted instead.
+ */
+function findingsGateGaps(session: ScanSession, counted: boolean): string[] {
+  const coverage = session.gateCoverage;
+  return [
+    ...((counted ? coverage?.counted : undefined) ?? coverage?.gaps ?? []),
+    ...(session.policyRules === null ? [ORG_POLICY_NOT_APPLIED] : []),
+  ];
 }
 
 /**
@@ -377,6 +413,7 @@ async function emitGateOutputs(toolState: ToolState, requiredControls: string[])
 async function emitFindingsOutputs(
   toolState: ToolState,
   requiredControls: string[],
+  presentation: FindingsPresentation,
 ): Promise<void> {
   const session = scanSessionOf(toolState);
   // never lastScanConcerns: the agent picks that set's threshold and scope, and
@@ -432,18 +469,17 @@ async function emitFindingsOutputs(
     // (`policyRules` is null only when the Cloud is configured but its policy did not
     // arrive: no credential on a fork PR, an auth refusal, a 5xx). They were judged as an
     // empty list, so a pass without them is not a pass, whatever `block_on_inconclusive` says.
-    const gaps = [
-      ...(session.gateCoverage?.gaps ?? []),
-      ...(session.policyRules === null ? [ORG_POLICY_NOT_APPLIED] : []),
-    ];
+    const gaps = findingsGateGaps(session, false);
     const verdict = !pass ? "fail" : gaps.length > 0 ? "inconclusive" : "pass";
     core.setOutput("findings-gate", verdict);
     if (verdict !== "inconclusive") session.gateVerdict = verdict;
     if (verdict === "inconclusive") {
       session.gateInconclusive = gaps;
-      log.warning(`» gate: INCONCLUSIVE — ${gaps.join("; ")}`);
+      // on a public repository a gap that names a finding is counted (`details`)
+      const said = findingsGateGaps(session, !findingDetailsShown(toolState)).join("; ");
+      log.warning(`» gate: INCONCLUSIVE — ${said}`);
       core.warning(
-        `findings-gate is inconclusive, not a pass: the scan did not cover everything (${gaps.join("; ")}).`,
+        `findings-gate is inconclusive, not a pass: the scan did not cover everything (${said}).`,
         { title: "findings gate inconclusive" },
       );
     }
@@ -459,12 +495,14 @@ async function emitFindingsOutputs(
 
     // PR inline annotations: a new high/critical OR a required-control violation →
     // error, everything else active → warning. Surfaces findings on the "Files
-    // changed" view + the check summary.
-    const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
-    for (const a of buildFindingAnnotations(judged, gatingIds)) {
-      const props = { title: a.title, file: a.file, startLine: a.startLine };
-      if (a.level === "error") core.error(a.message, props);
-      else core.warning(a.message, props);
+    // changed" view + the check summary. `show_findings` decides whether they are
+    // written (a tidy mode skips the backlog); `details` whether they name the findings or
+    // count them: what a base comparison shows the change introduced is named under
+    // `auto` on a public repository too, the backlog is not. Nothing above or below
+    // depends on either.
+    if (annotatesGateFindings(presentation, delta !== undefined)) {
+      const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
+      emitFindingAnnotations(toolState, judged, gatingIds, delta !== undefined);
     }
     // ALWAYS the gate's own SARIF: an agent-emitted one reflects the agent's
     // threshold and possibly-edited tree, and the output must not move with it.
@@ -533,22 +571,30 @@ function emitPolicyOutputs(toolState: ToolState): void {
     core.setOutput("policy-gate", gate.verdict);
     core.setOutput("policy-violations", String(gate.violations.length));
     core.setOutput("policy-inconclusive", String(gate.inconclusive.length));
-    for (const v of gate.violations) {
-      if (!v.file) continue;
-      core.error(redactSecrets(`${v.message} (${v.resource}: ${v.reason})`), {
-        title: `policy ${v.rule_id}`,
-        file: v.file,
-        ...(v.line ? { startLine: v.line } : {}),
-      });
-    }
+    emitPolicyAnnotations(toolState, gate.violations);
   } catch (error) {
     log.debug(`policy output emit failed: ${error}`);
   }
 }
 
-/** why a policy gate that is "inconclusive" could not judge, from its own records. */
-function policyInconclusiveReasons(gate: PolicyGateResult): string[] {
-  const reasons = gate.inconclusive.map((o) => `${o.rule_id} on ${o.resource}: ${o.reason}`);
+/**
+ * why a policy gate that is "inconclusive" could not judge, from its own records. With `named`
+ * false (a public repository's run, `details`) the rule and resource pairs it could not judge are
+ * counted; why the gate itself could not run, and why the repo policy was skipped, name no
+ * finding and stay.
+ */
+function policyInconclusiveReasons(gate: PolicyGateResult, named: boolean): string[] {
+  const judged = gate.inconclusive.filter((o) => o.rule_id !== POLICY_GATE_UNEVALUATED);
+  const reasons = named
+    ? gate.inconclusive.map((o) => `${o.rule_id} on ${o.resource}: ${o.reason}`)
+    : [
+        ...gate.inconclusive.filter((o) => !judged.includes(o)).map((o) => o.reason),
+        ...(judged.length > 0
+          ? [
+              `${judged.length} policy ${judged.length === 1 ? "check" : "checks"} could not be judged`,
+            ]
+          : []),
+      ];
   if (gate.repo && "skipped" in gate.repo) reasons.push(`repo policy: ${gate.repo.skipped}`);
   return reasons.length > 0 ? reasons : ["the repo policy could not be read from the base branch"];
 }
@@ -568,7 +614,9 @@ function listReasons(reasons: string[]): string {
  * not a pass, and neither is a run whose Cloud policy never arrived. Undefined (the step
  * stands) when the input is off, when neither gate is inconclusive and the Cloud policy was
  * applied, or when either gate FAILED: the Action never fails the step on a `fail` (it sets the output and the workflow decides), and this input does not
- * change that. Names what did not run, from the gate's own gaps and reasons.
+ * change that. Names what did not run, from the gate's own gaps and reasons. On a public
+ * repository (`details`) it counts what would name a finding (a rule, a resource, a file and
+ * line) and says why: the message is the step's failure, which anyone can read there.
  */
 export function inconclusiveGateFailure(
   toolState: ToolState,
@@ -576,23 +624,45 @@ export function inconclusiveGateFailure(
 ): string | undefined {
   if (!enabled) return undefined;
   const session = scanSessionOf(toolState);
+  if (session.gateVerdict === "fail" || session.policyGate?.verdict === "fail") return undefined;
+  const { parts, counted } = inconclusiveParts(session, findingDetailsShown(toolState));
+  if (parts.length === 0) return undefined;
+  const message =
+    `block_on_inconclusive: ${parts.join("; ")}. An inconclusive gate is not a pass.` +
+    (counted ? ` ${COUNTS_ONLY_NOTE}` : "");
+  return redactSecrets(message);
+}
+
+/**
+ * The parts of {@link inconclusiveGateFailure}'s message. With `named` false a reason that names
+ * a finding is counted, and `counted` says whether any was.
+ */
+function inconclusiveParts(
+  session: ScanSession,
+  named: boolean,
+): { parts: string[]; counted: boolean } {
   const policy = session.policyGate;
-  if (session.gateVerdict === "fail" || policy?.verdict === "fail") return undefined;
   const parts: string[] = [];
+  let counted = false;
   if (session.gateInconclusive) {
-    parts.push(`findings-gate is inconclusive (${listReasons(session.gateInconclusive)})`);
+    // from the gaps of a scan that ran; a scan that crashed (no concerns) has only its error
+    const reasons =
+      named || !session.gateConcerns ? session.gateInconclusive : findingsGateGaps(session, true);
+    counted ||= reasons.join("\n") !== session.gateInconclusive.join("\n");
+    parts.push(`findings-gate is inconclusive (${listReasons(reasons)})`);
   }
   if (policy?.verdict === "inconclusive") {
-    parts.push(`policy-gate is inconclusive (${listReasons(policyInconclusiveReasons(policy))})`);
+    counted ||= !named && policy.inconclusive.some((o) => o.rule_id !== POLICY_GATE_UNEVALUATED);
+    parts.push(
+      `policy-gate is inconclusive (${listReasons(policyInconclusiveReasons(policy, named))})`,
+    );
   }
   // the org's required controls are not part of either gate's own record: when the Cloud's
   // policy never arrived they were judged as an empty list, which is not a pass either
   if (cloudScopeNotice()) {
     parts.push("the org's Cloud policy (required controls, approved rules) was not applied");
   }
-  if (parts.length === 0) return undefined;
-  const message = `block_on_inconclusive: ${parts.join("; ")}. An inconclusive gate is not a pass.`;
-  return redactSecrets(message);
+  return { parts, counted };
 }
 
 /**
@@ -617,6 +687,8 @@ export async function writeRunErrorOutputs(input: {
   toolState: ToolState;
   /** the run's `required_controls`, which the findings gate applies. */
   requiredControls?: string[] | undefined;
+  /** which findings are annotated (`show_findings`); unset annotates as `auto` with no mode. */
+  presentation?: FindingsPresentation;
 }): Promise<void> {
   try {
     const usageSummary = formatUsageSummary(input.toolState.usageEntries);
@@ -646,5 +718,5 @@ export async function writeRunErrorOutputs(input: {
   }
 
   await emitPullRequestsOutput(input.toolState);
-  await emitGateOutputs(input.toolState, input.requiredControls ?? []);
+  await emitGateOutputs(input.toolState, input.requiredControls ?? [], input.presentation);
 }

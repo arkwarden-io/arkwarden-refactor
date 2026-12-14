@@ -5,8 +5,7 @@ import {
   type PrioritySignals,
   prioritizeGroups,
 } from "#app/mcp/terraform/coverage";
-import { groupConcerns } from "#app/mcp/terraform/decisions";
-import { type Concern, concernKeyOf, type Severity } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, groupConcerns, type Severity } from "#app/scan/index";
 
 function concern(id: string, file: string, severity: Severity, rule = `trivy:${id}`): Concern {
   return {

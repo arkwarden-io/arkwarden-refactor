@@ -11,7 +11,7 @@ import {
 } from "#app/mcp/checkout";
 import type { ToolContext } from "#app/mcp/server";
 import { type ArkwardenTool, guardOutwardWrite, type ToolResult } from "#app/mcp/shared";
-import { resetTreeTrust, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { resetTreeTrust, untrustedTreeReason } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 
 const mocks = vi.hoisted(() => ({
@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
     vi.fn<(args: string[], opts?: unknown, label?: string) => Promise<unknown>>(),
   executeLifecycleHook: vi.fn<(params: unknown) => Promise<{ warning?: string }>>(),
   // a host other than GitHub, for the checkout tests that need one; unset, the real writer is used
-  writer: undefined as undefined | Partial<import("#app/host/types").GitHostWriter>,
+  writer: undefined as undefined | Partial<import("#app/scan/index").GitHostWriter>,
 }));
 
 // controls for the node:fs statSync/unlinkSync overrides used by the stale

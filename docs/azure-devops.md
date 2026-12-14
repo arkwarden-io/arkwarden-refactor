@@ -28,6 +28,20 @@ refactor and the rest) still run on GitHub only;
 | The gate fails | 1 | `failed` |
 | An enabled scanner did not run (not installed, unreadable output) | 2 | `error` |
 
+On a public project anyone can read the build log, the summary page and the pull request thread,
+so there the report counts the findings without naming them (no rule, file or resource). A private
+project gets the full report. Azure Pipelines sets no variable that says whether the project is
+public, so the visibility is read from the repository's project with `SYSTEM_ACCESSTOKEN`; without
+that token, or when the read fails, the project is treated as public. That is `--details auto`, the
+default: pass `--details full` to list the findings on a public project too, or `--details counts`
+to count them on a private one. The output variables, the status and the exit code are the same
+whatever it says.
+The same holds without `--report-to`: in an Azure Pipelines job `akw assess` reads the project's
+visibility and counts the findings in the build log unless `--details full` asks for them. It does
+the same on GitHub Actions and Bitbucket Pipelines (see
+[`details`](configuration.md#what-a-run-shows-of-its-findings-details)). Only a terminal outside
+a pipeline is treated as the user's own, where `--details auto` names every finding.
+
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every pull
 request would exit 2. With it, the scanners also read the tree's own config (`.trivyignore`,

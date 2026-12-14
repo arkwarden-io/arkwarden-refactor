@@ -17,7 +17,7 @@ import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { arkwardenImportFolder, type Folder, type FoldGroup } from "#app/mcp/terraform/folder";
 import { blame, describeChanges, foldSummary } from "#app/mcp/terraform/foldPlan";
 import { runPlanForRun } from "#app/mcp/terraform/tools/plan";
-import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { notRunReason, untrustedTreeReason } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 const TerraformFoldForEachParams = type({

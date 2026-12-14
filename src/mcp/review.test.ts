@@ -552,12 +552,16 @@ function makeCtx(over: Record<string, unknown> = {}): ToolContext {
           },
         }
       : octokitIn;
+  // a private repository's run unless the test says otherwise: the review names its findings.
+  // Set on the test's own object, which some tests read back.
+  const toolState = (rest.toolState ?? {}) as Record<string, unknown>;
+  if (!("findingDetails" in toolState)) toolState.findingDetails = "all";
+  rest.toolState = toolState;
   return {
     agentId: "claude",
     repo: { owner: "octo", name: "repo" },
     prApproveEnabled: true,
     payload: {},
-    toolState: {},
     octokit: {
       // default so the approval gate's paginated thread query resolves in every
       // execute test; a test can override graphql to make the gate see findings.

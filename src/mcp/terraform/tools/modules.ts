@@ -1,14 +1,14 @@
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
   collectModuleGraph,
   collectModuleInterface,
   dependencyOrderedModuleDirs,
   moduleDirExists,
   parseModuleCatalogue,
-} from "#app/mcp/modules";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 /**

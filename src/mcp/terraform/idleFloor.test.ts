@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { AWS_HOURLY_PRICES, AWS_PER_GB_PRICES } from "#app/mcp/terraform/awsPrices";
 import { AZURE_HOURLY_PRICES } from "#app/mcp/terraform/azurePrices";
-import { indexTfResources } from "#app/mcp/terraform/cspm";
 import {
   detectIdleFloor,
   HOURS_PER_MONTH,
   IDLE_FLOOR_DOES_NOT_ASSERT,
   renderCostMarkdown,
 } from "#app/mcp/terraform/idleFloor";
+import { indexTfResources } from "#app/scan/index";
 
 const HCL = `
 resource "azurerm_service_plan" "api" {

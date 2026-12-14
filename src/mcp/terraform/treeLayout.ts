@@ -20,6 +20,7 @@ import { join, posix } from "node:path";
 import { parseModuleBlocks } from "#app/mcp/modules";
 import { skipNonCode } from "#app/mcp/terraform/hcl";
 import { resolveRoots } from "#app/mcp/terraform/paths";
+import { compareText } from "#app/mcp/terraform/text";
 import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 
 /** The variable files Terraform loads by itself in a root module, in its order. */
@@ -195,10 +196,7 @@ function matchRoot(
 function autoOrder(files: string[]): string[] {
   const first = files.filter((f) => posix.basename(f).startsWith("terraform.tfvars")).sort();
   const rest = files.filter((f) => !posix.basename(f).startsWith("terraform.tfvars"));
-  return [
-    ...first,
-    ...rest.sort((a, b) => posix.basename(a).localeCompare(posix.basename(b), "en")),
-  ];
+  return [...first, ...rest.sort((a, b) => compareText(posix.basename(a), posix.basename(b)))];
 }
 
 /** The tree's root modules, what each reaches, and the variable files each loads. */

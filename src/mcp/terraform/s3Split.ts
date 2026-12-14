@@ -47,6 +47,7 @@ import {
   DEPRECATED_S3_BUCKET_ARGUMENT,
   NATIVE_SOURCE,
 } from "#app/mcp/terraform/nativeRules";
+import { compareText } from "#app/mcp/terraform/text";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 import { codeSpan, inertSpanText } from "#app/mcp/untrustedContent";
@@ -179,7 +180,7 @@ export function findS3SplitSites(hcl: string, schemaFor: S3SchemaLookup): S3Spli
       });
     }
   }
-  return out.sort((x, y) => x.line - y.line || x.argument.localeCompare(y.argument));
+  return out.sort((x, y) => x.line - y.line || compareText(x.argument, y.argument));
 }
 
 /**

@@ -4,15 +4,15 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { run } from "#app/mcp/terraform/subprocess";
-import { isReviewedTerraformFile } from "#app/mcp/terraform/types";
+import { isReviewedTerraformFile, type PullRequestRunContext, run } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import { isApplyCommand } from "#app/utils/github/applyCommand";
 import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
-import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
+import { COUNTS_ONLY_NOTE, introducedDetailsShown } from "#app/utils/run/findingDetails";
+import { findingsPresentationOf } from "#app/utils/run/findingsPresentation";
 import type { MainResult } from "#app/utils/run/run";
 import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 import { sharedTempDirectory } from "#app/utils/setup/setup";
@@ -101,6 +101,7 @@ export async function runReviewWithoutAgent(
       requiredControls,
       summary: `## ${PRODUCT_NAME} Terraform review\n\nNot reviewed: ${entry.reason}.`,
       noTerraformChanged: entry.noTerraform === true,
+      presentation: findingsPresentationOf(input.payload, input.toolState),
     });
     return { success: true };
   }
@@ -128,6 +129,8 @@ export async function runReviewWithoutAgent(
         verdict: deltaVerdict(session.gateDelta, requiredControls),
         heading: `${PRODUCT_NAME} Terraform review (scan only)`,
         note,
+        // the delta names only what the pull request introduced (`details`)
+        ...(introducedDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
       })
     : [
         `## ${PRODUCT_NAME} Terraform review (scan only)`,
@@ -139,7 +142,12 @@ export async function runReviewWithoutAgent(
             "`fetch-depth: 0` on actions/checkout restores the comparison."
           : "No Terraform was scanned.",
       ].join("\n");
-  await finalizeWithoutAgent({ toolState: input.toolState, requiredControls, summary });
+  await finalizeWithoutAgent({
+    toolState: input.toolState,
+    requiredControls,
+    summary,
+    presentation: findingsPresentationOf(input.payload, input.toolState),
+  });
   const blocked = inconclusiveGateFailure(input.toolState, input.payload.blockOnInconclusive);
   if (blocked) return { success: false, error: blocked };
   return { success: true };

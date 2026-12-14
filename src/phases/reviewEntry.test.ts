@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
-import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { buildConcern, isReviewedTerraformFile } from "#app/mcp/terraform/types";
 import {
   classifyReviewEntry,
   findReviewOfHead,
   runReviewWithoutAgent,
 } from "#app/phases/reviewEntry";
+import {
+  buildConcern,
+  type FindingDisclosure,
+  type GateDelta,
+  isReviewedTerraformFile,
+  type PullRequestRunContext,
+} from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
-import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 
 vi.mock("#app/mcp/terraform/gateScanSession", () => ({ captureGateScan: vi.fn(async () => {}) }));
@@ -116,9 +120,10 @@ describe("isReviewedTerraformFile", () => {
 describe("runReviewWithoutAgent", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  const input = () => ({
+  // a private repository's run: the summary names findings
+  const input = (findingDetails: FindingDisclosure = "all") => ({
     payload: { cwd: "/repo", requiredControls: undefined } as unknown as ResolvedPayload,
-    toolState: {} as ToolState,
+    toolState: { findingDetails } as ToolState,
   });
 
   it("a skip writes why and still emits the gate outputs", async () => {
@@ -153,6 +158,24 @@ describe("runReviewWithoutAgent", () => {
     expect(await runReviewWithoutAgent(entry, run)).toEqual({ success: true });
   });
 
+  it("hands the run's show_findings and mode to the finalize step, on a skip and a fork scan", async () => {
+    const run = {
+      payload: {
+        cwd: "/repo",
+        mode: "TerraformCodeReview",
+        showFindings: "never",
+      } as unknown as ResolvedPayload,
+      toolState: { findingDetails: "all" } as ToolState,
+    };
+    const presentation = { mode: "TerraformCodeReview", showFindings: "never" };
+    await runReviewWithoutAgent({ kind: "skip", pr: PR, reason: "a draft" }, run);
+    await runReviewWithoutAgent({ kind: "scan-only", pr: { ...PR, fork: true } }, run);
+    expect(vi.mocked(finalizeWithoutAgent).mock.calls.map(([i]) => i.presentation)).toEqual([
+      presentation,
+      presentation,
+    ]);
+  });
+
   it("a PR with no Terraform tells the gate it passes; a draft does not", async () => {
     const docs = classifyReviewEntry(payload({}), () => ["README.md"]);
     expect(docs).toMatchObject({ kind: "skip", noTerraform: true });
@@ -161,6 +184,55 @@ describe("runReviewWithoutAgent", () => {
     expect(finalizeWithoutAgent).toHaveBeenCalledWith(
       expect.objectContaining({ noTerraformChanged: true }),
     );
+  });
+
+  const forkDelta = () => {
+    const added = buildConcern({
+      source: "trivy",
+      rule: "AVD-AWS-0088",
+      file: "main.tf",
+      line: 4,
+      severity: "high",
+      category: "security",
+      evidence: "bucket has no encryption",
+      remediation_hint: null,
+    });
+    const delta: GateDelta = {
+      baseSha: PR.baseSha,
+      headSha: PR.headSha,
+      introduced: [{ concern: added, address: "aws_s3_bucket.audit" }],
+      resolved: [],
+      unchanged: [],
+    };
+    vi.mocked(captureGateScan).mockImplementationOnce(async (ctx) => {
+      scanSessionOf(ctx.toolState).gateConcerns = [added];
+      scanSessionOf(ctx.toolState).gateDelta = delta;
+    });
+  };
+
+  it("a fork of a public repository (details: auto) gets a summary that names what it introduced", async () => {
+    forkDelta();
+    await runReviewWithoutAgent(
+      { kind: "scan-only", pr: { ...PR, fork: true } },
+      input("introduced"),
+    );
+    const summary = vi.mocked(finalizeWithoutAgent).mock.calls[0]?.[0].summary ?? "";
+    expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
+    expect(summary).toContain(
+      "| high | `trivy:AVD-AWS-0088` | `main.tf:4` | `aws_s3_bucket.audit` |",
+    );
+    expect(summary).not.toContain("`details: full`");
+  });
+
+  it("a fork with details: counts gets a summary that counts the delta and names nothing", async () => {
+    forkDelta();
+    await runReviewWithoutAgent({ kind: "scan-only", pr: { ...PR, fork: true } }, input("none"));
+    const summary = vi.mocked(finalizeWithoutAgent).mock.calls[0]?.[0].summary ?? "";
+    expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
+    expect(summary).toContain("`details: full`");
+    for (const named of ["AVD-AWS-0088", "main.tf", "aws_s3_bucket.audit", "encryption"]) {
+      expect(summary).not.toContain(named);
+    }
   });
 
   it("a fork scans base and head and summarises the delta", async () => {

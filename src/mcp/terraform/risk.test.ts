@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { riskScore, scoreConcern, topRisks } from "#app/mcp/terraform/risk";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 
 function concern(overrides: Partial<Concern> = {}): Concern {
   return {

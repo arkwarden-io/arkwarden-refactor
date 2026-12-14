@@ -36,9 +36,7 @@ import { join, sep } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { changedTerraformBlocks } from "#app/mcp/changeSummary";
 import { fetchDiagramRenderer, type RendererFetchDeps } from "#app/mcp/terraform/diagramRenderer";
-import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
-import type { RunResult } from "#app/mcp/terraform/subprocess";
-import { runTreeToolSandboxed } from "#app/mcp/terraform/treeTools";
+import { type DeltaFinding, type RunResult, runTreeToolSandboxed } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { gitExecAsync } from "#app/utils/gitExec";
 

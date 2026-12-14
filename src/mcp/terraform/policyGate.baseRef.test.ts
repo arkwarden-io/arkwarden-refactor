@@ -5,10 +5,9 @@ import { dirname, join } from "node:path";
 import type { PolicyRuleSpec } from "@arkwarden/policy-spec/spec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { runConftest } from "#app/mcp/policy";
-import { loadBaselineForRun } from "#app/mcp/terraform/baseline";
 import { emitRego } from "#app/mcp/terraform/policyAuthor";
 import { evaluatePolicyGate } from "#app/mcp/terraform/policyGate";
-import { BaseRefUnavailableError } from "#app/utils/config/baseRefRead";
+import { BaseRefUnavailableError, loadBaselineForRun } from "#app/scan/index";
 
 // Real git repositories, not a mocked `run`: the rule is "what the BASE ref
 // says", and that lives entirely in git's behaviour.

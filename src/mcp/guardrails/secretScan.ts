@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { resolveEnv } from "@arkwarden/core/secrets";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
+import { resolveToolSelection } from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { resolveToolSelection } from "#app/utils/config/toolSelection";
 import { gitExec } from "#app/utils/gitExec";
 import { parseDiffLines } from "#app/utils/unifiedDiff";
 

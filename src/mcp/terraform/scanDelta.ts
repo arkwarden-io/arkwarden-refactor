@@ -31,6 +31,7 @@ import { posix } from "node:path";
 import { blockAddress, parseBlocks, topLevelAssignments } from "#app/mcp/terraform/hcl";
 import type { ReadRepoFile } from "#app/mcp/terraform/lineage";
 import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
+import { compareText } from "#app/mcp/terraform/text";
 import { bareRuleOf, type Concern } from "#app/mcp/terraform/types";
 
 export interface DeltaFinding {
@@ -329,7 +330,7 @@ function markPossibleRenames(
     });
   };
   const order = (a: { dir: string; address: string }, b: { dir: string; address: string }) =>
-    a.dir.localeCompare(b.dir) || a.address.localeCompare(b.address);
+    compareText(a.dir, b.dir) || compareText(a.address, b.address);
   const candidates = vanished.flatMap((from) =>
     appeared
       .filter(
@@ -396,9 +397,9 @@ export function undeclaredRenames(introduced: readonly DeltaFinding[]): Undeclar
 
 function byLocation(a: Concern, b: Concern): number {
   return (
-    a.location.file.localeCompare(b.location.file) ||
+    compareText(a.location.file, b.location.file) ||
     (a.location.line ?? 0) - (b.location.line ?? 0) ||
-    a.rule_id.localeCompare(b.rule_id)
+    compareText(a.rule_id, b.rule_id)
   );
 }
 

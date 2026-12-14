@@ -20,8 +20,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isNoOpPlan, parseTerraformPlanFile } from "#app/mcp/terraform/plan";
 import { parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
+import { isNoOpPlan, parseTerraformPlanFile } from "#app/scan/index";
 
 const VENDOR = import.meta.dirname;
 

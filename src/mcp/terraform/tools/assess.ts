@@ -1,11 +1,21 @@
 import { type } from "arktype";
-import { renderAssessmentMarkdown, runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import { SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
+import {
+  countedScorecard,
+  renderAssessmentMarkdown,
+  runAssessmentPipeline,
+  SEVERITY_SCHEMA,
+  type Severity,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
+import {
+  COUNTS_ONLY_NOTE,
+  findingDetailsShown,
+  scanContextOf,
+} from "#app/utils/run/findingDetails";
 
 /** `terraform_assess`, over the read-only pipeline in `mcp/assess.ts`. */
 
@@ -36,7 +46,7 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
       const { cwd, selection, languageScope, outcomes, concerns, scorecard, delta } =
-        await runAssessmentPipeline(ctx, threshold, () => suppliedPlanFor(ctx));
+        await runAssessmentPipeline(scanContextOf(ctx), threshold, () => suppliedPlanFor(ctx));
       // a mistyped iac_languages token is silently ignored otherwise — surface it
       // like a mistyped tools_enabled token so the operator knows their scope
       // narrowing didn't take.
@@ -50,7 +60,14 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       // the report path, but lastScanConcerns was only ever set by terraform_scan
       // (Remediate), so Cloud reporting silently no-opped in Assess.
       recordScanConcerns(scanSessionOf(ctx.toolState), concerns);
-      const markdown = renderAssessmentMarkdown(scorecard, { delta });
+      // On a public repository the report the agent posts counts findings without naming them,
+      // and the scorecard it is handed names none either (`details`). The concern set above,
+      // which feeds the outputs, the SARIF and the Cloud report, is the full one.
+      const shown = findingDetailsShown(ctx.toolState);
+      const markdown = renderAssessmentMarkdown(scorecard, {
+        delta,
+        ...(shown ? {} : { countsOnly: { note: COUNTS_ONLY_NOTE } }),
+      });
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
       // a mistyped tools_enabled token is otherwise silently ignored; in a
@@ -86,8 +103,16 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
           disabled: selection.disabled,
           unknown_tokens: selection.unknownTokens,
         },
-        scorecard,
+        scorecard: shown ? scorecard : countedScorecard(scorecard),
         markdown,
+        ...(shown
+          ? {}
+          : {
+              details_hidden:
+                "This run counts findings (the repository is public, its visibility is unknown, or " +
+                "`details: counts` is set): post the markdown as it is, and name no finding " +
+                "(rule, file, resource) anywhere a person can read it.",
+            }),
       });
     }),
   });

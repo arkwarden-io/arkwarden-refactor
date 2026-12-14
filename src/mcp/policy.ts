@@ -6,15 +6,16 @@ import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
-import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
-import { PLAN_JSON_NAMES } from "#app/mcp/terraform/suppliedPlan";
 import {
+  notRunReason,
+  PLAN_JSON_NAMES,
   runTreeToolSandboxedSync,
+  SUBPROCESS_TIMEOUT_MS,
   treeToolRefusal,
   treeToolRoute,
-} from "#app/mcp/terraform/treeTools";
-import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { workspaceToolBinary } from "#app/mcp/workspaceTool";
+  untrustedTreeReason,
+  workspaceToolBinary,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 /**

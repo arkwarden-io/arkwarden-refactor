@@ -34,11 +34,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   };
 });
 
-import { _clearProviderSchemaCache } from "#app/mcp/providerSchema";
 import type { ToolContext } from "#app/mcp/server";
-import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
-import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
-import { resetTerraformCliCache } from "#app/mcp/terraform/subprocess";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   InfracostDiffTool,
   ReadFindingsTool,
@@ -49,9 +46,19 @@ import {
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
 } from "#app/mcp/terraform/tools";
-import { concernId } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { parseToolSelection } from "#app/utils/config/toolSelection";
+import {
+  _clearProviderSchemaCache,
+  changedTerraformFiles,
+  clearScannerCache,
+  concernId,
+  countedScorecard,
+  type FindingDetails,
+  parseToolSelection,
+  resetTerraformCliCache,
+  runAssessmentPipeline,
+} from "#app/scan/index";
+import { decideFindingDetails } from "#app/utils/run/findingDetails";
 
 // --- fake subprocess plumbing ----------------------------------------------
 
@@ -582,6 +589,85 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
       licence_gated: expect.arrayContaining(["tflint"]),
       disabled: [],
       unknown_tokens: [],
+    });
+  });
+
+  it("hands the agent a counts-only report on a public repository, and keeps the full set for the gate", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd, { toolState: { findingDetails: "introduced" } });
+
+    const result = await runTool(TerraformAssessTool(ctx));
+
+    const markdown = String(result.markdown);
+    expect(markdown).toContain("`details: full`");
+    expect(markdown).not.toContain("AVD-AWS-0001");
+    expect(markdown).not.toContain("### Top risks");
+    expect(result.scorecard).toMatchObject({ top_risks: [], waivers: [] });
+    expect(String(result.details_hidden)).toContain("name no finding");
+    // what feeds the outputs, the SARIF and the Cloud report is the whole concern set
+    const recorded = scanSessionOf(ctx.toolState).lastScanConcerns ?? [];
+    expect(recorded.some((c) => c.rule_id.includes("AVD-AWS-0001"))).toBe(true);
+  });
+
+  it("lists the findings on a private repository", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd, { toolState: { findingDetails: "all" } });
+
+    const result = await runTool(TerraformAssessTool(ctx));
+
+    expect(String(result.markdown)).toContain("AVD-AWS-0001");
+    expect((result.scorecard as { top_risks: unknown[] }).top_risks.length).toBeGreaterThan(0);
+    expect(result).not.toHaveProperty("details_hidden");
+  });
+
+  describe("the scorecard JSON, by repository visibility and `details`", () => {
+    /** the scorecard the tool hands over when the run decided the visibility and `details` */
+    async function scorecardJson(
+      visibility: "public" | "private" | "internal" | undefined,
+      details: FindingDetails,
+    ): Promise<string> {
+      const cwd = makeDir({ "main.tf": tf });
+      dispatch = scannersDispatch();
+      const ctx = makeCtx(cwd);
+      decideFindingDetails(ctx.toolState, visibility, details);
+      const result = await runTool(TerraformAssessTool(ctx));
+      return JSON.stringify(result.scorecard, null, 2);
+    }
+
+    /** the scorecard as the pipeline builds it, before the tool decides what to show */
+    async function pipelineScorecard() {
+      const cwd = makeDir({ "main.tf": tf });
+      dispatch = scannersDispatch();
+      return (await runAssessmentPipeline(makeCtx(cwd), "low")).scorecard;
+    }
+
+    it.each([
+      ["a public repository with the default auto", "public", "auto"],
+      ["an unknown repository with the default auto", undefined, "auto"],
+      ["a private repository with details counts", "private", "counts"],
+      ["an internal repository with details counts", "internal", "counts"],
+    ] as const)("%s gets the counted scorecard", async (_, visibility, details) => {
+      const json = await scorecardJson(visibility, details);
+      const full = await pipelineScorecard();
+      expect(full.top_risks.length).toBeGreaterThan(0);
+      expect(json).toBe(JSON.stringify(countedScorecard(full), null, 2));
+      expect(JSON.parse(json)).toMatchObject({ details: "counts", top_risks: [], waivers: [] });
+      expect(json).not.toContain("AVD-AWS-0001");
+      expect(json).not.toContain("main.tf");
+    });
+
+    it.each([
+      ["a private repository", "private", "auto"],
+      ["an internal repository", "internal", "auto"],
+      ["a public repository with details full", "public", "full"],
+      ["an unknown one with details full", undefined, "full"],
+    ] as const)("%s gets the full scorecard, byte for byte", async (_, visibility, details) => {
+      const json = await scorecardJson(visibility, details);
+      expect(json).toBe(JSON.stringify(await pipelineScorecard(), null, 2));
+      expect(json).toContain("AVD-AWS-0001");
+      expect(JSON.parse(json)).not.toHaveProperty("details");
     });
   });
 

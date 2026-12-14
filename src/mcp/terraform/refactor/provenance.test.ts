@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import type { SourceFile } from "#app/scan/index";
 
 describe("collectModuleProvenance", () => {
   const SHA = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";

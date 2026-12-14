@@ -708,10 +708,12 @@ function defaultRead(cwd: string, rel: string): string | null {
  * compare against (`assess`, the Azure DevOps gate). On a pull request run an inline directive is
  * policy the PR wrote, like a `suppressions:` entry, so only the ones the target branch already
  * carries apply. Undefined (every directive) when the run is not a pull request's. When the target
- * branch cannot be read, or none is named, no directive applies.
+ * branch cannot be read, or none is named, no directive applies. With `countsOnly` (a log that counts
+ * findings without naming them) the warning for a directive it ignores names no rule, file or line.
  */
 export function inlineAcceptedForRun(
   cwd: string | undefined,
+  { countsOnly = false }: { countsOnly?: boolean | undefined } = {},
 ): ((directive: Suppression) => boolean) | undefined {
   const root = cwd ?? process.cwd();
   const gated = gateBase();
@@ -742,7 +744,9 @@ export function inlineAcceptedForRun(
     const accepted = head !== null && keysOnBase(file).has(inlineDirectiveKey(head, directive));
     if (!accepted) {
       log.warning(
-        `» ignoring the inline suppression for "${neutralizeMarkup(directive.rule)}" at ${neutralizeMarkup(file)}:${directive.line ?? 0}: this pull request wrote it, so it applies once merged`,
+        countsOnly
+          ? "» ignoring an inline suppression this pull request wrote: it applies once merged"
+          : `» ignoring the inline suppression for "${neutralizeMarkup(directive.rule)}" at ${neutralizeMarkup(file)}:${directive.line ?? 0}: this pull request wrote it, so it applies once merged`,
       );
     }
     return accepted;

@@ -16,6 +16,7 @@ import {
   type Severity,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
+import { scanContextOf } from "#app/utils/run/findingDetails";
 
 const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(
@@ -45,8 +46,10 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // reported a coverage gap while the SARIF still filtered by the pre-check
       // scope — silently claiming Security-tab coverage of a language nothing had
       // scanned. Sharing the pipeline also puts this call on the scanner cache.
-      const { cwd, concerns, suppressed } = await runAssessmentPipeline(ctx, threshold, () =>
-        suppliedPlanFor(ctx),
+      const { cwd, concerns, suppressed } = await runAssessmentPipeline(
+        scanContextOf(ctx),
+        threshold,
+        () => suppliedPlanFor(ctx),
       );
       const suppressedCount = suppressed.length;
       const report = buildSarifReport(concerns, {

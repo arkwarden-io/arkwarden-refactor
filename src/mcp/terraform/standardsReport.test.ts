@@ -2,11 +2,6 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { scanInterfaceHygiene } from "#app/mcp/terraform/moduleInterfaceRules";
-import { parseNamingPolicy } from "#app/mcp/terraform/namingPolicy";
-import { NATIVE_RULES, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
-import { scanNormalizationRules } from "#app/mcp/terraform/normalization";
-import { parseTerraformPlanFile } from "#app/mcp/terraform/plan";
 import {
   buildStandardsReport,
   conformingRules,
@@ -15,9 +10,17 @@ import {
   renderStandardsReportMarkdown,
   standardsReport,
 } from "#app/mcp/terraform/standardsReport";
-import type { SourceFile } from "#app/mcp/terraform/tree";
-import type { Concern } from "#app/mcp/terraform/types";
-import { scanVersionRequirements } from "#app/mcp/terraform/versionRequirements";
+import {
+  type Concern,
+  NATIVE_RULES,
+  nativeRuleOf,
+  parseNamingPolicy,
+  parseTerraformPlanFile,
+  type SourceFile,
+  scanInterfaceHygiene,
+  scanNormalizationRules,
+  scanVersionRequirements,
+} from "#app/scan/index";
 
 const f = (path: string, hcl: string): SourceFile => ({ path, hcl });
 

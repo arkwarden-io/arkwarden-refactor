@@ -9,15 +9,6 @@ import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { redactForModel } from "#app/mcp/terraform/egressRedaction";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
-import { resolveRoots } from "#app/mcp/terraform/paths";
-import {
-  comparePlanStability,
-  isPureMovePlan,
-  type PlanSummary,
-  parseTerraformPlanFile,
-  parseTerraformPlanJson,
-  type RootPlan,
-} from "#app/mcp/terraform/plan";
 import {
   bundleBindingProblem,
   bundleRootFacts,
@@ -31,13 +22,24 @@ import {
   workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { run, runTfAsync } from "#app/mcp/terraform/subprocess";
-import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
-import { noteModulesFetched } from "#app/mcp/thirdPartyText";
+import {
+  comparePlanStability,
+  FEDERATION_ENV_NAMES,
+  isPureMovePlan,
+  noteModulesFetched,
+  notRunReason,
+  type PlanSummary,
+  parseTerraformPlanFile,
+  parseTerraformPlanJson,
+  type RootPlan,
+  resolveModuleCredentialEnv,
+  resolveRoots,
+  run,
+  runTfAsync,
+  untrustedTreeReason,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { FEDERATION_ENV_NAMES } from "#app/utils/federationEnvNames";
 import { actionEnv, readRawEnv, runnerEnv } from "#app/utils/processEnv";
-import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
 

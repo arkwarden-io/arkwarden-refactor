@@ -52,7 +52,10 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+      # checkov pinnt asteval exakt auf 1.0.6; erst 1.0.9 schließt dessen Sandbox-Ausbrüche, also anheben.
+      - run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
@@ -73,6 +76,8 @@ ArkWarden liest `GH_TOKEN`, nicht `GITHUB_TOKEN`. Ohne `GH_TOKEN` (und ohne GitH
 **tflint ist standardmäßig aus** (MPL-2.0). Zum Aktivieren installieren Sie es (`terraform-linters/setup-tflint`) und setzen `tools_enabled: +tflint` — siehe die [englische README](../../README.md#turn-on-tflint).
 
 **Was den Runner verlässt:** Ihr Terraform geht nur an den von Ihnen konfigurierten Modellanbieter. Ohne Key geht es an das kostenlose gehostete Modell `opencode/big-pickle`. Zu Beginn jedes Laufs lädt die Action ihre CLI von `registry.npmjs.org`. Details: [What leaves the runner](../../README.md#what-leaves-the-runner).
+
+**Öffentliche Repositories:** Annotationen, Job-Zusammenfassung und Log nennen standardmäßig nur die Findings, die ein Pull Request eingeführt hat und die sein Diff ohnehin zeigt, und zählen den Rest, ohne Regel, Datei oder Ressource zu nennen. Private und interne Repositories erhalten alle Details; `details: full` listet sie auch in einem öffentlichen Repository, `details: counts` zählt sie auch in einem privaten (Standard: `details: auto`). Die `findings-*`-Outputs, das Gate, die SARIF-Datei und der Cloud-Bericht bleiben gleich.
 
 > **Versionierung:** Verwende immer ein Tag, nie `@main`. `@v0.1` ist der Minor-Float — er liefert Patches (0.1.0 → 0.1.1), überspringt aber nie einen Breaking Change: vor 1.0 erhöht ein Breaking Change die Minor-Version, weshalb `@v0` hier der falsche Float wäre. Details: [Versioning and pinning](../../README.md#versioning-and-pinning).
 

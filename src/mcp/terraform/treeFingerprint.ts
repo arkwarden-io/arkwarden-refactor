@@ -2,8 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { WALK_SKIP_DIRS, walkFilesBySuffixDetailed } from "#app/mcp/modules";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import { type SourceFile, WALK_SKIP_DIRS, walkFilesBySuffixDetailed } from "#app/scan/index";
 import { runnerEnv } from "#app/utils/processEnv";
 import { trustedBinary } from "#app/utils/trustedBinary";
 

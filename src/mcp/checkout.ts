@@ -23,10 +23,9 @@ import {
   sizeShallowFetches,
 } from "#app/mcp/shallowFetch";
 import { execute, tool } from "#app/mcp/shared";
-import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
+import { markTreeUntrusted, recordCheckedOutPrBase } from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { recordCheckedOutPrBase } from "#app/utils/config/gateBaseRef";
 import { getTempDir } from "#app/utils/env";
 import { computeIncrementalDiff } from "#app/utils/github/rangeDiff";
 import { actionEnv } from "#app/utils/processEnv";

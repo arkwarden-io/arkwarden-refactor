@@ -4,27 +4,29 @@ import { join } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
-import { AzureDevOpsClient } from "#app/host/azureDevOps/client";
-import { azureDevOpsCiContext } from "#app/host/azureDevOps/context";
-import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
-import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
-import type { Env } from "#app/host/env";
 import { GitHubClient } from "#app/host/github/client";
-import { GitLabClient } from "#app/host/gitlab/client";
-import { gitlabCiContext } from "#app/host/gitlab/context";
-import { tokenOf } from "#app/host/gitlab/gateReport";
-import { GitLabLog, OUTPUTS_FILE } from "#app/host/gitlab/log";
-import { guardGitLabStdio } from "#app/host/gitlab/stdio";
-import {
-  type CiLog,
-  type GitHostClient,
-  type GitHostWriter,
-  StaleStatusError,
-} from "#app/host/types";
 import { NEEDS_HUMAN_LABEL } from "#app/mcp/guardrails/requiredLabels";
 import { isEngineBot } from "#app/mcp/outsiderText";
 import { parsePlanBundle } from "#app/mcp/terraform/planBundle";
 import { buildVerdict, VERDICT_MARKER, verdictMarkdown } from "#app/mcp/terraform/planVerdict";
+import {
+  AzureDevOpsClient,
+  AzureDevOpsLog,
+  azureDevOpsCiContext,
+  type CiLog,
+  type Env,
+  type GitHostClient,
+  type GitHostWriter,
+  GitLabClient,
+  GitLabLog,
+  gitlabCiContext,
+  guardGitLabStdio,
+  guardStdio,
+  OUTPUTS_FILE,
+  StaleStatusError,
+  type StdioGuard,
+  tokenOf,
+} from "#app/scan/index";
 import { createOctokit, type OctokitWithPlugins } from "#app/utils/github/github";
 import { liveEnv, runnerEnv } from "#app/utils/processEnv";
 

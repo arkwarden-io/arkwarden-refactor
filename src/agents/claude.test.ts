@@ -56,6 +56,7 @@ import { installFromNpmTarball } from "#app/utils/setup/install";
 import { managedSettingsDigest } from "#app/utils/setup/managedSettingsCleanup";
 import { OPENTOFU_MCP_URL } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_IMAGE } from "#app/utils/setup/terraformMcp";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 // installManagedSettings shells out to sudo in CI — fake execFileSync so the
 // CI=true path can be exercised without privileges (or a Linux host).
@@ -947,6 +948,59 @@ describe("runClaude", () => {
       output: "1|+a",
     });
   });
+
+  for (const named of [false, true]) {
+    it(`${named ? "logs" : "keeps out of the info log"} a tool error's message and a call's input (transcript named: ${named})`, async () => {
+      setTranscriptNamed(named);
+      const info = vi.spyOn(log, "info");
+      scriptSpawn({
+        stdout: [
+          line({
+            type: "assistant",
+            session_id: "ses_1",
+            parent_tool_use_id: null,
+            message: {
+              content: [
+                {
+                  type: "tool_use",
+                  id: "tu_err",
+                  name: "mcp__arkwarden__read_file",
+                  input: { path: "modules/iam/main.tf" },
+                },
+              ],
+            },
+          }),
+          line({
+            type: "user",
+            session_id: "ses_1",
+            parent_tool_use_id: null,
+            message: {
+              content: [
+                {
+                  type: "tool_result",
+                  tool_use_id: "tu_err",
+                  content: "aws_iam_policy.admin: no such resource",
+                  is_error: true,
+                },
+              ],
+            },
+          }),
+        ],
+      });
+      try {
+        await runClaude(runParams());
+        const text = info.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(text.includes("modules/iam/main.tf")).toBe(named);
+        expect(text.includes("aws_iam_policy.admin")).toBe(named);
+        expect(text).toContain(
+          named ? "» tool error: aws_iam_policy.admin" : "» tool error (mcp__arkwarden__read_file)",
+        );
+      } finally {
+        info.mockRestore();
+        setTranscriptNamed(false);
+      }
+    });
+  }
 
   it("stops the CLI once its arkwarden tool server stays lost", async () => {
     let now = 0;

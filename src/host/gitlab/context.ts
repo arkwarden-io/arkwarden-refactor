@@ -21,8 +21,8 @@ const SOURCES: Readonly<Record<string, CiEventKind>> = {
 };
 
 /**
- * The only server a credential is sent to in this release (plan decision D5: SaaS first,
- * self-managed behind an explicit opt-in later).
+ * The only server a credential is sent to: GitLab.com. A self-managed instance is not supported,
+ * so a token never goes to a host the workflow names.
  */
 const GITLAB_COM = "https://gitlab.com";
 

@@ -2,34 +2,37 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
-import { loadBaseline, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import { EMPTY_NOISE_PROFILE, explainNoiseAdjustment } from "#app/mcp/terraform/noiseProfile";
+import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
+import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
+  auditNativeSkips,
+  changedTerraformFiles,
   classifyRefusal,
   clusterByLocation,
   docUrlsForGroup,
+  findReintroduced,
+  inChangedFiles,
+  loadBaseline,
+  loadResolvedLedger,
   type PreventiveControl,
   preventiveControlFor,
+  resolveModuleCredentialEnv,
+  resolveToolSelection,
   ruleDocUrl,
-} from "#app/mcp/terraform/decisions";
-import type { ScanScanners } from "#app/mcp/terraform/gateScan";
-import { findReintroduced } from "#app/mcp/terraform/lineage";
-import { EMPTY_NOISE_PROFILE, explainNoiseAdjustment } from "#app/mcp/terraform/noiseProfile";
-import { inChangedFiles } from "#app/mcp/terraform/reportedConcerns";
-import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
-import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
-import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
-import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
+  runScannersCached,
+  type ScanScanners,
+  SEVERITY_RANK,
+  SEVERITY_SCHEMA,
+  type Severity,
+  walkTfFiles,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { resolveToolSelection } from "#app/utils/config/toolSelection";
-import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /** concerns a `terraform_scan` result carries in full before it pages. */
 const DEFAULT_MAX_CONCERNS = 100;

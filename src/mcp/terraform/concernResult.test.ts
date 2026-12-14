@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { type Concern, concernKeyOf, SEVERITY_RANK } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, SEVERITY_RANK } from "#app/scan/index";
 
 function concern(overrides: Partial<Concern> = {}): Concern {
   return {

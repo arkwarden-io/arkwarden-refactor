@@ -11,7 +11,7 @@ import {
   noiseAdjustmentFor,
 } from "#app/mcp/terraform/noiseProfile";
 import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
-import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
+import { buildConcern, type Concern, type Severity } from "#app/scan/index";
 
 function concern(overrides: Partial<Concern> = {}): Concern {
   return {

@@ -21,6 +21,10 @@ import {
 import type { PlanFile } from "#app/mcp/terraform/plan";
 import { count } from "#app/mcp/terraform/prose";
 import type { ScanContext } from "#app/mcp/terraform/scanContext";
+import {
+  PLAN_NAMES_UNPLACED_CHECK,
+  PLAN_NAMES_UNPLACED_COUNTED,
+} from "#app/mcp/terraform/scanCoverage";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets, type RunScannersOptions } from "#app/mcp/terraform/scanners";
 import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
@@ -31,9 +35,11 @@ import {
   type SuppressionReview,
 } from "#app/mcp/terraform/suppressionReview";
 import { inlineAcceptedForRun, suppressConcerns } from "#app/mcp/terraform/suppressions";
+import { crossScannerIds } from "#app/mcp/terraform/taxonomy";
 import {
   type Concern,
   dedupe,
+  isTerraformFile,
   type ScannerOutcome,
   SEVERITIES,
   SEVERITY_RANK,
@@ -82,6 +88,11 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 
 interface AssessTopRisk {
+  /**
+   * the id `@arkwarden fix #<id>` takes: the concern's own, or, when the fix loop's scan merges
+   * it with another scanner's report of the same check (`crossScannerIds`), the one it keeps
+   */
+  concern_id: string;
   rule_id: string;
   severity: Severity;
   file: string;
@@ -189,6 +200,7 @@ function suppressionReviewOf(r: SuppressionReview): AssessSuppressionReview {
 function renderSuppressionReview(
   r: AssessSuppressionReview | undefined,
   host: GitHostKind,
+  named = true,
 ): string[] {
   if (!r || (r.added_skips.length === 0 && r.config_changed.length === 0)) return [];
   const lines = [`${callout("WARNING", host)}`, "> **This change adds scanner suppressions.**"];
@@ -196,7 +208,7 @@ function renderSuppressionReview(
     const shown = r.added_skips.slice(0, 10).map(codeSpan).join(", ");
     const more = r.added_skips.length > 10 ? ` and ${r.added_skips.length - 10} more` : "";
     lines.push(
-      `> - ${count(r.added_skips.length, "skip comment")} the target branch does not carry: ${shown}${more}.`,
+      `> - ${count(r.added_skips.length, "skip comment")} the target branch does not carry${named ? `: ${shown}${more}` : ""}.`,
     );
   }
   if (r.config_changed.length > 0) {
@@ -273,10 +285,12 @@ export function buildAssessment(
         truncated: false,
       };
 
+  const fixIds = crossScannerIds(concerns);
   const top_risks = [...concerns]
     .sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
     .slice(0, TOP_RISK_CAP)
     .map((c) => ({
+      concern_id: fixIds.get(c.id) ?? c.id,
       rule_id: c.rule_id,
       severity: c.severity,
       file: c.location.file,
@@ -321,6 +335,59 @@ export function buildAssessment(
     },
     waivers,
     verification,
+  };
+}
+
+/** The scorecard as a surface that counts findings without naming them hands it out. */
+export type CountedScorecard = AssessmentScorecard & {
+  /** says the lists below were emptied: the scorecard counts findings, it does not name them */
+  details: "counts";
+  /** how many entries each emptied list held */
+  withheld: {
+    top_risks: number;
+    waivers: number;
+    controls_at_risk: number;
+    added_skips: number;
+  };
+};
+
+/**
+ * The scorecard with nothing in it that names a finding, for a public repository (or one whose
+ * visibility is unknown) unless the detail was asked for: the same things a counts-only report
+ * leaves out (`AssessRenderContext.countsOnly`). The top risks, the waivers, the Cyber Essentials
+ * controls at risk, the per-concern statuses (each carries the concern's id) and the skip comments
+ * the change adds are emptied, and a planned-name coverage gap gives its counted reason. The
+ * totals, severities, posture, crosswalk counts and coverage stay. Pure; `s` is not changed.
+ */
+export function countedScorecard(s: AssessmentScorecard): CountedScorecard {
+  const { verification } = s;
+  return {
+    ...s,
+    top_risks: [],
+    cyber_essentials: { ...s.cyber_essentials, controls_at_risk: [] },
+    waivers: [],
+    verification: {
+      ...verification,
+      concerns: [],
+      coverage: {
+        ...verification.coverage,
+        inconclusive: verification.coverage.inconclusive.map((t) =>
+          t.source === PLAN_NAMES_UNPLACED_CHECK
+            ? { ...t, reason: PLAN_NAMES_UNPLACED_COUNTED }
+            : t,
+        ),
+      },
+    },
+    ...(s.suppression_review
+      ? { suppression_review: { ...s.suppression_review, added_skips: [] } }
+      : {}),
+    details: "counts",
+    withheld: {
+      top_risks: s.top_risks.length,
+      waivers: s.waivers.length,
+      controls_at_risk: s.cyber_essentials.controls_at_risk.length,
+      added_skips: s.suppression_review?.added_skips.length ?? 0,
+    },
   };
 }
 
@@ -379,6 +446,12 @@ export interface AssessRenderContext {
   /** Where the report is posted (default GitHub). Elsewhere callouts use a portable form and the
    *  `@arkwarden fix` tip is left out: that comment command exists only on GitHub. */
   host?: GitHostKind;
+  /**
+   * Counts only: the report names no finding (no rule, file, line, evidence, waiver or skip
+   * comment, no Cyber Essentials control) and says why with `note`. Set on a public repository
+   * unless the workflow asked for the detail (`#app/host/visibility`). Default: the full report.
+   */
+  countsOnly?: { note: string } | undefined;
 }
 
 const CALLOUT_TITLES = { NOTE: "Note", WARNING: "Warning", CAUTION: "Caution" } as const;
@@ -394,10 +467,10 @@ function callout(kind: keyof typeof CALLOUT_TITLES, host: GitHostKind): string {
 
 /** The Cyber Essentials posture headline — the CISO-facing number the report
  *  leads with (mirrors a "Failed (22%)"-style lead, but as a 0–100 score). */
-function renderCyberEssentialsHeadline(s: AssessmentScorecard): string {
+function renderCyberEssentialsHeadline(s: AssessmentScorecard, named = true): string {
   const { score, controls_at_risk } = s.cyber_essentials;
   const atRisk = controls_at_risk.length
-    ? `${controls_at_risk.length} control(s) at risk: ${controls_at_risk.join(", ")}`
+    ? `${controls_at_risk.length} control(s) at risk${named ? `: ${controls_at_risk.join(", ")}` : ""}`
     : "no mapped controls at risk";
   return `> **Cyber Essentials posture: ${score} / 100** (indicative) — ${atRisk}.`;
 }
@@ -443,16 +516,25 @@ function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
 /** The in-comment "fix it from here" call-to-action — names the exact
  *  `@arkwarden fix …` comment commands a reviewer can post to dispatch a scoped,
  *  `✗→✓`-verified remediation PR (the comment-trigger surface; it never merges).
- *  Only rendered when there's something open to fix. */
-function renderRemediationCta(): string[] {
+ *  Only rendered when there's something open to fix. A counts-only report (`named` false)
+ *  lists no Top risks, so no concern id is anywhere to read: it leaves the `fix #<id>` form out
+ *  and points the `fix <file>` form at the SARIF file and the code scanning alerts. */
+function renderRemediationCta(named = true): string[] {
   return [
     "> [!TIP]",
     `> **Fix it from here** — comment one of these and ${PRODUCT_NAME} opens a scoped PR that proves ` +
       "each concern cleared (`✗→✓`) for your review (it never merges):",
     ">",
     `> - \`${COMMENT_COMMAND} fix all high-severity\` — every concern at/above a severity`,
-    `> - \`${COMMENT_COMMAND} fix #<id>\` — a single finding (the id from Top risks)`,
-    `> - \`${COMMENT_COMMAND} fix <file>\` — one file's group`,
+    ...(named
+      ? [
+          `> - \`${COMMENT_COMMAND} fix #<id>\` — a single finding (the id from Top risks)`,
+          `> - \`${COMMENT_COMMAND} fix <file>\` — one file's group`,
+        ]
+      : [
+          `> - \`${COMMENT_COMMAND} fix <file>\` — one file's group (the SARIF file and the code ` +
+            "scanning alerts name each finding's file)",
+        ]),
     `> - \`${COMMENT_COMMAND} fix all\` — everything (bounded by \`max_prs\`)`,
   ];
 }
@@ -509,10 +591,11 @@ export function renderAssessmentMarkdown(
   ctx: AssessRenderContext = {},
 ): string {
   const host = ctx.host ?? "github";
+  const named = ctx.countsOnly === undefined;
   const lines: string[] = [];
   lines.push(renderSeverityBanner(s, host));
   lines.push("");
-  lines.push(renderCyberEssentialsHeadline(s));
+  lines.push(renderCyberEssentialsHeadline(s, named));
   lines.push("");
   // Title reflects the breadth honestly: "Terraform" when that's all that was
   // scanned (the common case), "IaC" when Assess widened to other languages.
@@ -540,19 +623,25 @@ export function renderAssessmentMarkdown(
     lines.push("");
   }
 
-  const reviewBlock = renderSuppressionReview(s.suppression_review, host);
+  const reviewBlock = renderSuppressionReview(s.suppression_review, host, named);
   if (reviewBlock.length > 0) {
     lines.push(...reviewBlock);
     lines.push("");
   }
 
-  if (s.top_risks.length > 0) {
+  if (ctx.countsOnly) {
+    lines.push(`${callout("NOTE", host)}\n> ${ctx.countsOnly.note}`);
+    lines.push("");
+  } else if (s.top_risks.length > 0) {
     lines.push("### Top risks");
     lines.push("");
     for (const r of s.top_risks) {
       const loc = codeSpan(r.line !== null ? `${r.file}:${r.line}` : r.file);
+      // the id in the form `fix #<id>` takes, in a code span so no host links it as a reference;
+      // none outside Terraform, which the fix loop never acts on
+      const id = isTerraformFile(r.file) ? `${codeSpan(`#${r.concern_id}`)} ` : "";
       lines.push(
-        `- ${severityEmoji(r.severity)} ${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
+        `- ${severityEmoji(r.severity)} ${id}${codeSpan(r.rule_id)} — ${loc} — ${neutralizeCapped(r.evidence)}`,
       );
     }
     lines.push("");
@@ -589,7 +678,12 @@ export function renderAssessmentMarkdown(
     lines.push(
       `${callout("WARNING", host)}\n> **Inconclusive** (a coverage gap, not a pass) — these checks did not run:`,
     );
-    for (const t of v.coverage.inconclusive) lines.push(`> - \`${t.source}\` — ${t.reason}`);
+    for (const t of v.coverage.inconclusive) {
+      // a planned name's gap lists the resources whose names break a rule: counted here
+      const reason =
+        !named && t.source === PLAN_NAMES_UNPLACED_CHECK ? PLAN_NAMES_UNPLACED_COUNTED : t.reason;
+      lines.push(`> - \`${t.source}\` — ${reason}`);
+    }
   }
   if (v.counts.not_code_verifiable > 0) {
     lines.push("");
@@ -602,7 +696,8 @@ export function renderAssessmentMarkdown(
 
   if (s.waivers.length > 0) {
     lines.push("");
-    lines.push(...renderWaiverBlock(s.waivers));
+    if (named) lines.push(...renderWaiverBlock(s.waivers));
+    else lines.push(`🤝 ${count(s.waivers.length, "accepted / waived finding")}.`);
   }
 
   // The "@arkwarden fix …" CTA is offered ONLY when there's a Terraform concern
@@ -613,7 +708,7 @@ export function renderAssessmentMarkdown(
   // The comment command exists only on GitHub, so no other host is offered it.
   if (host === "github" && (s.languages.by_language.terraform ?? 0) > 0) {
     lines.push("");
-    lines.push(...renderRemediationCta());
+    lines.push(...renderRemediationCta(named));
   }
 
   lines.push("");
@@ -717,6 +812,7 @@ export async function runAssessmentPipeline(
     scannedOutcomes,
     scanOptions,
     ctx.tmpdir,
+    { countsOnly: ctx.countsOnly },
   );
   const outcomes = applySuppressionReview(scannedOutcomes, suppressionReview);
   // Re-check the scope against what ACTUALLY ran: a language whose only covering
@@ -739,7 +835,12 @@ export async function runAssessmentPipeline(
   // stays the full annotated set the Cloud report carries.
   // On a pull request build the waivers come from the target branch, never from the tree the PR
   // wrote: the `suppressions:` policy and the inline skips alike.
-  const concerns = suppressConcerns(scanned, cwd, undefined, inlineAcceptedForRun(cwd));
+  const concerns = suppressConcerns(
+    scanned,
+    cwd,
+    undefined,
+    inlineAcceptedForRun(cwd, { countsOnly: ctx.countsOnly }),
+  );
   const open = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.filter((c) => c.suppression);
 

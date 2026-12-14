@@ -5,10 +5,12 @@ import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { isEngineBot } from "#app/mcp/reviewMarkers";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
+import { SEVERITIES } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { redactSecrets } from "#app/utils/redact";
+import { COUNTS_ONLY_NOTE, findingDetailsShown } from "#app/utils/run/findingDetails";
 
 /**
  * The per-repo "Remediation Dashboard" issue (Renovate's single pinned
@@ -64,10 +66,17 @@ export interface DashboardData {
  * DASHBOARD_MARKER} lets the upsert recognise the issue on the next run. The
  * fixed section headers/notes are localized by the run's `language` (default
  * English); the data rows (PR titles, counts, group markers) are unchanged.
+ *
+ * When the run counts its findings (`named` false: a public repository under
+ * `details: auto`, or `details: counts`), the waiting groups and the suppressed
+ * findings are the repository's backlog, so they are counted (the waiting ones by
+ * severity) and the free-text note and the group anchors are left out. The open
+ * pull requests stay listed: each is already public.
  */
 export function buildDashboardBody(
   data: DashboardData,
   language: UserFacingLanguage = "en",
+  named = true,
 ): string {
   const t = scaffoldingStrings(language);
   const lines: string[] = [];
@@ -89,7 +98,8 @@ export function buildDashboardBody(
     lines.push(t.nothingWaiting);
   } else {
     lines.push(t.openOnDemand);
-    for (const p of data.pending) {
+    if (!named) lines.push(`- ${countBySeverity(data.pending)}`);
+    for (const p of named ? data.pending : []) {
       const sev = p.severity ? ` \`${p.severity}\`` : "";
       const files = p.files ? ` — ${p.files}` : "";
       const reason = p.reason ? ` _(${p.reason})_` : "";
@@ -102,20 +112,48 @@ export function buildDashboardBody(
   const suppressed = data.suppressed ?? [];
   if (suppressed.length > 0) {
     lines.push(`## ${t.suppressed} (${suppressed.length})`);
-    for (const s of suppressed) {
+    for (const s of named ? suppressed : []) {
       lines.push(`- ${s.title}${s.reason ? ` — _${s.reason}_` : ""}`);
     }
     lines.push("");
   }
 
-  if (data.note) {
+  if (data.note && named) {
     lines.push(data.note);
+    lines.push("");
+  }
+  if (!named) {
+    lines.push(`_${COUNTS_ONLY_NOTE}_`);
     lines.push("");
   }
 
   lines.push(DASHBOARD_MARKER);
   return lines.join("\n");
 }
+
+/**
+ * "2 `high`, 1 `low`, 1 of no known severity", most severe first. A severity is model text,
+ * so only the known words are echoed; anything else is counted without it.
+ */
+function countBySeverity(pending: DashboardPending[]): string {
+  const counts = new Array<number>(SEVERITY_ORDER.length + 1).fill(0);
+  for (const p of pending) {
+    const i = SEVERITY_ORDER.indexOf((p.severity ?? "").trim().toLowerCase());
+    const slot = i === -1 ? SEVERITY_ORDER.length : i;
+    counts[slot] = (counts[slot] ?? 0) + 1;
+  }
+  return counts
+    .map((n, i) =>
+      n === 0
+        ? ""
+        : i < SEVERITY_ORDER.length
+          ? `${n} \`${SEVERITY_ORDER[i]}\``
+          : `${n} of no known severity`,
+    )
+    .filter(Boolean)
+    .join(", ");
+}
+const SEVERITY_ORDER: readonly string[] = SEVERITIES;
 
 const RemediationDashboardParams = type({
   open_prs: type({
@@ -180,7 +218,13 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
       // the pending items are model text derived from repository content, and the issue is
       // readable by everyone who can read the repository
       const body = redactSecrets(
-        fixDoubleEscapedString(buildDashboardBody(data as DashboardData, ctx.payload.language)),
+        fixDoubleEscapedString(
+          buildDashboardBody(
+            data as DashboardData,
+            ctx.payload.language,
+            findingDetailsShown(ctx.toolState),
+          ),
+        ),
       );
 
       // Find the existing dashboard: a single OPEN issue carrying our label. The

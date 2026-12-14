@@ -48,6 +48,7 @@ jobs:
             ':(glob)src/utils/github/remediationCommand.ts' \
             ':(glob)src/utils/config/toolSelection.ts' \
             ':(glob)fixtures/**' \
+            ':(glob)docker/checkov-requirements.txt' \
             ':(glob)test/eval/**' \
             ':(glob)package.json' \
             ':(glob)pnpm-lock.yaml' \
@@ -152,7 +153,21 @@ jobs:
             echo "::error::expected trivy 0.76.2, got: ${trivy_version%%$'\n'*}"
             exit 1
           }
-      - run: pipx install "checkov==3.3.22"
+      # checkov from the image's own hashed requirements, installed the way the
+      # Dockerfile does (uv, Python 3.13, --no-deps --require-hashes). pipx would
+      # resolve checkov's exact asteval==1.0.6 pin again, below asteval's
+      # sandbox-escape fixes; the file overrides it, and a re-pointed dependency
+      # fails the step instead of landing on the runner.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14" # the uv the Dockerfile copies in
+          # uv-x86_64-unknown-linux-gnu.tar.gz, from the release's own .sha256
+          checksum: "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595"
+          enable-cache: false
+      - run: |
+          uv venv --quiet --python 3.13 "$RUNNER_TEMP/checkov"
+          uv pip install --quiet --no-deps --require-hashes --python "$RUNNER_TEMP/checkov/bin/python" -r docker/checkov-requirements.txt
+          sudo ln -sf "$RUNNER_TEMP/checkov/bin/checkov" /usr/local/bin/checkov
       - run: |
           checkov_version="$(checkov --version)"
           [[ "$checkov_version" == *"3.3.22"* ]] || {

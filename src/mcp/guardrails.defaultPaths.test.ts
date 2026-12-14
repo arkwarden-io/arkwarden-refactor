@@ -6,7 +6,7 @@
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ALLOWED_PATHS } from "#app/mcp/guardrails";
-import { isTerraformFile } from "#app/mcp/terraform/types";
+import { isTerraformFile } from "#app/scan/index";
 
 describe("isTerraformFile ↔ DEFAULT_ALLOWED_PATHS (the #13h(a) invariant)", () => {
   /**

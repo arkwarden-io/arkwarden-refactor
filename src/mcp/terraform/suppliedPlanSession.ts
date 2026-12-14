@@ -8,10 +8,8 @@
  * function their host passes in; scan code never writes the session itself.
  */
 
-import type { PlanFile } from "#app/mcp/terraform/plan";
-import type { ScanPayload } from "#app/mcp/terraform/scanContext";
 import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
+import { type PlanFile, readSuppliedPlan, type ScanPayload } from "#app/scan/index";
 
 /**
  * The plan the workflow supplied, or undefined when it supplied none (or the

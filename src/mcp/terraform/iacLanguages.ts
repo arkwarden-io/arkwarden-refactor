@@ -1,6 +1,7 @@
 import { closeSync, openSync, readdirSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { WALK_SKIP_DIRS } from "#app/mcp/modules";
+import { compareText } from "#app/mcp/terraform/text";
 
 /**
  * Multi-language IaC support for the READ-ONLY surfaces (Assess / SARIF /
@@ -365,7 +366,7 @@ export function detectIacLanguages(cwd: string, limits: DetectIacLimits = {}): D
   };
   visit(cwd, "", 0);
   const detected = [...counts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .sort((a, b) => b[1] - a[1] || compareText(a[0], b[0]))
     .map(([lang]) => lang);
   const fileCounts: Partial<Record<IacLanguage, number>> = {};
   for (const [lang, n] of counts) fileCounts[lang] = n;

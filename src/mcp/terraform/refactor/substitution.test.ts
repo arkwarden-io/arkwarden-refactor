@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { moduleHops } from "#app/mcp/terraform/refactor/addresses";
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
-import type { SourceFile } from "#app/mcp/terraform/tree";
+import { moduleHops, type SourceFile } from "#app/scan/index";
 
 /** the canonical duplication before tree: two environments, one copied bucket each. */
 const BEFORE: SourceFile[] = [

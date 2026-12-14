@@ -52,7 +52,10 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+      # checkov fixează asteval exact la 1.0.6; abia 1.0.9 repară evadările din sandbox, așa că ridică versiunea.
+      - run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.1
@@ -73,6 +76,8 @@ ArkWarden citește `GH_TOKEN`, nu `GITHUB_TOKEN`. Fără `GH_TOKEN` (și fără 
 **tflint este dezactivat implicit** (MPL-2.0). Ca să-l activezi, instalează-l (`terraform-linters/setup-tflint`) și adaugă `tools_enabled: +tflint` — vezi [README-ul în engleză](../../README.md#turn-on-tflint).
 
 **Ce părăsește runner-ul:** Terraform-ul tău ajunge doar la furnizorul de modele configurat de tine. Fără cheie, ajunge la modelul găzduit gratuit `opencode/big-pickle`. La începutul fiecărei rulări Action-ul descarcă CLI-ul său de pe `registry.npmjs.org`. Detalii: [What leaves the runner](../../README.md#what-leaves-the-runner).
+
+**Repository-uri publice:** adnotările, rezumatul job-ului și log-ul numesc implicit doar constatările introduse de un pull request, pe care diff-ul său le arată deja, și le numără pe celelalte, fără a numi regula, fișierul sau resursa. Repository-urile private și interne primesc toate detaliile; `details: full` le listează și într-un repository public, iar `details: counts` le numără și într-unul privat (implicit: `details: auto`). Output-urile `findings-*`, gate-ul, fișierul SARIF și raportul către Cloud rămân neschimbate.
 
 > **Versionare:** folosește întotdeauna un tag, niciodată `@main`. `@v0.1` este float-ul de minor — aduce patch-uri (0.1.0 → 0.1.1), dar nu trece niciodată peste o modificare incompatibilă: înainte de 1.0 o astfel de modificare incrementează versiunea minor, motiv pentru care `@v0` ar fi float-ul greșit. Detalii: [Versioning and pinning](../../README.md#versioning-and-pinning).
 

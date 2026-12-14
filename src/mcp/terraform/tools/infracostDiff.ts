@@ -11,7 +11,7 @@ import {
   runInfracostBreakdown,
 } from "#app/mcp/terraform/cost";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
+import { notRunReason, untrustedTreeReason } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 

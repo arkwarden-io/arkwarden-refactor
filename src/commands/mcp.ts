@@ -4,9 +4,12 @@ import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { CLI_BIN, PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";
-import { warnUnexpandableOrgSources } from "#app/mcp/modules";
-import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
-import { SEVERITIES, type Severity } from "#app/mcp/terraform/types";
+import {
+  applyLocalTreeTrust,
+  SEVERITIES,
+  type Severity,
+  warnUnexpandableOrgSources,
+} from "#app/scan/index";
 import { setLogSink } from "#app/utils/log";
 
 /** How long a signalled `arkwarden mcp` waits for the server to stop before it exits anyway. */

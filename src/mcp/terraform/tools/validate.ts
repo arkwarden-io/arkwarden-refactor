@@ -2,22 +2,25 @@ import { globToRegex } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
-import { resolveRoots } from "#app/mcp/terraform/paths";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
   checkArgumentsAgainstSchema,
   collectProviderRequirements,
+  dedupe,
+  initArtefacts,
   initFailures,
+  removeNewInitArtefacts,
+  resolveModuleCredentialEnv,
+  resolveRoots,
+  resolveToolSelection,
   scanFmt,
   scanTflint,
   scanValidate,
-} from "#app/mcp/terraform/scanners";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { dedupe, skipped, sortConcerns } from "#app/mcp/terraform/types";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { resolveToolSelection } from "#app/utils/config/toolSelection";
-import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
+  skipped,
+  sortConcerns,
+} from "#app/scan/index";
 
 const TerraformValidateParams = type({
   "paths?": type.string

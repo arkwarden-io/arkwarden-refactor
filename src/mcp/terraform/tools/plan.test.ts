@@ -13,11 +13,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildPlanBundle, serializePlanBundle } from "#app/mcp/terraform/planBundle";
 import { collectCloudCredentials, runPlan, runPlanForRun } from "#app/mcp/terraform/tools/plan";
 import { planTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
-import {
-  applyLocalTreeTrust,
-  markTreeUntrusted,
-  resetTreeTrust,
-} from "#app/mcp/terraform/treeTrust";
+import { applyLocalTreeTrust, markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -162,7 +158,7 @@ describe("runPlan records what needs a person, and keeps it", () => {
 describe("planOneRoot's init", () => {
   it("is told to upgrade only when the caller asks (UpdateDependencies)", async () => {
     const mod = await import("#app/mcp/terraform/tools/plan");
-    const sub = await import("#app/mcp/terraform/subprocess");
+    const sub = await import("#app/scan/index");
     const seen: string[][] = [];
     const spy = vi.spyOn(sub, "runTfAsync").mockImplementation(async (args: string[]) => {
       seen.push(args);

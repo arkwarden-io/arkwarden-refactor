@@ -11,7 +11,7 @@ import {
   AZURE_PRICE_FETCHED_AT,
   AZURE_PRICE_REGION,
 } from "#app/mcp/terraform/azurePrices";
-import type { TfResourceEntry } from "#app/mcp/terraform/cspm";
+import type { TfResourceEntry } from "#app/scan/index";
 import { tableCell } from "#app/utils/markdownTable";
 
 /**

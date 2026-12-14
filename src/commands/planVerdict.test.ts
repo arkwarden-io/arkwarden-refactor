@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runPlanVerdictCli, VERDICT_PROPERTY } from "#app/commands/planVerdict";
+import { buildPlanBundle, serializePlanBundle } from "#app/mcp/terraform/planBundle";
 import {
   type CiLog,
   type GitHostClient,
@@ -11,8 +12,7 @@ import {
   type HostThread,
   type NewThread,
   StaleStatusError,
-} from "#app/host/types";
-import { buildPlanBundle, serializePlanBundle } from "#app/mcp/terraform/planBundle";
+} from "#app/scan/index";
 
 const SHA = "a".repeat(40);
 const rc = (address: string, actions: string[]) => ({

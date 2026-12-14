@@ -17,12 +17,21 @@ import {
   type ScanScanners,
   scanGate,
 } from "#app/scan/index";
+import { findingDetailsShown } from "#app/utils/run/findingDetails";
 
-/** The gate scan's view of a tool context: the plan comes from the session. */
+/**
+ * The gate scan's view of a tool context: the plan comes from the session, and the scan's log
+ * counts findings when the run's surfaces may not name them (`details`).
+ */
 export function gateScanContext(
   ctx: Pick<LocalToolContext, "payload" | "tmpdir" | "toolState">,
 ): GateScanContext {
-  return { payload: ctx.payload, tmpdir: ctx.tmpdir, suppliedPlan: () => suppliedPlanFor(ctx) };
+  return {
+    payload: ctx.payload,
+    tmpdir: ctx.tmpdir,
+    suppliedPlan: () => suppliedPlanFor(ctx),
+    countsOnly: !findingDetailsShown(ctx.toolState),
+  };
 }
 
 /**

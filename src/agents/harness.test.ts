@@ -1,12 +1,13 @@
 import { CostQuotaExceededError, createCostQuota } from "@arkwarden/models/costQuota";
 import { createTokenQuota, TokenQuotaExceededError } from "@arkwarden/models/tokenQuota";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {
   announceSubagentDispatch,
   cancelTodosOnProgressReport,
   logAssistantText,
   logToolCall,
+  logToolError,
   observeCostQuota,
   observeTokenQuota,
   pushRolling,
@@ -16,6 +17,7 @@ import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
 import { log } from "#app/utils/cli";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 vi.mock("#app/utils/cli", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/cli")>();
@@ -66,6 +68,9 @@ describe("observeCostQuota", () => {
 });
 
 describe("tool and text logging", () => {
+  beforeEach(() => setTranscriptNamed(true));
+  afterEach(() => setTranscriptNamed(false));
+
   it("logs a tool call with its input, or empty parentheses without one", () => {
     logToolCall("orchestrator", "read", { path: "a.tf" });
     logToolCall("orchestrator", "read", {});
@@ -82,6 +87,46 @@ describe("tool and text logging", () => {
       { title: "ArkWarden" },
       { title: "ArkWarden [lens:iam]" },
     ]);
+  });
+
+  it("logs a tool error with its message", () => {
+    logToolError("orchestrator", "read", "no such file: secrets/main.tf");
+    logToolError("orchestrator", "bash", "exit 1", "tool call failed");
+    expect(vi.mocked(log.info).mock.calls.map((c) => c[0])).toEqual([
+      "» tool error: no such file: secrets/main.tf",
+      "» tool call failed: exit 1",
+    ]);
+  });
+});
+
+describe("tool and text logging on a run that counts its findings", () => {
+  // the default: a run that never decided names nothing
+  beforeEach(() => setTranscriptNamed(false));
+  const info = () => vi.mocked(log.info).mock.calls.map((c) => String(c[0]));
+  const debug = () => vi.mocked(log.debug).mock.calls.map((c) => String(c[0]));
+
+  it("logs a tool call by its name, its input at debug level", () => {
+    logToolCall("orchestrator", "read", { path: "modules/iam/main.tf" });
+    expect(info()).toEqual(["» read"]);
+    expect(debug().join("\n")).toContain("modules/iam/main.tf");
+  });
+
+  it("logs the agent's text by its size, the text at debug level", () => {
+    logAssistantText("ArkWarden", "lens:iam", "aws_iam_policy.admin grants *:*");
+    expect(log.box).not.toHaveBeenCalled();
+    expect(info()).toEqual([
+      "» ArkWarden [lens:iam]: 31 character(s) of text (at debug level: `details`)",
+    ]);
+    expect(debug().join("\n")).toContain("aws_iam_policy.admin");
+  });
+
+  it("logs a tool error by the tool's name, the message at debug level", () => {
+    logToolError("orchestrator", "read", "no such file: secrets/main.tf");
+    logToolError("orchestrator", undefined, "aws_s3_bucket.logs is public");
+    logToolError("orchestrator", "bash", "main.tf:4", "tool call failed");
+    expect(info()).toEqual(["» tool error (read)", "» tool error", "» tool call failed (bash)"]);
+    expect(info().join("\n")).not.toMatch(/main\.tf|aws_s3_bucket/);
+    expect(debug().join("\n")).toContain("secrets/main.tf");
   });
 });
 

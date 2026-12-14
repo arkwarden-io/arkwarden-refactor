@@ -1,9 +1,11 @@
+// arktype reads its config when it builds its scopes: this must run before anything reaches
+// arktype (scripts/arkConfigOrder.ts checks the built entry).
+import "#app/mcp/arkConfig";
 import { basename } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import pc from "picocolors";
 import { CLI_BIN } from "#app/brand";
-import { runAssessCli } from "#app/commands/assess";
 import { runExplainCli } from "#app/commands/explain";
 import { runCli as runGhaCli } from "#app/commands/gha";
 import { runMcpCli } from "#app/commands/mcp";
@@ -12,6 +14,7 @@ import { runPlanPreflightCli } from "#app/commands/planPreflight";
 import { runPlanVerdictCli } from "#app/commands/planVerdict";
 import { runRedactPlanCli } from "#app/commands/redactPlan";
 import { runVerifyEvidenceCli } from "#app/commands/verifyEvidence";
+import { runAssessCli } from "#app/scan/index";
 import { actionEnv } from "#app/utils/processEnv";
 
 const VERSION = actionEnv.CLI_VERSION ?? "0.0.0";

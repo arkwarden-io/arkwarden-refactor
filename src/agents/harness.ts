@@ -33,6 +33,7 @@ import { installBundledSkills } from "#app/utils/prompt/skills";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { resolveOpenTofuMcp } from "#app/utils/setup/opentofuMcp";
 import { resolveTerraformMcp } from "#app/utils/setup/terraformMcp";
+import { transcriptNamed } from "#app/utils/transcriptDetail";
 
 // ── run setup ──────────────────────────────────────────────────────────────────
 
@@ -112,16 +113,52 @@ export function observeCostQuota(params: {
 
 // ── events ─────────────────────────────────────────────────────────────────────
 
-/** Log the model's text in a box, titled with the subagent's label unless it is the orchestrator's. */
+/**
+ * Log the model's text in a box, titled with the subagent's label unless it is the orchestrator's.
+ * On a run that counts its findings the text is logged at debug level, and its size at info.
+ */
 export function logAssistantText(runLabel: string, label: string, text: string): void {
-  log.box(text, { title: label === ORCHESTRATOR_LABEL ? runLabel : `${runLabel} [${label}]` });
+  const title = label === ORCHESTRATOR_LABEL ? runLabel : `${runLabel} [${label}]`;
+  if (transcriptNamed()) {
+    log.box(text, { title });
+    return;
+  }
+  log.info(`» ${title}: ${text.length} character(s) of text (at debug level: \`details\`)`);
+  log.debug(`${title}: ${text}`);
 }
 
-/** Log one tool call as `» name(input)`, or `» name()` for an empty input. */
+/**
+ * Log one tool call as `» name(input)`, or `» name()` for an empty input. On a run that counts
+ * its findings the call is logged as `» name` and its input at debug level.
+ */
 export function logToolCall(label: string, toolName: string, input: unknown): void {
   const inputFormatted = formatJsonValue(input);
   const line = inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
-  log.info(withLabel(label, line));
+  if (transcriptNamed()) {
+    log.info(withLabel(label, line));
+    return;
+  }
+  log.info(withLabel(label, `» ${toolName}`));
+  log.debug(withLabel(label, line));
+}
+
+/**
+ * Log a failed tool call as `» <what>: <message>`. On a run that counts its findings the
+ * message, which can quote what the call was about, is logged at debug level, and the info
+ * line names only the tool.
+ */
+export function logToolError(
+  label: string,
+  toolName: string | undefined,
+  message: string,
+  what = "tool error",
+): void {
+  if (transcriptNamed()) {
+    log.info(withLabel(label, `» ${what}: ${message}`));
+    return;
+  }
+  log.info(withLabel(label, `» ${what}${toolName ? ` (${toolName})` : ""}`));
+  log.debug(withLabel(label, `» ${what}: ${message}`));
 }
 
 /**

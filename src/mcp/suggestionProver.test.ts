@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { proveSuggestions, type SuggestionCandidate } from "#app/mcp/suggestionProver";
-import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
-import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { buildConcern, type Concern, resourceAddressAt } from "#app/scan/index";
 
 const dirs: string[] = [];
 afterEach(() => {

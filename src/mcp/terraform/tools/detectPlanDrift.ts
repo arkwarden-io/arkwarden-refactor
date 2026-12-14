@@ -4,25 +4,28 @@ import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
-import { indexTfResources } from "#app/mcp/terraform/cspm";
-import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
-import { findActionTriggers } from "#app/mcp/terraform/governance";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   buildDriftStatement,
   classifyForgotten,
   detectDrift,
+  docUrlsForGroup,
   driftToConcerns,
   filterProviderNoise,
+  findActionTriggers,
+  indexTfResources,
   isSupportedPlanFormat,
   PlanDocument,
+  ruleDocUrl,
+  SEVERITY_RANK,
+  SEVERITY_SCHEMA,
+  type Severity,
   summarizeActionInvocations,
-} from "#app/mcp/terraform/planDrift";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/mcp/terraform/types";
+  walkTfFiles,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 

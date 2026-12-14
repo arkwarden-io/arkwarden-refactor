@@ -18,14 +18,14 @@
  * cannot enter a job through this door whatever wrote the file.
  */
 
+import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
+import { isUnfingerprintable } from "#app/mcp/terraform/treeFingerprint";
 import {
   type PlanSummary,
   parseTerraformPlanFile,
+  redactPlanJson,
   summaryFromPlanFile,
-} from "#app/mcp/terraform/plan";
-import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
-import { redactPlanJson } from "#app/mcp/terraform/planRedact";
-import { isUnfingerprintable } from "#app/mcp/terraform/treeFingerprint";
+} from "#app/scan/index";
 
 const PLAN_BUNDLE_VERSION = 1;
 

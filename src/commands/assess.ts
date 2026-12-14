@@ -33,12 +33,26 @@ import { isAbsolute, resolve } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { BASELINE_FILE, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
-import { type GateVerdict, reportGateToAzureDevOps } from "#app/host/azureDevOps/gateReport";
+import {
+  azureDevOpsProjectVisibility,
+  type GateVerdict,
+  reportGateToAzureDevOps,
+} from "#app/host/azureDevOps/gateReport";
 import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
 import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
 import { detectHost } from "#app/host/detect";
-import { reportGateToGitLab } from "#app/host/gitlab/gateReport";
+import type { Env } from "#app/host/env";
+import { resolveRepositoryVisibility } from "#app/host/github/visibility";
+import { gitlabProjectVisibility, reportGateToGitLab } from "#app/host/gitlab/gateReport";
 import { guardGitLabStdio } from "#app/host/gitlab/stdio";
+import type { GitHostKind } from "#app/host/types";
+import {
+  countsOnlyNote,
+  FINDING_DETAILS,
+  type FindingDetails,
+  type RepositoryVisibility,
+  showsFindingDetails,
+} from "#app/host/visibility";
 import {
   type AssessSeverityBand,
   renderAssessmentMarkdown,
@@ -53,6 +67,30 @@ import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terrafo
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/config/toolSelection";
 import { setLogSink } from "#app/utils/log";
 import { liveEnv } from "#app/utils/processEnv";
+
+/**
+ * The visibility of the project a CI job runs for, `undefined` when it is unknown (which counts
+ * as public). GitHub Actions states it in the event payload; GitLab CI and Azure Pipelines are
+ * read by their own readers; Bitbucket Pipelines states none. Never throws.
+ */
+async function pipelineVisibility(
+  host: GitHostKind,
+  env: Env,
+): Promise<RepositoryVisibility | undefined> {
+  switch (host) {
+    case "github":
+      return resolveRepositoryVisibility({
+        eventPath: env.GITHUB_EVENT_PATH,
+        repository: undefined,
+      });
+    case "gitlab":
+      return gitlabProjectVisibility(env);
+    case "azure-devops":
+      return azureDevOpsProjectVisibility(env);
+    case "bitbucket":
+      return undefined;
+  }
+}
 
 /** the posture at (or above) which the command exits non-zero. */
 const FAIL_ON = ["action-required", "advisory", "never"] as const;
@@ -83,6 +121,9 @@ function isFailOn(value: string): value is FailOnFlag {
 }
 function isFormat(value: string): value is OutputFormat {
   return (OUTPUT_FORMATS as readonly string[]).includes(value);
+}
+function isFindingDetails(value: string): value is FindingDetails {
+  return (FINDING_DETAILS as readonly string[]).includes(value);
 }
 
 /**
@@ -189,6 +230,25 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream(
     "                                thread (needs ARKWARDEN_GITLAB_TOKEN, a masked CI/CD variable)",
   );
+  stream(
+    "  --details <level>             auto (default) | counts | full. In a CI job (GitHub Actions,",
+  );
+  stream(
+    "                                GitLab CI, Azure Pipelines or Bitbucket Pipelines), with or without",
+  );
+  stream(
+    "                                --report-to, auto counts findings without naming them in the log,",
+  );
+  stream(
+    "                                the report and the thread on a public project or one whose",
+  );
+  stream(
+    "                                visibility is unknown (Bitbucket states none); counts always",
+  );
+  stream(
+    "                                counts them, full always names them. Elsewhere assess prints to",
+  );
+  stream("                                the terminal that runs it, and auto names every finding");
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
@@ -220,6 +280,7 @@ function parseAssessArgs(args: string[]) {
       "--allow-missing-scanners": Boolean,
       "--trust-tree": Boolean,
       "--report-to": String,
+      "--details": String,
       "-h": "--help",
       "-q": "--quiet",
     },
@@ -319,6 +380,14 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
     }
   }
 
+  const detailsRaw = parsed["--details"];
+  if (detailsRaw !== undefined) {
+    if (!isFindingDetails(detailsRaw)) {
+      console.error(`invalid --details: ${detailsRaw} (expected ${FINDING_DETAILS.join("|")})`);
+      process.exit(ASSESS_EXIT.USAGE);
+    }
+  }
+
   // Azure Pipelines acts on a `##vso[` or `##[` anywhere in a line of the step's output, and a pull
   // request controls much of what this command prints (finding paths and evidence, scanner output,
   // error text). So on that agent every write to stdout and stderr is neutralised, and only the
@@ -365,12 +434,28 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
   // with an empty catalogue and no reason for it.
   warnUnexpandableOrgSources(parsed["--module-catalogue"], "arkwarden assess");
 
-  const ctx = buildLocalScanContext({
-    cwd,
-    iacLanguages: parsed["--iac-languages"],
-    toolsEnabled: parsed["--tools-enabled"],
-    toolsNetwork: parsed["--tools-network"],
-  });
+  // A pipeline's log, its summary and its pull request can be read by anyone on a public
+  // project, with or without --report-to: there, and where the visibility is unknown, every one of
+  // them counts findings without naming them unless `--details full` asks for them. That holds on
+  // every CI host `detectHost` knows; a terminal that is none of them is the user's own, and
+  // `auto` names everything there. Learned before the scan, whose own log lines (a suppression
+  // the change adds) count too. The exit code and the outputs do not change with it.
+  const details = detailsRaw ?? "auto";
+  const named =
+    reportHost === undefined
+      ? details !== "counts"
+      : showsFindingDetails(await pipelineVisibility(reportHost, liveEnv()), details);
+  const countsOnly = named ? undefined : { note: countsOnlyNote("flag") };
+
+  const ctx = {
+    ...buildLocalScanContext({
+      cwd,
+      iacLanguages: parsed["--iac-languages"],
+      toolsEnabled: parsed["--tools-enabled"],
+      toolsNetwork: parsed["--tools-network"],
+    }),
+    countsOnly: countsOnly !== undefined,
+  };
   // the same sandbox rules as the action: `--tools-network terraform=open` takes effect here too
   configureTerraformSandbox(ctx.payload.toolsNetwork);
 
@@ -415,7 +500,7 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
   } else if (parsed["--quiet"]) {
     console.log(postureLine(scorecard.posture, scorecard.total));
   } else {
-    console.log(renderAssessmentMarkdown(scorecard, { delta: result.delta }));
+    console.log(renderAssessmentMarkdown(scorecard, { delta: result.delta, countsOnly }));
   }
 
   const failed = gateFails(scorecard.posture, failOnRaw);
@@ -430,7 +515,11 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
       posture: scorecard.posture,
       concerns: scorecard.total,
       line: postureLine(scorecard.posture, scorecard.total),
-      markdown: renderAssessmentMarkdown(scorecard, { delta: result.delta, host: reportTo }),
+      markdown: renderAssessmentMarkdown(scorecard, {
+        delta: result.delta,
+        host: reportTo,
+        countsOnly,
+      }),
     };
     try {
       if (reportTo === "gitlab") {

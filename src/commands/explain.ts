@@ -3,18 +3,20 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import arg from "arg";
 import { parse as parseYaml } from "yaml";
-import { classifyByPath } from "#app/mcp/terraform/iacLanguages";
-import { loadSuppressionPolicy, type Suppression } from "#app/mcp/terraform/suppressions";
-import { isTerraformFile } from "#app/mcp/terraform/types";
 import {
   ARKWARDEN_CONFIG_FILENAMES,
   ARKWARDEN_CONFIG_KEYS,
   type ArkwardenConfigKey,
   type ArkwardenFileValues,
+  classifyByPath,
+  isTerraformFile,
+  loadSuppressionPolicy,
+  normalizeExtends,
   parseArkwardenConfig,
   readConfigFile,
-} from "#app/utils/config/arkwardenConfig";
-import { normalizeExtends, resolvePresets } from "#app/utils/config/presets";
+  resolvePresets,
+  type Suppression,
+} from "#app/scan/index";
 
 /**
  * `arkwarden-refactor explain <path>` — why this file is treated the way it is.
