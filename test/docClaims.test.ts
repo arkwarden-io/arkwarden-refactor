@@ -74,7 +74,11 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
  */
 describe("user-facing version pins name the current release line", () => {
   const pkg = JSON.parse(read("package.json")) as { version: string };
-  const minor = Number(/^\d+\.(\d+)\./.exec(pkg.version)?.[1]);
+  const [, minorText, patchText] = /^\d+\.(\d+)\.(\d+)/.exec(pkg.version) ?? [];
+  const minor = Number(minorText);
+  // release-please bumps package.json inside the release PR, before the new float exists, so at
+  // x.N.0 the previous minor still passes; from x.N.1 on, the pins must have moved.
+  const allowed = Number(patchText) === 0 ? [minor, minor - 1] : [minor];
 
   const walk = (dir: string): string[] =>
     readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap((e) =>
@@ -100,7 +104,7 @@ describe("user-facing version pins name the current release line", () => {
     for (const file of files) {
       for (const m of read(file).matchAll(/arkwarden-refactor@v0\.(\d+)(?![.\d])|`@v0\.(\d+)`/g)) {
         const n = Number(m[1] ?? m[2]);
-        expect(n, `${file}: ${m[0]} is not the current minor (@v0.${minor})`).toBe(minor);
+        expect(allowed, `${file}: ${m[0]} is not the current minor (@v0.${minor})`).toContain(n);
         pins += 1;
       }
     }
@@ -113,7 +117,7 @@ describe("user-facing version pins name the current release line", () => {
     for (const file of files) {
       const text = read(file);
       for (const m of text.matchAll(/ARKWARDEN_CLI_VERSION: "(\d+)\.(\d+)\.(\d+)"/g)) {
-        expect(Number(m[2]), `${file}: CLI ${m[0]}`).toBe(minor);
+        expect(allowed, `${file}: CLI ${m[0]}`).toContain(Number(m[2]));
         pairs += 1;
       }
       for (const m of text.matchAll(/ARKWARDEN_CLI_INTEGRITY: "([^"]*)"/g)) {
