@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.2.7](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.6...v0.2.7) (2026-12-14)
+
+
+### Features
+
+* **model:** make the free hosted model opt-in on private and Cloud-connected repositories ([#150](https://github.com/arkwarden-io/arkwarden-refactor/issues/150)) ([2a5dd7f](https://github.com/arkwarden-io/arkwarden-refactor/commit/2a5dd7f048be8643de4fe6ed248a85a7d788d8a10c75bd5db940f134f9af6d23))
+* **output:** name what a change introduces and count the rest on public repositories ([#142](https://github.com/arkwarden-io/arkwarden-refactor/issues/142)) ([806efe5](https://github.com/arkwarden-io/arkwarden-refactor/commit/806efe50e3ed46281215f4dcc0b1f12914ba17b6f9dc0f1724d31bc243f20f09))
+
+
+### Bug Fixes
+
+* **azure-devops:** drop a findings gate result for a commit the pull request has moved past ([#152](https://github.com/arkwarden-io/arkwarden-refactor/issues/152)) ([cedfcc8](https://github.com/arkwarden-io/arkwarden-refactor/commit/cedfcc84d9e0e6e3d40a75c788ff238abb2b64a934d99b1fca9ae10aac5c9aa4))
+* **cloud:** send the report gzipped and refuse one over the Cloud's size limits ([#151](https://github.com/arkwarden-io/arkwarden-refactor/issues/151)) ([4b3683d](https://github.com/arkwarden-io/arkwarden-refactor/commit/4b3683d544e61b4022d490f6ef5ca34f07b22b4e251d7496af82fc7a3ad31026))
+* **gitlab:** keep the CI tokens out of install steps and install checkov by hash in the gate template ([#153](https://github.com/arkwarden-io/arkwarden-refactor/issues/153)) ([5328668](https://github.com/arkwarden-io/arkwarden-refactor/commit/532866885887ac28a4eb5e0c4cb242060aeef908ab59f37e35121807374e1311))
+* **plan:** require a bound bundle to post a verdict, widen the cloud-credential guard and tighten host edge cases ([#154](https://github.com/arkwarden-io/arkwarden-refactor/issues/154)) ([f2d71d5](https://github.com/arkwarden-io/arkwarden-refactor/commit/f2d71d5e1fe2b9c1fc28793d4bed6180ca2e8e5b5c4c3134faefae6466e7c886))
+
+
+### Refactoring
+
+* **scanners:** carve the scanner code away from agent code ([#139](https://github.com/arkwarden-io/arkwarden-refactor/issues/139)) ([3eecbb2](https://github.com/arkwarden-io/arkwarden-refactor/commit/3eecbb2bd2740550cc6c5664b6d58dd5648ca049575e7434ba88cb8af2a76bfe))
+* **scanners:** keep type-only imports and scanner tests inside the scan boundary ([#141](https://github.com/arkwarden-io/arkwarden-refactor/issues/141)) ([59a2c37](https://github.com/arkwarden-io/arkwarden-refactor/commit/59a2c377cc06b7857630986b60797bee8367919a468a0b55c7ae6aebde32ee5c))
+
+
+### Documentation
+
+* add an upgrade note for 0.2 and say where the Azure DevOps and GitLab templates stop ([#155](https://github.com/arkwarden-io/arkwarden-refactor/issues/155)) ([f200fd7](https://github.com/arkwarden-io/arkwarden-refactor/commit/f200fd7f2cafe2e1ee481dccf104172486b127aa92e91c9a2aec5841b9c40bfc))
+* **docker:** record that the privileged, passwordless-sudo test container is local only ([#156](https://github.com/arkwarden-io/arkwarden-refactor/issues/156)) ([9a67417](https://github.com/arkwarden-io/arkwarden-refactor/commit/9a674175ef5bac0b3628bc0d0e85810ca00058c7598d07374845dbd3f158c781))
+* pin every example and doc to [@v0](https://github.com/v0).2 and refresh the plan-credentials CLI pin ([#148](https://github.com/arkwarden-io/arkwarden-refactor/issues/148)) ([8d08e7d](https://github.com/arkwarden-io/arkwarden-refactor/commit/8d08e7d4ffebd8aed3682dfe0ad9d91b0e5426190a161aeba3877726d6f2342d))
+* point the scanning examples and the README at ArkWarden Scan v0.1.0 ([#147](https://github.com/arkwarden-io/arkwarden-refactor/issues/147)) ([6a33f93](https://github.com/arkwarden-io/arkwarden-refactor/commit/6a33f93d8e0d7be27e4bf1e3fa5a9c6caf3329130d20d15fd659604c6da813cc))
+
 ## [0.2.6](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.5...v0.2.6) (2026-12-13)
 
 
