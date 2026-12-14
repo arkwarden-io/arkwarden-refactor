@@ -824,7 +824,11 @@ export function renderSecurityModelDoc(): string {
     "plan proofs of a refactor, a dependency update or a deprecated-pattern migration are `proposed — unproven` until",
     "the verdict passes. Redaction cannot catch a secret the provider did not mark sensitive and whose attribute name",
     "does not give it away (see below). The plan job runs the pull request's Terraform with the cloud role: the",
-    "environment's reviewers and a role that is read-only plus the state backend are the controls.",
+    "environment's reviewers and a role that is read-only plus the state backend are the controls. The preflight is a",
+    'list of refused constructs, not an allow-list: it does not refuse `data "http"`, nor a changed `provider` block',
+    "(an `endpoints` override or a proxy or CA setting). What a plan can send out from the credentials job is bounded by",
+    "the Terraform egress allow-list `plan-bundle` applies, and by the role being read-only; keep both, and read a pull",
+    "request that touches a provider block or adds a data source before approving the environment.",
   );
   lines.push("");
   lines.push(
