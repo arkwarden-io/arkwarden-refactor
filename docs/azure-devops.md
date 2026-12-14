@@ -84,7 +84,8 @@ it.
      **Authorized identity** to the project Build Service, so no person can post a passing
      status. Keep **Reset status whenever there are new changes** on: the status is posted on the
      pull request iteration whose commit the build scanned, so a slower build for an older push
-     cannot pass the newer one.
+     cannot pass the newer one. A build whose commit is no longer the pull request's current
+     source commit posts no status or summary thread and resolves nothing.
 
    The authorized identity stops a person, not a pipeline. Any run in the project holds the same
    Build Service token, including a run of a branch that is not part of the pull request. See

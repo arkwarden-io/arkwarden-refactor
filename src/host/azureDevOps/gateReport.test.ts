@@ -88,7 +88,6 @@ function recorder(threads: HostThread[] = [], opts: RecorderOptions = {}) {
       },
       getRepository: async () => ({ defaultBranch: "main", isPrivate: true }),
       getPullRequest: async () => {
-        if (opts.pullRequest === undefined) throw new Error("unused");
         if (opts.pullRequest instanceof Error) throw opts.pullRequest;
         return {
           number: 22,
@@ -99,7 +98,7 @@ function recorder(threads: HostThread[] = [], opts: RecorderOptions = {}) {
           author: "",
           baseRef: "main",
           headRef: "feature",
-          headSha: undefined,
+          headSha: "c".repeat(40),
           isFork: false,
           labels: [],
           ...opts.pullRequest,
@@ -276,6 +275,39 @@ describe("reportGateToAzureDevOps", () => {
     expect(r.lines.some((l) => l.startsWith("warning") && /newer|superseded/.test(l))).toBe(true);
   });
 
+  it("posts nothing for a build whose commit is not the pull request's current one, even one the pull request once had", async () => {
+    const r = recorder([thread(5, { [SUMMARY_PROPERTY]: "4700" })], {
+      pullRequest: { headSha: "d".repeat(40) },
+    });
+    await reportGateToAzureDevOps(REPORT, r.deps(PR_ENV));
+    expect(r.statuses).toEqual([]);
+    expect(r.created).toEqual([]);
+    expect(r.resolved).toEqual([]);
+    expect(r.lines.some((l) => l.startsWith("warning") && /superseded/.test(l))).toBe(true);
+  });
+
+  it("compares the commits without regard to case", async () => {
+    const r = recorder([], { pullRequest: { headSha: "C".repeat(40) } });
+    await reportGateToAzureDevOps(REPORT, r.deps(PR_ENV));
+    expect(r.statuses).toHaveLength(1);
+    expect(r.created).toHaveLength(1);
+  });
+
+  it("posts nothing when the pull request's current commit cannot be read", async () => {
+    const r = recorder([], { pullRequest: { headSha: undefined } });
+    await reportGateToAzureDevOps(REPORT, r.deps(PR_ENV));
+    expect(r.statuses).toEqual([]);
+    expect(r.created).toEqual([]);
+    expect(r.lines.some((l) => l.startsWith("warning") && /could not be read/.test(l))).toBe(true);
+  });
+
+  it("fails the step when the current commit read fails, rather than posting unchecked", async () => {
+    const r = recorder([], { pullRequest: new Error("503") });
+    await expect(reportGateToAzureDevOps(REPORT, r.deps(PR_ENV))).rejects.toThrow("503");
+    expect(r.statuses).toEqual([]);
+    expect(r.created).toEqual([]);
+  });
+
   it("says how to map the token when the step did not", async () => {
     const r = recorder();
     await expect(
@@ -296,6 +328,83 @@ describe("reportGateToAzureDevOps", () => {
     expect(body.length).toBe(140_000);
     expect(body).toMatch(/summary page\.$/);
     expect(r.files["/agent/_work/_temp/arkwarden-findings-gate.md"]).toBe(long);
+  });
+});
+
+describe("a slow build for an old push next to the build for the new one", () => {
+  const OLD = {
+    ...PR_ENV,
+    BUILD_BUILDID: "4700",
+    SYSTEM_PULLREQUEST_SOURCECOMMITID: "b".repeat(40),
+  };
+  const NEW = {
+    ...PR_ENV,
+    BUILD_BUILDID: "4711",
+    SYSTEM_PULLREQUEST_SOURCECOMMITID: "c".repeat(40),
+  };
+
+  /** One pull request whose head is the new commit; its threads live here, so both builds see each other's. */
+  function host() {
+    const threads: HostThread[] = [];
+    const statuses: NewStatus[] = [];
+    let nextId = 900;
+    const client = (): GitHostClient =>
+      ({
+        getPullRequest: async () => ({ headSha: "c".repeat(40), isFork: false }),
+        listThreads: async () => threads,
+        createThread: async (_n: number, t: NewThread) => {
+          threads.push({
+            id: nextId,
+            state: "open",
+            anchor: undefined,
+            comments: [],
+            properties: t.properties ?? {},
+          });
+          return nextId++;
+        },
+        setThreadResolved: async (_n: number, id: number, resolved: boolean) => {
+          const found = threads.find((t) => t.id === id);
+          if (found !== undefined) Object.assign(found, { state: resolved ? "resolved" : "open" });
+        },
+        setStatus: async (_n: number, s: NewStatus) => {
+          statuses.push(s);
+        },
+      }) as unknown as GitHostClient;
+    const run = (env: Record<string, string | undefined>, report: GateReport) => {
+      const log: CiLog = {
+        info: () => {},
+        warning: () => {},
+        error: () => {},
+        setSecret: () => {},
+        setOutput: () => {},
+        uploadSummary: () => {},
+      };
+      return reportGateToAzureDevOps(report, { env, log, client, writeFile: () => {} });
+    };
+    return { threads, statuses, run };
+  }
+
+  const failing: GateReport = { ...REPORT, verdict: "fail" };
+  const passing: GateReport = { ...REPORT, verdict: "pass" };
+
+  it("leaves the new build's pass standing when the old build's failure finishes last", async () => {
+    const h = host();
+    await h.run(NEW, passing);
+    await h.run(OLD, failing);
+    expect(h.statuses.map((s) => s.state)).toEqual(["success"]);
+    expect(h.threads.map((t) => [t.properties[SUMMARY_PROPERTY], t.state])).toEqual([
+      ["4711", "open"],
+    ]);
+  });
+
+  it("posts no failure from the old build when it finishes first either", async () => {
+    const h = host();
+    await h.run(OLD, failing);
+    await h.run(NEW, passing);
+    expect(h.statuses.map((s) => s.state)).toEqual(["success"]);
+    expect(h.threads.map((t) => [t.properties[SUMMARY_PROPERTY], t.state])).toEqual([
+      ["4711", "open"],
+    ]);
   });
 });
 
