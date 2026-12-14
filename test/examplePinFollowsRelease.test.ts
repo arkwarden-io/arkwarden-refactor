@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -120,6 +121,82 @@ describe("GitLab CI findings gate", () => {
   });
 });
 
+/**
+ * Package installs run third-party code, and GitLab puts every CI/CD variable in every job's
+ * environment. The api-scope token and the job token may reach `akw` and nothing that installs
+ * or fetches, and Checkov's tree is installed by hash.
+ */
+describe("GitLab CI install steps", () => {
+  const text = read("examples/gitlab-ci/findings-gate.gitlab-ci.yml");
+  const doc = parse(text) as Record<string, Record<string, unknown>>;
+  const gate = doc["arkwarden-findings-gate"] ?? {};
+  const variables = gate.variables as Record<string, string>;
+  const code = (job: Record<string, unknown>) =>
+    (job.before_script as string[])
+      .join("\n")
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !line.trim().startsWith("#"));
+  const TOKENS = ["ARKWARDEN_GITLAB_TOKEN", "CI_JOB_TOKEN"];
+  const INSTALLERS = /\b(apt-get|curl|pip|npm)\b/;
+
+  it.each([
+    ["arkwarden-findings-gate", TOKENS],
+    ["arkwarden-plan", [...TOKENS, "ARKWARDEN_AWS_TOKEN"]],
+    ["arkwarden-plan-verdict", TOKENS],
+  ])("%s runs no installer or download with the tokens in its environment", (name, dropped) => {
+    const lines = code(doc[name as string] ?? {});
+    const wrapper = lines.find((line) => /^\s*untokened\(\)/.test(line));
+    const installs = lines.filter((line) => INSTALLERS.test(line) && line !== wrapper);
+    expect(installs.length).toBeGreaterThan(0);
+    for (const line of installs) {
+      expect(/^\s*(untokened |env -u )/.test(line), line).toBe(true);
+      const unset = line.startsWith("untokened ") ? wrapper : line;
+      for (const t of dropped as string[]) expect(unset, line).toContain(`-u ${t}`);
+    }
+  });
+
+  it("names the tokens nowhere else in the gate's install steps", () => {
+    const lines = code(gate);
+    const wrapper = lines.find((line) => /^\s*untokened\(\)/.test(line));
+    for (const line of lines.filter((l) => l !== wrapper)) {
+      for (const t of TOKENS) expect(line, line).not.toContain(t);
+    }
+  });
+
+  it("installs checkov and its whole tree from a requirements file checked by SHA-256, with hashes required", () => {
+    const lines = code(gate);
+    const pip = lines.find((line) => line.includes("pip install"));
+    expect(pip).toContain("--require-hashes");
+    expect(pip).toContain("--no-deps");
+    expect(pip).toContain("--only-binary :all:");
+    expect(pip).toContain("-r checkov-requirements.txt");
+    expect(pip).not.toMatch(/checkov==|asteval==/);
+    const download = lines.findIndex((line) => line.includes("CHECKOV_REQUIREMENTS_URL"));
+    const verify = lines.findIndex((line) => line.includes("CHECKOV_REQUIREMENTS_SHA256"));
+    expect(download).toBeGreaterThan(-1);
+    expect(verify).toBeGreaterThan(download);
+    expect(lines.findIndex((line) => line.includes("pip install"))).toBeGreaterThan(verify);
+    expect(variables.CHECKOV_REQUIREMENTS_URL).toMatch(
+      /^https:\/\/raw\.githubusercontent\.com\/arkwarden-io\/arkwarden-refactor\/[0-9a-f]{40,64}\/docker\/checkov-requirements\.txt$/,
+    );
+  });
+
+  it("pins the digest of the requirements file in this repository, and its checkov version", () => {
+    const file = readFileSync(new URL("../docker/checkov-requirements.txt", import.meta.url));
+    expect(
+      variables.CHECKOV_REQUIREMENTS_SHA256,
+      "docker/checkov-requirements.txt changed: update CHECKOV_REQUIREMENTS_SHA256 and the commit in CHECKOV_REQUIREMENTS_URL in the GitLab template",
+    ).toBe(createHash("sha256").update(file).digest("hex"));
+    expect(file.toString("utf8")).toContain(`\ncheckov==${variables.CHECKOV_VERSION} \\\n`);
+  });
+
+  // The hashes were built for Python 3.13 (see the header of docker/checkov-requirements.txt):
+  // numpy 2.5 and others have no wheel for Debian 12's 3.11.
+  it("runs the gate on an image with Python 3.13", () => {
+    expect(gate.image).toBe("node:24-trixie");
+  });
+});
+
 describe("GitLab CI plan and verdict", () => {
   const text = read("examples/gitlab-ci/findings-gate.gitlab-ci.yml");
   const doc = parse(text) as Record<string, Record<string, unknown>>;
@@ -152,9 +229,7 @@ describe("GitLab CI plan and verdict", () => {
       s.indexOf("akw plan-preflight"),
     );
     expect(s).not.toContain("npm");
-    expect((plan.before_script as string[]).join("\n")).toContain(
-      "env -u ARKWARDEN_AWS_TOKEN npm install",
-    );
+    expect((plan.before_script as string[]).join("\n")).toContain("untokened npm install");
     expect(plan.artifacts).toMatchObject({
       paths: ["arkwarden-plan-bundle.json"],
       reports: { dotenv: "arkwarden-plan.env" },
