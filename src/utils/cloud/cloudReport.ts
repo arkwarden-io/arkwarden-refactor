@@ -587,8 +587,8 @@ export function buildReviewReportBody(review: ReviewBlock, model?: string) {
 }
 
 /** The Cloud's `/report` limits: 4,000,000 bytes as sent (gzipped here), 16,000,000 once decompressed. */
-export const MAX_REPORT_BYTES = 4_000_000;
-export const MAX_REPORT_JSON_BYTES = 16_000_000;
+const MAX_REPORT_BYTES = 4_000_000;
+const MAX_REPORT_JSON_BYTES = 16_000_000;
 
 /**
  * The `/report` request body: the JSON, gzipped. Throws, naming the size, when the JSON is over
