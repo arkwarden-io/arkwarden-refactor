@@ -10,6 +10,7 @@ import {
   markAgentMayWriteTree,
   markRunStartedByOutsider,
   markTreeUntrusted,
+  resolveRepositoryVisibility,
   untrustedEventReason,
 } from "#app/scan/index";
 import { initToolState, type ToolState } from "#app/toolState";
@@ -36,7 +37,7 @@ import {
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import { assertNoCloudCredentials } from "#app/utils/run/cloudCredentialGuard";
-import { decideFindingDetails, resolveRepositoryVisibility } from "#app/utils/run/findingDetails";
+import { decideFindingDetails } from "#app/utils/run/findingDetails";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
 

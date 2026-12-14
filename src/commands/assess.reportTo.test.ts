@@ -260,7 +260,9 @@ describe("arkwarden assess --report-to azure-devops — nothing from the scanned
     it("--help says where auto names every finding", async () => {
       await runAssessCli({ args: ["--help"], prog: "arkwarden-refactor" });
       const help = out.join("").replace(/\s+/g, " ");
-      expect(help).toContain("In GitLab CI or Azure Pipelines (with or without --report-to)");
+      expect(help).toContain(
+        "In a CI job (GitHub Actions, GitLab CI, Azure Pipelines or Bitbucket Pipelines), with or without --report-to",
+      );
       expect(help).toContain(
         "Elsewhere assess prints to the terminal that runs it, and auto names every finding",
       );

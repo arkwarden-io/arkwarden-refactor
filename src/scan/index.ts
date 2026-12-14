@@ -516,6 +516,7 @@ export {
   type RepositoryVisibility,
   showsFindingDetails,
 } from "#app/host/visibility";
+export { resolveRepositoryVisibility } from "#app/host/github/visibility";
 export { guardGitLabStdio } from "#app/host/gitlab/stdio";
 export { appendMarkers, readMarkers } from "#app/host/markers";
 export {

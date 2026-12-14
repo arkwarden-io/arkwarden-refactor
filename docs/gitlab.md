@@ -45,9 +45,10 @@ GitLab sets in every job, or else from the API with
 or `--details counts` to count them on a private one. The outputs and the exit code are the same
 whatever it says.
 The same holds without `--report-to`: in a GitLab CI job `akw assess` reads the project's
-visibility and counts the findings in the job log unless `--details full` asks for them. Only a
-terminal outside a pipeline is treated as the user's own, where `--details auto` names every
-finding.
+visibility and counts the findings in the job log unless `--details full` asks for them. It does
+the same on GitHub Actions and Bitbucket Pipelines (see
+[`details`](configuration.md#what-a-run-shows-of-its-findings-details)). Only a terminal outside
+a pipeline is treated as the user's own, where `--details auto` names every finding.
 
 The template passes `--trust-tree`. Without it `terraform validate` does not run (it loads the
 provider plugins the checked-out code names), and Terraform cannot be switched off, so every merge

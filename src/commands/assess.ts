@@ -41,12 +41,16 @@ import {
 import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
 import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
 import { detectHost } from "#app/host/detect";
+import type { Env } from "#app/host/env";
+import { resolveRepositoryVisibility } from "#app/host/github/visibility";
 import { gitlabProjectVisibility, reportGateToGitLab } from "#app/host/gitlab/gateReport";
 import { guardGitLabStdio } from "#app/host/gitlab/stdio";
+import type { GitHostKind } from "#app/host/types";
 import {
   countsOnlyNote,
   FINDING_DETAILS,
   type FindingDetails,
+  type RepositoryVisibility,
   showsFindingDetails,
 } from "#app/host/visibility";
 import {
@@ -63,6 +67,30 @@ import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terrafo
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/config/toolSelection";
 import { setLogSink } from "#app/utils/log";
 import { liveEnv } from "#app/utils/processEnv";
+
+/**
+ * The visibility of the project a CI job runs for, `undefined` when it is unknown (which counts
+ * as public). GitHub Actions states it in the event payload; GitLab CI and Azure Pipelines are
+ * read by their own readers; Bitbucket Pipelines states none. Never throws.
+ */
+async function pipelineVisibility(
+  host: GitHostKind,
+  env: Env,
+): Promise<RepositoryVisibility | undefined> {
+  switch (host) {
+    case "github":
+      return resolveRepositoryVisibility({
+        eventPath: env.GITHUB_EVENT_PATH,
+        repository: undefined,
+      });
+    case "gitlab":
+      return gitlabProjectVisibility(env);
+    case "azure-devops":
+      return azureDevOpsProjectVisibility(env);
+    case "bitbucket":
+      return undefined;
+  }
+}
 
 /** the posture at (or above) which the command exits non-zero. */
 const FAIL_ON = ["action-required", "advisory", "never"] as const;
@@ -203,21 +231,24 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
     "                                thread (needs ARKWARDEN_GITLAB_TOKEN, a masked CI/CD variable)",
   );
   stream(
-    "  --details <level>             auto (default) | counts | full. In GitLab CI or Azure Pipelines",
+    "  --details <level>             auto (default) | counts | full. In a CI job (GitHub Actions,",
   );
   stream(
-    "                                (with or without --report-to), auto counts findings without",
+    "                                GitLab CI, Azure Pipelines or Bitbucket Pipelines), with or without",
   );
   stream(
-    "                                naming them in the log, the report and the thread on a public",
+    "                                --report-to, auto counts findings without naming them in the log,",
   );
   stream(
-    "                                project or one whose visibility is unknown; counts always counts",
+    "                                the report and the thread on a public project or one whose",
   );
   stream(
-    "                                them, full always names them. Elsewhere assess prints to the",
+    "                                visibility is unknown (Bitbucket states none); counts always",
   );
-  stream("                                terminal that runs it, and auto names every finding");
+  stream(
+    "                                counts them, full always names them. Elsewhere assess prints to",
+  );
+  stream("                                the terminal that runs it, and auto names every finding");
   stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
   stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
@@ -405,22 +436,15 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
 
   // A pipeline's log, its summary and its pull request can be read by anyone on a public
   // project, with or without --report-to: there, and where the visibility is unknown, every one of
-  // them counts findings without naming them unless `--details full` asks for them. A terminal
-  // that is not one of those pipelines is the user's own, and `auto` names everything there.
-  // Learned before the scan, whose own log lines (a suppression the change adds) count too. The
-  // exit code and the outputs do not change with it.
-  const pipeline =
-    reportTo ?? (reportHost === "gitlab" || reportHost === "azure-devops" ? reportHost : undefined);
+  // them counts findings without naming them unless `--details full` asks for them. That holds on
+  // every CI host `detectHost` knows; a terminal that is none of them is the user's own, and
+  // `auto` names everything there. Learned before the scan, whose own log lines (a suppression
+  // the change adds) count too. The exit code and the outputs do not change with it.
   const details = detailsRaw ?? "auto";
   const named =
-    pipeline === undefined
+    reportHost === undefined
       ? details !== "counts"
-      : showsFindingDetails(
-          pipeline === "gitlab"
-            ? await gitlabProjectVisibility(liveEnv())
-            : await azureDevOpsProjectVisibility(liveEnv()),
-          details,
-        );
+      : showsFindingDetails(await pipelineVisibility(reportHost, liveEnv()), details);
   const countsOnly = named ? undefined : { note: countsOnlyNote("flag") };
 
   const ctx = {

@@ -1,7 +1,8 @@
 /**
  * The `details` input on the Action's side: what a run shows of its findings to the people who
  * can read the repository's checks, given its visibility. The rule itself is
- * `showsFindingDetails` (`#app/host/visibility`), which `arkwarden assess --report-to` applies too.
+ * `showsFindingDetails` (`#app/host/visibility`), which `arkwarden assess` applies too, and the
+ * repository's visibility is read by `resolveRepositoryVisibility` (`#app/host/github/visibility`).
  *
  * Under `details: auto` (the default), on a public repository (or one whose visibility the event
  * does not state), the findings a base comparison shows the pull request introduced are named in
@@ -14,7 +15,6 @@
  * The decision is made once, at the start of the run, and held on the tool state
  * (`ToolState.findingDetails`): a tool state that never had it decided names no finding.
  */
-import { readFileSync } from "node:fs";
 import * as core from "@actions/core";
 import { PRODUCT_NAME } from "#app/brand";
 import {
@@ -23,7 +23,6 @@ import {
   type FindingDetails,
   type FindingDisclosure,
   findingDisclosure,
-  parseVisibility,
   type RepositoryVisibility,
   type ScanContext,
 } from "#app/scan/index";
@@ -34,51 +33,6 @@ import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 /** The note a counts-only surface of the Action carries. */
 export const COUNTS_ONLY_NOTE = countsOnlyNote("input");
-
-/**
- * The visibility a repository object states (an event's `repository`, or the REST answer for
- * the repository): its `visibility`, else its `private` flag. `undefined` when it states neither.
- */
-function visibilityOfRepository(repository: unknown): RepositoryVisibility | undefined {
-  if (typeof repository !== "object" || repository === null) return undefined;
-  const { visibility, private: isPrivate } = repository as {
-    visibility?: unknown;
-    private?: unknown;
-  };
-  const stated = parseVisibility(visibility);
-  if (stated) return stated;
-  if (isPrivate === true) return "private";
-  if (isPrivate === false) return "public";
-  return undefined;
-}
-
-/** The visibility an event payload states for its repository, `undefined` when it does not. */
-export function visibilityFromEvent(raw: unknown): RepositoryVisibility | undefined {
-  if (typeof raw !== "object" || raw === null) return undefined;
-  return visibilityOfRepository((raw as { repository?: unknown }).repository);
-}
-
-/**
- * The repository's visibility: from the event payload, else from the repository as the run
- * already read it with the job token at its start, else unknown. Never throws: a visibility
- * nobody could learn is unknown, which counts as public.
- */
-export function resolveRepositoryVisibility(input: {
-  eventPath: string | undefined;
-  repository: unknown;
-  readFile?: (path: string) => string;
-}): RepositoryVisibility | undefined {
-  if (input.eventPath) {
-    try {
-      const read = input.readFile ?? ((path: string) => readFileSync(path, "utf-8"));
-      const stated = visibilityFromEvent(JSON.parse(read(input.eventPath)));
-      if (stated) return stated;
-    } catch {
-      // an unreadable event: the repository decides
-    }
-  }
-  return visibilityOfRepository(input.repository);
-}
 
 /**
  * Decide, once per run, which findings the run's human-readable surfaces may name, and whether

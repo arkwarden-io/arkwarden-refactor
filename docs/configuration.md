@@ -414,10 +414,12 @@ The `findings-*` outputs, the gate, the SARIF file and the Cloud report are the 
 value, so a workflow step that gates on them behaves the same; upload the SARIF to code scanning
 for the detail. The input is read from the workflow only, never from `.arkwarden.yml` (a pull
 request must not be able to turn the detail on), and any value other than the three fails the run.
-On GitLab and Azure DevOps, `akw assess --details` takes the same three values, in a pipeline job
-with or without `--report-to` (in a terminal outside a pipeline, `auto` names every finding);
-there a GitLab project whose visibility is `internal` counts as public, and an Azure DevOps project
-visible to its organization as private.
+`akw assess --details` takes the same three values in a job on every CI host it detects (GitHub
+Actions, GitLab CI, Azure Pipelines and Bitbucket Pipelines), with or without `--report-to`; in a
+terminal outside a pipeline, `auto` names every finding. On GitHub Actions the visibility comes
+from the event, as for the Action. A GitLab project whose visibility is `internal` counts as
+public, and an Azure DevOps project visible to its organization as private. Bitbucket Pipelines
+states no visibility, so there it is unknown and `auto` counts.
 
 ## Multi-language Assess
 
