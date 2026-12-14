@@ -73,7 +73,7 @@ describe("Azure Pipelines plan and verdict", () => {
 
   it("holds the credential in the plan stage only, for a pull request from this repository", () => {
     expect(plan?.stage).toBe("plan");
-    expect(plan?.condition).toContain("ne(variables['System.PullRequest.IsFork'], 'True')");
+    expect(plan?.condition).toContain("eq(variables['System.PullRequest.IsFork'], 'False')");
     expect(text.match(/azureSubscription:/g)).toHaveLength(1);
     expect(steps(verdict).join("\n")).not.toMatch(/azureSubscription|AzureCLI|ARM_/);
   });

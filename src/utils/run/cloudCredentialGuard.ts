@@ -22,7 +22,9 @@ import { readRawEnv } from "#app/utils/processEnv";
  * which the engine itself uses to mint its GitHub App token and which carry no cloud
  * identity until a step exchanges them (that exchange leaves one of the variables above).
  * A login that leaves only files in the home directory (`az login`) is not visible from
- * the environment and is covered by the shell's credential sealing instead.
+ * the environment and is covered by the shell's credential sealing instead. So is a
+ * self-hosted runner whose instance role is reached through the metadata service: that sets no
+ * variable at all, so this guard cannot see it. Such a runner must not run the agent job.
  */
 export const CLOUD_CREDENTIAL_ENV: readonly string[] = [
   // AWS
@@ -33,6 +35,12 @@ export const CLOUD_CREDENTIAL_ENV: readonly string[] = [
   "AWS_ROLE_ARN",
   "AWS_WEB_IDENTITY_TOKEN_FILE",
   "AWS_SHARED_CREDENTIALS_FILE",
+  "AWS_CONFIG_FILE",
+  // the container/task role endpoint and the token that authorises a call to it
+  "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+  "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
   // Azure: the azurerm provider (ARM_*) and the Azure SDKs (AZURE_*)
   "ARM_CLIENT_ID",
   "ARM_CLIENT_SECRET",
@@ -48,6 +56,12 @@ export const CLOUD_CREDENTIAL_ENV: readonly string[] = [
   "AZURE_CLIENT_ID",
   "AZURE_CLIENT_SECRET",
   "AZURE_FEDERATED_TOKEN_FILE",
+  "AZURE_CLIENT_CERTIFICATE_PATH",
+  // the managed-identity endpoints a hosted runner (App Service, Functions, Arc) sets
+  "IDENTITY_ENDPOINT",
+  "IDENTITY_HEADER",
+  "MSI_ENDPOINT",
+  "MSI_SECRET",
   // Google
   "GOOGLE_CREDENTIALS",
   "GOOGLE_APPLICATION_CREDENTIALS",

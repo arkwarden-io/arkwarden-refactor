@@ -770,15 +770,20 @@ export function renderSecurityModelDoc(): string {
   lines.push(
     "A run **fails at start** when its environment holds a cloud credential: `AWS_ACCESS_KEY_ID`,",
     "`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`,",
-    "`AWS_SHARED_CREDENTIALS_FILE`; `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_CLIENT_CERTIFICATE`,",
+    "`AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`,",
+    "`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN`,",
+    "`AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`; `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_CLIENT_CERTIFICATE`,",
     "`ARM_CLIENT_CERTIFICATE_PATH`, `ARM_USE_OIDC`, `ARM_OIDC_TOKEN`, `ARM_OIDC_TOKEN_FILE_PATH`,",
     "`ARM_OIDC_REQUEST_TOKEN`, `ARM_OIDC_REQUEST_URL`, `ARM_ACCESS_KEY`, `ARM_SAS_TOKEN`, `AZURE_CLIENT_ID`,",
-    "`AZURE_CLIENT_SECRET`, `AZURE_FEDERATED_TOKEN_FILE`; `GOOGLE_CREDENTIALS`, `GOOGLE_APPLICATION_CREDENTIALS`,",
+    "`AZURE_CLIENT_SECRET`, `AZURE_FEDERATED_TOKEN_FILE`, `AZURE_CLIENT_CERTIFICATE_PATH`, `IDENTITY_ENDPOINT`,",
+    "`IDENTITY_HEADER`, `MSI_ENDPOINT`, `MSI_SECRET`; `GOOGLE_CREDENTIALS`, `GOOGLE_APPLICATION_CREDENTIALS`,",
     "`GOOGLE_OAUTH_ACCESS_TOKEN`, `GOOGLE_GHA_CREDS_PATH`, `GOOGLE_CLOUD_KEYFILE_JSON`, `GCLOUD_KEYFILE_JSON`,",
     "`CLOUDSDK_AUTH_ACCESS_TOKEN`, `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`. An unset or blank value does not",
     "count. Settings that name no identity (`AWS_REGION`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID`,",
     "`GOOGLE_CLOUD_PROJECT`), the model provider's own credentials and the GitHub Actions OIDC request pair the",
-    "Action itself uses are not cloud credentials. A **Bedrock** model authenticates with",
+    "Action itself uses are not cloud credentials. The check reads the environment only: a self-hosted runner",
+    "whose instance role is reached through the metadata service sets no variable and is not seen, so the agent",
+    "job must not run on such a runner. A **Bedrock** model authenticates with",
     "`AWS_BEARER_TOKEN_BEDROCK`; AWS access keys in the agent job fail the run. The message names the variables,",
     "never their values.",
   );
@@ -819,7 +824,13 @@ export function renderSecurityModelDoc(): string {
     "plan proofs of a refactor, a dependency update or a deprecated-pattern migration are `proposed — unproven` until",
     "the verdict passes. Redaction cannot catch a secret the provider did not mark sensitive and whose attribute name",
     "does not give it away (see below). The plan job runs the pull request's Terraform with the cloud role: the",
-    "environment's reviewers and a role that is read-only plus the state backend are the controls.",
+    "environment's reviewers and a role that is read-only plus the state backend are the controls. Required reviewers",
+    "on an environment are not available on a private repository on GitHub's Free plan; there the preflight is the",
+    "only automated control, so keep the role read-only and the plan job's egress narrow. The preflight is a",
+    'list of refused constructs, not an allow-list: it does not refuse `data "http"`, nor a changed `provider` block',
+    "(an `endpoints` override or a proxy or CA setting). What a plan can send out from the credentials job is bounded by",
+    "the Terraform egress allow-list `plan-bundle` applies, and by the role being read-only; keep both, and read a pull",
+    "request that touches a provider block or adds a data source before approving the environment.",
   );
   lines.push("");
   lines.push(

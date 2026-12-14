@@ -110,10 +110,11 @@ stages:
       # Holds the plan-only credential, and nothing else does. Azure Pipelines evaluates the
       # service connection's checks before a STAGE starts, so its Approvals check makes this stage
       # wait for a person, and the findings gate above does not wait with it. Only for a pull
-      # request from this repository, and only once the findings gate has passed.
+      # request that Azure says is from this repository (an unset flag is not), and only once the
+      # findings gate has passed.
       - stage: plan
         dependsOn: findings_gate
-        condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'), ne(variables['System.PullRequest.IsFork'], 'True'))
+        condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'), eq(variables['System.PullRequest.IsFork'], 'False'))
         jobs:
           - job: plan
             timeoutInMinutes: 45
