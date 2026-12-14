@@ -118,5 +118,5 @@ can be assessed and reported, and are fixed by hand.
 
 ### Is there a way to see what a run would do before it writes anything?
 
-Yes: run `mode: assess`, which is read-only. For a PR review use `mode: terraformcodereview`, which
+Yes: run `mode: assess`, which is read-only (it is deprecated in favour of ArkWarden Scan, which replaces it from its first release; it still works for now). For a PR review use `mode: terraformcodereview`, which
 never commits unless someone comments `@arkwarden apply`.

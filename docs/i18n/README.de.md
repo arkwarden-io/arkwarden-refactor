@@ -100,7 +100,7 @@ flowchart LR
 
 ## Welcher Mode?
 
-Im Zweifel starten Sie mit `assess` (nur lesend). Alle 12 Modes und ihre Aliase: [englische README](../../README.md#modes).
+Im Zweifel starten Sie mit `assess` (nur lesend, aber veraltet: ArkWarden Scan, ein eigenständiges Produkt, ersetzt es ab seiner ersten Version; `assess` läuft weiter und gibt eine Warnung aus). Alle 12 Modes und ihre Aliase: [englische README](../../README.md#modes).
 
 | Ich möchte … | `mode:` | Schreibt Code? |
 | --- | --- | --- |

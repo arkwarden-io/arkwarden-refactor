@@ -427,6 +427,11 @@ states no visibility, so there it is unknown and `auto` counts.
 
 ## Multi-language Assess
 
+> **Deprecated.** `mode: assess` is deprecated: ArkWarden Scan, a separate product, replaces it from
+> its first release. Nothing is removed yet. The mode keeps working, its `findings-*` outputs are
+> unchanged and a run prints one deprecation warning. Removal is not before a later minor release,
+> announced in the changelog. The CLI's `akw assess` follows the same path later.
+
 `Assess` (and the read-only SARIF / evidence surfaces) is Terraform-first but reads every IaC
 language the installed scanners parse — Trivy + Checkov already understand CloudFormation,
 Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless and Ansible, and OpenTofu (`.tf` and

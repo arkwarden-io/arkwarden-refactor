@@ -100,7 +100,7 @@ flowchart LR
 
 ## Ce mode să alegi?
 
-Dacă ești nesigur, începe cu `assess` (doar citire). Toate cele 12 mode-uri și aliasurile lor: [README-ul în engleză](../../README.md#modes).
+Dacă ești nesigur, începe cu `assess` (doar citire, dar este depreciat: ArkWarden Scan, un produs separat, îl înlocuiește de la prima sa versiune; `assess` funcționează în continuare și afișează un avertisment). Toate cele 12 mode-uri și aliasurile lor: [README-ul în engleză](../../README.md#modes).
 
 | Vreau să … | `mode:` | Scrie cod? |
 | --- | --- | --- |

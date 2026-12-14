@@ -137,3 +137,19 @@ describe("user-facing version pins name the current release line", () => {
     }
   });
 });
+
+/** `mode: assess` is deprecated in favour of ArkWarden Scan (owner decision, 14 Dec 2026), not removed. */
+describe("the Assess deprecation is stated wherever the mode is documented", () => {
+  it.each([
+    ["action.yml", /'Assess' is DEPRECATED: ArkWarden Scan/],
+    ["README.md", /It is read-only, but it is deprecated: ArkWarden Scan/],
+    ["docs/configuration.md", /`mode: assess` is deprecated: ArkWarden Scan/],
+  ])("%s", (file, claim) => {
+    expect(read(file)).toMatch(claim);
+  });
+
+  it("keeps the mode itself: it is still a built-in name", () => {
+    expect(read("README.md")).toContain("| **Assess** (deprecated) |");
+    expect(read("src/modes/index.ts")).toContain("assessMode(t),");
+  });
+});

@@ -101,7 +101,7 @@ jobs:
 
 To try ArkWarden without any write access, use `mode: assess`, `permissions: contents: read` and drop
 `max_prs`. It reports the findings in the job summary and the `findings-gate` output, and opens
-no PR.
+no PR. `assess` is deprecated (see [Which mode?](#which-mode)).
 
 **On a public repository** anyone can read a run's annotations, job summary and log, so by default
 (`details: auto`) they name only the findings a pull request introduced, which its diff already
@@ -250,7 +250,11 @@ has no mode pinned and no task to run`. Full reference: **<https://arkwarden.io/
 
 ### Which mode?
 
-If you are unsure, start with `assess`. It is read-only.
+If you are unsure, start with `assess`. It is read-only, but it is deprecated: ArkWarden Scan, a
+separate product, replaces it from its first release. Nothing is removed yet. `assess` keeps working
+and prints one deprecation warning per run, its `findings-*` outputs are unchanged, and it will not be
+removed before a later minor release, announced in [`CHANGELOG.md`](CHANGELOG.md). The CLI's `akw assess`
+follows the same path later.
 
 | I want to… | Use `mode:` | Writes code? |
 | --- | --- | --- |
@@ -274,7 +278,7 @@ listed, selects the same mode.
 
 | Mode | Aliases | Commits? | What it does |
 | --- | --- | :---: | --- |
-| **Assess** | | ❌ | Read-only security and best-practice posture scan — the PR gate. |
+| **Assess** (deprecated) | | ❌ | Read-only security and best-practice posture scan — the PR gate. |
 | **TerraformCodeReview** | `TfReview`, `TerraformReview` | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@arkwarden apply`. [How it works](docs/terraform-code-review.md). |
 | **PolicyGate** | | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
 | **DriftDetect** | `Drift`, `DriftCheck` | ❌ | Read-only scheduled drift check — reports drift from a redacted `terraform show -json` plan a separate credentials job produced (it never plans live state; with no plan it is inconclusive). |

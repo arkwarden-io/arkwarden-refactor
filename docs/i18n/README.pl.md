@@ -100,7 +100,7 @@ flowchart LR
 
 ## Który mode wybrać?
 
-Jeśli nie wiesz, zacznij od `assess` (tylko odczyt). Wszystkie 12 mode'ów i ich aliasy: [README po angielsku](../../README.md#modes).
+Jeśli nie wiesz, zacznij od `assess` (tylko odczyt, ale jest przestarzały: ArkWarden Scan, osobny produkt, zastępuje go od swojej pierwszej wersji; `assess` nadal działa i wypisuje ostrzeżenie). Wszystkie 12 mode'ów i ich aliasy: [README po angielsku](../../README.md#modes).
 
 | Chcę … | `mode:` | Zapisuje kod? |
 | --- | --- | --- |
