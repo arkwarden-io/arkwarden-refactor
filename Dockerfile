@@ -180,6 +180,10 @@ RUN terraform version | head -1 | grep -qF "v${TF_VERSION}" \
 # Do not treat security
 # tests that pass in THIS container as proof of the production seal — CI must
 # exercise the sudo-unshare configuration.
+#
+# ACCEPTED (14 Dec 2026, review item L5): the container is for local tests only. It is never
+# shipped and never run in CI (CI only builds it, to check the tool pins), so the
+# `NOPASSWD: ALL` sudoers entry below and the `--privileged` run in docker.ts stay as they are.
 RUN userdel -r ubuntu 2>/dev/null || true \
     && groupadd -g 1000 testuser \
     && useradd -u 1000 -g 1000 -m -s /bin/bash testuser \
