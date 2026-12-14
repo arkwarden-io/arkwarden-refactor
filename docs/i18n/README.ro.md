@@ -15,7 +15,7 @@ ArkWarden este o GitHub Action și un runtime de agent open-source ([AGPL-3.0-or
 - **Un PR delimitat per concern.** Diff-uri mici, revizuibile. Remediate folosește ramuri `remediate/<id>`; celelalte mode-uri care deschid PR-uri folosesc `arkwarden/<fel>-<nume>`. Rerulările actualizează PR-ul existent în loc să deschidă duplicate.
 - **Guardrails impuse în cod, nu în prompturi.** Doar modificări Terraform, fără secrete încorporate, fără distrugerea datelor cu stare, niciodată auto-merge — totul fail-closed în momentul push-ului.
 - **Conștient de module.** Rezolvările ajung în modul, nu în fiecare apelant, upgrade-urile de versiune vin ca PR-uri delimitate `chore(deps)`, iar grămezile de resurse devin apeluri de modul doar când o verificare de echivalență fără chei dovedește că nu se distruge și nu se recreează nimic.
-- **Bring your own key.** ArkWarden rulează în CI-ul tău și nu are un backend care să primească Terraform-ul tău. Codul ajunge doar la furnizorul de modele pe care îl configurezi. **Fără cheie, rularea folosește în schimb un model găzduit gratuit.**
+- **Bring your own key.** ArkWarden rulează în CI-ul tău și nu are un backend care să primească Terraform-ul tău. Codul ajunge doar la furnizorul de modele pe care îl configurezi. **Fără cheie, rularea folosește în schimb un model găzduit gratuit într-un repository public; într-unul privat sau conectat la ArkWarden Cloud, doar cu `allow_free_model: true`.**
 
 ## Pornire rapidă
 
@@ -75,7 +75,7 @@ ArkWarden citește `GH_TOKEN`, nu `GITHUB_TOKEN`. Fără `GH_TOKEN` (și fără 
 
 **tflint este dezactivat implicit** (MPL-2.0). Ca să-l activezi, instalează-l (`terraform-linters/setup-tflint`) și adaugă `tools_enabled: +tflint` — vezi [README-ul în engleză](../../README.md#turn-on-tflint).
 
-**Ce părăsește runner-ul:** Terraform-ul tău ajunge doar la furnizorul de modele configurat de tine. Fără cheie, ajunge la modelul găzduit gratuit `opencode/big-pickle`. La începutul fiecărei rulări Action-ul descarcă CLI-ul său de pe `registry.npmjs.org`. Detalii: [What leaves the runner](../../README.md#what-leaves-the-runner).
+**Ce părăsește runner-ul:** Terraform-ul tău ajunge doar la furnizorul de modele configurat de tine. Fără cheie, într-un repository public ajunge la modelul găzduit gratuit `opencode/big-pickle`; într-unul privat sau conectat la ArkWarden Cloud, doar cu `allow_free_model: true`. La începutul fiecărei rulări Action-ul descarcă CLI-ul său de pe `registry.npmjs.org`. Detalii: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
 **Repository-uri publice:** adnotările, rezumatul job-ului și log-ul numesc implicit doar constatările introduse de un pull request, pe care diff-ul său le arată deja, și le numără pe celelalte, fără a numi regula, fișierul sau resursa. Repository-urile private și interne primesc toate detaliile; `details: full` le listează și într-un repository public, iar `details: counts` le numără și într-unul privat (implicit: `details: auto`). Output-urile `findings-*`, gate-ul, fișierul SARIF și raportul către Cloud rămân neschimbate.
 
@@ -100,7 +100,7 @@ flowchart LR
 
 ## Ce mode să alegi?
 
-Dacă ești nesigur, începe cu `assess` (doar citire). Toate cele 12 mode-uri și aliasurile lor: [README-ul în engleză](../../README.md#modes).
+Dacă ești nesigur, începe cu `assess` (doar citire, dar este depreciat: ArkWarden Scan, un produs separat, îl înlocuiește de la prima sa versiune; `assess` funcționează în continuare și afișează un avertisment). Toate cele 12 mode-uri și aliasurile lor: [README-ul în engleză](../../README.md#modes).
 
 | Vreau să … | `mode:` | Scrie cod? |
 | --- | --- | --- |

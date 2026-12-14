@@ -173,6 +173,7 @@ export const Inputs = type({
   "fix_memory?": type.string.or("undefined"),
   "pr_approve?": type.string.or("undefined"),
   "diagram?": type.string.or("undefined"),
+  "allow_free_model?": type.string.or("undefined"),
   "tools_enabled?": type.string.or("undefined"),
   "tools_network?": type.string.or("undefined"),
   "web_fetch_allow?": type.string.or("undefined"),
@@ -313,6 +314,7 @@ function resolveNonPromptInputs() {
     fix_memory: core.getInput("fix_memory") || undefined,
     pr_approve: core.getInput("pr_approve") || undefined,
     diagram: core.getInput("diagram") || undefined,
+    allow_free_model: core.getInput("allow_free_model") || undefined,
     tools_enabled: core.getInput("tools_enabled") || undefined,
     tools_network: core.getInput("tools_network") || undefined,
     web_fetch_allow: core.getInput("web_fetch_allow") || undefined,
@@ -688,6 +690,12 @@ export function resolvePayload(
   // so an unreadable value is reported in the same order as before they were split out.
   const diagram = parseBooleanInput("diagram", inputs.diagram);
 
+  // whether a run with no model key of its own may be served by the free hosted model on a private
+  // or Cloud-connected repository (agent/freeModelPolicy.ts). The workflow file decides: sending a
+  // private repository's Terraform to a third party is the owner's call, never a file the scanned
+  // ref can edit or a response from the network.
+  const allowFreeModel = parseBooleanInput("allow_free_model", inputs.allow_free_model);
+
   // the scan settings (scanConfig.ts): scanner selection, scanner egress, scan scope,
   // languages and the gate thresholds. Input wins, then `.arkwarden.yml`; the org's
   // required controls are unioned in.
@@ -736,6 +744,7 @@ export function resolvePayload(
     // run steered by somebody below write access, like push.
     prApproveEnabled: prApproveRequested && !belowWriteReason,
     diagram,
+    allowFreeModel,
 
     // Terraform remediation config — consumed by mcp/terraform/ + the
     // Remediate mode. Defaults are applied at the consumer, not here, so

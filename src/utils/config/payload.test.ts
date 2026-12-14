@@ -969,6 +969,17 @@ describe("resolvePayload — shell permission resolution", () => {
     expect(resolvePayload("p", makeRepoSettings()).prApproveEnabled).toBe(true);
   });
 
+  it("keeps the free hosted model opt-in: allow_free_model is off unless the workflow input says true", () => {
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings()).allowFreeModel).toBe(false);
+    setInputs({ allow_free_model: "false" });
+    expect(resolvePayload("p", makeRepoSettings()).allowFreeModel).toBe(false);
+    setInputs({ allow_free_model: "true" });
+    expect(resolvePayload("p", makeRepoSettings()).allowFreeModel).toBe(true);
+    setInputs({ allow_free_model: "nope" });
+    expect(() => resolvePayload("p", makeRepoSettings())).toThrow(/invalid allow_free_model/);
+  });
+
   it("reads details as auto unless the workflow asks for counts or full, and refuses anything else", () => {
     setInputs({});
     expect(resolvePayload("p", makeRepoSettings()).details).toBe("auto");
@@ -1507,6 +1518,7 @@ describe("resolvePayload — Terraform remediation inputs", () => {
       "docs",
       "pr_approve",
       "diagram",
+      "allow_free_model",
       "terraform_mcp",
       "opentofu_mcp",
       "fix_memory",

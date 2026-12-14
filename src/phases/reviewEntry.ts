@@ -31,6 +31,9 @@ const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
  *   delta as annotations and a job summary and no model runs at all. Also a head
  *   commit the engine already reviewed (`reviewedIn`, a reopen): the gate is
  *   re-evaluated for the check, and the review is not written twice.
+ *   Or a review that would have been served by the free hosted model on a private or
+ *   Cloud-connected repository without `allow_free_model` (`withoutModel` says so): the same
+ *   scan delta, and a note naming the ways to get the model review.
  * - `review` — scan the base and head, then run the review agent.
  * - `apply` — a comment asked for `@arkwarden apply`: commit the review's proven
  *   suggestions, with no model (see `applySuggestions.ts`).
@@ -39,7 +42,7 @@ const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
 export type ReviewEntry =
   | { kind: "none" }
   | { kind: "skip"; pr: PullRequestRunContext; reason: string; noTerraform?: true }
-  | { kind: "scan-only"; pr: PullRequestRunContext; reviewedIn?: string }
+  | { kind: "scan-only"; pr: PullRequestRunContext; reviewedIn?: string; withoutModel?: string }
   | { kind: "review"; pr: PullRequestRunContext }
   | { kind: "apply"; comment: PrCommentRunContext };
 
@@ -109,7 +112,9 @@ export async function runReviewWithoutAgent(
   log.info(
     entry.reviewedIn
       ? `» ${TERRAFORM_REVIEW_MODE}: head already reviewed in ${entry.reviewedIn} — re-evaluating the gate only`
-      : `» ${TERRAFORM_REVIEW_MODE}: fork pull request — scanning only, no model runs`,
+      : entry.withoutModel
+        ? `» ${TERRAFORM_REVIEW_MODE}: no model runs — scanning only (the free model is not allowed here)`
+        : `» ${TERRAFORM_REVIEW_MODE}: fork pull request — scanning only, no model runs`,
   );
   const ctx = {
     payload: input.payload,
@@ -120,9 +125,11 @@ export async function runReviewWithoutAgent(
   const session = scanSessionOf(input.toolState);
   const note = entry.reviewedIn
     ? `This commit was already reviewed (${entry.reviewedIn}), so the review is not repeated: the gate is re-evaluated below.`
-    : "This pull request comes from a fork, so no model ran: the scanners' findings are all it gets. " +
-      "`terraform init`, `validate` and `plan` were **not run**: they execute provider plugins from the " +
-      "pull request's code, so only the static scanners read it. That is neither a pass nor a failure.";
+    : entry.withoutModel
+      ? entry.withoutModel
+      : "This pull request comes from a fork, so no model ran: the scanners' findings are all it gets. " +
+        "`terraform init`, `validate` and `plan` were **not run**: they execute provider plugins from the " +
+        "pull request's code, so only the static scanners read it. That is neither a pass nor a failure.";
   const summary = session.gateDelta
     ? renderDeltaSummary({
         delta: session.gateDelta,

@@ -1,6 +1,16 @@
 import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import type { Mode, ToolRef } from "./types.ts";
 
+/**
+ * Printed once when a run selects Assess (pinned or chosen). The mode keeps working: ArkWarden
+ * Scan, a separate product, replaces it from its first release, and removal waits for a later
+ * minor release announced in the changelog.
+ */
+export const ASSESS_DEPRECATION_NOTICE =
+  `mode: assess is deprecated. ${PRODUCT_NAME} Scan (a separate product) replaces it from its first ` +
+  "release. It still works and will not be removed before a later minor release, announced in " +
+  "the changelog.";
+
 export function assessMode(t: ToolRef): Mode {
   return {
     name: "Assess",

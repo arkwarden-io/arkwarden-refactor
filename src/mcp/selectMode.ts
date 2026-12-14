@@ -5,7 +5,14 @@ import { isGuardedModeName } from "#app/mcp/guardrails/paths";
 import { isTargetInScope, scopedTarget } from "#app/mcp/scope";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
-import { type AssembledPrompt, assemblePrompt, type Mode, NON_COMMITTING_MODES } from "#app/modes";
+import {
+  ASSESS_DEPRECATION_NOTICE,
+  type AssembledPrompt,
+  assemblePrompt,
+  type Mode,
+  NON_COMMITTING_MODES,
+} from "#app/modes";
+import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { liveEnv } from "#app/utils/processEnv";
@@ -212,6 +219,7 @@ export function SelectModeTool(ctx: ToolContext) {
       }
 
       ctx.toolState.selectedMode = selectedMode.name;
+      if (selectedMode.name === "Assess") log.warning(ASSESS_DEPRECATION_NOTICE);
       // ACT-1 — the run's shape is decided here and nowhere else. Mode selection
       // is final, so this is the one place the dashboard can learn what the run
       // is actually going to DO, before it starts doing it.

@@ -1,6 +1,8 @@
+import { autoSelectsFreeModel } from "#app/agents/opencodeShared";
 import type { Agent } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
+import { FreeModelNotAllowedError } from "#app/utils/agent/freeModelPolicy";
 import { resolveRunModel } from "#app/utils/agent/modelResolver";
 import { materializeVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
@@ -63,6 +65,18 @@ export async function resolveModelAndAuth(params: {
     throw new Error(
       `${PRODUCT_NAME} Cloud could not be reached after retries, so this run's plan is unknown and it is not moved to the free fallback model (${routed.fallback.to}). Run it again once ${PRODUCT_NAME} Cloud is reachable, or give it a provider key of your own.`,
     );
+  }
+  // The free hosted model is a third party that receives the prompt and the Terraform. Where the
+  // repository is private (or unknown) or Cloud-connected it serves a run only when the workflow
+  // said so. Both ways a run lands on it are covered: the fallback (a pinned model with no key, or
+  // a free-tier org with none) and auto-select with nothing better to pick. A model the run named
+  // itself, free or not, is its own choice and not checked here.
+  const policy = toolState.freeModelPolicy ?? { allowed: false as const, why: "private" as const };
+  if (!policy.allowed) {
+    if (routed.fallback) throw new FreeModelNotAllowedError(policy, routed.fallback.from);
+    if (routed.model === undefined && routed.agent.name === "opencode" && autoSelectsFreeModel()) {
+      throw new FreeModelNotAllowedError(policy, undefined);
+    }
   }
   for (const warning of routed.warnings) {
     log.warning(warning);

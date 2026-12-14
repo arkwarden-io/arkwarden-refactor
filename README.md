@@ -28,8 +28,9 @@ or by rule) that gets its own pull request.
   equivalence check proves nothing is destroyed or recreated.
 - **Bring your own key.** You supply the LLM key, and can point it at an approved endpoint where data
   residency matters. ArkWarden runs in your CI and has no backend that receives your Terraform. Your code
-  reaches the model provider you configure. **If you set no key, the run uses a free hosted model
-  instead** — see [What leaves the runner](#what-leaves-the-runner).
+  reaches the model provider you configure. **If you set no key on a public repository, the run uses a
+  free hosted model instead; on a private or ArkWarden Cloud-connected repository it does so only if
+  you set `allow_free_model: true`** — see [What leaves the runner](#what-leaves-the-runner).
 
 ## Before you start
 
@@ -101,7 +102,7 @@ jobs:
 
 To try ArkWarden without any write access, use `mode: assess`, `permissions: contents: read` and drop
 `max_prs`. It reports the findings in the job summary and the `findings-gate` output, and opens
-no PR.
+no PR. `assess` is deprecated (see [Which mode?](#which-mode)).
 
 **On a public repository** anyone can read a run's annotations, job summary and log, so by default
 (`details: auto`) they name only the findings a pull request introduced, which its diff already
@@ -213,7 +214,8 @@ configuration:
 | Configuration | What is sent, and where |
 | --- | --- |
 | **You set a model key** (for example `ANTHROPIC_API_KEY`) | The Terraform the agent reads, the scanner findings and the prompts go to that model provider, and to nowhere else. |
-| **You set no model key** | The run uses `opencode/big-pickle`, a free model hosted by OpenCode. **Your Terraform is sent to that service.** If you pinned a `model`, the log says `fell back from … to opencode/big-pickle — no provider key present in runner env`. If you pinned none, as in the quickstart, it says `model: opencode/big-pickle (auto-selected — preferred curated match)`. Several example workflows pin this model on purpose, to run without a key. Do not use it on private code. |
+| **You set no model key**, on a public repository that is not connected to ArkWarden Cloud | The run uses `opencode/big-pickle`, a free model hosted by OpenCode. **Your Terraform is sent to that service.** If you pinned a `model`, the log says `fell back from … to opencode/big-pickle — no provider key present in runner env`. If you pinned none, as in the quickstart, it says `model: opencode/big-pickle (auto-selected — preferred curated match)`. Several example workflows pin this model on purpose, to run without a key. |
+| **You set no model key**, on a private repository (or one whose visibility cannot be read) or one connected to ArkWarden Cloud | The free model is **not used** unless you set `allow_free_model: true` on the step. A Terraform pull-request review then runs without a model (the scanners' findings only, with a note saying so), and any other run fails with the three ways out: set a model key, use the managed models, or set `allow_free_model: true`. A model you name yourself, `opencode/big-pickle` included, is your choice and is not affected. |
 | **You use the GitHub App path** (no `GH_TOKEN`) | A GitHub OIDC token is sent to `arkwarden.io` to get an installation token. |
 | **You connect ArkWarden Cloud** (`api_token`, or the App path) | The run reports its results to Cloud. A Cloud account on a plan with managed models can route a run with no key to that managed service instead of the free model. |
 | **Every run** | At the start, the Action runs `npx --yes --package=@arkwarden/refactor@<its own exact version>`, which downloads that package and its dependencies from `registry.npmjs.org`. The agent CLI (OpenCode or Claude Code) is then downloaded from the registry as a tarball and checked against the digest the registry published; it fails closed if there is none. A self-hosted runner needs access to npm, or a mirror set through `npm_config_registry` (and `NPM_REGISTRY` for the agent CLI). |
@@ -250,7 +252,11 @@ has no mode pinned and no task to run`. Full reference: **<https://arkwarden.io/
 
 ### Which mode?
 
-If you are unsure, start with `assess`. It is read-only.
+If you are unsure, start with `assess`. It is read-only, but it is deprecated: ArkWarden Scan, a
+separate product, replaces it from its first release. Nothing is removed yet. `assess` keeps working
+and prints one deprecation warning per run, its `findings-*` outputs are unchanged, and it will not be
+removed before a later minor release, announced in [`CHANGELOG.md`](CHANGELOG.md). The CLI's `akw assess`
+follows the same path later.
 
 | I want to… | Use `mode:` | Writes code? |
 | --- | --- | --- |
@@ -274,7 +280,7 @@ listed, selects the same mode.
 
 | Mode | Aliases | Commits? | What it does |
 | --- | --- | :---: | --- |
-| **Assess** | | ❌ | Read-only security and best-practice posture scan — the PR gate. |
+| **Assess** (deprecated) | | ❌ | Read-only security and best-practice posture scan — the PR gate. |
 | **TerraformCodeReview** | `TfReview`, `TerraformReview` | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@arkwarden apply`. [How it works](docs/terraform-code-review.md). |
 | **PolicyGate** | | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
 | **DriftDetect** | `Drift`, `DriftCheck` | ❌ | Read-only scheduled drift check — reports drift from a redacted `terraform show -json` plan a separate credentials job produced (it never plans live state; with no plan it is inconclusive). |

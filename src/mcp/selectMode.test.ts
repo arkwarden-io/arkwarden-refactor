@@ -3,6 +3,7 @@ import { SelectModeTool } from "#app/mcp/selectMode";
 import type { ToolContext } from "#app/mcp/server";
 import type { Mode } from "#app/modes";
 import type { ToolState } from "#app/toolState";
+import { log } from "#app/utils/cli";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { releaseCloudCredential, withholdFromCloud } from "#app/utils/cloud/withheldCredentials";
 
@@ -26,6 +27,7 @@ const MODES: Mode[] = [
   { name: "IncrementalReview", description: "review the delta", prompt: "INCR-PROMPT" },
   { name: "TerraformCodeReview", description: "review IaC", prompt: "TFREVIEW-PROMPT" },
   { name: "Fix", description: "fix CI", prompt: undefined },
+  { name: "Assess", description: "assess IaC", prompt: "ASSESS-PROMPT" },
 ];
 
 function makeCtx(overrides?: {
@@ -69,6 +71,47 @@ beforeEach(() => {
 });
 
 describe("SelectModeTool", () => {
+  describe("the deprecated Assess mode", () => {
+    // the fake context also trips an unrelated write-policy warning; count only the notice
+    const deprecations = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.filter((c) => String(c[0]).includes("deprecated"));
+
+    it("warns once, naming ArkWarden Scan, when a run pinned to Assess selects it", async () => {
+      const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+      const { ctx, toolState } = makeCtx();
+      (ctx.payload as { mode?: string }).mode = "Assess";
+
+      const result = await runTool(SelectModeTool(ctx), { mode: "assess" });
+
+      expect(toolState.selectedMode).toBe("Assess");
+      expect(result.content[0].text).toContain("ASSESS-PROMPT");
+      expect(deprecations(warning)).toHaveLength(1);
+      expect(deprecations(warning)[0]?.[0]).toMatch(
+        /deprecated.*ArkWarden Scan.*not be removed before/,
+      );
+    });
+
+    it("warns when an unpinned run chooses Assess", async () => {
+      const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+      const { ctx } = makeCtx({ trigger: "pull_request_opened" });
+
+      await runTool(SelectModeTool(ctx), { mode: "Assess" });
+
+      expect(deprecations(warning)).toHaveLength(1);
+    });
+
+    it("stays quiet for every other mode and when the selection is refused", async () => {
+      const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+      const { ctx } = makeCtx();
+      (ctx.payload as { mode?: string }).mode = "Plan";
+
+      await runTool(SelectModeTool(ctx), { mode: "Assess" }); // refused: the run is pinned to Plan
+      await runTool(SelectModeTool(ctx), { mode: "Plan" });
+
+      expect(deprecations(warning)).toHaveLength(0);
+    });
+  });
+
   it("enforces a pinned mode — the tool server withheld the other modes' tools", async () => {
     const { ctx, toolState } = makeCtx();
     (ctx.payload as { mode?: string }).mode = "Plan";

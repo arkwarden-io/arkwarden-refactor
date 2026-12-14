@@ -13,7 +13,7 @@
 // and ./prFormats.ts (the PR-body format constants).
 import { type AgentId, formatMcpToolRef } from "#app/external";
 import { addressReviewsMode } from "./address-reviews.ts";
-import { assessMode } from "./assess.ts";
+import { ASSESS_DEPRECATION_NOTICE, assessMode } from "./assess.ts";
 import { buildMode } from "./build.ts";
 import { complianceAuditMode } from "./compliance-audit.ts";
 import { costOptimizationMode } from "./cost-optimization.ts";
@@ -48,6 +48,7 @@ export {
   REMEDIATION_PR_FORMAT,
 } from "./prFormats.ts";
 export type { Mode, ToolRef } from "./types.ts";
+export { ASSESS_DEPRECATION_NOTICE };
 
 export function computeModes(agentId: AgentId): Mode[] {
   const t = (toolName: string) => formatMcpToolRef(agentId, toolName);
