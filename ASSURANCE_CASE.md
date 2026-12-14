@@ -406,8 +406,8 @@ someone could over-read the product.
   recorded payloads stand behind them.
   The Azure DevOps findings gate has run end to end against one live organisation. A second
   account, holding only the Contributors role, acted as the pull request author (see T2 and
-  [`docs/azure-devops.md`](docs/azure-devops.md)). A fork, and a third account approving, were not
-  exercised there. The other controls described here were exercised on GitHub.
+  [`docs/azure-devops.md`](docs/azure-devops.md)). A fork, a third account approving, and the plan
+  and verdict stages were not exercised there. The other controls described here were exercised on GitHub.
 - **We do not claim the findings gate resists its pull request's author on its own.** On Azure
   DevOps and GitLab the author can edit the pipeline file that runs the gate, and on Azure DevOps
   post a passing status with the job token (shown live, T2). Scanner skip comments and scanner
