@@ -46,6 +46,13 @@ const bundleFile = (changes: unknown[], sha = SHA) => {
   );
   return path;
 };
+/** The two bindings `--post` requires: the commit the bundle was taken of and its file digest. */
+const bound = (path: string, sha = SHA) => [
+  "--expect-sha",
+  sha,
+  "--expect-sha256",
+  createHash("sha256").update(readFileSync(path)).digest("hex"),
+];
 const run = (...args: string[]) => runPlanVerdictCli({ args, prog: "arkwarden-refactor" });
 const said = () => errSpy.mock.calls.flat().join("\n");
 
@@ -192,7 +199,7 @@ describe("plan-verdict --post", () => {
   };
   const post = (path: string, extra: string[], deps: ReturnType<typeof fake>) =>
     runPlanVerdictCli(
-      { args: [path, "--post", "--pr", "7", "--repo", "o/r", ...extra], prog: "x" },
+      { args: [path, "--post", "--pr", "7", "--repo", "o/r", ...bound(path), ...extra], prog: "x" },
       { octokit: deps.octokit },
     );
 
@@ -305,11 +312,23 @@ describe("plan-verdict --post", () => {
     const saved = process.env.GITHUB_TOKEN;
     delete process.env.GITHUB_TOKEN;
     try {
-      await run(bundleFile([]), "--post", "--pr", "7", "--repo", "o/r");
+      const path = bundleFile([]);
+      await run(path, "--post", "--pr", "7", "--repo", "o/r", ...bound(path));
       expect(process.exitCode).toBe(1);
       expect(said()).toMatch(/GITHUB_TOKEN/);
     } finally {
       if (saved !== undefined) process.env.GITHUB_TOKEN = saved;
+    }
+  });
+
+  it("refuses to post a bundle that is not bound to a commit and a digest", async () => {
+    const path = bundleFile([]);
+    const [, , , digest] = bound(path);
+    for (const flags of [[], ["--expect-sha", SHA], ["--expect-sha256", digest as string]]) {
+      process.exitCode = undefined;
+      await run(path, "--post", "--pr", "7", "--repo", "o/r", ...flags);
+      expect(process.exitCode).toBe(2);
+      expect(said()).toMatch(/--expect-sha and --expect-sha256/);
     }
   });
 
@@ -361,7 +380,16 @@ describe("plan-verdict --report-to (through the host seam)", () => {
   };
   const report = (host: string, path: string, extra: string[], d: ReturnType<typeof seam>) =>
     runPlanVerdictCli(
-      { args: [path, "--report-to", host, ...extra], prog: "x" },
+      {
+        args: [
+          path,
+          "--report-to",
+          host,
+          ...(extra.includes("--post") ? bound(path) : []),
+          ...extra,
+        ],
+        prog: "x",
+      },
       { env: {}, log: d.log, client: d.client as unknown as GitHostClient & GitHostWriter },
     );
   const ours = (id: number, state: "open" | "resolved" = "open"): HostThread => ({
@@ -496,8 +524,12 @@ describe("plan-verdict --report-to (through the host seam)", () => {
 
   it("names the missing token when it has to build the client", async () => {
     const ado = seam();
+    const path = bundleFile([]);
     await runPlanVerdictCli(
-      { args: [bundleFile([]), "--report-to", "azure-devops", "--post", "--pr", "7"], prog: "x" },
+      {
+        args: [path, "--report-to", "azure-devops", "--post", "--pr", "7", ...bound(path)],
+        prog: "x",
+      },
       { env: { TF_BUILD: "True" }, log: ado.log },
     );
     expect(process.exitCode).toBe(1);

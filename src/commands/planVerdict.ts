@@ -77,6 +77,7 @@ options:
   --markdown-out <file>   write the comment body here
   --exit-code             exit 1 when the verdict is fail
   --post                  post the comment, status and label on the pull request
+                          (needs --expect-sha and --expect-sha256, so the bundle is bound)
   --pr <number>           the pull request (required with --post)
   --repo <owner/name>     the repository (default: GITHUB_REPOSITORY)
   --mark-ready            with --post: take a draft out of draft on a pass that needs no one
@@ -125,6 +126,17 @@ export async function runPlanVerdictCli(
   const pr = parsed["--pr"];
   if (!bundlePath || parsed._.length > 1 || (parsed["--post"] === true && pr === undefined)) {
     console.error("plan-verdict: exactly one bundle is required, and --post needs --pr\n");
+    console.error(USAGE.replace("<prog>", params.prog));
+    process.exitCode = 2;
+    return;
+  }
+  // Without both bindings nothing ties the bundle to the plan job's output or to the commit it
+  // was taken of, and a post can take the pull request out of draft: refuse to post unbound.
+  if (
+    parsed["--post"] === true &&
+    (parsed["--expect-sha"] === undefined || parsed["--expect-sha256"] === undefined)
+  ) {
+    console.error("plan-verdict: --post needs both --expect-sha and --expect-sha256\n");
     console.error(USAGE.replace("<prog>", params.prog));
     process.exitCode = 2;
     return;
