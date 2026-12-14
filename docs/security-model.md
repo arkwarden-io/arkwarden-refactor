@@ -26,10 +26,14 @@ encrypted at rest with AES-256-GCM and never returned by any endpoint. The engin
 without the Cloud.
 
 LLM access is **bring-your-own-key (BYOK)**: you supply your own key pointed at an approved endpoint
-where data residency matters. ArkWarden has no backend that receives your Terraform: it reaches only the
-model provider you configure. If you set no key, the run falls back to a free hosted model
-(`opencode/big-pickle`, served by OpenCode Zen) and your Terraform and prompts are sent to that service
-under OpenCode's own terms, so set your own key, or use ArkWarden Cloud managed models, for private code.
+where data residency matters. ArkWarden has no backend that receives your Terraform: it reaches the
+model provider you configure, and nobody else, with one exception. If you set no key, the run can fall back
+to a free hosted model (`opencode/big-pickle`, served by OpenCode Zen), and your Terraform and prompts are
+then sent to that service under OpenCode's own terms. That fallback is on by itself only for a public
+repository that is not connected to ArkWarden Cloud. On a private repository (or one whose visibility
+cannot be read) or a Cloud-connected one it is **opt-in**: without `allow_free_model: true` on the step, a
+Terraform review runs without a model and any other run fails, naming the three ways out (set a model key,
+use ArkWarden Cloud managed models, or opt in).
 At the start of each run the Action also downloads its own CLI from `registry.npmjs.org`.
 
 ## Terraform-write guardrails (enforced in code)

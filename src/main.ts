@@ -23,6 +23,7 @@ import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runA
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
 import { triggererBelowWriteReason } from "#app/scan/index";
 import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
+import { FreeModelNotAllowedError } from "#app/utils/agent/freeModelPolicy";
 import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
 import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
@@ -223,12 +224,22 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     // needs one. `vertexCredentials` (cleaned in the finally) is assigned off
     // the RETURN value: the phase materializes the secret as its last fallible
     // statement, so a throw inside it leaves nothing on disk to clean.
-    const routed = await resolveModelAndAuth({
-      payload,
-      runContext,
-      authorizedModels,
-      toolState,
-    });
+    // A review the free hosted model would have served, on a private or Cloud-connected repository
+    // that did not opt in, runs model-free (the scan delta) instead of failing: the one mode with a
+    // model-free form. Every other run reports the error with the three ways out.
+    let routed: Awaited<ReturnType<typeof resolveModelAndAuth>>;
+    try {
+      routed = await resolveModelAndAuth({ payload, runContext, authorizedModels, toolState });
+    } catch (error) {
+      if (error instanceof FreeModelNotAllowedError && reviewEntry.kind === "review") {
+        log.warning(`» ${error.message}`);
+        return await runReviewWithoutAgent(
+          { kind: "scan-only", pr: reviewEntry.pr, withoutModel: error.summary },
+          { payload, toolState },
+        );
+      }
+      throw error;
+    }
     vertexCredentials = routed.vertexCredentials;
     const { agent, resolvedModel } = routed;
 

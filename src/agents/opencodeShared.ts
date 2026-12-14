@@ -159,7 +159,8 @@ export async function installOpencodeCli(params: { binPath: string }): Promise<s
 
 const AUTO_SELECT_WARNING = `select a model explicitly in the ${PRODUCT_NAME} console (https://${PRIMARY_DOMAIN}/console) to avoid this.`;
 
-export function autoSelectModel(): string | undefined {
+/** The curated alias auto-select picks, with no logging and no side effect; undefined when none is servable. */
+function pickAutoSelectAlias(): (typeof modelAliases)[number] | undefined {
   const authorized = getAuthorizedModels();
   // skip hidden aliases (internal subagent-tier targets like opencode/gpt-5.4)
   // and fallback aliases (deprecated or temporarily unavailable — they must
@@ -190,7 +191,22 @@ export function autoSelectModel(): string | undefined {
   // so an absent alias is not proof we cannot serve it — same rescue
   // validateAgentApiKey applies. no empty-catalog arm is needed:
   // validateAgentApiKey throws on an empty `authorized` before the agent starts.
-  const match = pick(servable.filter((a) => authorized.has(a.resolve))) ?? pick(servable);
+  return pick(servable.filter((a) => authorized.has(a.resolve))) ?? pick(servable);
+}
+
+/**
+ * Would a run with no configured model be served by a free hosted model? True when auto-select picks
+ * a free alias, and when it picks none (OpenCode then chooses for itself, which with no credential is
+ * its free model). The run's model gate asks this before the agent starts.
+ */
+export function autoSelectsFreeModel(): boolean {
+  const alias = pickAutoSelectAlias();
+  return alias === undefined || alias.isFree === true;
+}
+
+export function autoSelectModel(): string | undefined {
+  const authorized = getAuthorizedModels();
+  const match = pickAutoSelectAlias();
   if (match) {
     log.info(
       `» model: ${match.resolve} (auto-selected${match.preferred ? " — preferred" : ""} curated match)`,

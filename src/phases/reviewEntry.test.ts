@@ -176,6 +176,19 @@ describe("runReviewWithoutAgent", () => {
     ]);
   });
 
+  it("a review the free model may not serve is scanned without a model, and says why", async () => {
+    const run = {
+      payload: { cwd: "/repo", mode: "TerraformCodeReview" } as unknown as ResolvedPayload,
+      toolState: {} as ToolState,
+    };
+    const withoutModel = "no model reviewed this pull request; set allow_free_model: true";
+    expect(await runReviewWithoutAgent({ kind: "scan-only", pr: PR, withoutModel }, run)).toEqual({
+      success: true,
+    });
+    expect(vi.mocked(finalizeWithoutAgent).mock.calls.at(-1)?.[0].summary).toContain(withoutModel);
+    expect(vi.mocked(finalizeWithoutAgent).mock.calls.at(-1)?.[0].summary).not.toContain("fork");
+  });
+
   it("a PR with no Terraform tells the gate it passes; a draft does not", async () => {
     const docs = classifyReviewEntry(payload({}), () => ["README.md"]);
     expect(docs).toMatchObject({ kind: "skip", noTerraform: true });

@@ -14,6 +14,7 @@ import {
   untrustedEventReason,
 } from "#app/scan/index";
 import { initToolState, type ToolState } from "#app/toolState";
+import { decideFreeModelPolicy, isCloudConnected } from "#app/utils/agent/freeModelPolicy";
 import { captureModelAuthority } from "#app/utils/agent/modelResolver";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
@@ -153,6 +154,18 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   const visibility = resolveRepositoryVisibility({
     eventPath: liveEnv().GITHUB_EVENT_PATH,
     repository: runContext.repo.data,
+  });
+  // whether a run with no model key of its own may fall back to the free hosted model: a public
+  // repository with no Cloud connection yes, a private (or unknown) or Cloud-connected one only
+  // when the workflow set `allow_free_model`
+  toolState.freeModelPolicy = decideFreeModelPolicy({
+    allow: payload.allowFreeModel,
+    visibility,
+    cloudConnected: isCloudConnected({
+      runToken: runContext.apiToken,
+      apiTokenInput: payload.cloudApiToken,
+      cloudUnreachable: runContext.cloudUnreachable,
+    }),
   });
   const disclosure = decideFindingDetails(toolState, visibility, payload.details);
   if (disclosure !== "all") {

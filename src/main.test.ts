@@ -201,6 +201,7 @@ vi.mock("#app/utils/agent/openCodeModels", () => ({
   captureAuthorizedModels: vi.fn(),
   captureBaselineModels: vi.fn(),
   getAuthorizedModels: vi.fn(() => new Set<string>()),
+  getOpenCodeEnvVars: vi.fn(() => [] as string[]),
 }));
 vi.mock("#app/utils/config/overrides", () => ({
   applyOverrides: vi.fn(() => ({ applied: [], denied: [] })),
@@ -315,6 +316,8 @@ function makePayload(overrides: Record<string, unknown> = {}): ResolvedPayload {
     push: "restricted",
     shell: "restricted",
     shellNetwork: { mode: "allowlist", hosts: [] },
+    // the free-model fallback is allowed here; the refusal has its own tests
+    allowFreeModel: true,
     ...overrides,
   } as unknown as ResolvedPayload;
 }
@@ -686,6 +689,26 @@ describe("main – BYOK model gate", () => {
     expect(getToolState().model).toBe("opencode/big-pickle");
     // the agent runs with the fallback model the resolver returned
     expect(lastRunParams(agent).resolvedModel).toBe("opencode/big-pickle");
+  });
+
+  it("fails a run the free model may not serve with the three ways out, when it is not a review", async () => {
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ model: "google/gemini-3", allowFreeModel: false }),
+    );
+    vi.mocked(resolveRunModel).mockResolvedValueOnce({
+      model: "opencode/big-pickle",
+      effectiveSlug: "opencode/big-pickle",
+      agent,
+      fallback: { from: "google/gemini-3", to: "opencode/big-pickle" },
+      warnings: [],
+    });
+
+    const result = await main();
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("The free hosted model is not used here:");
+    expect(result.error).toContain("allow_free_model: true");
+    expect(agent.run).not.toHaveBeenCalled();
   });
 
   it("fails loudly when the gate rejects an unavailable model", async () => {
@@ -1290,6 +1313,29 @@ describe("main – customer PR review entry", () => {
     );
     expect(resolveTokens).not.toHaveBeenCalled();
     expect(resolveRunModel).not.toHaveBeenCalled();
+    expect(agent.run).not.toHaveBeenCalled();
+  });
+
+  it("a same-repo PR the free model may not serve is reviewed without a model", async () => {
+    vi.mocked(resolvePayload).mockReturnValue(reviewPayload({}));
+    vi.mocked(resolveRunModel).mockResolvedValueOnce({
+      model: "opencode/big-pickle",
+      effectiveSlug: "opencode/big-pickle",
+      agent,
+      fallback: { from: "google/gemini-3", to: "opencode/big-pickle" },
+      warnings: [],
+    });
+    vi.mocked(resolvePayload).mockReturnValue({ ...reviewPayload({}), allowFreeModel: false });
+
+    expect(await main()).toEqual({ success: true });
+
+    expect(runReviewWithoutAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "scan-only",
+        withoutModel: expect.stringContaining("allow_free_model: true"),
+      }),
+      expect.anything(),
+    );
     expect(agent.run).not.toHaveBeenCalled();
   });
 

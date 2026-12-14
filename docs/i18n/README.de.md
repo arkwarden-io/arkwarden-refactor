@@ -15,7 +15,7 @@ ArkWarden ist eine quelloffene ([AGPL-3.0-or-later](../../README.md#licence)) Gi
 - **Ein scoped PR pro Concern.** Kleine, überprüfbare Diffs. Remediate nutzt `remediate/<id>`-Branches, die anderen PR-öffnenden Modes `arkwarden/<art>-<name>`. Erneute Läufe aktualisieren den bestehenden PR, statt Duplikate zu öffnen.
 - **Guardrails im Code erzwungen, nicht in Prompts.** Nur Terraform-Änderungen, keine eingebetteten Secrets, kein Zerstören von Stateful-Daten, niemals Auto-Merge — alle beim Push fail-closed.
 - **Modul-bewusst.** Fixes landen im Modul statt in jedem Aufrufer, Versions-Upgrades kommen als scoped `chore(deps)`-PRs, und Ressourcenhaufen werden nur dann zu Modulaufrufen, wenn eine schlüsselfreie Äquivalenzprüfung beweist, dass nichts zerstört oder neu erzeugt wird.
-- **Bring your own key.** ArkWarden läuft in Ihrer CI und hat kein Backend, das Ihr Terraform empfängt. Ihr Code geht nur an den Modellanbieter, den Sie konfigurieren. **Ohne Key nutzt der Lauf stattdessen ein kostenloses gehostetes Modell.**
+- **Bring your own key.** ArkWarden läuft in Ihrer CI und hat kein Backend, das Ihr Terraform empfängt. Ihr Code geht nur an den Modellanbieter, den Sie konfigurieren. **Ohne Key nutzt der Lauf auf einem öffentlichen Repository stattdessen ein kostenloses gehostetes Modell; auf einem privaten oder mit ArkWarden Cloud verbundenen Repository nur mit `allow_free_model: true`.**
 
 ## Schnellstart
 
@@ -75,7 +75,7 @@ ArkWarden liest `GH_TOKEN`, nicht `GITHUB_TOKEN`. Ohne `GH_TOKEN` (und ohne GitH
 
 **tflint ist standardmäßig aus** (MPL-2.0). Zum Aktivieren installieren Sie es (`terraform-linters/setup-tflint`) und setzen `tools_enabled: +tflint` — siehe die [englische README](../../README.md#turn-on-tflint).
 
-**Was den Runner verlässt:** Ihr Terraform geht nur an den von Ihnen konfigurierten Modellanbieter. Ohne Key geht es an das kostenlose gehostete Modell `opencode/big-pickle`. Zu Beginn jedes Laufs lädt die Action ihre CLI von `registry.npmjs.org`. Details: [What leaves the runner](../../README.md#what-leaves-the-runner).
+**Was den Runner verlässt:** Ihr Terraform geht nur an den von Ihnen konfigurierten Modellanbieter. Ohne Key geht es auf einem öffentlichen Repository an das kostenlose gehostete Modell `opencode/big-pickle`; auf einem privaten oder mit ArkWarden Cloud verbundenen nur mit `allow_free_model: true`. Zu Beginn jedes Laufs lädt die Action ihre CLI von `registry.npmjs.org`. Details: [What leaves the runner](../../README.md#what-leaves-the-runner).
 
 **Öffentliche Repositories:** Annotationen, Job-Zusammenfassung und Log nennen standardmäßig nur die Findings, die ein Pull Request eingeführt hat und die sein Diff ohnehin zeigt, und zählen den Rest, ohne Regel, Datei oder Ressource zu nennen. Private und interne Repositories erhalten alle Details; `details: full` listet sie auch in einem öffentlichen Repository, `details: counts` zählt sie auch in einem privaten (Standard: `details: auto`). Die `findings-*`-Outputs, das Gate, die SARIF-Datei und der Cloud-Bericht bleiben gleich.
 

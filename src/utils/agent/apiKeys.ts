@@ -6,6 +6,7 @@ import {
 } from "@arkwarden/models/catalog";
 import { DOC_LINKS, PRODUCT_NAME } from "#app/brand";
 import { FEDERATION_SETUP_MARKER, hasAnthropicFederation } from "#app/utils/agent/federationEnv";
+import { FREE_MODEL_MARKER } from "#app/utils/agent/freeModelPolicy";
 import {
   isOpenAiCompatibleRoute,
   OPENAI_COMPATIBLE_API_KEY_ENV,
@@ -36,7 +37,7 @@ const BYOK_CONFIG_MARKER = "selected but required configuration is missing:";
  * a regex metacharacter, so both interpolate literally.
  */
 const BYOK_SETUP_PATTERN = new RegExp(
-  `^(?:[A-Z][A-Z0-9_]+ ${BYOK_SLUG_MARKER}|[A-Z][\\w-]*(?: [\\w-]+){0,3} ${BYOK_CONFIG_MARKER}|${FEDERATION_SETUP_MARKER})`,
+  `^(?:[A-Z][A-Z0-9_]+ ${BYOK_SLUG_MARKER}|[A-Z][\\w-]*(?: [\\w-]+){0,3} ${BYOK_CONFIG_MARKER}|${FEDERATION_SETUP_MARKER}|${FREE_MODEL_MARKER})`,
 );
 
 /**

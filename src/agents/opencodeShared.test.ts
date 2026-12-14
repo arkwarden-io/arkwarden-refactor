@@ -1,6 +1,10 @@
 import { modelAliases } from "@arkwarden/models/catalog";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { autoSelectModel, geminiHighThinkingOverrides } from "#app/agents/opencodeShared";
+import {
+  autoSelectModel,
+  autoSelectsFreeModel,
+  geminiHighThinkingOverrides,
+} from "#app/agents/opencodeShared";
 
 const mocks = vi.hoisted(() => ({
   getAuthorizedModels: vi.fn<() => Set<string>>(),
@@ -67,6 +71,18 @@ describe("autoSelectModel", () => {
     process.env.OPENAI_API_KEY = "sk-openai";
     mocks.getAuthorizedModels.mockReturnValue(new Set(["zzz/not-an-alias"]));
     expect(autoSelectModel()).toBe("openai/gpt-6-sol");
+  });
+
+  it("autoSelectsFreeModel is false when a paid provider key is present", () => {
+    process.env.OPENAI_API_KEY = "sk-openai";
+    mocks.getAuthorizedModels.mockReturnValue(new Set(["openai/gpt-6-sol", "opencode/big-pickle"]));
+    expect(autoSelectsFreeModel()).toBe(false);
+  });
+
+  it("autoSelectsFreeModel is true when only the free model is servable", () => {
+    mocks.getAuthorizedModels.mockReturnValue(new Set(["opencode/big-pickle"]));
+    expect(autoSelectModel()).toBe("opencode/big-pickle");
+    expect(autoSelectsFreeModel()).toBe(true);
   });
 
   it("never picks a routing sentinel or a deprecated alias", () => {

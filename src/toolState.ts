@@ -12,6 +12,7 @@ import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSess
 import type { PrepResult } from "#app/prep/types";
 import type { FindingDisclosure } from "#app/scan/index";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
+import type { FreeModelPolicy } from "#app/utils/agent/freeModelPolicy";
 import { log } from "#app/utils/cli";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
@@ -306,6 +307,11 @@ export interface ToolState {
   // configured)" rather than just being silently downgraded. literal record
   // of an event that happened — matches the ToolState design rule.
   modelFallback?: { from: string } | undefined;
+  // whether this run may be served by the free hosted model, decided once at the start from
+  // `allow_free_model`, the repository's visibility and whether the run is Cloud-connected
+  // (`utils/agent/freeModelPolicy`). Unset counts as refused: a run that never decided cannot
+  // know it is on a public, unconnected repository.
+  freeModelPolicy?: FreeModelPolicy | undefined;
   // user-facing language for fixed comment/footer chrome (mirrors payload.language,
   // seeded in main.ts). "en"/undefined → the default English labels.
   language?: UserFacingLanguage | undefined;
