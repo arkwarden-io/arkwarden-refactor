@@ -5,6 +5,11 @@
 # `findings_gate` output and attaches the report to the run's summary page. No model, no API key,
 # no writes to the repository.
 #
+# New here and only need findings and the gate? ArkWarden Scan is the scanner and has its own
+# template, with the same scanners and verdict:
+# https://github.com/arkwarden-io/arkwarden-scan/blob/main/templates/azure-pipelines.yml
+# This file keeps working unchanged.
+#
 # Set up: see docs/azure-devops.md. In short:
 #   1. Add this file to the repository and create a pipeline from it.
 #   2. Branch policy on main: add this pipeline as a required Build validation policy, and add a
