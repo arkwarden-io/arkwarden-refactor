@@ -133,7 +133,7 @@ describe("a step's own timeout-minutes", () => {
       `jobs:\n  review:\n    steps:\n      - uses: actions/checkout@v4\n        timeout-minutes: 1\n      - uses: ${uses}\n        timeout-minutes: 20\n      - uses: ${uses}\n        timeout-minutes: 12\n      - id: named\n        uses: ${uses}\n        timeout-minutes: 2\n`;
     expect(
       stepTimeoutMinutes(
-        idless("Arkwarden-io/arkwarden-refactor@v0.1"),
+        idless("Arkwarden-io/arkwarden-refactor@v0.2"),
         "review",
         "__arkwarden-io_arkwarden-refactor",
         "arkwarden-io/arkwarden-refactor",

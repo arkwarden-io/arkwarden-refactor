@@ -105,7 +105,7 @@ becomes **mcp:** …) and each entry links its short commit SHA.
 The prefix **does** choose the version: `fix:` → patch, `feat:` → minor, and
 `feat!:` / `BREAKING CHANGE:` → major once past 1.0. While the version is still
 `0.x`, a breaking change bumps the **minor** instead (there is no major number to
-spend), which is why the docs tell consumers to pin `@v0.1` rather than `@v0`.
+spend), which is why the docs tell consumers to pin `@v0.2` rather than `@v0`.
 
 **Don't hand-edit the version in a feature PR.** release-please owns
 `package.json`'s `version`, `CHANGELOG.md` and `.release-please-manifest.json`;
@@ -137,7 +137,7 @@ prefixes every commit `deps:`:
   Action as `uses: $/` (this repository at the running commit), not a remote ref, so this repo
   exercises its own unreleased code and no mutable `@main` is resolved at run time.
   Note this is the OPPOSITE of what we tell consumers: they pin a release (a full
-  commit SHA, or `@v0.1`, see the README), because they want release-gated code
+  commit SHA, or `@v0.2`, see the README), because they want release-gated code
   and we want the unreleased kind.
 - Security advisories are raised at any time and bypass the weekly window.
 

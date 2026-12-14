@@ -78,8 +78,8 @@ jobs:
         env:
           # Bump both together, to a release that includes `redact-plan`:
           #   npm view @arkwarden/refactor@<version> dist.integrity
-          ARKWARDEN_CLI_VERSION: "0.1.0"
-          ARKWARDEN_CLI_INTEGRITY: "sha512-5CPjV84EOQ5TldV7Q/P2KClOzdGp7T47l4ItqErKTE+4gjhX2P4KbmU+PDhsG1p+hFKHGXuypFbr5plcaOQqYw=="
+          ARKWARDEN_CLI_VERSION: "0.2.6"
+          ARKWARDEN_CLI_INTEGRITY: "sha512-Q9ec8cC0lco1JY0HWrLc2a9axuYXWCegY3iIFspIW++coa2BpTnhCIETqruwN36EuSz70atFXrD59lGvJ/Oh1A=="
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -150,7 +150,7 @@ jobs:
 
       - name: ArkWarden drift detect
         id: drift
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
         env:

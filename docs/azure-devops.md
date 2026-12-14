@@ -185,8 +185,6 @@ takes longer needs the azurerm provider's own Azure DevOps flow
 (`ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID`, which renews the token). That flow puts the job token
 `System.AccessToken` in the plan step, so the template does not use it.
 
-`plan-verdict --report-to` first ships in the release after 0.2.0.
-
 ## Who controls the pipeline
 
 A pull request build runs the pipeline file as it is in the pull request: Azure Pipelines reads the

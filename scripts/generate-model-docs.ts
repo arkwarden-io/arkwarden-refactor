@@ -168,7 +168,7 @@ export function renderModelDocs(): string {
   lines.push("  contents: read");
   lines.push("steps:");
   lines.push("  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1");
-  lines.push("  - uses: arkwarden-io/arkwarden-refactor@v0.1");
+  lines.push("  - uses: arkwarden-io/arkwarden-refactor@v0.2");
   lines.push("    env:");
   // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression in the generated YAML
   lines.push("      AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}");
@@ -213,7 +213,7 @@ export function renderModelDocs(): string {
   lines.push("      id-token: write # the job's OIDC token is what Anthropic exchanges");
   lines.push("    steps:");
   lines.push("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1");
-  lines.push("      - uses: arkwarden-io/arkwarden-refactor@v0.1");
+  lines.push("      - uses: arkwarden-io/arkwarden-refactor@v0.2");
   lines.push("        env:");
   lines.push(`          ANTHROPIC_FEDERATION_RULE_ID: \${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}`);
   lines.push(`          ANTHROPIC_ORGANIZATION_ID: \${{ vars.ANTHROPIC_ORGANIZATION_ID }}`);

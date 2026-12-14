@@ -15,7 +15,7 @@ credential in job-level `env:` is handed to every other step in the job — `act
 included — for no benefit.
 
 ```yaml
-- uses: arkwarden-io/arkwarden-refactor@v0.1
+- uses: arkwarden-io/arkwarden-refactor@v0.2
   env:
     OTEL_EXPORTER_OTLP_ENDPOINT: https://otel.example.internal:4318
   with:

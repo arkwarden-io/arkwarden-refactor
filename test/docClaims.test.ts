@@ -65,3 +65,75 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
     expect(read("ASSURANCE_CASE.md")).not.toMatch(/twelve modules|twenty-six security/);
   });
 });
+
+/**
+ * The `v0.N` float stops moving when the package leaves that minor: `@v0.1` stayed on 0.1.6 and
+ * missed every fix after it. Every user-facing pin therefore names the current minor, in the
+ * README, the docs (translations included), the examples and the GitHub templates. The one
+ * history that keeps old pins is the CHANGELOG, which release-please writes.
+ */
+describe("user-facing version pins name the current release line", () => {
+  const pkg = JSON.parse(read("package.json")) as { version: string };
+  const [, minorText, patchText] = /^\d+\.(\d+)\.(\d+)/.exec(pkg.version) ?? [];
+  const minor = Number(minorText);
+  // release-please bumps package.json inside the release PR, before the new float exists, so at
+  // x.N.0 the previous minor still passes; from x.N.1 on, the pins must have moved.
+  const allowed = Number(patchText) === 0 ? [minor, minor - 1] : [minor];
+
+  const walk = (dir: string): string[] =>
+    readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`],
+    );
+  const rootDocs = readdirSync(new URL("../", import.meta.url)).filter(
+    (f) => f.endsWith(".md") && f !== "CHANGELOG.md" && f !== "THIRD_PARTY_NOTICES.md",
+  );
+  const files = [...rootDocs, ...walk("docs"), ...walk("examples"), ...walk(".github")].filter(
+    (f) => /\.(md|ya?ml)$/.test(f),
+  );
+
+  it("scans the files it is meant to", () => {
+    expect(files).toContain("README.md");
+    expect(files).toContain("docs/i18n/README.de.md");
+    expect(files).toContain("examples/remediate-advanced.yml");
+    expect(files).toContain(".github/ISSUE_TEMPLATE/bug_report.yml");
+    expect(files).not.toContain("CHANGELOG.md");
+  });
+
+  it("pins the Action at the current minor, never a frozen float", () => {
+    let pins = 0;
+    for (const file of files) {
+      for (const m of read(file).matchAll(/arkwarden-refactor@v0\.(\d+)(?![.\d])|`@v0\.(\d+)`/g)) {
+        const n = Number(m[1] ?? m[2]);
+        expect(allowed, `${file}: ${m[0]} is not the current minor (@v0.${minor})`).toContain(n);
+        pins += 1;
+      }
+    }
+    // a regex that stopped matching would pass vacuously
+    expect(pins).toBeGreaterThan(40);
+  });
+
+  it("pins the CLI tarball at the current minor, with a sha512 integrity of the npm shape", () => {
+    let pairs = 0;
+    for (const file of files) {
+      const text = read(file);
+      for (const m of text.matchAll(/ARKWARDEN_CLI_VERSION: "(\d+)\.(\d+)\.(\d+)"/g)) {
+        expect(allowed, `${file}: CLI ${m[0]}`).toContain(Number(m[2]));
+        pairs += 1;
+      }
+      for (const m of text.matchAll(/ARKWARDEN_CLI_INTEGRITY: "([^"]*)"/g)) {
+        // npm's `dist.integrity` for a tarball: sha512, 64 bytes, base64 with one padding pair
+        expect(m[1], `${file}: CLI integrity`).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
+      }
+      const versions = text.match(/ARKWARDEN_CLI_VERSION: "/g)?.length ?? 0;
+      const digests = text.match(/ARKWARDEN_CLI_INTEGRITY: "/g)?.length ?? 0;
+      expect(digests, `${file}: one integrity per CLI version`).toBe(versions);
+    }
+    expect(pairs).toBeGreaterThan(0);
+  });
+
+  it("does not promise a release that has already shipped", () => {
+    for (const file of files) {
+      expect(read(file), file).not.toMatch(/first ships in the release after \d/);
+    }
+  });
+});

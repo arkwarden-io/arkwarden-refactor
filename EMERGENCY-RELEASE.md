@@ -19,12 +19,12 @@ how to report a vulnerability are in [SECURITY.md](SECURITY.md).
 5. **Release.** Merge the release pull request release-please opens (`chore(main): release X.Y.Z`). `release.yml`
    then checks the tag matches `package.json`, builds and signs the SBOM, publishes `@arkwarden/refactor` to npm
    through trusted publishing with provenance (job `publish`, environment `npm`), attaches the SBOM to the
-   GitHub release, and moves the `v0` and `v0.1` tags forward to the new release.
+   GitHub release, and moves the `v0` and `v0.2` tags forward to the new release.
 6. **Check what shipped.**
    - npm shows provenance for the new version, and `npm audit signatures` passes on an install of it.
    - `npm pack @arkwarden/refactor@X.Y.Z`, then `gh attestation verify` on that tarball with
      `--repo arkwarden-io/arkwarden-refactor`, passes.
-   - `git ls-remote --tags origin v0 v0.1` shows both tags on the release commit.
+   - `git ls-remote --tags origin v0 v0.2` shows both tags on the release commit.
 7. **Publish the advisory.** Publish the draft advisory, naming the fixed version and its commit SHA. Published advisories reach
    the GitHub Advisory Database, which drives Dependabot alerts for everyone who depends on `@arkwarden/refactor`.
-8. **Tell users who pin.** Workflows on `@v0` or `@v0.1` get the fix on their next run. Workflows that pin a commit SHA or an exact tag don't: the advisory gives the new release's commit SHA to move to.
+8. **Tell users who pin.** Workflows on `@v0` or `@v0.2` get the fix on their next run. Workflows that pin a commit SHA or an exact tag don't: the advisory gives the new release's commit SHA to move to.

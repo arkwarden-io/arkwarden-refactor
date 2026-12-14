@@ -230,7 +230,7 @@ permissions:
   contents: read
 steps:
   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-  - uses: arkwarden-io/arkwarden-refactor@v0.1
+  - uses: arkwarden-io/arkwarden-refactor@v0.2
     env:
       AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
       AWS_REGION: eu-west-2
@@ -262,7 +262,7 @@ jobs:
       id-token: write # the job's OIDC token is what Anthropic exchanges
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: arkwarden-io/arkwarden-refactor@v0.1
+      - uses: arkwarden-io/arkwarden-refactor@v0.2
         env:
           ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}

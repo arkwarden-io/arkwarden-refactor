@@ -131,7 +131,7 @@ jobs:
           fi
 
       - name: ArkWarden (Cloud-dispatched)
-        uses: arkwarden-io/arkwarden-refactor@v0.1 # pin a SHA in your own setup
+        uses: arkwarden-io/arkwarden-refactor@v0.2 # pin a SHA in your own setup
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: ${{ github.event.client_payload.mode || 'remediate' }}

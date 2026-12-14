@@ -140,7 +140,7 @@ jobs:
           echo '{"schema":"arkwarden.external-findings/v1","findings":[]}' > cspm-findings.json
 
       - name: ArkWarden — remediate CSPM findings
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: remediate # opens one scoped, proven fix PR per mapped concern
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token; no GitHub token is sent

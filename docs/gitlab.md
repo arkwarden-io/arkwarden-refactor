@@ -196,8 +196,6 @@ planned, not even when a member runs its pipeline in this project: the rule requ
 project to be this one. In a merged results pipeline the checked-out commit is not the merge
 request's head, so the verdict refuses the bundle (see [Limits](#limits)).
 
-`plan-verdict --report-to` first ships in the release after 0.2.0.
-
 ## Who controls the pipeline
 
 A merge request pipeline runs the `.gitlab-ci.yml` of the merge request's source branch, not the

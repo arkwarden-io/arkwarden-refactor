@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Run ArkWarden (un-pinned, free-form)
-        uses: arkwarden-io/arkwarden-refactor@v0.1
+        uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           # NO `mode:` here — that's what makes the prompt effective. Pinning a
           # vetted mode alongside `prompt:` runs the mode's built-in standard
