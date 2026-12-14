@@ -20,7 +20,9 @@ refactor and the rest) still run on GitHub only;
   `posture` and `concerns`;
 - attaches the Markdown report to the run's summary page;
 - on a pull request build, posts the status `arkwarden/findings-gate` and one summary thread.
-  The previous run's summary thread is resolved, so only the latest stays active.
+  The previous run's summary thread is resolved, so only the latest stays active. A passing run's
+  own thread is left active as well: with the branch policy "Check for comment resolution" on, a
+  person resolves it, or the pull request waits.
 
 | Scan result | Exit code | Status |
 | --- | --- | --- |
@@ -63,8 +65,10 @@ passes without Terraform validation ever running.
 If the status cannot be posted, a passing scan exits 2, so the build fails rather than leaving a
 pull request that looks checked. A failing scan still exits 1.
 
-A pull request from a fork is scanned, but nothing is posted to it. The build result still gates
-it.
+A pull request from a fork is scanned, but nothing is posted to it. This template does not gate a
+fork's pull request, and no fork has been tried against it: what runs, and with which variables
+and pipeline file, depends on how the build validation and the fork settings are set up. Do not
+rely on the template for pull requests from forks.
 
 ## Set it up
 
@@ -143,7 +147,8 @@ The step fetches the target branch with the same job token, so `fetchDepth: 1` a
 The template can also plan the pull request's Terraform and judge the plan by rule, the same
 split as the GitHub example [`remediate-advanced.yml`](../examples/remediate-advanced.yml). It is
 off until you set the `planVerdict` parameter's default to `true` in your copy. Neither stage runs
-a model.
+a model. The plan and verdict stages have not been run on a live Azure DevOps organisation (only
+the findings gate has), so try them on a test project before relying on them.
 
 - **`plan` stage**: the only one with a cloud credential. It runs only for a pull request build
   from this repository, once the findings gate has passed. It checks out the pull request's head
@@ -287,6 +292,9 @@ What a write run will need, once it ships (not yet confirmed against a live orga
 ## Limits
 
 - Findings appear in the summary thread, not as threads on each line.
+- Each run posts a new thread and resolves the previous one, so many pushes leave many resolved
+  threads. A thread is found again by a property any author can set through the REST API, so a
+  contributor can plant a thread that the gate then resolves.
 - Keyless (Sigstore) signing is not available on Azure DevOps: the pipeline's OIDC token cannot be
   issued for the `sigstore` audience. Use key-based signing.
 - Azure DevOps Server (on-premises) is not supported. Only Azure DevOps Services is.

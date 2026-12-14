@@ -74,8 +74,11 @@ the job fails rather than leaving a merge request that looks checked. A failing 
 Resolving an older thread is housekeeping: if the token may comment but not resolve, the summary is
 still posted and the resolve is named as a warning.
 
-A merge request from a fork is scanned, but nothing is posted to it, and it needs no token. The
-job result still gates it. A merge request counts as from this project only when the pipeline's
+A merge request from a fork is scanned, but nothing is posted to it, and it needs no token. This
+template does not gate a fork's merge request: a fork's pipeline runs the fork author's own
+`.gitlab-ci.yml`, so its job can be made to pass (see
+[Who controls the pipeline](#who-controls-the-pipeline)), and a fork has not been tried against
+the template. A merge request counts as from this project only when the pipeline's
 project (`CI_PROJECT_ID`), the merge request's project (`CI_MERGE_REQUEST_PROJECT_ID`) and its
 source project (`CI_MERGE_REQUEST_SOURCE_PROJECT_ID`) are one id; a different or missing id is
 treated as a fork.
@@ -150,6 +153,8 @@ instead of a service account token; the variable is the same.
 The template can also plan the merge request's Terraform and judge the plan by rule, the same
 split as the GitHub example [`remediate-advanced.yml`](../examples/remediate-advanced.yml). It is
 off until you set the CI/CD variable `ARKWARDEN_PLAN_VERDICT` to `true`. Neither job runs a model.
+The plan and verdict jobs have not been run on a live GitLab project (only the findings gate
+has), so try them on a test project before relying on them.
 
 - **`arkwarden-plan`**: the only job with a cloud credential, a GitLab ID token
   (`id_tokens:`, audience `sts.amazonaws.com`) that the AWS provider exchanges for a plan-only
@@ -194,6 +199,14 @@ To set it up:
    backend needs, then put its ARN in `AWS_ROLE_ARN` in the job.
 3. Set `ARKWARDEN_PLAN_VERDICT` to `true`. The verdict job posts with `ARKWARDEN_GITLAB_TOKEN`, the
    same token as the gate.
+
+The plan job gives Terraform every `AWS_*`, `ARM_*`, `AZURE_*`, `TF_VAR_*`, `TF_TOKEN_*` and
+`TF_CLI_*` variable it can see, and GitLab gives every job every CI/CD variable of the project
+(unprotected ones included, in a merge request pipeline). A deploy key or a `TF_VAR_` secret kept
+as a project variable would therefore reach the merge request's Terraform, and a static
+`AWS_ACCESS_KEY_ID` is used before the web identity token, so the plan would run with it instead
+of the read-only role. Scope such variables to the environment of the job that needs them, and
+keep static cloud keys out of the project.
 
 `--allow-replace "<addresses>"` on the verdict command names the resources you accept being
 destroyed or replaced. On a `fail` verdict, or a pass that wants a person, the verdict job also adds
@@ -272,6 +285,11 @@ What a write run will need, once it ships (not yet confirmed against a live proj
 ## Limits
 
 - Findings appear in the summary thread, not as threads on each line.
+- A thread counts as ours only when its author is the token's current user. If you rotate the
+  token to a different service account, resolve the old account's open threads by hand, or "All
+  threads must be resolved" keeps holding the merge request.
+- Each run posts a new thread and resolves the previous one, so many pushes leave many resolved
+  threads.
 - Only GitLab.com. A job on a self-managed instance stops with a message saying so, because the
   token is only ever sent to GitLab.com.
 - The summary thread is found again by a hidden line at the end of its first comment (an HTML
