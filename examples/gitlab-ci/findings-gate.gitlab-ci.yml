@@ -25,8 +25,9 @@
 # and verdict jobs have not run live yet.
 
 arkwarden-findings-gate:
-  # Debian has Python for Checkov. Pin the image by digest in your copy.
-  image: node:24-bookworm
+  # Debian 13 (trixie) has Python 3.13, which the hash-pinned Checkov requirements below are built
+  # for. Pin the image by digest in your copy.
+  image: node:24-trixie
   variables:
     # Exact versions: the same pins as the Azure Pipelines example.
     # `assess --report-to gitlab` first ships in the release after 0.1.6; the release PR moves this pin to each new release.
@@ -35,9 +36,13 @@ arkwarden-findings-gate:
     TERRAFORM_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
     TRIVY_VERSION: "0.76.2"
     TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+    # Checkov and its whole dependency tree, by version and SHA-256, as the Docker image installs them
+    # (`pip install --require-hashes`). The file also raises checkov's exact asteval pin, whose
+    # 1.0.6 has sandbox escapes. The URL names the commit that last changed it and the digest is
+    # checked, so a changed file stops the job. Move both when the file changes.
     CHECKOV_VERSION: "3.3.22"
-    # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so it is raised after.
-    ASTEVAL_VERSION: "1.0.10"
+    CHECKOV_REQUIREMENTS_URL: "https://raw.githubusercontent.com/arkwarden-io/arkwarden-refactor/806efe50e3ed46281215f4dcc0b1f12914ba17b6f9dc0f1724d31bc243f20f09/docker/checkov-requirements.txt"
+    CHECKOV_REQUIREMENTS_SHA256: "53e7e599ba6e09f5e2eb10ac3e230fee7448dd4aa2e2f4e9e2daed63a40cffa1"
     # The default is a shallow clone of the pipeline's commit, which is all the scan needs.
     GIT_DEPTH: "1"
   rules:
@@ -48,22 +53,28 @@ arkwarden-findings-gate:
     - rm -f arkwarden.env arkwarden-findings-gate.md
     - |
       set -euo pipefail
-      apt-get update -qq
+      # Every install step runs without the tokens in its environment: the api-scope
+      # ARKWARDEN_GITLAB_TOKEN and CI_JOB_TOKEN reach only `akw`, in the script below. Package
+      # installs run third-party code, and the scanners get an allow-listed environment of their own.
+      untokened() { env -u ARKWARDEN_GITLAB_TOKEN -u CI_JOB_TOKEN "$@"; }
+      untokened apt-get update -qq
       # sudo and iproute2: the sandbox that runs `terraform validate` and the scanners (below).
-      apt-get install -y -qq --no-install-recommends unzip python3-venv sudo iproute2
+      untokened apt-get install -y -qq --no-install-recommends unzip python3-venv sudo iproute2
       tmp="$(mktemp -d)"
       cd "$tmp"
-      curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+      untokened curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
       echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
       unzip -q terraform.zip terraform -d /usr/local/bin
-      curl -sSfLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+      untokened curl -sSfLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
       echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
       tar -xzf trivy.tar.gz -C /usr/local/bin trivy
+      untokened curl -sSfLo checkov-requirements.txt "${CHECKOV_REQUIREMENTS_URL}"
+      echo "${CHECKOV_REQUIREMENTS_SHA256}  checkov-requirements.txt" | sha256sum --check --strict
       python3 -m venv /opt/checkov
-      /opt/checkov/bin/pip install --quiet "checkov==${CHECKOV_VERSION}"
-      /opt/checkov/bin/pip install --quiet "asteval==${ASTEVAL_VERSION}"
+      untokened /opt/checkov/bin/pip install --quiet --no-deps --only-binary :all: --require-hashes -r checkov-requirements.txt
+      /opt/checkov/bin/checkov --version | tail -1 | grep -qF "${CHECKOV_VERSION}"
       ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
-      npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+      untokened npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
       # The job runs as root, and the sandbox refuses root: a root command could undo its seals. So
       # the scan runs as the image's `node` user, which owns the checkout and may use sudo to
       # build the sandbox, as on a GitHub-hosted runner.
@@ -139,16 +150,18 @@ arkwarden-plan:
     - rm -f arkwarden-plan.env arkwarden-plan-bundle.json
     - |
       set -euo pipefail
-      apt-get update -qq
+      # Installs and downloads see none of the tokens: the ID token goes to Terraform only (below)
+      # and the GitLab tokens are not needed here.
+      untokened() { env -u ARKWARDEN_AWS_TOKEN -u ARKWARDEN_GITLAB_TOKEN -u CI_JOB_TOKEN "$@"; }
+      untokened apt-get update -qq
       # sudo and iproute2: the sandbox that runs `terraform init` and `plan` (below).
-      apt-get install -y -qq --no-install-recommends unzip sudo iproute2
+      untokened apt-get install -y -qq --no-install-recommends unzip sudo iproute2
       tmp="$(mktemp -d)"
       cd "$tmp"
-      curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+      untokened curl -sSfLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
       echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum --check --strict
       unzip -q terraform.zip terraform -d /usr/local/bin
-      # npm does not see the ID token: it is passed to Terraform only, in the script below
-      env -u ARKWARDEN_AWS_TOKEN npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+      untokened npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
       # As in the findings gate: the sandbox refuses root, so `akw` runs as the image's `node` user,
       # which owns the checkout and may use sudo to build the sandbox.
       echo 'node ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/arkwarden
@@ -196,7 +209,8 @@ arkwarden-plan-verdict:
     GIT_STRATEGY: none
   before_script:
     - rm -f arkwarden.env
-    - npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
+    # npm does not see the tokens: they reach `akw plan-verdict` only, in the script below.
+    - env -u ARKWARDEN_GITLAB_TOKEN -u CI_JOB_TOKEN npm install --global --ignore-scripts "@arkwarden/refactor@${ARKWARDEN_VERSION}"
   script:
     # $bundle_sha256 is the plan job's dotenv output. ARKWARDEN_GITLAB_TOKEN as for the gate.
     # `--allow-replace "<addresses>"` takes what you accept being destroyed or replaced.

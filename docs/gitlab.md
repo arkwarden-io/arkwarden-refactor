@@ -84,9 +84,13 @@ treated as a fork.
 
 1. Copy [`examples/gitlab-ci/findings-gate.gitlab-ci.yml`](../examples/gitlab-ci/findings-gate.gitlab-ci.yml)
    into the repository as `.gitlab-ci.yml`, or copy its job into yours. It pins exact versions of
-   Terraform, Trivy, Checkov and `@arkwarden/refactor`, and checks the downloads' SHA-256. Keep its
-   `rules:` in that file: a rule that only lives in an `include` does not start merge request
-   pipelines.
+   Terraform, Trivy, Checkov and `@arkwarden/refactor`. Terraform and Trivy are checked by SHA-256,
+   and Checkov and its dependencies are installed from a requirements file checked by SHA-256, with
+   every package's hash required (`pip install --require-hashes`, wheels only). That file is built
+   for Python 3.13, so the job runs on `node:24-trixie`. `@arkwarden/refactor` is pinned to an
+   exact version, not to a digest. The requirements URL and its digest move together when that file
+   changes. Keep its `rules:` in that file: a rule that only lives in an `include` does not start
+   merge request pipelines.
 2. Give the job a token that can post. GitLab's own job token (`CI_JOB_TOKEN`) cannot: it is
    read-only for merge request notes and cannot create them. So:
    - In the group, **Settings → Service accounts**, create a service account (free, uses no
@@ -102,7 +106,10 @@ treated as a fork.
    pipeline. Turn on **All threads must be resolved** too if you want an unresolved summary
    thread to block.
 
-The scanners never see the token: they run with an allow-listed environment that drops it.
+The scanners never see the token: they run with an allow-listed environment that drops it. The
+install steps do not see it either: GitLab puts every CI/CD variable in the job's environment, so
+`apt-get`, `curl`, `pip` and `npm` run under `env -u ARKWARDEN_GITLAB_TOKEN -u CI_JOB_TOKEN`, and only
+`akw` gets the tokens. Keep that when you copy the job.
 
 On a merge request pipeline, ArkWarden's own waivers (the `suppressions:` block in `.arkwarden.yml`
 and `#arkwarden:ignore` comments), the gate settings in `.arkwarden.yml` and the findings baseline
@@ -152,10 +159,10 @@ off until you set the CI/CD variable `ARKWARDEN_PLAN_VERDICT` to `true`. Neither
   `data "terraform_remote_state"`, a provider or module source, or touches the backend
   (`akw plan-preflight`, measured against `CI_MERGE_REQUEST_DIFF_BASE_SHA`). Then it plans every
   root (`akw plan-bundle`). Only the redacted bundle `arkwarden-plan-bundle.json` leaves the job
-  as an artifact, and its SHA-256 goes out as the dotenv variable `bundle_sha256`. npm runs with
-  the token removed from its environment. `plan-bundle` runs `terraform init` and `plan` in the
-  same sandbox as the findings gate's `validate`, and the sandbox refuses root, so the job does
-  what the gate does: it installs `sudo` and `iproute2`, gives the image's `node` user
+  as an artifact, and its SHA-256 goes out as the dotenv variable `bundle_sha256`. The installs and
+  downloads run with the ID token and the GitLab tokens removed from their environment.
+  `plan-bundle` runs `terraform init` and `plan` in the same sandbox as the findings gate's
+  `validate`, and the sandbox refuses root, so the job does what the gate does: it installs `sudo` and `iproute2`, gives the image's `node` user
   passwordless sudo, hands it the checkout, and runs both `akw` commands as `node`. The ID token
   file is chowned to `node` so the plan can read it. As root, Terraform does not run and the job
   fails.
