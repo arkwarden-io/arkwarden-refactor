@@ -137,6 +137,11 @@ The model is given the diff and the introduced findings, each with an id. Then:
 The wording, the dismissals and the judgements can differ between two runs on the same commit. The
 counts and the gate cannot.
 
+On a public repository, [`details`](configuration.md#what-a-run-shows-of-its-findings-details)
+decides which findings the review names. Not covered: what the agent writes itself, in the review
+body, its progress comment and its summary, is its own text and is not filtered. `details: counts`
+stops the inline comments.
+
 ## 3. Deterministic checks around the model
 
 | What | How |

@@ -407,6 +407,10 @@ review posts no inline comment, only a body that counts its comments. `full` nam
 fix pull request's own description, which says what that change fixes, is not changed by
 `details`.
 
+**Not covered: what the agent writes itself.** The review body, the progress comment and the
+summary the agent writes are its own text, and `details` does not filter them. `details: counts`
+stops the inline comments.
+
 The visibility comes from the event, or else from the repository as the run's token reads it; one
 neither states is treated as public.
 
