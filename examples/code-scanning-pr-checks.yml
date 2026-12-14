@@ -2,21 +2,31 @@
 # Security tab (Code Scanning), as inline PR annotations, and as a PR gate that
 # fails ONLY on NEW high/critical findings (never the pre-existing backlog).
 #
+# The scan is ArkWarden Scan (https://github.com/arkwarden-io/arkwarden-scan), the
+# scanner: Terraform fmt/validate, TFLint, Trivy and Checkov, with no model and no
+# API key. Its outputs have the same names as Refactor's (`findings-gate`,
+# `findings-sarif-path`, ...), and its SARIF keeps the same tool and rule ids, so
+# the Security-tab alerts carry over from a Refactor `mode: assess` workflow.
+# That workflow keeps working unchanged; switch when you want to.
+#
 # What you get:
 #   • Normalised SARIF uploaded to GitHub Code Scanning → findings in the Security
 #     tab + inline annotations on the PR's "Files changed" view.
-#   • The action itself also emits inline ::error/::warning annotations per finding.
+#   • The action also annotates the check: one ::error/::warning per finding on a
+#     private repository; on a public one, where anyone can read the check, it
+#     names the findings the PR introduced and counts the rest (`details: auto`;
+#     the SARIF upload carries the detail).
 #   • A gate step that fails the check on `findings-gate == fail` — i.e. a NEW
 #     high/critical finding relative to a committed `.arkwarden.baseline.json`.
 #     A messy first scan (no baseline yet) won't bury you: commit the baseline once
 #     (the findings-count/SARIF make the backlog visible) and the gate then tracks
 #     only what's newly introduced.
 #
-# ArkWarden NEVER merges or deploys — this gate is for HUMAN review, and the
-# ✗→✓ re-scan proof is the evidence, not a trigger.
+# ArkWarden NEVER merges or deploys — this gate is for HUMAN review. To have the
+# findings fixed as reviewable PRs, add ArkWarden Refactor (see remediate.yml).
 #
-# Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
-# in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
+# Copy into .github/workflows/. Every action below is SHA-pinned (version in the
+# trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
 name: arkwarden-code-scanning
 
@@ -25,7 +35,7 @@ on:
     paths: ["**/*.tf", "**/*.tfvars", "**/*.tf.json", "**/*.tfvars.json"]
 
 # Least-privilege GITHUB_TOKEN: read the code, write Code Scanning results, and
-# annotate the check. No contents:write / pull-requests:write — assess is read-only.
+# annotate the check. No contents:write / pull-requests:write — the scan is read-only.
 permissions:
   contents: read
   security-events: write # upload SARIF to Code Scanning
@@ -38,55 +48,25 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    # Read-only scan: assess opens no PRs, so it never needs the 90-min ceiling the
-    # PR-opening modes get. 30 min caps a wedged scan well above a normal run.
+    # Read-only scan: it opens no PRs, so it never needs the 90-min ceiling the
+    # PR-opening workflows get. 30 min caps a wedged scan well above a normal run.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2 # the Action fetches the base ref the diff scope needs
+          fetch-depth: 2 # the PR's merge commit and its base parent
           persist-credentials: false
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
-        with:
-          terraform_version: 1.17.3
-          terraform_wrapper: false
-      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-        with:
-          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-          cache: true
-      # checkov takes most of a minute to install; its environment is cached per
-      # version and Python, so the install runs only when either changes.
-      - id: python
-        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
-      - id: checkov-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.local/pipx/venvs/checkov
-            ~/.local/bin/checkov
-          key: checkov-3.3.22-asteval-1.0.10-${{ runner.os }}-py${{ steps.python.outputs.version }}
-      - if: steps.checkov-cache.outputs.cache-hit != 'true'
-        # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so raise it.
-        run: |
-          pipx install checkov==3.3.22
-          pipx runpip checkov install asteval==1.0.10
-
-      - name: Assess (read-only scan)
+      # ArkWarden Scan installs pinned, checksum-verified Terraform, TFLint, Trivy
+      # and Checkov itself, so the job needs no setup step for them.
+      - name: ArkWarden Scan (read-only, no model)
         id: arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.2
-        with:
-          mode: assess
-          scan_scope: diff # only the Terraform changed in this PR
-          push: disabled # assess never writes
-        env:
-          # BYOK — with no model key the run falls back to a free hosted model and your
-          # Terraform is sent to it.
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
+        uses: arkwarden-io/arkwarden-scan@54642c8251f8bf098ac2207db24f2df9d837f20361f8fb1c523c3c6cf430d8e2 # v0.1.0
 
       # Upload the normalised SARIF so findings land in the Security tab + as inline
       # annotations. `if: always()` so a failing gate later still publishes them.
+      # Keep `category: arkwarden`: with the same tool and rule ids, it is what lets
+      # the alerts of an earlier Refactor workflow carry over.
       - name: Upload SARIF to Code Scanning
         if: always() && steps.arkwarden.outputs.findings-sarif-path != ''
         continue-on-error: true # don't fail the gate if GitHub code scanning (GHAS) isn't enabled

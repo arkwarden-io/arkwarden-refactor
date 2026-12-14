@@ -4,6 +4,13 @@ ArkWarden can gate merge requests on GitLab.com with the read-only `assess` scor
 same scan the GitHub Action runs in `mode: assess`, run by the `akw` command from npm, with no
 model and no API key. It never writes to the repository.
 
+**Only need findings and the gate?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan)
+is the scanner, and it has its own GitLab CI template,
+[`templates/gitlab-ci.yml`](https://github.com/arkwarden-io/arkwarden-scan/blob/main/templates/gitlab-ci.yml),
+set up as its [`docs/gitlab.md`](https://github.com/arkwarden-io/arkwarden-scan/blob/main/docs/gitlab.md) says.
+It runs the same scanners to the same verdict, with no model either. The `akw assess` gate on
+this page keeps working unchanged.
+
 The gate has run end to end against a live GitLab.com project on its shared runners: a merge
 request with a public bucket failed the job, the fix passed it, and each run's summary thread
 replaced the last. The agent modes (remediate, review, refactor and the rest) still run on GitHub
