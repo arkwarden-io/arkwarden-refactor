@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { errorMessage } from "@arkwarden/core/errors";
 import { isTransientServerError, parseRetryAfter, retry } from "@arkwarden/core/retry";
 import type { ReviewBlock } from "@arkwarden/report-contract/contract";
@@ -585,6 +586,32 @@ export function buildReviewReportBody(review: ReviewBlock, model?: string) {
   };
 }
 
+/** The Cloud's `/report` limits: 4,000,000 bytes as sent (gzipped here), 16,000,000 once decompressed. */
+export const MAX_REPORT_BYTES = 4_000_000;
+export const MAX_REPORT_JSON_BYTES = 16_000_000;
+
+/**
+ * The `/report` request body: the JSON, gzipped. Throws, naming the size, when the JSON is over
+ * what the Cloud accepts decompressed or the gzip is over what it accepts as sent, so an over-size
+ * report is refused here in words rather than as a bare 413 from the host.
+ */
+export function encodeReportBody(body: unknown): Buffer {
+  const json = JSON.stringify(body);
+  const jsonBytes = Buffer.byteLength(json);
+  if (jsonBytes > MAX_REPORT_JSON_BYTES) {
+    throw new Error(
+      `the report is ${jsonBytes} bytes of JSON, against at most ${MAX_REPORT_JSON_BYTES} that ${PRODUCT_NAME} Cloud takes decompressed; nothing was sent`,
+    );
+  }
+  const gzipped = gzipSync(json);
+  if (gzipped.length > MAX_REPORT_BYTES) {
+    throw new Error(
+      `the report is ${gzipped.length} bytes gzipped, against at most ${MAX_REPORT_BYTES} that ${PRODUCT_NAME} Cloud takes; nothing was sent`,
+    );
+  }
+  return gzipped;
+}
+
 /**
  * Best-effort report of this run to ArkWarden Cloud. No-ops (silently) when:
  *   - `API_URL` unset — standalone BYOK; don't POST into the marketing host.
@@ -633,14 +660,30 @@ export async function reportToCloud(input: {
     // resend apart from a second, genuinely different report.
     const reportKey = randomUUID();
 
+    // Compressed once, here, and resent as-is on every attempt. The Cloud's host rejects a
+    // request body over 4.5 MB before the route runs, and a report for a large estate is
+    // well past that as plain JSON; gzip brings it back far under. Refusing an over-size
+    // body HERE, naming the size, beats a bare 413 from the edge that says nothing useful.
+    let payload: Buffer;
+    try {
+      payload = encodeReportBody(body);
+    } catch (error) {
+      log.error(`cloud report not sent: ${errorMessage(error)}`);
+      return;
+    }
+
     const response = await retry(
       async () => {
         const r = await cloudRequest({
           path: `/api/repo/${input.repo.owner}/${input.repo.name}/report`,
           method: "POST",
           credential,
-          headers: { "idempotency-key": reportKey },
-          json: body,
+          headers: {
+            "idempotency-key": reportKey,
+            "content-type": "application/json",
+            "content-encoding": "gzip",
+          },
+          body: payload,
         });
         // A 4xx is the server's considered verdict — a rejected enum, an expired
         // token, a plan gate. Retrying it just repeats the same answer more slowly,
@@ -691,6 +734,12 @@ export async function reportToCloud(input: {
         log.warning(
           `cloud report rejected (409): the idempotency key was already used by another repository, so nothing was ingested. ` +
             `This is not retried; re-run the job. Cloud said: ${detail}`,
+        );
+        return;
+      }
+      if (response.status === 413) {
+        log.error(
+          `cloud report rejected (413): the request was too large for ${PRODUCT_NAME} Cloud (${payload.length} bytes gzipped), so nothing was ingested. Cloud said: ${detail}`,
         );
         return;
       }
