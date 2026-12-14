@@ -305,8 +305,10 @@ async function postThroughSeam(input: {
   const previous = (await client.listThreads(pr)).filter(
     (thread) => thread.state === "open" && thread.properties[VERDICT_PROPERTY] !== undefined,
   );
+  // a thread is found by its property, so the HTML marker only shows: GitLab and Azure DevOps
+  // render it as text, or GitLab makes it inert, so it is left out of the body
   const created = await client.createThread(pr, {
-    body: input.markdown,
+    body: input.markdown.replace(`${VERDICT_MARKER}\n`, ""),
     properties: { [VERDICT_PROPERTY]: verdict.sha },
   });
   // the same rule as on GitHub; a host whose pull requests carry no labels gets none

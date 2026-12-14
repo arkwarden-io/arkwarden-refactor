@@ -424,7 +424,9 @@ describe("plan-verdict --report-to (through the host seam)", () => {
       commitSha: SHA,
     });
     const [, thread] = d.client.createThread.mock.calls[0] as unknown as [number, NewThread];
-    expect(thread.body).toContain("arkwarden-plan-verdict");
+    // the property finds the thread, so the HTML marker is not shown as text
+    expect(thread.body).not.toContain("arkwarden-plan-verdict");
+    expect(thread.body).toMatch(/^### Plan verdict: fail/);
     expect(thread.properties).toEqual({ [VERDICT_PROPERTY]: SHA });
     expect(d.client.setThreadResolved.mock.calls).toEqual([[7, 11, true]]);
     expect(d.client.setStatus.mock.invocationCallOrder[0]).toBeLessThan(
