@@ -61,7 +61,7 @@ jobs:
       # and Checkov itself, so the job needs no setup step for them.
       - name: ArkWarden Scan (read-only, no model)
         id: arkwarden
-        uses: arkwarden-io/arkwarden-scan@54642c8251f8bf098ac2207db24f2df9d837f20361f8fb1c523c3c6cf430d8e2 # v0.1.0
+        uses: arkwarden-io/arkwarden-scan@05ce269389cbafadab8b3c3a6b22c0ef6ddcbaf9def821abd8faa8b3a578a6a5 # v0.1.3
 
       # Upload the normalised SARIF so findings land in the Security tab + as inline
       # annotations. `if: always()` so a failing gate later still publishes them.
