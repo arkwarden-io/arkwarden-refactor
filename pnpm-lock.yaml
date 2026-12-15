@@ -36,8 +36,8 @@ importers:
         specifier: ^0.3.1
         version: 0.3.1
       '@arkwarden/core':
-        specifier: ^0.3.1
-        version: 0.3.1
+        specifier: ^0.3.4
+        version: 0.3.4
       '@arkwarden/crosswalk':
         specifier: ^0.2.1
         version: 0.2.1
@@ -273,8 +273,8 @@ packages:
     resolution: {integrity: sha512-YTSZk1X4FaMwIl5EIK1jfM7mab9swJlQhJ331k9mDdIS1cfVGkgrEKvh/QT9Re9dFO/KR0cM5s89xjQcz1maSQ==}
     engines: {node: '>=24'}
 
-  '@arkwarden/core@0.3.1':
-    resolution: {integrity: sha512-bwo0GjW5D2gUP4p1NWMIkp0n66I0/3qn0KKhwC66P3LYktWxKhijK4QwQdYjjdrfEYUKWax+hnlGr98Kl1dLqw==}
+  '@arkwarden/core@0.3.4':
+    resolution: {integrity: sha512-7N67wnDaTLfgmnwjg0ge0b+BrvtBuMZhzXVdxbNIqmyeJO61qhotkC1N0Z8tlzUPQYy/Ev6ceyM2yDgH+PEgjQ==}
     engines: {node: '>=24'}
 
   '@arkwarden/crosswalk@0.2.1':
@@ -3190,14 +3190,14 @@ snapshots:
 
   '@arkwarden/attest@0.3.1':
     dependencies:
-      '@arkwarden/core': 0.3.1
+      '@arkwarden/core': 0.3.4
 
   '@arkwarden/ci@0.3.1':
     dependencies:
-      '@arkwarden/core': 0.3.1
+      '@arkwarden/core': 0.3.4
       '@arkwarden/sandbox': 0.3.1
 
-  '@arkwarden/core@0.3.1':
+  '@arkwarden/core@0.3.4':
     dependencies:
       semver: 7.8.6
 
@@ -3220,7 +3220,7 @@ snapshots:
 
   '@arkwarden/sandbox@0.3.1':
     dependencies:
-      '@arkwarden/core': 0.3.1
+      '@arkwarden/core': 0.3.4
 
   '@babel/code-frame@8.0.6':
     dependencies:

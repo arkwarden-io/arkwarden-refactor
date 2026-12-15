@@ -101,7 +101,7 @@
     "@anthropic-ai/claude-code": "2.1.334",
     "@arkwarden/attest": "^0.3.1",
     "@arkwarden/ci": "^0.3.1",
-    "@arkwarden/core": "^0.3.1",
+    "@arkwarden/core": "^0.3.4",
     "@arkwarden/crosswalk": "^0.2.1",
     "@arkwarden/models": "^0.2.4",
     "@arkwarden/nomenclature": "^0.1.6",
