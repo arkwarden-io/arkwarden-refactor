@@ -1,9 +1,9 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { REDACTED } from "@arkwarden/core/planRedact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runRedactPlanCli } from "#app/commands/redactPlan";
-import { REDACTED } from "#app/scan/index";
 
 const SECRET = "canary-cli-secret";
 const PLAN = {

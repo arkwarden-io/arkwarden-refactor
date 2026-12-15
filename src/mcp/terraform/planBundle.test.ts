@@ -2,6 +2,7 @@
  * `terraform/planBundle.ts` — the redacted plans one credentials job hands to the jobs that hold none.
  */
 
+import { REDACTED } from "@arkwarden/core/planRedact";
 import { describe, expect, it } from "vitest";
 import {
   buildPlanBundle,
@@ -10,7 +11,6 @@ import {
   parsePlanBundle,
   serializePlanBundle,
 } from "#app/mcp/terraform/planBundle";
-import { REDACTED } from "#app/scan/index";
 
 const SHA = "a".repeat(40);
 const FINGERPRINT = "b".repeat(64);

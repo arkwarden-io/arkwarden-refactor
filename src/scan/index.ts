@@ -191,7 +191,6 @@ export {
   PlanDocument,
   summarizeActionInvocations,
 } from "#app/mcp/terraform/planDrift";
-export { REDACTED, redactPlanJson } from "#app/mcp/terraform/planRedact";
 export {
   isProwlerOcsf,
   isUnterminatedJsonArray,

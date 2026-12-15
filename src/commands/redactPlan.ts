@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { errorMessage } from "@arkwarden/core/errors";
+import { redactPlanJson } from "@arkwarden/core/planRedact";
 import arg from "arg";
-import { redactPlanJson } from "#app/scan/index";
 
 /**
  * `arkwarden-refactor redact-plan <plan.json> --out <redacted.json>` — the one step
@@ -9,7 +9,7 @@ import { redactPlanJson } from "#app/scan/index";
  * credentials. Run it in the job that holds them; hand only its output on.
  *
  * It reads a `terraform show -json` document, removes every sensitive value (see
- * `planRedact`), and writes the result. It prints nothing taken from the input,
+ * `@arkwarden/core/planRedact`), and writes the result. It prints nothing taken from the input,
  * and on any failure it writes no output file and exits non-zero, so a workflow
  * that uploads the output fails instead of uploading an unredacted plan.
  */
