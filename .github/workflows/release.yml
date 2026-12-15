@@ -17,9 +17,8 @@ run-name: "Release · ${{ github.ref_name }}"
 #                        the tarball over as a checksummed artifact to `publish`
 #                        (no install, no build; the only job with OIDC), which
 #                        attests provenance, publishes to npm via OIDC
-#                        trusted publishing (a bootstrap NPM_TOKEN is used only for
-#                        the very first publish — see SECURITY note on the publish
-#                        step), attaches the SBOM to the Release and
+#                        trusted publishing (no npm token; see the SECURITY note
+#                        on the publish step), attaches the SBOM to the Release and
 #                        moves the vN / vN.M float tags that consumers pin to.
 #
 # Steps 2 and 3 are no-ops on ordinary pushes: they are `if:`-gated on
@@ -256,8 +255,7 @@ jobs:
         needs.release-please.outputs.release_created == 'true' ||
         github.event_name == 'workflow_dispatch'
       )
-    # Protected environment: main only. NPM_TOKEN (first publish only) lives here,
-    # and the npm trusted publisher requires this environment.
+    # Protected environment: main only. The npm trusted publisher requires it.
     environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -338,16 +336,10 @@ jobs:
             release-out/arkwarden.cdx.json.sig.json
       # SECURITY: npm authenticates via OIDC trusted publishing — the runner mints a
       # short-lived, workflow-scoped id-token that npm exchanges for a publish grant,
-      # so this repo holds no long-lived npm credential to leak or rotate. The one
-      # exception is a one-time bootstrap token on the main-only `npm` environment,
-      # used only for the very first publish (trusted publishers can only be added to
-      # an existing package); it must be deleted afterwards.
+      # so this repo holds no long-lived npm credential to leak or rotate.
       #
-      # Do not "helpfully" set `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` on a step:
-      # an EMPTY string is still a value, and npm will try to use it instead of
-      # falling back to OIDC. The variable must be entirely unset unless the token
-      # exists, which is why the "Use NPM_TOKEN when it is set" step below writes it
-      # conditionally.
+      # Do not set `NODE_AUTH_TOKEN` on a step: even an EMPTY string is a value,
+      # and npm would try to use it instead of OIDC.
       #
       # Split on repo visibility for the same reason as the attestation step
       # above: npm has not supported provenance from a PRIVATE source repository
@@ -359,24 +351,6 @@ jobs:
       # generates provenance automatically) but is passed explicitly so a publish
       # that CANNOT produce provenance fails loudly instead of silently shipping
       # an unattested tarball.
-      # BOOTSTRAP ONLY. A trusted publisher can only be configured on a package that
-      # already exists, so the very first publish needs a token. When the NPM_TOKEN
-      # secret is set it is used; when it is unset or empty NODE_AUTH_TOKEN is left
-      # alone and npm authenticates through OIDC. It has to be written conditionally:
-      # an EMPTY NODE_AUTH_TOKEN is still a value, and npm would use it instead of
-      # falling back to OIDC. Delete the secret once the trusted publisher is set up.
-      - name: Use NPM_TOKEN when it is set
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "::add-mask::$NPM_TOKEN"
-            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
-            echo "Publishing with NPM_TOKEN (bootstrap)"
-          else
-            echo "NPM_TOKEN is not set: publishing through OIDC trusted publishing"
-          fi
       # Recovery idempotency: when the workflow_dispatch lever re-runs a
       # PARTIALLY-published release (npm succeeded, a later step failed — the
       # float-tag move has done exactly that), a republish would fail the job
