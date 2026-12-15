@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.8](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.7...v0.2.8) (2026-12-15)
+
+
+### Refactoring
+
+* **terraform:** use the shared plan redaction from @arkwarden/core ([#158](https://github.com/arkwarden-io/arkwarden-refactor/issues/158)) ([f940e65](https://github.com/arkwarden-io/arkwarden-refactor/commit/f940e65f36d8f3ecef17b585269634780eaf6422241d459ebd853b9fd8c50dd6))
+
+
+### Documentation
+
+* **examples:** pin ArkWarden Scan v0.1.3 in the code-scanning example ([#161](https://github.com/arkwarden-io/arkwarden-refactor/issues/161)) ([74a8e3e](https://github.com/arkwarden-io/arkwarden-refactor/commit/74a8e3ed1e24df3640238d864d027e3be58d9ed1eb4576cac5a49877c2783219))
+
+
+### Build & Dependencies
+
+* **deps-dev:** bump @anthropic-ai/claude-code from 2.1.334 to 2.1.339 ([#146](https://github.com/arkwarden-io/arkwarden-refactor/issues/146)) ([b53b9b3](https://github.com/arkwarden-io/arkwarden-refactor/commit/b53b9b3703fc62f57374b408755a1e61770ba55a27ecf35ecf279791b438339a))
+* **deps-dev:** bump the npm-minor-patch group across 1 directory with 7 updates ([#160](https://github.com/arkwarden-io/arkwarden-refactor/issues/160)) ([a495bc3](https://github.com/arkwarden-io/arkwarden-refactor/commit/a495bc3ec54ec99ed2869eb7a5d358252bc8764b17f21156defd3e67f7ee936e))
+* **deps:** bump ubuntu from `d66b366` to `a8417de` ([#143](https://github.com/arkwarden-io/arkwarden-refactor/issues/143)) ([926734a](https://github.com/arkwarden-io/arkwarden-refactor/commit/926734a028cad20dcdfae45873b6be617c2353ea9ac8bfc1b4efc2594dda906a))
+
 ## [0.2.7](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.6...v0.2.7) (2026-12-14)
 
 
