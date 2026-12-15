@@ -179,26 +179,17 @@ describe("release.yml provenance chain", () => {
     );
   });
 
-  it("uses a long-lived npm credential only as the conditional bootstrap token", () => {
-    // An empty NODE_AUTH_TOKEN is still a value, and npm prefers it over OIDC, so a
-    // step-level `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` silently breaks trusted
-    // publishing once the secret is gone. The only allowed form is the one step that
-    // writes it to GITHUB_ENV when the secret is non-empty. Comment lines are excluded
-    // on purpose: the workflow NAMES both variables in comments telling the next person
-    // not to add them back, and a guard that fired on its own warning would be deleted
-    // rather than obeyed.
-    expect(executableLines).not.toMatch(/NODE_AUTH_TOKEN\s*:/);
-    const tokenRefs = executableLines.match(/secrets\.NPM_TOKEN/g) ?? [];
-    expect(tokenRefs).toHaveLength(1);
-    expect(executableLines).toMatch(/NPM_TOKEN:\s*\$\{\{\s*secrets\.NPM_TOKEN\s*\}\}/);
-    expect(executableLines).toMatch(
-      /if \[ -n "\$NPM_TOKEN" \]; then[\s\S]{0,120}echo "NODE_AUTH_TOKEN=\$NPM_TOKEN" >> "\$GITHUB_ENV"/,
-    );
+  it("publishes through OIDC with no long-lived npm credential", () => {
+    // Every publish authenticates through the trusted publisher. A token in reach
+    // would take over from OIDC: even an empty NODE_AUTH_TOKEN is a value npm uses.
+    // Comment lines are excluded on purpose: the workflow NAMES the variable in a
+    // comment telling the next person not to add it back.
+    expect(executableLines).not.toMatch(/NODE_AUTH_TOKEN/);
+    expect(executableLines).not.toMatch(/NPM_TOKEN/);
   });
 
   it("publishes only from main, through the protected npm environment", () => {
-    // The bootstrap token and the npm trusted publisher both live behind the `npm`
-    // environment, whose deployment branches are limited to main; the job condition
+    // The npm trusted publisher requires the `npm` environment, whose deployment branches are limited to main; the job condition
     // keeps the recovery dispatch on main as well.
     const publish = executableLines.slice(executableLines.indexOf("\n  publish:"));
     expect(publish).toMatch(/\n\s+environment:\s*npm\b/);
