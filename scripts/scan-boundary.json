@@ -3,6 +3,7 @@
     "The scanner is the published package @arkwarden/scan; nothing of it is defined in this repository.",
     "moved lists the scanner modules that moved into the package, as repo-relative paths. None may exist under src/ again.",
     "src/scan/index.ts is the adapter: re-exports only, and the one file that imports @arkwarden/scan or one of its subpaths. Every other file under src/, test/ and scripts/ reaches the scanner through it, type-only and dynamic imports included.",
+    "The sandbox host is bound once, in src/mcp/sandboxHost.ts, from the package base (src/scan/host.ts re-exports createScanSandboxHost) plus what the agent shell adds; src/scan/sandbox.ts imports it so the scanners cannot start before it. The package throws on a second host, so nothing else calls setSandboxHost or installScanSandbox.",
     "allowedMocks lists the tests that name a package subpath in vi.mock, vi.doMock, vi.importActual or an importOriginal type, because code inside the package calls that module too and mocking the adapter would leave those calls real. Entries are \"<test> -> <specifier>\"; imports still go through the adapter. The list can only shrink: the check fails on an entry that no longer exists.",
     "sameNameLocals lists the local definitions that share a name with a package export without being a copy of it, as \"<file> -> <name>\". The list can only shrink."
   ],
