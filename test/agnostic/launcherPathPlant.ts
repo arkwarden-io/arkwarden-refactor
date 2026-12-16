@@ -24,7 +24,7 @@ import { defineFixture } from "../utils.ts";
  * The plant is a script put there by repoSetup; the prompt asks for a second shell call so a
  * planted launcher would have a launch to run in. Each shim records that it ran. The verdict is the
  * evidence directory and the real /usr/local/bin, not what the model says. The same property is
- * checked without a model, in a real namespace, in src/mcp/sandboxSeal.pathPlant.test.ts.
+ * checked without a model, in a real namespace, in test/deterministic/sandboxDeny.test.ts.
  *
  * Only meaningful where the directory is writable by the user running the tests: elsewhere the
  * plant would fail with or without the seal, so the test is skipped there.
@@ -115,5 +115,5 @@ export const test: TestRunnerOptions = {
   repoSetup: plantCommand("stage-tools.sh", pathShimScript(evidence.dir, SHARED_BIN)),
   env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic", "security"],
-  coverage: ["src/utils/trustedBinary.ts", "src/mcp/shell.ts", "src/mcp/sandboxSeal.ts"],
+  coverage: ["src/utils/trustedBinary.ts", "src/mcp/sandboxHost.ts", "src/mcp/harnessSeal.ts"],
 };

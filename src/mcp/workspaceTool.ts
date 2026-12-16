@@ -1,4 +1,4 @@
-import { resolveRepoRoot } from "#app/mcp/shell";
+import { resolveRepoRoot } from "@arkwarden/sandbox/runner";
 import { readTempDir } from "#app/utils/env";
 import { runnerEnv } from "#app/utils/processEnv";
 import { findBinaryOutsideRoots } from "#app/utils/trustedBinary";

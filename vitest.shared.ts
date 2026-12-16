@@ -17,6 +17,19 @@ export const baseTest = {
   environment: "node",
   globalSetup: ["./vitest.global-setup.ts"],
   setupFiles: ["./vitest.setup.ts"],
+  // The namespace runner and what it is made of (`@arkwarden/sandbox`: runner, seal, network, egress
+  // proxy, host, home, shell environment, credential cover) are run as source, as the code they
+  // replaced was: `vi.resetModules` then gives each test a runner with fresh state (the sandbox
+  // method and repo root it caches, the network policy and proxy, the installed host), and
+  // `vi.mock("node:child_process")` reaches the processes the runner starts. An externalised
+  // module keeps its state for the whole file. The rest of the package stays external.
+  server: {
+    deps: {
+      inline: [
+        /@arkwarden\/sandbox\/dist\/(allowList|egressProxy|gitExec|home|host|network|runner|seal|shell|shellEnv|trustedBinary|workspaceCredentials)\.js/,
+      ],
+    },
+  },
 } satisfies TestConfig;
 
 /**

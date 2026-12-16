@@ -54,8 +54,8 @@ importers:
         specifier: ^0.2.2
         version: 0.2.2
       '@arkwarden/sandbox':
-        specifier: ^0.3.1
-        version: 0.3.1
+        specifier: ^0.3.4
+        version: 0.3.4
       '@biomejs/biome':
         specifier: 2.6.10
         version: 2.6.10
@@ -305,8 +305,8 @@ packages:
     resolution: {integrity: sha512-hl0SqfEI0R6eDWbSbEN3TH/mIrSQc/bckHgh+OEcY5HIdCRiPsk43KkqMhrVpJT11fYLFHF9DaLp1j+c+ts8Eg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.3.1':
-    resolution: {integrity: sha512-V4C1shLh/yqH0lJZ023GpEw7GrUckw6vgE74y3w0i/OkX5FLajAAnBcGZDxoyEz2Ap/sCs6Q/zrlsIVB5mLFhw==}
+  '@arkwarden/sandbox@0.3.4':
+    resolution: {integrity: sha512-4qKfK0qSSKXjCdM/YRELvvDhrCTmgIMo1Y8Nybqr1UWZ5NWVPUTSnbOB1J1wlpo13r1yiYWIFDJFXq4qDH01zA==}
     engines: {node: '>=24'}
 
   '@babel/code-frame@8.0.6':
@@ -3201,7 +3201,7 @@ snapshots:
   '@arkwarden/ci@0.3.1':
     dependencies:
       '@arkwarden/core': 0.3.4
-      '@arkwarden/sandbox': 0.3.1
+      '@arkwarden/sandbox': 0.3.4
 
   '@arkwarden/core@0.3.4':
     dependencies:
@@ -3224,7 +3224,7 @@ snapshots:
 
   '@arkwarden/report-contract@0.2.3': {}
 
-  '@arkwarden/sandbox@0.3.1':
+  '@arkwarden/sandbox@0.3.4':
     dependencies:
       '@arkwarden/core': 0.3.4
 

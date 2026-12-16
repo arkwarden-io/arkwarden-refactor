@@ -21,8 +21,8 @@ const cp = vi.hoisted(() => ({ spawn: vi.fn(), spawnSync: vi.fn() }));
 /** every egress proxy the run started: its socket and the hosts it allows. */
 const proxies = vi.hoisted(() => [] as Array<{ socketPath: string; hosts: readonly string[] }>);
 
-vi.mock("#app/mcp/shellEgressProxy", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/shellEgressProxy")>();
+vi.mock("@arkwarden/sandbox/egressProxy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/egressProxy")>();
   return {
     ...actual,
     startEgressProxy: (opts: Parameters<typeof actual.startEgressProxy>[0]) => {
@@ -38,8 +38,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 
 // every sandbox program is "found" in /usr/bin: these tests are about the command line
-vi.mock("#app/utils/trustedBinary", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/trustedBinary")>();
+vi.mock("@arkwarden/sandbox/trustedBinary", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/trustedBinary")>();
   return { ...actual, trustedBinary: (name: string) => `/usr/bin/${name}` };
 });
 
@@ -58,7 +58,7 @@ class FakeProc extends EventEmitter {
 
 async function load() {
   vi.resetModules();
-  const network = await import("#app/mcp/shellNetwork");
+  const network = await import("@arkwarden/sandbox/network");
   const subprocess = await import("#app/mcp/terraform/subprocess");
   const sandbox = await import("#app/mcp/terraform/tfSandbox");
   const egress = await import("#app/mcp/terraform/scannerEgress");
@@ -261,7 +261,7 @@ describe("the GitHub hosts of init and plan", () => {
   it("gives plan no GitHub host even one the repo allow-listed", async () => {
     probes({ unshare: 0, netns: 0 });
     const { network, subprocess } = await load();
-    const { resolveShellNetwork } = await import("#app/mcp/shellNetworkPolicy");
+    const { resolveShellNetwork } = await import("#app/mcp/allowListDefaults");
     network.configureShellNetwork(
       resolveShellNetwork("api.github.com, artifacts.corp.example.com", undefined).policy,
     );
@@ -341,7 +341,7 @@ describe("the GitHub hosts of init and plan", () => {
   it("gives the agent's shell github.com and pypi.org when the workflow restored them", async () => {
     probes({ unshare: 0, netns: 0 });
     const { network, sandbox } = await load();
-    const { resolveShellNetwork } = await import("#app/mcp/shellNetworkPolicy");
+    const { resolveShellNetwork } = await import("#app/mcp/allowListDefaults");
     network.configureShellNetwork(
       resolveShellNetwork(undefined, undefined, "github.com, pypi.org").policy,
     );
@@ -355,7 +355,7 @@ describe("the GitHub hosts of init and plan", () => {
   it("keeps a GitHub host the repo itself allow-listed", async () => {
     probes({ unshare: 0, netns: 0 });
     const { network, subprocess } = await load();
-    const { resolveShellNetwork } = await import("#app/mcp/shellNetworkPolicy");
+    const { resolveShellNetwork } = await import("#app/mcp/allowListDefaults");
     network.configureShellNetwork(resolveShellNetwork("api.github.com", undefined).policy);
     finishNext("ok");
     await subprocess.runTfAsync(["init"], root('resource "null_resource" "x" {}\n'));

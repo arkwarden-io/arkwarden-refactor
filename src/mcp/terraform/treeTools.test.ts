@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: string[]; network: string }[],
 }));
 
-vi.mock("#app/mcp/shell", () => ({ sandboxMode: () => state.mode }));
+vi.mock("@arkwarden/sandbox/runner", () => ({ sandboxMode: () => state.mode }));
 vi.mock("#app/mcp/terraform/tfSandbox", () => ({
   runToolSandboxed: async (
     cmd: string,

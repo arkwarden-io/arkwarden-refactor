@@ -1,7 +1,8 @@
 import { isAbsolute, sep } from "node:path";
 import { packageManagerBinDir } from "@arkwarden/core/packageManager";
-import { actionRootDirs, configSealPaths, within } from "#app/mcp/sandboxSeal";
-import { resolveRepoRoot } from "#app/mcp/shell";
+import { resolveRepoRoot } from "@arkwarden/sandbox/runner";
+import { actionRootDirs, within } from "@arkwarden/sandbox/seal";
+import { configSealPaths } from "#app/mcp/harnessSeal";
 import { runnerEnv } from "#app/utils/processEnv";
 
 /**

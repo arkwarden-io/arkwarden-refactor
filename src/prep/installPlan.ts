@@ -1,4 +1,4 @@
-import type { SandboxMethod } from "#app/mcp/shell";
+import type { SandboxMethod } from "@arkwarden/sandbox/runner";
 import type { PrepResult } from "#app/prep/types";
 
 /**

@@ -16,8 +16,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 // `resolveRepoRoot` caches its first answer for the process, so the suites that
 // stage a reviewed checkout under GITHUB_WORKSPACE would see whichever one ran
 // first (and was since deleted). Read the variable on every call instead.
-vi.mock("#app/mcp/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/shell")>();
+vi.mock("@arkwarden/sandbox/runner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/runner")>();
   return {
     ...actual,
     resolveRepoRoot: () => process.env.GITHUB_WORKSPACE || actual.resolveRepoRoot(),

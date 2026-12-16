@@ -1,6 +1,7 @@
 import { posix } from "node:path";
+import type { ShellNetworkPolicy } from "@arkwarden/sandbox/allowList";
+import { GITHUB_SHELL_NETWORK_HOSTS } from "#app/mcp/allowListDefaults";
 import { parseModuleBlocks, splitModuleSource } from "#app/mcp/modules";
-import { GITHUB_SHELL_NETWORK_HOSTS, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import { matchBraceBody } from "#app/mcp/terraform/hcl";
 import { configFilesIn, localModuleClosure } from "#app/mcp/terraform/localModules";
 import { TreeSnapshot } from "#app/mcp/treeSnapshot";

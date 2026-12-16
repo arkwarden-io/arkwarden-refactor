@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { mkdirWithin, writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { mkdirWithin, writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 
 /** the directory every emit tool writes to by default, repo-relative. */

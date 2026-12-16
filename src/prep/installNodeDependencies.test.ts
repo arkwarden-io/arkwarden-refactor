@@ -38,7 +38,7 @@ vi.mock("#app/prep/yarnVersion", () => ({
 }));
 
 const runSandboxedMock = vi.hoisted(() => vi.fn());
-vi.mock("#app/mcp/shell", () => ({ runSandboxed: runSandboxedMock }));
+vi.mock("@arkwarden/sandbox/runner", () => ({ runSandboxed: runSandboxedMock }));
 
 vi.mock("@arkwarden/sandbox/subprocess", () => ({
   spawn: vi.fn(),

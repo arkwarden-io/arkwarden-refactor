@@ -2,12 +2,13 @@ import { isAbsolute, resolve } from "node:path";
 import * as core from "@actions/core";
 import { inspectRunCostQuota } from "@arkwarden/models/costQuota";
 import { inspectRunTokenQuota } from "@arkwarden/models/tokenQuota";
+import type { ShellNetworkPolicy } from "@arkwarden/sandbox/allowList";
 import { validateGlob } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
 import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
-import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
+import { resolveShellNetwork } from "#app/mcp/allowListDefaults";
 import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,

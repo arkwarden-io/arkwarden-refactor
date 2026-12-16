@@ -59,7 +59,10 @@ Three consequences: (1) `#app/utils/log` calls `setLogger()` at import time, whi
 package output reach the job log — don't remove it, and don't add `"sideEffects": false` (esbuild
 would drop it and `src/utils/redact.ts`'s `registerTokenPrefix` call, leaking `akw_` tokens in
 cleartext). (2) `src/entry.ts` / `src/entryPost.ts` run via `node entry.ts` with NO node_modules, so
-their transitive graph must stay free of `@arkwarden/*` — `pnpm check:entrypoints` enforces it.
+their transitive graph must stay free of `@arkwarden/*` — `pnpm check:entrypoints` enforces it, and
+also that no file named like one of the sandbox runner's (`shell.ts`, `sandboxSeal.ts`, `shellNetwork*.ts`,
+`shellEgressProxy.ts`, `shellEnv.ts`, `shellHome.ts`, `workspaceCredentials.ts`) comes back under `src/`:
+the runner is `@arkwarden/sandbox`, and `src/mcp/sandboxHost.ts` is the one place this Action binds it.
 (3) The packages install from **public npm** (`@arkwarden/*`) as ordinary `^0.1.x` ranges, with no
 registry auth locally or in CI. The sibling checkout is NOT needed to install or build. To
 develop against unreleased package changes, temporarily flip a specifier back to
@@ -116,8 +119,10 @@ develop against unreleased package changes, temporarily flip a specifier back to
   After a release, `pnpm docs:ui-inputs` also moves the UI's `ACTION_REF` pin to the
   new tag's commit (see `docs/RELEASING.md`).
 
-**Mutation testing.** Both configs cover the same forty-four security-critical source
-files (forty `mutate` entries; the guardrails glob is five files). The first forty-four-file run is
+**Mutation testing.** Both configs cover the same thirty-nine security-critical source
+files (thirty-five `mutate` entries; the guardrails glob is five files). The sandbox files that were
+among them (the runner, its network, egress proxy and credential cover) moved to `@arkwarden/sandbox`,
+which mutates them. The first forty-four-file run, before that move, is
 unmeasured: the thirty-one files before it were ≈7 500 mutants, and `mutation.yml`'s timeout was raised for the growth. `tsconfigFile` names a file that does not exist in both, because Stryker's
 tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
 `vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;

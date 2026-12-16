@@ -29,12 +29,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "@actions/core";
+import { writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import {
   buildSarifReport,
@@ -88,7 +88,7 @@ vi.mock("#app/scan/index", async (importOriginal) => ({
   buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
-vi.mock("#app/mcp/sandboxSeal", () => ({ writeHarnessFile: vi.fn() }));
+vi.mock("@arkwarden/sandbox/seal", () => ({ writeHarnessFile: vi.fn() }));
 vi.mock("@actions/core", () => ({
   setOutput: vi.fn(),
   error: vi.fn(),
@@ -635,7 +635,7 @@ describe("finalizeSuccessRun — findings outputs", () => {
       outside = mkdtempSync(join(tmpdir(), "arkwarden-gate-outside-"));
       vi.stubEnv("GITHUB_WORKSPACE", workspace);
       const actual =
-        await vi.importActual<typeof import("#app/mcp/sandboxSeal")>("#app/mcp/sandboxSeal");
+        await vi.importActual<typeof import("@arkwarden/sandbox/seal")>("@arkwarden/sandbox/seal");
       vi.mocked(writeHarnessFile).mockImplementation(actual.writeHarnessFile);
     });
 

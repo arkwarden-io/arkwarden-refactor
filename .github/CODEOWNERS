@@ -13,7 +13,8 @@
 /src/mcp/guardrails.ts  @IgnatG
 /src/mcp/guardrails/  @IgnatG
 /src/mcp/policy.ts      @IgnatG
-/src/mcp/shell.ts       @IgnatG
+/src/mcp/sandboxHost.ts @IgnatG
+/src/mcp/harnessSeal.ts  @IgnatG
 /src/mcp/git.ts         @IgnatG
 /src/agents/*Gate*.ts   @IgnatG
 /src/utils/github/token.ts       @IgnatG

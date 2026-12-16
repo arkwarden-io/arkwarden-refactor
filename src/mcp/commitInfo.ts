@@ -1,8 +1,8 @@
+import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { formatFilesWithLineNumbers } from "#app/mcp/checkout";
 import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
-import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";

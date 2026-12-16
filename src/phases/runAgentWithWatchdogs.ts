@@ -268,7 +268,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     // ARKWARDEN_DATA_DIR (/var/lib/arkwarden) holds codex auth.json + any
     // future arkwarden-managed on-disk secrets. bash via MCP tmpfs-overlays
     // it; agent native FS tools deny it via the same secretDenyPaths plumbing
-    // used for vertex creds. see FS_MOUNTS in src/mcp/shell.ts.
+    // used for vertex creds. see FS_MOUNTS in `@arkwarden/sandbox/runner`.
     secretDenyPaths: [
       ARKWARDEN_DATA_DIR,
       ...(params.vertexCredentials ? [params.vertexCredentials.secretDir] : []),

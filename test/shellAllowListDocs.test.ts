@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SHELL_NETWORK_HOSTS,
   WITHHELD_SHELL_NETWORK_HOSTS,
-} from "#app/mcp/shellNetworkPolicy";
+} from "#app/mcp/allowListDefaults";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 

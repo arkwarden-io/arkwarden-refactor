@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
+import { writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import {
   buildModuleReadme,

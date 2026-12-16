@@ -1,4 +1,4 @@
-import { sandboxMode } from "#app/mcp/shell";
+import { sandboxMode } from "@arkwarden/sandbox/runner";
 import { noteScannerExposed } from "#app/mcp/terraform/scannerNetns";
 import { processSlot, type RunResult } from "#app/mcp/terraform/subprocess";
 import { runTerraformSandboxedSync, runToolSandboxed } from "#app/mcp/terraform/tfSandbox";

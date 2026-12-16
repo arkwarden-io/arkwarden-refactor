@@ -3,7 +3,9 @@ import { Timer } from "@arkwarden/core/timer";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { bindTriggeringPull } from "#app/mcp/scope";
-import { configureShellNetwork } from "#app/mcp/shellNetwork";
+// installs the sandbox host and its default allow-list, which the payload's policy replaces below
+import "#app/mcp/sandboxHost";
+import { configureShellNetwork } from "@arkwarden/sandbox/network";
 import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
 import {
   configureTerraformSandbox,

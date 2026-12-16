@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { getSandboxMethod, type SandboxMethod } from "@arkwarden/sandbox/runner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AwaitDependencyInstallationTool,
@@ -6,7 +7,6 @@ import {
   startInstallation,
 } from "#app/mcp/dependencies";
 import type { ToolContext } from "#app/mcp/server";
-import { getSandboxMethod, type SandboxMethod } from "#app/mcp/shell";
 import { type PrepResult, runPrepPhase } from "#app/prep/index";
 import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
@@ -15,7 +15,9 @@ vi.mock("#app/prep/index", () => ({
   runPrepPhase: vi.fn(async (): Promise<PrepResult[]> => []),
 }));
 
-vi.mock("#app/mcp/shell", () => ({ getSandboxMethod: vi.fn((): SandboxMethod => "sudo-unshare") }));
+vi.mock("@arkwarden/sandbox/runner", () => ({
+  getSandboxMethod: vi.fn((): SandboxMethod => "sudo-unshare"),
+}));
 const runPrepPhaseMock = vi.mocked(runPrepPhase);
 const getSandboxMethodMock = vi.mocked(getSandboxMethod);
 

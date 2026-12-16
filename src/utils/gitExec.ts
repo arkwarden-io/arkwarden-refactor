@@ -5,7 +5,7 @@
 // `gpg.program`, a `filter.*` driver such as the `lfs` one the runner image registers) or
 // move a remote (`url.<base>.insteadOf`), and a program that runs there runs in the
 // engine's own process tree, outside the sandbox, with the run's secrets. The sandboxed
-// shell no longer shares or can write the runner's home (see `shellHome.ts`), but the
+// shell no longer shares or can write the runner's home (see `home.ts` of `@arkwarden/sandbox`), but the
 // engine does not rely on that: every git it starts ignores both files.
 //
 // What the repository's own `.git/config` can name is closed off the same way. An earlier step

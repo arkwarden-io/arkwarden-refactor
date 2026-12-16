@@ -16,7 +16,6 @@
     "src/mcp/terraform/signing.ts",
     "src/mcp/terraform/vex.ts",
     "src/mcp/terraform/scannerNetns.ts",
-    "src/mcp/shell.ts",
     "src/mcp/git.ts",
     "src/utils/github/token.ts",
     "src/mcp/terraform/scanDelta.ts",
@@ -38,10 +37,6 @@
     "src/mcp/untrustedContent.ts",
     "src/utils/config/triggerTrust.ts",
     "src/utils/config/baseRefConfig.ts",
-    "src/mcp/shellNetworkPolicy.ts",
-    "src/mcp/shellNetwork.ts",
-    "src/mcp/shellEgressProxy.ts",
-    "src/mcp/workspaceCredentials.ts",
     "src/agents/writePolicy.ts",
     "src/utils/github/pullRequestEvent.ts",
     "src/utils/github/triggererPermission.ts"

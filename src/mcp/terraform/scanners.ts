@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, posix, relative } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
+import { DEFAULT_SHELL_NETWORK_HOSTS } from "#app/mcp/allowListDefaults";
 import {
   MAX_TF_TOTAL_BYTES,
   parseModuleBlocks,
@@ -23,7 +24,6 @@ import {
   walkTfFiles,
 } from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
-import { DEFAULT_SHELL_NETWORK_HOSTS } from "#app/mcp/shellNetworkPolicy";
 import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
 import { relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import {

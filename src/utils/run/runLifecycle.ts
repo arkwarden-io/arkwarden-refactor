@@ -25,15 +25,15 @@
 import { unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as core from "@actions/core";
+import { writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { shellNetworkSummary } from "#app/mcp/networkSummary";
 import type { ToolContext } from "#app/mcp/server";
-import { shellNetworkSummary } from "#app/mcp/shellNetwork";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { POLICY_GATE_UNEVALUATED, type PolicyGateResult } from "#app/mcp/terraform/policyGate";
 import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";

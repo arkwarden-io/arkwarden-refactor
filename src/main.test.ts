@@ -16,7 +16,7 @@ import type { Agent, AgentResult, AgentRunContext } from "#app/agents/shared";
 import { main } from "#app/main";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
-import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { runReviewWithoutAgent } from "#app/phases/reviewEntry";

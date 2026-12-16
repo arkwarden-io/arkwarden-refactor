@@ -2,11 +2,11 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { errorMessage } from "@arkwarden/core/errors";
 import { filterEnv } from "@arkwarden/core/secrets";
+import { capOutput, runSandboxed } from "@arkwarden/sandbox/runner";
 import { spawn } from "@arkwarden/sandbox/subprocess";
 import type { ShellPermission } from "#app/external";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
 import { shellEnv } from "#app/mcp/sandboxHost";
-import { capOutput, runSandboxed } from "#app/mcp/shell";
 import { log } from "#app/utils/cli";
 import { neutralisingLineWriter } from "#app/utils/log";
 

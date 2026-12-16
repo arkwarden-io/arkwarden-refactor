@@ -247,7 +247,7 @@ refused. The action starts without the OIDC request variables in the environment
 run (its entry point replaces itself with a fresh process first, so `/proc/<pid>/environ` never shows them),
 so the agent cannot mint a token even though the run could
 ([`src/utils/oidcHandoff.ts`](src/utils/oidcHandoff.ts), [`src/main.ts`](src/main.ts)). `wipeRunnerLeakSurface` clears the runner's known credential
-residue before the agent starts. The shell's network is an allow-list (`src/mcp/shellNetworkPolicy.ts`)
+residue before the agent starts. The shell's network is an allow-list (`src/mcp/allowListDefaults.ts`, enforced by `@arkwarden/sandbox`)
 that leaves out the hosts a push or a publish goes to: `github.com` and `pypi.org` are not defaults, because
 text injected into the agent could steer the shell to push the checkout or publish a package with a token the
 attacker supplies. Only the workflow's `shell_network_restore` input puts either back, never a file in the checkout.
@@ -391,9 +391,10 @@ someone could over-read the product.
   the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
   present even when unsigned, because an omitted section is ambiguous.
 - **We do not claim the mutation score currently protects the guardrails.** Two Stryker
-  configurations cover the same forty-four security-critical source files; the thirteen added most
-  recently (the egress allow-list and proxy, fork detection, triggerer permission, the outsider-text
-  gate and the workspace-credential and write-policy modules) have not been scored yet. The Vitest runner path reported a false
+  configurations cover the same thirty-nine security-critical source files; those added most
+  recently (fork detection, triggerer permission, the outsider-text gate and the write-policy
+  module) have not been scored yet. The sandbox (the namespace runner, its egress proxy and
+  credential cover) is `@arkwarden/sandbox`, whose own mutation run covers it. The Vitest runner path reported a false
   0.00% against Vitest 5 until a two-line fix to its test-name separator was committed as a pnpm
   patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
   it is not claimed as a control until it has.
@@ -441,7 +442,7 @@ The rules the code is held to, stated once because they explain the shape of the
 | --- | --- | --- |
 | Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
 | Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
-| Mutation | Stryker over forty-four security-critical source files (the guardrails, shell and egress, outsider-text and trigger-trust modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
+| Mutation | Stryker over thirty-nine security-critical source files (the guardrails, outsider-text and trigger-trust modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
 | Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
 | Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |
 | Dependency CVEs | merge-base vs branch Trivy diff blocks a newly-vulnerable dependency | `scripts/dep-cve-gate.ts` |

@@ -6,7 +6,7 @@ import {
   DEFAULT_SHELL_NETWORK_HOSTS,
   GITHUB_SHELL_NETWORK_HOSTS,
   resolveShellNetwork,
-} from "#app/mcp/shellNetworkPolicy";
+} from "#app/mcp/allowListDefaults";
 import {
   terraformEgressHosts,
   terraformFetchesCode,

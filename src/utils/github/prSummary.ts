@@ -1,9 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
+import { writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { SUMMARY_FILE } from "#app/brand";
 import { readRegularFileBounded } from "#app/mcp/boundedRead";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
 import type { ToolContext } from "#app/mcp/server";
 import { thirdPartyTextReason, untrustedTreeReason } from "#app/scan/index";
 import { log } from "#app/utils/cli";

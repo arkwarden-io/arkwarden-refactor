@@ -123,7 +123,7 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
-import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import type { ToolState } from "#app/toolState";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { installCodexAuth } from "#app/utils/agent/codexHome";

@@ -1,10 +1,13 @@
 /**
- * What the sandboxed shell may reach, and how a repo changes it (SEC-06): the
- * default allow-list and the parsing of the two `.arkwarden.yml` keys that
- * adjust it. Pure, with no imports, so the docs generator and the config
- * resolver can read it without pulling in the run's logging or the proxy. The
- * mechanism that enforces it is `shellNetwork.ts` and `shellEgressProxy.ts`.
+ * What the sandboxed shell may reach, and how a repo changes it (SEC-06): the default
+ * allow-list and the reading of the two `.arkwarden.yml` keys that adjust it. The syntax of an
+ * entry and the policy type are the sandbox's (`@arkwarden/sandbox/allowList`); the hosts, and
+ * which of them a file cannot put back, are this product's. Free of the run's logging and of
+ * the proxy, so the docs generator and the config resolver can read it. The mechanism that
+ * enforces it is the sandbox's `network.ts` and `egressProxy.ts`, which `sandboxHost.ts` binds
+ * to this list.
  */
+import { parseShellNetworkHosts, type ShellNetworkPolicy } from "@arkwarden/sandbox/allowList";
 
 /**
  * the registries the shell reaches by default: the Python wheel host and the Terraform / OpenTofu
@@ -87,57 +90,9 @@ export const DEFAULT_SHELL_NETWORK_HOSTS: readonly string[] = [
   ...GITHUB_SHELL_NETWORK_HOSTS,
 ];
 
-type ShellNetworkMode = "allowlist" | "open";
-
-export interface ShellNetworkPolicy {
-  mode: ShellNetworkMode;
-  /** the defaults plus the repo's extras: what the proxy lets through in `allowlist` mode. */
-  hosts: string[];
-  /** the repo's own `shell_network_allow` entries, which stay allowed even where a default is withheld. */
-  extra?: string[];
-}
-
 /** the allow-list as it is until a run configures it: the defaults only. */
 export function defaultShellNetworkPolicy(): ShellNetworkPolicy {
   return { mode: "allowlist", hosts: [...DEFAULT_SHELL_NETWORK_HOSTS], extra: [] };
-}
-
-const LABEL = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
-/** a hostname of two or more labels, or `*.` and one. A bare `*`, an IP and a one-label name are not entries. */
-const HOST_ENTRY = new RegExp(`^(\\*\\.)?${LABEL}(\\.${LABEL})+$`);
-
-/** is `entry` a valid allow-list entry as written (already lower-case)? */
-export function isShellNetworkHost(entry: string): boolean {
-  if (entry.length > 253 || !HOST_ENTRY.test(entry)) return false;
-  // the last label has a letter in it: `10.0.0.1` and `*.0.1` are addresses, not names.
-  const last = entry.slice(entry.lastIndexOf(".") + 1);
-  return /[a-z]/.test(last);
-}
-
-/**
- * Parse `shell_network_allow` (comma- or newline-separated) into valid entries.
- * Strict on purpose: a scheme, port, path or stray punctuation is reported and
- * left out rather than quietly trimmed, because what is written here widens what
- * a hostile tree can reach, and it should mean exactly what it says. Only
- * hostnames and `*.hostname` are accepted; `*` alone is not, and neither is an IP.
- */
-export function parseShellNetworkHosts(raw: string | undefined): {
-  hosts: string[];
-  ignored: string[];
-} {
-  const hosts: string[] = [];
-  const ignored: string[] = [];
-  for (const piece of (raw ?? "").split(/[\n,]/)) {
-    const written = piece.trim();
-    if (!written) continue;
-    const entry = written.toLowerCase();
-    if (!isShellNetworkHost(entry)) {
-      ignored.push(written);
-      continue;
-    }
-    if (!hosts.includes(entry)) hosts.push(entry);
-  }
-  return { hosts, ignored };
 }
 
 /**
@@ -182,7 +137,7 @@ export function resolveShellNetwork(
       `shell_network_allow: "${entry}" is not a hostname or *.hostname (no scheme, port or path; not an IP) — ignored`,
     );
   }
-  let mode: ShellNetworkMode = "allowlist";
+  let mode: ShellNetworkPolicy["mode"] = "allowlist";
   const text = modeRaw?.trim().toLowerCase();
   if (text === "open") mode = "open";
   else if (text && text !== "allowlist") {

@@ -1,10 +1,7 @@
 // The agent's `shell` and `kill_background` tools: the MCP side of the sandboxed shell
-// (`shell.ts`), which runs the commands. What reaches the agent, and how a git command is
+// (`@arkwarden/sandbox/runner`), which runs the commands. What reaches the agent, and how a git command is
 // turned away, is here; the namespaces, seals and network are there.
-import { type } from "arktype";
-import { shellEnv } from "#app/mcp/sandboxHost";
-import type { ToolContext } from "#app/mcp/server";
-import { execute, tool } from "#app/mcp/shared";
+
 import {
   capOutput,
   isGitCommand,
@@ -14,10 +11,14 @@ import {
   resolveShellWorkingDirectory,
   runSandboxed,
   startBackground,
-} from "#app/mcp/shell";
+} from "@arkwarden/sandbox/runner";
+import { type } from "arktype";
+import { shellEnv } from "#app/mcp/sandboxHost";
+import type { ToolContext } from "#app/mcp/server";
+import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/log";
 
-export const ShellParams = type({
+const ShellParams = type({
   command: "string",
   "description?": "string",
   "timeout?": type.number.describe(
@@ -94,7 +95,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
   });
 }
 
-export const KillBackgroundParams = type({
+const KillBackgroundParams = type({
   handle: type.string.describe("The handle of the background process to kill (e.g., bg-a1b2c3d4)"),
 });
 
