@@ -79,82 +79,9 @@ registry auth locally or in CI. The sibling checkout is NOT needed to install or
 develop against unreleased package changes, temporarily flip a specifier back to
 `link:../arkwarden-packages/packages/<name>` — but never commit that.
 
-**Hand-synced with the Cloud repo — change one, change both:**
+**Hand-synced with the Cloud repo — change one, change both.** Before editing `action.yml`, `src/brand.ts`, `src/utils/cloud/cloudReport.ts`, the review report mode, `examples/terraform-code-review*.yml` or anything under `contracts/`, read [`docs/cloud-sync.md`](docs/cloud-sync.md).
 
-- ~~`src/mcp/frameworks.ts` ⇄ UI `src/domain/crosswalk/pack.ts`~~ — **retired.** The
-  framework registry is `@arkwarden/crosswalk`; this module attaches only its own
-  `reviewed` dates and throws on a framework the package does not carry.
-  `contracts/frameworks.json` stays as an acceptance test on the installed package —
-  and because the package's own suite reads THIS checkout's copy, so deleting it
-  narrows that suite silently. An Action entry with no Cloud pack rows still goes in
-  the fixture's `engine_only` list.
-- ~~`src/utils/cloud/cloudReport.ts` ⇄ UI `src/domain/wire/schemas.ts`~~ — **retired.** Both
-  sides build their enums, field lists and caps from `@arkwarden/report-contract`;
-  `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
-  is unchanged**: the server rejects a value its enum does not carry, and a report is a
-  full snapshot, so a drift 400s every customer's run at once. Order is Cloud → package
-  → Action. The Action no longer forks `capWire`: `cloudReport.ts` imports it (and
-  `WIRE_LIMITS`) from `@arkwarden/report-contract/limits`, which carries the `…`
-  marker.
-- `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
-  `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
-  `src/application/api/report-ingest-core.ts`. A review report is PR-scoped and carries
-  no findings; the Cloud skips the repo's findings snapshot and posture ONLY for a mode in
-  that set. Sending a review-shaped report under any other mode replaces the repo's
-  findings with an empty snapshot, so a new PR-review mode goes into that set first.
-- `examples/terraform-code-review.yml` + `examples/terraform-code-review-apply.yml` ⇄ UI
-  `reviewWorkflowYaml` / `applyWorkflowYaml` in `src/components/app/workflow-snippet.tsx`
-  and the TerraformCodeReview section of the docs modes page. The Cloud copies are the
-  tokenless (App) form of the same two workflows: keep the triggers, the gate step, the
-  apply command's `if:` and the absence of a `paths:` filter (the check is meant to be
-  required) in step. `docs/terraform-code-review.md` and that docs section describe the same
-  behaviour (what the scanners decide vs what the model writes): a behaviour change updates both.
-- `contracts/cloud-suppressions.arkwarden.yml` — committed in BOTH repos; see
-  `contracts/README.md`.
-- ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —
-  **retired.** The rule-spec semantics are `@arkwarden/policy-spec`; this module
-  keeps only the emitters (Rego, tfpolicy HCL, plan fixture). The theme vocabulary came
-  with it — `authorPolicy` advertises `CROSSWALK_THEMES`, and `crosswalk.test.ts` pins
-  it against this Action's `THEME_TO_NIST` keys, which is what turns a theme into a
-  control citation. `contracts/policy-rule-selftest.json` stays for the same two reasons
-  as `frameworks.json`.
-- `src/brand.ts` `DOC_LINKS` ⇄ UI `src/app/[locale]/(marketing)/docs/{models,
-  configuration}/page.tsx` heading ids — the deep links this Action prints into
-  CI logs and PR comments. Pinned from both sides by `contracts/doc-links.json`;
-  the UI also keeps 308 redirects for the short URLs older releases printed, and
-  that list is append-only (those URLs live on in PR comments already sent).
-  The reader of one of these links is by definition already stuck, so a 404 is
-  the worst possible moment to fail them.
-- After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
-  latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
-  After a release, `pnpm docs:ui-inputs` also moves the UI's `ACTION_REF` pin to the
-  new tag's commit (see `docs/RELEASING.md`).
-
-**Mutation testing.** Both configs cover the same thirty-three security-critical source
-files (twenty-nine `mutate` entries; the guardrails glob is five files). The sandbox files that were
-among them (the runner, its network, egress proxy and credential cover) moved to `@arkwarden/sandbox`,
-and the baseline, delta, trigger-trust and scanner-network modules to `@arkwarden/scan`; both packages
-mutate them in their own configs. The first forty-four-file run, before those moves, is
-unmeasured: the thirty-one files before it were ≈7 500 mutants, and `mutation.yml`'s timeout was raised for the growth. `tsconfigFile` names a file that does not exist in both, because Stryker's
-tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
-`vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;
-the report is in `reports/mutation/`.
-
-- **`pnpm test:mutation`** (`stryker.config.json`, the vitest runner) is the fast path, and
-  it only works because of `patches/@stryker-mutator__vitest-runner@10.0.0.patch`. Unpatched,
-  the runner builds each mutant's `testNamePattern` from names joined with a space while
-  Vitest 5 matches `fullTestName`, joined with `" > "` — every test is skipped, every mutant
-  scores `Survived`, and the footer prints `Ran 0.00 tests per mutant on average` with nothing
-  warning (the runner declares `vitest >=2.0.0`). The patch changes the two joins. With it,
-  the modules score a real percentage. If a score ever reads 0.00% again, suspect the patch
-  first; when an upstream release fixes the separator, bump and delete the patch.
-- **`pnpm test:mutation:slow`** (`stryker.command.config.json`) is the cross-check that does
-  not depend on the patch. The command runner re-runs the whole suite per mutant — roughly 70s
-  each, so scope it with `--mutate <file>`. `coverageAnalysis` must be `off` for this runner,
-  which forbids `ignoreStatic`, so it also reports static mutants.
-- Stryker's vitest runner uses worker threads, where `process.chdir()` throws — a suite that
-  needs a working directory passes it in (`payload.cwd`) rather than chdir'ing. That still
-  holds for whichever runner is used.
+**Mutation testing** (`pnpm test:mutation`, its patched vitest runner, and the slow cross-check): read [`docs/mutation-testing.md`](docs/mutation-testing.md) before running it or touching the Stryker configs.
 
 **Before committing:** `pnpm typecheck && pnpm lint:ci && pnpm check:entrypoints && pnpm check:docs && pnpm check:readme-i18n && pnpm test:coverage && pnpm build`.
 Editing `README.md` invalidates the i18n stamp — re-review `docs/i18n/README.*.md`,
