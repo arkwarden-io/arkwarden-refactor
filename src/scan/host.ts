@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The scanner's part of the sandbox host, for the one module that binds it
  * (`src/mcp/sandboxHost.ts`). The scanner's own commands, Terraform and the scanning tools,

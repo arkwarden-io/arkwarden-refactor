@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { GitHubClient } from "#app/host/github/client";
 import type { GitHostWriter } from "#app/scan/index";

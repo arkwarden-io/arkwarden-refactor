@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The adapter to the scanner: the one module the rest of the Action reads
  * `@arkwarden/scan` through.
