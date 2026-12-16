@@ -24,8 +24,14 @@ if (!CONVENTIONAL.test(title)) {
 
 // Description must contain real prose — strip HTML comments (the template's hints)
 // and markdown headings so an unfilled template counts as empty.
-const meaningful = body
-  .replace(/<!--[\s\S]*?-->/g, "")
+// Removal repeats until nothing changes, so a comment opener rebuilt by the removal of a
+// nested one cannot survive; `--!>` also closes a comment in HTML.
+let withoutComments = body;
+for (let previous = ""; previous !== withoutComments; ) {
+  previous = withoutComments;
+  withoutComments = withoutComments.replace(/<!--[\s\S]*?--!?>/g, "");
+}
+const meaningful = withoutComments
   .replace(/^#{1,6}\s.*$/gm, "")
   .replace(/^\s*[-*]\s*\[[ xX]\].*$/gm, "")
   .trim();

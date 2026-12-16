@@ -64,6 +64,7 @@ import {
   type SourceFile,
   topLevelEntries,
 } from "#app/scan/index";
+import { escapeRegExp } from "#app/utils/escapeRegExp";
 
 // --- reading a member's resources -------------------------------------------
 
@@ -271,7 +272,7 @@ function isRootScoped(
   return rootAddresses.some(
     (address) =>
       !inside.has(address) &&
-      new RegExp(`(?<![\\w.-])${address.replace(/[.]/g, "\\.")}(?![\\w-])`).test(text),
+      new RegExp(`(?<![\\w.-])${escapeRegExp(address)}(?![\\w-])`).test(text),
   );
 }
 
@@ -369,7 +370,7 @@ function clustersOf(
  *  mentions an address reads nothing. Hyphens bound a name, as they do in HCL
  *  identifiers. */
 function readsAddress(text: string, address: string): boolean {
-  const ref = new RegExp(`(?<![\\w.-])${address.replace(/[.-]/g, "\\$&")}\\.`);
+  const ref = new RegExp(`(?<![\\w.-])${escapeRegExp(address)}\\.`);
   const code = text.replace(
     /"((?:[^"\\]|\\.)*)"/g,
     (_, inner: string) => ` ${[...inner.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]).join(" ")} `,

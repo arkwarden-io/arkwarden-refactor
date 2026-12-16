@@ -129,7 +129,14 @@ describe("formatOverflowNote", () => {
       expect(note).toContain(`text\n${body}\n`);
       expect(note).toContain("<summary><code>main.tf:2</code> — after</summary>");
     }
-    for (const body of ["```hcl\nx = 1\n```", "~~~\nx\n~~~", "````\n```\n````", "<pre>x</pre>"]) {
+    for (const body of [
+      "```hcl\nx = 1\n```",
+      "~~~\nx\n~~~",
+      "````\n```\n````",
+      "<pre>x</pre>",
+      "<!-- x -->",
+      "<!-- x --!>",
+    ]) {
       expect(formatOverflowNote([at(1, body), at(2, "after")], 1)).not.toContain("text\n");
     }
   });
