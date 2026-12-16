@@ -1,6 +1,7 @@
 import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
 import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
+import { legacyBaselineWarning } from "#app/mcp/terraform/legacyBaseline";
 import {
   buildVerificationSummary,
   type VerificationSummary,
@@ -889,6 +890,9 @@ export async function runAssessmentPipeline(
   // build it is the target branch's, never the one the PR wrote.
   const { baseline, note: baselineNote } = loadBaselineWithMetaForRun(cwd);
   if (baselineNote) log.warning(`» ${baselineNote}`);
+  // a version 1 file is no baseline to the scanner and says nothing: name it here
+  const legacyNote = baseline === null && !baselineNote ? legacyBaselineWarning(cwd) : undefined;
+  if (legacyNote) log.warning(`» ${legacyNote}`);
   const delta = baseline
     ? {
         delta: baselineDelta(open, baseline.keys, lineageResolver(repoFileReader(cwd))),

@@ -1,8 +1,9 @@
 # Upgrading
 
-What changes behaviour when you move from one minor line to the next. Pin the minor float (`@v0.2`)
-for patches only, and read this page before moving it. The full list is in the
-[changelog](../CHANGELOG.md).
+What changes behaviour when you move from one release line to the next. Before 1.0 a patch release
+can change behaviour, and the `@v0.2` float follows every patch, so a change listed here reaches a
+workflow on that float when its release is cut. Pin an exact tag (`@v0.2.8`) to hold a release back,
+and read this page before moving it. The full list is in the [changelog](../CHANGELOG.md).
 
 ## From 0.1 to 0.2
 
@@ -26,14 +27,23 @@ hash.
   with the `mode` input to use one on such a trigger; see [Configuration](configuration.md).
 - **The review, config and destroy gates fail closed** where they used to pass.
 
-## After 0.2.6
+## In 0.2.9
 
 - **The findings baseline is format version 2.** It keys a finding on rule, file and enclosing
   resource instead of rule and file, so a new resource that breaks a rule the baseline accepted for
-  another resource fails the gate. A `.arkwarden.baseline.json` of another version is read as no
-  baseline, with a warning, and every finding counts as new until you write it again with
-  `arkwarden-refactor assess --write-baseline`.
+  another resource fails the gate. `arkwarden-refactor assess --write-baseline` writes it.
+- **A version 1 `.arkwarden.baseline.json` is read as no baseline.** The gate fails closed and
+  every finding counts as new; the gate and `assess` both name the file and the command. Version 1
+  keyed a finding on rule and file alone, so it cannot say which resource it accepted and is not
+  carried over. Write the file again with `arkwarden-refactor assess --write-baseline`, review the
+  diff and commit it to the default branch. A pull request is judged against the baseline on its
+  base branch, so a pull request that commits the version 2 file is still judged against the
+  version 1 file, and fails the gate, until the new file is on the base branch. The resolved ledger
+  a version 1 file kept is not carried over.
 - **Findings in `.tf.json` files are gated** like those in `.tf` files.
+
+## In 0.2.7 and 0.2.8
+
 - **`details: auto` is the default.** On a public repository, or one whose visibility is unknown,
   annotations, the job summary and pull request comments name only the findings the change
   introduced and count the rest. Set `details: always` to keep naming every finding. See
