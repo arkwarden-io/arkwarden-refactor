@@ -120,7 +120,7 @@ export const REVIEWER_SYSTEM_PROMPT =
   `is prohibited.\n` +
   `- Do NOT call any state-changing MCP tool. State-changing means: posts a comment, ` +
   `pushes a branch, creates/updates a PR or issue, changes labels, resolves review ` +
-  `threads, persists learnings, sets workflow output, installs dependencies, uploads ` +
+  `threads, sets workflow output, installs dependencies, uploads ` +
   `files, kills processes, etc. An MCP tool's name is not proof of safety: only batch ` +
   `queries whose contract explicitly guarantees no side effects. Read-only MCP queries ` +
   `(\`get_*\`, \`list_*\`, the \`git\` tool for read-only subcommands like ` +

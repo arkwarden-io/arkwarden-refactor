@@ -104,8 +104,9 @@ describe("fetchRunContext — a malformed response", () => {
     expect(ctx.settings.model).toBeNull();
     expect(ctx.settings.modes).toEqual([]);
     expect(ctx.settings.modeInstructions).toEqual({ plan: "keep" });
-    expect(ctx.settings.learnings).toBeNull();
-    expect(ctx.settings.learningsHeadings).toEqual([]);
+    // the Cloud no longer stores learnings: a response that still carries them is ignored
+    expect(ctx.settings).not.toHaveProperty("learnings");
+    expect(ctx.settings).not.toHaveProperty("learningsHeadings");
     expect(ctx.settings.prApproveEnabled).toBe(false);
     expect(ctx.oss).toBe(false);
     expect(ctx.plan).toBe("none");
@@ -441,7 +442,7 @@ describe("run-context settings the network may not set", () => {
     // the fields the Cloud legitimately owns pass through
     expect(settings.model).toBe("anthropic/claude-opus");
     expect(settings.modeInstructions).toEqual({ review: "be strict" });
-    expect(settings.learnings).toBe("# notes");
+    expect(settings).not.toHaveProperty("learnings");
     // the bot's right to approve is the workflow's, never the network's
     expect(settings.prApproveEnabled).toBe(false);
   });

@@ -6,23 +6,16 @@ import type { AgentRunContext, PostRunIssues } from "#app/agents/shared";
 import { log } from "#app/utils/cli";
 
 const collectPostRunIssuesMock = vi.fn();
-const shouldRunReflectionMock = vi.fn();
 
 vi.mock("#app/agents/postRun", () => ({
   collectPostRunIssues: (ctx: unknown, opts: unknown) => collectPostRunIssuesMock(ctx, opts),
   buildPostRunPrompt: (issues: PostRunIssues) => `post-run prompt: ${JSON.stringify(issues)}`,
-  buildLearningsReflectionPrompt: (path: string) => `reflection prompt for ${path}`,
-  shouldRunReflection: (mode: string | undefined) => shouldRunReflectionMock(mode),
-  effectiveMode: (ctx: { toolState: { selectedMode?: string }; payload?: { mode?: string } }) =>
-    ctx.toolState.selectedMode ?? ctx.payload?.mode,
 }));
 
 const noIssues: PostRunIssues = {};
 const dirtyIssues: PostRunIssues = { dirtyTree: "M src/main.tf" };
 
-function makeCtx(
-  toolState: { learningsFilePath?: string; selectedMode?: string; output?: string } = {},
-): AgentRunContext {
+function makeCtx(toolState: { selectedMode?: string; output?: string } = {}): AgentRunContext {
   return { toolState } as unknown as AgentRunContext;
 }
 
@@ -42,7 +35,6 @@ function gateFetch(server: GateServerHandle, init?: RequestInit): Promise<Respon
 
 beforeEach(() => {
   collectPostRunIssuesMock.mockResolvedValue(noIssues);
-  shouldRunReflectionMock.mockReturnValue(false);
 });
 
 afterEach(async () => {
@@ -99,7 +91,7 @@ describe("gate server routing and auth", () => {
 });
 
 describe("gate decisions", () => {
-  it("allows the stop when gates are clean and no reflection is pending", async () => {
+  it("allows the stop when gates are clean", async () => {
     const server = await startServer(makeCtx());
     const res = await gateFetch(server);
     expect(res.status).toBe(200);
@@ -171,61 +163,6 @@ describe("gate decisions", () => {
     });
   });
 
-  it("delivers the reflection nudge once when gates are clean", async () => {
-    shouldRunReflectionMock.mockReturnValue(true);
-    const server = await startServer(
-      makeCtx({ learningsFilePath: "/tmp/learnings.md", selectedMode: "Remediate" }),
-    );
-
-    const first = await gateFetch(server);
-    const body = (await first.json()) as { block: boolean; reason: string };
-    expect(body.block).toBe(true);
-    expect(body.reason).toBe("reflection prompt for /tmp/learnings.md");
-    expect(shouldRunReflectionMock).toHaveBeenCalledWith("Remediate");
-
-    // one-shot: the second stop is allowed
-    const second = await gateFetch(server);
-    expect(await second.json()).toEqual({ block: false });
-  });
-
-  it("restores the task output clobbered by a set_output during reflection", async () => {
-    shouldRunReflectionMock.mockReturnValue(true);
-    const ctx = makeCtx({ learningsFilePath: "/tmp/learnings.md", selectedMode: "Remediate" });
-    ctx.toolState.output = "the real task result";
-    const server = await startServer(ctx);
-
-    // first /gates delivers the reflection nudge (snapshotting output)
-    const first = await gateFetch(server);
-    expect(await first.json()).toMatchObject({ block: true });
-
-    // model clobbers the output during the reflection turn
-    ctx.toolState.output = "done";
-
-    // next /gates restores the snapshot before deciding
-    const second = await gateFetch(server);
-    expect(await second.json()).toEqual({ block: false });
-    expect(ctx.toolState.output).toBe("the real task result");
-  });
-
-  it("skips reflection when no learnings file was seeded", async () => {
-    shouldRunReflectionMock.mockReturnValue(true);
-    const server = await startServer(makeCtx({ selectedMode: "Remediate" }));
-
-    const res = await gateFetch(server);
-    expect(await res.json()).toEqual({ block: false });
-    expect(shouldRunReflectionMock).not.toHaveBeenCalled();
-  });
-
-  it("skips reflection when the selected mode opts out", async () => {
-    shouldRunReflectionMock.mockReturnValue(false);
-    const server = await startServer(
-      makeCtx({ learningsFilePath: "/tmp/learnings.md", selectedMode: "Review" }),
-    );
-
-    const res = await gateFetch(server);
-    expect(await res.json()).toEqual({ block: false });
-  });
-
   it("allows the stop when the gate collection itself throws", async () => {
     collectPostRunIssuesMock.mockRejectedValue(new Error("github 500"));
     const server = await startServer(makeCtx());
@@ -241,7 +178,7 @@ describe("decision not delivered (client closed the connection early)", () => {
    * The Stop hook's curl gives up after 30s and falls back to `{"block":false}`.
    * When it gives up while the server is still collecting gate state, the
    * decision the server then sends never reaches the hook — so the state that
-   * decision implies (retry consumed, reflection latched) must not be
+   * decision implies (retry consumed, nudge latched) must not be
    * committed. Drive exactly that: hold the collection open, drop the client
    * socket, let the server answer into the closed connection, then ask again.
    */
@@ -273,25 +210,6 @@ describe("decision not delivered (client closed the connection early)", () => {
     // let the handler finish writing into the dead connection
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-
-  it("does not latch the reflection one-shot when its nudge was never delivered", async () => {
-    shouldRunReflectionMock.mockReturnValue(true);
-    const ctx = makeCtx({ learningsFilePath: "/tmp/learnings.md", selectedMode: "Remediate" });
-    ctx.toolState.output = "the real task result";
-    const server = await startServer(ctx);
-
-    await abandonMidDecision(server);
-
-    // the reflection turn survives: the next stop still gets it
-    const retry = await gateFetch(server);
-    expect(await retry.json()).toEqual({
-      block: true,
-      reason: "reflection prompt for /tmp/learnings.md",
-    });
-    const after = await gateFetch(server);
-    expect(await after.json()).toEqual({ block: false });
-    expect(ctx.toolState.output).toBe("the real task result");
-  });
 
   it("does not consume a retry when the block decision was never delivered", async () => {
     collectPostRunIssuesMock.mockResolvedValue(dirtyIssues);

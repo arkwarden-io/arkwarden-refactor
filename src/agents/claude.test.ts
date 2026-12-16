@@ -460,11 +460,9 @@ describe("buildManagedSettings", () => {
         pretoolGateScriptPath: `${tmpdir}/arkwarden-pretool-gate.mjs`,
       }),
     );
-    // a prefix rule such as `arkwarden-*` would take the summary and learnings with it
+    // a prefix rule such as `arkwarden-*` would take the summary with it
     expect(deny.filter((rule) => rule.includes("arkwarden-*"))).toEqual([]);
-    for (const file of ["arkwarden-summary.md", "arkwarden-learnings.md"]) {
-      expect(deny.filter((rule) => rule.includes(file))).toEqual([]);
-    }
+    expect(deny.filter((rule) => rule.includes("arkwarden-summary.md"))).toEqual([]);
   });
 
   it("locks managed-only permission rules and hooks", () => {

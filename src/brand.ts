@@ -83,8 +83,6 @@ export const BASELINE_FILE = `.${PRODUCT_SLUG}.baseline.json`;
 /** Committed fix-library (proven-fix recall) file — the repo's own copy of the
  *  Fix library the Cloud dashboard shows. */
 export const FIX_MEMORY_FILE = `.${PRODUCT_SLUG}.fix-library.json`;
-/** Repo-committed reviewer learnings file seeded by the server. */
-export const LEARNINGS_FILE = `${PRODUCT_SLUG}-learnings.md`;
 /** Rolling PR summary snapshot file. */
 export const SUMMARY_FILE = `${PRODUCT_SLUG}-summary.md`;
 /** Signed evidence bundle. */

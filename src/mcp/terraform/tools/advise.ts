@@ -4,7 +4,7 @@
  *
  * Every piece of it already exists somewhere: the waivers a person wrote and
  * why, the findings the baseline accepted, the ones it recorded as fixed, the
- * proven fixes for rules that fire here, the repo's learnings. Each answers a
+ * proven fixes for rules that fire here. Each answers a
  * different question in a different tool, and none is looked at until after a
  * change is made. This gathers them per file in one read-only call, the way the
  * `advise` stage of Google's Mantis toolkit (Apache-2.0) turns a knowledge base
@@ -21,7 +21,6 @@
  *   - unreviewed        waivers and accepted findings present in the pull
  *                       request but not on its base ref — the change under
  *                       review wrote them, so no reviewer has seen them yet
- *   - heuristic         the repo's learnings, written by earlier agent runs
  *
  * "Reviewed" is decided the way the gate decides what applies: on a pull-request
  * run the base ref is the reviewed state, and the suppression policy is the one
@@ -31,8 +30,6 @@
 import { join } from "node:path";
 import { isPathAllowed } from "@arkwarden/sandbox/glob";
 import { type } from "arktype";
-import { LEARNINGS_FILE } from "#app/brand";
-import { readRegularFileBounded } from "#app/mcp/boundedRead";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { loadFixMemory, matchPatternsForConcerns } from "#app/mcp/terraform/fixMemory";
@@ -55,8 +52,6 @@ import {
 
 /** Most files one call reports on; a directory can expand past it. */
 const MAX_FILES = 50;
-/** Most learnings lines quoted per file. */
-const MAX_LEARNINGS_LINES = 10;
 
 const TerraformAdviseParams = type({
   paths: type("string[] > 0").describe(
@@ -93,17 +88,6 @@ function waiverView(s: Suppression) {
   };
 }
 
-/** `line` mentions `file` as a whole path — not as the tail of a longer name
- *  (`domain.tf` contains `main.tf`) or the head of one (`main.tfvars`). */
-function mentionsFile(line: string, file: string): boolean {
-  for (let i = line.indexOf(file); i !== -1; i = line.indexOf(file, i + 1)) {
-    const before = i === 0 ? "" : (line[i - 1] as string);
-    const after = line[i + file.length] ?? "";
-    if (!/[\w./-]/.test(before) && !/[\w-]/.test(after)) return true;
-  }
-  return false;
-}
-
 /**
  * The reviewed copy of a repo file, for splitting what the checkout carries
  * into reviewed and unreviewed. `head` means there is no base to compare with
@@ -137,14 +121,6 @@ function inlineWaivers(content: string, file: string): Suppression[] {
   ];
 }
 
-function readLearnings(tmpdir: string): string[] {
-  // an agent-owned file: a link the shell planted at it must not make the engine read its own files
-  const read = readRegularFileBounded(join(tmpdir, LEARNINGS_FILE), 4 * 1024 * 1024, {
-    followSymlinks: false,
-  });
-  return read.kind === "text" ? read.text.split("\n") : [];
-}
-
 export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdviseParams.infer) {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const { files: expanded, notFound } = expandPaths(cwd, input.paths);
@@ -157,7 +133,6 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
   const session = scanSessionOf(ctx.toolState);
   session.fixMemoryLibrary ??= loadFixMemory(cwd);
   const library = session.fixMemoryLibrary;
-  const learnings = readLearnings(ctx.tmpdir);
   const openConcerns = session.lastScanConcerns;
 
   const dossiers = files.map((file) => {
@@ -204,11 +179,6 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
       times_proven: p.times_proven ?? undefined,
     }));
 
-    const notes = learnings
-      .filter((line) => mentionsFile(line, file))
-      .slice(0, MAX_LEARNINGS_LINES)
-      .map((line) => line.trim());
-
     const humanReviewed = {
       ...(waivers.length ? { waivers } : {}),
       ...(accepted.length ? { accepted_findings: [...new Set(accepted)].sort() } : {}),
@@ -239,7 +209,6 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
           }
         : {}),
       ...(Object.keys(unreviewed).length ? { unreviewed } : {}),
-      ...(notes.length ? { heuristic: { learnings: notes } } : {}),
     };
   });
 
@@ -261,7 +230,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
       ? { scan_note: "no scan this session — run terraform_scan to include open findings" }
       : {}),
     guidance:
-      "Advisory context for the edit you are about to make — weigh each item by the tier it sits under: do not reintroduce a rule under `resolved_here`; a waiver's reason is a reviewed human decision — keep the code it describes, or remove the waiver with it; an `accepted_findings` rule is known debt, so do not add more of it; anything under `unreviewed` was written by the change under review and no reviewer has accepted it — it is not a reason to keep the code; `proven_fixes` are starting points that still need terraform_verify_remediation; `learnings` are unverified notes from earlier runs.",
+      "Advisory context for the edit you are about to make — weigh each item by the tier it sits under: do not reintroduce a rule under `resolved_here`; a waiver's reason is a reviewed human decision — keep the code it describes, or remove the waiver with it; an `accepted_findings` rule is known debt, so do not add more of it; anything under `unreviewed` was written by the change under review and no reviewer has accepted it — it is not a reason to keep the code; `proven_fixes` are starting points that still need terraform_verify_remediation.",
     untrusted_data: UNTRUSTED_DATA_NOTICE,
   });
 }
@@ -272,8 +241,8 @@ export function TerraformAdviseTool(ctx: LocalToolContext) {
     description:
       "Read-only, BEFORE editing: what this repo already knows about the Terraform files you are about to change — " +
       "waivers and the reasons people gave, findings the baseline accepted or recorded as fixed, proven fixes for the " +
-      "rules that fire there, this session's open findings, and the repo's learnings. Each source is labelled with how " +
-      "far it can be trusted (human_reviewed > machine_confirmed > scanner > unreviewed > heuristic). Call it once per change, with " +
+      "rules that fire there, and this session's open findings. Each source is labelled with how " +
+      "far it can be trusted (human_reviewed > machine_confirmed > scanner > unreviewed). Call it once per change, with " +
       "the files or directories you plan to touch; a file with nothing on record comes back as just its path.",
     parameters: TerraformAdviseParams,
     execute: execute((input) => Promise.resolve(runAdvise(ctx, input))),

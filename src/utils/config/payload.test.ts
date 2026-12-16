@@ -47,8 +47,6 @@ function makeRepoSettings(overrides: Partial<RepoSettings> = {}): RepoSettings {
     shell: "restricted",
     prApproveEnabled: false,
     modeInstructions: {},
-    learnings: null,
-    learningsHeadings: [],
     envAllowlist: null,
     ...overrides,
   };

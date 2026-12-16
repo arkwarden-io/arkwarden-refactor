@@ -31,7 +31,6 @@ import { finalizeSuccessRun } from "#app/utils/run/runLifecycle";
 vi.mock("#app/utils/cloud/runContext", () => ({ cloudScopeNotice: () => undefined }));
 vi.mock("#app/utils/github/reviewCleanup", () => ({ postReviewCleanup: vi.fn(async () => {}) }));
 vi.mock("#app/utils/github/prSummary", () => ({ persistSummary: vi.fn(async () => {}) }));
-vi.mock("#app/utils/cloud/learnings", () => ({ persistLearnings: vi.fn(async () => {}) }));
 vi.mock("#app/mcp/comment", () => ({ deleteProgressComment: vi.fn(async () => {}) }));
 vi.mock("#app/utils/github/errorReport", () => ({ reportErrorToComment: vi.fn(async () => {}) }));
 vi.mock("#app/utils/evidence/publishEvidence", () => ({

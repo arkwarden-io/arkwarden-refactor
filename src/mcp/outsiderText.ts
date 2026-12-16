@@ -6,7 +6,7 @@ import { hasWriteRole } from "#app/utils/github/repositoryRole";
 /**
  * Third-party text the read tools hand the model, and what reading it costs the run.
  *
- * The run-start trust model decides push, approval and learnings from the
+ * The run-start trust model decides push, approval and the PR summary from the
  * triggering event alone. But an issue comment, a PR body or a review thread is
  * written by whoever could post it — on a public repository, anybody — and the
  * read tools deliver it mid-run, to a run a collaborator started. Two deterministic
@@ -16,8 +16,8 @@ import { hasWriteRole } from "#app/utils/github/repositoryRole";
  *    the tool's own prose;
  *  - a run that read text from someone with no write relationship to the
  *    repository is marked (`toolState.untrustedTextReason`), and persists no
- *    learnings: what the model writes after such a read is served to every later
- *    run of the repository, including ones that hold write authority.
+ *    PR summary: what the model writes after such a read is seeded into later
+ *    runs, including ones that hold write authority.
  */
 
 /** Repository permissions that mean the account can write to the repository. */

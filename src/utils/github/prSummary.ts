@@ -131,7 +131,7 @@ export async function persistSummary(ctx: ToolContext): Promise<void> {
   if (ctx.toolState.summaryPersistAttempted) return;
   ctx.toolState.summaryPersistAttempted = true;
   // The snapshot is seeded into the next run on this pull request, so what an agent
-  // wrote after reading outsider text must not be stored (as for learnings).
+  // wrote after reading outsider text must not be stored.
   const untrusted =
     untrustedTreeReason() ??
     ctx.toolState.untrustedTextReason ??

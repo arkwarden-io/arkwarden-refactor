@@ -7,13 +7,12 @@
  *
  * the server captures `ctx` by closure so every request reads the latest
  * mutations from MCP tool callbacks (which run in the same process). the
- * counters live here, not on `toolState`, because gate-retry budget and
- * reflection one-shot are harness concerns the literal `toolState` design
- * rule (see `action/toolState.ts`) explicitly excludes.
+ * counters live here, not on `toolState`, because the gate-retry budget is a
+ * harness concern the literal `toolState` design rule (see
+ * `action/toolState.ts`) explicitly excludes.
  *
  * decision policy mirrors the old `runPostRunRetryLoop`:
  *   - gates dirty + budget remaining → block with combined gate prompt
- *   - gates clean + reflection pending → block with reflection prompt
  *   - otherwise → allow stop
  * `summaryStale` is a one-shot nudge; once delivered the gate is suppressed
  * so a deliberately-unchanged file doesn't burn the retry budget. when the
@@ -24,13 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { errorMessage } from "@arkwarden/core/errors";
-import {
-  buildLearningsReflectionPrompt,
-  buildPostRunPrompt,
-  collectPostRunIssues,
-  effectiveMode,
-  shouldRunReflection,
-} from "#app/agents/postRun";
+import { buildPostRunPrompt, collectPostRunIssues } from "#app/agents/postRun";
 import { type AgentRunContext, hasPostRunIssues, MAX_POST_RUN_RETRIES } from "#app/agents/shared";
 import { log } from "#app/utils/cli";
 
@@ -47,15 +40,8 @@ export interface GateServerHandle {
 
 export async function startGateServer(ctx: AgentRunContext): Promise<GateServerHandle> {
   let blockCount = 0;
-  let reflectionDelivered = false;
   let summaryStaleNudged = false;
   let missingOutputNudged = false;
-  // task output captured when the reflection nudge is delivered, restored on the
-  // next /gates call so a set_output during reflection can't clobber the result.
-  // a flag (not an undefined sentinel) because the snapshot value may itself be
-  // undefined and must still be restored over a reflection-set value.
-  let reflectionOutputPending = false;
-  let reflectionOutputSnapshot: string | undefined;
   // set when a block decision was confirmed delivered; cleared when the Stop
   // hook comes back for another decision. a run that ends with this still set
   // means the hook received a block but claude never re-stopped — worth a log
@@ -77,11 +63,11 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
       }
       blockAwaitingRefetch = false;
       // send a decision and run `commit` (the state mutation that decision
-      // implies — budget consumed, one-shots latched) only once the response
+      // implies — budget consumed, one-shot nudges latched) only once the response
       // has actually flushed to the hook. the Stop hook's curl has a 30s
       // timeout and an `|| {"block":false}` fallback, so mutating BEFORE
-      // delivery meant one hiccup silently burned a retry or the reflection
-      // one-shot with no log of the mismatch. an undelivered decision now
+      // delivery meant one hiccup silently burned a retry with no log of the
+      // mismatch. an undelivered decision now
       // leaves the state untouched and is retried on the next stop.
       const undelivered = (): void =>
         log.warning(
@@ -123,28 +109,6 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
             if (issues.summaryStale) summaryStaleNudged = true;
             if (issues.missingOutput) missingOutputNudged = true;
             blockCount = attempt;
-            blockAwaitingRefetch = true;
-          });
-          return;
-        }
-        // the reflection turn just delivered (previous /gates call) may have
-        // clobbered the task output: some models re-trigger the "call set_output
-        // when done" instruction during reflection and overwrite the real result
-        // with "done". restore the snapshot taken when we delivered it — the
-        // same defense the opencode runPostRunRetryLoop applies. The prompt-level
-        // "do NOT call set_output" instruction is defense one; this is defense two.
-        if (reflectionOutputPending) {
-          ctx.toolState.output = reflectionOutputSnapshot;
-          reflectionOutputPending = false;
-        }
-        const learningsPath = ctx.toolState.learningsFilePath;
-        if (!reflectionDelivered && learningsPath && shouldRunReflection(effectiveMode(ctx))) {
-          const reason = buildLearningsReflectionPrompt(learningsPath);
-          log.info("» gate-server: delivering reflection nudge");
-          send(JSON.stringify({ block: true, reason }), () => {
-            reflectionDelivered = true;
-            reflectionOutputSnapshot = ctx.toolState.output;
-            reflectionOutputPending = true;
             blockAwaitingRefetch = true;
           });
           return;

@@ -1,8 +1,8 @@
 /**
  * End-of-run cleanup phases extracted out of `main.ts`. Three shapes:
  *
- *   - `persistRunArtifacts`: best-effort post-review cleanup + summary +
- *     learnings persistence. Shared by both the success path and the
+ *   - `persistRunArtifacts`: best-effort post-review cleanup + summary
+ *     persistence. Shared by both the success path and the
  *     error-catch path; idempotent (each step has its own guard against
  *     double-execution).
  *
@@ -42,7 +42,6 @@ import { buildSarifReport, type Concern, evaluateGate, lineageKeyOf } from "#app
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
-import { persistLearnings } from "#app/utils/cloud/learnings";
 import { cloudScopeNotice } from "#app/utils/cloud/runContext";
 import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
@@ -81,7 +80,6 @@ function budgetFor(toolState: ToolState, step: string): boolean {
  * Best-effort cleanup shared by both run-end paths:
  *   1. post-review cleanup (mark the submitted review in Cloud), when the budget has room
  *   2. persist the agent-edited PR summary tmpfile
- *   3. persist the agent-edited repo-level learnings tmpfile
  *
  * Each step is idempotent and swallows its own errors. Safe to call from
  * both `main()`'s success path and its catch path.
@@ -101,9 +99,6 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
     });
   }
   await persistSummary(toolContext);
-  if (budgetFor(toolContext.toolState, "saving the run's learnings")) {
-    await persistLearnings(toolContext);
-  }
 }
 
 /**

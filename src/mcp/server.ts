@@ -130,9 +130,9 @@ export interface ToolContext {
   tmpdir: string;
   // repo-level OSS flag + account-level billing plan. together they decide
   // whether arkwarden is paying for marginal infra — see `isInfraCovered` in
-  // the server's `utils/billing.ts`. plan gating for endpoints like the
-  // learnings PATCH is enforced server-side via 402, so we pass plan along
-  // mostly for future use / observability.
+  // the server's `utils/billing.ts`. plan gating for Cloud endpoints is
+  // enforced server-side via 402, so we pass plan along mostly for future
+  // use / observability.
   oss: boolean;
   plan: AccountPlan;
   // resolved upstream model specifier (e.g. "google/gemini-3.1-pro-preview").

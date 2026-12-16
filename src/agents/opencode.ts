@@ -16,7 +16,7 @@
  *      through a single per-run handler set for live logging + activity
  *      tracking + subagent labeling.
  *   5. Run the initial prompt via `client.session.prompt({ sessionID, parts })`.
- *      Every post-run gate retry AND the reflection turn re-enter the same
+ *      Every post-run gate retry re-enters the same
  *      session via another `client.session.prompt()` call. Warm MCP, warm
  *      plugins, warm provider connections, same context window — no
  *      `--continue` subprocess respawn.
@@ -27,7 +27,7 @@
  *     subprocess that emitted NDJSON envelopes.
  *   - The `runOpenCode(... args: [...baseArgs, "--continue", c.prompt] ...)`
  *     resume callback that booted a SECOND opencode process (fresh MCP,
- *     fresh plugins, cold cache) for each gate retry / reflection turn.
+ *     fresh plugins, cold cache) for each gate retry.
  *   - The `opencodePlugin.ts` bus-event re-emitter — we subscribe to the
  *     global event stream now, so subagent events arrive naturally without
  *     a stdout sentinel envelope.
@@ -100,12 +100,7 @@ import {
   providerGatewayOverride,
   reachesOpenCodeGateway,
 } from "#app/agents/opencodeShared";
-import {
-  buildLearningsReflectionPrompt,
-  effectiveMode,
-  runPostRunRetryLoop,
-  shouldRunReflection,
-} from "#app/agents/postRun";
+import { runPostRunRetryLoop } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { createMeteringHooks } from "#app/agents/runHooks";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
@@ -1985,10 +1980,6 @@ export const opencode = agent({
           ctx,
           initialResult: initial,
           initialUsage: initial.usage,
-          reflectionPrompt:
-            ctx.toolState.learningsFilePath && shouldRunReflection(effectiveMode(ctx))
-              ? buildLearningsReflectionPrompt(ctx.toolState.learningsFilePath)
-              : undefined,
           resume: async (c) => runTurn(c.prompt),
         });
 

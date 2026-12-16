@@ -29,7 +29,7 @@ export const DEFAULT_JOB_TIMEOUT_MINUTES = 360;
 export const JOB_DEADLINE_RESERVE_MS = 2 * 60_000;
 
 /**
- * An optional finalisation step (the learnings file, the Cloud report, the signed evidence)
+ * An optional finalisation step (the Cloud report, the signed evidence)
  * starts only with this much of the job left. Each makes calls of up to 30 s, so a step
  * begun with less would be cut off by GitHub mid-call, and what it displaced (the error
  * body, the PR comment, the job summary) is what the user needs.

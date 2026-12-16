@@ -18,7 +18,7 @@ import { runnerEnv } from "#app/utils/processEnv";
  * (`gateCore.ts`), which refuses them whatever the policy says.
  *
  * Each entry stands for the path itself and everything beneath it. The agent's own files in the
- * run's temp dir (the summary, the learnings, the evidence outputs) are deliberately not here.
+ * run's temp dir (the summary, the evidence outputs) are deliberately not here.
  */
 
 export type EngineOwnedPathsParams = {
