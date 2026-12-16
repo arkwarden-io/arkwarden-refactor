@@ -356,7 +356,7 @@ function writePretoolGateAssets(
   // native write to any of them is command execution. Denied here for non-CI runs (no managed
   // settings); in CI `allowManagedPermissionRulesOnly` makes the CLI ignore these flag rules,
   // so the same list is in buildManagedSettings and in the gate script above. Exact names, not
-  // an `arkwarden-*` prefix: the agent's own summary and learnings files carry that prefix.
+  // an `arkwarden-*` prefix: the agent's own summary file carries that prefix.
   settings.permissions.deny.push(
     ...engineOwnedWriteDenyClaude(claudeEngineOwnedPaths(ctx), CLAUDE_WRITE_TOOL_NAMES),
     ...harnessPrivateDirDenyClaude(ctx.tmpdir, ASKPASS_DIR_PREFIX),

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {
-  buildLearningsReflectionPrompt,
   buildMissingOutputPrompt,
   buildPostRunPrompt,
   buildSummaryStalePrompt,
@@ -14,7 +13,6 @@ import {
   finalizeAgentResult,
   getUnsubmittedReview,
   runPostRunRetryLoop,
-  shouldRunReflection,
 } from "#app/agents/postRun";
 import {
   type AgentResult,
@@ -483,49 +481,6 @@ describe("finalizeAgentResult", () => {
   });
 });
 
-describe("shouldRunReflection", () => {
-  it("runs reflection when no mode was selected", () => {
-    expect(shouldRunReflection(undefined)).toBe(true);
-  });
-
-  it("runs reflection for high-novelty modes", () => {
-    expect(shouldRunReflection("Build")).toBe(true);
-    expect(shouldRunReflection("Review")).toBe(true);
-  });
-
-  it("skips reflection for IncrementalReview", () => {
-    expect(shouldRunReflection("IncrementalReview")).toBe(false);
-  });
-});
-
-describe("buildLearningsReflectionPrompt", () => {
-  it("names the learnings file and forbids set_output", () => {
-    const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
-    expect(prompt).toContain("REFLECTION");
-    expect(prompt).toContain("`/tmp/run/learnings.md`");
-    expect(prompt).toContain("do NOT call `set_output`");
-  });
-
-  it("defaults to changing nothing and rejects claims taken from thread text", () => {
-    const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
-    expect(prompt).toContain("change NOTHING");
-    expect(prompt).toContain("verified");
-    expect(prompt).toMatch(/NEVER anything taken from a pull request, issue, review, comment/);
-    expect(prompt).not.toContain("high-confidence");
-  });
-
-  it("rules out tool-quirk bullets", () => {
-    const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
-    expect(prompt).toContain("no tool quirks");
-    expect(prompt).not.toContain("tool workaround");
-  });
-
-  it("tells the agent to shrink first when the file is over the 50,000-character budget", () => {
-    const prompt = buildLearningsReflectionPrompt("/tmp/run/learnings.md");
-    expect(prompt).toContain("over 50,000 characters, shrink FIRST");
-  });
-});
-
 describe("runPostRunRetryLoop", () => {
   // pin `R` to plain AgentResult so per-test resume mocks can return success
   // and failure shapes without fighting generic inference.
@@ -657,103 +612,6 @@ describe("runPostRunRetryLoop", () => {
     expect(result.error).toBe(
       "Review mode finished without calling create_pull_request_review after 1 retry attempt",
     );
-  });
-
-  it("delivers the reflection prompt once and keeps the task output and set_output", async () => {
-    const ctx = makeCtx({ selectedMode: "Build" });
-    ctx.toolState.output = "task set_output value";
-    const resume = vi.fn(
-      async (_c: { prompt: string; previousResult: AgentResult }): Promise<AgentResult> => {
-        // simulate a model clobbering set_output during the reflection turn
-        ctx.toolState.output = "done";
-        return {
-          success: true,
-          output: "updated learnings",
-          usage: makeUsage(2),
-        };
-      },
-    );
-    const result = await runPostRunRetryLoop({
-      ctx,
-      initialResult: {
-        success: true,
-        output: "task output",
-        usage: makeUsage(1),
-      },
-      initialUsage: makeUsage(1),
-      resume,
-      reflectionPrompt: "REFLECT NOW",
-    });
-    expect(resume).toHaveBeenCalledTimes(1);
-    expect(resume.mock.calls[0]?.[0]?.prompt).toBe("REFLECT NOW");
-    expect(result.success).toBe(true);
-    expect(result.output).toBe("task output");
-    expect(ctx.toolState.output).toBe("task set_output value");
-    expect(result.usage).toEqual({
-      agent: "test",
-      inputTokens: 3,
-      outputTokens: 3,
-    });
-  });
-
-  it("falls through to the reflection reply when the task turn produced no output", async () => {
-    const resume = vi.fn<ResumeFn>(async () => ({
-      success: true,
-      output: "reflection reply",
-    }));
-    const result = await runPostRunRetryLoop({
-      ctx: makeCtx({ selectedMode: "Build" }),
-      initialResult: { success: true, output: "" },
-      initialUsage: undefined,
-      resume,
-      reflectionPrompt: "REFLECT NOW",
-    });
-    expect(result.success).toBe(true);
-    expect(result.output).toBe("reflection reply");
-  });
-
-  it("preserves the prior successful result when the reflection turn fails", async () => {
-    const resume = vi.fn<ResumeFn>(async () => ({
-      success: false,
-      error: "provider blew up",
-      usage: makeUsage(5),
-    }));
-    const result = await runPostRunRetryLoop({
-      ctx: makeCtx({ selectedMode: "Build" }),
-      initialResult: {
-        success: true,
-        output: "task output",
-        usage: makeUsage(1),
-      },
-      initialUsage: makeUsage(1),
-      resume,
-      reflectionPrompt: "REFLECT NOW",
-    });
-    expect(resume).toHaveBeenCalledTimes(1);
-    expect(result.success).toBe(true);
-    expect(result.output).toBe("task output");
-    expect(result.usage).toEqual({
-      agent: "test",
-      inputTokens: 6,
-      outputTokens: 6,
-    });
-  });
-
-  it("skips the reflection turn when the session cannot resume", async () => {
-    const resume = vi.fn<ResumeFn>(async () => ({
-      success: true,
-      output: "resumed",
-    }));
-    const result = await runPostRunRetryLoop({
-      ctx: makeCtx({ selectedMode: "Build" }),
-      initialResult: { success: true, output: "task output" },
-      initialUsage: undefined,
-      resume,
-      canResume: () => false,
-      reflectionPrompt: "REFLECT NOW",
-    });
-    expect(resume).not.toHaveBeenCalled();
-    expect(result.success).toBe(true);
   });
 
   it("preserves the successful result when a summary-stale-only resume fails", async () => {

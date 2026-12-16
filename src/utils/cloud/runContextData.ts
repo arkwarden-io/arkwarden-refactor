@@ -107,7 +107,7 @@ export async function resolveRunContextData(
     }),
   ]);
 
-  // The minted run token is a bearer for this repository's reports and learnings:
+  // The minted run token is a bearer for this repository's reports:
   // mask it the moment it arrives, like the org token above, so a debug line or a
   // tool's echo of it never prints it.
   if (runContext.apiToken) core.setSecret(runContext.apiToken);

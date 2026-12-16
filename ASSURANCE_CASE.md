@@ -102,7 +102,7 @@ could steer, rather than the model being asked to resist it.
 - *Third-party text.* Modules installed by the engine's own `terraform init` or plan in any root, the
   module lookup and search tools, and a bounded fallback walk over the workspace mark the run as
   having read text a third party wrote (`src/mcp/thirdPartyText.ts` in `@arkwarden/scan`). Such
-  a run saves no learnings and writes no PR summary, both of which later runs are seeded with. Pushes
+  a run writes no PR summary, which later runs are seeded with. Pushes
   and pull requests stay open, because a refactor legitimately adopts registry modules.
 
 **What would have to fail.** The `mutates` tagging on a new tool. A tool that mutates state and is

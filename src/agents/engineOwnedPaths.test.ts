@@ -46,7 +46,7 @@ describe("engineOwnedPaths", () => {
     const { repo, temp, action } = layout();
     const paths = engineOwnedPaths({ tmpdir: temp, files: [], repoDir: repo, actionPath: action });
     expect(paths).not.toContain(temp);
-    expect(paths.filter((path) => /summary|learnings|evidence/.test(path))).toEqual([]);
+    expect(paths.filter((path) => /summary|evidence/.test(path))).toEqual([]);
   });
 
   it("leaves out an action that runs from inside the checkout (uses: ./)", () => {

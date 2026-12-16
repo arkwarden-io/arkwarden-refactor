@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { prepareHarnessSeal } from "@arkwarden/sandbox/seal";
 import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
@@ -10,12 +9,9 @@ import { startInstallation } from "#app/mcp/dependencies";
 import { orchestratorToolNames, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
 import { computeModes } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
-import { untrustedTreeReason } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
-import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
-import { persistLearnings, seedLearningsFile } from "#app/utils/cloud/learnings";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
 import { type ResolvedPayload, resolveOutputSchema } from "#app/utils/config/payload";
@@ -242,55 +238,6 @@ export async function armToolPlane(params: {
   // agent is only asked, not forced, to make first.
   if (payload.mode) refreshWritePolicy(toolContext);
 
-  // seed the rolling repo-level learnings tmpfile. the agent reads the file
-  // at startup (path is surfaced in the LEARNINGS section of the prompt) and
-  // may edit it during the post-run reflection turn. persistLearnings reads
-  // it back at end-of-run and PATCHes any changes to Repo.learnings.
-  //
-  // gated on a configured backend: learnings only have somewhere to persist
-  // when a real backend is wired (hosted SaaS / local dev). in a standalone
-  // BYOK run there is no store, so seeding the file would only provoke the
-  // post-run reflection turn (an extra billed LLM turn) to edit a file whose
-  // changes get dropped — and persistLearnings would then PATCH the default
-  // marketing host and warn on its 404. leaving learningsFilePath unset makes
-  // every downstream consumer (`persistLearnings`, agent harnesses,
-  // `resolveInstructions`) treat this as "no learnings affordance this run".
-  //
-  // wrapped in best-effort try/catch: an unwrapped filesystem failure
-  // (ENOSPC, EACCES, hostile sandbox) would unwind into the outer main()
-  // catch and flip an otherwise-successful run to "❌ ArkWarden failed".
-  //
-  // also off when the run's own event is untrusted (a fork's pull request, a
-  // comment from a non-collaborator): persistLearnings would refuse to save what
-  // the agent wrote, so the reflection turn would only spend model budget.
-  const untrustedReason = untrustedTreeReason();
-  if (untrustedReason) {
-    log.debug(`learnings off for this run: ${untrustedReason}`);
-  } else if (isBackendConfigured()) {
-    try {
-      const learningsPath = await seedLearningsFile({
-        tmpdir: params.tmpdir,
-        current: runContext.repoSettings.learnings,
-      });
-      toolState.learningsFilePath = learningsPath;
-      // file on disk is the verbatim DB body, so the seed used for
-      // change-detection is just `current ?? ""` (trimmed). persistLearnings
-      // byte-compares against the trimmed read-back to skip no-op PATCHes.
-      toolState.learningsSeed = (runContext.repoSettings.learnings ?? "").trim();
-      log.info(
-        `» learnings seeded at ${learningsPath} (existing=${runContext.repoSettings.learnings ? "yes" : "no"})`,
-      );
-      const ctxForExit = toolContext;
-      onExitSignal(() => persistLearnings(ctxForExit));
-    } catch (err) {
-      log.warning(
-        `» learnings seed failed: ${errorMessage(err)} — continuing without learnings file`,
-      );
-    }
-  } else {
-    log.debug("no backend configured (API_URL unset) — skipping learnings seed + reflection turn");
-  }
-
   // seed the rolling PR summary tmpfile when the dispatcher requested it.
   // gated on event being a PR — issue/workflow_dispatch runs have no
   // summarySnapshot to maintain. file path is exposed to the agent via
@@ -340,8 +287,6 @@ export async function armToolPlane(params: {
     modes: toolContext.modes,
     agentId: toolContext.agentId,
     outputSchema,
-    learningsFilePath: toolState.learningsFilePath ?? null,
-    learningsHeadings: runContext.repoSettings.learningsHeadings,
     setupHookFailure: describeSetupFailure(setupHook.failure),
   });
   // the prompt and the tool registry are decided in different files off

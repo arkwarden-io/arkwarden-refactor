@@ -595,10 +595,6 @@ describe("engine-owned paths", () => {
         expect(
           run(scriptPath, repo, "Write", { file_path: join(home, "arkwarden-summary.md") }).status,
         ).toBe(0);
-        expect(
-          run(scriptPath, repo, "Write", { file_path: join(home, "arkwarden-learnings.md") })
-            .status,
-        ).toBe(0);
       });
     });
   }

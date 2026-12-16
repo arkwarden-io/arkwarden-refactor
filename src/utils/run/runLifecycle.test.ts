@@ -42,7 +42,6 @@ import { buildSarifReport, evaluateGate } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
-import { persistLearnings } from "#app/utils/cloud/learnings";
 import { publishSignedEvidence } from "#app/utils/evidence/publishEvidence";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
@@ -62,7 +61,6 @@ const cloudNotice = vi.hoisted(() => ({ value: undefined as string | undefined }
 vi.mock("#app/utils/cloud/runContext", () => ({ cloudScopeNotice: () => cloudNotice.value }));
 vi.mock("#app/utils/github/reviewCleanup", () => ({ postReviewCleanup: vi.fn(async () => {}) }));
 vi.mock("#app/utils/github/prSummary", () => ({ persistSummary: vi.fn(async () => {}) }));
-vi.mock("#app/utils/cloud/learnings", () => ({ persistLearnings: vi.fn(async () => {}) }));
 vi.mock("#app/mcp/comment", () => ({ deleteProgressComment: vi.fn(async () => {}) }));
 vi.mock("#app/utils/github/errorReport", () => ({ reportErrorToComment: vi.fn(async () => {}) }));
 vi.mock("#app/utils/evidence/publishEvidence", () => ({
@@ -159,20 +157,18 @@ afterEach(() => {
 });
 
 describe("persistRunArtifacts", () => {
-  it("runs review cleanup, then persists the PR summary and the learnings file", async () => {
+  it("runs review cleanup, then persists the PR summary", async () => {
     await persistRunArtifacts(makeCtx(makeToolState()));
     expect(postReviewCleanup).toHaveBeenCalledTimes(1);
     expect(persistSummary).toHaveBeenCalledTimes(1);
-    expect(persistLearnings).toHaveBeenCalledTimes(1);
   });
 
   it("still persists the artifacts when review cleanup throws", async () => {
     // Shared by the success AND catch paths — losing the agent's edited summary
-    // and learnings because marking the review in Cloud failed would be a poor trade.
+    // because marking the review in Cloud failed would be a poor trade.
     vi.mocked(postReviewCleanup).mockRejectedValueOnce(new Error("HTTP 500"));
     await expect(persistRunArtifacts(makeCtx(makeToolState()))).resolves.toBeUndefined();
     expect(persistSummary).toHaveBeenCalledTimes(1);
-    expect(persistLearnings).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -187,10 +183,9 @@ describe("the finalisation budget", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("still persists the PR summary and skips the learnings once too little of the budget is left", async () => {
+  it("still persists the PR summary once too little of the budget is left", async () => {
     await persistRunArtifacts(makeCtx(withEnd(10)));
     expect(persistSummary).toHaveBeenCalledTimes(1);
-    expect(persistLearnings).not.toHaveBeenCalled();
   });
 
   it("skips marking the review in Cloud once too little of the budget is left", async () => {
@@ -198,9 +193,9 @@ describe("the finalisation budget", () => {
     expect(postReviewCleanup).not.toHaveBeenCalled();
   });
 
-  it("persists the learnings while the budget has room", async () => {
+  it("marks the review in Cloud while the budget has room", async () => {
     await persistRunArtifacts(makeCtx(withEnd(100)));
-    expect(persistLearnings).toHaveBeenCalledTimes(1);
+    expect(postReviewCleanup).toHaveBeenCalledTimes(1);
   });
 
   it("skips the Cloud report and the signed evidence, but still writes the summary and outputs", async () => {

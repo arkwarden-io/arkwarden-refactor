@@ -286,7 +286,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     timer.checkpoint("mcpServer");
 
     // Phase 3, second half — everything that needs the server to be live:
-    // the subagent deny set, learnings/summary seeding, the queued activity
+    // the subagent deny set, summary seeding, the queued activity
     // line, and the resolved instructions.
     const plane = await armToolPlane({
       built,
@@ -371,7 +371,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       );
     }
 
-    // success-path cleanup: postReview → persistSummary → persistLearnings →
+    // success-path cleanup: postReview → persistSummary →
     // failure-error-report → stranded-comment cleanup → job summary → output
     // marker. each step is best-effort; see `finalizeSuccessRun` for ordering
     // rationale (notably: progress-comment deletion lives in
@@ -449,7 +449,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       if (closed) markRunTerminalReported();
     }
 
-    // best-effort cleanup: review dispatch, summary persist, learnings persist.
+    // best-effort cleanup: review dispatch, summary persist.
     // a partial edit before the crash is still worth keeping.
     if (toolContext) {
       await persistRunArtifacts(toolContext);

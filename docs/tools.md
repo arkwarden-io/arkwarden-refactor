@@ -68,8 +68,7 @@ compliance/documentation tool family (until the site page catches up):
   to change, labelled by how far it can be trusted. `human_reviewed`: waivers with the reason a
   person gave, and the baseline's accepted findings. `machine_confirmed`: findings the baseline's
   resolved ledger recorded as fixed there (don't reintroduce them), and proven fixes for the rules
-  involved. `scanner`: this session's open findings. `heuristic`: the repo's learnings. Also on the
-  local MCP server.
+  involved. `scanner`: this session's open findings. Also on the local MCP server.
 - `terraform_scan` / SARIF — every SARIF result carries a line-independent
   `partialFingerprints["arkwarden/lineage/v1"]` (rule + file + enclosing resource), so two
   resources in one file stay distinct alerts across edits. When `.arkwarden.baseline.json` has a

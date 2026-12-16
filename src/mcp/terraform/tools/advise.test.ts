@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BASELINE_FILE, LEARNINGS_FILE } from "#app/brand";
+import { BASELINE_FILE } from "#app/brand";
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runAdvise } from "#app/mcp/terraform/tools/advise";
@@ -75,20 +75,16 @@ describe("terraform_advise", () => {
     expect(out.untrusted_data).toBeTruthy();
   });
 
-  it("adds this session's open findings and matching learnings when present", () => {
+  it("adds this session's open findings when present", () => {
     const ctx = buildLocalContext({ cwd: dir });
     scanSessionOf(ctx.toolState).lastScanConcerns = [concern("checkov:CKV_AWS_18", "main.tf")];
-    writeFileSync(
-      join(ctx.tmpdir, LEARNINGS_FILE),
-      "- main.tf buckets must stay private\n- domain.tf is not this file\n- other\n",
-    );
 
     const out = payloadOf(runAdvise(ctx, { paths: ["main.tf"] }));
     const [main] = out.files;
     expect(main.scanner.open_findings).toEqual([
       { rule_id: "checkov:CKV_AWS_18", severity: "high", line: 1 },
     ]);
-    expect(main.heuristic.learnings).toEqual(["- main.tf buckets must stay private"]);
+    expect(main.heuristic).toBeUndefined();
     expect(out.baseline_note).toMatch(/--write-baseline/);
   });
 

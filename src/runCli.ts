@@ -183,7 +183,7 @@ const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM"] as const;
 // run a child to completion WITHOUT blocking this process. a process stuck in a
 // synchronous spawn runs no JavaScript, so a cancelled job's SIGINT/SIGTERM
 // could not be forwarded: the child (and the handlers that persist the usage
-// summary, learnings and PR summary and kill tracked children) either never
+// summary and PR summary and kill tracked children) either never
 // heard of the cancel or was left running while the post step deleted its temp
 // directory. here both signals are passed on and the wait continues, so the
 // child's own handlers get to run; the runner's SIGKILL is still the backstop.

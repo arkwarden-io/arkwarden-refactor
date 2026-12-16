@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { hideCommands } from "@arkwarden/sandbox/seal";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EVIDENCE_FILE, LEARNINGS_FILE, SUMMARY_FILE } from "#app/brand";
+import { EVIDENCE_FILE, SUMMARY_FILE } from "#app/brand";
 import {
   ASKPASS_DIR_PREFIX,
   configSealPaths,
@@ -50,7 +50,6 @@ describe("harnessAssets", () => {
   });
 
   it("leaves the files the agent edits, and the run's own outputs, writable", () => {
-    touch("arkwarden-learnings.md");
     touch("arkwarden-summary.md");
     touch("arkwarden-evidence.json");
     touch("arkwarden-vex.cdx.json");
@@ -202,9 +201,9 @@ describe("configSealPaths and prepareConfigSeal", () => {
   });
 
   it("seals trees that sit outside the files the agent is meant to write", () => {
-    // the allow-list (learnings, summary, evidence, ...) lives directly in the temp dir:
+    // the allow-list (summary, evidence, ...) lives directly in the temp dir:
     // no sealed path is that file, holds it or sits above it
-    for (const name of [LEARNINGS_FILE, SUMMARY_FILE, EVIDENCE_FILE]) {
+    for (const name of [SUMMARY_FILE, EVIDENCE_FILE]) {
       const file = join(tempDir, name);
       for (const sealed of configSealPaths(tempDir)) {
         expect(file === sealed || file.startsWith(`${sealed}/`)).toBe(false);

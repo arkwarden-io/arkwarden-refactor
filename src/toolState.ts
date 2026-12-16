@@ -249,10 +249,10 @@ export interface ToolState {
   answerCommentPosted?: boolean;
   // why this run holds text from somebody with no write access (an outsider's issue
   // comment, PR body or review thread read mid-run, or the trigger itself), when it does:
-  // it then persists no learnings and writes nothing to GitHub
+  // it then persists no PR summary and writes nothing to GitHub
   untrustedTextReason?: string;
   // why this run read text a third party wrote that is not a GitHub user (a registry module's
-  // description, a provider's schema): it persists no learnings or PR summary, but pushes
+  // description, a provider's schema): it persists no PR summary, but pushes
   thirdPartyTextReason?: string;
   // ids of the comments create_issue_comment posted this session: the run's own,
   // so edit_issue_comment may change them whatever account the token posts as
@@ -275,21 +275,6 @@ export interface ToolState {
   // persisted) from redundantly re-running the DB PATCH on the
   // success-then-late-throw path.
   summaryPersistAttempted?: boolean;
-  // absolute path to the rolling repo-level learnings markdown file the
-  // agent reads at startup and may edit at end-of-run. seeded by main.ts
-  // for every run from `Repo.learnings` (empty file when no learnings
-  // exist yet); read back at end-of-run to persist any edits.
-  learningsFilePath?: string;
-  // exact bytes of the seeded learnings file at run start. compared
-  // against the file content at end-of-run to detect "agent never touched
-  // it" — in that case persistLearnings skips the DB PATCH (saving the
-  // identical content would be a no-op write that wastes a LearningsRevision
-  // row and the API round-trip).
-  learningsSeed?: string;
-  // mirror of `summaryPersistAttempted` for the learnings tmpfile — guards
-  // the error-path / exit-signal callers from a redundant second PATCH
-  // after the success path already persisted.
-  learningsPersistAttempted?: boolean;
   // true when the workflow passed `output_schema`: the run owes a `set_output`
   // call. set by main.ts once the schema resolves; the post-run gates nudge for
   // it once, and main.ts fails the run if a successful agent still never called it.

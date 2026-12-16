@@ -2122,7 +2122,7 @@ describe("opencode.run", () => {
     });
     client = makeClient();
     createOpencodeClientMock.mockReturnValue(client as unknown as OpencodeClient);
-    // exercise one warm-session resume turn (gate retry / reflection re-entry)
+    // exercise one warm-session resume turn (gate retry re-entry)
     // before settling on the resumed result.
     runPostRunRetryLoopMock.mockImplementation(async (params) => {
       if (!params.initialResult.success) return params.initialResult;
@@ -2135,7 +2135,6 @@ describe("opencode.run", () => {
 
   it("boots the server, runs the prompt turn in-process, and tears everything down", async () => {
     const { ctx, toolState, todoTracker, onToolUse } = makeRunCtx();
-    toolState.learningsFilePath = "/tmp/run/learnings.md";
     client.session.prompt.mockImplementation(async () => {
       // server stderr → provider-error attribution (handler attached by run())
       // split mid-line across two chunks: the line buffer must rejoin them
@@ -2296,12 +2295,8 @@ describe("opencode.run", () => {
     expect(todoTracker.cancel).not.toHaveBeenCalled();
     expect(proc.kill).toHaveBeenCalled();
     expect(runPostRunRetryLoopMock).toHaveBeenCalledTimes(1);
-    // learningsFilePath + non-skipped mode → reflection prompt wired through
-    expect(runPostRunRetryLoopMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        reflectionPrompt: expect.stringContaining("/tmp/run/learnings.md"),
-      }),
-    );
+    // the Cloud no longer stores learnings: no reflection turn is requested
+    expect(runPostRunRetryLoopMock.mock.calls[0]?.[0]).not.toHaveProperty("reflectionPrompt");
   });
 
   it("redirects XDG_DATA_HOME and strips OPENAI_API_KEY when codex auth is installed", async () => {

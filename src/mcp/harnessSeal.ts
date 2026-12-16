@@ -12,21 +12,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
-import {
-  EVIDENCE_FILE,
-  LEARNINGS_FILE,
-  OSCAL_FILE,
-  PRODUCT_SLUG,
-  SUMMARY_FILE,
-  VEX_FILE,
-} from "#app/brand";
+import { EVIDENCE_FILE, OSCAL_FILE, PRODUCT_SLUG, SUMMARY_FILE, VEX_FILE } from "#app/brand";
 
 /**
  * Files in the run's temp dir that carry the product prefix but are the agent's to edit, or
  * outputs of the run: every other `<slug>-*` file there is a harness asset.
  */
 const AGENT_OWNED_FILES: ReadonlySet<string> = new Set([
-  LEARNINGS_FILE,
   SUMMARY_FILE,
   EVIDENCE_FILE,
   VEX_FILE,
@@ -113,8 +105,8 @@ export function harnessPrivateDirs(tempDir: string, fs: SealFs = realFs): string
  *   - `.local/share/opencode`: opencode's data directory, whose `bin` it executes
  *   - `.cache/opencode`: opencode's cache, whose `node_modules` it imports provider code from
  *
- * Writable allow-list inside them: none. What the agent writes during a run (the learnings,
- * summary and evidence files, see AGENT_OWNED_FILES) sits directly in the temp dir, which
+ * Writable allow-list inside them: none. What the agent writes during a run (the summary
+ * and evidence files, see AGENT_OWNED_FILES) sits directly in the temp dir, which
  * is not sealed, and the harnesses write their own session state from OUTSIDE the
  * namespace, which a read-only bind inside it does not touch.
  */

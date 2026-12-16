@@ -5,7 +5,7 @@
  * the package-manager pin runs BEFORE the customer setup hook (#844), the
  * context reaches `publish` before anything after it can throw, the ToolContext
  * token getters are live rather than mint-time snapshots (#891/#964), and the
- * learnings/summary seeds fire only on their documented gates.
+ * summary seed fires only on its documented gate.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,10 +60,6 @@ vi.mock("#app/utils/cloud/apiUrl", () => ({ isBackendConfigured: vi.fn(() => fal
 vi.mock("#app/utils/prompt/instructions", () => ({
   resolveInstructions: vi.fn(() => ({ full: "PROMPT", event: "EVENT" })),
 }));
-vi.mock("#app/utils/cloud/learnings", () => ({
-  seedLearningsFile: vi.fn(async () => "/tmp/learnings.md"),
-  persistLearnings: vi.fn(async () => {}),
-}));
 vi.mock("#app/utils/github/prSummary", () => ({
   fetchPreviousSnapshot: vi.fn(async () => undefined),
   seedSummaryFile: vi.fn(async () => "/tmp/summary.md"),
@@ -75,12 +71,11 @@ vi.mock("@arkwarden/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
 import { armToolPlane, type BuiltToolContext, buildToolContext } from "#app/phases/startToolPlane";
-import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
-import { seedLearningsFile } from "#app/utils/cloud/learnings";
 import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
 import { seedSummaryFile } from "#app/utils/github/prSummary";
+import { resolveInstructions } from "#app/utils/prompt/instructions";
 import { executeLifecycleHook } from "#app/utils/run/lifecycle";
 import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/setup/packageManager";
 import { setupGit } from "#app/utils/setup/setup";
@@ -240,38 +235,14 @@ describe("armToolPlane", () => {
     };
   }
 
-  it("skips the learnings seed with no backend, seeds it with one", async () => {
+  it("seeds no learnings file and passes none to the prompt, even with a backend", async () => {
+    vi.mocked(isBackendConfigured).mockReturnValue(true);
     const built = await makeBuilt();
     await armToolPlane(makeArmParams(built));
-    expect(seedLearningsFile).not.toHaveBeenCalled();
-
-    vi.mocked(isBackendConfigured).mockReturnValue(true);
-    const built2 = await makeBuilt();
-    await armToolPlane(makeArmParams(built2));
-    expect(seedLearningsFile).toHaveBeenCalledTimes(1);
-    expect(built2.toolContext.toolState.learningsFilePath).toBe("/tmp/learnings.md");
-  });
-
-  it("seeds no learnings file when the run's own event is untrusted", async () => {
-    vi.mocked(isBackendConfigured).mockReturnValue(true);
-    markTreeUntrusted("pull request #7 comes from a fork");
-    try {
-      const built = await makeBuilt();
-      await armToolPlane(makeArmParams(built));
-      expect(seedLearningsFile).not.toHaveBeenCalled();
-      expect(built.toolContext.toolState.learningsFilePath).toBeUndefined();
-    } finally {
-      resetTreeTrust();
-    }
-  });
-
-  it("a learnings seed failure warns and continues — it must never fail the run", async () => {
-    vi.mocked(isBackendConfigured).mockReturnValue(true);
-    vi.mocked(seedLearningsFile).mockRejectedValueOnce(new Error("ENOSPC"));
-    const built = await makeBuilt();
-    const plane = await armToolPlane(makeArmParams(built));
-    expect(plane.instructions.full).toBe("PROMPT");
-    expect(log.warning).toHaveBeenCalledWith(expect.stringContaining("learnings seed failed"));
+    expect(built.toolContext.toolState).not.toHaveProperty("learningsFilePath");
+    expect(vi.mocked(resolveInstructions).mock.calls[0]?.[0]).not.toHaveProperty(
+      "learningsFilePath",
+    );
   });
 
   it("seeds the PR summary only for a PR event that asked for one", async () => {

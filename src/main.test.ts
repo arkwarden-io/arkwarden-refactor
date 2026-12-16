@@ -34,7 +34,6 @@ import { log } from "#app/utils/cli";
 import { createProcessOutputActivityTimeout } from "#app/utils/cloud/activity";
 import { emitTerminalActivity } from "#app/utils/cloud/activityFeed";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
-import { persistLearnings, seedLearningsFile } from "#app/utils/cloud/learnings";
 import { type RunContextData, resolveRunContextData } from "#app/utils/cloud/runContextData";
 import { markRunTerminalReported } from "#app/utils/cloud/runTerminalStatus";
 import { applyOverrides } from "#app/utils/config/overrides";
@@ -53,6 +52,7 @@ import {
 } from "#app/utils/github/prSummary";
 import { resolveTokens } from "#app/utils/github/token";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
+import { resolveInstructions } from "#app/utils/prompt/instructions";
 import { createTodoTracker, type TodoTracker } from "#app/utils/prompt/todoTracking";
 import { executeLifecycleHook, pinTrustedGit } from "#app/utils/run/lifecycle";
 import { handleAgentResult } from "#app/utils/run/run";
@@ -186,10 +186,6 @@ vi.mock("#app/utils/prompt/instructions", () => ({
     event: "EVENT INSTRUCTIONS",
     runtime: "",
   })),
-}));
-vi.mock("#app/utils/cloud/learnings", () => ({
-  persistLearnings: vi.fn(async () => {}),
-  seedLearningsFile: vi.fn(async () => "/tmp/learnings.md"),
 }));
 vi.mock("#app/utils/run/lifecycle", () => ({
   describeSetupFailure: vi.fn(() => ""),
@@ -338,8 +334,6 @@ function makeRunContext(
       shell: "restricted",
       prApproveEnabled: false,
       modeInstructions: {},
-      learnings: null,
-      learningsHeadings: [],
       envAllowlist: null,
       ...settings,
     },
@@ -783,43 +777,17 @@ describe("main – setup hook and package manager", () => {
   });
 });
 
-describe("main – learnings and summary seeding", () => {
-  it("seeds the learnings file when a backend is configured", async () => {
+describe("main – summary seeding", () => {
+  it("seeds no learnings file, even with a backend configured", async () => {
     vi.mocked(isBackendConfigured).mockReturnValueOnce(true);
-    vi.mocked(resolveRunContextData).mockResolvedValueOnce(
-      makeRunContext({ learnings: "  existing learnings  " }),
-    );
-
-    await main();
-
-    expect(seedLearningsFile).toHaveBeenCalledWith({
-      tmpdir: "/tmp/arkwarden-test",
-      current: "  existing learnings  ",
-    });
-    expect(getToolState().learningsFilePath).toBe("/tmp/learnings.md");
-    expect(getToolState().learningsSeed).toBe("existing learnings");
-    await fireExitHandlers();
-    expect(persistLearnings).toHaveBeenCalledWith(getToolContext());
-  });
-
-  it("continues with a warning when learnings seeding fails", async () => {
-    vi.mocked(isBackendConfigured).mockReturnValueOnce(true);
-    vi.mocked(seedLearningsFile).mockRejectedValueOnce(new Error("ENOSPC"));
 
     const result = await main();
 
     expect(result.success).toBe(true);
-    expect(log.warning).toHaveBeenCalledWith(
-      expect.stringContaining("learnings seed failed: ENOSPC"),
+    expect(getToolState()).not.toHaveProperty("learningsFilePath");
+    expect(vi.mocked(resolveInstructions).mock.calls[0]?.[0]).not.toHaveProperty(
+      "learningsFilePath",
     );
-    expect(getToolState().learningsFilePath).toBeUndefined();
-  });
-
-  it("skips learnings seeding without a configured backend", async () => {
-    await main();
-
-    expect(seedLearningsFile).not.toHaveBeenCalled();
-    expect(log.debug).toHaveBeenCalledWith(expect.stringContaining("no backend configured"));
   });
 
   it("seeds the PR summary file when generateSummary is requested", async () => {

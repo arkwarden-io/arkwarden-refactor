@@ -14,22 +14,6 @@ interface Mode {
   prompt: string;
 }
 
-/**
- * server-parsed TOC entry for `Repo.learnings`. depth is 1-6 (h1-h6),
- * line numbers are 1-indexed against the raw body. computed by
- * `parseLearningsHeadings` in `utils/learningsToc.ts` (server side) and
- * shipped over the run-context JSON boundary; the canonical declaration
- * lives there. duplicated here because the action runtime can't reach
- * across into the proprietary root-level codebase, and the JSON wire
- * means typecheck can't enforce shape equality across both sides.
- */
-export interface LearningsHeading {
-  depth: 1 | 2 | 3 | 4 | 5 | 6;
-  title: string;
-  startLine: number;
-  endLine: number;
-}
-
 export interface RepoSettings {
   model: string | null;
   modes: Mode[];
@@ -40,8 +24,6 @@ export interface RepoSettings {
   shell: ShellPermission;
   prApproveEnabled: boolean;
   modeInstructions: Record<string, string>;
-  learnings: string | null;
-  learningsHeadings: LearningsHeading[];
   envAllowlist: string | null;
 }
 
@@ -127,8 +109,6 @@ const defaultSettings: RepoSettings = {
   shell: "restricted",
   prApproveEnabled: false,
   modeInstructions: {},
-  learnings: null,
-  learningsHeadings: [],
   envAllowlist: null,
 };
 
@@ -149,7 +129,7 @@ const defaultSettings: RepoSettings = {
  * whatever these say):
  * - `model`: the `model` input and the payload override it, and the provider
  *   credentials and `max_run_*` limits are the workflow's. Managed models need it.
- * - `modes`, `modeInstructions`, `learnings`, `learningsHeadings`: prompt text
+ * - `modes`, `modeInstructions`: prompt text
  *   and mode definitions the org keeps in the Cloud, which is what org policy is.
  *   They change what the agent attempts, never what it is permitted to do.
  */
@@ -189,10 +169,6 @@ export function sanitizeRepoSettings(rawSettings: unknown): {
     model: typeof raw?.model === "string" ? raw.model : null,
     modes: Array.isArray(raw?.modes) ? raw.modes.filter(isMode) : [],
     modeInstructions: stringRecord(raw?.modeInstructions),
-    learnings: typeof raw?.learnings === "string" ? raw.learnings : null,
-    learningsHeadings: Array.isArray(raw?.learningsHeadings)
-      ? raw.learningsHeadings.filter(isLearningsHeading)
-      : [],
     // last, so nothing in `raw` survives for these
     ...defaults,
   };
@@ -210,18 +186,6 @@ function isMode(value: unknown): value is Mode {
     typeof value.name === "string" &&
     typeof value.description === "string" &&
     typeof value.prompt === "string"
-  );
-}
-
-function isLearningsHeading(value: unknown): value is LearningsHeading {
-  return (
-    isRecord(value) &&
-    typeof value.depth === "number" &&
-    value.depth >= 1 &&
-    value.depth <= 6 &&
-    typeof value.title === "string" &&
-    typeof value.startLine === "number" &&
-    typeof value.endLine === "number"
   );
 }
 
@@ -333,7 +297,7 @@ function fellBackToDefaults(reason: string, unreachable = false): RunContext {
  * two ways: the tokenless GitHub App path (the engine mints a GitHub Actions OIDC
  * token, which needs `permissions: id-token: write`), or an org token passed as the
  * `api_token` input. With neither, Cloud only sees the workflow's GitHub job token —
- * which it can't use — and rejects the run, so reporting + learnings silently no-op.
+ * which it can't use — and rejects the run, so reporting silently no-ops.
  * The message is tailored to whether an OIDC token was even available this run, so we
  * don't tell someone to add a permission they already granted.
  */
