@@ -60,7 +60,7 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
       return n + matches.length;
     }, 0);
     expect(files).toBe(33);
-    expect(read("AGENTS.md")).toContain("thirty-three");
+    expect(read("docs/mutation-testing.md")).toContain("thirty-three");
     expect(read("ASSURANCE_CASE.md")).toContain("thirty-three");
     expect(read("ASSURANCE_CASE.md")).not.toMatch(/twelve modules|twenty-six security/);
   });

@@ -1,0 +1,54 @@
+# Hand-synced with the Cloud repo
+
+Moved out of `AGENTS.md`; read it before changing any file named below.
+
+Change one, change both:
+
+- ~~`src/mcp/frameworks.ts` ⇄ UI `src/domain/crosswalk/pack.ts`~~ — **retired.** The
+  framework registry is `@arkwarden/crosswalk`; this module attaches only its own
+  `reviewed` dates and throws on a framework the package does not carry.
+  `contracts/frameworks.json` stays as an acceptance test on the installed package —
+  and because the package's own suite reads THIS checkout's copy, so deleting it
+  narrows that suite silently. An Action entry with no Cloud pack rows still goes in
+  the fixture's `engine_only` list.
+- ~~`src/utils/cloud/cloudReport.ts` ⇄ UI `src/domain/wire/schemas.ts`~~ — **retired.** Both
+  sides build their enums, field lists and caps from `@arkwarden/report-contract`;
+  `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
+  is unchanged**: the server rejects a value its enum does not carry, and a report is a
+  full snapshot, so a drift 400s every customer's run at once. Order is Cloud → package
+  → Action. The Action no longer forks `capWire`: `cloudReport.ts` imports it (and
+  `WIRE_LIMITS`) from `@arkwarden/report-contract/limits`, which carries the `…`
+  marker.
+- `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
+  `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
+  `src/application/api/report-ingest-core.ts`. A review report is PR-scoped and carries
+  no findings; the Cloud skips the repo's findings snapshot and posture ONLY for a mode in
+  that set. Sending a review-shaped report under any other mode replaces the repo's
+  findings with an empty snapshot, so a new PR-review mode goes into that set first.
+- `examples/terraform-code-review.yml` + `examples/terraform-code-review-apply.yml` ⇄ UI
+  `reviewWorkflowYaml` / `applyWorkflowYaml` in `src/components/app/workflow-snippet.tsx`
+  and the TerraformCodeReview section of the docs modes page. The Cloud copies are the
+  tokenless (App) form of the same two workflows: keep the triggers, the gate step, the
+  apply command's `if:` and the absence of a `paths:` filter (the check is meant to be
+  required) in step. `docs/terraform-code-review.md` and that docs section describe the same
+  behaviour (what the scanners decide vs what the model writes): a behaviour change updates both.
+- `contracts/cloud-suppressions.arkwarden.yml` — committed in BOTH repos; see
+  `contracts/README.md`.
+- ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —
+  **retired.** The rule-spec semantics are `@arkwarden/policy-spec`; this module
+  keeps only the emitters (Rego, tfpolicy HCL, plan fixture). The theme vocabulary came
+  with it — `authorPolicy` advertises `CROSSWALK_THEMES`, and `crosswalk.test.ts` pins
+  it against this Action's `THEME_TO_NIST` keys, which is what turns a theme into a
+  control citation. `contracts/policy-rule-selftest.json` stays for the same two reasons
+  as `frameworks.json`.
+- `src/brand.ts` `DOC_LINKS` ⇄ UI `src/app/[locale]/(marketing)/docs/{models,
+  configuration}/page.tsx` heading ids — the deep links this Action prints into
+  CI logs and PR comments. Pinned from both sides by `contracts/doc-links.json`;
+  the UI also keeps 308 redirects for the short URLs older releases printed, and
+  that list is append-only (those URLs live on in PR comments already sent).
+  The reader of one of these links is by definition already stuck, so a 404 is
+  the worst possible moment to fail them.
+- After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
+  latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
+  After a release, `pnpm docs:ui-inputs` also moves the UI's `ACTION_REF` pin to the
+  new tag's commit (see `docs/RELEASING.md`).
