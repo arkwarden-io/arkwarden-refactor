@@ -1,5 +1,5 @@
 import { mapConcernToControls } from "#app/mcp/crosswalk";
-import type { Concern, Severity } from "#app/mcp/terraform/types";
+import type { Concern, Severity } from "#app/scan/index";
 
 /**
  * Cyber Essentials posture, derived from the indicative crosswalk. Pure and

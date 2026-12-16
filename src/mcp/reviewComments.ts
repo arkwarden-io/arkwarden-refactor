@@ -1,5 +1,6 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import { isTransientServerError, retry } from "@arkwarden/core/retry";
+import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
@@ -7,7 +8,6 @@ import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import { fenceThirdParty, noteReadFrom, onceThreadAuthor } from "#app/mcp/outsiderText";
 import type { ThreadSpan } from "#app/mcp/reviewDedup";
 import { type CommentMarker, isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
-import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { assertTargetInScope, isRunBound } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { ToolState } from "#app/toolState";

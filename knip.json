@@ -17,6 +17,7 @@
   ],
   "ignoreDependencies": [
     "@anthropic-ai/claude-code",
+    "@arkwarden/nomenclature",
     "@cdktf/hcl2json",
     "@stryker-mutator/command-runner",
     "lefthook"
@@ -24,8 +25,7 @@
   "ignoreBinaries": [
     "terraform",
     "tfautomv",
-    "gitleaks",
-    "conftest"
+    "gitleaks"
   ],
   "exclude": [
     "exports",

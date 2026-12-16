@@ -87,19 +87,19 @@ exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-
       ],
       [
         "67dd83f39d0b",
-        "978b6f072544c86c"
+        "20b92fa399f844b9"
       ],
       [
         "23b8fea42e17",
-        "63e8febf1e2015cb"
+        "afe7cdd10cc6e2ed"
       ],
       [
         "8346883d62a4",
-        "6d8a956ec0639572"
+        "006d1cfbc05f8feb"
       ],
       [
         "f8c59a6eed4d",
-        "6d8a956ec0639572"
+        "006d1cfbc05f8feb"
       ]
     ]
   },
@@ -189,15 +189,15 @@ exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-
     "<Map>": [
       [
         "2cf48c2894d6",
-        "978b6f072544c86c"
+        "20b92fa399f844b9"
       ],
       [
         "718ac6c85cdd",
-        "63e8febf1e2015cb"
+        "afe7cdd10cc6e2ed"
       ],
       [
         "f78090905427",
-        "6d8a956ec0639572"
+        "006d1cfbc05f8feb"
       ]
     ]
   },
@@ -299,7 +299,7 @@ exports[`gate scan session seeding snapshot > a gate scan with a committed basel
     "<Map>": [
       [
         "2cf48c2894d6",
-        "978b6f072544c86c"
+        "20b92fa399f844b9"
       ],
       [
         "55079d91bf71",
@@ -307,11 +307,11 @@ exports[`gate scan session seeding snapshot > a gate scan with a committed basel
       ],
       [
         "718ac6c85cdd",
-        "63e8febf1e2015cb"
+        "afe7cdd10cc6e2ed"
       ],
       [
         "f78090905427",
-        "6d8a956ec0639572"
+        "006d1cfbc05f8feb"
       ]
     ]
   },
@@ -502,23 +502,23 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
       ],
       [
         "09d7d4d1542a",
-        "b6729cd099ec1efa"
+        "2c8e85a45a21c9d5"
       ],
       [
         "2cf48c2894d6",
-        "978b6f072544c86c"
+        "20b92fa399f844b9"
       ],
       [
         "718ac6c85cdd",
-        "63e8febf1e2015cb"
+        "afe7cdd10cc6e2ed"
       ],
       [
         "dc0d2b0b4a06",
-        "3b08b7b05eaf53db"
+        "fde93516b91f7bc8"
       ],
       [
         "f78090905427",
-        "6d8a956ec0639572"
+        "006d1cfbc05f8feb"
       ]
     ]
   },
@@ -607,10 +607,10 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
   ],
   "gateCoverage": {
     "gaps": [
-      "betterleaks did not run fully: not under test"
+      "betterleaks did not run fully: betterleaks not installed"
     ],
     "counted": [
-      "betterleaks did not run fully: not under test"
+      "betterleaks did not run fully: betterleaks not installed"
     ]
   }
 }"

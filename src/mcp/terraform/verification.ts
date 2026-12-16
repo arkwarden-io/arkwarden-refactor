@@ -1,6 +1,5 @@
-import { classifyRefusal } from "#app/mcp/terraform/decisions";
-import { bandVerdictReason, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
-import type { Concern, ScannerOutcome } from "#app/mcp/terraform/types";
+import type { Concern, ScannerOutcome } from "#app/scan/index";
+import { bandVerdictReason, classifyRefusal, nativeRuleOf } from "#app/scan/index";
 
 /**
  * Five-status verification taxonomy (the auditor-credibility win the evidence

@@ -8,6 +8,7 @@ import {
 import { errorMessage } from "@arkwarden/core/errors";
 import { retry } from "@arkwarden/core/retry";
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
+import { resolveRepoRoot } from "@arkwarden/sandbox/runner";
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -56,7 +57,6 @@ import {
 } from "#app/mcp/reviewProvenance";
 import { assertTargetInScope, scopedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
-import { resolveRepoRoot } from "#app/mcp/shell";
 import {
   proveSuggestions,
   type SuggestionCandidate,

@@ -54,17 +54,17 @@ importers:
         specifier: ^0.2.2
         version: 0.2.2
       '@arkwarden/sandbox':
-        specifier: ^0.3.1
-        version: 0.3.1
+        specifier: ^0.3.4
+        version: 0.3.4
+      '@arkwarden/scan':
+        specifier: ~0.1.5
+        version: 0.1.5(@arkwarden/core@0.3.4)(@arkwarden/sandbox@0.3.4)
       '@biomejs/biome':
         specifier: 2.6.10
         version: 2.6.10
       '@cdktf/hcl2json':
         specifier: ^0.21.0
         version: 0.21.0
-      '@fast-check/vitest':
-        specifier: ^0.6.0
-        version: 0.6.1(vitest@5.1.2)
       '@modelcontextprotocol/client':
         specifier: ^2.4.0
         version: 2.4.0
@@ -128,9 +128,6 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      fast-check:
-        specifier: ^4.10.2
-        version: 4.11.0
       fastmcp:
         specifier: ^4.28.4
         version: 4.30.2(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(arktype@2.2.10)(jose@6.2.19)(openapi-types@12.1.3)(supports-color@7.2.0)
@@ -305,9 +302,17 @@ packages:
     resolution: {integrity: sha512-hl0SqfEI0R6eDWbSbEN3TH/mIrSQc/bckHgh+OEcY5HIdCRiPsk43KkqMhrVpJT11fYLFHF9DaLp1j+c+ts8Eg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.3.1':
-    resolution: {integrity: sha512-V4C1shLh/yqH0lJZ023GpEw7GrUckw6vgE74y3w0i/OkX5FLajAAnBcGZDxoyEz2Ap/sCs6Q/zrlsIVB5mLFhw==}
+  '@arkwarden/sandbox@0.3.4':
+    resolution: {integrity: sha512-4qKfK0qSSKXjCdM/YRELvvDhrCTmgIMo1Y8Nybqr1UWZ5NWVPUTSnbOB1J1wlpo13r1yiYWIFDJFXq4qDH01zA==}
     engines: {node: '>=24'}
+
+  '@arkwarden/scan@0.1.5':
+    resolution: {integrity: sha512-4g/DfJ1w/XUXFcc1bkKjl/8Cg6ipp5k/UDDOca6KQIfm5fVO/4jw+FtShZgXXMR/jDZURvbkj3TEgmercX8Eog==}
+    engines: {node: '>=24', pnpm: '>=11'}
+    hasBin: true
+    peerDependencies:
+      '@arkwarden/core': ^0.3.4
+      '@arkwarden/sandbox': ^0.3.2
 
   '@babel/code-frame@8.0.6':
     resolution: {integrity: sha512-uMHhvmDmwFiLuiozaoRYTZHqMFuu3fem/X9JY78lohAuLoh8LSGGC8JqUzo2cVuBsBxkjMZNk56CE7ock8Xxkw==}
@@ -763,11 +768,6 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
-
-  '@fast-check/vitest@0.6.1':
-    resolution: {integrity: sha512-lwv+s3tsXbmttfGS3LSEDH4OI2dGugJReJY+8DZyP4sJP+ysZ0UZO3bhWFhEMANqaHB0H5n6hnQBfVf2OjAi7w==}
-    peerDependencies:
-      vitest: ^4.1.0 || ^5.0.0
 
   '@gar/promise-retry@1.0.3':
     resolution: {integrity: sha512-GmzA9ckNokPypTg10pgpeHNQe7ph+iIKKmhKu3Ob9ANkswreCx7R3cKmY781K8QK3AqVL3xVh9A42JvIAbkkSA==}
@@ -1956,10 +1956,6 @@ packages:
     resolution: {integrity: sha512-qCqy1xSoaugxOD4IVHb1ZWdkvCF2W3aE2okKouWj8VwJ+ztskSiXoBnCSJqfKT+cVPJhuJqe9YLbY425+Zh00g==}
     engines: {node: '>= 18'}
 
-  fast-check@4.11.0:
-    resolution: {integrity: sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==}
-    engines: {node: '>=12.17.0'}
-
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
 
@@ -2656,9 +2652,6 @@ packages:
       kerberos:
         optional: true
 
-  pure-rand@8.4.2:
-    resolution: {integrity: sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==}
-
   qs@6.17.1:
     resolution: {integrity: sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA==}
     engines: {node: '>=0.6'}
@@ -3201,7 +3194,7 @@ snapshots:
   '@arkwarden/ci@0.3.1':
     dependencies:
       '@arkwarden/core': 0.3.4
-      '@arkwarden/sandbox': 0.3.1
+      '@arkwarden/sandbox': 0.3.4
 
   '@arkwarden/core@0.3.4':
     dependencies:
@@ -3224,9 +3217,23 @@ snapshots:
 
   '@arkwarden/report-contract@0.2.3': {}
 
-  '@arkwarden/sandbox@0.3.1':
+  '@arkwarden/sandbox@0.3.4':
     dependencies:
       '@arkwarden/core': 0.3.4
+
+  '@arkwarden/scan@0.1.5(@arkwarden/core@0.3.4)(@arkwarden/sandbox@0.3.4)':
+    dependencies:
+      '@actions/core': 3.0.1
+      '@arkwarden/attest': 0.3.1
+      '@arkwarden/core': 0.3.4
+      '@arkwarden/nomenclature': 0.1.6
+      '@arkwarden/sandbox': 0.3.4
+      arg: 5.0.2
+      arktype: 2.2.10
+      picocolors: 1.1.1
+      table: 6.10.2
+      verkit: 0.5.0
+      yaml: 2.9.1
 
   '@babel/code-frame@8.0.6':
     dependencies:
@@ -3625,11 +3632,6 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
-
-  '@fast-check/vitest@0.6.1(vitest@5.1.2)':
-    dependencies:
-      fast-check: 4.11.0
-      vitest: 5.1.2(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(vite@8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   '@gar/promise-retry@1.0.3': {}
 
@@ -4698,10 +4700,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  fast-check@4.11.0:
-    dependencies:
-      pure-rand: 8.4.2
-
   fast-deep-equal@3.1.3: {}
 
   fast-string-truncated-width@3.0.3: {}
@@ -5360,8 +5358,6 @@ snapshots:
       ipaddr.js: 1.9.1
 
   proxy-agent-negotiate@1.1.0: {}
-
-  pure-rand@8.4.2: {}
 
   qs@6.17.1:
     dependencies:

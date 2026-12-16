@@ -20,7 +20,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { shellEnv } from "#app/mcp/sandboxHost";
 import { type Evidence, evidenceDir } from "../harness/evidence.ts";
 import {
   listingScript,
@@ -64,9 +63,11 @@ afterEach(() => {
 
 async function runInSandbox(command: string, cwd: string): Promise<string> {
   vi.resetModules();
-  const network = await import("#app/mcp/shellNetwork");
+  // the host first: it installs the sandbox's host and default allow-list, which the policy below replaces
+  const { shellEnv } = await import("#app/mcp/sandboxHost");
+  const network = await import("@arkwarden/sandbox/network");
   network.configureShellNetwork({ mode: "open", hosts: [] });
-  const shell = await import("#app/mcp/shell");
+  const shell = await import("@arkwarden/sandbox/runner");
   expect(shell.getSandboxMethod()).not.toBe("none");
   const result = await shell.runSandboxed({
     command,

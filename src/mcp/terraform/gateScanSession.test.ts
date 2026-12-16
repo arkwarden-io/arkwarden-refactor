@@ -5,20 +5,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
-
-const secretScan = vi.hoisted(() => ({
-  scanAddedSecrets: vi.fn(async () => ({ ran: false, reason: "not under test", concerns: [] })),
-}));
-vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
-
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import {
   parseNamingPolicy,
   parseToolSelection,
+  runScanners,
   type ScanScanners,
   scanGate,
   scanNative,
 } from "#app/scan/index";
+import { pathWithout } from "../../../test/pathWithout.ts";
 
 /**
  * What the findings gate leaves in the scan session, run over the repository's
@@ -49,6 +45,8 @@ beforeEach(() => {
   vi.stubEnv("GITHUB_EVENT_NAME", "push");
   vi.stubEnv("GITHUB_EVENT_PATH", "");
   vi.stubEnv("ARKWARDEN_PLAN_JSON_PATH", "");
+  // the secret scan is not under test: with betterleaks off the PATH it reports one fixed gap
+  vi.stubEnv("PATH", pathWithout("betterleaks"));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -68,6 +66,7 @@ const nativeScanners: ScanScanners = {
   runScannersCached: async (dir, opts) => [
     scanNative(dir, { naming: opts?.naming, plan: opts?.plan }),
   ],
+  runScanners,
   changedTerraformFiles: () => null,
 };
 
@@ -121,7 +120,7 @@ describe("gate scan session seeding snapshot", () => {
     const cwd = fixtureTree("terraform-dedup");
     writeFileSync(
       join(cwd, ".arkwarden.baseline.json"),
-      JSON.stringify({ version: 1, keys: ["k1", "k2"] }),
+      JSON.stringify({ version: 2, keys: ["k1", "k2"] }),
     );
     writeFileSync(
       join(cwd, "extra.tf"),
@@ -165,6 +164,7 @@ describe("gate scan session seeding snapshot", () => {
       runScannersCached: async () => {
         throw new Error("scanner crashed");
       },
+      runScanners,
       changedTerraformFiles: () => null,
     });
     expect(dump(ctx.toolState, { [cwd]: "<cwd>" })).toMatchSnapshot();
@@ -254,6 +254,7 @@ describe("scanGate", () => {
         runScannersCached: async () => {
           throw new Error("scanner crashed");
         },
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -272,6 +273,7 @@ describe("scanGate", () => {
           seen.push(opts?.plan);
           return [];
         },
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );

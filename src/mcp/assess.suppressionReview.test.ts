@@ -3,12 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ScannerOutcome } from "#app/mcp/terraform/types";
+import type { Concern, ScannerOutcome } from "#app/scan/index";
 
 /**
  * The findings gate on a pull request build: a `#checkov:skip` the pull request wrote must not pass
- * the gate, while one the target branch already carries keeps working. Checkov is faked by the JSON
- * it prints (`-o json --quiet`), which leaves a skipped check out entirely.
+ * the gate, while one the target branch already carries keeps working. Checkov is faked by the findings
+ * it would report, which leave a skipped check out entirely.
  */
 
 const fake = vi.hoisted(() => ({
@@ -18,43 +18,37 @@ const fake = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("#app/mcp/terraform/scannerCache", () => ({
+vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/internal/gate")>()),
   runScannersCached: vi.fn(async (cwd: string) => fake.scan(cwd)),
-}));
-vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#app/mcp/terraform/scanners")>()),
   runScanners: vi.fn(async (cwd: string) => fake.scan(cwd)),
 }));
 
-const { parseCheckovOutput } = await import("#app/mcp/terraform/scanners");
+const { buildConcern } = await import("#app/scan/index");
 const { runAssessmentPipeline, renderAssessmentMarkdown } = await import("#app/mcp/assess");
-const { buildLocalScanContext } = await import("#app/mcp/terraform/scanContext");
+const { buildLocalScanContext } = await import("#app/scan/index");
 const { gateFails } = await import("#app/commands/assess");
 const { log } = await import("#app/utils/cli");
 
 const BUCKET = `resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  acl    = "public-read"\n}\n`;
 const SKIP = "# checkov:skip=CKV_AWS_20: accepted\n";
 
-function checkovJson(skipped: boolean): string {
-  return JSON.stringify({
-    check_type: "terraform",
-    results: {
-      failed_checks: skipped
-        ? []
-        : [
-            {
-              check_id: "CKV_AWS_20",
-              check_name: "S3 Bucket has an ACL defined which allows public READ access.",
-              check_result: { result: "FAILED" },
-              file_path: "/main.tf",
-              file_line_range: [2, 5],
-              resource: "aws_s3_bucket.b",
-              severity: "HIGH",
-            },
-          ],
-    },
-    summary: { passed: 0, failed: skipped ? 0 : 1, skipped: skipped ? 1 : 0, parsing_errors: 0 },
-  });
+function checkovFindings(skipped: boolean): Concern[] {
+  // checkov leaves a skipped check out of its report entirely
+  return skipped
+    ? []
+    : [
+        buildConcern({
+          source: "checkov",
+          rule: "CKV_AWS_20",
+          file: "main.tf",
+          line: 2,
+          severity: "high",
+          category: "security",
+          evidence: "S3 Bucket has an ACL defined which allows public READ access.",
+          remediation_hint: null,
+        }),
+      ];
 }
 
 let dir: string;
@@ -98,8 +92,8 @@ beforeEach(() => {
     {
       source: "checkov",
       ran: true,
-      concerns: parseCheckovOutput(
-        checkovJson(/#\s*checkov:skip=CKV_AWS_20/.test(readFileSync(join(cwd, "main.tf"), "utf8"))),
+      concerns: checkovFindings(
+        /#\s*checkov:skip=CKV_AWS_20/.test(readFileSync(join(cwd, "main.tf"), "utf8")),
       ),
     },
   ];

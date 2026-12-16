@@ -46,7 +46,7 @@ import { buildRunQuotas } from "#app/agents/quotaReserve";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
-import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import type { ToolState } from "#app/toolState";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import { log } from "#app/utils/cli";

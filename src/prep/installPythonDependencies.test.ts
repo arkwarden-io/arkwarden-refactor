@@ -25,7 +25,7 @@ vi.mock("@arkwarden/sandbox/subprocess", () => ({
 }));
 
 const runSandboxedMock = vi.hoisted(() => vi.fn());
-vi.mock("#app/mcp/shell", () => ({ runSandboxed: runSandboxedMock }));
+vi.mock("@arkwarden/sandbox/runner", () => ({ runSandboxed: runSandboxedMock }));
 
 import { existsSync, readFileSync } from "node:fs";
 import { spawn } from "@arkwarden/sandbox/subprocess";

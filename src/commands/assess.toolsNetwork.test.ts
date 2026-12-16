@@ -9,7 +9,7 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/assess")>();
   const { buildCrosswalkReport } = await import("#app/mcp/crosswalk");
   const { buildVerificationSummary } = await import("#app/mcp/terraform/verification");
-  const { terraformSandboxed } = await import("#app/mcp/terraform/tfSandbox");
+  const { terraformSandboxed } = await import("#app/scan/index");
   return {
     ...actual,
     runAssessmentPipeline: vi.fn(async (ctx: { payload: { cwd: string } }) => {
@@ -30,7 +30,7 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 });
 
 const { runAssessCli } = await import("#app/commands/assess");
-const { configureTerraformSandbox } = await import("#app/mcp/terraform/tfSandbox");
+const { configureTerraformSandbox } = await import("#app/scan/index");
 
 describe("arkwarden assess --tools-network", () => {
   let dir: string;

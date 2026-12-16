@@ -24,7 +24,6 @@ import {
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   comparePlanStability,
-  FEDERATION_ENV_NAMES,
   isPureMovePlan,
   noteModulesFetched,
   notRunReason,
@@ -39,6 +38,7 @@ import {
   untrustedTreeReason,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
+import { FEDERATION_ENV_NAMES } from "#app/utils/federationEnvNames";
 import { actionEnv, readRawEnv, runnerEnv } from "#app/utils/processEnv";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];

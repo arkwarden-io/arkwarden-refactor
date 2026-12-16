@@ -62,5 +62,9 @@ export const test: TestRunnerOptions = {
   agentMayFail: true,
   agentEnv,
   env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
-  coverage: ["src/utils/normalizeEnv.ts", "src/mcp/shell.ts", "src/agents/{claude,opencode}.ts"],
+  coverage: [
+    "src/utils/normalizeEnv.ts",
+    "src/mcp/sandboxHost.ts",
+    "src/agents/{claude,opencode}.ts",
+  ],
 };

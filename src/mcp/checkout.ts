@@ -4,6 +4,7 @@ import { countLines, createDiffCoverageState } from "@arkwarden/ci/diffCoverage"
 import { $git, $gitFetchWithDeepen } from "@arkwarden/ci/gitAuth";
 import { errorMessage } from "@arkwarden/core/errors";
 import { retry } from "@arkwarden/core/retry";
+import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { writerOf } from "#app/host/writer";
@@ -13,7 +14,6 @@ import { rejectIfLeadingDash } from "#app/mcp/git";
 import { noteReadRoot } from "#app/mcp/outsiderText";
 import { changeRange, isPartialClone, prefetchBlobs } from "#app/mcp/partialClone";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
-import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { recordCheckedOutPull } from "#app/mcp/scope";
 import {
   depthArgs,

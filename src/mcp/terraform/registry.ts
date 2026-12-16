@@ -20,13 +20,13 @@ import {
   DEFAULT_REGISTRY_BASE_URL,
   discoverModulesV1Base,
   fetchRegistryJson,
-  isRecord,
   type LookupStatus,
   type ModuleLookupStatus,
   type PrivateRegistryAuth,
   PUBLIC_REGISTRY_HOST,
   splitModuleAddress,
 } from "#app/scan/index";
+import { isRecord } from "#app/utils/isRecord";
 
 const SEARCH_LIMIT_DEFAULT = 10;
 const SEARCH_LIMIT_MAX = 25;

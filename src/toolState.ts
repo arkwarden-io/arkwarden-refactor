@@ -6,11 +6,11 @@ import {
 } from "@arkwarden/ci/progressComment";
 import type { AgentUsage } from "@arkwarden/models/usage";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import type { FindingDisclosure } from "#app/host/visibility";
 import type { PushConfirmation } from "#app/mcp/pushConfirmation";
 import type { StagedReview } from "#app/mcp/review";
 import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";
 import type { PrepResult } from "#app/prep/types";
-import type { FindingDisclosure } from "#app/scan/index";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import type { FreeModelPolicy } from "#app/utils/agent/freeModelPolicy";
 import { log } from "#app/utils/cli";

@@ -4,8 +4,8 @@ import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
+import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import {
   acquireNewToken,
@@ -58,7 +58,7 @@ vi.mock("node:fs/promises", () => ({
 
 // the staging file is created by the safe-write helper (covered against a real directory in
 // github.usageSummary.test.ts); here it only records what it was asked to write
-vi.mock("#app/mcp/sandboxSeal", () => ({
+vi.mock("@arkwarden/sandbox/seal", () => ({
   writeToolOutputFile: vi.fn((dir: string, name: string) => join(dir, name)),
 }));
 

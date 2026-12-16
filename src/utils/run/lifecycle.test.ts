@@ -2,10 +2,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MAX_OUTPUT_CHARS, runSandboxed } from "@arkwarden/sandbox/runner";
 import { spawn } from "@arkwarden/sandbox/subprocess";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
-import { MAX_OUTPUT_CHARS, runSandboxed } from "#app/mcp/shell";
 import {
   describeSetupFailure,
   executeLifecycleHook,
@@ -21,8 +21,8 @@ vi.mock("@arkwarden/sandbox/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@arkwarden/sandbox/subprocess")>();
   return { ...actual, spawn: fakes.spawn };
 });
-vi.mock("#app/mcp/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/shell")>();
+vi.mock("@arkwarden/sandbox/runner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/runner")>();
   return { ...actual, runSandboxed: fakes.runSandboxed };
 });
 // the git lookup: `which`/`where` answers, realpath passes it through.

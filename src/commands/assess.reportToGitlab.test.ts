@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 
 const ESC = String.fromCharCode(27);
 const INJECTED = [
@@ -53,7 +53,8 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 // The gate report talks to GitLab over HTTP; here it only has to be called and to print one line.
 const reportGateToGitLab = vi.hoisted(() => vi.fn(async () => {}));
 const visibility = vi.hoisted(() => ({ value: "private" as string | undefined }));
-vi.mock("#app/host/gitlab/gateReport", () => ({
+vi.mock("@arkwarden/scan/internal/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/internal/host")>()),
   reportGateToGitLab,
   gitlabProjectVisibility: vi.fn(async () => visibility.value),
 }));

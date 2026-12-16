@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunScannersOptions } from "#app/mcp/terraform/scanners";
+import type { RunScannersOptions } from "#app/scan/index";
 
 /**
  * Which plan the read-only assessment hands the scanners: the one its host
@@ -10,7 +10,8 @@ import type { RunScannersOptions } from "#app/mcp/terraform/scanners";
  */
 
 const seen = vi.hoisted(() => ({ plans: [] as unknown[] }));
-vi.mock("#app/mcp/terraform/scannerCache", () => ({
+vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/internal/gate")>()),
   runScannersCached: vi.fn(async (_cwd: string, opts?: RunScannersOptions) => {
     seen.plans.push(opts?.plan);
     return [];
@@ -18,8 +19,8 @@ vi.mock("#app/mcp/terraform/scannerCache", () => ({
 }));
 
 const { runAssessmentPipeline } = await import("#app/mcp/assess");
-const { buildLocalScanContext } = await import("#app/mcp/terraform/scanContext");
-const { parseNamingPolicy } = await import("#app/mcp/terraform/namingPolicy");
+const { buildLocalScanContext } = await import("#app/scan/index");
+const { parseNamingPolicy } = await import("#app/scan/index");
 
 const PLAN = JSON.stringify({
   format_version: "1.2",

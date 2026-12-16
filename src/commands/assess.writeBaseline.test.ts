@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASELINE_FILE } from "#app/brand";
-import type { Concern, ScannerOutcome } from "#app/mcp/terraform/types";
+import type { Concern, ScannerOutcome } from "#app/scan/index";
 
 const scan = vi.hoisted(() => ({
   concerns: [] as Concern[],
@@ -18,6 +18,7 @@ vi.mock("#app/mcp/assess", async (importOriginal) => ({
   runAssessmentPipeline: vi.fn(async (ctx: { payload: { cwd: string } }) => ({
     cwd: ctx.payload.cwd,
     concerns: scan.concerns,
+    open: scan.concerns.filter((c) => !c.suppression),
     outcomes: scan.outcomes,
     selection: { enabled: (id: string) => !scan.disabled.has(id) },
     scorecard: { posture: "action-required", total: scan.concerns.length },
@@ -70,6 +71,19 @@ describe("arkwarden assess --write-baseline", () => {
       expect.objectContaining({ rule_id: "checkov:CKV_AWS_20", file: "main.tf" }),
     ]);
     expect(process.exit).not.toHaveBeenCalled();
+  });
+
+  it("accepts the open findings only, so a finding a waiver hides is new again when the waiver lapses", async () => {
+    const waived: Concern = {
+      ...concern("checkov:CKV_AWS_20"),
+      suppression: { source: "inline", reason: "accepted", expires: "2026-01-01" },
+    };
+    scan.concerns = [concern("checkov:CKV_AWS_18"), waived];
+    await runAssessCli({ args: [dir, "--write-baseline"], prog: "arkwarden-refactor" });
+
+    const written = JSON.parse(readFileSync(join(dir, BASELINE_FILE), "utf-8"));
+    expect(written.version).toBe(2);
+    expect(written.keys).toHaveLength(1);
   });
 
   // a write is a full snapshot: whatever this scan did not look at would move

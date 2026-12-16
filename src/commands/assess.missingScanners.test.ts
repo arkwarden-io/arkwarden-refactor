@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ScannerOutcome } from "#app/mcp/terraform/types";
+import type { ScannerOutcome } from "#app/scan/index";
 
 const scan = vi.hoisted(() => ({
   posture: "clean" as "clean" | "advisory" | "action-required",

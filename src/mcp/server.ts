@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@arkwarden/core/errors";
+import { signalBackgroundGroup } from "@arkwarden/sandbox/runner";
 import { FastMCP } from "fastmcp";
 import { type AgentId, arkwardenMcpName } from "#app/external";
 import { TerraformChangeSummaryTool } from "#app/mcp/changeSummary";
@@ -47,7 +48,6 @@ import {
 } from "#app/mcp/reviewComments";
 import { SelectModeTool } from "#app/mcp/selectMode";
 import { type ArkwardenTool, addTools, toolsForMode } from "#app/mcp/shared";
-import { signalBackgroundGroup } from "#app/mcp/shell";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shellTool";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {

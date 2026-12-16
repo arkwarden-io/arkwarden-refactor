@@ -11,8 +11,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
     execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
   };
 });
-vi.mock("#app/mcp/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/shell")>();
+vi.mock("@arkwarden/sandbox/runner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/sandbox/runner")>();
   return {
     ...actual,
     resolveRepoRoot: () => process.env.GITHUB_WORKSPACE || actual.resolveRepoRoot(),

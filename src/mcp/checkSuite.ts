@@ -1,10 +1,10 @@
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { noteReadFrom } from "#app/mcp/outsiderText";
-import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { fenceUntrusted } from "#app/mcp/untrustedContent";
 import { mapWithConcurrency, mapWithConcurrencySettled } from "#app/utils/concurrency";

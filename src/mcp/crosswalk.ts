@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { FRAMEWORKS } from "#app/mcp/frameworks";
 import { compareText } from "#app/mcp/terraform/text";
-import type { Concern } from "#app/mcp/terraform/types";
 import {
   type ConcernVerificationStatus,
   concernVerificationStatus,
 } from "#app/mcp/terraform/verification";
+import type { Concern } from "#app/scan/index";
 
 /**
  * Compliance crosswalk ("explain like I'm the auditor", the

@@ -21,15 +21,15 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  DEFAULT_SHELL_NETWORK_HOSTS,
+  WITHHELD_SHELL_NETWORK_HOSTS,
+} from "#app/mcp/allowListDefaults";
+import {
   DEFAULT_ALLOWED_PATHS,
   DOCS_ALLOWED_PATHS,
   GUARDED_MODE_NAMES,
   TERRATEST_ALLOWED_PATHS,
 } from "#app/mcp/guardrails";
-import {
-  DEFAULT_SHELL_NETWORK_HOSTS,
-  WITHHELD_SHELL_NETWORK_HOSTS,
-} from "#app/mcp/shellNetworkPolicy";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));

@@ -4,14 +4,10 @@
  */
 
 import { describe, expect, it } from "vitest";
-import {
-  buildAssessment,
-  buildCrosswalkReport,
-  buildVerificationSummary,
-  type Concern,
-  renderAssessmentMarkdown,
-  type Severity,
-} from "#app/scan/index";
+import { buildAssessment, renderAssessmentMarkdown } from "#app/mcp/assess";
+import { buildCrosswalkReport } from "#app/mcp/crosswalk";
+import { buildVerificationSummary } from "#app/mcp/terraform/verification";
+import type { Concern, Severity } from "#app/scan/index";
 import { derivePosture } from "#app/utils/cloud/cloudReport";
 
 /** build a scorecard with the verification summary the tool would attach. */

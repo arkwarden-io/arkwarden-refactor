@@ -1,7 +1,7 @@
+import { getSandboxMethod } from "@arkwarden/sandbox/runner";
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
-import { getSandboxMethod } from "#app/mcp/shell";
 import type { PrepOptions, PrepResult } from "#app/prep/index";
 import { runPrepPhase } from "#app/prep/index";
 import { planInstall, skippedInstall } from "#app/prep/installPlan";

@@ -1,4 +1,4 @@
-import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
+import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
 import { parseDiffLines } from "#app/utils/unifiedDiff";

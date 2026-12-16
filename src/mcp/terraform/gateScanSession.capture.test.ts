@@ -5,11 +5,6 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 
-const secretScan = vi.hoisted(() => ({
-  scanAddedSecrets: vi.fn(async () => ({ ran: false, reason: "not under test", concerns: [] })),
-}));
-vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
-
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan } from "#app/mcp/terraform/tools/scan";
@@ -19,6 +14,7 @@ import {
   parseNamingPolicy,
   parseToolSelection,
   runGateScan,
+  runScanners,
   type ScannerOutcome,
   type ScanScanners,
   scanNative,
@@ -56,6 +52,7 @@ function fakeScanners(concerns: Concern[], changed: Set<string> | null = null) {
   const runScannersCached = vi.fn(async () => [{ source: "trivy" as const, ran: true, concerns }]);
   return {
     runScannersCached,
+    runScanners,
     changedTerraformFiles: () => changed,
   } satisfies ScanScanners;
 }
@@ -88,6 +85,7 @@ describe("captureGateScan", () => {
       runScannersCached: async () => {
         throw new Error("scanner crashed");
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
     await expect(captureGateScan(ctx, throwing)).resolves.toBeUndefined();
@@ -100,6 +98,7 @@ describe("captureGateScan", () => {
       runScannersCached: async () => {
         throw new Error("scanner crashed");
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
     await captureGateScan(ctx, throwing);
@@ -112,7 +111,7 @@ describe("captureGateScan", () => {
   it("resolves the baseline together with the scan, before the agent runs", async () => {
     const cwd = makeDir({
       "main.tf": TF,
-      ".arkwarden.baseline.json": JSON.stringify({ version: 1, keys: ["k1"] }),
+      ".arkwarden.baseline.json": JSON.stringify({ version: 2, keys: ["k1"] }),
     });
     vi.stubEnv("GITHUB_WORKSPACE", cwd);
     vi.stubEnv("GITHUB_BASE_REF", "");
@@ -152,6 +151,7 @@ describe("captureGateScan — gate settings that could not be read from a review
 describe("captureGateScan — what the scan could not look at", () => {
   const outcomesOf = (outcomes: ScannerOutcome[]): ScanScanners => ({
     runScannersCached: async () => outcomes,
+    runScanners,
     changedTerraformFiles: () => null,
   });
 
@@ -251,6 +251,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
         });
         return [{ source: "trivy" as const, ran: true, concerns }];
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
   }
@@ -386,6 +387,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     vi.stubEnv("ARKWARDEN_PLAN_JSON_PATH", planPath);
     const seen = new Map<string, unknown>();
     const scanners: ScanScanners = {
+      runScanners,
       changedTerraformFiles: () => null,
       runScannersCached: async (dir, opts) => {
         seen.set(dir, opts?.plan);
@@ -404,7 +406,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(named(delta?.unchanged)).toEqual(["azurerm_storage_account.logs"]);
   });
 
-  it("judges a JSON-syntax finding on a review, and keeps the fix loop's .tf scope otherwise", async () => {
+  it("judges a JSON-syntax finding on a review and on a plain scan alike", async () => {
     const { cwd, baseSha } = prRepo();
     writeFileSync(join(cwd, "infra/s3.tf.json"), '{"resource":{}}\n');
     git(cwd, "add", ".");
@@ -445,7 +447,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     const files = scanSessionOf(plain.toolState as ToolState).gateConcerns?.map(
       (c) => c.location.file,
     );
-    expect(files).not.toContain("infra/s3.tf.json");
+    expect(files).toContain("infra/s3.tf.json");
   });
 
   it("computes no delta when a scanner ran on the head but not the base, or the reverse", async () => {
@@ -592,6 +594,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
         await bothStarted;
         return [{ source: "trivy" as const, ran: true, concerns: [] }];
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
     const ctx = makeCtx(cwd);
@@ -602,37 +605,6 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
       ["envs/a", "modules/m"],
     ]);
     expect(scanSessionOf(ctx.toolState as ToolState).gateDelta?.introduced).toEqual([]);
-  });
-
-  it("adds the secrets the PR's commits add, in any file, when betterleaks is enabled", async () => {
-    const { cwd, baseSha, headSha } = prRepo();
-    const secret = buildConcern({
-      source: "betterleaks",
-      rule: "aws-access-token",
-      file: "app/config.env",
-      line: 2,
-      severity: "critical",
-      category: "security",
-      evidence: "AWS access key: a secret is added (value redacted)",
-      remediation_hint: null,
-    });
-    secretScan.scanAddedSecrets.mockResolvedValueOnce({ ran: true, concerns: [secret] } as never);
-    const ctx = makeCtx(cwd, { toolsEnabled: parseToolSelection("+betterleaks") });
-    await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
-
-    const session = scanSessionOf(ctx.toolState as ToolState);
-    expect(secretScan.scanAddedSecrets).toHaveBeenCalledWith(cwd, baseSha, ctx.tmpdir);
-    expect(session.gateDelta?.introduced.map((f) => f.concern.rule_id)).toContain(
-      "betterleaks:aws-access-token",
-    );
-    expect(session.gateConcerns?.map((c) => c.location.file)).toContain("app/config.env");
-  });
-
-  it("does not run betterleaks unless tools_enabled names it", async () => {
-    const { cwd, baseSha, headSha } = prRepo();
-    const ctx = makeCtx(cwd, { toolsEnabled: undefined });
-    await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
-    expect(secretScan.scanAddedSecrets).not.toHaveBeenCalled();
   });
 
   it("scans the base only for a review", async () => {

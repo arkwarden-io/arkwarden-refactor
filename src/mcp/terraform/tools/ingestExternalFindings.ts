@@ -9,6 +9,13 @@ import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
+import {
+  isProwlerOcsf,
+  isUnterminatedJsonArray,
+  MAX_PASS_RECORDS,
+  type ProwlerParseResult,
+  parseProwlerOcsf,
+} from "#app/mcp/terraform/prowlerOcsf";
 import { type CloudFeed, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
@@ -20,14 +27,9 @@ import {
   type InventoryRejectCode,
   indexTfModuleCalls,
   indexTfResources,
-  isProwlerOcsf,
-  isUnterminatedJsonArray,
   MAX_EXTERNAL_FINDINGS,
-  MAX_PASS_RECORDS,
   mapExternalFindings,
-  type ProwlerParseResult,
   parseIacInventory,
-  parseProwlerOcsf,
   readTextCapped,
   ruleDocUrl,
   SEVERITY_RANK,

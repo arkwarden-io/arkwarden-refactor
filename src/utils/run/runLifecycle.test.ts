@@ -29,19 +29,16 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "@actions/core";
+import { writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { SARIF_FILE } from "#app/brand";
+import type { FindingDetails } from "#app/host/visibility";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
-import {
-  buildSarifReport,
-  evaluateGate,
-  type FindingDetails,
-  requiredControlViolations,
-} from "#app/scan/index";
+import { buildSarifReport, evaluateGate } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
@@ -83,12 +80,15 @@ vi.mock("#app/utils/cli", () => ({
 vi.mock("#app/scan/index", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/scan/index")>()),
   evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
-  requiredControlViolations: vi.fn(() => []),
-  packControlsForConcern: vi.fn(() => []),
   buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
+vi.mock("#app/mcp/crosswalk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/mcp/crosswalk")>()),
+  requiredControlViolations: vi.fn(() => []),
+  packControlsForConcern: vi.fn(() => []),
+}));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
-vi.mock("#app/mcp/sandboxSeal", () => ({ writeHarnessFile: vi.fn() }));
+vi.mock("@arkwarden/sandbox/seal", () => ({ writeHarnessFile: vi.fn() }));
 vi.mock("@actions/core", () => ({
   setOutput: vi.fn(),
   error: vi.fn(),
@@ -550,7 +550,23 @@ describe("finalizeSuccessRun — findings outputs", () => {
     // not re-read at end of run: by then the agent may have changed the tree.
     const keys = new Set(["k1"]);
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")], { gateBaseline: { keys } })));
-    expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), keys);
+    expect(evaluateGate).toHaveBeenCalledWith(
+      expect.any(Array),
+      keys,
+      undefined,
+      expect.any(Function),
+    );
+  });
+
+  it("looks a finding up by the lineage key the gate scan made for it, which names its resource", async () => {
+    // a v2 baseline keys on rule, file and enclosing resource: the bare per-file key matches none of them
+    const found = concern("a") as unknown as { id: string };
+    const gateLineage = new Map([[found.id, "lineage-with-resource"]]);
+    await finalizeSuccessRun(
+      finalizeInput(scanned([found], { gateBaseline: { keys: new Set(["k1"]) }, gateLineage })),
+    );
+    const lineageOf = vi.mocked(evaluateGate).mock.calls[0]?.[3];
+    expect(lineageOf?.(found as never)).toBe("lineage-with-resource");
   });
 
   it("judges a reviewed PR on the findings it introduced, not the baseline", async () => {
@@ -578,7 +594,12 @@ describe("finalizeSuccessRun — findings outputs", () => {
 
   it("gates with no baseline (every finding new) when none was resolved", async () => {
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
-    expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), null);
+    expect(evaluateGate).toHaveBeenCalledWith(
+      expect.any(Array),
+      null,
+      undefined,
+      expect.any(Function),
+    );
   });
 
   it("points findings-sarif-path at the GATE's SARIF even when the agent emitted one", async () => {
@@ -635,7 +656,7 @@ describe("finalizeSuccessRun — findings outputs", () => {
       outside = mkdtempSync(join(tmpdir(), "arkwarden-gate-outside-"));
       vi.stubEnv("GITHUB_WORKSPACE", workspace);
       const actual =
-        await vi.importActual<typeof import("#app/mcp/sandboxSeal")>("#app/mcp/sandboxSeal");
+        await vi.importActual<typeof import("@arkwarden/sandbox/seal")>("@arkwarden/sandbox/seal");
       vi.mocked(writeHarnessFile).mockImplementation(actual.writeHarnessFile);
     });
 

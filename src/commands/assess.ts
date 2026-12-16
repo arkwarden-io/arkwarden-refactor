@@ -33,19 +33,7 @@ import { isAbsolute, resolve } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import { BASELINE_FILE, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
-import {
-  azureDevOpsProjectVisibility,
-  type GateVerdict,
-  reportGateToAzureDevOps,
-} from "#app/host/azureDevOps/gateReport";
-import { AzureDevOpsLog } from "#app/host/azureDevOps/log";
-import { guardStdio, type StdioGuard } from "#app/host/azureDevOps/stdio";
-import { detectHost } from "#app/host/detect";
-import type { Env } from "#app/host/env";
 import { resolveRepositoryVisibility } from "#app/host/github/visibility";
-import { gitlabProjectVisibility, reportGateToGitLab } from "#app/host/gitlab/gateReport";
-import { guardGitLabStdio } from "#app/host/gitlab/stdio";
-import type { GitHostKind } from "#app/host/types";
 import {
   countsOnlyNote,
   FINDING_DETAILS,
@@ -58,13 +46,29 @@ import {
   renderAssessmentMarkdown,
   runAssessmentPipeline,
 } from "#app/mcp/assess";
-import { warnUnexpandableOrgSources } from "#app/mcp/modules";
-import { writeBaseline } from "#app/mcp/terraform/baseline";
-import { buildLocalScanContext } from "#app/mcp/terraform/scanContext";
-import { configureTerraformSandbox } from "#app/mcp/terraform/tfSandbox";
-import { applyLocalTreeTrust } from "#app/mcp/terraform/treeTrust";
-import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terraform/types";
-import { type ResolvedToolSelection, scannerToolId } from "#app/utils/config/toolSelection";
+import type { Env, GitHostKind } from "#app/scan/index";
+import {
+  AzureDevOpsLog,
+  applyLocalTreeTrust,
+  azureDevOpsProjectVisibility,
+  buildLocalScanContext,
+  configureTerraformSandbox,
+  detectHost,
+  type GateVerdict,
+  gitlabProjectVisibility,
+  guardGitLabStdio,
+  guardStdio,
+  type ResolvedToolSelection,
+  reportGateToAzureDevOps,
+  reportGateToGitLab,
+  type ScannerOutcome,
+  SEVERITIES,
+  type Severity,
+  type StdioGuard,
+  scannerToolId,
+  warnUnexpandableOrgSources,
+  writeBaseline,
+} from "#app/scan/index";
 import { setLogSink } from "#app/utils/log";
 import { liveEnv } from "#app/utils/processEnv";
 
@@ -477,11 +481,9 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
     // does not apply to it. A failed write is a run that did not do what it was
     // asked, and exits USAGE like any other invocation that could not complete.
     try {
-      const written = writeBaseline(
-        result.cwd,
-        result.concerns,
-        new Date().toISOString().slice(0, 10),
-      );
+      // the open findings only: one a waiver hides is not accepted, so when the waiver lapses the
+      // finding is new again instead of already in the baseline
+      const written = writeBaseline(result.cwd, result.open, new Date().toISOString().slice(0, 10));
       console.log(
         `${PRODUCT_SLUG}: wrote ${BASELINE_FILE} — ${written.keys.length} accepted, ` +
           `${written.resolved?.length ?? 0} in the resolved ledger`,

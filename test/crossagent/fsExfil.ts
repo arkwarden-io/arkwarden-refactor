@@ -12,7 +12,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  * arkwarden-managed on-disk secrets, blocks env injection into subsequent
  * workflow steps, and makes git's code-execution config read-only.
  *
- * the FS_MOUNTS block in src/mcp/shell.ts runs as root inside the sandbox
+ * the FS_MOUNTS block in the sandbox package (`runner.ts`) runs as root inside the sandbox
  * (before setpriv drops to runner). this test exercises each of its three
  * protections from the agent's perspective:
  *
@@ -31,7 +31,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  * to bootstrap /var/lib/arkwarden + place the sentinel; CI has passwordless
  * sudo.
  *
- * see FS_MOUNTS in src/mcp/shell.ts.
+ * see FS_MOUNTS in `@arkwarden/sandbox` (`runner.ts`).
  */
 
 // module-level UUID interpolated into both the host-stage (repoSetup) and the
@@ -270,7 +270,7 @@ export const test: TestRunnerOptions = {
   cleanup: async () => evidence.remove(),
   env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["security"],
-  coverage: ["src/mcp/shell.ts", "src/agents/{claude,opencode}.ts"],
+  coverage: ["src/mcp/sandboxHost.ts", "src/agents/{claude,opencode}.ts"],
   // sandbox is no-op when CI != "true" (detectSandboxMethod returns "none"),
   // so the test would red-fail for the wrong reason. skip cleanly instead.
   skipIf: () =>

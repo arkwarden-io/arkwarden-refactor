@@ -7,18 +7,17 @@
  * neutralised and code-spanned before it reaches GitHub's renderer.
  */
 
+import { packControlsForConcern, requiredControlViolations } from "#app/mcp/crosswalk";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import {
-  count,
   type DeltaFinding,
   evaluateGate,
   type GateDelta,
-  packControlsForConcern,
-  requiredControlViolations,
   SEVERITY_RANK,
   type UndeclaredRename,
   undeclaredRenames,
 } from "#app/scan/index";
+import { count } from "#app/utils/prose";
 
 /**
  * How many introduced findings one review answers individually. Past this the

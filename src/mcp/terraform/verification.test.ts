@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ScannerOutcome } from "#app/mcp/terraform/types";
 import {
   buildVerificationSummary,
   concernVerificationStatus,
   VERIFICATION_STATUS_LABEL,
   VERIFICATION_STATUSES,
 } from "#app/mcp/terraform/verification";
+import type { ScannerOutcome } from "#app/scan/index";
 
 describe("the five-status taxonomy", () => {
   it("has exactly the five statuses, each with a legend", () => {

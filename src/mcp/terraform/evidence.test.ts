@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { buildAssessment } from "#app/mcp/assess";
+import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import {
   buildCostStatement,
   buildEgressStatement,
@@ -9,10 +11,8 @@ import {
 } from "#app/mcp/terraform/evidence";
 import { detectIdleFloor } from "#app/mcp/terraform/idleFloor";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
+import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 import {
-  buildAssessment,
-  buildCrosswalkReport,
-  buildVerificationSummary,
   type Concern,
   concernKeyOf,
   indexTfResources,

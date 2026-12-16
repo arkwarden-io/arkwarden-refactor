@@ -31,7 +31,7 @@
 //
 // Why `/var/lib/arkwarden/` and not `$HOME` in CI: bash via MCP runs inside a
 // mount namespace that overlays tmpfs on `/var/lib/arkwarden/` (see FS_MOUNTS
-// in src/mcp/shell.ts), so bash sees an empty dir while opencode's
+// in `@arkwarden/sandbox/runner`), so bash sees an empty dir while opencode's
 // internal auth module — which runs in the agent process outside that
 // namespace — reads/writes the real file. `$HOME` can't be tmpfs-overlaid
 // without breaking the agent's legitimate need to access ~/.npm, ~/.cache,

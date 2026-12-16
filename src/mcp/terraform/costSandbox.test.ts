@@ -36,8 +36,38 @@ const state = vi.hoisted(() => ({
 
 vi.mock("#app/scan/index", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/scan/index")>();
+  const fake = (
+    cmd: string,
+    args: string[],
+    cwd: string,
+    env?: Record<string, string>,
+  ): RunResult => {
+    state.calls.push({ via: "host", cmd, args, cwd, env });
+    if (args[0] === "--version") {
+      return { status: 0, stdout: `${cmd} version 0.10.40`, stderr: "", missing: false };
+    }
+    return { status: 0, stdout: "{}", stderr: "", missing: false };
+  };
   return {
     ...actual,
+    run: (cmd: string, args: string[], cwd: string, env?: Record<string, string>) =>
+      fake(cmd, args, cwd, env),
+    runAsync: async (cmd: string, args: string[], cwd: string, env?: Record<string, string>) =>
+      fake(cmd, args, cwd, env),
+    // the integrity probe runs inside the package, so it is recorded here, as one execution of its own
+    assertToolchainIntegrity: (
+      tool: string,
+      cwd: string,
+      spawn?: (args: string[]) => { env?: Record<string, string> },
+    ) => {
+      state.calls.push({
+        via: "host",
+        cmd: tool,
+        args: ["--version"],
+        cwd,
+        env: spawn?.(["--version"]).env,
+      });
+    },
     prepareToolIsolation: () =>
       state.prepared
         ? { result: state.prepared }
@@ -77,29 +107,6 @@ vi.mock("#app/scan/index", async (importOriginal) => {
       if (state.runThrows) throw new Error("sandbox blew up");
       return state.sandboxResult ?? { status: 0, stdout: "{}", stderr: "", missing: false };
     },
-  };
-});
-
-vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
-  const fake = (
-    cmd: string,
-    args: string[],
-    cwd: string,
-    env?: Record<string, string>,
-  ): RunResult => {
-    state.calls.push({ via: "host", cmd, args, cwd, env });
-    if (args[0] === "--version") {
-      return { status: 0, stdout: `${cmd} version 0.10.40`, stderr: "", missing: false };
-    }
-    return { status: 0, stdout: "{}", stderr: "", missing: false };
-  };
-  return {
-    ...actual,
-    run: (cmd: string, args: string[], cwd: string, env?: Record<string, string>) =>
-      fake(cmd, args, cwd, env),
-    runAsync: async (cmd: string, args: string[], cwd: string, env?: Record<string, string>) =>
-      fake(cmd, args, cwd, env),
   };
 });
 

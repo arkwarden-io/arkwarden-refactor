@@ -1,7 +1,9 @@
+import { readdirSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { movedSandboxFiles } from "./movedSandboxFiles.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
@@ -73,4 +75,21 @@ async function checkEntrypointImports(): Promise<void> {
   process.exit(1);
 }
 
+// The sandbox runner is `@arkwarden/sandbox`. A file under `src/` with the name of one that moved
+// there is a second copy of it (see movedSandboxFiles.ts).
+function checkMovedSandboxFiles(): void {
+  const srcDir = resolve(scriptDir, "../src");
+  const reappeared = movedSandboxFiles(readdirSync(srcDir, { recursive: true, encoding: "utf8" }));
+  if (reappeared.length === 0) {
+    console.log("moved sandbox files guard passed");
+    return;
+  }
+  console.error("moved sandbox files guard failed. these names belong to `@arkwarden/sandbox`:");
+  for (const file of reappeared.sort()) {
+    console.error(`- src/${file}`);
+  }
+  process.exit(1);
+}
+
 await checkEntrypointImports();
+checkMovedSandboxFiles();

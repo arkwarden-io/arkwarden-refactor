@@ -7,23 +7,25 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   buildDriftStatement,
   classifyForgotten,
   detectDrift,
-  docUrlsForGroup,
   driftToConcerns,
   filterProviderNoise,
-  findActionTriggers,
-  indexTfResources,
   isSupportedPlanFormat,
   PlanDocument,
+  summarizeActionInvocations,
+} from "#app/mcp/terraform/planDrift";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import {
+  docUrlsForGroup,
+  findActionTriggers,
+  indexTfResources,
   ruleDocUrl,
   SEVERITY_RANK,
   SEVERITY_SCHEMA,
   type Severity,
-  summarizeActionInvocations,
   walkTfFiles,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";

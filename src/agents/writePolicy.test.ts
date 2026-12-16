@@ -17,8 +17,8 @@ import { refreshWritePolicy, seedWritePolicy, writePolicyPath } from "#app/agent
 import type { GuardrailContext } from "#app/mcp/guardrails";
 import { log } from "#app/utils/cli";
 
-vi.mock("#app/mcp/shell", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#app/mcp/shell")>()),
+vi.mock("@arkwarden/sandbox/runner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/sandbox/runner")>()),
   resolveRepoRoot: () => "/repo",
 }));
 

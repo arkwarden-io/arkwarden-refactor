@@ -26,12 +26,20 @@ import {
   type Concern,
   type ConcernGroup,
   concernKeyOf,
+  occurrenceKeys,
   PRIORITY_BANDS,
   type PriorityBand,
   SEVERITY_RANK,
 } from "#app/scan/index";
 
 export interface PrioritySignals {
+  /**
+   * How the committed baseline names a finding: its lineage key, which includes the enclosing
+   * resource (the baseline format is version 2). With it, the keys below are compared as the
+   * baseline holds them, with an occurrence ordinal where one resource has several hits of a rule;
+   * without it a finding is keyed on scanner, rule and file only.
+   */
+  lineageOf?: (c: Concern) => string;
   /** concern keys the baseline's resolved ledger records as fixed */
   reintroducedKeys: ReadonlySet<string>;
   /** the baseline's accepted keys; null when there is no baseline (all new) */
@@ -40,8 +48,13 @@ export interface PrioritySignals {
   changedFiles: ReadonlySet<string> | null;
 }
 
-function bandOf(group: ConcernGroup, concerns: Concern[], signals: PrioritySignals): PriorityBand {
-  const keys = concerns.map((c) => concernKeyOf(c));
+function bandOf(
+  group: ConcernGroup,
+  concerns: Concern[],
+  signals: PrioritySignals,
+  keyOf: (c: Concern) => string,
+): PriorityBand {
+  const keys = concerns.map(keyOf);
   if (keys.some((k) => signals.reintroducedKeys.has(k))) return "reintroduced";
   const baseline = signals.baselineKeys;
   const isNew = baseline === null || keys.some((k) => !baseline.has(k));
@@ -66,13 +79,18 @@ export function prioritizeGroups(
   signals: PrioritySignals,
 ): ConcernGroup[] {
   const byId = new Map(concerns.map((c) => [c.id, c]));
+  // an occurrence key depends on the whole set, so the keys are made once, over all of it
+  const { lineageOf } = signals;
+  const occurrence = lineageOf ? occurrenceKeys(concerns, lineageOf) : null;
+  const keyById = new Map(concerns.map((c, i) => [c.id, occurrence?.[i] ?? concernKeyOf(c)]));
+  const keyOf = (c: Concern) => keyById.get(c.id) ?? concernKeyOf(c);
   return groups
     .map((g, index) => {
       const members = g.concern_ids.flatMap((id) => {
         const c = byId.get(id);
         return c ? [c] : [];
       });
-      const band = bandOf(g, members, signals);
+      const band = bandOf(g, members, signals, keyOf);
       return { group: { ...g, priority: band }, band, index };
     })
     .sort(

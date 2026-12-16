@@ -8,7 +8,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { PRODUCT_SLUG } from "#app/brand";
 import { operatorAllowsWorkflowPaths } from "#app/mcp/guardrails/paths";
-import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";

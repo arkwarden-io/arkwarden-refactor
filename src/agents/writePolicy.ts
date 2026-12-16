@@ -13,7 +13,7 @@
  * SCOPE — this covers the agent's file-writing TOOLS, not every possible write.
  * It deliberately does not cover:
  *   - the MCP `shell` tool (`cat > f`, `tee`, `sed -i`), which is bounded by
- *     the OS sandbox in `src/mcp/shell.ts` rather than by these globs;
+ *     the OS sandbox in `@arkwarden/sandbox/runner` rather than by these globs;
  *   - the file-emitting MCP tools (`terraform_emit_sarif`, `_emit_evidence`,
  *     `_emit_oscal`, `_emit_vex`, `terraform_module_docs`), whose output paths
  *     are confined to the workspace by `resolveWithinCwd` but not to
@@ -40,6 +40,8 @@
 
 import { errorMessage } from "@arkwarden/core/errors";
 import { validateGlob } from "@arkwarden/sandbox/glob";
+import { resolveRepoRoot } from "@arkwarden/sandbox/runner";
+import { prepareHarnessSeal, writeHarnessFile } from "@arkwarden/sandbox/seal";
 import {
   writePolicyPath as sharedWritePolicyPath,
   type WritePolicy,
@@ -52,8 +54,6 @@ import {
   runMode,
   VENDORED_MODULE_PATHS,
 } from "#app/mcp/guardrails";
-import { prepareHarnessSeal, writeHarnessFile } from "#app/mcp/sandboxSeal";
-import { resolveRepoRoot } from "#app/mcp/shell";
 import { log } from "#app/utils/cli";
 
 const WRITE_POLICY_FILENAME = "arkwarden-write-policy.json" as const;

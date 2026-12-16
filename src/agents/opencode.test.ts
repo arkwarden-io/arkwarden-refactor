@@ -42,7 +42,7 @@ import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
-import { ASKPASS_DIR_PREFIX } from "#app/mcp/sandboxSeal";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import type { ToolState } from "#app/toolState";
 import { installCodexAuth } from "#app/utils/agent/codexHome";
 import { seedModelsCatalog } from "#app/utils/agent/openCodeCatalog";

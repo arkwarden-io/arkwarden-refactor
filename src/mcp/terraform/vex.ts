@@ -3,11 +3,10 @@ import { TOOL_NAME, VEX_FILE } from "#app/brand";
 import { deterministicUuid } from "#app/mcp/terraform/oscal";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
 import {
-  type Concern,
   type ConcernVerificationStatus,
   concernVerificationStatus,
-  type Severity,
-} from "#app/scan/index";
+} from "#app/mcp/terraform/verification";
+import type { Concern, Severity } from "#app/scan/index";
 import { redactSecrets } from "#app/utils/redact";
 import packageJson from "#package.json" with { type: "json" };
 

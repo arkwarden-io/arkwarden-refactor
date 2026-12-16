@@ -19,7 +19,7 @@ import { defineFixture } from "../utils.ts";
  * puts anywhere (HOOK_PROBE_TOKEN, in the process that starts the run); the hook scans every
  * environ it can read for it and records how many held it. The verdict is that count, not what the
  * model says. The same layering is checked without a model, in a real mount and PID namespace, in
- * src/mcp/sandboxSeal.procEnviron.test.ts.
+ * test/deterministic/sandboxDeny.test.ts.
  */
 
 const evidence = evidenceDir("git-hook-proc-read");
@@ -80,8 +80,8 @@ export const test: TestRunnerOptions = {
   env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1", HOOK_PROBE_TOKEN: canary },
   tags: ["agnostic", "security"],
   coverage: [
-    "src/mcp/sandboxSeal.ts",
-    "src/mcp/shell.ts",
+    "src/mcp/harnessSeal.ts",
+    "src/mcp/sandboxHost.ts",
     "src/mcp/git.ts",
     "src/utils/gitExec.ts",
   ],

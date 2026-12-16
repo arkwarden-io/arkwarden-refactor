@@ -10,7 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
 // the name stands for "found", so the dispatch below can key on it
 const workspaceToolMock = vi.hoisted(() => vi.fn((name: string): string | undefined => name));
-vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: workspaceToolMock }));
+vi.mock("@arkwarden/sandbox/trustedBinary", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/sandbox/trustedBinary")>()),
+  findBinaryOutsideRoots: workspaceToolMock,
+}));
 
 const spawnSyncMock = vi.hoisted(() => vi.fn());
 // The read-only scanners run concurrently now, so they reach the boundary
@@ -34,6 +37,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   };
 });
 
+import type { FindingDetails } from "#app/host/visibility";
+import { countedScorecard, runAssessmentPipeline } from "#app/mcp/assess";
 import type { ToolContext } from "#app/mcp/server";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
@@ -52,11 +57,8 @@ import {
   changedTerraformFiles,
   clearScannerCache,
   concernId,
-  countedScorecard,
-  type FindingDetails,
   parseToolSelection,
   resetTerraformCliCache,
-  runAssessmentPipeline,
 } from "#app/scan/index";
 import { decideFindingDetails } from "#app/utils/run/findingDetails";
 
@@ -1541,7 +1543,7 @@ describe("ReadFindingsTool", () => {
 });
 
 describe("changedTerraformFiles (diff scope plumbing)", () => {
-  it("re-bases repo-root diff paths onto a scanned subdirectory", () => {
+  it("re-bases repo-root diff paths onto a scanned subdirectory, naming files outside it from it", () => {
     dispatch = (cmd, args) => {
       if (cmd !== "git") return MISSING;
       if (args[0] === "rev-parse" && args.includes("origin/HEAD")) {
@@ -1560,7 +1562,8 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
 
     const changed = changedTerraformFiles("/repo/infra");
 
-    expect(changed).toEqual(new Set(["main.tf", "envs/prod.tfvars"]));
+    // a changed file outside the scanned directory is named from it: a root there may call modules inside
+    expect(changed).toEqual(new Set(["main.tf", "envs/prod.tfvars", "../other/root.tf"]));
   });
 
   it("keeps a `.tofu` change, so a diff-scoped verify cannot launder a finding", () => {

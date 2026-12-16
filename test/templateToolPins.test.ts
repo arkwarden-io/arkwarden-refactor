@@ -22,7 +22,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { compromisedRelease } from "#app/mcp/terraform/toolchainIntegrity";
+import { compromisedRelease } from "#app/scan/index";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 

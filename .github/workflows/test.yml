@@ -90,13 +90,10 @@ jobs:
             exit 1
           }
       - run: pnpm check:entrypoints
-      # The Terraform scanner code is to stand on its own. This fails on an import
-      # from it into agent code, type-only ones included, that
-      # scripts/scan-boundary.json does not list (the list only shrinks, and is
-      # empty), on a test of scanner code that imports agent code outside the
-      # listed exceptions, and on any other src/ file, tests included, that reaches
-      # scanner code other than through src/scan/index.ts (the shared helpers, the
-      # generic sandbox and the listed mocks excepted).
+      # The scanner is the package @arkwarden/scan. This fails on a scanner module that
+      # comes back under src/, on any file that reaches the package other than through
+      # src/scan/index.ts (the listed mocks excepted), and on a second definition of a
+      # name the package exports.
       - run: pnpm check:scan-boundary
       # The translated README summaries must be re-reviewed when the README
       # changes (the release `verify` job runs this too, but a README edit

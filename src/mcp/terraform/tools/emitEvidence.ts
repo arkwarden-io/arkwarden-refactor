@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
+import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -18,12 +19,7 @@ import { collectWorkspaceProvenance } from "#app/mcp/terraform/refactor/provenan
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import {
-  probedToolVersions,
-  runAssessmentPipeline,
-  type Severity,
-  treeHash,
-} from "#app/scan/index";
+import { probedToolVersions, type Severity, treeHash } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 import { scanContextOf } from "#app/utils/run/findingDetails";

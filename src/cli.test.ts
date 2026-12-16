@@ -1,12 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runAssessCli } from "#app/commands/assess";
 import { runCli as runGhaCli } from "#app/commands/gha";
-import { runAssessCli } from "#app/scan/index";
 
 vi.mock("#app/commands/gha", () => ({ runCli: vi.fn(async () => {}) }));
-vi.mock("#app/scan/index", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#app/scan/index")>()),
-  runAssessCli: vi.fn(async () => {}),
-}));
+vi.mock("#app/commands/assess", () => ({ runAssessCli: vi.fn(async () => {}) }));
 
 const ORIGINAL_ARGV = process.argv;
 

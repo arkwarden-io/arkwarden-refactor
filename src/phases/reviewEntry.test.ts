@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { FindingDisclosure } from "#app/host/visibility";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
@@ -8,7 +9,6 @@ import {
 } from "#app/phases/reviewEntry";
 import {
   buildConcern,
-  type FindingDisclosure,
   type GateDelta,
   isReviewedTerraformFile,
   type PullRequestRunContext,

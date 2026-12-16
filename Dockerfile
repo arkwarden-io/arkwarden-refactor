@@ -176,7 +176,7 @@ RUN terraform version | head -1 | grep -qF "v${TF_VERSION}" \
 # unprivileged-unshare path is deliberately weaker than production. In a real
 # GitHub Actions run the agent sandbox uses the `sudo-unshare` path, whose
 # `setpriv --no-new-privs` drop seals CAP_SYS_ADMIN and keeps setuid `sudo`, `su`
-# and `mount` from regaining it (see the notes on the drop in src/mcp/shell.ts).
+# and `mount` from regaining it (see the notes on the drop in `@arkwarden/sandbox/runner`).
 # Do not treat security
 # tests that pass in THIS container as proof of the production seal — CI must
 # exercise the sudo-unshare configuration.
@@ -194,7 +194,7 @@ RUN userdel -r ubuntu 2>/dev/null || true \
 RUN mkdir -p /app/action /app/action/node_modules /tmp/home/.config /tmp/home/.cache \
     && chown -R testuser:testuser /app /tmp/home
 
-# CI=true is critical: `shell.ts` PID-namespace sandbox keys off it. baking
+# CI=true is critical: the PID-namespace sandbox (`@arkwarden/sandbox/runner`) keys off it. baking
 # it ensures security tests can't pass vacuously because someone forgot the
 # flag.
 ENV HOME=/tmp/home \

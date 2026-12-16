@@ -18,14 +18,13 @@
 import * as core from "@actions/core";
 import { PRODUCT_NAME } from "#app/brand";
 import {
-  type Concern,
   countsOnlyNote,
   type FindingDetails,
   type FindingDisclosure,
   findingDisclosure,
   type RepositoryVisibility,
-  type ScanContext,
-} from "#app/scan/index";
+} from "#app/host/visibility";
+import type { Concern, ScanContext } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { redactSecrets } from "#app/utils/redact";

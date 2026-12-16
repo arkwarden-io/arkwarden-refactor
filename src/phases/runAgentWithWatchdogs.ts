@@ -20,7 +20,6 @@ import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import { adoptLandedReview } from "#app/mcp/review";
 import type { ToolContext } from "#app/mcp/server";
-import { count } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { raceAgentRun, runBudgetMs } from "#app/utils/agent/agentRace";
 import { ARKWARDEN_DATA_DIR } from "#app/utils/agent/codexHome";
@@ -36,6 +35,7 @@ import type { ResolvedPayload } from "#app/utils/config/payload";
 import { runnerEnv } from "#app/utils/processEnv";
 import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
 import { createTodoTracker } from "#app/utils/prompt/todoTracking";
+import { count } from "#app/utils/prose";
 import {
   type JobDeadlineSource,
   jobEndsAtMs,
@@ -268,7 +268,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     // ARKWARDEN_DATA_DIR (/var/lib/arkwarden) holds codex auth.json + any
     // future arkwarden-managed on-disk secrets. bash via MCP tmpfs-overlays
     // it; agent native FS tools deny it via the same secretDenyPaths plumbing
-    // used for vertex creds. see FS_MOUNTS in src/mcp/shell.ts.
+    // used for vertex creds. see FS_MOUNTS in `@arkwarden/sandbox/runner`.
     secretDenyPaths: [
       ARKWARDEN_DATA_DIR,
       ...(params.vertexCredentials ? [params.vertexCredentials.secretDir] : []),

@@ -25,24 +25,20 @@
 import { unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as core from "@actions/core";
+import { writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
+import { requiredControlViolations } from "#app/mcp/crosswalk";
 import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
-import { writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { shellNetworkSummary } from "#app/mcp/networkSummary";
 import type { ToolContext } from "#app/mcp/server";
-import { shellNetworkSummary } from "#app/mcp/shellNetwork";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { POLICY_GATE_UNEVALUATED, type PolicyGateResult } from "#app/mcp/terraform/policyGate";
 import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import {
-  buildSarifReport,
-  evaluateGate,
-  lineageKeyOf,
-  requiredControlViolations,
-} from "#app/scan/index";
+import { buildSarifReport, type Concern, evaluateGate, lineageKeyOf } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
@@ -450,7 +446,13 @@ async function emitFindingsOutputs(
     const delta = session.gateDelta;
     const judged = delta ? delta.introduced.map((f) => f.concern) : active;
     if (baseline.note && !delta) log.warning(`» gate: ${baseline.note}`);
-    const gate = delta ? evaluateGate(judged, null) : evaluateGate(active, baseline.keys);
+    // the baseline names each finding's enclosing resource as well, so a finding is looked up by
+    // the key the gate scan made for it
+    const lineage = session.gateLineage;
+    const lineageOf = (c: Concern) => lineage?.get(c.id) ?? lineageKeyOf(c, null);
+    const gate = delta
+      ? evaluateGate(judged, null)
+      : evaluateGate(active, baseline.keys, undefined, lineageOf);
 
     // Required-controls policy: any OPEN finding mapping to a control the operator
     // marked required fails the gate REGARDLESS of severity (binds the compliance
@@ -511,9 +513,8 @@ async function emitFindingsOutputs(
     if (session.emittedSarifPath && resolve(session.emittedSarifPath) === resolve(sarifPath)) {
       log.info(`» findings output: replacing the agent-emitted ${SARIF_FILE} with the gate's`);
     }
-    const lineage = session.gateLineage;
     const report = buildSarifReport(concerns, {
-      ...(lineage ? { lineageOf: (c) => lineage.get(c.id) ?? lineageKeyOf(c, null) } : {}),
+      ...(lineage ? { lineageOf } : {}),
       ...(session.gateResolved ? { resolved: session.gateResolved } : {}),
     });
     if (writeGateSarif(sarifPath, `${JSON.stringify(report, null, 2)}\n`, workspace)) {

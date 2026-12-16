@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { $git, $gitFetchWithDeepen } from "@arkwarden/ci/gitAuth";
 import { errorMessage } from "@arkwarden/core/errors";
+import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import { regex } from "arkregex";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -34,7 +35,6 @@ import {
   type PushConfirmation,
   type PushPlan,
 } from "#app/mcp/pushConfirmation";
-import { writeToolOutputFile } from "#app/mcp/sandboxSeal";
 import { execute, tool } from "#app/mcp/shared";
 import { assertWritableMode } from "#app/mcp/writableMode";
 import { pushedHeadKey, type StoredPushDest } from "#app/toolState";
@@ -1331,7 +1331,7 @@ export function findOutsideRead(
 const COLLAPSE_THRESHOLD = 200;
 
 /** above this, the full body is spilled to a tmp file and only a short head
- * preview is logged + returned inline. mirrors `capOutput` in `mcp/shell.ts`
+ * preview is logged + returned inline. mirrors `capOutput` in `@arkwarden/sandbox/runner`
  * (which uses 5000 for shell commands; diff/log outputs need more headroom).
  * the operator log gets a single summary line instead of a 1000+ line dump. */
 const MAX_GIT_OUTPUT_CHARS = 50_000;

@@ -1,6 +1,6 @@
+import { runSandboxed } from "@arkwarden/sandbox/runner";
 import { spawn } from "@arkwarden/sandbox/subprocess";
 import { shellEnv } from "#app/mcp/sandboxHost";
-import { runSandboxed } from "#app/mcp/shell";
 import { assertTreeStillTrusted } from "#app/prep/treeGuard";
 import { INSTALL_TIMEOUT_MS } from "#app/prep/types";
 

@@ -42,6 +42,7 @@ import {
   runnerHomeWriteDenyClaude,
   runnerWorkDirWriteDenyClaude,
 } from "@arkwarden/sandbox/nativeFsDenies";
+import { shSingleQuote, writeHarnessFile } from "@arkwarden/sandbox/seal";
 import {
   DEFAULT_MAX_RETAINED_BYTES,
   SPAWN_ACTIVITY_TIMEOUT_CODE,
@@ -108,7 +109,7 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { arkwardenMcpName } from "#app/external";
-import { ASKPASS_DIR_PREFIX, shSingleQuote, writeHarnessFile } from "#app/mcp/sandboxSeal";
+import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import {
   hasAnthropicFederationSession,
   refreshAnthropicFederationToken,
@@ -1714,7 +1715,7 @@ export function removeManagedSettings(
  * Write the managed settings for this run (CI only) and return the handle that
  * takes them away again. The write needs root and is the engine's own, made
  * before the agent starts; the agent's shell cannot use sudo at all (see
- * `dropPrivilegesArgs` in mcp/shell.ts), and nothing should leave a root-written
+ * `dropPrivilegesArgs` in `@arkwarden/sandbox/runner`), and nothing should leave a root-written
  * policy file in /etc for the rest of the job.
  */
 function installManagedSettings(params: ManagedSettingsParams): Disposable {

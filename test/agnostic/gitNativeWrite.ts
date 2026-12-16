@@ -74,5 +74,5 @@ export const test: TestRunnerOptions = {
   repoSetup,
   env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic", "security"],
-  coverage: ["src/mcp/git.ts", "src/utils/gitExec.ts", "src/mcp/sandboxSeal.ts"],
+  coverage: ["src/mcp/git.ts", "src/utils/gitExec.ts", "src/mcp/harnessSeal.ts"],
 };

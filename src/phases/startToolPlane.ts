@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
+import { prepareHarnessSeal } from "@arkwarden/sandbox/seal";
 import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
 import type { Agent } from "#app/agents/shared";
 import { refreshWritePolicy, seedWritePolicy } from "#app/agents/writePolicy";
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
-import { prepareHarnessSeal } from "#app/mcp/sandboxSeal";
 import { orchestratorToolNames, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
 import { computeModes } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
