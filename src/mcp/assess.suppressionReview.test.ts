@@ -165,3 +165,31 @@ describe("the pipeline's log when the run counts findings without naming them", 
     expect(logged(warning)).toContain("main.tf:1");
   });
 });
+
+describe("the report's baseline when the file is version 1", () => {
+  const logged = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+
+  it("warns by name, as the gate does, instead of quietly dropping the comparison", async () => {
+    writeFileSync(
+      join(dir, ".arkwarden.baseline.json"),
+      JSON.stringify({ version: 1, keys: ["abcdef012345"] }),
+    );
+    writeFileSync(join(dir, "main.tf"), BUCKET);
+    const warning = vi.spyOn(log, "warning");
+    const result = await runAssessmentPipeline(buildLocalScanContext({ cwd: dir }), "low");
+    expect(result.delta).toBeNull();
+    const text = logged(warning);
+    expect(text).toContain(".arkwarden.baseline.json");
+    expect(text).toContain("version 1");
+    expect(text).toContain("arkwarden-refactor assess --write-baseline");
+  });
+
+  it("says nothing of a version 2 baseline", async () => {
+    writeFileSync(join(dir, ".arkwarden.baseline.json"), JSON.stringify({ version: 2, keys: [] }));
+    writeFileSync(join(dir, "main.tf"), BUCKET);
+    const warning = vi.spyOn(log, "warning");
+    await runAssessmentPipeline(buildLocalScanContext({ cwd: dir }), "low");
+    expect(logged(warning)).not.toContain("version 1");
+  });
+});

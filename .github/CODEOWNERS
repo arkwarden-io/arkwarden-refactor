@@ -26,3 +26,6 @@
 /src/utils/redact.ts             @IgnatG
 /.github/workflows/     @IgnatG
 /action.yml             @IgnatG
+# The dependency pins carry the sandbox and scanner surface (@arkwarden/sandbox, @arkwarden/scan).
+/package.json           @IgnatG
+/pnpm-lock.yaml         @IgnatG
