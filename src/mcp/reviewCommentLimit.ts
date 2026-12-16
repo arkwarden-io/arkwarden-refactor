@@ -118,7 +118,8 @@ function closesItself(body: string): boolean {
         occurrences(new RegExp(`<${tag}\\b`, "gi")) ===
         occurrences(new RegExp(`</${tag}\\s*>`, "gi")),
     ) &&
-    occurrences(/<!--/g) === occurrences(/-->/g)
+    // HTML closes a comment on `-->` and, as a parse error it recovers from, on `--!>`
+    occurrences(/<!--/g) === occurrences(/--!?>/g)
   );
 }
 
