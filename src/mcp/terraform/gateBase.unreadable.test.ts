@@ -12,8 +12,8 @@ vi.mock("@arkwarden/scan", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@arkwarden/scan")>()),
   resolveBaseCommitRef: () => null,
 }));
-vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden/scan/internal/gate")>()),
+vi.mock("@arkwarden/scan/gate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/gate")>()),
   readFileAtBaseRef: () => ({ kind: "unavailable" }),
   readTreeAtBaseRef: () => ({ kind: "unavailable" }),
 }));

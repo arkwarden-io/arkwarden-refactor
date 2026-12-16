@@ -44,8 +44,8 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 // The gate report talks to Azure DevOps over HTTP; here it only has to print the way the real one
 // does: its own logging commands, through the log it was given.
 const visibility = vi.hoisted(() => ({ value: "private" as string | undefined }));
-vi.mock("@arkwarden/scan/internal/host", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden/scan/internal/host")>()),
+vi.mock("@arkwarden/scan/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/host")>()),
   azureDevOpsProjectVisibility: vi.fn(async () => visibility.value),
   reportGateToAzureDevOps: vi.fn(async (report: { posture: string }, deps: { log?: CiLog }) => {
     deps.log?.setOutput("posture", report.posture);

@@ -53,8 +53,8 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 // The gate report talks to GitLab over HTTP; here it only has to be called and to print one line.
 const reportGateToGitLab = vi.hoisted(() => vi.fn(async () => {}));
 const visibility = vi.hoisted(() => ({ value: "private" as string | undefined }));
-vi.mock("@arkwarden/scan/internal/host", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden/scan/internal/host")>()),
+vi.mock("@arkwarden/scan/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/host")>()),
   reportGateToGitLab,
   gitlabProjectVisibility: vi.fn(async () => visibility.value),
 }));

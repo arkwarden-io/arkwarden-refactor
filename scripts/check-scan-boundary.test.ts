@@ -17,7 +17,7 @@ import {
 
 const ADAPTER = `// the adapter
 export { evaluateGate, type Concern, buildSarifReport as sarif } from "@arkwarden/scan";
-export type { RunResult } from "@arkwarden/scan/internal/types";
+export type { RunResult } from "@arkwarden/scan/types";
 `;
 
 const config: ScanBoundaryConfig = {
@@ -53,12 +53,12 @@ describe("checkScanBoundary", () => {
   it("fails on a file that imports the package around the adapter, whatever the form", () => {
     for (const line of [
       'import { x } from "@arkwarden/scan";',
-      'import type { x } from "@arkwarden/scan/internal/gate";',
-      'export { x } from "@arkwarden/scan/internal/sarif";',
-      'const m = await import("@arkwarden/scan/internal/host");',
+      'import type { x } from "@arkwarden/scan/gate";',
+      'export { x } from "@arkwarden/scan/sarif";',
+      'const m = await import("@arkwarden/scan/host");',
       'const m = require("@arkwarden/scan");',
-      "const m = await import(`@arkwarden/scan/internal/process`);",
-      'vi.mock("@arkwarden/scan/internal/gate", () => ({}));',
+      "const m = await import(`@arkwarden/scan/process`);",
+      'vi.mock("@arkwarden/scan/gate", () => ({}));',
     ]) {
       const result = check({ "src/scan/index.ts": ADAPTER, "src/modes/a.ts": `${line}\n` });
       expect(result.importers, line).toEqual(["src/modes/a.ts"]);
@@ -70,16 +70,16 @@ describe("checkScanBoundary", () => {
     const result = check({
       "src/scan/index.ts": ADAPTER,
       "test/helper.ts": 'import { x } from "@arkwarden/scan";\n',
-      "scripts/tool.ts": 'import { y } from "@arkwarden/scan/internal/gate";\n',
+      "scripts/tool.ts": 'import { y } from "@arkwarden/scan/gate";\n',
     });
     expect(result.importers).toEqual(["scripts/tool.ts", "test/helper.ts"]);
   });
 
   it("lets a listed test mock a subpath, in a mock position only", () => {
-    const entry = "src/a.test.ts -> @arkwarden/scan/internal/gate";
+    const entry = "src/a.test.ts -> @arkwarden/scan/gate";
     const mocked = [
-      'vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => ({',
-      '  ...(await importOriginal<typeof import("@arkwarden/scan/internal/gate")>()),',
+      'vi.mock("@arkwarden/scan/gate", async (importOriginal) => ({',
+      '  ...(await importOriginal<typeof import("@arkwarden/scan/gate")>()),',
       "}));",
     ].join("\n");
     expect(
@@ -87,11 +87,11 @@ describe("checkScanBoundary", () => {
         .problems,
     ).toEqual([]);
     // an import of it is not a mock
-    const imported = `${mocked}\nimport { x } from "@arkwarden/scan/internal/gate";\n`;
+    const imported = `${mocked}\nimport { x } from "@arkwarden/scan/gate";\n`;
     expect(
       check({ "src/scan/index.ts": ADAPTER, "src/a.test.ts": imported }, { allowedMocks: [entry] })
         .problems,
-    ).toEqual(["src/a.test.ts reaches @arkwarden/scan/internal/gate around src/scan/index.ts"]);
+    ).toEqual(["src/a.test.ts reaches @arkwarden/scan/gate around src/scan/index.ts"]);
   });
 
   it("fails on an allowed mock that no longer exists", () => {
@@ -174,10 +174,10 @@ describe("packageUses", () => {
           'import a from "@arkwarden/scan";',
           'import b from "@arkwarden/sandbox";',
           'import c from "@arkwarden/scanner-x";',
-          'import d from "@arkwarden/scan/internal/gate";',
+          'import d from "@arkwarden/scan/gate";',
         ].join("\n"),
       ).map((use) => use.specifier),
-    ).toEqual(["@arkwarden/scan", "@arkwarden/scan/internal/gate"]);
+    ).toEqual(["@arkwarden/scan", "@arkwarden/scan/gate"]);
   });
 
   it("tells a mock from an import", () => {
@@ -185,13 +185,13 @@ describe("packageUses", () => {
       packageUses(
         [
           'vi.mock("@arkwarden/scan", async (o) => ({ ...(await o<typeof import("@arkwarden/scan")>()) }));',
-          'import { a } from "@arkwarden/scan/internal/gate";',
+          'import { a } from "@arkwarden/scan/gate";',
         ].join("\n"),
       ),
     ).toEqual([
       { specifier: "@arkwarden/scan", mock: true },
       { specifier: "@arkwarden/scan", mock: false },
-      { specifier: "@arkwarden/scan/internal/gate", mock: false },
+      { specifier: "@arkwarden/scan/gate", mock: false },
     ]);
   });
 });
