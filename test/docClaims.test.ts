@@ -19,7 +19,9 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
   });
 
   it("names the Dockerfile's base image tag", () => {
-    const tag = /^FROM ubuntu:(\d+\.\d+)@sha256:/m.exec(read("Dockerfile"))?.[1];
+    const tag = /^FROM (?:public\.ecr\.aws\/docker\/library\/)?ubuntu:(\d+\.\d+)@sha256:/m.exec(
+      read("Dockerfile"),
+    )?.[1];
     expect(tag).toBeDefined();
     expect(read("SECURITY.md")).toContain(`ubuntu:${tag}`);
   });
