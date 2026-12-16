@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.9](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.8...v0.2.9) (2026-12-16)
+
+
+### Bug Fixes
+
+* **assess:** name a version 1 findings baseline instead of dropping it quietly, and take @arkwarden/scan 0.1.6 ([#168](https://github.com/arkwarden-io/arkwarden-refactor/issues/168)) ([4efd2f7](https://github.com/arkwarden-io/arkwarden-refactor/commit/4efd2f714d94495cd814063c32cbeba9d0e60f360927f92a9ee1c4275e431008))
+* **deps:** take the sandbox audit fixes from @arkwarden/sandbox 0.3.5 ([#167](https://github.com/arkwarden-io/arkwarden-refactor/issues/167)) ([5af2ed5](https://github.com/arkwarden-io/arkwarden-refactor/commit/5af2ed523c628a21a4ea3328fffc5eee1bfb883b6137ae1c33cadc876fe32ea8))
+* **scan:** run the findings gate from @arkwarden/scan 0.1.5 and every sandboxed command through @arkwarden/sandbox ([#166](https://github.com/arkwarden-io/arkwarden-refactor/issues/166)) ([4779c11](https://github.com/arkwarden-io/arkwarden-refactor/commit/4779c110a62763f38ba153b129b278b9336a0ceada3df84ce56159eed91147e6))
+
+
+### Documentation
+
+* **env:** use Claude Sonnet 5.5 as the example Bedrock model ([#163](https://github.com/arkwarden-io/arkwarden-refactor/issues/163)) ([cbd7957](https://github.com/arkwarden-io/arkwarden-refactor/commit/cbd7957b0e3b50ec74a280bf47042c1f1c566bbfd7a80c1374a074bbdf0a6c6d))
+* move the Cloud hand-sync list and mutation-testing notes out of AGENTS.md ([#169](https://github.com/arkwarden-io/arkwarden-refactor/issues/169)) ([eb037c6](https://github.com/arkwarden-io/arkwarden-refactor/commit/eb037c61480d383cd32d73c8118a8d2dc57890ffc531b1a89f495137e313b128))
+
 ## [0.2.8](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.7...v0.2.8) (2026-12-15)
 
 
