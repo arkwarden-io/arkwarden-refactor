@@ -49,8 +49,8 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 
 // Azure Pipelines reads the visibility over HTTP; here it is whatever the case says.
 const azure = vi.hoisted(() => ({ visibility: undefined as string | undefined }));
-vi.mock("@arkwarden/scan/internal/host", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden/scan/internal/host")>()),
+vi.mock("@arkwarden/scan/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/host")>()),
   azureDevOpsProjectVisibility: vi.fn(async () => azure.visibility),
 }));
 

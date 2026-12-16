@@ -10,8 +10,8 @@ import type { RunScannersOptions } from "#app/scan/index";
  */
 
 const seen = vi.hoisted(() => ({ plans: [] as unknown[] }));
-vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden/scan/internal/gate")>()),
+vi.mock("@arkwarden/scan/gate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/gate")>()),
   runScannersCached: vi.fn(async (_cwd: string, opts?: RunScannersOptions) => {
     seen.plans.push(opts?.plan);
     return [];

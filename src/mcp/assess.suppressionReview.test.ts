@@ -18,8 +18,8 @@ const fake = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@arkwarden/scan/internal/gate")>()),
+vi.mock("@arkwarden/scan/gate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/gate")>()),
   runScannersCached: vi.fn(async (cwd: string) => fake.scan(cwd)),
   runScanners: vi.fn(async (cwd: string) => fake.scan(cwd)),
 }));

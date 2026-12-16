@@ -128,14 +128,14 @@
     "src/utils/setup/toolLicensing.ts"
   ],
   "allowedMocks": [
-    "src/commands/assess.detailsHosts.test.ts -> @arkwarden/scan/internal/host",
-    "src/commands/assess.reportTo.test.ts -> @arkwarden/scan/internal/host",
-    "src/commands/assess.reportToGitlab.test.ts -> @arkwarden/scan/internal/host",
-    "src/mcp/assess.suppliedPlan.test.ts -> @arkwarden/scan/internal/gate",
-    "src/mcp/assess.suppressionReview.test.ts -> @arkwarden/scan/internal/gate",
-    "src/mcp/terraform/evidenceScope.test.ts -> @arkwarden/scan/internal/gate",
+    "src/commands/assess.detailsHosts.test.ts -> @arkwarden/scan/host",
+    "src/commands/assess.reportTo.test.ts -> @arkwarden/scan/host",
+    "src/commands/assess.reportToGitlab.test.ts -> @arkwarden/scan/host",
+    "src/mcp/assess.suppliedPlan.test.ts -> @arkwarden/scan/gate",
+    "src/mcp/assess.suppressionReview.test.ts -> @arkwarden/scan/gate",
+    "src/mcp/terraform/evidenceScope.test.ts -> @arkwarden/scan/gate",
     "src/mcp/terraform/gateBase.unreadable.test.ts -> @arkwarden/scan",
-    "src/mcp/terraform/gateBase.unreadable.test.ts -> @arkwarden/scan/internal/gate"
+    "src/mcp/terraform/gateBase.unreadable.test.ts -> @arkwarden/scan/gate"
   ],
   "sameNameLocals": [
     "src/commands/gha.ts -> run",

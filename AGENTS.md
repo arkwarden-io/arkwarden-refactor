@@ -49,8 +49,8 @@ their sandbox, the native rules, the baseline and delta, the suppression review,
 this repository reaches them only through `src/scan/index.ts`, a re-exports-only adapter.
 `pnpm check:scan-boundary` fails on a scanner module that comes back under `src/`, on an import of the
 package that goes around the adapter, and on a second definition of a name the package exports. A fix to
-scanner behaviour goes into the package and arrives here as a version bump; the package's `internal/*`
-subpaths have no semver guarantee, so a rename there is absorbed in the adapter. What stays here is built on
+scanner behaviour goes into the package and arrives here as a version bump; the package's subpaths
+(`gate`, `baseline`, `host`, `process` and the rest) follow its semver, so a rename there is absorbed in the adapter. What stays here is built on
 the package's exports: the assessment (`akw assess`, deprecated), the crosswalk and frameworks, Cyber Essentials,
 plan drift, the Prowler OCSF reader, the verification status and the repository visibility reader.
 

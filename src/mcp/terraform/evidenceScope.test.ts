@@ -7,8 +7,8 @@ import { buildConcern } from "#app/scan/index";
 
 const scanners = vi.hoisted(() => ({ concerns: [] as unknown[] }));
 
-vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@arkwarden/scan/internal/gate")>();
+vi.mock("@arkwarden/scan/gate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/scan/gate")>();
   return {
     ...actual,
     runScannersCached: vi.fn(async () => [

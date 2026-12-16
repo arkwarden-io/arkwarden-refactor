@@ -12,9 +12,9 @@
  *
  * Re-exports only: nothing is defined here, and the one import, `#app/scan/sandbox`, binds the sandbox
  * host the scanners start their commands under (its header says what this Action adds). A name joins the list when code in
- * this repository needs it. The package's `internal/*` subpaths are for ArkWarden's
- * own packages and carry no semver guarantee, so a name changes here in one place
- * when the package renames it (`markTreeWritableDuringRun` is what this Action's
+ * this repository needs it. The package's subpaths (`gate`, `baseline`, `host`,
+ * `process` and the rest) follow its semver like the main entry, so a name changes
+ * here in one place when the package renames it in a major release (`markTreeWritableDuringRun` is what this Action's
  * agent runs mark the tree with).
  *
  * What stays in this repository is built on these exports, not copied from the
@@ -62,7 +62,7 @@ export {
   occurrenceKeys,
   type UndeclaredRename,
   undeclaredRenames,
-} from "@arkwarden/scan/internal/baseline";
+} from "@arkwarden/scan/baseline";
 export {
   type AggregatedPlan,
   ARKWARDEN_CONFIG_FILENAMES,
@@ -247,7 +247,7 @@ export {
   untrustedEventReason,
   untrustedTreeReason,
   unverifiableSources,
-} from "@arkwarden/scan/internal/gate";
+} from "@arkwarden/scan/gate";
 export {
   AnchorNotInDiffError,
   AzureDevOpsClient,
@@ -286,7 +286,7 @@ export {
   StaleStatusError,
   type StdioGuard,
   tokenOf,
-} from "@arkwarden/scan/internal/host";
+} from "@arkwarden/scan/host";
 export {
   bootstrapArkwardenDataDir,
   configureTerraformSandbox,
@@ -315,7 +315,7 @@ export {
   treeToolRefusal,
   treeToolRoute,
   workspaceToolBinary,
-} from "@arkwarden/scan/internal/process";
+} from "@arkwarden/scan/process";
 export {
   annotateGroups,
   type ConstraintChange,
@@ -346,12 +346,12 @@ export {
   ruleDocUrl,
   scanForProof,
   spansMajors,
-} from "@arkwarden/scan/internal/remediation";
+} from "@arkwarden/scan/remediation";
 export {
   lineageKeyOf,
   lineageResolver,
   repoFileReader,
-} from "@arkwarden/scan/internal/sarif";
+} from "@arkwarden/scan/sarif";
 export {
   addressKey,
   BLOCK_LABEL,
@@ -419,7 +419,7 @@ export {
   walkFilesBySuffixDetailed,
   walkTfFiles,
   warnUnexpandableOrgSources,
-} from "@arkwarden/scan/internal/terraform";
+} from "@arkwarden/scan/terraform";
 export {
   _clearModuleDiscoveryCache,
   _clearProviderSchemaCache,
@@ -430,7 +430,7 @@ export {
   resetTerraformInitCache,
   resetToolVersionCache,
   resetTreeTrust,
-} from "@arkwarden/scan/internal/testing";
+} from "@arkwarden/scan/testing";
 export {
   bareRuleOf,
   buildConcern,
@@ -449,4 +449,4 @@ export {
   type ScannerSkips,
   SEVERITY_SCHEMA,
   skipped,
-} from "@arkwarden/scan/internal/types";
+} from "@arkwarden/scan/types";
