@@ -190,7 +190,7 @@ const MAX_CODE_SPAN = 128;
  * cut. Inside a span GitHub renders no link, mention or markup, so the delimiter is the
  * only way out.
  */
-export function inertSpanText(text: string, max: number = MAX_CODE_SPAN): string {
+function inertSpanText(text: string, max: number = MAX_CODE_SPAN): string {
   const clipped = text.length > max ? `${text.slice(0, max)}…` : text;
   return clipped.replace(/[`\p{Cc}\p{Cf}]/gu, " ");
 }

@@ -19,9 +19,13 @@
  *     stance as the scanners themselves.
  */
 
-import { runScanners } from "#app/mcp/terraform/scanners";
-import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
-import { type Concern, dedupe, sortConcerns } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  dedupe,
+  dedupeCrossScanner,
+  runScanners,
+  sortConcerns,
+} from "#app/scan/index";
 
 /** One captured finding — a Concern minus remediation_hint, which is doc-link
  * noise in a baseline and churns with scanner versions. */

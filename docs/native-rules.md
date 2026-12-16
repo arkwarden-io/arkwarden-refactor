@@ -8,7 +8,7 @@ Thirty-one findings are the exception, because no upstream scanner can produce t
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
 
-Source of truth: [`src/mcp/terraform/nativeRules.ts`](../src/mcp/terraform/nativeRules.ts).
+Source of truth: `src/mcp/terraform/nativeRules.ts` in the `@arkwarden/scan` package.
 
 ## Bands
 

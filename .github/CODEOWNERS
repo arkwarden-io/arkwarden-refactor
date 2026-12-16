@@ -22,7 +22,6 @@
 /src/utils/agent/codexOAuth.ts   @IgnatG
 /src/utils/agent/codexWriteback.ts @IgnatG
 /src/utils/cloud/keylessOidc.ts  @IgnatG
-/src/utils/setup/registryAuth.ts @IgnatG
 /src/utils/normalizeEnv.ts       @IgnatG
 /src/utils/redact.ts             @IgnatG
 /.github/workflows/     @IgnatG

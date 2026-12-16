@@ -10,7 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
 // the name stands for "found", so the dispatch below can key on it
 const workspaceToolMock = vi.hoisted(() => vi.fn((name: string): string | undefined => name));
-vi.mock("#app/mcp/workspaceTool", () => ({ workspaceToolBinary: workspaceToolMock }));
+vi.mock("@arkwarden/sandbox/trustedBinary", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/sandbox/trustedBinary")>()),
+  findBinaryOutsideRoots: workspaceToolMock,
+}));
 
 const spawnSyncMock = vi.hoisted(() => vi.fn());
 // The read-only scanners run concurrently now, so they reach the boundary
@@ -34,6 +37,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   };
 });
 
+import type { FindingDetails } from "#app/host/visibility";
+import { countedScorecard, runAssessmentPipeline } from "#app/mcp/assess";
 import type { ToolContext } from "#app/mcp/server";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
@@ -52,11 +57,8 @@ import {
   changedTerraformFiles,
   clearScannerCache,
   concernId,
-  countedScorecard,
-  type FindingDetails,
   parseToolSelection,
   resetTerraformCliCache,
-  runAssessmentPipeline,
 } from "#app/scan/index";
 import { decideFindingDetails } from "#app/utils/run/findingDetails";
 

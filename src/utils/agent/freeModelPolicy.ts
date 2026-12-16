@@ -1,5 +1,5 @@
 import { DOC_LINKS, DOCS_URL, PRODUCT_NAME } from "#app/brand";
-import type { RepositoryVisibility } from "#app/scan/index";
+import type { RepositoryVisibility } from "#app/host/visibility";
 import { FREE_FALLBACK_SLUG } from "#app/utils/agent/byokFallback";
 
 /**

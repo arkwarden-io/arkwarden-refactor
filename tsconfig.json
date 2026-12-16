@@ -19,7 +19,10 @@
     "skipLibCheck": true,
     "strict": true,
     "noUncheckedSideEffectImports": true,
-    "declaration": true,
+    // Declarations are emitted only for the published entries (tsconfig.exports.json): with them
+    // on here, a function whose inferred type names a type the scanner package does not export
+    // by that name (the main entry aliases `Concern`) fails with TS2883 while type-checking.
+    "declaration": false,
     "verbatimModuleSyntax": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,

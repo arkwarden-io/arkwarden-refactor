@@ -8,13 +8,13 @@ import { type } from "arktype";
 import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
+import { FINDING_DETAILS } from "#app/host/visibility";
 import { resolveShellNetwork } from "#app/mcp/allowListDefaults";
 import {
   applyBaseRefConfigPolicy,
   checkedOutRefIsDefaultBranch,
   DEFAULT_MIN_RELEASE_AGE_DAYS,
   DEFAULT_RELEASE_POLICY,
-  FINDING_DETAILS,
   gateBase,
   isOutsiderSteerableEvent,
   loadArkwardenConfig,

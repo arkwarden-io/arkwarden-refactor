@@ -5,12 +5,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
-
-const secretScan = vi.hoisted(() => ({
-  scanAddedSecrets: vi.fn(async () => ({ ran: false, reason: "not under test", concerns: [] })),
-}));
-vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
-
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import {
   parseNamingPolicy,
@@ -19,6 +13,7 @@ import {
   scanGate,
   scanNative,
 } from "#app/scan/index";
+import { pathWithout } from "../../../test/pathWithout.ts";
 
 /**
  * What the findings gate leaves in the scan session, run over the repository's
@@ -49,6 +44,8 @@ beforeEach(() => {
   vi.stubEnv("GITHUB_EVENT_NAME", "push");
   vi.stubEnv("GITHUB_EVENT_PATH", "");
   vi.stubEnv("ARKWARDEN_PLAN_JSON_PATH", "");
+  // the secret scan is not under test: with betterleaks off the PATH it reports one fixed gap
+  vi.stubEnv("PATH", pathWithout("betterleaks"));
 });
 afterEach(() => {
   vi.unstubAllEnvs();

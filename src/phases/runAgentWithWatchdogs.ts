@@ -20,7 +20,6 @@ import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import { adoptLandedReview } from "#app/mcp/review";
 import type { ToolContext } from "#app/mcp/server";
-import { count } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { raceAgentRun, runBudgetMs } from "#app/utils/agent/agentRace";
 import { ARKWARDEN_DATA_DIR } from "#app/utils/agent/codexHome";
@@ -36,6 +35,7 @@ import type { ResolvedPayload } from "#app/utils/config/payload";
 import { runnerEnv } from "#app/utils/processEnv";
 import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
 import { createTodoTracker } from "#app/utils/prompt/todoTracking";
+import { count } from "#app/utils/prose";
 import {
   type JobDeadlineSource,
   jobEndsAtMs,

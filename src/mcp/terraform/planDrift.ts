@@ -1,8 +1,12 @@
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
-import { isStatefulResourceType } from "#app/mcp/terraform/governance";
-import { resourceTypeOf as typeFromAddress } from "#app/mcp/terraform/plan";
-import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
+import {
+  buildConcern,
+  type Concern,
+  isStatefulResourceType,
+  type Severity,
+  resourceTypeOf as typeFromAddress,
+} from "#app/scan/index";
 
 /**
  * Detect infrastructure DRIFT from a `terraform show -json` plan artifact WITHOUT the

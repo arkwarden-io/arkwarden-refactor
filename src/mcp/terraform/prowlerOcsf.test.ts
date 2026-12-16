@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { indexTfResources, mapExternalFindings, matchResource } from "#app/mcp/terraform/cspm";
 import {
   DETECTION_FINDING_CREATE,
   freeComplianceRefs,
@@ -10,6 +9,7 @@ import {
   prowlerSeverity,
   tagHints,
 } from "#app/mcp/terraform/prowlerOcsf";
+import { indexTfResources, mapExternalFindings, matchResource } from "#app/scan/index";
 
 /** A Prowler OCSF DetectionFinding, shaped as `ocsf.py` writes it. */
 function finding(over: Record<string, unknown> = {}): Record<string, unknown> {

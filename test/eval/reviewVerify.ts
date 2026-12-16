@@ -11,8 +11,8 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runScanners } from "#app/mcp/terraform/scanners";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
+import { runScanners } from "#app/scan/index";
 import type { PostedComment } from "./reviewScoring.ts";
 
 type Scan = (cwd: string) => Promise<Concern[]>;

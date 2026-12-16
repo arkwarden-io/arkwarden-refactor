@@ -5,7 +5,7 @@
  * Without a cache every scheduled run reinstalls checkov (most of a minute). Terraform's
  * providers are the other way round: `init` runs in the engine's sandbox, which gives it a
  * plugin cache of its own for the run and drops the runner's `TF_PLUGIN_CACHE_DIR` on purpose
- * (see `src/mcp/terraform/tfSandbox.ts`), so a workflow that caches a provider directory only
+ * (see `src/mcp/terraform/tfSandbox.ts` in `@arkwarden/scan`), so a workflow that caches a provider directory only
  * caches an empty one and spends the restore and the save for nothing. The reference shape is
  * `examples/terraform-code-review.yml`; this holds the rest to it.
  */

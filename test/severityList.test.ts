@@ -2,13 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SEVERITIES, SEVERITY_SCHEMA } from "#app/mcp/terraform/types";
+import { SEVERITIES, SEVERITY_SCHEMA } from "#app/scan/index";
 
-// The severity levels are written once, in `SEVERITIES` (mcp/terraform/severities.ts). The Cloud pins
+// The severity levels are written once, in `SEVERITIES` (`@arkwarden/scan`). The Cloud pins
 // the list byte for byte, so a second copy that drifts is a level one surface accepts and
 // another refuses. Everything else imports the constant or `SEVERITY_SCHEMA`.
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
-const CANONICAL = "mcp/terraform/severities.ts";
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -25,7 +24,6 @@ const LEVELS =
 describe("the severity list", () => {
   it("is written in one place", () => {
     const copies = sources(root)
-      .filter((file) => relative(root, file) !== CANONICAL)
       .filter((file) => LEVELS.test(readFileSync(file, "utf8")))
       .map((file) => relative(root, file));
     expect(copies).toEqual([]);

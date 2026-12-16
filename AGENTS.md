@@ -39,9 +39,20 @@ graph.
 
 A `#app/*` module is warranted only when it BINDS something the package deliberately refuses to own —
 a brand constant or an injected seam. Those that exist: `utils/{env,normalizeEnv,redact,version,
-packageManager,rangeDiff,keylessOidc,activity}`, `mcp/terraform/{signing,keyless,toolchainIntegrity,
+packageManager,rangeDiff,keylessOidc,activity}`, `mcp/terraform/{signing,keyless,
 eidas}`, `agents/writePolicy` and `commands/verifyEvidence`. **Fix shared behaviour in the package, not in the
 binding** — adding logic to an adapter re-forks the code the packages exist to de-duplicate.
+
+**The scanner is `@arkwarden/scan`, and nothing of it is defined here.** The gate scan, the scanners and
+their sandbox, the native rules, the baseline and delta, the suppression review, tree and trigger trust
+(`markRunStartedByOutsider` included), tool integrity, SARIF and the findings all live in that package, and
+this repository reaches them only through `src/scan/index.ts`, a re-exports-only adapter.
+`pnpm check:scan-boundary` fails on a scanner module that comes back under `src/`, on an import of the
+package that goes around the adapter, and on a second definition of a name the package exports. A fix to
+scanner behaviour goes into the package and arrives here as a version bump; the package's `internal/*`
+subpaths have no semver guarantee, so a rename there is absorbed in the adapter. What stays here is built on
+the package's exports: the assessment (`akw assess`, deprecated), the crosswalk and frameworks, Cyber Essentials,
+plan drift, the Prowler OCSF reader, the verification status and the repository visibility reader.
 
 **Not everything moves, and that is deliberate.** `utils/github.ts`, `agents/{gateServer,
 claudePretoolGate}`, `buildWritePolicy`, the BYOK/managed model resolution path, the comment
@@ -119,10 +130,11 @@ develop against unreleased package changes, temporarily flip a specifier back to
   After a release, `pnpm docs:ui-inputs` also moves the UI's `ACTION_REF` pin to the
   new tag's commit (see `docs/RELEASING.md`).
 
-**Mutation testing.** Both configs cover the same thirty-nine security-critical source
-files (thirty-five `mutate` entries; the guardrails glob is five files). The sandbox files that were
+**Mutation testing.** Both configs cover the same thirty-three security-critical source
+files (twenty-nine `mutate` entries; the guardrails glob is five files). The sandbox files that were
 among them (the runner, its network, egress proxy and credential cover) moved to `@arkwarden/sandbox`,
-which mutates them. The first forty-four-file run, before that move, is
+and the baseline, delta, trigger-trust and scanner-network modules to `@arkwarden/scan`; both packages
+mutate them in their own configs. The first forty-four-file run, before those moves, is
 unmeasured: the thirty-one files before it were ≈7 500 mutants, and `mutation.yml`'s timeout was raised for the growth. `tsconfigFile` names a file that does not exist in both, because Stryker's
 tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
 `vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;

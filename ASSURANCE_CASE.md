@@ -101,7 +101,7 @@ could steer, rather than the model being asked to resist it.
   unknown (`mayBind` in [`src/mcp/review.ts`](src/mcp/review.ts)).
 - *Third-party text.* Modules installed by the engine's own `terraform init` or plan in any root, the
   module lookup and search tools, and a bounded fallback walk over the workspace mark the run as
-  having read text a third party wrote ([`src/mcp/thirdPartyText.ts`](src/mcp/thirdPartyText.ts)). Such
+  having read text a third party wrote (`src/mcp/thirdPartyText.ts` in `@arkwarden/scan`). Such
   a run saves no learnings and writes no PR summary, both of which later runs are seeded with. Pushes
   and pull requests stay open, because a refactor legitimately adopts registry modules.
 
@@ -123,7 +123,7 @@ from `required_controls` — and the run then gates on the attacker's settings.
 **Claim.** On a pull-request run, every gate-relevant configuration key is read from the **base
 ref**, not from the pull request's own head.
 
-**Mechanism.** [`src/utils/config/baseRefConfig.ts`](src/utils/config/baseRefConfig.ts) sources
+**Mechanism.** `src/utils/config/baseRefConfig.ts` in `@arkwarden/scan` sources
 `allowed_paths`, `protected_paths`, `required_controls`, `severity_threshold`,
 `autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, `repeated_literal_threshold`
 and `suppressions:` from the base. Only cosmetic keys (`language`, `grouping`, `module_catalogue`) come from the head. A shallow
@@ -138,7 +138,7 @@ The same holds for the findings gate on Azure DevOps and GitLab. An Azure DevOps
 and a GitLab pipeline whose source is not push, schedule, web, api or trigger, read the
 `suppressions:` block and `#arkwarden:ignore` comments, the `.arkwarden.yml` gate settings and the
 findings baseline from the target branch (`gateBase` in
-[`src/utils/config/gateBaseRef.ts`](src/utils/config/gateBaseRef.ts)). A target branch that cannot be
+`src/utils/config/gateBaseRef.ts` in `@arkwarden/scan`). A target branch that cannot be
 read yields no waiver and no baseline, never the pull request's copy.
 
 The scanners' own skip mechanisms are held to the same rule. Checkov, Trivy and TFLint honour skip
@@ -152,7 +152,7 @@ variable file. Before this was closed, a pull request that added either passed t
 findings still in the code; both were shown live on Azure DevOps. Not every scanner reports what it
 skipped (Trivy drops an inline-ignored misconfiguration without a trace, and Checkov never runs a
 check its config skips), so on a pull request run
-[`src/mcp/terraform/suppressionReview.ts`](src/mcp/terraform/suppressionReview.ts) scans a copy of
+`src/mcp/terraform/suppressionReview.ts` in `@arkwarden/scan` scans a copy of
 the tree in which every skipped check the base does not carry is live again and each of those config
 files the change adds, edits or removes is the base's (or absent, where the base has none), and adds
 every finding the copy has and the real scan lacks as an open finding, labelled as suppressed in this
@@ -284,11 +284,11 @@ resolved) and the downloaded tarball is checked against the registry's published
 is unpacked**; a missing digest fails the run rather than executing unverified code. Installing a
 toolchain by piping a remote script into a shell requires explicit opt-in
 (`ARKWARDEN_ALLOW_REMOTE_INSTALL_SCRIPT`). Scanner versions are asserted at image build time, and
-[`src/mcp/terraform/toolchainIntegrity.ts`](src/mcp/terraform/toolchainIntegrity.ts) verifies the
+`src/mcp/terraform/toolchainIntegrity.ts` in `@arkwarden/scan` verifies the
 toolchain at runtime before any scanner executes. Per-scanner egress can be denied
-([`src/mcp/terraform/scannerEgress.ts`](src/mcp/terraform/scannerEgress.ts), the `tools_network`
+(`src/mcp/terraform/scannerEgress.ts` in `@arkwarden/scan`, the `tools_network`
 input). A denied invocation that needs no network also runs in a fresh network namespace where the
-runner grants one ([`src/mcp/terraform/scannerNetns.ts`](src/mcp/terraform/scannerNetns.ts)), and
+runner grants one (`src/mcp/terraform/scannerNetns.ts` in `@arkwarden/scan`), and
 each outcome records `egress_isolation: "kernel"` or `"partial"` — in the run summary and in the
 signed evidence bundle's `egress` block — so the bound is stated rather than implied.
 
@@ -391,10 +391,11 @@ someone could over-read the product.
   the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
   present even when unsigned, because an omitted section is ambiguous.
 - **We do not claim the mutation score currently protects the guardrails.** Two Stryker
-  configurations cover the same thirty-nine security-critical source files; those added most
+  configurations cover the same thirty-three security-critical source files; those added most
   recently (fork detection, triggerer permission, the outsider-text gate and the write-policy
   module) have not been scored yet. The sandbox (the namespace runner, its egress proxy and
-  credential cover) is `@arkwarden/sandbox`, whose own mutation run covers it. The Vitest runner path reported a false
+  credential cover) is `@arkwarden/sandbox` and the scanner's baseline, delta, trigger-trust and
+  scanner-network modules are `@arkwarden/scan`; each package's own mutation run covers them. The Vitest runner path reported a false
   0.00% against Vitest 5 until a two-line fix to its test-name separator was committed as a pnpm
   patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
   it is not claimed as a control until it has.
@@ -442,7 +443,7 @@ The rules the code is held to, stated once because they explain the shape of the
 | --- | --- | --- |
 | Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
 | Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
-| Mutation | Stryker over thirty-nine security-critical source files (the guardrails, outsider-text and trigger-trust modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
+| Mutation | Stryker over thirty-three security-critical source files (the guardrails and outsider-text modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
 | Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
 | Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |
 | Dependency CVEs | merge-base vs branch Trivy diff blocks a newly-vulnerable dependency | `scripts/dep-cve-gate.ts` |

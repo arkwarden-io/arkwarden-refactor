@@ -43,7 +43,7 @@ jobs:
           if [ "$EVENT" = "pull_request" ] && git diff --quiet HEAD^1 HEAD -- \
             ':(glob)src/mcp/terraform/**' \
             ':(glob)src/mcp/moduleExtraction.ts' \
-            ':(glob)src/mcp/modules.ts' \
+            ':(glob)src/scan/**' \
             ':(glob)src/mcp/localContext.ts' \
             ':(glob)src/mcp/shared.ts' \
             ':(glob)src/utils/cli.ts' \

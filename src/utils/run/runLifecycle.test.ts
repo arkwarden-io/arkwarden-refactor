@@ -34,14 +34,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
 import { SARIF_FILE } from "#app/brand";
+import type { FindingDetails } from "#app/host/visibility";
 import { deleteProgressComment } from "#app/mcp/comment";
+import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
-import {
-  buildSarifReport,
-  evaluateGate,
-  type FindingDetails,
-  requiredControlViolations,
-} from "#app/scan/index";
+import { buildSarifReport, evaluateGate } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";
@@ -83,9 +80,12 @@ vi.mock("#app/utils/cli", () => ({
 vi.mock("#app/scan/index", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/scan/index")>()),
   evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
+  buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
+}));
+vi.mock("#app/mcp/crosswalk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/mcp/crosswalk")>()),
   requiredControlViolations: vi.fn(() => []),
   packControlsForConcern: vi.fn(() => []),
-  buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
 }));
 vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
 vi.mock("@arkwarden/sandbox/seal", () => ({ writeHarnessFile: vi.fn() }));

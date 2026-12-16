@@ -14,6 +14,7 @@
  * skipped finding is visible to the author rather than absent.
  */
 
+import { packControlsForConcern } from "#app/mcp/crosswalk";
 import { claimsBlockingSeverity, type WithheldFinding } from "#app/mcp/findingAudit";
 import {
   controlsTouched,
@@ -23,13 +24,8 @@ import {
   reviewedFindings,
 } from "#app/mcp/terraform/deltaSummary";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
-import {
-  count,
-  type DeltaFinding,
-  type GateDelta,
-  packControlsForConcern,
-  undeclaredRenames,
-} from "#app/scan/index";
+import { type DeltaFinding, type GateDelta, undeclaredRenames } from "#app/scan/index";
+import { count } from "#app/utils/prose";
 
 /** An introduced finding the reviewer decided needs no comment, and why. */
 export interface Dismissal {

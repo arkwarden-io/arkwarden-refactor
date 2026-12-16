@@ -7,8 +7,8 @@ import { buildConcern } from "#app/scan/index";
 
 const scanners = vi.hoisted(() => ({ concerns: [] as unknown[] }));
 
-vi.mock("#app/mcp/terraform/scannerCache", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/scannerCache")>();
+vi.mock("@arkwarden/scan/internal/gate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/scan/internal/gate")>();
   return {
     ...actual,
     runScannersCached: vi.fn(async () => [

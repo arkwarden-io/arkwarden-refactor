@@ -2,18 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildAssessment, renderAssessmentMarkdown } from "#app/mcp/assess";
+import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
-import {
-  buildAssessment,
-  buildConcern,
-  buildCrosswalkReport,
-  buildVerificationSummary,
-  groupConcerns,
-  renderAssessmentMarkdown,
-  SEVERITY_RANK,
-  sortConcerns,
-} from "#app/scan/index";
+import { buildVerificationSummary } from "#app/mcp/terraform/verification";
+import { buildConcern, groupConcerns, SEVERITY_RANK, sortConcerns } from "#app/scan/index";
 import { parseRemediationCommand, STRATEGY_REPLY_HINT } from "#app/utils/github/remediationCommand";
 import { withCommandScope } from "#app/utils/prompt/promptDirectives";
 

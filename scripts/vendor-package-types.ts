@@ -46,6 +46,12 @@ const APP_SPECIFIER = /"#app\/([\w./-]+)"/g;
 // "#app/modes" is special-cased in the imports map to the modes barrel.
 const APP_DIR_BARRELS: Record<string, string> = { modes: "modes/index" };
 
+/**
+ * A vendored package's own `#src/*` subpath imports (the scanner's declarations use them) lose
+ * their package.json `imports` map when copied, so each points at the vendored sibling instead.
+ */
+const PACKAGE_SPECIFIER_OWN = /"#src\/([\w./-]+)"/g;
+
 function walkDts(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory() && entry.name.endsWith(".d.ts"))
@@ -86,6 +92,13 @@ function rewriteFile(file: string, vendored: Set<string>): boolean {
     const target = join(distDir, `${APP_DIR_BARRELS[sub] ?? sub}.js`);
     return `"${relativeTo(file, target)}"`;
   });
+  const vendoredIn = relative(vendorDir, file).split(sep)[0];
+  if (!relative(vendorDir, file).startsWith("..") && vendoredIn !== undefined) {
+    rewritten = rewritten.replace(PACKAGE_SPECIFIER_OWN, (_m, sub: string) => {
+      const target = join(vendorDir, vendoredIn, `${sub}.js`);
+      return `"${relativeTo(file, target)}"`;
+    });
+  }
   if (rewritten !== original) writeFileSync(file, rewritten);
   return rewritten !== original;
 }
@@ -118,10 +131,17 @@ for (const file of walkDts(distDir)) {
   const content = readFileSync(file, "utf8");
   SPECIFIER.lastIndex = 0;
   APP_SPECIFIER.lastIndex = 0;
-  if (SPECIFIER.test(content) || APP_SPECIFIER.test(content)) survivors.push(file);
+  PACKAGE_SPECIFIER_OWN.lastIndex = 0;
+  if (
+    SPECIFIER.test(content) ||
+    APP_SPECIFIER.test(content) ||
+    PACKAGE_SPECIFIER_OWN.test(content)
+  ) {
+    survivors.push(file);
+  }
 }
 if (survivors.length > 0) {
-  console.error("bare @arkwarden specifiers survive in:");
+  console.error("bare @arkwarden or package-internal # specifiers survive in:");
   for (const s of survivors) console.error(`  ${relative(distDir, s)}`);
   process.exit(1);
 }

@@ -16,7 +16,8 @@
 import { createHash } from "node:crypto";
 import type { EvidenceSubject } from "@arkwarden/attest/envelope";
 import { OSCAL_FILE, PRODUCT_NAME } from "#app/brand";
-import type { AssessmentScorecard, CrosswalkReport } from "#app/scan/index";
+import type { AssessmentScorecard } from "#app/mcp/assess";
+import type { CrosswalkReport } from "#app/mcp/crosswalk";
 import packageJson from "#package.json" with { type: "json" };
 
 export const OSCAL_VERSION = "1.1.2" as const;

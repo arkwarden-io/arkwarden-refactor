@@ -47,7 +47,6 @@ import {
   COMMITTED_STATE_FILE,
   type Concern,
   classifyRootDirs,
-  count,
   describeTruncation,
   groupFilesByDir,
   hasConvention,
@@ -77,10 +76,10 @@ import {
   scanNative,
   spansMajors,
   type TreeTruncation,
-  verb,
 } from "#app/scan/index";
 import { pushInto } from "#app/utils/collect";
 import { tableCell } from "#app/utils/markdownTable";
+import { count, verb } from "#app/utils/prose";
 
 /**
  * How consistently the repository follows one convention.

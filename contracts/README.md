@@ -12,7 +12,7 @@ This fixture pins the seam from both sides:
 | Side | Test | Asserts |
 |------|------|---------|
 | UI serializer | `arkwarden-cloud/tests/suppression-yaml.test.ts` | `policyToYaml` still **produces** this exact YAML |
-| Action parser | `arkwarden-refactor/src/mcp/terraform/suppressions.contract.test.ts` | the Action still **honours** it (rule match, expiry, path scope) |
+| Action parser | `arkwarden-scan/src/mcp/terraform/suppressions.contract.test.ts` | the Action still **honours** it (rule match, expiry, path scope) |
 
 The file is exactly what `policyToYaml` emits for the canonical policy set in the
 UI test. **Regenerate it from `policyToYaml`; never hand-edit it** — a hand-edit

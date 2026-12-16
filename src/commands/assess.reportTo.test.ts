@@ -3,8 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CiLog } from "#app/host/types";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { CiLog, Concern } from "#app/scan/index";
 
 const INJECTED = [
   "##vso[task.setvariable variable=PATH;]/tmp/evil",
@@ -45,7 +44,8 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 // The gate report talks to Azure DevOps over HTTP; here it only has to print the way the real one
 // does: its own logging commands, through the log it was given.
 const visibility = vi.hoisted(() => ({ value: "private" as string | undefined }));
-vi.mock("#app/host/azureDevOps/gateReport", () => ({
+vi.mock("@arkwarden/scan/internal/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/internal/host")>()),
   azureDevOpsProjectVisibility: vi.fn(async () => visibility.value),
   reportGateToAzureDevOps: vi.fn(async (report: { posture: string }, deps: { log?: CiLog }) => {
     deps.log?.setOutput("posture", report.posture);
@@ -53,9 +53,7 @@ vi.mock("#app/host/azureDevOps/gateReport", () => ({
 }));
 
 const { runAssessCli } = await import("#app/commands/assess");
-const { azureDevOpsProjectVisibility, reportGateToAzureDevOps } = await import(
-  "#app/host/azureDevOps/gateReport"
-);
+const { azureDevOpsProjectVisibility, reportGateToAzureDevOps } = await import("#app/scan/index");
 
 function concern(file: string, evidence: string): Concern {
   return {

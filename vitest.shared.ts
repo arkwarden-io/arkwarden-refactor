@@ -22,11 +22,14 @@ export const baseTest = {
   // replaced was: `vi.resetModules` then gives each test a runner with fresh state (the sandbox
   // method and repo root it caches, the network policy and proxy, the installed host), and
   // `vi.mock("node:child_process")` reaches the processes the runner starts. An externalised
-  // module keeps its state for the whole file. The rest of the package stays external.
+  // module keeps its state for the whole file. The scanner package (`@arkwarden/scan`) runs through
+  // vitest's module runner as well, so a test's `vi.mock("node:child_process")` (the fake scanner
+  // binaries) reaches the scanner's own subprocess calls. The rest of the packages stay external.
   server: {
     deps: {
       inline: [
         /@arkwarden\/sandbox\/dist\/(allowList|egressProxy|gitExec|home|host|network|runner|seal|shell|shellEnv|trustedBinary|workspaceCredentials)\.js/,
+        /@arkwarden\/scan/,
       ],
     },
   },

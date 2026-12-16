@@ -1,7 +1,7 @@
 import { type } from "arktype";
+import { buildCrosswalkReport, type ConcernForCrosswalk } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { buildCrosswalkReport, type ConcernForCrosswalk } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
 /** `terraform_compliance_crosswalk`, over the rule-pack in `mcp/crosswalk.ts`. */

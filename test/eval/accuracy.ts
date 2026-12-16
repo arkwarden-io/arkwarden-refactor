@@ -27,8 +27,7 @@
  * ASSURANCE_CASE.md §6 are copied by hand from a run with `coverage_complete: true`.
  */
 
-import { canonicalClassOf } from "#app/mcp/terraform/taxonomy";
-import { SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
+import { canonicalClassOf, SEVERITY_RANK, type Severity } from "#app/scan/index";
 import type { EvalCapture, EvalFinding } from "./harness.ts";
 
 /** One hand-authored defect: what is really wrong, in the product's own vocabulary. */

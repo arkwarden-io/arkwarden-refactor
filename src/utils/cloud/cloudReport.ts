@@ -11,6 +11,8 @@ import { RUN_MODES as WIRE_RUN_MODES } from "@arkwarden/report-contract/enums";
 import { capWire, WIRE_LIMITS } from "@arkwarden/report-contract/limits";
 import { derivePosture as scorePosture } from "@arkwarden/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
+import { ENGINE_CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
+import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
@@ -18,15 +20,8 @@ import { riskScore } from "#app/mcp/terraform/risk";
 import { type CloudFeed, scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import { captureProvenTransforms } from "#app/mcp/terraform/transformPacks";
-import {
-  type Concern,
-  concernKeyOf,
-  concernVerificationStatus,
-  cyberEssentialsScore,
-  ENGINE_CROSSWALK_VERSION,
-  packControlsForConcern,
-  ruleDocUrl,
-} from "#app/scan/index";
+import { concernVerificationStatus } from "#app/mcp/terraform/verification";
+import { type Concern, concernKeyOf, ruleDocUrl } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { cloudOidcAudience, isBackendConfigured } from "#app/utils/cloud/apiUrl";
@@ -42,7 +37,7 @@ import { runnerEnv } from "#app/utils/processEnv";
 // The CE score is computed in the shared `cyberEssentials` module so the Assess
 // report and this Cloud report report the identical number; re-exported here to
 // keep this module's existing public surface (and the report test) intact.
-export { cyberEssentialsScore } from "#app/scan/index";
+export { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 
 /**
  * Resolve the credential to authenticate the Cloud report with, in order of

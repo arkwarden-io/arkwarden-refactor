@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
+import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -13,7 +14,7 @@ import {
   CYCLONEDX_SPEC_VERSION,
   DEFAULT_VEX_PATH,
 } from "#app/mcp/terraform/vex";
-import { runAssessmentPipeline, type Severity } from "#app/scan/index";
+import type { Severity } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 import { scanContextOf } from "#app/utils/run/findingDetails";

@@ -1,8 +1,10 @@
 import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
 import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
+import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
 import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
+import type { ProwlerPass } from "#app/mcp/terraform/prowlerOcsf";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import {
   buildUpgradeStatement,
@@ -14,12 +16,10 @@ import {
 import type {
   CloudRef,
   Concern,
-  DriftEvidenceStatement,
   ExternalFixProof,
   GateDelta,
   NativeSkip,
   PlanFile,
-  ProwlerPass,
   UnmanagedFinding,
 } from "#app/scan/index";
 

@@ -76,8 +76,6 @@ export const UPLOADS_URL = `https://uploads.${PRIMARY_DOMAIN}`;
 
 /** Repo config file (YAML). */
 export const CONFIG_FILE = `.${PRODUCT_SLUG}.yml`;
-/** Repo config file (`.yaml` spelling variant). */
-export const CONFIG_FILE_YAML = `.${PRODUCT_SLUG}.yaml`;
 /** Repo config file (JSON variant). */
 export const CONFIG_FILE_JSON = `.${PRODUCT_SLUG}.json`;
 /** Committed baseline of accepted pre-existing findings. */

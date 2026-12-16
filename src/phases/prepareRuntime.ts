@@ -2,6 +2,7 @@ import { resolveGit } from "@arkwarden/ci/gitAuth";
 import { Timer } from "@arkwarden/core/timer";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
+import { resolveRepositoryVisibility } from "#app/host/github/visibility";
 import { bindTriggeringPull } from "#app/mcp/scope";
 // installs the sandbox host and its default allow-list, which the payload's policy replaces below
 import "#app/mcp/sandboxHost";
@@ -9,10 +10,9 @@ import { configureShellNetwork } from "@arkwarden/sandbox/network";
 import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
 import {
   configureTerraformSandbox,
-  markAgentMayWriteTree,
   markRunStartedByOutsider,
   markTreeUntrusted,
-  resolveRepositoryVisibility,
+  markTreeWritableDuringRun,
   untrustedEventReason,
 } from "#app/scan/index";
 import { initToolState, type ToolState } from "#app/toolState";
@@ -229,7 +229,7 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   const reviewEntry = classifyReviewEntry(payload);
   const runsAnAgent = reviewEntry.kind === "none" || reviewEntry.kind === "review";
   // an agent that can write the checkout makes the scanners that read its config run sandboxed
-  if (runsAnAgent) markAgentMayWriteTree();
+  if (runsAnAgent) markTreeWritableDuringRun();
   let authorizedModels = new Set<string>();
   if (runsAnAgent) {
     // The baseline→Codex-auth→authorized ordering is owned by captureModelAuthority;

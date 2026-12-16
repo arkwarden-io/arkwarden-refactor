@@ -15,7 +15,7 @@ vi.mock("#app/mcp/assess", async (importOriginal) => ({
 }));
 
 const { runAssessCli } = await import("#app/commands/assess");
-const { resetTreeTrust, untrustedTreeReason } = await import("#app/mcp/terraform/treeTrust");
+const { resetTreeTrust, untrustedTreeReason } = await import("#app/scan/index");
 
 describe("arkwarden assess — the directory is untrusted unless the operator says otherwise", () => {
   let dir: string;

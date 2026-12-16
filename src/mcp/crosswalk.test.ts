@@ -17,7 +17,7 @@ import {
 } from "#app/mcp/crosswalk";
 import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { canEmbedControlText, FRAMEWORKS } from "#app/mcp/frameworks";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 
 function concern(partial: Partial<Concern> = {}): Concern {
   return {

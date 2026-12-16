@@ -1,59 +1,83 @@
 import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
-import type { GitHostKind } from "#app/host/types";
 import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
-import {
-  type BaselineDelta,
-  baselineDelta,
-  loadBaselineWithMetaForRun,
-} from "#app/mcp/terraform/baseline";
-import {
-  applyScannerAvailability,
-  checkovFrameworksFor,
-  detectIacLanguages,
-  type IacLanguage,
-  inLanguageScope,
-  LANGUAGE_LABEL,
-  type LanguageScope,
-  languageOfConcern,
-  resolveLanguageScope,
-} from "#app/mcp/terraform/iacLanguages";
-import type { PlanFile } from "#app/mcp/terraform/plan";
-import { count } from "#app/mcp/terraform/prose";
-import type { ScanContext } from "#app/mcp/terraform/scanContext";
-import {
-  PLAN_NAMES_UNPLACED_CHECK,
-  PLAN_NAMES_UNPLACED_COUNTED,
-} from "#app/mcp/terraform/scanCoverage";
-import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { attachSourceSnippets, type RunScannersOptions } from "#app/mcp/terraform/scanners";
-import { readSuppliedPlan } from "#app/mcp/terraform/suppliedPlan";
-import {
-  applySuppressionReview,
-  RERAISED_LABEL,
-  reviewScannerSuppressions,
-  type SuppressionReview,
-} from "#app/mcp/terraform/suppressionReview";
-import { inlineAcceptedForRun, suppressConcerns } from "#app/mcp/terraform/suppressions";
-import { crossScannerIds } from "#app/mcp/terraform/taxonomy";
-import {
-  type Concern,
-  dedupe,
-  isTerraformFile,
-  type ScannerOutcome,
-  SEVERITIES,
-  SEVERITY_RANK,
-  type Severity,
-  sortConcerns,
-} from "#app/mcp/terraform/types";
 import {
   buildVerificationSummary,
   type VerificationSummary,
 } from "#app/mcp/terraform/verification";
 import { codeSpan, neutralizeCapped } from "#app/mcp/untrustedContent";
+import type { GitHostKind, PlanFile, ScanContext } from "#app/scan/index";
+import {
+  applyScannerAvailability,
+  applySuppressionReview,
+  attachSourceSnippets,
+  type BaselineDelta,
+  baselineDelta,
+  type Concern,
+  canonicalClassOf,
+  checkovFrameworksFor,
+  dedupe,
+  dedupeCrossScanner,
+  detectIacLanguages,
+  type IacLanguage,
+  inLanguageScope,
+  inlineAcceptedForRun,
+  isTerraformFile,
+  type LanguageScope,
+  languageOfConcern,
+  loadBaselineWithMetaForRun,
+  PLAN_NAMES_UNPLACED_CHECK,
+  PLAN_NAMES_UNPLACED_COUNTED,
+  RERAISED_LABEL,
+  type ResolvedToolSelection,
+  type RunScannersOptions,
+  readSuppliedPlan,
+  resolveLanguageScope,
+  resolveModuleCredentialEnv,
+  resolveToolSelection,
+  reviewScannerSuppressions,
+  runScanners,
+  runScannersCached,
+  type ScannerOutcome,
+  SEVERITIES,
+  SEVERITY_RANK,
+  type Severity,
+  type SuppressionReview,
+  sortConcerns,
+  suppressConcerns,
+} from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/config/toolSelection";
-import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
+import { count } from "#app/utils/prose";
+
+/** How each language the scan covers is named in the assessment. */
+const LANGUAGE_LABEL: Record<IacLanguage, string> = {
+  terraform: "Terraform / OpenTofu",
+  cloudformation: "CloudFormation",
+  kubernetes: "Kubernetes manifests",
+  helm: "Helm charts",
+  kustomize: "Kustomize",
+  dockerfile: "Dockerfile / Containerfile",
+  arm: "Azure ARM templates",
+  bicep: "Azure Bicep",
+  serverless: "Serverless Framework",
+  ansible: "Ansible",
+  pulumi: "Pulumi",
+};
+
+/**
+ * The id each concern goes by once `dedupeCrossScanner` has run: its own, or, when it
+ * merged into another tool's report of the same check, the id of the concern it merged
+ * into. The scan lists only the deduped set, so this is the id a person can hand it.
+ */
+function crossScannerIds(concerns: Concern[]): Map<string, string> {
+  const kept = new Map<string, string>();
+  for (const c of dedupeCrossScanner(concerns)) {
+    if ((c.flagged_by?.length ?? 0) >= 2) kept.set(`${c.canonical_class} ${c.location.file}`, c.id);
+  }
+  return new Map(
+    concerns.map((c) => [c.id, kept.get(`${canonicalClassOf(c)} ${c.location.file}`) ?? c.id]),
+  );
+}
 
 /**
  * Assess pillar — the read-only product. ArkWarden's scanner
@@ -812,7 +836,7 @@ export async function runAssessmentPipeline(
     scannedOutcomes,
     scanOptions,
     ctx.tmpdir,
-    { countsOnly: ctx.countsOnly },
+    { countsOnly: ctx.countsOnly, scan: runScanners },
   );
   const outcomes = applySuppressionReview(scannedOutcomes, suppressionReview);
   // Re-check the scope against what ACTUALLY ran: a language whose only covering

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/scan/index";
 
 // `akw assess` without --report-to, on every CI host `detectHost` knows and in a terminal: which
 // visibility each host reads, and what `--details` makes of it.
@@ -49,13 +49,13 @@ vi.mock("#app/mcp/assess", async (importOriginal) => {
 
 // Azure Pipelines reads the visibility over HTTP; here it is whatever the case says.
 const azure = vi.hoisted(() => ({ visibility: undefined as string | undefined }));
-vi.mock("#app/host/azureDevOps/gateReport", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#app/host/azureDevOps/gateReport")>()),
+vi.mock("@arkwarden/scan/internal/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@arkwarden/scan/internal/host")>()),
   azureDevOpsProjectVisibility: vi.fn(async () => azure.visibility),
 }));
 
 const { runAssessCli } = await import("#app/commands/assess");
-const { azureDevOpsProjectVisibility } = await import("#app/host/azureDevOps/gateReport");
+const { azureDevOpsProjectVisibility } = await import("#app/scan/index");
 
 type Host = "github" | "gitlab" | "azure-devops" | "bitbucket" | "terminal";
 type Details = "auto" | "counts" | "full";

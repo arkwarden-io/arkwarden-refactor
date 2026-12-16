@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASELINE_FILE } from "#app/brand";
-import type { Concern, ScannerOutcome } from "#app/mcp/terraform/types";
+import type { Concern, ScannerOutcome } from "#app/scan/index";
 
 const scan = vi.hoisted(() => ({
   concerns: [] as Concern[],

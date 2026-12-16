@@ -607,10 +607,10 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
   ],
   "gateCoverage": {
     "gaps": [
-      "betterleaks did not run fully: not under test"
+      "betterleaks did not run fully: betterleaks not installed"
     ],
     "counted": [
-      "betterleaks did not run fully: not under test"
+      "betterleaks did not run fully: betterleaks not installed"
     ]
   }
 }"

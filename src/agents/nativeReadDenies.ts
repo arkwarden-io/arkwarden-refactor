@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
-import { FEDERATION_TOKEN_FILE_ENV } from "#app/scan/index";
+import { FEDERATION_TOKEN_FILE_ENV } from "#app/utils/federationEnvNames";
 
 /**
  * Paths the agent's NATIVE file tools (Read, Grep, Glob, Edit, Write) must not

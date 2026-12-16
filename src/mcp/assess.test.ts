@@ -6,9 +6,8 @@ import {
   severityBand,
 } from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
-import type { LanguageScope } from "#app/mcp/terraform/iacLanguages";
-import type { Concern, ScannerOutcome, Severity } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
+import type { Concern, LanguageScope, ScannerOutcome, Severity } from "#app/scan/index";
 
 /** build a scorecard with the verification summary the tool would attach. An
  * optional `outcomes` lets a test exercise the coverage (verified/inconclusive)

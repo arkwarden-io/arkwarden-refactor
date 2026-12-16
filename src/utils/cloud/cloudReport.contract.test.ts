@@ -1,9 +1,10 @@
 import { reportWireContract } from "@arkwarden/report-contract/contract";
 import { REVIEW_GATE_VERDICTS } from "@arkwarden/report-contract/enums";
 import { describe, expect, it, vi } from "vitest";
+import { emittableControlIds } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
-import { type Concern, emittableControlIds } from "#app/scan/index";
+import type { Concern } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import {
   buildBranchGateBlock,

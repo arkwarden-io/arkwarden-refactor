@@ -1,6 +1,5 @@
 import { type } from "arktype";
-import type { ExternalFinding } from "#app/mcp/terraform/cspm";
-import type { Severity } from "#app/mcp/terraform/types";
+import type { ExternalFinding, Severity } from "#app/scan/index";
 
 /**
  * Prowler OCSF ingestion (CSPM phase 1).

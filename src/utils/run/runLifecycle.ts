@@ -31,18 +31,14 @@ import type { AgentResult } from "#app/agents/shared";
 import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
+import { requiredControlViolations } from "#app/mcp/crosswalk";
 import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
 import { shellNetworkSummary } from "#app/mcp/networkSummary";
 import type { ToolContext } from "#app/mcp/server";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { POLICY_GATE_UNEVALUATED, type PolicyGateResult } from "#app/mcp/terraform/policyGate";
 import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
-import {
-  buildSarifReport,
-  evaluateGate,
-  lineageKeyOf,
-  requiredControlViolations,
-} from "#app/scan/index";
+import { buildSarifReport, evaluateGate, lineageKeyOf } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloud/cloudReport";

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { buildConcern, type Concern } from "#app/scan/index";
 import { verifyProvenSuggestions } from "./reviewVerify.ts";
 
 const dirs: string[] = [];

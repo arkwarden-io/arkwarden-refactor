@@ -26,10 +26,10 @@ import {
   planApply,
   type SkippedSuggestion,
 } from "#app/phases/applyPlan";
-import { count } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import { hasWriteRole } from "#app/utils/github/repositoryRole";
+import { count } from "#app/utils/prose";
 
 const MAX_EDITS = 50;
 
