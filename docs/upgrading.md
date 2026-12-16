@@ -28,6 +28,12 @@ hash.
 
 ## After 0.2.6
 
+- **The findings baseline is format version 2.** It keys a finding on rule, file and enclosing
+  resource instead of rule and file, so a new resource that breaks a rule the baseline accepted for
+  another resource fails the gate. A `.arkwarden.baseline.json` of another version is read as no
+  baseline, with a warning, and every finding counts as new until you write it again with
+  `arkwarden-refactor assess --write-baseline`.
+- **Findings in `.tf.json` files are gated** like those in `.tf` files.
 - **`details: auto` is the default.** On a public repository, or one whose visibility is unknown,
   annotations, the job summary and pull request comments name only the findings the change
   introduced and count the rest. Set `details: always` to keep naming every finding. See

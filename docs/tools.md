@@ -75,8 +75,11 @@ compliance/documentation tool family (until the site page catches up):
   resources in one file stay distinct alerts across edits. When `.arkwarden.baseline.json` has a
   resolved ledger, a finding it records as fixed comes back under `reintroduced` (and a SARIF
   `reintroduced` property) — still an ordinary finding that gates as any new one. Create and
-  refresh the baseline with `arkwarden-refactor assess --write-baseline`; each write records the accepted
-  keys that are now gone. Among groups of equal severity, `groups` are ordered reintroduced →
+  refresh the baseline with `arkwarden-refactor assess --write-baseline`; each write records the open
+  findings (one a waiver hides is not accepted) and the accepted keys that are now gone. The
+  baseline (format version 2) keys a finding on its rule, file and enclosing resource, with an
+  occurrence number where one resource has several hits of a rule, so a new resource breaking a
+  rule the baseline accepted for another is a new finding. Among groups of equal severity, `groups` are ordered reintroduced →
   new in a changed file → new → changed → already accepted, with the band on each group's
   `priority`.
 - `terraform_provider_upgrade` — codified provider-major migrations (transform packs). Reads the

@@ -14,6 +14,7 @@ import {
   parseNamingPolicy,
   parseToolSelection,
   runGateScan,
+  runScanners,
   type ScannerOutcome,
   type ScanScanners,
   scanNative,
@@ -51,6 +52,7 @@ function fakeScanners(concerns: Concern[], changed: Set<string> | null = null) {
   const runScannersCached = vi.fn(async () => [{ source: "trivy" as const, ran: true, concerns }]);
   return {
     runScannersCached,
+    runScanners,
     changedTerraformFiles: () => changed,
   } satisfies ScanScanners;
 }
@@ -83,6 +85,7 @@ describe("captureGateScan", () => {
       runScannersCached: async () => {
         throw new Error("scanner crashed");
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
     await expect(captureGateScan(ctx, throwing)).resolves.toBeUndefined();
@@ -95,6 +98,7 @@ describe("captureGateScan", () => {
       runScannersCached: async () => {
         throw new Error("scanner crashed");
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
     await captureGateScan(ctx, throwing);
@@ -107,7 +111,7 @@ describe("captureGateScan", () => {
   it("resolves the baseline together with the scan, before the agent runs", async () => {
     const cwd = makeDir({
       "main.tf": TF,
-      ".arkwarden.baseline.json": JSON.stringify({ version: 1, keys: ["k1"] }),
+      ".arkwarden.baseline.json": JSON.stringify({ version: 2, keys: ["k1"] }),
     });
     vi.stubEnv("GITHUB_WORKSPACE", cwd);
     vi.stubEnv("GITHUB_BASE_REF", "");
@@ -147,6 +151,7 @@ describe("captureGateScan — gate settings that could not be read from a review
 describe("captureGateScan — what the scan could not look at", () => {
   const outcomesOf = (outcomes: ScannerOutcome[]): ScanScanners => ({
     runScannersCached: async () => outcomes,
+    runScanners,
     changedTerraformFiles: () => null,
   });
 
@@ -246,6 +251,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
         });
         return [{ source: "trivy" as const, ran: true, concerns }];
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
   }
@@ -381,6 +387,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     vi.stubEnv("ARKWARDEN_PLAN_JSON_PATH", planPath);
     const seen = new Map<string, unknown>();
     const scanners: ScanScanners = {
+      runScanners,
       changedTerraformFiles: () => null,
       runScannersCached: async (dir, opts) => {
         seen.set(dir, opts?.plan);
@@ -399,7 +406,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(named(delta?.unchanged)).toEqual(["azurerm_storage_account.logs"]);
   });
 
-  it("judges a JSON-syntax finding on a review, and keeps the fix loop's .tf scope otherwise", async () => {
+  it("judges a JSON-syntax finding on a review and on a plain scan alike", async () => {
     const { cwd, baseSha } = prRepo();
     writeFileSync(join(cwd, "infra/s3.tf.json"), '{"resource":{}}\n');
     git(cwd, "add", ".");
@@ -440,7 +447,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     const files = scanSessionOf(plain.toolState as ToolState).gateConcerns?.map(
       (c) => c.location.file,
     );
-    expect(files).not.toContain("infra/s3.tf.json");
+    expect(files).toContain("infra/s3.tf.json");
   });
 
   it("computes no delta when a scanner ran on the head but not the base, or the reverse", async () => {
@@ -587,6 +594,7 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
         await bothStarted;
         return [{ source: "trivy" as const, ran: true, concerns: [] }];
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
     const ctx = makeCtx(cwd);

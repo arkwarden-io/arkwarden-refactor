@@ -9,6 +9,7 @@ import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
 import {
   parseNamingPolicy,
   parseToolSelection,
+  runScanners,
   type ScanScanners,
   scanGate,
   scanNative,
@@ -65,6 +66,7 @@ const nativeScanners: ScanScanners = {
   runScannersCached: async (dir, opts) => [
     scanNative(dir, { naming: opts?.naming, plan: opts?.plan }),
   ],
+  runScanners,
   changedTerraformFiles: () => null,
 };
 
@@ -118,7 +120,7 @@ describe("gate scan session seeding snapshot", () => {
     const cwd = fixtureTree("terraform-dedup");
     writeFileSync(
       join(cwd, ".arkwarden.baseline.json"),
-      JSON.stringify({ version: 1, keys: ["k1", "k2"] }),
+      JSON.stringify({ version: 2, keys: ["k1", "k2"] }),
     );
     writeFileSync(
       join(cwd, "extra.tf"),
@@ -162,6 +164,7 @@ describe("gate scan session seeding snapshot", () => {
       runScannersCached: async () => {
         throw new Error("scanner crashed");
       },
+      runScanners,
       changedTerraformFiles: () => null,
     });
     expect(dump(ctx.toolState, { [cwd]: "<cwd>" })).toMatchSnapshot();
@@ -251,6 +254,7 @@ describe("scanGate", () => {
         runScannersCached: async () => {
           throw new Error("scanner crashed");
         },
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -269,6 +273,7 @@ describe("scanGate", () => {
           seen.push(opts?.plan);
           return [];
         },
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );

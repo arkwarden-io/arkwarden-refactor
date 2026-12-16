@@ -200,7 +200,7 @@ describe("policy gate without a plan — only what the change adds or modifies i
 });
 
 describe("loadBaselineForRun — the findings baseline comes from the base ref", () => {
-  const baseline = (...keys: string[]) => JSON.stringify({ version: 1, keys });
+  const baseline = (...keys: string[]) => JSON.stringify({ version: 2, keys });
 
   it("gates against the BASE baseline when the PR adds its own findings to it", () => {
     const cwd = prRepo(

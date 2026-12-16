@@ -18,13 +18,17 @@ import {
   docUrlsForGroup,
   findReintroduced,
   inChangedFiles,
+  lineageResolver,
   loadBaseline,
   loadResolvedLedger,
+  occurrenceKeys,
   type PreventiveControl,
   preventiveControlFor,
+  repoFileReader,
   resolveModuleCredentialEnv,
   resolveToolSelection,
   ruleDocUrl,
+  runScanners,
   runScannersCached,
   type ScanScanners,
   SEVERITY_RANK,
@@ -58,7 +62,7 @@ const TerraformScanParams = type({
   ),
 });
 
-const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
+const realScanners: ScanScanners = { runScannersCached, runScanners, changedTerraformFiles };
 
 export async function runScan(
   ctx: LocalToolContext,
@@ -135,6 +139,8 @@ export async function runScan(
   // nothing — the gate reads the base-ref copy on its own.
   const resolved = loadResolvedLedger(cwd);
   const priority = {
+    // the baseline's keys name each finding's enclosing resource, read from this tree
+    lineageOf: lineageResolver(repoFileReader(cwd)),
     reintroducedKeys: new Set(resolved.keys()),
     baselineKeys: loadBaseline(cwd),
     // diff scope already asked git; re-asking after a null answer just repeats
@@ -163,7 +169,12 @@ export async function runScan(
     },
   );
   const { active, suppressed, groups, batchPlan, bySeverity: by_severity } = result;
-  const reintroduced = findReintroduced(active, resolved);
+  // looked up by the keys the baseline holds: they name each finding's enclosing resource, read from the tree
+  const reintroduced = findReintroduced(
+    active,
+    resolved,
+    occurrenceKeys(active, lineageResolver(repoFileReader(cwd))),
+  );
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
   recordScanConcerns(scanSessionOf(ctx.toolState), result.annotated);

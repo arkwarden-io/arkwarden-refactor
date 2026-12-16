@@ -25,6 +25,7 @@ import {
   isTerraformFile,
   type LanguageScope,
   languageOfConcern,
+  lineageResolver,
   loadBaselineWithMetaForRun,
   PLAN_NAMES_UNPLACED_CHECK,
   PLAN_NAMES_UNPLACED_COUNTED,
@@ -32,6 +33,7 @@ import {
   type ResolvedToolSelection,
   type RunScannersOptions,
   readSuppliedPlan,
+  repoFileReader,
   resolveLanguageScope,
   resolveModuleCredentialEnv,
   resolveToolSelection,
@@ -888,7 +890,10 @@ export async function runAssessmentPipeline(
   const { baseline, note: baselineNote } = loadBaselineWithMetaForRun(cwd);
   if (baselineNote) log.warning(`» ${baselineNote}`);
   const delta = baseline
-    ? { delta: baselineDelta(open, baseline.keys), since: baseline.created }
+    ? {
+        delta: baselineDelta(open, baseline.keys, lineageResolver(repoFileReader(cwd))),
+        since: baseline.created,
+      }
     : null;
 
   return {

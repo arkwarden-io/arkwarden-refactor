@@ -57,6 +57,26 @@ describe("prioritizeGroups", () => {
     ]);
   });
 
+  it("reads the baseline and its ledger by the lineage key, which names the enclosing resource", () => {
+    const known = concern("known", "main.tf", "medium");
+    const fresh = concern("fresh", "main.tf", "medium", "trivy:other");
+    const back = concern("back", "back.tf", "medium");
+    const concerns = [known, fresh, back];
+    // a version 2 baseline holds a key per rule, file and resource, not the bare scanner-rule-file key
+    const lineageOf = (c: Concern) => `resource.${c.id}`;
+    const signals: PrioritySignals = {
+      lineageOf,
+      reintroducedKeys: new Set([lineageOf(back)]),
+      baselineKeys: new Set([lineageOf(known)]),
+      changedFiles: null,
+    };
+    const ordered = prioritizeGroups(groupConcerns(concerns), concerns, signals);
+    expect(ordered.map((g) => [g.file, g.priority])).toEqual([
+      ["back.tf", "reintroduced"],
+      ["main.tf", "new"],
+    ]);
+  });
+
   it("never lets a band outrank severity", () => {
     const back = concern("back", "back.tf", "low");
     const critical = concern("crit", "crit.tf", "critical");

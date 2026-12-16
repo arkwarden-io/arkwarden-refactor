@@ -481,11 +481,9 @@ async function runAssess(params: AssessCliParams, guard: { current?: StdioGuard 
     // does not apply to it. A failed write is a run that did not do what it was
     // asked, and exits USAGE like any other invocation that could not complete.
     try {
-      const written = writeBaseline(
-        result.cwd,
-        result.concerns,
-        new Date().toISOString().slice(0, 10),
-      );
+      // the open findings only: one a waiver hides is not accepted, so when the waiver lapses the
+      // finding is new again instead of already in the baseline
+      const written = writeBaseline(result.cwd, result.open, new Date().toISOString().slice(0, 10));
       console.log(
         `${PRODUCT_SLUG}: wrote ${BASELINE_FILE} — ${written.keys.length} accepted, ` +
           `${written.resolved?.length ?? 0} in the resolved ledger`,

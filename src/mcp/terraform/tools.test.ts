@@ -1543,7 +1543,7 @@ describe("ReadFindingsTool", () => {
 });
 
 describe("changedTerraformFiles (diff scope plumbing)", () => {
-  it("re-bases repo-root diff paths onto a scanned subdirectory", () => {
+  it("re-bases repo-root diff paths onto a scanned subdirectory, naming files outside it from it", () => {
     dispatch = (cmd, args) => {
       if (cmd !== "git") return MISSING;
       if (args[0] === "rev-parse" && args.includes("origin/HEAD")) {
@@ -1562,7 +1562,8 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
 
     const changed = changedTerraformFiles("/repo/infra");
 
-    expect(changed).toEqual(new Set(["main.tf", "envs/prod.tfvars"]));
+    // a changed file outside the scanned directory is named from it: a root there may call modules inside
+    expect(changed).toEqual(new Set(["main.tf", "envs/prod.tfvars", "../other/root.tf"]));
   });
 
   it("keeps a `.tofu` change, so a diff-scoped verify cannot launder a finding", () => {

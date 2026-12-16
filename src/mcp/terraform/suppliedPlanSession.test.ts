@@ -14,6 +14,7 @@ import {
   type NamingPolicy,
   parseNamingPolicy,
   parseToolSelection,
+  runScanners,
   type ScannerOutcome,
   type ScanScanners,
   scanNative,
@@ -137,6 +138,7 @@ describe("the supplied plan through the scan", () => {
         seen.push(opts?.plan);
         return outcome(opts ?? {});
       },
+      runScanners,
       changedTerraformFiles: () => null,
     };
     const scan = await runScan(c, { severity_threshold: "info" }, scanners);

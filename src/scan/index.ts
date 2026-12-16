@@ -59,6 +59,7 @@ export {
   inChangedFiles,
   loadBaselineForRun,
   loadBaselineWithMetaForRun,
+  occurrenceKeys,
   type UndeclaredRename,
   undeclaredRenames,
 } from "@arkwarden/scan/internal/baseline";

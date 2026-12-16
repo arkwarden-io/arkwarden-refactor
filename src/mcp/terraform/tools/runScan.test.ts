@@ -18,7 +18,10 @@ import {
   type Concern,
   concernKeyOf,
   type ExternalFixProof,
+  lineageResolver,
   parseToolSelection,
+  repoFileReader,
+  runScanners,
   type ScannerOutcome,
   type ScanScanners,
   skipped,
@@ -87,6 +90,7 @@ describe("runScan (injected scanners)", () => {
         ranOutcome("tflint", [low]),
         skipped("checkov", "checkov not installed"),
       ],
+      runScanners,
       changedTerraformFiles: () => null,
     };
     const ctx = makeCtx(cwd);
@@ -129,6 +133,7 @@ describe("runScan (injected scanners)", () => {
     const cwd = makeDir({ "main.tf": TF });
     const scanners = (changed: Set<string> | null): ScanScanners => ({
       runScannersCached: async () => [ranOutcome("trivy", [])],
+      runScanners,
       changedTerraformFiles: () => changed,
     });
     const full = makeCtx(cwd);
@@ -145,6 +150,7 @@ describe("runScan (injected scanners)", () => {
       {},
       {
         runScannersCached: async () => [skipped("trivy", "trivy not installed")],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -157,6 +163,7 @@ describe("runScan (injected scanners)", () => {
     const outsideChanged = concern("trivy", "AVD-AWS-0002", "other.tf", 1, "high");
     const scanners: ScanScanners = {
       runScannersCached: async () => [ranOutcome("trivy", [inChanged, outsideChanged])],
+      runScanners,
       changedTerraformFiles: () => new Set(["main.tf"]),
     };
     const ctx = makeCtx(cwd);
@@ -180,6 +187,7 @@ describe("runScan (injected scanners)", () => {
     );
     const scanners: ScanScanners = {
       runScannersCached: async () => [ranOutcome("trivy", many)],
+      runScanners,
       changedTerraformFiles: () => null,
     };
 
@@ -243,6 +251,7 @@ describe("runScan (injected scanners)", () => {
       runScannersCached: async () => [
         ranOutcome("trivy", [concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high")]),
       ],
+      runScanners,
       changedTerraformFiles: () => null,
     };
 
@@ -270,6 +279,7 @@ describe("runVerifyRemediation: a rule fixed on some resources of a file", () =>
       {},
       {
         runScannersCached: async () => [ranOutcome("trivy", before)],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -315,6 +325,7 @@ describe("runVerifyRemediation: a rule fixed on some resources of a file", () =>
     const ctx = makeCtx(cwd);
     const scanOf = (concerns: Concern[]): ScanScanners => ({
       runScannersCached: async () => [ranOutcome("trivy", concerns)],
+      runScanners,
       changedTerraformFiles: () => null,
     });
     await runScan(ctx, {}, scanOf(before));
@@ -410,6 +421,7 @@ describe("runVerifyRemediation (injected scanners)", () => {
         pass++ === 0
           ? [ranOutcome("trivy", [fixed]), ranOutcome("checkov", [unfixed])]
           : [ranOutcome("checkov", [unfixedShifted])],
+      runScanners,
       changedTerraformFiles: () => null,
     };
     const ctx = makeCtx(cwd);
@@ -489,17 +501,19 @@ describe("runScan — reintroduced findings", () => {
   it("names a concern the baseline's resolved ledger recorded as fixed, and puts its group first among equals", async () => {
     const back = concern("trivy", "AVD-AWS-0088", "main.tf", 2, "high");
     const other = concern("trivy", "AVD-AWS-0001", "other.tf", 2, "high");
-    const cwd = makeDir({
-      "main.tf": TF,
-      "other.tf": TF,
-      [BASELINE_FILE]: JSON.stringify({
-        version: 1,
+    const cwd = makeDir({ "main.tf": TF, "other.tf": TF });
+    // the baseline keys a finding on its rule, file and enclosing resource, read from the tree
+    writeFileSync(
+      join(cwd, BASELINE_FILE),
+      JSON.stringify({
+        version: 2,
         keys: [],
-        resolved: [{ key: concernKeyOf(back), resolved_at: "2026-08-01" }],
+        resolved: [{ key: lineageResolver(repoFileReader(cwd))(back), resolved_at: "2026-08-01" }],
       }),
-    });
+    );
     const scanners: ScanScanners = {
       runScannersCached: async () => [ranOutcome("trivy", [other, back])],
+      runScanners,
       changedTerraformFiles: () => null,
     };
 
@@ -530,6 +544,7 @@ describe("runVerifyRemediation: a finding is not resolved when its scanner did n
       {},
       {
         runScannersCached: async () => [ranOutcome("trivy", [before])],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -579,6 +594,7 @@ describe("runVerifyRemediation: a finding is not resolved when its scanner did n
       {},
       {
         runScannersCached: async () => [ranOutcome("terraform-validate", [before])],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -625,6 +641,7 @@ describe("runVerifyRemediation: the proof of an ingested cloud finding", () => {
         {},
         {
           runScannersCached: async () => [ranOutcome("checkov", opts.baseline)],
+          runScanners,
           changedTerraformFiles: () => null,
         },
       );
@@ -1172,6 +1189,7 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
       {},
       {
         runScannersCached: async () => [ranOutcome("trivy", [egress])],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -1209,6 +1227,7 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
       {},
       {
         runScannersCached: async () => [ranOutcome("trivy", [egress])],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -1239,6 +1258,7 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
           ranOutcome("trivy", [egress]),
           ranOutcome("tflint", [other]),
         ],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -1273,6 +1293,7 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
       {},
       {
         runScannersCached: async () => [ranOutcome("trivy", [onA, onB])],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );
@@ -1304,6 +1325,7 @@ describe("runVerifyRemediation: the result a push or PR is judged on", () => {
       {},
       {
         runScannersCached: async () => [ranOutcome("trivy", [onA, onB])],
+        runScanners,
         changedTerraformFiles: () => null,
       },
     );

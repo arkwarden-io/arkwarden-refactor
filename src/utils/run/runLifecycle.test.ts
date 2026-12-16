@@ -550,7 +550,23 @@ describe("finalizeSuccessRun — findings outputs", () => {
     // not re-read at end of run: by then the agent may have changed the tree.
     const keys = new Set(["k1"]);
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")], { gateBaseline: { keys } })));
-    expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), keys);
+    expect(evaluateGate).toHaveBeenCalledWith(
+      expect.any(Array),
+      keys,
+      undefined,
+      expect.any(Function),
+    );
+  });
+
+  it("looks a finding up by the lineage key the gate scan made for it, which names its resource", async () => {
+    // a v2 baseline keys on rule, file and enclosing resource: the bare per-file key matches none of them
+    const found = concern("a") as unknown as { id: string };
+    const gateLineage = new Map([[found.id, "lineage-with-resource"]]);
+    await finalizeSuccessRun(
+      finalizeInput(scanned([found], { gateBaseline: { keys: new Set(["k1"]) }, gateLineage })),
+    );
+    const lineageOf = vi.mocked(evaluateGate).mock.calls[0]?.[3];
+    expect(lineageOf?.(found as never)).toBe("lineage-with-resource");
   });
 
   it("judges a reviewed PR on the findings it introduced, not the baseline", async () => {
@@ -578,7 +594,12 @@ describe("finalizeSuccessRun — findings outputs", () => {
 
   it("gates with no baseline (every finding new) when none was resolved", async () => {
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
-    expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), null);
+    expect(evaluateGate).toHaveBeenCalledWith(
+      expect.any(Array),
+      null,
+      undefined,
+      expect.any(Function),
+    );
   });
 
   it("points findings-sarif-path at the GATE's SARIF even when the agent emitted one", async () => {
