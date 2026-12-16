@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The scan boundary: the scanner is the package `@arkwarden/scan`, and nothing of it is
  * defined in this repository.

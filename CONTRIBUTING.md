@@ -6,7 +6,7 @@ By participating in this project you agree to abide by the
 ## Contributor License Agreement (required)
 
 All contributions are accepted under the [Contributor License Agreement](CLA.md).
-ArkWarden is **AGPL-3.0-or-later today, with commercial dual-licensing planned** —
+ArkWarden is **AGPL-3.0-only today, with commercial dual-licensing planned** —
 that model only holds if the Project Owner can relicense every contribution, which
 is exactly the right the CLA grants. A plain DCO sign-off is _not_ sufficient: it
 attests you had the right to submit, but does not grant the relicensing rights the

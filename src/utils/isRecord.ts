@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /** Is `value` a plain object-like record (not null, not an array)? */
 export function isRecord(value: unknown): value is Record<string, unknown> {

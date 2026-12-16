@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The sandbox runner lives in `@arkwarden/sandbox`. These are the files this repository used to
  * keep a copy of; none of them may come back under `src/`. A second copy would be a runner that

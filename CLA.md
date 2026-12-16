@@ -25,7 +25,7 @@ Contributions and such derivative works.
 
 You agree that the Project Owner may license Your Contributions, and any
 derivative works, under **any license terms of the Project Owner's choosing —
-including the current AGPL-3.0-or-later, a different open-source license, and/or
+including the current AGPL-3.0-only, a different open-source license, and/or
 a proprietary/commercial license.** This is the grant that lets the project be
 offered commercially alongside its open-source release. You retain all right,
 title, and interest in Your Contributions outside of this grant.

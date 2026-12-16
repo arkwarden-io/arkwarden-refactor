@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Binds the sandbox host before the first scan. The host is one object for the whole process,
  * built in `src/mcp/sandboxHost.ts` from the scanner's base plus what the agent's shell

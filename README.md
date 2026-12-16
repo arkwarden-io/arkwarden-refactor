@@ -1,6 +1,6 @@
 # ArkWarden Refactor
 
-[![License: AGPL v3 or later](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+[![License: AGPL v3 only](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
 [![Version](https://img.shields.io/badge/version-0.2.8)](package.json) <!-- x-release-please-version -->
 
@@ -8,7 +8,7 @@
 
 > 🌐 **Languages:** [🇩🇪 Deutsch](docs/i18n/README.de.md) · [🇪🇸 Español](docs/i18n/README.es.md) · [🇵🇱 Polski](docs/i18n/README.pl.md) · [🇷🇴 Română](docs/i18n/README.ro.md) — condensed summaries; this English README is canonical.
 
-ArkWarden Refactor is the open-source ([AGPL-3.0-or-later](#licence)) part of ArkWarden: a GitHub Action and
+ArkWarden Refactor is the open-source ([AGPL-3.0-only](#licence)) part of ArkWarden: a GitHub Action and
 agent runtime that runs in your CI. Point it at a repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
 reviewable pull request per concern** that fixes the issue and **proves it fixed** by re-scanning the
 branch (✗ → ✓). It never auto-merges — a human always reviews. A _concern_ is one group of findings (by file,
@@ -579,7 +579,7 @@ See [`SECURITY.md`](SECURITY.md) for scope, supported versions, and response tar
 
 ## Licence
 
-ArkWarden is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
+ArkWarden is licensed under the **GNU Affero General Public License v3.0 only** (AGPL-3.0-only).
 
 A commercial licence is also available for organisations that cannot use ArkWarden under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@arkwarden.io](mailto:contact@arkwarden.io).
 
