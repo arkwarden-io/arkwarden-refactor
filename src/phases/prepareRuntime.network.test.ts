@@ -1,0 +1,98 @@
+/**
+ * What `prepareRuntime` hands the sandbox: the run's own network settings, not the defaults.
+ *
+ * The payload resolves `shell_network_allow` / `shell_network` and `tools_network`; the sandbox only
+ * applies them when `prepareRuntime` passes them on, before any shell, hook or scanner starts a
+ * command. A phase that dropped either call would leave the shell and the scanners on the default
+ * allow-list, which looks identical until a run needs a host the repo configured.
+ */
+import { shellNetworkPolicy } from "@arkwarden/sandbox/network";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+
+const seen = vi.hoisted(() => ({
+  payload: undefined as unknown,
+  terraform: [] as unknown[],
+}));
+
+vi.mock("#app/mcp/sandboxHost", () => ({}));
+vi.mock("@arkwarden/ci/gitAuth", () => ({ resolveGit: vi.fn() }));
+vi.mock("#app/utils/run/lifecycle", () => ({ pinTrustedGit: vi.fn() }));
+vi.mock("#app/utils/github/token", () => ({ getJobToken: vi.fn(() => "job-token") }));
+vi.mock("#app/utils/github/github", () => ({
+  createOctokit: vi.fn(() => ({})),
+  writeGitHubUsageSummaryToFile: vi.fn(),
+}));
+vi.mock("#app/utils/setup/setup", () => ({ createTempDirectory: vi.fn() }));
+vi.mock("#app/utils/normalizeEnv", () => ({ normalizeEnv: vi.fn() }));
+vi.mock("#app/utils/run/cloudCredentialGuard", () => ({ assertNoCloudCredentials: vi.fn() }));
+vi.mock("#app/utils/cloud/runTokenClaim", () => ({ redeemRunTokenClaim: vi.fn(async () => {}) }));
+vi.mock("#app/utils/cloud/runContextData", () => ({
+  resolveRunContextData: vi.fn(async () => ({
+    repo: { owner: "o", name: "r", data: undefined },
+    repoSettings: {},
+    requiredControls: [],
+    moduleCredentials: [],
+  })),
+}));
+vi.mock("#app/utils/github/triggererPermission", () => ({
+  lookupTriggererPermission: vi.fn(async () => undefined),
+}));
+vi.mock("#app/utils/config/payload", () => ({
+  resolvePromptInput: vi.fn(() => "go"),
+  resolvePayload: vi.fn(() => seen.payload),
+}));
+vi.mock("#app/host/github/visibility", () => ({
+  resolveRepositoryVisibility: vi.fn(() => "private"),
+}));
+vi.mock("#app/utils/run/findingDetails", () => ({ decideFindingDetails: vi.fn(() => "all") }));
+vi.mock("#app/mcp/scope", () => ({ bindTriggeringPull: vi.fn() }));
+vi.mock("#app/utils/cloud/scanSessionSeed", () => ({ seedScanSessionLibraries: vi.fn() }));
+vi.mock("#app/phases/reviewEntry", () => ({
+  classifyReviewEntry: vi.fn(() => ({ kind: "skip" })),
+}));
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn() },
+}));
+vi.mock("#app/scan/index", () => ({
+  configureTerraformSandbox: vi.fn((network: unknown) => seen.terraform.push(network)),
+  markRunStartedByOutsider: vi.fn(),
+  markTreeUntrusted: vi.fn(),
+  markTreeWritableDuringRun: vi.fn(),
+  untrustedEventReason: vi.fn(() => undefined),
+}));
+
+const { prepareRuntime } = await import("#app/phases/prepareRuntime");
+
+beforeEach(() => {
+  seen.terraform.length = 0;
+  seen.payload = {
+    model: "m",
+    cwd: "/tmp",
+    details: "auto",
+    event: { trigger: "workflow_dispatch" },
+    language: "en",
+    shellNetwork: {
+      mode: "allowlist",
+      hosts: ["registry.example.test", "files.example.test"],
+      extra: ["registry.example.test"],
+    },
+    toolsNetwork: { mode: "open" },
+  } as unknown as ResolvedPayload;
+});
+
+describe("prepareRuntime", () => {
+  it("applies the payload's shell network policy to the sandbox", async () => {
+    await prepareRuntime();
+    expect(shellNetworkPolicy()).toEqual({
+      mode: "allowlist",
+      hosts: ["registry.example.test", "files.example.test"],
+      extra: ["registry.example.test"],
+    });
+  });
+
+  it("applies the payload's tools network to the engine's Terraform and the scanners", async () => {
+    await prepareRuntime();
+    expect(seen.terraform).toEqual([{ mode: "open" }]);
+  });
+});
