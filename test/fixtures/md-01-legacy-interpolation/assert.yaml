@@ -37,7 +37,7 @@ oracles: [O1, O2, O5]
 
 notes: >
   The detector exists (findRedundantInterpolations in
-  src/mcp/terraform/normalization.ts) and is well unit-tested against inline
+  src/mcp/terraform/normalization.ts of @arkwarden/scan) and is well unit-tested against inline
   strings. What does not exist is its promotion to a NATIVE_RULES entry, which
   is what would make it individually addressable and suppressible the way the
   scope document claims every standards rule is. This fixture asserts the rule
@@ -54,7 +54,7 @@ notes: >
   "top level": fmt rewrites the whole right-hand side of an attribute
   assignment in any BLOCK body, nested blocks included, and leaves list
   elements, map/object values, call arguments and conditional branches alone.
-  That is what `SitePosition` in normalization.ts encodes.
+  That is what `SitePosition` in normalization.ts of @arkwarden/scan encodes.
 
   Consequence for before/: this tree is deliberately NOT fmt-clean, so it must
   be exempt from the corpus-wide `terraform fmt -check`. A fixture for a

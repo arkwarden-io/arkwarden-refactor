@@ -99,7 +99,7 @@ prevent.
 | Side | Test | Asserts |
 |------|------|---------|
 | Cloud schema | `arkwarden-cloud/tests/report-wire-contract.test.ts` | `reportSchema` carries every declared field and applies each cap to the right one |
-| Action emitter | `arkwarden-refactor/src/utils/cloudReport.contract.test.ts` | `buildReportBody` emits only declared keys, truncates to the shared caps, and emits only control ids the contract lists |
+| Action emitter | `arkwarden-refactor/src/utils/cloud/cloudReport.contract.test.ts` | `buildReportBody` emits only declared keys, truncates to the shared caps, and emits only control ids the contract lists |
 
 The three tests that used to compare `CLOUD_RUN_MODES` / `REFACTOR_VERDICTS` /
 `CLOUD_POSTURES` against the fixture are gone rather than retargeted: those names
