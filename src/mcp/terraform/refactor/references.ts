@@ -13,6 +13,7 @@
 import { posix } from "node:path";
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { lineOf, type SourceFile, skipNonCode } from "#app/scan/index";
+import { escapeRegExp } from "#app/utils/escapeRegExp";
 
 export interface StaleReference {
   file: string;
@@ -75,7 +76,7 @@ export function staleReferences(
       (f) => (posix.dirname(f.path) === "." ? "" : posix.dirname(f.path)) === dir,
     );
     if (declared(files, address)) continue;
-    const pattern = new RegExp(`(?<![\\w.-])${address.replace(/\./g, "\\.")}(?![\\w-])`, "g");
+    const pattern = new RegExp(`(?<![\\w.-])${escapeRegExp(address)}(?![\\w-])`, "g");
     for (const file of files) {
       const text = referenceText(file.hcl);
       for (const m of text.matchAll(pattern)) {
