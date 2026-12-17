@@ -176,7 +176,12 @@ reports. The same gates are also driven without a model, and the live tests run 
 pull requests.
 
 In CI the sandbox is **required, not best-effort**: if neither `unshare` nor `sudo unshare` is
-available the shell tool refuses to run rather than falling back to an unsandboxed shell.
+available the shell tool refuses to run rather than falling back to an unsandboxed shell. A CI the
+sandbox does not recognise (Jenkins, CodeBuild, TeamCity and the like) is the exception: it runs plain
+commands with a warning, unless the workflow sets the **`require_sandbox` action input** to `true` (or
+`ARKWARDEN_REQUIRE_SANDBOX=1`). Then the sandbox is applied on any CI and a command the runner cannot
+sandbox is refused, with an error that names the input, instead of running bare. A value that is not
+`true`, `false`, `1` or `0` fails the run before it starts.
 
 ### The shell's network is an allow-list
 

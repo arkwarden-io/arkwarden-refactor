@@ -120,6 +120,7 @@ jobs:
           # their own endpoints. 'open' lifts all of it; 'terraform=open' lifts Terraform only
           # (a git::ssh module source needs it).
           # shell_network_restore: "pypi.org" # puts github.com and/or pypi.org back on the agent shell's allow-list (withheld by default: a git push / package publish goes there); workflow-only, never from .arkwarden.yml
+          # require_sandbox: "true" # refuse any command the runner cannot sandbox instead of running it bare (a CI the sandbox does not recognise); ARKWARDEN_REQUIRE_SANDBOX=1 does the same; workflow only, never read from .arkwarden.yml
           tools_network: allowlist # allowlist (default) | open | e.g. "allowlist,terraform=open" | add "allow=<host>" for a private scanner mirror
 
           # ── structured output (advanced) ─────────────────────────────────────

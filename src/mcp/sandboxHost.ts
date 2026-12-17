@@ -28,6 +28,7 @@ import {
   harnessPrivateDirs,
   prepareConfigSeal,
 } from "#app/mcp/harnessSeal";
+import { resolveRequireSandbox } from "#app/mcp/requireSandbox";
 import { createScanSandboxHost } from "#app/scan/host";
 import { FEDERATION_ENV_NAMES, FEDERATION_TOKEN_FILE_ENV } from "#app/utils/federationEnvNames";
 
@@ -49,8 +50,8 @@ const HOST_CREDENTIAL_NAMES: readonly string[] = [
 /** The job's OIDC token file the action keeps fresh: a pointer to a credential, hidden too. */
 const HOST_CREDENTIAL_POINTERS: readonly string[] = [FEDERATION_TOKEN_FILE_ENV];
 
-setSandboxHost(
-  createScanSandboxHost({
+setSandboxHost({
+  ...createScanSandboxHost({
     credentialEnv: { names: HOST_CREDENTIAL_NAMES, pointers: HOST_CREDENTIAL_POINTERS },
     // the config trees must exist to be sealed, and they are sealed whole (not by prefix); a tree
     // that cannot be made safe throws, which refuses the launch
@@ -62,7 +63,11 @@ setSandboxHost(
     // git runs outside the namespace and still reads them
     hiddenPaths: (tempDir) => harnessPrivateDirs(tempDir),
   }),
-);
+  // the `require_sandbox` input or ARKWARDEN_REQUIRE_SANDBOX: refuse a command the runner cannot
+  // sandbox (and sandbox on a CI the package does not recognise) instead of running it bare; an
+  // unreadable value throws here, so the run does not start
+  requireSandbox: resolveRequireSandbox(),
+});
 
 // until the run's payload sets its own (`prepareRuntime`), the shell gets the defaults, not an
 // empty list
