@@ -1,3 +1,4 @@
+import { THEME_TO_NIST } from "@arkwarden/crosswalk/mapping";
 import {
   authoredRuleId,
   buildFixtures,
@@ -12,7 +13,6 @@ import {
   valueSatisfies,
 } from "@arkwarden/policy-spec/spec";
 import { describe, expect, it } from "vitest";
-import { THEME_TO_NIST } from "#app/mcp/crosswalk";
 import {
   emitPlanFixture,
   emitPolicyHcl,

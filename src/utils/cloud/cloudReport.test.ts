@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import * as core from "@actions/core";
+import { ENGINE_CROSSWALK_VERSION } from "@arkwarden/crosswalk/mapping";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ENGINE_CROSSWALK_VERSION } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { Concern } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";

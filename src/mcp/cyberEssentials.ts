@@ -1,5 +1,6 @@
-import { mapConcernToControls } from "#app/mcp/crosswalk";
-import type { Concern, Severity } from "#app/scan/index";
+import { cyberEssentialsScore as scoreFindings } from "@arkwarden/crosswalk/mapping";
+import { assertCrosswalkIntegrity, mapConcernToControls } from "#app/mcp/crosswalk";
+import type { Concern } from "#app/scan/index";
 
 /**
  * Cyber Essentials posture, derived from the indicative crosswalk. Pure and
@@ -9,17 +10,6 @@ import type { Concern, Severity } from "#app/scan/index";
  */
 
 const CE_FRAMEWORK = "Cyber Essentials";
-
-// Points deducted from a perfect 100 per OPEN Cyber-Essentials concern, by
-// severity. Tuned so a handful of mediums stays in the 80s while a single
-// critical reads unambiguously as "action required" (the dashboard's red band).
-const CE_SEVERITY_PENALTY: Record<Severity, number> = {
-  critical: 25,
-  high: 12,
-  medium: 5,
-  low: 2,
-  info: 0,
-};
 
 /** The Cyber Essentials control labels a concern touches (via the indicative
  *  crosswalk), or `[]` when it maps to none — what the finding-detail "Maps to
@@ -38,13 +28,8 @@ function cyberEssentialsControls(concern: Concern): string[] {
  * the score, and a clean repo scores 100. Pure.
  */
 export function cyberEssentialsScore(concerns: Concern[]): number {
-  let penalty = 0;
-  for (const c of concerns) {
-    if (c.suppression) continue;
-    if (cyberEssentialsControls(c).length === 0) continue;
-    penalty += CE_SEVERITY_PENALTY[c.severity];
-  }
-  return Math.max(0, Math.round(100 - penalty));
+  assertCrosswalkIntegrity();
+  return scoreFindings(concerns.map((c) => ({ ...c, suppressed: Boolean(c.suppression) })));
 }
 
 /** The distinct Cyber Essentials controls left at risk by the OPEN concern set —
