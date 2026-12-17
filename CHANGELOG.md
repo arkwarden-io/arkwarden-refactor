@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.2.10](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.9...v0.2.10) (2026-12-17)
+
+
+### Features
+
+* **sandbox:** add require_sandbox to refuse commands the runner cannot sandbox, on @arkwarden/sandbox 0.3.6 ([#174](https://github.com/arkwarden-io/arkwarden-refactor/issues/174)) ([19ba16e](https://github.com/arkwarden-io/arkwarden-refactor/commit/19ba16e5dc33a4e07401e558760cf93c80d674ed6b06f346e4c896727175be5c))
+
+
+### Bug Fixes
+
+* **cloud:** stop persisting run learnings the Cloud no longer stores ([#175](https://github.com/arkwarden-io/arkwarden-refactor/issues/175)) ([0c24f41](https://github.com/arkwarden-io/arkwarden-refactor/commit/0c24f415cb085efb72aaa17cb2b366eaf34f32d4c37ce5a485e805305af3d0e5))
+* **mcp:** escape resource addresses fully, close HTML comments on --!&gt;, and resolve semver 7.8.6 ([#170](https://github.com/arkwarden-io/arkwarden-refactor/issues/170)) ([4c601e2](https://github.com/arkwarden-io/arkwarden-refactor/commit/4c601e288da0e2c7768a41669e359076b54371f175e135be00207dbb763e05c9))
+
+
+### Refactoring
+
+* **scan:** import the gate from @arkwarden/scan's public subpaths instead of internal/* ([#171](https://github.com/arkwarden-io/arkwarden-refactor/issues/171)) ([8d339d5](https://github.com/arkwarden-io/arkwarden-refactor/commit/8d339d51baa8a8c18f82e21cacee17c6aa1b068f34b376979dcb1b334f635dc4))
+
+
+### Build & Dependencies
+
+* **docker:** pull the base image from AWS's mirror of the Docker official images ([#172](https://github.com/arkwarden-io/arkwarden-refactor/issues/172)) ([8546980](https://github.com/arkwarden-io/arkwarden-refactor/commit/8546980c5a776aa290e4fd8ff0ea5f4ff42ea64372770d8c36b75acf55da9656))
+
 ## [0.2.9](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.8...v0.2.9) (2026-12-16)
 
 
