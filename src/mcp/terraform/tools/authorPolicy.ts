@@ -1,3 +1,4 @@
+import { hubControlsForThemes, packControlsForThemes } from "@arkwarden/crosswalk/mapping";
 import { CROSSWALK_THEMES } from "@arkwarden/crosswalk/themes";
 import {
   AUTHORED_RULE_PREFIX,
@@ -10,7 +11,6 @@ import {
 } from "@arkwarden/policy-spec/spec";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
-import { hubControlsForThemes, packControlsForThemes } from "#app/mcp/crosswalk";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
 import {
   emitPlanFixture,

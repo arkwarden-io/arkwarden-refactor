@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { errorMessage } from "@arkwarden/core/errors";
 import { isTransientServerError, parseRetryAfter, retry } from "@arkwarden/core/retry";
+import { ENGINE_CROSSWALK_VERSION } from "@arkwarden/crosswalk/mapping";
 import type { ReviewBlock } from "@arkwarden/report-contract/contract";
 import type {
   Posture as CloudPosture,
@@ -11,7 +12,7 @@ import { RUN_MODES as WIRE_RUN_MODES } from "@arkwarden/report-contract/enums";
 import { capWire, WIRE_LIMITS } from "@arkwarden/report-contract/limits";
 import { derivePosture as scorePosture } from "@arkwarden/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
-import { ENGINE_CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
+import { packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";

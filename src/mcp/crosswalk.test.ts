@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+  hubControlsForThemes,
+  packControlsForThemes,
+  THEME_TO_NIST,
+} from "@arkwarden/crosswalk/mapping";
 import { CROSSWALK_THEMES } from "@arkwarden/crosswalk/themes";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,12 +13,9 @@ import {
   canonicalCrosswalkPayload,
   controlMatchTokens,
   crosswalkDigest,
-  hubControlsForThemes,
   mapConcernToControls,
   packControlsForConcern,
-  packControlsForThemes,
   requiredControlViolations,
-  THEME_TO_NIST,
 } from "#app/mcp/crosswalk";
 import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { canEmbedControlText, FRAMEWORKS } from "#app/mcp/frameworks";
