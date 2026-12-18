@@ -92,6 +92,7 @@ if (existsSync(truthPath)) {
   const truth = JSON.parse(readFileSync(truthPath, "utf-8")) as GroundTruth;
   const accuracy = scoreAccuracy(truth, capture);
   const accuracyPath = join(repoRoot, values.out, `${basename(targetRel)}.accuracy.json`);
+  mkdirSync(dirname(accuracyPath), { recursive: true });
   writeFileSync(
     accuracyPath,
     `${JSON.stringify(accuracy, null, 2)}
