@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.11](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.10...v0.2.11) (2026-12-18)
+
+
+### Features
+
+* **remediate:** mark remediation PRs with the concern ids they fix ([#178](https://github.com/arkwarden-io/arkwarden-refactor/issues/178)) ([5c5e972](https://github.com/arkwarden-io/arkwarden-refactor/commit/5c5e972f2ff35c582e1141a8f7cfbce666757249a8d248d432ae4d53abebbf52))
+
+
+### Refactoring
+
+* **crosswalk:** take the compliance mapping tables from @arkwarden/crosswalk/mapping ([#176](https://github.com/arkwarden-io/arkwarden-refactor/issues/176)) ([5612151](https://github.com/arkwarden-io/arkwarden-refactor/commit/56121517848784934f91a31a22ab1228b78ba39a75b7a28e7a41e9b587c4efeb))
+
 ## [0.2.10](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.9...v0.2.10) (2026-12-17)
 
 
