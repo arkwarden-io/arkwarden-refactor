@@ -18,11 +18,13 @@ import {
   selectFallbackModelIfNeeded,
 } from "#app/utils/agent/byokFallback";
 import { hasAnthropicFederation } from "#app/utils/agent/federationEnv";
+import { isGatewayModelId } from "#app/utils/agent/gatewayModels";
 import {
   isOpenAiCompatibleRoute,
   OPENAI_COMPATIBLE_BASE_URL_ENV,
 } from "#app/utils/agent/openaiCompatible";
 import { CLAUDE_CODE_ONLY_CREDENTIALS } from "#app/utils/agent/openCodeModels";
+import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
@@ -120,6 +122,8 @@ function resolveSlug(slug: string): string | undefined {
  *      Bedrock model, change `BEDROCK_MODEL_ID`, not `ARKWARDEN_MODEL`.
  *   2. slug from repo config / payload → alias registry. routing slugs
  *      (e.g. `bedrock/byok`) defer to a separate env var (`BEDROCK_MODEL_ID`).
+ *      a gateway-only id (`openai/gpt-6.3-astra`, …) passes through raw when
+ *      the runner has no key for its provider (the managed route serves it).
  *   3. undefined — agent will auto-select.
  */
 export function resolveModel(ctx: { slug?: string | undefined }): string | undefined {
@@ -133,6 +137,12 @@ export function resolveModel(ctx: { slug?: string | undefined }): string | undef
     if (resolved) {
       return resolved;
     }
+    // a gateway-only model (see gatewayModels.ts) is kept as the raw id when the runner has no key
+    // for its provider: the gate then falls back and the managed route can mint for it. With a key
+    // present it stays an unknown slug, exactly as before.
+    if (isGatewayModelId(ctx.slug) && !hasProviderKeyForModel(ctx.slug)) {
+      return ctx.slug;
+    }
     log.warning(`» unknown model slug "${ctx.slug}" — agent will auto-select`);
   }
 
@@ -140,6 +150,13 @@ export function resolveModel(ctx: { slug?: string | undefined }): string | undef
 }
 
 export function resolveAgent(ctx: { model?: string | undefined }): Agent {
+  // 0. managed proxy engaged: the proxy speaks the Anthropic Messages API and only Claude Code
+  //    reads ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN. opencode ignores both, so a gateway-only
+  //    model (openai/…, google/…) there would bypass the proxy. Whatever the model is.
+  if (hasManagedProxySession()) {
+    return agents.claude;
+  }
+
   // 1. explicit env var override (escape hatch)
   const envAgent = actionEnv.ARKWARDEN_AGENT?.trim();
   if (envAgent) {

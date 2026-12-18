@@ -115,6 +115,7 @@ import {
   refreshAnthropicFederationToken,
 } from "#app/utils/agent/anthropicFederation";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
+import { isGatewayModelId } from "#app/utils/agent/gatewayModels";
 import { rateLimitResetMs, withRateLimitReset } from "#app/utils/agent/providerErrors";
 import {
   hasManagedProxySession,
@@ -393,6 +394,9 @@ function writePretoolGateAssets(
  * translate per-agent model names — so on those routes we omit `model`
  * entirely and the lens inherits the orchestrator's (already valid) model.
  *
+ * On the managed route with a gateway-only model (see gatewayModels.ts) the lens
+ * runs on that same model, full id: there is no cheaper sibling to downshift to.
+ *
  * Kept in lockstep with the `claude-sonnet` alias in models.ts (the opencode
  * path derives the same target via deriveSubagentModels); bump both together.
  *
@@ -400,14 +404,25 @@ function writePretoolGateAssets(
  * prompt baked into the agent — see src/agents/reviewer.ts for why we
  * no longer wire per-agent `disallowedTools` here.
  */
-export function buildAgentsJson(routeAware?: { isBedrock: boolean; isVertex: boolean }): string {
+export function buildAgentsJson(routeAware?: {
+  isBedrock: boolean;
+  isVertex: boolean;
+  /** managed route with a gateway-only model (openai/…, google/…): the lens runs on it too */
+  gatewayModel?: string | undefined;
+}): string {
   const inheritOrchestratorModel = routeAware?.isBedrock || routeAware?.isVertex;
   const agents = {
     [REVIEWER_AGENT_NAME]: {
       description: REVIEWER_AGENT_DESCRIPTION,
       prompt: REVIEWER_SYSTEM_PROMPT,
       // omit on non-direct-API routes so the id can't be rejected by the provider.
-      ...(inheritOrchestratorModel ? {} : { model: "claude-sonnet-5-5" }),
+      // a gateway-only model has no Sonnet sibling: the proxy would answer `claude-sonnet-5-5` under
+      // the default Claude model, so the lens uses the model the user chose.
+      ...(routeAware?.gatewayModel
+        ? { model: routeAware.gatewayModel }
+        : inheritOrchestratorModel
+          ? {}
+          : { model: "claude-sonnet-5-5" }),
     },
   };
   return JSON.stringify(agents);
@@ -1803,13 +1818,17 @@ export const claude = agent({
       matchesRouteSentinel(VERTEX_MODEL_ID_ENV, specifier) &&
       specifier !== undefined &&
       isVertexAnthropicId(specifier);
+    // managed route + gateway-only model: the proxy takes the full id (`openai/gpt-6.3-astra`),
+    // so the prefix is kept; stripping it would hand the proxy a bare name it cannot place.
+    const gatewayModel =
+      hasManagedProxySession() && isGatewayModelId(specifier) ? specifier : undefined;
     const model = !specifier
       ? undefined
       : onBedrock
         ? specifier
         : onVertex
           ? undefined
-          : stripProviderPrefix(specifier);
+          : (gatewayModel ?? stripProviderPrefix(specifier));
 
     const { homeEnv } = prepareAgentHome(ctx, "claude");
 
@@ -1869,7 +1888,7 @@ export const claude = agent({
       "--disallowedTools",
       CLAUDE_DISALLOWED_TOOLS,
       "--agents",
-      buildAgentsJson({ isBedrock: onBedrock, isVertex: onVertex }),
+      buildAgentsJson({ isBedrock: onBedrock, isVertex: onVertex, gatewayModel }),
     ];
 
     if (model) {

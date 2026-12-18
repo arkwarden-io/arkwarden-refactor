@@ -49,6 +49,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import type { ToolState } from "#app/toolState";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
+import { applyManagedProxy, resetManagedProxySession } from "#app/utils/agent/proxyModel";
 import { log } from "#app/utils/cli";
 import { installBundledSkills } from "#app/utils/prompt/skills";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
@@ -542,6 +543,22 @@ describe("buildAgentsJson", () => {
       { model?: string }
     >;
     expect(direct[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5-5");
+  });
+});
+
+describe("buildAgentsJson on the managed route with a gateway-only model", () => {
+  it("runs the lens on the selected model, full id, instead of the Sonnet downshift", () => {
+    const agents = JSON.parse(
+      buildAgentsJson({ isBedrock: false, isVertex: false, gatewayModel: "openai/gpt-6.3-astra" }),
+    ) as Record<string, { model?: string }>;
+    expect(agents[REVIEWER_AGENT_NAME]?.model).toBe("openai/gpt-6.3-astra");
+  });
+
+  it("keeps the Sonnet downshift when there is no gateway model", () => {
+    const agents = JSON.parse(
+      buildAgentsJson({ isBedrock: false, isVertex: false, gatewayModel: undefined }),
+    ) as Record<string, { model?: string }>;
+    expect(agents[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5-5");
   });
 });
 
@@ -1584,6 +1601,66 @@ describe("claude.run", () => {
       [Symbol.asyncDispose]: gateDispose,
     });
     scriptSpawn({ stdout: [line(successResultEvent)] });
+  });
+
+  describe("gateway-only models", () => {
+    afterEach(() => resetManagedProxySession());
+
+    async function engageManagedRoute(model: string): Promise<void> {
+      await applyManagedProxy({
+        gate: {
+          model: "opencode/big-pickle",
+          effectiveSlug: "opencode/big-pickle",
+          agent: claude,
+          fallback: { from: model, to: "opencode/big-pickle" },
+          warnings: [],
+          validate: false,
+        },
+        plan: "payg",
+        credential: "akw_x",
+        resolveAgent: () => claude,
+        slug: model,
+        mint: async () => ({ ok: true, token: "tmpx_t", endpoint: "https://proxy" }),
+      });
+    }
+
+    it("sends the full id to --model and runs the lens on it, on the managed route", async () => {
+      await engageManagedRoute("openai/gpt-6.3-astra");
+      await claude.run(makeRunCtx({ resolvedModel: "openai/gpt-6.3-astra" }));
+
+      const args = lastSpawnOptions().args;
+      expect(args[args.indexOf("--model") + 1]).toBe("openai/gpt-6.3-astra");
+      const lens = JSON.parse(args[args.indexOf("--agents") + 1] ?? "{}") as Record<
+        string,
+        { model?: string }
+      >;
+      expect(lens[REVIEWER_AGENT_NAME]?.model).toBe("openai/gpt-6.3-astra");
+    });
+
+    it("keeps the Claude path as it was on the managed route (prefix stripped, Sonnet lens)", async () => {
+      await engageManagedRoute("anthropic/claude-opus-5-5");
+      await claude.run(makeRunCtx({ resolvedModel: "anthropic/claude-opus-5-5" }));
+
+      const args = lastSpawnOptions().args;
+      expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5");
+      const lens = JSON.parse(args[args.indexOf("--agents") + 1] ?? "{}") as Record<
+        string,
+        { model?: string }
+      >;
+      expect(lens[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5-5");
+    });
+
+    it("BYOK is unchanged: with no managed session the prefix is stripped and the lens is Sonnet", async () => {
+      await claude.run(makeRunCtx({ resolvedModel: "openai/gpt-6.3-astra" }));
+
+      const args = lastSpawnOptions().args;
+      expect(args[args.indexOf("--model") + 1]).toBe("gpt-6.3-astra");
+      const lens = JSON.parse(args[args.indexOf("--agents") + 1] ?? "{}") as Record<
+        string,
+        { model?: string }
+      >;
+      expect(lens[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5-5");
+    });
   });
 
   it("assembles the CLI invocation: args, MCP config, gate env, and result passthrough", async () => {

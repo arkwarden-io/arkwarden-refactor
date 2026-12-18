@@ -367,6 +367,11 @@ describe("managedProxyModel", () => {
     expect(managedProxyModel("anthropic/claude-opus")).toBe("anthropic/claude-opus-5-5");
   });
 
+  it("returns a gateway-only id whole, prefix included", () => {
+    expect(managedProxyModel("openai/gpt-6.3-astra")).toBe("openai/gpt-6.3-astra");
+    expect(managedProxyModel("google/gemini-4-neon-fast")).toBe("google/gemini-4-neon-fast");
+  });
+
   it("is a no-op for non-Anthropic and missing slugs (proxy keeps the gate model)", () => {
     expect(managedProxyModel("openai/gpt")).toBeUndefined();
     expect(managedProxyModel(undefined)).toBeUndefined();

@@ -4,6 +4,7 @@ import { resolveModelSlug } from "@arkwarden/models/catalog";
 import type { Agent } from "#app/agents/index";
 import { PRODUCT_NAME } from "#app/brand";
 import type { ModelGateResult } from "#app/utils/agent/agent";
+import { isGatewayModelId } from "#app/utils/agent/gatewayModels";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { BillingError } from "#app/utils/cloud/billingErrors";
 import type { AccountPlan } from "#app/utils/cloud/runContext";
@@ -14,7 +15,7 @@ import { registerSecret } from "#app/utils/redact";
  * Managed-model routing (the engine half of Phase D). On a PAYG plan with no BYO
  * provider key, instead of the free fallback the engine mints a short-lived proxy
  * token from the Cloud (`POST /api/proxy-token`) and points the Anthropic-compatible
- * harness at the returned EU Bedrock proxy endpoint. The proxy meters usage out of
+ * harness at the returned EU proxy endpoint (Vercel AI Gateway behind it). The proxy meters usage out of
  * band (`/api/proxy-usage`) — the engine never bills.
  *
  * `applyManagedProxy` overlays this decision onto a BYOK model gate and returns a
@@ -340,7 +341,7 @@ export async function refreshManagedProxyToken(
 }
 
 /**
- * The model the managed EU Bedrock proxy should serve for this run. For an
+ * The model the managed EU proxy should serve for this run. For an
  * `anthropic/*` selection we mint for the slug's *undeprecated* resolve rather
  * than the fallback-collapsed model the BYOK gate produced: the gate collapses
  * Claude models a BYOK key often cannot invoke, and that collapse is about the
@@ -348,11 +349,15 @@ export async function refreshManagedProxyToken(
  * also what lets the Cloud REFUSE a model the proxy does not serve — a refusal
  * degrades to the free model with a warning, whereas silently minting a
  * collapsed model would answer under a name nobody asked for.
- * Non-Anthropic selections keep the gate's resolved model (the proxy maps anything
- * else to its default Claude model anyway). Returns undefined when there is no
- * usable Anthropic override, so the caller keeps `gate.fallback.from`.
+ * A gateway-only model (`openai/gpt-6.3-astra`, `google/gemini-4-neon`, …) is sent
+ * to the proxy as the full id the user chose; the proxy forwards it to Vercel AI
+ * Gateway and the Cloud's mint decides whether the plan includes it.
+ * Other selections keep the gate's resolved model (the proxy maps anything else to
+ * its default Claude model). Returns undefined when there is no override, so the
+ * caller keeps `gate.fallback.from`.
  */
 export function managedProxyModel(slug: string | undefined): string | undefined {
+  if (slug && isGatewayModelId(slug)) return slug;
   if (!slug?.startsWith("anthropic/")) return undefined;
   return resolveModelSlug(slug);
 }
@@ -398,9 +403,7 @@ export async function applyManagedProxy(input: {
       model,
       effectiveSlug: model,
       agent: input.resolveAgent({ model }),
-      warnings: [
-        `» routing ${model} through the managed EU Bedrock proxy (no BYO key on a PAYG plan)`,
-      ],
+      warnings: [`» routing ${model} through the managed EU proxy (no BYO key on a PAYG plan)`],
       validate: false,
       envToApply: managedProxyEnv(result.token, result.endpoint),
     };
