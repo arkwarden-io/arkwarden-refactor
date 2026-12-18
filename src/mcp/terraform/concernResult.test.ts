@@ -265,6 +265,70 @@ describe("buildConcernResult", () => {
       expect(result.batchPlan.batch_branch).toBe(`remediate/${batchId}--release-2.x`);
     });
   });
+
+  it("a targeted run groups only the dispatched concern, on a branch of its own", () => {
+    // a dispatch for one concern in a file holding eight was handed the whole file's group:
+    // the push gate then demanded all eight be fixed, and the PR's marker named all eight
+    withTmpCwd((cwd) => {
+      const raw = [
+        concern({ id: "aaa111", location: { file: "main.tf", line: 1 } }),
+        concern({
+          id: "bbb222",
+          rule_id: "checkov:CKV_AWS_17",
+          location: { file: "main.tf", line: 9 },
+        }),
+        concern({
+          id: "ccc333",
+          rule_id: "checkov:CKV_AWS_24",
+          location: { file: "main.tf", line: 20 },
+        }),
+      ];
+      const opts = {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+      } as const;
+      const whole = buildConcernResult(fakeCtx(), raw, opts);
+      const ctx = fakeCtx({ payload: { concernIds: ["bbb222"] } } as Partial<LocalToolContext>);
+      const targeted = buildConcernResult(ctx, raw, opts);
+
+      expect(targeted.groups.map((g) => g.concern_ids)).toEqual([["bbb222"]]);
+      expect(targeted.groups[0]?.rule_ids).toEqual(["checkov:CKV_AWS_17"]);
+      // not the file's branch: a dispatch for another concern in main.tf must not share it
+      expect(targeted.groups[0]?.branch).not.toBe(whole.groups[0]?.branch);
+      expect(scanSessionOf(ctx.toolState).remediationGroups).toEqual([
+        { id: targeted.groups[0]?.id, branch: targeted.groups[0]?.branch, concern_ids: ["bbb222"] },
+      ]);
+      // every concern is still reported; only what a PR may carry is narrowed
+      expect(targeted.active.map((c) => c.id).sort()).toEqual(["aaa111", "bbb222", "ccc333"]);
+    });
+  });
+
+  it("a targeted run gives each dispatched concern its own group and branch", () => {
+    withTmpCwd((cwd) => {
+      const raw = [
+        concern({ id: "aaa111", location: { file: "main.tf", line: 1 } }),
+        concern({
+          id: "bbb222",
+          rule_id: "checkov:CKV_AWS_17",
+          location: { file: "main.tf", line: 9 },
+        }),
+        concern({ id: "ccc333", location: { file: "other.tf", line: 1 } }),
+      ];
+      const ctx = fakeCtx({
+        payload: { concernIds: ["bbb222", "aaa111", "not-in-scan"] },
+      } as Partial<LocalToolContext>);
+      const { groups } = buildConcernResult(ctx, raw, {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+      });
+      expect(groups.map((g) => g.concern_ids).sort()).toEqual([["aaa111"], ["bbb222"]]);
+      expect(new Set(groups.map((g) => g.branch)).size).toBe(2);
+    });
+  });
 });
 
 describe("buildConcernResult — seed caps and priority", () => {
