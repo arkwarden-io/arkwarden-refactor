@@ -854,3 +854,109 @@ describe("CreatePullRequestTool — an ArkWarden Import hand-off", () => {
     expect(sent.body).not.toContain("Stacked on");
   });
 });
+
+describe("pull-request tools — the concern marker is the engine's", () => {
+  const GROUPS = [
+    { id: "g1", branch: "feature-branch", concern_ids: ["bbb222", "aaa111"] },
+    { id: "batch-1", branch: "remediate/batch-1", concern_ids: ["ccc333", "aaa111", "ddd444"] },
+  ];
+  const remediating = (mode = "Remediate") =>
+    makeToolCtx({
+      toolState: {
+        selectedMode: mode,
+        scanSession: { remediationGroups: GROUPS },
+      } as Partial<ToolState>,
+    });
+  const createdBody = (octokit: ReturnType<typeof makeOctokit>) => {
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as { body: string };
+    return sent.body;
+  };
+  const updatedBody = (octokit: ReturnType<typeof makeOctokit>) => {
+    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as { body: string };
+    return sent.body;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    shellMock.mockReturnValue("feature-branch");
+  });
+
+  it("ends a remediation PR's body with its group's ids, after the footer", async () => {
+    const { ctx, octokit } = remediating();
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "fix" });
+    const body = createdBody(octokit);
+    expect(body.endsWith("\n<!-- arkwarden:concerns=aaa111,bbb222 -->")).toBe(true);
+    expect(body.indexOf(ARKWARDEN_DIVIDER)).toBeLessThan(body.indexOf("arkwarden:concerns"));
+  });
+
+  it("replaces a marker the model wrote with the authoritative one", async () => {
+    const { ctx, octokit } = remediating();
+    await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "fix\n<!-- arkwarden:concerns=ffffff -->\nmore",
+    });
+    const body = createdBody(octokit);
+    expect(body).not.toContain("ffffff");
+    expect(body.match(/arkwarden:concerns/g)).toHaveLength(1);
+    expect(body).toContain("<!-- arkwarden:concerns=aaa111,bbb222 -->");
+  });
+
+  it("a batch PR carries the union of its groups' ids", async () => {
+    shellMock.mockReturnValue("remediate/batch-1");
+    const { ctx, octokit } = remediating();
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "fix" });
+    expect(createdBody(octokit)).toContain("<!-- arkwarden:concerns=aaa111,ccc333,ddd444 -->");
+  });
+
+  it("the combined verb's remediate-refactor branch resolves to its group", async () => {
+    shellMock.mockReturnValue("remediate-refactor/batch-1");
+    const { ctx, octokit } = remediating("RemediateAndRefactor");
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "fix" });
+    expect(createdBody(octokit)).toContain("<!-- arkwarden:concerns=aaa111,ccc333,ddd444 -->");
+  });
+
+  it("writes no marker for a branch no scan tied to a group, and drops a forged one", async () => {
+    shellMock.mockReturnValue("some/other-branch");
+    const { ctx, octokit } = remediating();
+    await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "fix <!-- arkwarden:concerns=ffffff -->",
+    });
+    expect(createdBody(octokit)).not.toContain("arkwarden:concerns");
+  });
+
+  it("an update of a PR this run opened keeps its group's marker", async () => {
+    const { ctx, octokit, toolState } = remediating();
+    toolState.createdTargets?.add(12);
+    toolState.createdPullRequestHeads = new Map([
+      [12, { headRef: "feature-branch", headSha: "s" }],
+    ]);
+    await runTool(UpdatePullRequestBodyTool(ctx), {
+      pull_number: 12,
+      body: "edited <!-- arkwarden:concerns=ffffff -->",
+    });
+    expect(octokit.rest.pulls.get).not.toHaveBeenCalled();
+    const body = updatedBody(octokit);
+    expect(body).not.toContain("ffffff");
+    expect(body.endsWith("<!-- arkwarden:concerns=aaa111,bbb222 -->")).toBe(true);
+  });
+
+  it("an update of a PR the run did not open carries over the marker its body has", async () => {
+    const { ctx, octokit } = makeToolCtx({ eventIssueNumber: 12 });
+    octokit.rest.pulls.get.mockResolvedValueOnce({
+      data: {
+        state: "open",
+        head: { sha: "s", ref: "remediate/abc" },
+        body: `old\n\n${ARKWARDEN_DIVIDER}\n<sup>x</sup>\n<!-- arkwarden:concerns=0a1b2c3d4e5f -->`,
+      },
+    } as never);
+    await runTool(UpdatePullRequestBodyTool(ctx), {
+      pull_number: 12,
+      body: "new text <!-- arkwarden:concerns=ffffff -->",
+    });
+    const body = updatedBody(octokit);
+    expect(body).toContain("new text");
+    expect(body).not.toContain("ffffff");
+    expect(body.endsWith("<!-- arkwarden:concerns=0a1b2c3d4e5f -->")).toBe(true);
+  });
+});

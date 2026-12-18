@@ -20,6 +20,7 @@ import {
   runStartSha,
 } from "#app/mcp/guardrails";
 import { requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
+import { remediationGroupFor } from "#app/mcp/guardrails/terraformGates";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -30,6 +31,11 @@ import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { gitExec } from "#app/utils/gitExec";
 import { buildArkwardenFooter, stripExistingFooter } from "#app/utils/github/buildArkwardenFooter";
+import {
+  readConcernMarker,
+  stripConcernMarkers,
+  withConcernMarker,
+} from "#app/utils/github/concernMarker";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { IMPORT_HANDOFF_LABEL, withImportPrLink } from "#app/utils/importHandoff";
 import { redactSecrets } from "#app/utils/redact";
@@ -109,7 +115,37 @@ function withSelectionReasons(ctx: GitHubWriteToolContext, body: string): string
   return appendSelectionReasons(body, adopted, reasons);
 }
 
-function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): string {
+/** The concern ids of the remediation group (or batch) this run's scans recorded for `branch`,
+ *  or undefined when no scan of the run tied a group to it. */
+function concernIdsForBranch(ctx: GitHubWriteToolContext, branch: string): string[] | undefined {
+  const session = scanSessionOf(ctx.toolState);
+  return remediationGroupFor(session, branch, runMode(ctx) === REMEDIATE_AND_REFACTOR_MODE)
+    ?.concern_ids;
+}
+
+/** The concern ids an updated body carries: those of the PR's group when this run's scans know
+ *  its branch, else the ones the PR's body already carries, so an edit never drops the link. */
+async function concernIdsForUpdate(
+  ctx: GitHubWriteToolContext,
+  pullNumber: number,
+): Promise<string[]> {
+  const created = ctx.toolState.createdPullRequestHeads?.get(pullNumber);
+  const fromRun = created ? concernIdsForBranch(ctx, created.headRef) : undefined;
+  if (fromRun) return fromRun;
+  const { data: pr } = await ctx.octokit.rest.pulls.get({
+    owner: ctx.repo.owner,
+    repo: ctx.repo.name,
+    pull_number: pullNumber,
+  });
+  const head = pr.head?.ref;
+  return (head ? concernIdsForBranch(ctx, head) : undefined) ?? readConcernMarker(pr.body ?? "");
+}
+
+function buildPrBodyWithFooter(
+  ctx: GitHubWriteToolContext,
+  body: string,
+  concernIds: readonly string[],
+): string {
   const footer = buildArkwardenFooter({
     triggeredBy: true,
     model: ctx.toolState.model,
@@ -117,14 +153,19 @@ function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): strin
     language: ctx.payload.language,
   });
 
-  const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
+  // the concern marker is the engine's, never the model's: any copy in its body goes
+  const bodyWithoutFooter = stripExistingFooter(stripConcernMarkers(fixDoubleEscapedString(body)));
   // LLM02: scrub any secret the agent echoed from a hostile repo before it lands in
   // a durable, public artifact. redactSecrets is idempotent + a no-op on clean text.
   // a stacked PR names the import PR it sits on, whatever the body says
   const stacked = ctx.payload.importHandoff
     ? withImportPrLink(bodyWithoutFooter, ctx.payload.importHandoff)
     : bodyWithoutFooter;
-  return redactSecrets(`${withSelectionReasons(ctx, stacked)}${footer}`);
+  // appended after redaction: it holds only hex concern ids
+  return withConcernMarker(
+    redactSecrets(`${withSelectionReasons(ctx, stacked)}${footer}`),
+    concernIds,
+  );
 }
 
 const UpdatePullRequestBody = type({
@@ -141,7 +182,11 @@ export function UpdatePullRequestBodyTool(ctx: GitHubWriteToolContext) {
     parameters: UpdatePullRequestBody,
     execute: execute(async (params) => {
       assertTargetInScope(ctx, params.pull_number, "update the body of");
-      const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
+      const bodyWithFooter = buildPrBodyWithFooter(
+        ctx,
+        params.body,
+        await concernIdsForUpdate(ctx, params.pull_number),
+      );
 
       const result = await writerOf(ctx).updatePullRequest(params.pull_number, {
         body: bodyWithFooter,
@@ -242,7 +287,11 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
           changed: changedFilesSinceRunStart(ctx),
         });
 
-        const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
+        const bodyWithFooter = buildPrBodyWithFooter(
+          ctx,
+          params.body,
+          concernIdsForBranch(ctx, currentBranch.trim()) ?? [],
+        );
 
         const writer = writerOf(ctx);
         // a host that takes labels with the create call gets them there; enforceRequiredPrLabels
