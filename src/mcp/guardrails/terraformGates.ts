@@ -1162,6 +1162,15 @@ function groupBranches(g: { id: string; branch: string }, combined: boolean): st
   ];
 }
 
+/** The remediation group (or batch) a scan of this run recorded for `branch`, if any. */
+export function remediationGroupFor(
+  session: ReturnType<typeof scanSessionOf>,
+  branch: string,
+  combined: boolean,
+): { id: string; branch: string; concern_ids: string[] } | undefined {
+  return session.remediationGroups?.find((g) => groupBranches(g, combined).includes(branch));
+}
+
 /** why the recorded re-scan does not license shipping the tree at `cwd`, or null when it does.
  *  `branch` is the branch the push writes to (or the PR is opened from) and `changed` the files
  *  changed since the run started. */
@@ -1189,7 +1198,7 @@ function remediationRefusal(
   )
     return "the tree (or a lock file) changed since terraform_verify_remediation last ran, so that re-scan does not describe what would ship.";
   // the ids this branch must clear: its group (or batch), as the run's scans recorded it
-  const group = session.remediationGroups?.find((g) => groupBranches(g, combined).includes(branch));
+  const group = remediationGroupFor(session, branch, combined);
   if (!group)
     return `'${branch}' is not the branch of any remediation group a scan of this run reported (use the group's \`branch\`), so no re-scan can be tied to it.`;
   const covered = new Set(v.known_ids);

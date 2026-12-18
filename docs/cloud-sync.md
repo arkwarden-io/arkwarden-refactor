@@ -32,6 +32,13 @@ Change one, change both:
   apply command's `if:` and the absence of a `paths:` filter (the check is meant to be
   required) in step. `docs/terraform-code-review.md` and that docs section describe the same
   behaviour (what the scanners decide vs what the model writes): a behaviour change updates both.
+- The remediation PR's concern marker — `<!-- arkwarden:concerns=<id>,<id> -->`, composed by
+  `src/utils/github/concernMarker.ts` and appended by `create_pull_request` and
+  `update_pull_request_body` (`src/mcp/pr.ts`) ⇄ UI `recordRemediationOpen` in
+  `src/features/github/webhook-store.ts`, which reads it from the `pull_request` webhook to tie
+  the PR to the remediation that requested it. Its form (the `arkwarden:concerns=` key, the
+  comma-separated lowercase-hex concern ids, sorted and de-duplicated) must not change unless
+  the Cloud's reader changes first.
 - `contracts/cloud-suppressions.arkwarden.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —
