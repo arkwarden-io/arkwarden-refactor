@@ -195,8 +195,9 @@ describe("guardOutwardWrite before any outsider text was read", () => {
 
   it("update_pull_request_body still writes", async () => {
     const update = vi.fn(async () => ({ data: { number: 7, html_url: "u" } }));
+    const get = vi.fn(async () => ({ data: { head: { ref: "remediate/abc" }, body: "old" } }));
     const ctx = makeCtx();
-    (ctx as unknown as { octokit: unknown }).octokit = { rest: { pulls: { update } } };
+    (ctx as unknown as { octokit: unknown }).octokit = { rest: { pulls: { update, get } } };
     const result = await call(served(ctx).get("update_pull_request_body") as ArkwardenTool, {
       pull_number: 7,
       body: "new",
