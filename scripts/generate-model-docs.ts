@@ -103,6 +103,16 @@ export function renderModelDocs(): string {
   lines.push("does not pay for it or receive anything from it. To keep your code off it, set");
   lines.push("your own provider key, or connect ArkWarden Cloud and use its managed models.");
   lines.push("");
+  lines.push("**Managed models.** Every ArkWarden Cloud plan with managed models runs Claude Opus");
+  lines.push("and Sonnet (latest) with no key. Organisations on the Business and Enterprise plans");
+  lines.push("can also set `model` to `openai/gpt-6.3-astra`, `openai/gpt-6.2-sol`,");
+  lines.push("`openai/gpt-6.1-terra`, `google/gemini-4-carbon`, `google/gemini-4-argon`,");
+  lines.push("`google/gemini-4-hydrogen`, `google/gemini-4-neon` or `google/gemini-4-neon-fast`,");
+  lines.push("again with no key. Those runs go through the ArkWarden managed proxy on the Claude");
+  lines.push("Code harness and keep the full model id; the Cloud decides, when the run starts,");
+  lines.push("whether the plan includes the model. With a provider key of your own these ids are");
+  lines.push("not special: they are unknown slugs, as above.");
+  lines.push("");
   lines.push("The free fallback is on by itself only for a **public repository that is not");
   lines.push("connected to ArkWarden Cloud**. On a **private** repository (one whose");
   lines.push("visibility the event does not state counts as private), or one connected to");
