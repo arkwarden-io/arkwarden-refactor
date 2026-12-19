@@ -97,6 +97,31 @@ describe("formatBillingErrorSummary", () => {
     expect(msg).toContain(BILLING);
   });
 
+  it("says a model is not in the org's inference zone, with the Cloud's message or the engine's", () => {
+    const fromCloud = formatBillingErrorSummary(
+      new BillingError("GPT 6.1 Terra is not served in the Japan zone.", {
+        code: "model_not_in_zone",
+        fromCloud: true,
+      }),
+      "acme",
+    );
+    expect(fromCloud).toContain(
+      "**This model is not available in your organisation's inference zone.**",
+    );
+    expect(fromCloud).toContain("GPT 6.1 Terra is not served in the Japan zone.");
+    expect(fromCloud).toContain(BILLING);
+
+    // no Cloud message: the engine's own sentence, never the empty-balance copy
+    const bare = formatBillingErrorSummary(
+      new BillingError("The managed model x is not served in this organisation's inference zone.", {
+        code: "model_not_in_zone",
+      }),
+      "acme",
+    );
+    expect(bare).toContain("inference zone");
+    expect(bare).not.toContain("balance is empty");
+  });
+
   it("falls back to a neutral headline for a Cloud code it does not know", () => {
     const msg = formatBillingErrorSummary(
       new BillingError("Something new happened.", { code: "brand_new_code", fromCloud: true }),

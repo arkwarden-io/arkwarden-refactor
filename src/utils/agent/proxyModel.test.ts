@@ -6,6 +6,8 @@ import {
   applyModelEnv,
   classifyProxyMint,
   hasManagedProxySession,
+  managedGatewayClaudeEnv,
+  managedGatewayModel,
   managedProxyEnv,
   managedProxyModel,
   mintProxyToken,
@@ -44,6 +46,42 @@ describe("classifyProxyMint", () => {
     expect(classifyProxyMint(403, null)).toEqual({ ok: false, reason: "requires_upgrade" });
     expect(classifyProxyMint(501, null)).toEqual({ ok: false, reason: "unconfigured" });
     expect(classifyProxyMint(503, null)).toEqual({ ok: false, reason: "transient" });
+  });
+
+  it("carries the model the Cloud resolved the request to", () => {
+    expect(
+      classifyProxyMint(200, {
+        token: "tmpx_x",
+        endpoint: "https://p",
+        model: " openai/gpt-6.3-astra ",
+      }),
+    ).toEqual({ ok: true, token: "tmpx_x", endpoint: "https://p", model: "openai/gpt-6.3-astra" });
+    expect(classifyProxyMint(200, { token: "t", endpoint: "https://p", model: 3 })).toEqual({
+      ok: true,
+      token: "t",
+      endpoint: "https://p",
+    });
+  });
+
+  it("maps model_not_in_zone to its own reason, whatever status carries it", () => {
+    for (const status of [400, 403, 409, 501]) {
+      expect(
+        classifyProxyMint(status, { code: "model_not_in_zone", message: "Not served in EU." }),
+      ).toEqual({
+        ok: false,
+        reason: "model_not_in_zone",
+        cloudCode: "model_not_in_zone",
+        cloudMessage: "Not served in EU.",
+      });
+    }
+    // other 403s and 501s keep their classes
+    expect(classifyProxyMint(403, { code: "router_requires_upgrade" })).toMatchObject({
+      reason: "requires_upgrade",
+    });
+    expect(classifyProxyMint(501, { code: "managed_model_unavailable" })).toEqual({
+      ok: false,
+      reason: "model_unavailable",
+    });
   });
 
   it("keeps the Cloud's code and message on a 402 or 403 and ignores non-string ones", () => {
@@ -378,6 +416,27 @@ describe("managedProxyModel", () => {
   });
 });
 
+describe("managedGatewayClaudeEnv", () => {
+  it("names the one minted model on every request path and switches off Claude-only shapes", () => {
+    const env = managedGatewayClaudeEnv("openai/gpt-6.3-astra");
+    for (const key of [
+      "ANTHROPIC_MODEL",
+      "ANTHROPIC_DEFAULT_OPUS_MODEL",
+      "ANTHROPIC_DEFAULT_SONNET_MODEL",
+      "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+      "ANTHROPIC_DEFAULT_FABLE_MODEL",
+      "ANTHROPIC_SMALL_FAST_MODEL",
+      "CLAUDE_CODE_SUBAGENT_MODEL",
+    ]) {
+      expect(env[key]).toBe("openai/gpt-6.3-astra");
+    }
+    expect(env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBe("1");
+    expect(env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe("1");
+    expect(env.CLAUDE_CODE_DISABLE_STRUCTURED_OUTPUTS).toBe("1");
+    expect(env.CLAUDE_CODE_DISABLE_THINKING).toBe("1");
+  });
+});
+
 describe("applyModelEnv", () => {
   it("writes the patch into process.env (the one explicit mutation point)", () => {
     const key = "ANTHROPIC_BASE_URL";
@@ -546,5 +605,111 @@ describe("usageCostScale", () => {
     for (const bad of [0, -1, Number.NaN, "2", null, undefined]) {
       expect(classifyProxyMint(200, body(bad))).not.toHaveProperty("costScale");
     }
+  });
+});
+
+describe("applyManagedProxy — gateway models (openai/, google/)", () => {
+  const mintWith = (result: ProxyMintResult) => async () => result;
+  const ok = (model?: string): ProxyMintResult => ({
+    ok: true,
+    token: "tmpx_g",
+    endpoint: "https://proxy",
+    ...(model ? { model } : {}),
+  });
+  const gateFor = (from: string): ModelGateResult => ({
+    ...fallbackGate(),
+    fallback: { from, to: "opencode/big-pickle" },
+  });
+
+  afterEach(() => resetManagedProxySession());
+
+  it("mints for the id and runs the model the Cloud returned, recording it for the harness", async () => {
+    const out = await applyManagedProxy({
+      gate: gateFor("openai/gpt-6.3-astra"),
+      plan: "payg",
+      credential: "akw_x",
+      slug: "openai/gpt-6.3-astra",
+      resolveAgent,
+      mint: mintWith(ok("openai/gpt-6.3-astra")),
+    });
+    expect(out.model).toBe("openai/gpt-6.3-astra");
+    expect(out.fallback).toBeUndefined();
+    expect(managedGatewayModel()).toBe("openai/gpt-6.3-astra");
+  });
+
+  it("stops the run when the Cloud names no model for a gateway id", async () => {
+    await expect(
+      applyManagedProxy({
+        gate: gateFor("google/gemini-4-carbon"),
+        plan: "payg",
+        credential: "akw_x",
+        slug: "google/gemini-4-carbon",
+        resolveAgent,
+        mint: mintWith(ok()),
+      }),
+    ).rejects.toThrow(/did not say which model serves google\/gemini-4-carbon/);
+    expect(hasManagedProxySession()).toBe(false);
+  });
+
+  it("re-mints for the requested id", async () => {
+    await applyManagedProxy({
+      gate: gateFor("google/gemini-4-carbon"),
+      plan: "payg",
+      credential: "akw_x",
+      slug: "google/gemini-4-carbon",
+      resolveAgent,
+      mint: mintWith({ ...ok("google/gemini-4-carbon"), expiresAtMs: 1 } as ProxyMintResult),
+    });
+    const seen: string[] = [];
+    await refreshManagedProxyToken({
+      force: true,
+      mint: async ({ model }) => {
+        seen.push(model ?? "");
+        return ok("google/gemini-4-carbon");
+      },
+    });
+    expect(seen).toEqual(["google/gemini-4-carbon"]);
+  });
+
+  it("throws a BillingError for model_not_in_zone, with the Cloud's message when it sent one", async () => {
+    const run = (result: ProxyMintResult) =>
+      applyManagedProxy({
+        gate: gateFor("openai/gpt-6.1-terra"),
+        plan: "payg",
+        credential: "akw_x",
+        slug: "openai/gpt-6.1-terra",
+        resolveAgent,
+        mint: mintWith(result),
+      });
+    const withMessage = await run({
+      ok: false,
+      reason: "model_not_in_zone",
+      cloudCode: "model_not_in_zone",
+      cloudMessage: "GPT 6.1 Terra is not served in the Japan zone.",
+    }).catch((e: unknown) => e);
+    expect(withMessage).toBeInstanceOf(BillingError);
+    expect(withMessage).toMatchObject({
+      code: "model_not_in_zone",
+      fromCloud: true,
+      message: "GPT 6.1 Terra is not served in the Japan zone.",
+    });
+
+    const bare = await run({ ok: false, reason: "model_not_in_zone" }).catch((e: unknown) => e);
+    expect(bare).toBeInstanceOf(BillingError);
+    expect(bare).toMatchObject({ code: "model_not_in_zone", fromCloud: false });
+    expect((bare as Error).message).toMatch(/openai\/gpt-6\.1-terra.*inference zone/);
+  });
+
+  it("leaves a Claude model's route as it was: no gateway model recorded", async () => {
+    await applyManagedProxy({
+      gate: fallbackGate(),
+      plan: "payg",
+      credential: "akw_x",
+      slug: "anthropic/claude-sonnet",
+      resolveAgent,
+      mint: mintWith(ok("anthropic/claude-sonnet-5-5")),
+    });
+    expect(hasManagedProxySession()).toBe(true);
+    expect(managedGatewayModel()).toBeUndefined();
   });
 });

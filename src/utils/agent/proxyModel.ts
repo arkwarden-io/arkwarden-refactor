@@ -48,6 +48,9 @@ export type ProxyMintResult =
       /** The factor the Cloud says a run's reported cost is metered at (the mint's `cost_scale`).
        *  Opaque data: the engine applies it and never derives it. Absent when the Cloud sent none. */
       costScale?: number;
+      /** The model the Cloud resolved the request to (the mint's `model`), the specifier to run.
+       *  Present on a gateway model; absent when the Cloud sent none. */
+      model?: string;
     }
   | {
       ok: false;
@@ -56,6 +59,7 @@ export type ProxyMintResult =
         | "requires_upgrade"
         | "unconfigured"
         | "model_unavailable"
+        | "model_not_in_zone"
         | "transient";
       /** The Cloud's own `code` and `message` on a 402/403, when it sent them. They say which
        *  billing stop this is (balance empty, cap reached, card needed, plan), so they are
@@ -121,6 +125,7 @@ export function classifyProxyMint(
     message?: unknown;
     expires_at?: unknown;
     cost_scale?: unknown;
+    model?: unknown;
   } | null,
 ): ProxyMintResult {
   if (
@@ -133,13 +138,21 @@ export function classifyProxyMint(
   ) {
     const expiresAtMs = parseExpiry(body.expires_at);
     const costScale = parseCostScale(body.cost_scale);
+    const model =
+      typeof body.model === "string" && body.model.trim() ? body.model.trim() : undefined;
     return {
       ok: true,
       token: body.token,
       endpoint: body.endpoint,
       ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
       ...(costScale === undefined ? {} : { costScale }),
+      ...(model === undefined ? {} : { model }),
     };
+  }
+  // An Admin moved the org's inference zone and the model is not served there. The Cloud says so
+  // with its own code, whatever the status it chose, and it is a stop for the run like a plan one.
+  if (status !== 200 && body?.code === "model_not_in_zone") {
+    return { ok: false, reason: "model_not_in_zone", ...cloudBillingFields(body) };
   }
   // 402 = a billing stop (no payment method, prepaid balance empty, spend cap reached,
   // managed models paused); 403 = the requested managed model needs a higher plan. The body's
@@ -164,6 +177,29 @@ const PROXY_FALLBACK_NOTES: Record<"unconfigured" | "model_unavailable" | "trans
   model_unavailable: "the managed proxy does not serve that model",
   transient: "the managed-model proxy could not be reached",
 };
+
+/**
+ * What Claude Code needs to run a non-Claude model over the managed proxy. A token is minted for
+ * ONE model, so every request of the run must name it: the main model, the alias-resolved models
+ * (`haiku` is also its background model), and every subagent. Claude-only request shapes the
+ * gateway would reject are switched off: pre-release `anthropic-beta` headers and body fields,
+ * the `thinking` parameter and structured-output fields. Pure.
+ */
+export function managedGatewayClaudeEnv(model: string): Record<string, string> {
+  return {
+    ANTHROPIC_MODEL: model,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+    ANTHROPIC_DEFAULT_FABLE_MODEL: model,
+    ANTHROPIC_SMALL_FAST_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+    CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
+    CLAUDE_CODE_DISABLE_STRUCTURED_OUTPUTS: "1",
+    CLAUDE_CODE_DISABLE_THINKING: "1",
+  };
+}
 
 /** The env that points the Anthropic-compatible harness at the managed proxy. Pure. */
 export function managedProxyEnv(token: string, endpoint: string): Record<string, string> {
@@ -268,6 +304,8 @@ export type ProxyMint = typeof mintProxyToken;
 type ManagedProxySession = {
   credential: string;
   model: string;
+  /** the model the Cloud named for a gateway-only model, which Claude Code must be told by name */
+  gatewayModel: string | undefined;
   expiresAtMs: number | undefined;
   costScale: number | undefined;
   inflight: Promise<boolean> | undefined;
@@ -281,6 +319,14 @@ const REMINT_BEFORE_EXPIRY_MS = 5 * 60_000;
 /** True once the managed proxy has been engaged for this run. */
 export function hasManagedProxySession(): boolean {
   return managedSession !== undefined;
+}
+
+/**
+ * The model of a run on the managed gateway (an OpenAI or Google model over the Anthropic Messages
+ * route), as the Cloud resolved it; undefined on a Claude model or without a managed route.
+ */
+export function managedGatewayModel(): string | undefined {
+  return managedSession?.gatewayModel;
 }
 
 /**
@@ -351,7 +397,7 @@ export async function refreshManagedProxyToken(
  * collapsed model would answer under a name nobody asked for.
  * A gateway-only model (`openai/gpt-6.3-astra`, `google/gemini-4-neon`, …) is sent
  * to the proxy as the full id the user chose; the proxy forwards it to Vercel AI
- * Gateway and the Cloud's mint decides whether the plan includes it.
+ * Gateway and the Cloud's mint decides whether the plan includes it and names the model to run.
  * Other selections keep the gate's resolved model (the proxy maps anything else to
  * its default Claude model). Returns undefined when there is no override, so the
  * caller keeps `gate.fallback.from`.
@@ -366,7 +412,8 @@ export function managedProxyModel(slug: string | undefined): string | undefined 
  * Overlay the managed proxy onto a model gate. A no-op (returns the gate unchanged)
  * unless the free fallback engaged (no BYO key) AND the org is on PAYG. On a
  * successful mint it routes the originally-requested model through the proxy and sets
- * `envToApply`; a `requires_card` or `requires_upgrade` mint surfaces a `BillingError` carrying the Cloud's message;
+ * `envToApply`; a `requires_card`, `requires_upgrade` or `model_not_in_zone` mint surfaces a
+ * `BillingError` carrying the Cloud's message;
  * `unconfigured`/`transient` keep the free fallback the gate already chose.
  */
 export async function applyManagedProxy(input: {
@@ -391,10 +438,19 @@ export async function applyManagedProxy(input: {
   });
 
   if (result.ok) {
-    const model = requested;
+    // On a gateway model the Cloud names the model to run, so a response without it stops the run
+    // rather than guessing at an id the gateway may not serve.
+    const gateway = isGatewayModelId(requested);
+    if (gateway && !result.model) {
+      throw new Error(
+        `${PRODUCT_NAME} Cloud did not say which model serves ${requested}, so this run was not started. Try again, or pick another model.`,
+      );
+    }
+    const model = gateway && result.model ? result.model : requested;
     managedSession = {
       credential: input.credential,
-      model,
+      model: requested,
+      gatewayModel: gateway ? model : undefined,
       expiresAtMs: result.expiresAtMs,
       costScale: result.costScale,
       inflight: undefined,
@@ -425,6 +481,17 @@ export async function applyManagedProxy(input: {
         `The managed model ${requested} is not included in this organisation's plan.`,
       {
         code: result.cloudCode ?? "router_requires_upgrade",
+        fromCloud: result.cloudMessage !== undefined,
+      },
+    );
+  }
+
+  if (result.reason === "model_not_in_zone") {
+    throw new BillingError(
+      result.cloudMessage ??
+        `The managed model ${requested} is not served in this organisation's inference zone. An organisation Admin can change the zone, or you can pick a model that is served there.`,
+      {
+        code: result.cloudCode ?? "model_not_in_zone",
         fromCloud: result.cloudMessage !== undefined,
       },
     );

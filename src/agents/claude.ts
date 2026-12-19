@@ -115,10 +115,11 @@ import {
   refreshAnthropicFederationToken,
 } from "#app/utils/agent/anthropicFederation";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
-import { isGatewayModelId } from "#app/utils/agent/gatewayModels";
 import { rateLimitResetMs, withRateLimitReset } from "#app/utils/agent/providerErrors";
 import {
   hasManagedProxySession,
+  managedGatewayClaudeEnv,
+  managedGatewayModel,
   refreshManagedProxyToken,
   usageCostScale,
 } from "#app/utils/agent/proxyModel";
@@ -394,8 +395,8 @@ function writePretoolGateAssets(
  * translate per-agent model names — so on those routes we omit `model`
  * entirely and the lens inherits the orchestrator's (already valid) model.
  *
- * On the managed route with a gateway-only model (see gatewayModels.ts) the lens
- * runs on that same model, full id: there is no cheaper sibling to downshift to.
+ * On the managed gateway a token names ONE model, so a lens on another would be refused: it
+ * inherits the orchestrator's model there too (see gatewayModels.ts).
  *
  * Kept in lockstep with the `claude-sonnet` alias in models.ts (the opencode
  * path derives the same target via deriveSubagentModels); bump both together.
@@ -407,22 +408,17 @@ function writePretoolGateAssets(
 export function buildAgentsJson(routeAware?: {
   isBedrock: boolean;
   isVertex: boolean;
-  /** managed route with a gateway-only model (openai/…, google/…): the lens runs on it too */
-  gatewayModel?: string | undefined;
+  /** managed route with a gateway-only model (openai/…, google/…) */
+  isGateway?: boolean;
 }): string {
-  const inheritOrchestratorModel = routeAware?.isBedrock || routeAware?.isVertex;
+  const inheritOrchestratorModel =
+    routeAware?.isBedrock || routeAware?.isVertex || routeAware?.isGateway;
   const agents = {
     [REVIEWER_AGENT_NAME]: {
       description: REVIEWER_AGENT_DESCRIPTION,
       prompt: REVIEWER_SYSTEM_PROMPT,
       // omit on non-direct-API routes so the id can't be rejected by the provider.
-      // a gateway-only model has no Sonnet sibling: the proxy would answer `claude-sonnet-5-5` under
-      // the default Claude model, so the lens uses the model the user chose.
-      ...(routeAware?.gatewayModel
-        ? { model: routeAware.gatewayModel }
-        : inheritOrchestratorModel
-          ? {}
-          : { model: "claude-sonnet-5-5" }),
+      ...(inheritOrchestratorModel ? {} : { model: "claude-sonnet-5-5" }),
     },
   };
   return JSON.stringify(agents);
@@ -1819,21 +1815,24 @@ export const claude = agent({
       specifier !== undefined &&
       isVertexAnthropicId(specifier);
     // managed route + gateway-only model: the proxy takes the full id (`openai/gpt-6.3-astra`),
-    // so the prefix is kept; stripping it would hand the proxy a bare name it cannot place.
-    const gatewayModel =
-      hasManagedProxySession() && isGatewayModelId(specifier) ? specifier : undefined;
+    // so the prefix is kept; stripping it would hand the proxy a bare name it cannot place. Only
+    // when the Cloud resolved this very model for the run.
+    const onGateway = specifier !== undefined && specifier === managedGatewayModel();
     const model = !specifier
       ? undefined
-      : onBedrock
+      : onGateway
         ? specifier
-        : onVertex
-          ? undefined
-          : (gatewayModel ?? stripProviderPrefix(specifier));
+        : onBedrock
+          ? specifier
+          : onVertex
+            ? undefined
+            : stripProviderPrefix(specifier);
 
     const { homeEnv } = prepareAgentHome(ctx, "claude");
 
     const mcpConfigPath = writeMcpConfig(ctx);
-    const effort = resolveEffort(model);
+    // `--effort` is a Claude request parameter; a gateway model is not asked for it.
+    const effort = onGateway ? undefined : resolveEffort(model);
 
     // reflection + every gate retry (dirty tree, unsubmitted review, summary
     // stale) move from post-exit `--resume <sessionId>` subprocesses to a
@@ -1883,12 +1882,11 @@ export const claude = agent({
       "--settings",
       pretoolGate.settingsPath,
       "--verbose",
-      "--effort",
-      effort,
+      ...(effort ? ["--effort", effort] : []),
       "--disallowedTools",
       CLAUDE_DISALLOWED_TOOLS,
       "--agents",
-      buildAgentsJson({ isBedrock: onBedrock, isVertex: onVertex, gatewayModel }),
+      buildAgentsJson({ isBedrock: onBedrock, isVertex: onVertex, isGateway: onGateway }),
     ];
 
     if (model) {
@@ -1950,6 +1948,11 @@ export const claude = agent({
       applyClaudeVertexEnv(env);
       env.ANTHROPIC_MODEL = specifier;
     }
+    if (onGateway && model) {
+      // a token is minted for one model: every request of the run, subagents and the
+      // background model included, must name it, and Claude-only request shapes stay off
+      Object.assign(env, managedGatewayClaudeEnv(model));
+    }
 
     // claude-code prefers ANTHROPIC_API_KEY over the OAuth token when both are
     // set, so we strip the API key to fall through to the Max-subscription
@@ -1994,7 +1997,7 @@ export const claude = agent({
       }
     }
 
-    log.info(`» effort: ${effort}`);
+    if (effort) log.info(`» effort: ${effort}`);
     log.debug(`» starting ${PRODUCT_NAME} (Claude Code): ${cliPath} ${baseArgs.join(" ")}`);
     log.debug(`» working directory: ${repoDir}`);
 

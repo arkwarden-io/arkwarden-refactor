@@ -408,10 +408,11 @@ describe("materializeVertexCredentials", () => {
 
 describe("gateway-only models on the managed route", () => {
   const GATEWAY_IDS = [...GATEWAY_ONLY_MODELS];
-  const mintOk = async () => ({
+  const mintOk = (model: string) => async () => ({
     ok: true as const,
     token: "tmpx_t",
     endpoint: "https://proxy",
+    model,
   });
 
   it("knows exactly the eight gateway-only ids", () => {
@@ -474,7 +475,7 @@ describe("gateway-only models on the managed route", () => {
         slug: id,
         mint: async ({ model }) => {
           seen.push(model);
-          return mintOk();
+          return mintOk(id)();
         },
       });
 
@@ -515,7 +516,7 @@ describe("gateway-only models on the managed route", () => {
       credential: "akw_x",
       resolveAgent,
       slug: "google/gemini-4-neon",
-      mint: mintOk,
+      mint: mintOk("google/gemini-4-neon"),
     });
     expect(resolveAgent({ model: "google/gemini-4-neon" }).name).toBe("claude");
     expect(resolveAgent({ model: "openai/gpt-6.3-astra" }).name).toBe("claude");

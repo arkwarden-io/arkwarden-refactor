@@ -98,6 +98,7 @@ const CLOUD_CODE_HEADLINES: Record<string, string> = {
   router_over_cap: "**The monthly managed-model spend cap has been reached.**",
   managed_models_frozen: "**Managed models are paused for this organisation.**",
   router_requires_upgrade: "**Your plan does not include this managed model.**",
+  model_not_in_zone: "**This model is not available in your organisation's inference zone.**",
 };
 
 /**
@@ -115,7 +116,7 @@ const CLOUD_CODE_HEADLINES: Record<string, string> = {
  * Branches:
  *   - a Cloud code from the proxy-token mint (`router_requires_card`,
  *     `prepaid_balance_empty`, `router_over_cap`, `managed_models_frozen`,
- *     `router_requires_upgrade`, or one we do not know yet) with a message:
+ *     `router_requires_upgrade`, `model_not_in_zone`, or one we do not know yet) with a message:
  *     the code's headline (or a neutral one) and the Cloud's message verbatim.
  *   - `router_keylimit_exhausted`: OpenRouter rejected mid-run because the
  *     per-run key budget was exhausted while the agent was working.
@@ -137,7 +138,10 @@ export function formatBillingErrorSummary(error: BillingError, owner: string): s
     ].join("\n");
   }
 
-  const cloudMessage = error.fromCloud ? cleanCloudMessage(error.message) : null;
+  // A zone refusal is not about money, so it must not fall through to the empty-balance copy when
+  // the Cloud sent no message of its own: the engine's sentence says what to do.
+  const cloudMessage =
+    error.fromCloud || error.code === "model_not_in_zone" ? cleanCloudMessage(error.message) : null;
   if (cloudMessage) {
     return [
       (error.code && CLOUD_CODE_HEADLINES[error.code]) ??
