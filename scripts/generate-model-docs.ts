@@ -113,6 +113,16 @@ export function renderModelDocs(): string {
   lines.push("whether the plan includes the model. With a provider key of your own these ids are");
   lines.push("not special: they are unknown slugs, as above.");
   lines.push("");
+  lines.push("The organisation's inference zone applies to them. An Admin chooses where the");
+  lines.push("organisation's managed inference runs (the EU by default, or the US, Australia or");
+  lines.push("Japan), and a model is served only where it is hosted. When the zone does not serve");
+  lines.push("the model you named, the run stops before any model call with `This model is not");
+  lines.push(
+    "available in your organisation's inference zone.` (code `model_not_in_zone`). It is not",
+  );
+  lines.push("moved to another model or zone: choose a model the zone serves, or ask an Admin to");
+  lines.push("change the zone.");
+  lines.push("");
   lines.push("The free fallback is on by itself only for a **public repository that is not");
   lines.push("connected to ArkWarden Cloud**. On a **private** repository (one whose");
   lines.push("visibility the event does not state counts as private), or one connected to");
@@ -134,6 +144,19 @@ export function renderModelDocs(): string {
     "  `CLAUDE_CODE_OAUTH_TOKEN`, or [workload identity federation](#keyless-anthropic-workload-identity-federation))",
   );
   lines.push("  run on the **Claude Code** harness.");
+  lines.push(
+    "- Every model on the managed route runs on the **Claude Code** harness, `openai/*` and",
+  );
+  lines.push(
+    "  `google/*` ones included: the managed gateway speaks the Anthropic Messages API. The model",
+  );
+  lines.push(
+    "  is named in full (`provider/model`) for the main agent, its subagents and the background",
+  );
+  lines.push(
+    "  model, and Claude-only request settings (effort, thinking, pre-release beta headers) are",
+  );
+  lines.push("  turned off for them.");
   lines.push("- Everything else runs on the **OpenCode** harness.");
   lines.push("- `ARKWARDEN_AGENT=claude|opencode` overrides the routing.");
   lines.push("");

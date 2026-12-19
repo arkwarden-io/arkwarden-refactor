@@ -45,6 +45,14 @@ Code harness and keep the full model id; the Cloud decides, when the run starts,
 whether the plan includes the model. With a provider key of your own these ids are
 not special: they are unknown slugs, as above.
 
+The organisation's inference zone applies to them. An Admin chooses where the
+organisation's managed inference runs (the EU by default, or the US, Australia or
+Japan), and a model is served only where it is hosted. When the zone does not serve
+the model you named, the run stops before any model call with `This model is not
+available in your organisation's inference zone.` (code `model_not_in_zone`). It is not
+moved to another model or zone: choose a model the zone serves, or ask an Admin to
+change the zone.
+
 The free fallback is on by itself only for a **public repository that is not
 connected to ArkWarden Cloud**. On a **private** repository (one whose
 visibility the event does not state counts as private), or one connected to
@@ -62,6 +70,11 @@ your choice and is not affected.
 - `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY`,
   `CLAUDE_CODE_OAUTH_TOKEN`, or [workload identity federation](#keyless-anthropic-workload-identity-federation))
   run on the **Claude Code** harness.
+- Every model on the managed route runs on the **Claude Code** harness, `openai/*` and
+  `google/*` ones included: the managed gateway speaks the Anthropic Messages API. The model
+  is named in full (`provider/model`) for the main agent, its subagents and the background
+  model, and Claude-only request settings (effort, thinking, pre-release beta headers) are
+  turned off for them.
 - Everything else runs on the **OpenCode** harness.
 - `ARKWARDEN_AGENT=claude|opencode` overrides the routing.
 
