@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.12](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.11...v0.2.12) (2026-12-19)
+
+
+### Bug Fixes
+
+* **eval:** create the results directory before writing the accuracy file ([#179](https://github.com/arkwarden-io/arkwarden-refactor/issues/179)) ([c89bb19](https://github.com/arkwarden-io/arkwarden-refactor/commit/c89bb199462dc3d2befe81fc21b99d73c9179b7084edacb5d4867ab58c77b09b))
+* **remediate:** give each dispatched concern a group and branch of its own ([#181](https://github.com/arkwarden-io/arkwarden-refactor/issues/181)) ([2e2dd7c](https://github.com/arkwarden-io/arkwarden-refactor/commit/2e2dd7cb1a13a2a0912e7bbab05519e77941fbc4fe46d5aec880ce5f77299948))
+
 ## [0.2.11](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.10...v0.2.11) (2026-12-18)
 
 
