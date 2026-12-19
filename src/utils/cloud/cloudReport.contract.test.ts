@@ -287,6 +287,11 @@ describe("report wire contract — emitted body", () => {
     }
   });
 
+  it("declares run.providers, which the Action sends when a lock file names providers", () => {
+    expect(contract.fields.run).toContain("providers");
+    expect(contract.fields.provider).toEqual(["source", "version"]);
+  });
+
   it("sends run dimensions the contract's enums and caps carry", () => {
     vi.stubEnv("RUNNER_ENVIRONMENT", "self-hosted");
     vi.stubEnv("RUNNER_OS", "x".repeat(100));

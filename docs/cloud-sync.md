@@ -28,6 +28,12 @@ Change one, change both:
   provider is the model id's prefix; the runner comes from `RUNNER_ENVIRONMENT` and `RUNNER_OS`. A
   dimension the run does not know is left out, never sent as null or empty. The Cloud's run
   columns for them follow the package (Cloud → package → Action).
+- `run.providers` — `{ source, version }` per provider the checkout uses — is read from the
+  `.terraform.lock.hcl` files under the working directory by `src/utils/cloud/runProviders.ts`
+  (the version `init` locked, not a `required_providers` constraint; the source as the lock file
+  writes it) and checked by `sanitizeRunProviders` from `@arkwarden/report-contract/contract`,
+  which caps the list. The walk skips `.terraform` and `node_modules` and follows no link; a
+  missing or malformed lock file leaves the field out and never fails the run.
 - `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
   `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
   `src/application/api/report-ingest-core.ts`. A review report is PR-scoped and carries
