@@ -57,7 +57,7 @@ export interface RoutedRunModel {
 
 /**
  * Resolve the model + auth for this run in one call: the BYOK gate (resolve
- * slug → pick harness → free-fallback decision), the managed EU Bedrock proxy
+ * slug → pick harness → free-fallback decision), the managed EU proxy
  * overlay (a no-op unless PAYG with no BYO key), the env patch the routing
  * needs, and the api-key validation the gate asks for. Throws the actionable
  * authorized-model list on an unavailable model, a `BillingError` when the

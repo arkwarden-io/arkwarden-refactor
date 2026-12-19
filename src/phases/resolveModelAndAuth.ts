@@ -14,7 +14,7 @@ import type { ResolvedPayload } from "#app/utils/config/payload";
  * materialize the credentials that decision needs.
  *
  * One call to {@link resolveRunModel} carries the whole routing pipeline (BYOK
- * gate → managed EU Bedrock proxy overlay → env patch → api-key validation) and
+ * gate → managed EU proxy overlay → env patch → api-key validation) and
  * may throw a `BillingError` before any agent runs; this phase adds the
  * run-scoped bookkeeping around it: surfacing the routing warnings, recording a
  * free-model fallback on the tool state so the report can say so, materializing
@@ -48,7 +48,7 @@ export async function resolveModelAndAuth(params: {
 }): Promise<RoutedModel> {
   const { payload, runContext, toolState } = params;
 
-  // Resolve the model + auth in one call: BYOK gate → managed EU Bedrock proxy
+  // Resolve the model + auth in one call: BYOK gate → managed EU proxy
   // overlay → env patch → api-key validation. Surfaces a BillingError if the org
   // has no payment method; keeps the free fallback if the proxy isn't live.
   const routed = await resolveRunModel({

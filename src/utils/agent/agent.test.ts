@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAgent, resolveModel, resolveModelWithGating } from "#app/utils/agent/agent";
 import { FREE_FALLBACK_SLUG } from "#app/utils/agent/byokFallback";
+import { GATEWAY_ONLY_MODELS } from "#app/utils/agent/gatewayModels";
+import {
+  applyManagedProxy,
+  hasManagedProxySession,
+  resetManagedProxySession,
+} from "#app/utils/agent/proxyModel";
 import { cleanupVertexCredentials, materializeVertexCredentials } from "#app/utils/agent/vertex";
 
 const savedEnv = { ...process.env };
@@ -40,6 +46,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env = { ...savedEnv };
+  resetManagedProxySession();
 });
 
 describe("resolveAgent", () => {
@@ -397,4 +404,127 @@ describe("materializeVertexCredentials", () => {
       }
     },
   );
+});
+
+describe("gateway-only models on the managed route", () => {
+  const GATEWAY_IDS = [...GATEWAY_ONLY_MODELS];
+  const mintOk = (model: string) => async () => ({
+    ok: true as const,
+    token: "tmpx_t",
+    endpoint: "https://proxy",
+    model,
+  });
+
+  it("knows exactly the eight gateway-only ids", () => {
+    expect(GATEWAY_IDS.sort()).toEqual(
+      [
+        "google/gemini-4-argon",
+        "google/gemini-4-carbon",
+        "google/gemini-4-hydrogen",
+        "google/gemini-4-neon",
+        "google/gemini-4-neon-fast",
+        "openai/gpt-6.1-terra",
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.3-astra",
+      ].sort(),
+    );
+  });
+
+  it.each(GATEWAY_IDS)("%s: the raw id is accepted when no provider key is present", (id) => {
+    expect(resolveModel({ slug: id })).toBe(id);
+  });
+
+  it.each(GATEWAY_IDS)("%s: with a provider key (BYOK) it is an unknown slug, as before", (id) => {
+    process.env.OPENAI_API_KEY = "sk-test";
+    process.env.GEMINI_API_KEY = "g-test";
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "g-test";
+    expect(resolveModel({ slug: id })).toBeUndefined();
+  });
+
+  it("an id near the list (a typo) is still an unknown slug", () => {
+    expect(resolveModel({ slug: "openai/gpt-6.3-astra-x" })).toBeUndefined();
+  });
+
+  it("the gate falls back from the raw id, which is what lets the managed route engage", () => {
+    const gate = resolveModelWithGating({ slug: "openai/gpt-6.3-astra", authorized: new Set() });
+    expect(gate.fallback).toEqual({ from: "openai/gpt-6.3-astra", to: FREE_FALLBACK_SLUG });
+  });
+
+  it("BYOK run: the gate result is the auto-select it was, with no throw and no fallback", () => {
+    process.env.OPENAI_API_KEY = "sk-test";
+    const gate = resolveModelWithGating({ slug: "openai/gpt-6.3-astra", authorized: new Set() });
+    expect(gate.model).toBeUndefined();
+    expect(gate.fallback).toBeUndefined();
+    expect(gate.validate).toBe(true);
+    expect(gate.agent.name).toBe("opencode");
+  });
+
+  it.each(GATEWAY_IDS)(
+    "%s: a PAYG mint keeps the full id and runs on the claude harness",
+    async (id) => {
+      const seen: (string | undefined)[] = [];
+      const gate = resolveModelWithGating({ slug: id, authorized: new Set() });
+      // the gate itself still sees opencode: that is what makes it fall back
+      expect(gate.agent.name).toBe("opencode");
+
+      const out = await applyManagedProxy({
+        gate,
+        plan: "payg",
+        credential: "akw_x",
+        resolveAgent,
+        slug: id,
+        mint: async ({ model }) => {
+          seen.push(model);
+          return mintOk(id)();
+        },
+      });
+
+      expect(seen).toEqual([id]);
+      expect(out.model).toBe(id);
+      expect(out.effectiveSlug).toBe(id);
+      expect(out.agent.name).toBe("claude");
+      expect(out.envToApply).toEqual({
+        ANTHROPIC_BASE_URL: "https://proxy",
+        ANTHROPIC_AUTH_TOKEN: "tmpx_t",
+      });
+      expect(out.warnings[0]).toContain("managed EU proxy");
+      expect(out.warnings[0]).not.toContain("Bedrock");
+    },
+  );
+
+  it("a refused mint (the plan does not include the model) throws, never runs elsewhere", async () => {
+    const gate = resolveModelWithGating({ slug: "openai/gpt-6.2-sol", authorized: new Set() });
+    await expect(
+      applyManagedProxy({
+        gate,
+        plan: "payg",
+        credential: "akw_x",
+        resolveAgent,
+        slug: "openai/gpt-6.2-sol",
+        mint: async () => ({ ok: false as const, reason: "requires_upgrade" as const }),
+      }),
+    ).rejects.toThrow("openai/gpt-6.2-sol");
+    expect(hasManagedProxySession()).toBe(false);
+  });
+
+  it("resolveAgent picks claude whatever the model once the managed route is engaged", async () => {
+    expect(resolveAgent({ model: "google/gemini-4-neon" }).name).toBe("opencode");
+    const gate = resolveModelWithGating({ slug: "google/gemini-4-neon", authorized: new Set() });
+    await applyManagedProxy({
+      gate,
+      plan: "payg",
+      credential: "akw_x",
+      resolveAgent,
+      slug: "google/gemini-4-neon",
+      mint: mintOk("google/gemini-4-neon"),
+    });
+    expect(resolveAgent({ model: "google/gemini-4-neon" }).name).toBe("claude");
+    expect(resolveAgent({ model: "openai/gpt-6.3-astra" }).name).toBe("claude");
+  });
+
+  it("without a managed session the harness choice is unchanged (BYOK openai stays opencode)", () => {
+    process.env.OPENAI_API_KEY = "sk-test";
+    expect(resolveAgent({ model: "openai/gpt-6.3-astra" }).name).toBe("opencode");
+    expect(hasManagedProxySession()).toBe(false);
+  });
 });
