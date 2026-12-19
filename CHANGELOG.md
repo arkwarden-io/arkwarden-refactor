@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.13](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.12...v0.2.13) (2026-12-19)
+
+
+### Features
+
+* **models:** let Business and Enterprise runs use gateway-only models on the managed route ([#182](https://github.com/arkwarden-io/arkwarden-refactor/issues/182)) ([0dee590](https://github.com/arkwarden-io/arkwarden-refactor/commit/0dee5903217eed47b22b6ad6c6cde1d5578a9ff4bce69e858a75e2d9e25fa156))
+* **report:** report the provider versions locked in the repository's .terraform.lock.hcl files ([#186](https://github.com/arkwarden-io/arkwarden-refactor/issues/186)) ([ef2897d](https://github.com/arkwarden-io/arkwarden-refactor/commit/ef2897d61b19aef8a858f5585a3ff1084dffcaf07a36640f94e33956d0a64563))
+* **report:** send the Action version, harness, model source and provider, and runner with each run ([#183](https://github.com/arkwarden-io/arkwarden-refactor/issues/183)) ([7fc38fd](https://github.com/arkwarden-io/arkwarden-refactor/commit/7fc38fd5faa76027e908fff43fd2081fe3baae48d81b7be059dd2e2e84e75c7e))
+
+
+### Build & Dependencies
+
+* **deps:** resolve GPT Astra and GPT Sol to GPT-6.3 Astra and GPT-6.2 Sol with @arkwarden/models 0.2.5 ([#185](https://github.com/arkwarden-io/arkwarden-refactor/issues/185)) ([7bd9786](https://github.com/arkwarden-io/arkwarden-refactor/commit/7bd97860f06502f8eecf2f212c24e0b9afd00aaae6c9746086c6be6570a0b4dc))
+
 ## [0.2.12](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.11...v0.2.12) (2026-12-19)
 
 
