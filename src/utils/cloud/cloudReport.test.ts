@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import * as core from "@actions/core";
 import { ENGINE_CROSSWALK_VERSION } from "@arkwarden/crosswalk/mapping";
@@ -242,6 +245,35 @@ describe("buildReportBody", () => {
       expect(body.run, key).not.toHaveProperty(key);
     }
     expect(JSON.parse(JSON.stringify(body)).run.action_version).toBe(packageJson.version);
+  });
+
+  it("reports the provider versions locked in the checkout", () => {
+    const dir = mkdtempSync(join(tmpdir(), "report-providers-"));
+    try {
+      writeFileSync(
+        join(dir, ".terraform.lock.hcl"),
+        'provider "registry.terraform.io/hashicorp/aws" {\n  version = "6.74.0"\n  constraints = "~> 6.0"\n}\n',
+      );
+      vi.spyOn(process, "cwd").mockReturnValue(dir);
+      const expected = [{ source: "registry.terraform.io/hashicorp/aws", version: "6.74.0" }];
+      const full = buildReportBody(toolState({ lastScanConcerns: [concern()] }));
+      expect(full.run.providers).toEqual(expected);
+    } finally {
+      vi.restoreAllMocks();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves providers out of the run when the checkout locks none", () => {
+    const dir = mkdtempSync(join(tmpdir(), "report-providers-"));
+    try {
+      vi.spyOn(process, "cwd").mockReturnValue(dir);
+      const body = buildReportBody(toolState({ lastScanConcerns: [concern()] }));
+      expect(body.run).not.toHaveProperty("providers");
+    } finally {
+      vi.restoreAllMocks();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("drops a URL-only remediation_hint (keeping it as doc_url) but preserves a text hint", () => {
@@ -1088,6 +1120,25 @@ describe("review runs — PR-scoped report", () => {
       runner_kind: "self-hosted",
       runner_os: "Windows",
     });
+  });
+
+  it("reports the locked provider versions on a review report too", () => {
+    const dir = mkdtempSync(join(tmpdir(), "report-providers-"));
+    try {
+      writeFileSync(
+        join(dir, ".terraform.lock.hcl"),
+        'provider "registry.terraform.io/hashicorp/azurerm" {\n  version = "5.15.0"\n}\n',
+      );
+      vi.spyOn(process, "cwd").mockReturnValue(dir);
+      const block = buildReviewBlock(reviewState());
+      const body = buildReviewReportBody(block as NonNullable<typeof block>, undefined);
+      expect(body.run.providers).toEqual([
+        { source: "registry.terraform.io/hashicorp/azurerm", version: "5.15.0" },
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("names the model on a review report, and posts it on the wire", async () => {

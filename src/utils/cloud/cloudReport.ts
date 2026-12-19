@@ -3,7 +3,7 @@ import { gzipSync } from "node:zlib";
 import { errorMessage } from "@arkwarden/core/errors";
 import { isTransientServerError, parseRetryAfter, retry } from "@arkwarden/core/retry";
 import { ENGINE_CROSSWALK_VERSION } from "@arkwarden/crosswalk/mapping";
-import type { ReviewBlock } from "@arkwarden/report-contract/contract";
+import type { ReviewBlock, RunProvider } from "@arkwarden/report-contract/contract";
 import type {
   Posture as CloudPosture,
   EquivalenceVerdict as RefactorVerdict,
@@ -33,6 +33,7 @@ import {
   cloudRefFields,
 } from "#app/utils/cloud/cloudFindings";
 import { runDimensionsOf } from "#app/utils/cloud/runDimensions";
+import { runProvidersOf } from "#app/utils/cloud/runProviders";
 import { mintOidcToken } from "#app/utils/github/github";
 import { runnerEnv } from "#app/utils/processEnv";
 
@@ -545,6 +546,7 @@ export function buildReportBody(toolState: ToolState) {
       trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
       model: runModelOf(toolState.model),
       ...runDimensionsOf(toolState),
+      ...providersField(),
       status: "success" as const,
       // The engine crosswalk revision each finding's `compliance[]` was computed
       // against — stamped so a historical run's verdicts stay reproducible after
@@ -557,6 +559,16 @@ export function buildReportBody(toolState: ToolState) {
       ...(prNumber === undefined && branchGate ? { review: branchGate } : {}),
     },
   };
+}
+
+/**
+ * `run.providers`: the provider versions locked in the checkout's `.terraform.lock.hcl` files,
+ * present only when there are some (an absent field reads as "not known", an empty list would read
+ * as "none used").
+ */
+function providersField(): { providers?: RunProvider[] } {
+  const providers = runProvidersOf(process.cwd());
+  return providers ? { providers } : {};
 }
 
 /**
@@ -582,6 +594,7 @@ export function buildReviewReportBody(
       trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
       model: runModelOf(model),
       ...runDimensionsOf({ ...state, model }),
+      ...providersField(),
       status: "success" as const,
       engine_crosswalk_version: ENGINE_CROSSWALK_VERSION,
       review,
