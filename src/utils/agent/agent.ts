@@ -8,12 +8,14 @@ import {
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
 } from "@arkwarden/models/catalog";
+import type { ModelSource } from "@arkwarden/report-contract/enums";
 import type { Agent } from "#app/agents/index";
 import { agents } from "#app/agents/index";
 import { DOC_LINKS } from "#app/brand";
 import { BYOK_SLUG_MARKER } from "#app/utils/agent/apiKeys";
 import {
   buildUnavailableModelError,
+  FREE_FALLBACK_SLUG,
   hasProviderKeyForModel,
   selectFallbackModelIfNeeded,
 } from "#app/utils/agent/byokFallback";
@@ -241,6 +243,8 @@ export interface ModelGateResult {
   warnings: string[];
   /** whether the caller should still run `validateAgentApiKey` */
   validate: boolean;
+  /** whose credential serves the model; absent when no model is named or the run chose the free model */
+  modelSource?: ModelSource;
 }
 
 export function resolveModelWithGating(input: {
@@ -276,6 +280,7 @@ export function resolveModelWithGating(input: {
         `» fell back from ${decision.from} to ${decision.to} — no provider key present in runner env. add a provider key in repo secrets to use ${decision.from} instead.`,
       ],
       validate: false,
+      modelSource: "free_fallback",
     };
   }
 
@@ -285,5 +290,9 @@ export function resolveModelWithGating(input: {
     agent: initialAgent,
     warnings: [],
     validate: true,
+    // The user's own key serves any model the run named but the free one, which needs none.
+    ...(initialModel && initialModel !== FREE_FALLBACK_SLUG
+      ? { modelSource: "own_key" as const }
+      : {}),
   };
 }

@@ -461,6 +461,7 @@ export async function applyManagedProxy(input: {
       agent: input.resolveAgent({ model }),
       warnings: [`» routing ${model} through the managed EU proxy (no BYO key on a PAYG plan)`],
       validate: false,
+      modelSource: "managed",
       envToApply: managedProxyEnv(result.token, result.endpoint),
     };
   }

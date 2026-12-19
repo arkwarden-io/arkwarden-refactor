@@ -32,6 +32,7 @@ import {
   cloudOnlyFindings,
   cloudRefFields,
 } from "#app/utils/cloud/cloudFindings";
+import { runDimensionsOf } from "#app/utils/cloud/runDimensions";
 import { mintOidcToken } from "#app/utils/github/github";
 import { runnerEnv } from "#app/utils/processEnv";
 
@@ -543,6 +544,7 @@ export function buildReportBody(toolState: ToolState) {
       pr_number: prNumber,
       trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
       model: runModelOf(toolState.model),
+      ...runDimensionsOf(toolState),
       status: "success" as const,
       // The engine crosswalk revision each finding's `compliance[]` was computed
       // against — stamped so a historical run's verdicts stay reproducible after
@@ -563,7 +565,11 @@ export function buildReportBody(toolState: ToolState) {
  * and must not replace the repository's snapshot or posture with it. The mode
  * is named explicitly: any other mode takes the Cloud's full repository path.
  */
-export function buildReviewReportBody(review: ReviewBlock, model?: string) {
+export function buildReviewReportBody(
+  review: ReviewBlock,
+  model?: string,
+  state?: Pick<ToolState, "harness" | "modelSource">,
+) {
   const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   return {
     commit_sha: runnerEnv.GITHUB_SHA || undefined,
@@ -575,6 +581,7 @@ export function buildReviewReportBody(review: ReviewBlock, model?: string) {
       pr_number: pullRequestNumber(runnerEnv.GITHUB_REF),
       trigger: runnerEnv.GITHUB_EVENT_NAME || undefined,
       model: runModelOf(model),
+      ...runDimensionsOf({ ...state, model }),
       status: "success" as const,
       engine_crosswalk_version: ENGINE_CROSSWALK_VERSION,
       review,
@@ -642,7 +649,7 @@ export async function reportToCloud(input: {
     // Inside the try: a throw here (e.g. malformed concern) must surface as a
     // visible warning, not unwind into finalizeSuccessRun's catch and vanish.
     const body = review
-      ? buildReviewReportBody(review, input.toolState.model)
+      ? buildReviewReportBody(review, input.toolState.model, input.toolState)
       : buildReportBody(input.toolState);
 
     // One key for this report, generated ONCE and resent on every attempt — that

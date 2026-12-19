@@ -245,6 +245,8 @@ describe("report wire contract — emitted body", () => {
         selectedMode: "Remediate",
         remediationPrsOpened: 1,
         model: "anthropic/claude-opus-5-5",
+        harness: "claude",
+        modelSource: "managed",
       }),
     );
   }
@@ -266,6 +268,43 @@ describe("report wire contract — emitted body", () => {
   it("emits the model the run resolved, which the contract declares", () => {
     expect(contract.fields.run).toContain("model");
     expect(widestBody().run.model).toBe("anthropic/claude-opus-5-5");
+  });
+
+  it("declares the run dimensions the Action sends, and sends each of them", () => {
+    vi.stubEnv("RUNNER_ENVIRONMENT", "github-hosted");
+    vi.stubEnv("RUNNER_OS", "Linux");
+    const run = widestBody().run;
+    for (const key of [
+      "action_version",
+      "harness",
+      "model_source",
+      "model_provider",
+      "runner_kind",
+      "runner_os",
+    ]) {
+      expect(contract.fields.run, key).toContain(key);
+      expect(run, key).toHaveProperty(key);
+    }
+  });
+
+  it("sends run dimensions the contract's enums and caps carry", () => {
+    vi.stubEnv("RUNNER_ENVIRONMENT", "self-hosted");
+    vi.stubEnv("RUNNER_OS", "x".repeat(100));
+    const huge = buildReportBody(
+      toolState({
+        lastScanConcerns: [concern()],
+        model: `${"p".repeat(200)}/model`,
+        harness: "opencode",
+        modelSource: "free_fallback",
+      }),
+    ).run;
+    expect(contract.enums.model_source).toContain(huge.model_source);
+    expect(contract.enums.runner_kind).toContain(huge.runner_kind);
+    expect(huge.model_provider?.length).toBe(contract.limits.run_model_provider);
+    expect(huge.runner_os?.length).toBe(contract.limits.run_runner_os);
+    expect(huge.action_version?.length).toBeLessThanOrEqual(
+      Number(contract.limits.run_action_version),
+    );
   });
 
   it("caps the run model at the contract limit, in the full report and the review report", () => {

@@ -31,6 +31,7 @@ function fallbackGate(): ModelGateResult {
     fallback: { from: "anthropic/claude-sonnet", to: "opencode/big-pickle" },
     warnings: ["» fell back …"],
     validate: false,
+    modelSource: "free_fallback",
   };
 }
 
@@ -208,6 +209,7 @@ describe("applyManagedProxy", () => {
     expect(out.model).toBe("anthropic/claude-sonnet");
     expect(out.fallback).toBeUndefined();
     expect(out.validate).toBe(false);
+    expect(out.modelSource).toBe("managed");
     // The env patch is RETURNED, not applied as a hidden side effect.
     expect(out.envToApply).toEqual({
       ANTHROPIC_BASE_URL: "https://proxy",
@@ -322,6 +324,7 @@ describe("applyManagedProxy", () => {
         mint: mintWith({ ok: false, reason: reason as keyof typeof notes }),
       });
       expect(out.model).toBe("opencode/big-pickle");
+      expect(out.modelSource).toBe("free_fallback");
       expect(out.envToApply).toBeUndefined();
       expect(out.warnings.some((w) => note.test(w))).toBe(true);
       expect(out.warnings.some((w) => w.includes(reason))).toBe(false);

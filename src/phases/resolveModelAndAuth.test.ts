@@ -55,6 +55,44 @@ beforeEach(() => {
   });
 });
 
+describe("resolveModelAndAuth — the run dimensions it records", () => {
+  it("records the harness that was routed and the source of the model", async () => {
+    vi.mocked(resolveRunModel).mockResolvedValue({
+      model: "anthropic/claude-opus-5-5",
+      effectiveSlug: "anthropic/claude-opus-5-5",
+      agent: claudeAgent,
+      warnings: [],
+      modelSource: "managed",
+    });
+    const params = makeParams();
+    await resolveModelAndAuth(params);
+    expect(params.toolState.harness).toBe("claude");
+    expect(params.toolState.modelSource).toBe("managed");
+  });
+
+  it("records the free fallback as the source when the route fell back", async () => {
+    vi.mocked(resolveRunModel).mockResolvedValue({
+      model: "opencode/big-pickle",
+      effectiveSlug: "opencode/big-pickle",
+      agent: fakeAgent,
+      warnings: [],
+      fallback: { from: "anthropic/claude-sonnet", to: "opencode/big-pickle" },
+      modelSource: "free_fallback",
+    });
+    const params = makeParams();
+    await resolveModelAndAuth(params);
+    expect(params.toolState.harness).toBe("opencode");
+    expect(params.toolState.modelSource).toBe("free_fallback");
+  });
+
+  it("leaves the source unset when the route names none", async () => {
+    const params = makeParams();
+    await resolveModelAndAuth(params);
+    expect(params.toolState.harness).toBe("opencode");
+    expect(params.toolState.modelSource).toBeUndefined();
+  });
+});
+
 describe("resolveModelAndAuth", () => {
   const freeFallback = {
     model: "free-model",

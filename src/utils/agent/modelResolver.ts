@@ -1,3 +1,4 @@
+import type { ModelSource } from "@arkwarden/report-contract/enums";
 import type { Agent } from "#app/agents/index";
 import { resolveAgent, resolveModelWithGating } from "#app/utils/agent/agent";
 import { validateAgentApiKey } from "#app/utils/agent/apiKeys";
@@ -53,6 +54,8 @@ export interface RoutedRunModel {
   fallback?: { from: string; to: string };
   /** operator warnings for the caller to log */
   warnings: string[];
+  /** whose credential serves the model; absent when no model is named or the run chose the free model */
+  modelSource?: ModelSource;
 }
 
 /**
@@ -101,5 +104,6 @@ export async function resolveRunModel(input: {
     agent: routed.agent,
     warnings: routed.warnings,
     ...(routed.fallback ? { fallback: routed.fallback } : {}),
+    ...(routed.modelSource ? { modelSource: routed.modelSource } : {}),
   };
 }

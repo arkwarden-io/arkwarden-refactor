@@ -5,7 +5,9 @@ import {
   parseProgressComment,
 } from "@arkwarden/ci/progressComment";
 import type { AgentUsage } from "@arkwarden/models/usage";
+import type { ModelSource } from "@arkwarden/report-contract/enums";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import type { AgentId } from "#app/external";
 import type { FindingDisclosure } from "#app/host/visibility";
 import type { PushConfirmation } from "#app/mcp/pushConfirmation";
 import type { StagedReview } from "#app/mcp/review";
@@ -286,6 +288,14 @@ export interface ToolState {
   // post-run resume or a transient-provider retry is the same run's cost.
   dispatchMetrics: DispatchRecorder;
   model?: string | undefined;
+  // which agent harness ran the run, recorded where the model is routed. Unset on a run that
+  // never reached the model (a model-free review), which the report leaves out.
+  harness?: AgentId | undefined;
+  // whose credential served the model, recorded where the model is routed: a managed proxy token
+  // (`managed`), the user's own provider key (`own_key`), or the free model the managed or BYOK
+  // route fell back to (`free_fallback`). Unset when the run named no model or chose the free
+  // model itself, which the report leaves out rather than guess.
+  modelSource?: ModelSource | undefined;
   // set by main.ts when the BYOK fallback engaged (configured model needed
   // a provider key the runner didn't have). carried into PR-comment footers
   // so users can see "Using <free model> (credentials for <configured> not

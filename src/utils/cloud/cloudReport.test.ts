@@ -18,6 +18,7 @@ import {
   pullRequestNumber,
   reportToCloud,
 } from "#app/utils/cloud/cloudReport";
+import packageJson from "#package.json" with { type: "json" };
 
 // a refactor proof is bound to the tree it compared; the report reads it against the tree on disk
 vi.mock("#app/mcp/terraform/treeFingerprint", async (importOriginal) => ({
@@ -210,6 +211,37 @@ describe("buildReportBody", () => {
       const body = buildReportBody(toolState({ lastScanConcerns: [concern()], model }));
       expect(body.run.model).toBeUndefined();
     }
+  });
+
+  it("reports the Action version, harness, model source and provider, and runner", () => {
+    vi.stubEnv("RUNNER_ENVIRONMENT", "github-hosted");
+    vi.stubEnv("RUNNER_OS", "Linux");
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [concern()],
+        model: "openai/gpt-6.3-astra",
+        harness: "opencode",
+        modelSource: "managed",
+      }),
+    );
+    expect(body.run).toMatchObject({
+      action_version: packageJson.version,
+      harness: "opencode",
+      model_source: "managed",
+      model_provider: "openai",
+      runner_kind: "github-hosted",
+      runner_os: "Linux",
+    });
+  });
+
+  it("leaves out a run dimension that is not known, and never sends it as null or empty", () => {
+    vi.stubEnv("RUNNER_ENVIRONMENT", "");
+    vi.stubEnv("RUNNER_OS", "");
+    const body = buildReportBody(toolState({ lastScanConcerns: [concern()] }));
+    for (const key of ["harness", "model_source", "model_provider", "runner_kind", "runner_os"]) {
+      expect(body.run, key).not.toHaveProperty(key);
+    }
+    expect(JSON.parse(JSON.stringify(body)).run.action_version).toBe(packageJson.version);
   });
 
   it("drops a URL-only remediation_hint (keeping it as doc_url) but preserves a text hint", () => {
@@ -1037,6 +1069,25 @@ describe("review runs — PR-scoped report", () => {
     expect(body).not.toHaveProperty("posture");
     expect(body.run).toMatchObject({ mode: "terraformcodereview", pr_number: 42, review: block });
     expect(body.run.model).toBeUndefined();
+  });
+
+  it("states the run dimensions on a review report too", () => {
+    vi.stubEnv("GITHUB_REF", "refs/pull/42/merge");
+    vi.stubEnv("RUNNER_ENVIRONMENT", "self-hosted");
+    vi.stubEnv("RUNNER_OS", "Windows");
+    const block = buildReviewBlock(reviewState());
+    const body = buildReviewReportBody(block as NonNullable<typeof block>, "google/gemini-4-neon", {
+      harness: "claude",
+      modelSource: "own_key",
+    });
+    expect(body.run).toMatchObject({
+      action_version: packageJson.version,
+      harness: "claude-code",
+      model_source: "own_key",
+      model_provider: "google",
+      runner_kind: "self-hosted",
+      runner_os: "Windows",
+    });
   });
 
   it("names the model on a review report, and posts it on the wire", async () => {
