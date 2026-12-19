@@ -307,6 +307,19 @@ describe("resolveTokens with acquired installation tokens", () => {
     await ref[Symbol.asyncDispose]();
   });
 
+  it("surfaces a refused write grant instead of blaming the statuses permission", async () => {
+    const token = await loadToken();
+    const refused = Object.assign(
+      new Error("write_permissions_not_allowed_for_event: Cloud will not mint a write token"),
+      { name: "TokenExchangeError", status: 403 },
+    );
+    acquireNewTokenMock.mockResolvedValueOnce("git-token").mockRejectedValueOnce(refused);
+
+    await expect(token.resolveTokens({ push: "enabled" })).rejects.toBe(refused);
+    // no second mint without statuses: it would be refused the same way
+    expect(acquireNewTokenMock).toHaveBeenCalledTimes(2);
+  });
+
   it("does not retry a token exchange that failed for another reason", async () => {
     const token = await loadToken();
     acquireNewTokenMock
