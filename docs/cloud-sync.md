@@ -19,6 +19,15 @@ Change one, change both:
   → Action. The Action no longer forks `capWire`: `cloudReport.ts` imports it (and
   `WIRE_LIMITS`) from `@arkwarden/report-contract/limits`, which carries the `…`
   marker.
+- The run dimensions on `run` — `action_version`, `harness`, `model_source`, `model_provider`,
+  `runner_kind`, `runner_os` — are built in `src/utils/cloud/runDimensions.ts` and stamped by
+  both `buildReportBody` and `buildReviewReportBody`. The version is this package's own; the harness
+  (`claude-code` or `opencode`) and the model source (`managed` for a managed proxy token, `own_key`
+  for the user's own provider key, `free_fallback` when the route fell back to the free model) are
+  recorded on `toolState` where the model is routed (`src/phases/resolveModelAndAuth.ts`); the
+  provider is the model id's prefix; the runner comes from `RUNNER_ENVIRONMENT` and `RUNNER_OS`. A
+  dimension the run does not know is left out, never sent as null or empty. The Cloud's run
+  columns for them follow the package (Cloud → package → Action).
 - `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
   `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
   `src/application/api/report-ingest-core.ts`. A review report is PR-scoped and carries
