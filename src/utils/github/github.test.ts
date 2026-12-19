@@ -250,6 +250,44 @@ describe("acquireNewToken — OIDC path", () => {
     );
   });
 
+  it("explains a refused write grant, naming the cause and the fix and keeping the code", async () => {
+    stubOidcEnv();
+    vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
+    vi.stubEnv("GITHUB_EVENT_NAME", "pull_request");
+    apiFetchMock.mockResolvedValue(
+      jsonResponse({ error: "write_permissions_not_allowed_for_event" }, { status: 403 }),
+    );
+
+    const error = await acquireNewToken({ permissions: { contents: "write" } }).catch(
+      (e: unknown) => e as Error,
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toContain("write_permissions_not_allowed_for_event");
+    expect(message).toContain("`pull_request`");
+    expect(message).toContain("contents: write");
+    expect(message).toContain("claim:<id>");
+    expect(message).toContain("examples/terraform-code-review-cloud.yml");
+    expect(message).toContain("GH_TOKEN");
+    expect((error as { status?: number }).status).toBe(403);
+    // a refusal by design is not retried
+    expect(retryState.lastOptions?.shouldRetry?.(error)).toBe(false);
+  });
+
+  it("words the refusal without an event when the runner names none", async () => {
+    stubOidcEnv();
+    vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
+    vi.stubEnv("GITHUB_EVENT_NAME", "");
+    apiFetchMock.mockResolvedValue(
+      jsonResponse({ error: "write_permissions_not_allowed_for_event" }, { status: 403 }),
+    );
+
+    await expect(acquireNewToken()).rejects.toThrow(
+      /^write_permissions_not_allowed_for_event: .* for this event/s,
+    );
+  });
+
   it("surfaces the server-provided error message on a non-2xx response", async () => {
     stubOidcEnv();
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");

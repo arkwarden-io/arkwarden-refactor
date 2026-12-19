@@ -134,7 +134,10 @@ ArkWarden needs a GitHub token to push and open PRs. There are two ways to give 
 2. **The ArkWarden GitHub App, with `id-token: write`.** Install the App, add `id-token: write` to the
    job's `permissions:` and leave `GH_TOKEN` unset. The run sends a GitHub OIDC token to `arkwarden.io`
    and gets a short-lived App installation token back. No secret is stored. If you do neither, the run
-   stops with ``missing `permissions: id-token: write` on the ArkWarden workflow job``.
+   stops with ``missing `permissions: id-token: write` on the ArkWarden workflow job``. On a `pull_request`
+   event Cloud gives no `contents: write` token to a job that also holds `id-token: write`, so a run on
+   `pull_request` needs the two-job `claim:` form in
+   [`examples/terraform-code-review-cloud.yml`](examples/terraform-code-review-cloud.yml) (or `GH_TOKEN`).
 
 ### Turn on tflint
 

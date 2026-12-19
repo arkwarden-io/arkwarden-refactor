@@ -11,6 +11,7 @@ import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { cloudOidcAudience } from "#app/utils/cloud/apiUrl";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
+import { WRITE_PERMISSIONS_REFUSED_CODE } from "#app/utils/github/writeRefusal";
 import { heldOidcCreds, type OidcCreds } from "#app/utils/oidcHandoff";
 import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
@@ -187,6 +188,25 @@ class TokenExchangeError extends Error {
   }
 }
 
+/** the refusal said in terms of what happened and what to change, keeping the code for support and search. */
+function writePermissionsRefusedMessage(): string {
+  const event = runnerEnv.GITHUB_EVENT_NAME;
+  return (
+    `${WRITE_PERMISSIONS_REFUSED_CODE}: ${PRODUCT_NAME} Cloud will not mint a GitHub App installation token with write ` +
+    `permissions (\`contents: write\`) for ${event ? `a \`${event}\`` : "this"} event, because anyone who can ` +
+    "trigger it could otherwise push code with that token.\n" +
+    "\n" +
+    "to fix this, use one of:\n" +
+    "  - the split-job form: an `identity` job that holds `id-token: write`, and a job that runs " +
+    `${PRODUCT_NAME} with \`api_token: claim:<id>\` and acts as the workflow's GITHUB_TOKEN ` +
+    "(see examples/terraform-code-review-cloud.yml). a single job with `id-token: write` " +
+    "does not work on this event.\n" +
+    "  - a GitHub token of your own: set `GH_TOKEN` (for a review, `contents: read` and " +
+    "`pull-requests: write` is enough).\n" +
+    "  - run the write-capable job on `push` or `workflow_dispatch` events instead."
+  );
+}
+
 async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
   const oidcToken = opts?.oidc
     ? await fetchOidcIdToken(opts.oidc, cloudOidcAudience())
@@ -225,8 +245,10 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
       }
       throw new TokenExchangeError(
         tokenResponse.status,
-        serverMessage ??
-          `Token exchange failed: ${tokenResponse.status} ${tokenResponse.statusText}`,
+        serverMessage === WRITE_PERMISSIONS_REFUSED_CODE
+          ? writePermissionsRefusedMessage()
+          : (serverMessage ??
+              `Token exchange failed: ${tokenResponse.status} ${tokenResponse.statusText}`),
       );
     }
 
