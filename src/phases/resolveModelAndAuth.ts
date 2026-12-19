@@ -93,6 +93,9 @@ export async function resolveModelAndAuth(params: {
   // surface the effective model in comment/review footers. payload.model is
   // just the stored slug (often undefined when the agent auto-selects).
   toolState.model = resolvedModel ?? effectiveSlug;
+  // the harness and whose credential serves the model, for the Cloud report
+  toolState.harness = routed.agent.name;
+  toolState.modelSource = routed.modelSource;
 
   return { agent: routed.agent, resolvedModel, effectiveSlug, vertexCredentials };
 }

@@ -334,6 +334,19 @@ describe("resolveModelWithGating", () => {
     expect(gate.model).toBe("openai/gpt-6-sol");
     expect(gate.validate).toBe(true);
     expect(gate.fallback).toBeUndefined();
+    expect(gate.modelSource).toBe("own_key");
+  });
+
+  it("names no model source on auto-select, which has no model yet", () => {
+    const gate = resolveModelWithGating({ slug: undefined, authorized: new Set() });
+    expect(gate.modelSource).toBeUndefined();
+  });
+
+  it("names no model source when the run picked the free model itself", () => {
+    const gate = resolveModelWithGating({ slug: FREE_FALLBACK_SLUG, authorized: new Set() });
+    expect(gate.model).toBe(FREE_FALLBACK_SLUG);
+    expect(gate.fallback).toBeUndefined();
+    expect(gate.modelSource).toBeUndefined();
   });
 
   it("falls back to the free slug when no provider key is present", () => {
@@ -347,6 +360,7 @@ describe("resolveModelWithGating", () => {
       to: FREE_FALLBACK_SLUG,
     });
     expect(gate.validate).toBe(false);
+    expect(gate.modelSource).toBe("free_fallback");
     expect(gate.warnings).toHaveLength(1);
   });
 
@@ -367,6 +381,7 @@ describe("resolveModelWithGating", () => {
     expect(gate.model).toBe("anthropic/claude-opus-5-5");
     expect(gate.fallback).toBeUndefined();
     expect(gate.validate).toBe(true);
+    expect(gate.modelSource).toBe("own_key");
   });
 });
 
