@@ -101,7 +101,7 @@
     "@arkwarden/ci": "^0.3.1",
     "@arkwarden/core": "^0.3.4",
     "@arkwarden/crosswalk": "^0.2.3",
-    "@arkwarden/models": "^0.2.4",
+    "@arkwarden/models": "^0.2.5",
     "@arkwarden/nomenclature": "^0.1.6",
     "@arkwarden/policy-spec": "^0.2.5",
     "@arkwarden/report-contract": "^0.2.5",

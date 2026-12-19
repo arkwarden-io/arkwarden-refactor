@@ -43,8 +43,8 @@ importers:
         specifier: ^0.2.3
         version: 0.2.3
       '@arkwarden/models':
-        specifier: ^0.2.4
-        version: 0.2.4
+        specifier: ^0.2.5
+        version: 0.2.5
       '@arkwarden/nomenclature':
         specifier: ^0.1.6
         version: 0.1.6
@@ -279,8 +279,8 @@ packages:
     resolution: {integrity: sha512-l4ajY60Usj990SratHUxjSZp02xeu7/488tY4wunXyjYSa7N9eUnrj8jBeYNXTb/OXNsoqniCoA1qvxYaEEK7g==}
     engines: {node: '>=24'}
 
-  '@arkwarden/models@0.2.4':
-    resolution: {integrity: sha512-cLL2Y1HWce9Ba+VherZClDzj7ENW6wS7sjjlP9eo2ti1C4qE0EC9ANkgZ5QitOsqfAYOXwsp+ae4lXLCHajX6A==}
+  '@arkwarden/models@0.2.5':
+    resolution: {integrity: sha512-xJoKrx0J4k2s6Faa1OqJqFGQ2ygy6BMKzbY3KSx1vuN5FhaB2l5oEUPbgt1uyE8PsTvqn6ch7TcmcslTudW75Q==}
     engines: {node: '>=24'}
 
   '@arkwarden/nomenclature@0.1.6':
@@ -3190,7 +3190,7 @@ snapshots:
 
   '@arkwarden/crosswalk@0.2.3': {}
 
-  '@arkwarden/models@0.2.4': {}
+  '@arkwarden/models@0.2.5': {}
 
   '@arkwarden/nomenclature@0.1.6': {}
 

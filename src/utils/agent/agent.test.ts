@@ -81,7 +81,7 @@ describe("resolveAgent", () => {
     it("does not move a non-Anthropic model off opencode", () => {
       process.env.ANTHROPIC_FEDERATION_RULE_ID = "fdrl_123";
       process.env.ANTHROPIC_ORGANIZATION_ID = "org-456";
-      expect(resolveAgent({ model: "openai/gpt-6-sol" }).name).toBe("opencode");
+      expect(resolveAgent({ model: "openai/gpt-6.2-sol" }).name).toBe("opencode");
     });
   });
 
@@ -173,7 +173,7 @@ describe("resolveModel", () => {
   it("ARKWARDEN_MODEL bypasses bedrock routing entirely", () => {
     process.env.ARKWARDEN_MODEL = "openai/gpt";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-    expect(resolveModel({ slug: "bedrock/byok" })).toBe("openai/gpt-6-sol");
+    expect(resolveModel({ slug: "bedrock/byok" })).toBe("openai/gpt-6.2-sol");
   });
 
   it("resolves bedrock/byok to BEDROCK_MODEL_ID", () => {
@@ -186,7 +186,7 @@ describe("resolveModel", () => {
   });
 
   it("returns the alias resolve for normal slugs", () => {
-    expect(resolveModel({ slug: "openai/gpt" })).toBe("openai/gpt-6-sol");
+    expect(resolveModel({ slug: "openai/gpt" })).toBe("openai/gpt-6.2-sol");
   });
 
   it("returns undefined for no slug + no ARKWARDEN_MODEL", () => {
@@ -329,9 +329,9 @@ describe("resolveModelWithGating", () => {
   it("uses the resolved model when it is in the authorized set", () => {
     const gate = resolveModelWithGating({
       slug: "openai/gpt",
-      authorized: new Set(["openai/gpt-6-sol"]),
+      authorized: new Set(["openai/gpt-6.2-sol"]),
     });
-    expect(gate.model).toBe("openai/gpt-6-sol");
+    expect(gate.model).toBe("openai/gpt-6.2-sol");
     expect(gate.validate).toBe(true);
     expect(gate.fallback).toBeUndefined();
     expect(gate.modelSource).toBe("own_key");
@@ -356,7 +356,7 @@ describe("resolveModelWithGating", () => {
     });
     expect(gate.model).toBe(FREE_FALLBACK_SLUG);
     expect(gate.fallback).toEqual({
-      from: "openai/gpt-6-sol",
+      from: "openai/gpt-6.2-sol",
       to: FREE_FALLBACK_SLUG,
     });
     expect(gate.validate).toBe(false);
@@ -367,7 +367,7 @@ describe("resolveModelWithGating", () => {
   it("throws (unavailable) when a key is present but the model is unroutable", () => {
     process.env.OPENAI_API_KEY = "sk-test";
     expect(() => resolveModelWithGating({ slug: "openai/gpt", authorized: new Set() })).toThrow(
-      "openai/gpt-6-sol",
+      "openai/gpt-6.2-sol",
     );
   });
 

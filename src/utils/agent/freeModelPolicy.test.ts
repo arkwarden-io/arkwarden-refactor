@@ -73,9 +73,9 @@ describe("FreeModelNotAllowedError", () => {
   it("names the three ways out and carries a one-line summary", () => {
     const error = new FreeModelNotAllowedError(
       { allowed: false, why: "cloud" },
-      "openai/gpt-6-sol",
+      "openai/gpt-6.2-sol",
     );
-    expect(error.message).toContain("openai/gpt-6-sol");
+    expect(error.message).toContain("openai/gpt-6.2-sol");
     expect(error.message).toContain("1. Set a model key");
     expect(error.message).toContain("2. Use the managed models");
     expect(error.message).toContain("3. Accept the free model");
