@@ -42,6 +42,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       scanScope: options.scanScope,
       severityThreshold: options.severityThreshold,
       grouping: options.grouping,
+      // no Cloud dispatch reaches the local server
+      concernIds: undefined,
       autonomyThreshold: undefined,
       costIncreaseBlockUsd: undefined,
       // a local `arkwarden-refactor mcp` run has no PR/push surface, so the

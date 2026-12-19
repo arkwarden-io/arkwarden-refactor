@@ -28,6 +28,8 @@ export interface LocalToolContext {
     | "iacLanguages"
     | "severityThreshold"
     | "grouping"
+    // the concern ids a Cloud dispatch targets: each is grouped alone, never with its file
+    | "concernIds"
     | "autonomyThreshold"
     // how many copies of a string literal in one directory make it a `local`
     // (the native `repeated-literal` rule). Honoured on the local stdio MCP

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { groupIdFromBranch, type OpenRemediationPr, remediationBranchFor } from "#app/mcp/staleFix";
 import {
@@ -13,6 +14,7 @@ import {
   annotateConcerns,
   annotateGroups,
   type Concern,
+  type ConcernGroup,
   concernKeyOf,
   dedupe,
   dedupeCrossScanner,
@@ -129,9 +131,18 @@ export function buildConcernResult(
   const active = seeded ? seeded.admitted : unsuppressed;
   const suppressed = annotated.filter((c) => c.suppression);
 
+  // a run dispatched for named concerns fixes those alone, each in a PR of its own: read from
+  // `annotated`, so an id the cross-scanner dedupe merged into another tool's is still found
+  const wanted = ctx.payload.concernIds?.length ? new Set(ctx.payload.concernIds) : undefined;
+  const targeted = wanted && annotated.filter((c) => !c.suppression && wanted.has(c.id));
+  const members = targeted ?? active;
   const annotatedGroups = annotateGroups(
-    opts.grouping === "rule" ? groupConcernsByRule(active) : groupConcerns(active),
-    active,
+    targeted
+      ? targeted.flatMap(perConcernGroup)
+      : opts.grouping === "rule"
+        ? groupConcernsByRule(active)
+        : groupConcerns(active),
+    members,
     opts.autonomyThreshold,
   );
   const base = remediationBaseOf(ctx);
@@ -139,7 +150,7 @@ export function buildConcernResult(
   const branchFor = (id: string) =>
     remediationBranchFor(id, base, defaultBranch, opts.openRemediationPrs);
   const groups = (
-    opts.priority ? prioritizeGroups(annotatedGroups, active, opts.priority) : annotatedGroups
+    opts.priority ? prioritizeGroups(annotatedGroups, members, opts.priority) : annotatedGroups
   ).map((g) => ({ ...g, branch: branchFor(g.id) }));
   const planned = planBatches(groups);
   const batchId = planned.batch_branch ? groupIdFromBranch(planned.batch_branch) : null;
@@ -159,6 +170,14 @@ export function buildConcernResult(
     bySeverity,
     ...(seeded ? { capped: { capped: seeded.capped, cappedByRule: seeded.cappedByRule } } : {}),
   };
+}
+
+/** The group of one dispatched concern. Its id is the concern's, not its file's, so the push gate
+ *  asks for that concern's proof alone, the PR's marker names it alone, and two dispatches for
+ *  concerns in one file never share a branch. */
+function perConcernGroup(c: Concern): ConcernGroup[] {
+  const id = createHash("sha1").update(`concern|${c.id}`).digest("hex").slice(0, 12);
+  return groupConcerns([c]).map((g) => ({ ...g, id }));
 }
 
 /** Remember each group's branch and the concern ids it must clear (first sighting wins), so
