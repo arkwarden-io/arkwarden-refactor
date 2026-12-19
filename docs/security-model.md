@@ -536,7 +536,10 @@ That job acts as the workflow's `GITHUB_TOKEN`, so its `permissions:` are its re
 `push: disabled` is refused there, because that token cannot be narrowed to read-only). The examples
 therefore set no workflow-wide permissions and give this job only what the run uses. The claim goes only to
 the configured Cloud origin, over https, and a redirect is refused rather than followed. See
-`examples/terraform-code-review-cloud.yml`; a single job with `id-token: write` still works.
+`examples/terraform-code-review-cloud.yml`. A single job with `id-token: write` (no `claim:`) works where it
+may hold a write token: on `push`, `workflow_dispatch`, `schedule` and `repository_dispatch` runs. On a
+`pull_request` run Cloud refuses it with `write_permissions_not_allowed_for_event` (anyone who can open a
+pull request could otherwise push with that token), so use the split-job form there, or your own `GH_TOKEN`.
 
 Removing a variable from a process (`unsetenv`) does not change `/proc/<pid>/environ`, which keeps showing the
 environment the process was started with, and the model's shell is a process of the same user: on a runner
