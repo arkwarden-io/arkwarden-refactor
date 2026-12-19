@@ -1094,20 +1094,20 @@ describe("review runs — PR-scoped report", () => {
     vi.stubEnv("API_URL", "http://localhost:3000");
     const block = buildReviewBlock(reviewState());
     expect(
-      buildReviewReportBody(block as NonNullable<typeof block>, "openai/gpt-6-sol").run,
+      buildReviewReportBody(block as NonNullable<typeof block>, "openai/gpt-6.2-sol").run,
     ).toMatchObject({
-      model: "openai/gpt-6-sol",
+      model: "openai/gpt-6.2-sol",
     });
     const fetchMock = stubFetch();
     const state = reviewState();
-    state.model = "openai/gpt-6-sol";
+    state.model = "openai/gpt-6.2-sol";
     await reportToCloud({
       toolState: state,
       repo: { owner: "acme", name: "infra" },
       apiToken: "akw_x",
     });
     const posted = sentJson(fetchMock.mock.calls[0]?.[1] as RequestInit);
-    expect(posted.run.model).toBe("openai/gpt-6-sol");
+    expect(posted.run.model).toBe("openai/gpt-6.2-sol");
   });
 
   it("posts the review report even when the agent ran no scan of its own", async () => {

@@ -37,22 +37,22 @@ describe("deriveSubagentModels", () => {
 
   describe("openai family", () => {
     it("gpt-astra → gpt-sol (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-6-astra")).toEqual({
-        reviewer: "openai/gpt-6-sol",
+      expect(deriveSubagentModels("openai/gpt-6.3-astra")).toEqual({
+        reviewer: "openai/gpt-6.2-sol",
       });
     });
     it("gpt-pro → gpt-sol (direct)", () => {
       expect(deriveSubagentModels("openai/gpt-5.5-pro")).toEqual({
-        reviewer: "openai/gpt-6-sol",
+        reviewer: "openai/gpt-6.2-sol",
       });
     });
     it("gpt-pro → gpt-sol (openrouter)", () => {
       expect(deriveSubagentModels("openrouter/openai/gpt-5.5-pro")).toEqual({
-        reviewer: "openrouter/openai/gpt-6-sol",
+        reviewer: "openrouter/openai/gpt-6.2-sol",
       });
     });
     // GPT-6 Sol costs less per output token than 5.6 Terra, so it reviews with itself.
-    it.each(["openai/gpt-6-sol", "opencode/gpt-6-sol", "openrouter/openai/gpt-6-sol"])(
+    it.each(["openai/gpt-6.2-sol", "opencode/gpt-6.2-sol", "openrouter/openai/gpt-6.2-sol"])(
       "gpt-sol has no downshift (%s)",
       (model) => {
         expect(deriveSubagentModels(model)).toEqual({ reviewer: undefined });
