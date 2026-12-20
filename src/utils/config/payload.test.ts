@@ -592,6 +592,9 @@ describe("withConcernFocus", () => {
     expect(out.startsWith("BASE TASK")).toBe(true);
     expect(out).toContain("TARGETED FINDINGS");
     expect(out).toContain("x1, y2");
+    // #181 gives each dispatched concern its own group and branch, so the directive must not ask for one bundled PR
+    expect(out).toContain("one PR per concern");
+    expect(out).not.toContain("one scoped PR for them");
   });
 
   it("is a no-op when there are no targeted ids", () => {
