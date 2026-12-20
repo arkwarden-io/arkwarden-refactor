@@ -48,8 +48,9 @@ export function withConcernFocus(prompt: string, concernIds: string[] | undefine
     "TARGETED FINDINGS — this run was dispatched to remediate specific concern(s).",
     `Act ONLY on the group(s) that contain these concern ids: ${concernIds.join(", ")}.`,
     "Do not act on any other group — not even a higher-severity one — and do not widen",
-    "the scope. Fix exactly these concerns, prove each ✗ → ✓ by re-scanning, and open",
-    "one scoped PR for them.",
+    "the scope. Each of these concerns is a group of its own on its own branch: fix each",
+    "one on its group's branch, prove it ✗ → ✓ by re-scanning, and open one PR per concern.",
+    "Never bundle two of them into one branch or PR.",
   ].join("\n");
 }
 
