@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from "#app/brand";
+
 /**
  * The paragraph a pull request opened as a DRAFT carries, so the person who finds it knows why it
  * is not ready and what makes it ready.
@@ -17,7 +19,7 @@ const EXAMPLE_URL =
 
 export const DRAFT_NOTICE = `${DRAFT_NOTICE_MARKER}
 > **This pull request is a draft on purpose: no \`terraform plan\` of this exact commit has been reviewed yet.**
-> The agent job never holds cloud credentials, so it cannot plan. ArkWarden proved the change with its own checks (see the sections below), but a plan is the only thing that shows what Terraform would do to your real infrastructure, so a change stays a draft until one has been judged.
+> The agent job never holds cloud credentials, so it cannot plan. ${PRODUCT_NAME} proved the change with its own checks (see the sections below), but a plan is the only thing that shows what Terraform would do to your real infrastructure, so a change stays a draft until one has been judged.
 >
 > **It is ready for review when either happens:**
 > - a plan job and the verdict job ([\`examples/remediate-advanced.yml\`](${EXAMPLE_URL})) plan this commit and \`plan-verdict --mark-ready\` takes the pull request out of draft; or
