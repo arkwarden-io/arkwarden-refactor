@@ -61,6 +61,7 @@ export {
   assertChangeValidatedAndProven,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
+  assertNoFormattingChurn,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
   assertRefactorEquivalence,

@@ -12,6 +12,7 @@ import {
   assertChangeValidatedAndProven,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
+  assertNoFormattingChurn,
   assertNoSecretsInDiff,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
@@ -616,6 +617,10 @@ export function PushBranchTool(ctx: GitToolContext) {
         // refuse to push a change whose terraform_validate has not passed on THIS tree (and, for the
         // first two, that carries no proof). No-op in every other mode.
         assertChangeValidatedAndProven(ctx);
+
+        // a file whose only change is formatting is churn the fix did not need: refuse it
+        // (Refactor and the combined mode, which format as part of the job, are exempt)
+        assertNoFormattingChurn(ctx);
 
         // Refactor-mode guardrail: refuse to push a third-party module adoption
         // when `refactor_source` did not ask for one. Behaviour-altering by

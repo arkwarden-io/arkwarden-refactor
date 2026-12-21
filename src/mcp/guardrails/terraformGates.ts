@@ -1363,6 +1363,61 @@ export function assertChangeValidatedAndProven(ctx: GuardrailContext): void {
 }
 
 /**
+ * Refuse a push or PR that carries a file whose only change is formatting.
+ *
+ * The path allow-list admits any `.tf`, and `assertRemediationVerified` objects to a changed file
+ * only when it holds ANOTHER concern, so a `terraform fmt -recursive` that rewrote clean, unrelated
+ * files passed every gate: a one-line fix arrived as a many-file diff the reviewer has to read to
+ * find the line. The prompts say not to ("do NOT `terraform fmt` pre-existing drift"); this is the
+ * code that makes it so. A changed Terraform file whose old and new text are the same once each
+ * line is trimmed and runs of blanks collapsed (the whole of what `fmt` does: indentation, `=`
+ * alignment, blank lines) is formatting churn and is refused, naming the files so the run can
+ * restore them (`git checkout <run start> -- <file>`).
+ *
+ * The comparison does NOT drop whitespace altogether: `"a b"` → `"ab"` inside a string is a real
+ * change and stays one. Refactor and RemediateAndRefactor are exempt: formatting is part of the
+ * refactor's hygiene step (fmt-clean is part of its proof). A file added or deleted is not churn.
+ */
+const REFORMATTING_EXEMPT_MODES: ReadonlySet<string> = new Set([
+  REFACTOR_MODE,
+  REMEDIATE_AND_REFACTOR_MODE,
+]);
+
+/** a Terraform source with `terraform fmt`'s freedoms removed: trimmed lines, one space per run of blanks, no empty lines */
+function withoutFormatting(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.trim().replace(/[ \t]+/g, " "))
+    .filter((l) => l !== "")
+    .join("\n");
+}
+
+export function assertNoFormattingChurn(ctx: GuardrailContext): void {
+  const mode = runMode(ctx);
+  if (!isGuardedMode(ctx) || !mode || REFORMATTING_EXEMPT_MODES.has(mode)) return;
+  const base = runStartSha(ctx);
+  if (!base) return;
+  const changed = changedFilesSinceRunStart(ctx).filter((f) => /\.(?:tf|tofu|tfvars)$/.test(f));
+  if (changed.length === 0) return;
+  const before = gitShowManyOrNull(base, changed);
+  const after = gitShowManyOrNull("HEAD", changed);
+  const churn = changed.filter((file) => {
+    const was = before.get(file);
+    const now = after.get(file);
+    if (typeof was !== "string" || typeof now !== "string") return false;
+    return was !== now && withoutFormatting(was) === withoutFormatting(now);
+  });
+  if (churn.length === 0) return;
+  throw new Error(
+    `push/PR blocked (formatting guardrail): ${churn.length} changed file(s) differ from the run's starting point in whitespace only (indentation, alignment, blank lines) — ` +
+      "reformatting unrelated files buries the fix in noise and widens what the reviewer has to read. " +
+      "Restore them (`git checkout <starting commit> -- <file>`), commit, and push again; leave pre-existing formatting drift to its own `fix rule terraform-fmt` run.\n" +
+      churn.map((f) => `  - ${f}`).join("\n"),
+  );
+}
+
+/**
  * Refuse a behaviour-ALTERING third-party adoption the operator did not ask for.
  *
  * `refactor_source` narrows the Refactor task to one variant, and every variant

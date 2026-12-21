@@ -7,6 +7,7 @@ import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
   assertChangeValidatedAndProven,
   assertHeadPushedThisRun,
+  assertNoFormattingChurn,
   assertNotAlreadyProposed,
   assertRefactorEquivalence,
   assertRemediationVerified,
@@ -252,6 +253,7 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         assertRemediationVerified(ctx, () => currentBranch);
         // and validate (plus the proof) for the modes with no re-scan, on the tree the PR presents
         assertChangeValidatedAndProven(ctx);
+        assertNoFormattingChurn(ctx);
         // an Import hand-off stacks on the import branch, whatever base the model asks for, and
         // only while that branch is where the run started: the equivalence proof covers that tree.
         const handoff = ctx.payload.importHandoff;

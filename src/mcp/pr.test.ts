@@ -53,6 +53,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: vi.fn(),
   assertChangeValidatedAndProven: vi.fn(),
+  assertNoFormattingChurn: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
   planDeferred: vi.fn(() => false),
   // the selection-reason append reads these; the mode constants must be the
