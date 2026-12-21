@@ -40,7 +40,7 @@ import type { OctokitWithPlugins } from "#app/utils/github/github";
 const REMEDIATION_BRANCH = /^(?:remediate\/|arkwarden\/generate-)/;
 
 /** the head branches this engine opens its own PRs from. */
-export const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|arkwarden\/)/;
+const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|arkwarden\/)/;
 
 /** whether a remote branch name is one this engine opens PRs from. A guarded
  *  mode may only push to such a name: any other existing branch is a person's
