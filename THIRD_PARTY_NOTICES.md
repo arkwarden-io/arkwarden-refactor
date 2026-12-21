@@ -81,7 +81,7 @@ Do not edit it by hand.
 | glob | 14.0.7 | BlueOak-1.0.0 |
 | has-flag | 4.0.0 | MIT |
 | hono | 4.13.24 | MIT |
-| http-cache-semantics | 4.2.0 | BSD-2-Clause |
+| http-cache-semantics | 4.3.0 | BSD-2-Clause |
 | http-proxy-agent | 9.1.0 | MIT |
 | https-proxy-agent | 9.1.0 | MIT |
 | iconv-lite | 0.7.3 | MIT |
@@ -3870,7 +3870,7 @@ SOFTWARE.
 
 ---
 
-## http-cache-semantics 4.2.0
+## http-cache-semantics 4.3.0
 
 Licence: BSD-2-Clause
 Source: https://github.com/kornelski/http-cache-semantics
