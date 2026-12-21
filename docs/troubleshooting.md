@@ -42,12 +42,22 @@ these in order:
    changed Terraform.
 2. **A scanner is missing.** The gate is `inconclusive` and nothing was acted on. Install terraform,
    Trivy and Checkov in the workflow. tflint also needs `tools_enabled: +tflint`.
-3. **A PR limit was reached.** `max_prs` for this run, or `pr_concurrent_limit` (default 10 open `remediate/*` PRs).
+3. **A PR limit was reached.** `max_prs` for this run, or `pr_concurrent_limit` (default 10 open ArkWarden
+   PRs: `remediate/*`, `remediate-refactor/*` and the `arkwarden/refactor-*`, `update-deps-*`, `modernize-*`,
+   `cost-*` and `generate-*` branches; a person's own `arkwarden/…` branch is not counted). More than 30
+   open ArkWarden PRs against one base also stops Refactor, UpdateDependencies, ModernizeDeprecated and
+   CostOptimization, because a new change cannot be compared with all of them. The job summary then says
+   **No pull request was opened**, with the count and what to merge or close.
    Held-back groups are listed in the Remediation Dashboard issue, which needs `issues: write`.
 4. **A guardrail refused the push.** The file is outside `allowed_paths` (only Terraform is edited, so
    Dockerfile or Kubernetes findings are reported but not fixed), it is in `protected_paths`, the fix
    would destroy or replace stateful data without `allow_replace`, it is a provider or module major
-   bump without `allow_major_upgrade`, or it would inline a secret.
+   bump without `allow_major_upgrade`, or it would inline a secret (a literal in a secret-named attribute
+   such as `password`, `master_password`, `administrator_login_password`, `primary_access_key` or `sas_token`,
+   in HCL or JSON). For UpdateDependencies, ModernizeDeprecated and CostOptimization the push also needs a
+   passing `terraform_validate` of the exact tree, and, for the first two, a proof (an equivalence check, a
+   reviewed plan of that tree, or `proposed_unproven`). A file whose only change is formatting is refused:
+   restore it.
 5. **Pushing is off, or the branch is protected.** `push: disabled`, or branch protection rejected the
    push.
 6. **Refactor found no proof.** Refactor opens a PR only when the equivalence check proves nothing
@@ -55,6 +65,14 @@ these in order:
 7. **The repository forbids it.** See the `not permitted to create or approve pull requests` row above.
 8. **RefreshRemediation closed it.** The fix was already resolved on the base branch, so the sweep closed
    the PR instead of updating it.
+
+## The pull request opened as a draft
+
+That is expected, not a failure. A PR that changes infrastructure opens as a draft until a `terraform plan`
+of its exact commit has been reviewed, and the agent job cannot plan. The PR body opens with a note that says
+so. Click **Ready for review** after you have read the diff and the validation, or add the plan and verdict
+jobs from [`examples/remediate-advanced.yml`](../examples/remediate-advanced.yml) so `plan-verdict` takes it
+out of draft.
 
 ## FAQ
 
@@ -98,8 +116,9 @@ Choose one:
 - Skip the review for Dependabot, for example with `if: github.actor != 'dependabot[bot]'` on the
   job. The findings gate (a required check) must then not depend on that job.
 
-Do not leave it as is. A run with no key falls back to the free hosted model and sends the PR's
-Terraform to it.
+Do not leave it as is. A run with no key on a public repository falls back to the free hosted model and
+sends the PR's Terraform to it (a private repository does not fall back unless you set
+`allow_free_model: true`).
 
 ### Fork pull requests
 

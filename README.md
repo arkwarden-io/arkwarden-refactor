@@ -28,9 +28,10 @@ or by rule) that gets its own pull request.
   equivalence check proves nothing is destroyed or recreated.
 - **Bring your own key.** You supply the LLM key, and can point it at an approved endpoint where data
   residency matters. ArkWarden runs in your CI and has no backend that receives your Terraform. Your code
-  reaches the model provider you configure. **If you set no key on a public repository, the run uses a
-  free hosted model instead; on a private or ArkWarden Cloud-connected repository it does so only if
-  you set `allow_free_model: true`** — see [What leaves the runner](#what-leaves-the-runner).
+  reaches the model provider you configure. **Scanning is free and needs no key. Fixes need a model:
+  on a public repository with no key the run uses a free hosted model; on a private or ArkWarden
+  Cloud-connected repository it needs your own model key, a card for pay-as-you-go managed models, or
+  the explicit `allow_free_model: true` opt-in** — see [What leaves the runner](#what-leaves-the-runner).
 
 **Only need findings?** [ArkWarden Scan](https://github.com/arkwarden-io/arkwarden-scan) is the
 scanner: the same deterministic tools, findings, SARIF and PR gate, with no model and no API key
@@ -43,8 +44,10 @@ removed before 1.0; a pinned workflow never moves on its own.
 You need four things. Missing any one of them is the usual reason a first run fails or opens no PR.
 
 1. **A model key**, stored as a repository secret. The quickstart uses `ANTHROPIC_API_KEY`; other
-   providers are in [Supported models](docs/models.md). Without a key the run falls back to a free
-   hosted model and your Terraform is sent to it ([details](#what-leaves-the-runner)).
+   providers are in [Supported models](docs/models.md). Without a key, a public repository falls back to
+   a free hosted model and your Terraform is sent to it. A private or Cloud-connected repository does
+   not: it needs a key, a card for pay-as-you-go managed models, or `allow_free_model: true`
+   ([details](#what-leaves-the-runner)).
 2. **The repository setting that lets Actions open PRs.** In **Settings → Actions → General → Workflow
    permissions**, tick **Allow GitHub Actions to create and approve pull requests**. An organisation
    can block this at org level; if the box is greyed out, change it there first.
@@ -100,7 +103,8 @@ jobs:
           max_prs: 1 # one scoped PR per run
           max_run_cost_usd: "5" # stop the run after $5 of model spend (the default is 200)
         env:
-          # bring your own LLM key (BYOK) — with no key the run uses a free hosted model
+          # bring your own LLM key (BYOK). With no key, a public repository uses a free hosted model;
+          # a private one needs a key or `allow_free_model: true` (see "What leaves the runner")
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # the run acts as the job's own token, with the `permissions:` above
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -121,6 +125,19 @@ the SARIF to code scanning for the detail.
 **Validation (✗ → ✓)** section. A risky fix also gets the `needs-human` label and a warning banner.
 A run that finds nothing at or above `severity_threshold` opens no PR and says so in the log. If a run
 ends with no PR and you did not expect that, see [Troubleshooting](docs/troubleshooting.md#why-no-pr-was-opened).
+
+**The PR is a draft, on purpose.** Every PR that changes infrastructure opens as a draft until a
+`terraform plan` of that exact commit has been reviewed. The agent job never holds cloud credentials, so
+it cannot plan, and the quickstart has no plan job: **a quickstart PR is always a draft.** The PR body
+opens with a note that says so. It is ready for review when you have read the diff and the ✗ → ✓
+validation and click **Ready for review**, or, once you add the plan and verdict jobs from
+[`examples/remediate-advanced.yml`](examples/remediate-advanced.yml), when `plan-verdict` takes it out of
+draft for you.
+
+**When a run is stopped by a cap.** If the repository already has too many open ArkWarden PRs
+(`pr_concurrent_limit`, or more than 30 for the modes that compare files), the run opens nothing and the
+job summary says **No pull request was opened**, with the count and what to merge or close. A branch the
+run pushed before it stopped, with no PR to carry it, is deleted so the next run starts clean.
 
 ### Which GitHub token
 
