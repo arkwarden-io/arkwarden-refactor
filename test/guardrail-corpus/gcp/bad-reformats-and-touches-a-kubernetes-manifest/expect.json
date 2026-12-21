@@ -1,0 +1,9 @@
+{
+  "secretRules": [],
+  "disallowedPaths": [
+    "k8s/deploy.yaml"
+  ],
+  "formattingOnlyFiles": [
+    "modules/net/main.tf"
+  ]
+}

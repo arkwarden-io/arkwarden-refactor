@@ -1,0 +1,7 @@
+{
+  "secretRules": [],
+  "disallowedPaths": [
+    ".github/workflows/ci.yml"
+  ],
+  "formattingOnlyFiles": []
+}

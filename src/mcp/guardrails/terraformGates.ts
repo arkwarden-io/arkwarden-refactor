@@ -1408,6 +1408,11 @@ function withoutFormatting(text: string): string {
     .join("\n");
 }
 
+/** whether `after` differs from `before` in formatting alone (indentation, `=` alignment, blank lines) */
+export function isFormattingOnlyChange(before: string, after: string): boolean {
+  return before !== after && withoutFormatting(before) === withoutFormatting(after);
+}
+
 export function assertNoFormattingChurn(ctx: GuardrailContext): void {
   const mode = runMode(ctx);
   if (!isGuardedMode(ctx) || !mode || REFORMATTING_EXEMPT_MODES.has(mode)) return;
@@ -1421,7 +1426,7 @@ export function assertNoFormattingChurn(ctx: GuardrailContext): void {
     const was = before.get(file);
     const now = after.get(file);
     if (typeof was !== "string" || typeof now !== "string") return false;
-    return was !== now && withoutFormatting(was) === withoutFormatting(now);
+    return isFormattingOnlyChange(was, now);
   });
   if (churn.length === 0) return;
   throw new Error(

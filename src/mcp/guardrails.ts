@@ -68,5 +68,6 @@ export {
   assertRefactorProofExists,
   assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
+  isFormattingOnlyChange,
   planDeferred,
 } from "#app/mcp/guardrails/terraformGates";
