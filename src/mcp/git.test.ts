@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
   // one: they need to make it throw the way the real gate does.
   assertNoForeignDialectIntroduced: vi.fn<(ctx: unknown) => void>(),
   assertRemediationVerified: vi.fn<(ctx: unknown, pushBranch?: () => string) => void>(),
+  assertChangeValidatedAndProven: vi.fn<(ctx: unknown) => void>(),
 }));
 
 vi.mock("node:crypto", async (importOriginal) => {
@@ -77,6 +78,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertNoVendoredModuleEdits: vi.fn(),
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: mocks.assertRemediationVerified,
+  assertChangeValidatedAndProven: mocks.assertChangeValidatedAndProven,
   assertThirdPartyAdoptionOptIn: vi.fn(),
   enforceCiPathBaseline: vi.fn(),
   enforceProtectedPaths: vi.fn(),
@@ -1443,6 +1445,22 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("remediation verification guardrail");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("refuses a change whose terraform_validate has not passed, and never reaches the remote", async () => {
+    happyDispatch();
+    mocks.assertChangeValidatedAndProven.mockImplementationOnce(() => {
+      throw new Error(
+        "push/PR blocked (change verification guardrail): this UpdateDependencies run changed Terraform but never ran terraform_validate.",
+      );
+    });
+    const result = await runTool(PushBranchTool(featureCtx()), {
+      branchName: "feature",
+      force: false,
+    });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("change verification guardrail");
     expect(mocks.$git).not.toHaveBeenCalled();
   });
 

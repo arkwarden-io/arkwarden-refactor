@@ -4,6 +4,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
   checkArgumentsAgainstSchema,
@@ -141,6 +142,19 @@ export async function runValidate(
   const schemaCheck = scanners.checkArgumentsAgainstSchema(cwd);
   // the schema was read from what init installed; left behind, it blocks the push
   removeNewInitArtefacts(cwd, artefactsBefore, "terraform_validate");
+  const passed =
+    remaining.length === 0 &&
+    unvalidatedRoots === 0 &&
+    initFailed.length === 0 &&
+    tflintNotRun === undefined;
+  // recorded for the push and PR gates, bound to the tree this ran on (after init's artefacts are gone)
+  let treeFingerprint: string | undefined;
+  try {
+    treeFingerprint = proofTreeFingerprint(cwd);
+  } catch {
+    treeFingerprint = undefined;
+  }
+  scanSessionOf(ctx.toolState).validation = { passed, tree_fingerprint: treeFingerprint };
   return toolOk({
     // `passed` stays gated on fmt + validate + tflint only — those are
     // authoritative (fmt counts only NEW drift; see preexisting_fmt_drift).
@@ -148,11 +162,7 @@ export async function runValidate(
     // parse), surfaced separately so a parser edge case can never wrongly
     // block a valid fix. Fails closed when a root ran but couldn't be
     // validated: an un-validated root is "unknown", not "clean".
-    passed:
-      remaining.length === 0 &&
-      unvalidatedRoots === 0 &&
-      initFailed.length === 0 &&
-      tflintNotRun === undefined,
+    passed,
     checks_ran: ran,
     // true when ≥1 Terraform root could not be validated (terraform ran but
     // its `-json` output was unparseable). When set, `passed` is false even

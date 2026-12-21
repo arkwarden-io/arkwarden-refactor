@@ -2,6 +2,7 @@ import { $ } from "@arkwarden/sandbox/shell";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pickBaseBranch, resolveBaseBranch } from "#app/mcp/baseBranch";
 import {
+  assertChangeValidatedAndProven,
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
   assertRefactorEquivalence,
@@ -50,6 +51,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   enforceRequiredPrLabels: vi.fn(async () => []),
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: vi.fn(),
+  assertChangeValidatedAndProven: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
   planDeferred: vi.fn(() => false),
   // the selection-reason append reads these; the mode constants must be the
@@ -530,6 +532,17 @@ describe("CreatePullRequestTool", () => {
     const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/remediation verification guardrail/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing for a change whose terraform_validate has not passed on the pushed tree", async () => {
+    const { ctx, octokit } = makeToolCtx({ toolState: { selectedMode: "UpdateDependencies" } });
+    vi.mocked(assertChangeValidatedAndProven).mockImplementationOnce(() => {
+      throw new Error("PR blocked (change verification guardrail): never ran terraform_validate");
+    });
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/change verification guardrail/);
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 

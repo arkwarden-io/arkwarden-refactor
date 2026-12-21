@@ -58,6 +58,7 @@ export {
   scanDiffForSecrets,
 } from "#app/mcp/guardrails/secretScan";
 export {
+  assertChangeValidatedAndProven,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
   assertNoUncoveredRename,

@@ -3,9 +3,11 @@ import { join, posix, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
+  COST_OPTIMIZATION_MODE,
   changedFilesSinceRunStart,
   type GuardrailContext,
   isGuardedMode,
+  MODERNIZE_DEPRECATED_MODE,
   PLAIN_PATHS_CONFIG,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
@@ -13,6 +15,7 @@ import {
   REMEDIATE_MODE,
   runMode,
   runStartSha,
+  UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
 import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
@@ -1267,6 +1270,96 @@ export function assertRemediationVerified(ctx: GuardrailContext, pushBranch?: ()
         `Changed:\n${changed.map((f) => `  - ${f}`).join("\n")}`,
     );
   log.info("» remediation verification guardrail ok (✗→✓ re-scan clean on the shipped tree)");
+}
+
+/**
+ * Refuse to ship a change of the modes that have no ✗→✓ re-scan unless its own checks ran.
+ *
+ * UpdateDependencies, ModernizeDeprecated and CostOptimization change Terraform without fixing a
+ * scanned finding, so `assertRemediationVerified` does not apply to them, and their prompts told the
+ * agent "never push a change whose validate didn't pass" and (UpdateDependencies) "the push
+ * hard-fails an unproven one" — with nothing in code behind either. The agent could skip
+ * `terraform_validate` and the proof and push anyway; only the customer's own plan-verdict job (when
+ * they run one) stood behind the draft. Two conditions, checked at `push_branch` and
+ * `create_pull_request` when the run changed a Terraform or lock file:
+ *
+ *  1. the last `terraform_validate` PASSED on the exact tree being shipped (an edit, or a lock file
+ *     refresh, after it makes it stale) — all three modes;
+ *  2. a proof exists for the change — UpdateDependencies and ModernizeDeprecated, which claim that
+ *     the change is safe: an equivalence verdict (judged by {@link assertRefactorEquivalence}, which
+ *     refuses a failed or stale one), the proposed-unproven marker, or a reviewed plan of this tree.
+ *     A module bump or a migration cannot claim equivalence, so those ship by the second or third.
+ *     CostOptimization claims a saving, not safety: validate is its gate, the plan is optional.
+ *
+ * No-op outside those three modes and when the run changed no Terraform or lock file (a `cost.md`-only
+ * change has nothing to validate).
+ */
+const VALIDATED_CHANGE_MODES: ReadonlySet<string> = new Set([
+  UPDATE_DEPENDENCIES_MODE,
+  MODERNIZE_DEPRECATED_MODE,
+  COST_OPTIMIZATION_MODE,
+]);
+const PROVEN_CHANGE_MODES: ReadonlySet<string> = new Set([
+  UPDATE_DEPENDENCIES_MODE,
+  MODERNIZE_DEPRECATED_MODE,
+]);
+const TERRAFORM_OR_LOCK_FILE = /\.(?:tf|tofu|tfvars)(?:\.json)?$|(?:^|\/)\.terraform\.lock\.hcl$/;
+
+export function assertChangeValidatedAndProven(ctx: GuardrailContext): void {
+  const mode = runMode(ctx);
+  if (!mode || !VALIDATED_CHANGE_MODES.has(mode)) return;
+  const changed = changedFilesSinceRunStart(ctx).filter((f) => TERRAFORM_OR_LOCK_FILE.test(f));
+  if (changed.length === 0) return;
+  const session = scanSessionOf(ctx.toolState);
+  const files = `Changed:\n${changed.map((f) => `  - ${f}`).join("\n")}`;
+
+  const v = session.validation;
+  if (!v)
+    throw new Error(
+      `push/PR blocked (change verification guardrail): this ${mode} run changed Terraform but never ran terraform_validate. ` +
+        `Run it on the tree you are shipping and fix what it reports before pushing. ${files}`,
+    );
+  let current: string | undefined;
+  try {
+    current = proofTreeFingerprint(ctx.payload.cwd ?? process.cwd());
+  } catch {
+    current = undefined;
+  }
+  if (
+    !v.tree_fingerprint ||
+    isUnfingerprintable(v.tree_fingerprint) ||
+    current === undefined ||
+    isUnfingerprintable(current) ||
+    v.tree_fingerprint !== current
+  )
+    throw new Error(
+      `push/PR blocked (change verification guardrail): the tree (or a lock file) changed since terraform_validate last ran, so that result does not describe what would ship. Run terraform_validate again. ${files}`,
+    );
+  if (!v.passed)
+    throw new Error(
+      `push/PR blocked (change verification guardrail): the last terraform_validate did not pass on this tree (see its remaining_issues, init_failed and validate_incomplete). A change ships only after validate is clean. ${files}`,
+    );
+
+  if (!PROVEN_CHANGE_MODES.has(mode)) {
+    log.info("» change verification guardrail ok (terraform_validate passed on the shipped tree)");
+    return;
+  }
+  const planDerived =
+    session.refactorReviewedPlan || Boolean(session.lastPlanTotals && session.lastPlanPureMove);
+  if (
+    !session.refactorEquivalence &&
+    !session.refactorProposedUnproven &&
+    !(planDerived && planDescribesPushedTree(session))
+  )
+    throw new Error(
+      `push/PR blocked (change verification guardrail): this ${mode} run changed Terraform but recorded NO proof. ` +
+        "A config-preserving provider bump is proven by terraform_equivalence_check (equivalent: true); a major provider bump, " +
+        "a module version change or a migration alters behaviour, so call terraform_plan on this tree and record the reviewed " +
+        "plan with terraform_emit_evidence (reviewed_plan: true), or — when no plan can run — call terraform_emit_evidence with " +
+        "proposed_unproven: true and ship it labelled proposed-unproven. A plan alone only counts when it describes the tree " +
+        `you are pushing: plan again after editing. ${files}`,
+    );
+  log.info("» change verification guardrail ok (validate passed and the change carries a proof)");
 }
 
 /**

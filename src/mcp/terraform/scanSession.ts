@@ -307,6 +307,16 @@ export interface ScanSession {
     unproven: string[];
     regressions: string[];
   };
+  // the latest terraform_validate result, bound to the tree it validated. Read by the push and PR
+  // gates (assertChangeValidatedAndProven) for the modes that ship a change no ✗→✓ re-scan covers
+  // (UpdateDependencies, ModernizeDeprecated, CostOptimization): "never push a change whose validate
+  // didn't pass" is enforced in code, not left to the prompt. Latest wins.
+  validation?: {
+    /** terraform_validate's own `passed`: fmt, validate per root and tflint clean, every root validated */
+    passed: boolean;
+    /** proofTreeFingerprint of the tree it ran on; undefined = unreadable (stale) */
+    tree_fingerprint?: string | undefined;
+  };
   // the agent recorded the REVIEWED-PLAN outcome (b.4 with credentials) via
   // terraform_emit_evidence `reviewed_plan: true` — refused there unless a plan
   // actually ran this session. Read by the refactor proof gate as one of the

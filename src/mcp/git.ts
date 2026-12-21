@@ -9,6 +9,7 @@ import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
+  assertChangeValidatedAndProven,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
   assertNoSecretsInDiff,
@@ -610,6 +611,11 @@ export function PushBranchTool(ctx: GitToolContext) {
           ctx,
           () => getPushDestination(branch, ctx.toolState.pushDest).remoteBranch,
         );
+
+        // UpdateDependencies / ModernizeDeprecated / CostOptimization: no ✗→✓ re-scan covers them, so
+        // refuse to push a change whose terraform_validate has not passed on THIS tree (and, for the
+        // first two, that carries no proof). No-op in every other mode.
+        assertChangeValidatedAndProven(ctx);
 
         // Refactor-mode guardrail: refuse to push a third-party module adoption
         // when `refactor_source` did not ask for one. Behaviour-altering by

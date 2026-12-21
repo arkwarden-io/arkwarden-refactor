@@ -689,3 +689,31 @@ describe("runPlan (injected runners)", () => {
     });
   });
 });
+
+describe("runValidate records its verdict for the push and PR gates", () => {
+  const scanners = (fmtConcerns: Concern[]): ValidateScanners => ({
+    scanFmt: async () => ran("terraform-fmt", fmtConcerns),
+    scanValidate: async () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+    scanTflint: async () => ran("tflint", []),
+    collectProviderRequirements: () => [],
+    initFailures: () => [],
+    checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
+  });
+
+  it("stores a pass, bound to the tree it ran on", async () => {
+    const ctx = makeCtx();
+    await runValidate(ctx, scanners([]));
+    const v = (ctx.toolState as { scanSession?: { validation?: unknown } }).scanSession?.validation;
+    expect(v).toMatchObject({ passed: true, tree_fingerprint: expect.any(String) });
+  });
+
+  it("stores a failure, and the latest call wins", async () => {
+    const ctx = makeCtx();
+    await runValidate(ctx, scanners([fmtConcern("main.tf")]));
+    const session = () =>
+      (ctx.toolState as { scanSession?: { validation?: { passed: boolean } } }).scanSession;
+    expect(session()?.validation?.passed).toBe(false);
+    await runValidate(ctx, scanners([]));
+    expect(session()?.validation?.passed).toBe(true);
+  });
+});

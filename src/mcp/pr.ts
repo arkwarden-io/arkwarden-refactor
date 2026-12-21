@@ -4,6 +4,7 @@ import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
+  assertChangeValidatedAndProven,
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
   assertRefactorEquivalence,
@@ -248,6 +249,8 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         assertRefactorEquivalence(ctx);
         // likewise the ✗→✓ re-scan: the PR must not present a fix the scanners did not clear on it
         assertRemediationVerified(ctx, () => currentBranch);
+        // and validate (plus the proof) for the modes with no re-scan, on the tree the PR presents
+        assertChangeValidatedAndProven(ctx);
         // an Import hand-off stacks on the import branch, whatever base the model asks for, and
         // only while that branch is where the run started: the equivalence proof covers that tree.
         const handoff = ctx.payload.importHandoff;
