@@ -49,6 +49,8 @@ vi.mock("@actions/core", () => ({
   error: vi.fn(),
   warning: vi.fn(),
   info: vi.fn(),
+  isDebug: () => false,
+  debug: vi.fn(),
 }));
 
 const BASELINE = ".arkwarden.baseline.json";
