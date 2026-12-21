@@ -1,6 +1,5 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import type { GitHubWriteToolContext, GitToolContext } from "#app/mcp/capabilityContext";
-import { assertRemoteWriteAllowed } from "#app/mcp/git";
 import { isGuardedMode } from "#app/mcp/guardrails/paths";
 import { recordPrRefusal } from "#app/mcp/guardrails/prRefusal";
 import { isEngineBranch } from "#app/mcp/staleFix";
@@ -62,7 +61,7 @@ export async function deleteOrphanedBranches(
 
       // from here the branch is an orphan this run pushed. Whether it may be deleted is
       // delete_branch's question, answered by the same rules.
-      const refusal = deletionRefusal(ctx, branch, key);
+      const refusal = await deletionRefusal(ctx, branch, key);
       if (refusal) {
         log.warning(
           `» '${branch}' was pushed by this run and has no pull request, and was left in place: ${refusal} ` +
@@ -93,11 +92,11 @@ export async function deleteOrphanedBranches(
 }
 
 /** why this orphan may not be deleted by the run, or undefined when it may */
-function deletionRefusal(
+async function deletionRefusal(
   ctx: GitHubWriteToolContext & GitToolContext,
   branch: string,
   key: string,
-): string | undefined {
+): Promise<string | undefined> {
   if (ctx.payload.push !== "enabled") {
     return "deleting a branch needs `push: enabled`, as the delete_branch tool does.";
   }
@@ -105,6 +104,8 @@ function deletionRefusal(
     return "this run did not create it (it may have existed before, or git did not say), so it is not this run's to delete.";
   }
   try {
+    // loaded here, not at the top: the git tools are only needed once there is an orphan to judge
+    const { assertRemoteWriteAllowed } = await import("#app/mcp/git");
     assertRemoteWriteAllowed(ctx, "delete_branch", {
       kind: "branch",
       name: branch,
