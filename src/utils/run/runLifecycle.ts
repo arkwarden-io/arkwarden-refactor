@@ -33,6 +33,8 @@ import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
+import { deleteOrphanedBranches } from "#app/mcp/guardrails/orphanBranches";
+import { prRefusalSummary } from "#app/mcp/guardrails/prRefusal";
 import { shellNetworkSummary } from "#app/mcp/networkSummary";
 import type { ToolContext } from "#app/mcp/server";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
@@ -91,6 +93,10 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
   });
   // a pull request opened ready whose tree was pushed or edited after its plan goes back to draft
   await draftUnplannedPullRequests(toolContext).catch((error) => {
+    log.warning(`» ${error}`);
+  });
+  // a branch pushed before the run stopped, with no pull request to carry it, would block the next run
+  await deleteOrphanedBranches(toolContext).catch((error) => {
     log.warning(`» ${error}`);
   });
   if (budgetFor(toolContext.toolState, "marking the review as submitted in Cloud")) {
@@ -228,6 +234,7 @@ export async function finalizeSuccessRun(input: {
       deltaSummary,
       usageSummary,
       dispatchSummary,
+      prRefusalSummary(input.toolState),
       shellNetwork,
     ].filter(Boolean);
     if (parts.length > 0) {
@@ -698,6 +705,7 @@ export async function writeRunErrorOutputs(input: {
       input.toolState.lastProgressBody,
       usageSummary,
       dispatchSummary,
+      prRefusalSummary(input.toolState),
       shellNetworkSummary(),
     ].filter(Boolean);
     await writeSummary(parts.join("\n\n"));

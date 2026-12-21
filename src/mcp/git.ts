@@ -9,8 +9,10 @@ import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
+  assertChangeValidatedAndProven,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
+  assertNoFormattingChurn,
   assertNoSecretsInDiff,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
@@ -369,14 +371,15 @@ async function pushWithRetry(
   token: string,
   disableHooks: boolean,
   refreshGitToken?: (stale: string) => Promise<string>,
-): Promise<void> {
+): Promise<string> {
   let currentToken = token;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= TRANSIENT_RETRY_DELAYS_MS.length; attempt++) {
     try {
-      await $git("push", args, { token: currentToken, disableHooks });
+      const result = await $git("push", args, { token: currentToken, disableHooks });
       if (attempt > 0) log.info(`push succeeded on attempt ${attempt + 1}`);
-      return;
+      // what git said, for a caller that reads it (a `--porcelain` push reports a new branch)
+      return `${result?.stdout ?? ""}\n${result?.stderr ?? ""}`;
     } catch (err) {
       lastErr = err;
       const msg = errorMessage(err);
@@ -440,7 +443,7 @@ async function pushWithRetry(
  * resolves its remote branch later and applies {@link assertEngineBranchOnly}
  * itself.
  */
-function assertRemoteWriteAllowed(
+export function assertRemoteWriteAllowed(
   ctx: GitToolContext,
   toolName: string,
   target?: { kind: "branch" | "tag"; name: string; pushedByRun?: boolean },
@@ -611,6 +614,15 @@ export function PushBranchTool(ctx: GitToolContext) {
           () => getPushDestination(branch, ctx.toolState.pushDest).remoteBranch,
         );
 
+        // UpdateDependencies / ModernizeDeprecated / CostOptimization: no ✗→✓ re-scan covers them, so
+        // refuse to push a change whose terraform_validate has not passed on THIS tree (and, for the
+        // first two, that carries no proof). No-op in every other mode.
+        assertChangeValidatedAndProven(ctx);
+
+        // a file whose only change is formatting is churn the fix did not need: refuse it
+        // (Refactor and the combined mode, which format as part of the job, are exempt)
+        assertNoFormattingChurn(ctx);
+
         // Refactor-mode guardrail: refuse to push a third-party module adoption
         // when `refactor_source` did not ask for one. Behaviour-altering by
         // construction, so it is the operator's call, not the agent's. No-op
@@ -757,9 +769,10 @@ export function PushBranchTool(ctx: GitToolContext) {
       // reaches a branch of the name that was checked. A sha source sets no
       // upstream even with `-u`, so tracking is set explicitly after the push.
       const refspec = `${gatedSha}:refs/heads/${pushDest.remoteBranch}`;
+      // `--porcelain` so the result says, in a fixed format, whether this push CREATED the branch
       const pushArgs = force
-        ? ["--force", pushDest.remoteName, refspec]
-        : [pushDest.remoteName, refspec];
+        ? ["--porcelain", "--force", pushDest.remoteName, refspec]
+        : ["--porcelain", pushDest.remoteName, refspec];
 
       const prepushSkipped = ctx.toolState.prepushFailureCount > 0;
       if (prepushSkipped) {
@@ -837,8 +850,9 @@ export function PushBranchTool(ctx: GitToolContext) {
       // (5xx, reset, freshly-minted-token 401). concurrent-push is not
       // transient — it surfaces here so we can render the integrate-and-retry
       // recovery the agent needs.
+      let pushOutput = "";
       try {
-        await pushWithRetry(
+        pushOutput = await pushWithRetry(
           pushArgs,
           ctx.gitToken,
           ctx.payload.shell !== "enabled",
@@ -891,6 +905,15 @@ export function PushBranchTool(ctx: GitToolContext) {
       const pushedSha = gatedSha;
       ctx.toolState.pushedHeads ??= new Map();
       ctx.toolState.pushedHeads.set(pushedKey, pushedSha);
+      // this run CREATED the remote branch (git said "[new branch]"): only then is it this run's to
+      // take down again. An update of a branch that existed, or output git did not word that way, is
+      // not recorded, and the end-of-run cleanup leaves that branch alone.
+      if (/^\*\t[^\t]*\t\[new branch\]/m.test(pushOutput)) {
+        ctx.toolState.createdRemoteBranches = new Set([
+          ...(ctx.toolState.createdRemoteBranches ?? []),
+          pushedKey,
+        ]);
+      }
       log.info(
         `» pushed branch ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch} (sha ${pushedSha})`,
       );

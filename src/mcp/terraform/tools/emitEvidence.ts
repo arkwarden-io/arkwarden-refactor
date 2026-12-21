@@ -86,7 +86,11 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       if (refactor?.proposed_unproven && !reviewed_plan) session.refactorProposedUnproven = true;
       // the reviewed-plan marker the refactor proof gate reads. Session-only —
       // the wire verdict enum is untouched.
-      if (reviewed_plan) session.refactorReviewedPlan = true;
+      if (reviewed_plan) {
+        session.refactorReviewedPlan = true;
+        // bound to the plan it reviewed: the push gates read it against the last plan's fingerprint
+        session.refactorReviewedPlanFingerprint = session.lastPlanFingerprint;
+      }
       // cost statement (omitted unless terraform_emit_cost ran): the SAME idle-floor
       // numbers cost.md shows, so the artifact and the signed bundle can't disagree.
       const cost = buildCostStatement(session.lastIdleFloor);

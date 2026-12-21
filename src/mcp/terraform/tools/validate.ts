@@ -4,6 +4,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { proofTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
   checkArgumentsAgainstSchema,
@@ -57,6 +58,15 @@ function underPaths(file: string, paths: readonly string[]): boolean {
   });
 }
 
+/** the tree fingerprint, or undefined when it cannot be read: a binding that is not there is stale */
+function fingerprintOrUndefined(cwd: string): string | undefined {
+  try {
+    return proofTreeFingerprint(cwd);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runValidate(
   ctx: LocalToolContext,
   scanners: ValidateScanners = realScanners,
@@ -73,6 +83,9 @@ export async function runValidate(
   // `terraform validate` runs per-root (multi-root aware); fmt + tflint are
   // recursive over the whole tree.
   const artefactsBefore = initArtefacts(cwd);
+  // the tree this call checks: taken BEFORE the first scanner, and the verdict is recorded for the
+  // push gates only if the tree still hashes to it afterwards (see below)
+  const treeBefore = fingerprintOrUndefined(cwd);
   const fmtOutcome = await scanners.scanFmt(cwd);
   const validateOutcome = await scanners.scanValidate(cwd, terraformEnv, initUpgradeFor(ctx));
   // the SAME egress directive as terraform_scan: without it, a validate call
@@ -141,6 +154,46 @@ export async function runValidate(
   const schemaCheck = scanners.checkArgumentsAgainstSchema(cwd);
   // the schema was read from what init installed; left behind, it blocks the push
   removeNewInitArtefacts(cwd, artefactsBefore, "terraform_validate");
+  const passed =
+    remaining.length === 0 &&
+    unvalidatedRoots === 0 &&
+    initFailed.length === 0 &&
+    tflintNotRun === undefined;
+  // What the push and PR gates record is a verdict about the WHOLE tree, whatever `paths` narrowed
+  // the report to, and only when fmt and validate actually ran: a validate that never ran (terraform
+  // absent, an untrusted fork's tree) has found nothing, which is not a pass. tflint switched off by
+  // `tools_enabled` is the operator's choice and is not a blocker; one asked for that did not run is.
+  const gateRemaining = dedupe([
+    ...fmtOutcome.concerns.filter((c) => !isPreexisting(c)),
+    ...validateOutcome.concerns,
+    ...tflintOutcome.concerns,
+  ]);
+  const gateBlockers = [
+    ...(fmtOutcome.ran
+      ? []
+      : [`terraform fmt did not run (${fmtOutcome.skipped_reason ?? "no reason given"})`]),
+    ...(validateOutcome.ran
+      ? []
+      : [
+          `terraform validate did not run (${validateOutcome.skipped_reason ?? "no reason given"})`,
+        ]),
+    ...(tflintNotRun === undefined ? [] : [`tflint did not run (${tflintNotRun})`]),
+    ...(unvalidatedRoots > 0 || initFailed.length > 0
+      ? ["a Terraform root could not be validated (see init_failed / validate_incomplete)"]
+      : []),
+    ...(gateRemaining.length > 0 ? [`${gateRemaining.length} issue(s) over the whole tree`] : []),
+  ];
+  // bound to the tree it ran on: the fingerprint from before the scanners, kept only when the tree
+  // is unchanged now that init's artefacts are gone. A throw at either end, or a change in between
+  // (the scanners and `init` run code from the checkout), leaves it undefined = stale, never a pass
+  // for a tree nobody checked.
+  const treeAfter = fingerprintOrUndefined(cwd);
+  const treeFingerprint =
+    treeBefore !== undefined && treeBefore === treeAfter ? treeBefore : undefined;
+  scanSessionOf(ctx.toolState).validation = {
+    passed: gateBlockers.length === 0,
+    tree_fingerprint: treeFingerprint,
+  };
   return toolOk({
     // `passed` stays gated on fmt + validate + tflint only — those are
     // authoritative (fmt counts only NEW drift; see preexisting_fmt_drift).
@@ -148,11 +201,10 @@ export async function runValidate(
     // parse), surfaced separately so a parser edge case can never wrongly
     // block a valid fix. Fails closed when a root ran but couldn't be
     // validated: an un-validated root is "unknown", not "clean".
-    passed:
-      remaining.length === 0 &&
-      unvalidatedRoots === 0 &&
-      initFailed.length === 0 &&
-      tflintNotRun === undefined,
+    passed,
+    // what the push and PR gates recorded from this call: the whole tree, not `paths`, and only when
+    // fmt and validate ran. Empty = recorded as a pass.
+    gate_blockers: gateBlockers,
     checks_ran: ran,
     // true when ≥1 Terraform root could not be validated (terraform ran but
     // its `-json` output was unparseable). When set, `passed` is false even

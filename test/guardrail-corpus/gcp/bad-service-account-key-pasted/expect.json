@@ -1,0 +1,9 @@
+{
+  "secretRules": [
+    "hardcoded-secret-assignment",
+    "pem-private-key",
+    "private-key-pem-block"
+  ],
+  "disallowedPaths": [],
+  "formattingOnlyFiles": []
+}

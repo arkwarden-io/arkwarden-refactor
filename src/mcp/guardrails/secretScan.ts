@@ -32,13 +32,38 @@ const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ["private-key-pem-block", /-----BEGIN PRIVATE KEY-----/],
 ];
 
-// an HCL/tfvars assignment of a STRING LITERAL to a secret-named attribute, e.g.
-// `password = "hunter2"` or `secret_access_key = "AKIA..."`. The captured value is
-// filtered in code (see scanDiffForSecrets) to exclude empty strings and any value
-// containing a Terraform interpolation `${...}` — references like `= var.x` /
-// `= local.y` already fail the quoted-value match. Only a real inlined literal trips it.
-const SENSITIVE_ASSIGNMENT =
-  /\b(?:password|passwd|secret|secret_key|secret_access_key|access_key|api_key|apikey|auth_token|access_token|private_key|client_secret|credential|connection_string)\b\s*[=:]\s*"([^"]*)"/i;
+// An HCL / tfvars / JSON assignment of a STRING LITERAL to a secret-named attribute, e.g.
+// `password = "hunter2"`, `administrator_login_password = "x"` or `"password": "x"`. The key may
+// be bare or quoted (`=` for HCL, `:` for JSON and YAML). Whether the KEY names a secret is decided
+// by isSecretKey (a suffix of the snake_case / camelCase words), not by this pattern, so a prefixed
+// attribute such as `master_password` or `primary_access_key` is caught as well as a bare `password`.
+// The captured value is filtered in code (see scanDiffForSecrets) to exclude empty strings and any
+// value containing a Terraform interpolation `${...}` — references like `= var.x` / `= local.y`
+// already fail the quoted-value match. Only a real inlined literal trips it.
+const ASSIGNMENT = /(?<![\w-])["']?([A-Za-z_][\w-]*)["']?\s*[=:]\s*"([^"]*)"/g;
+
+// A key names a secret when it ENDS in one of these words (after the `_wo` write-only marker is
+// dropped). `password`/`secret`/`token` match as a plain suffix (`dbpassword`, `sas_token`); the
+// `*_key` family needs a word boundary and a qualifier, because a bare `key` is ordinary (a backend
+// state `key`, a tag key). `password_policy`, `password_wo_version`, `secret_name`, `kms_key_id`
+// and `manage_master_user_password` (a boolean, not a string) end in something else and are not hit.
+const SECRET_KEY_SUFFIX =
+  /(?:password|passwd|passphrase|secret|token|apikey|(?:^|_)(?:access_key|secret_key|api_key|private_key|account_key|signing_key|shared_key|credentials?|connection_string|secret_string|secret_data))$/;
+
+/**
+ * True when an attribute name (HCL, JSON or tfvars; snake_case, kebab-case, camelCase or
+ * PascalCase) names a secret: `password`, `master_password`, `administratorLoginPassword`,
+ * `shared_access_key`, `AWS_SECRET_ACCESS_KEY`, `sas_token`, `client_secret`, `connection_string`.
+ */
+export function isSecretKey(key: string): boolean {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase()
+    .replace(/-/g, "_")
+    .replace(/_wo$/, "");
+  return SECRET_KEY_SUFFIX.test(words);
+}
 
 /**
  * Scan a unified `git diff` for inlined secrets on ADDED lines only. Tracks the
@@ -64,9 +89,11 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
     // carrying a `${...}` interpolation — including one with literal text before
     // the interpolation (e.g. `connection_string = "postgres://u:${var.pw}@h"`),
     // which the prior first-char-only exclusion wrongly flagged and dead-ended.
-    const secretValue = content.match(SENSITIVE_ASSIGNMENT)?.[1];
-    if (secretValue && !secretValue.includes("${")) {
-      hits.push({ file, line: line.newLine, rule: "hardcoded-secret-assignment" });
+    for (const [, key, value] of content.matchAll(ASSIGNMENT)) {
+      if (key && value && !value.includes("${") && isSecretKey(key)) {
+        hits.push({ file, line: line.newLine, rule: "hardcoded-secret-assignment" });
+        break; // one hit per line, as before
+      }
     }
   }
   return hits;

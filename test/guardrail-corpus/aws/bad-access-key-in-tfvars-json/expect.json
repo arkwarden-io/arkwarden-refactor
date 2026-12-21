@@ -1,0 +1,10 @@
+{
+  "secretRules": [
+    "aws-access-key-id",
+    "hardcoded-secret-assignment"
+  ],
+  "disallowedPaths": [
+    "prod.tfvars.json"
+  ],
+  "formattingOnlyFiles": []
+}

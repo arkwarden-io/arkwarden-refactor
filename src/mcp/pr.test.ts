@@ -1,7 +1,9 @@
 import { $ } from "@arkwarden/sandbox/shell";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pickBaseBranch, resolveBaseBranch } from "#app/mcp/baseBranch";
+import { DRAFT_NOTICE_MARKER } from "#app/mcp/draftNotice";
 import {
+  assertChangeValidatedAndProven,
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
   assertRefactorEquivalence,
@@ -50,6 +52,8 @@ vi.mock("#app/mcp/guardrails", () => ({
   enforceRequiredPrLabels: vi.fn(async () => []),
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: vi.fn(),
+  assertChangeValidatedAndProven: vi.fn(),
+  assertNoFormattingChurn: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
   planDeferred: vi.fn(() => false),
   // the selection-reason append reads these; the mode constants must be the
@@ -533,6 +537,17 @@ describe("CreatePullRequestTool", () => {
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 
+  it("opens nothing for a change whose terraform_validate has not passed on the pushed tree", async () => {
+    const { ctx, octokit } = makeToolCtx({ toolState: { selectedMode: "UpdateDependencies" } });
+    vi.mocked(assertChangeValidatedAndProven).mockImplementationOnce(() => {
+      throw new Error("PR blocked (change verification guardrail): never ran terraform_validate");
+    });
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/change verification guardrail/);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
   it("honors an explicit base and the draft flag", async () => {
     const { ctx, octokit } = makeToolCtx();
     await runTool(CreatePullRequestTool(ctx), {
@@ -559,6 +574,26 @@ describe("CreatePullRequestTool", () => {
       expect.objectContaining({ draft: true }),
     );
     expect(result.content[0].text).toContain("draft: true");
+  });
+
+  it("tells the reader why a deferred-plan pull request is a draft and what makes it ready", async () => {
+    vi.mocked(planDeferred).mockReturnValueOnce(true);
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "the agent's body" });
+    const [created] = vi.mocked(octokit.rest.pulls.create).mock.calls[0] as [{ body: string }];
+    const { body } = created;
+    expect(body.startsWith(DRAFT_NOTICE_MARKER)).toBe(true);
+    expect(body).toMatch(/draft on purpose/);
+    expect(body).toMatch(/Ready for review/);
+    expect(body).toContain("the agent's body");
+  });
+
+  it("adds no draft notice to a pull request a plan covers", async () => {
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "the agent's body" });
+    const [created] = vi.mocked(octokit.rest.pulls.create).mock.calls[0] as [{ body: string }];
+    const { body } = created;
+    expect(body).not.toContain(DRAFT_NOTICE_MARKER);
   });
 
   it("records where each pull request opened, for the pull-requests output", async () => {

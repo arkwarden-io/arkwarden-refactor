@@ -1,0 +1,7 @@
+{
+  "secretRules": [
+    "hardcoded-secret-assignment"
+  ],
+  "disallowedPaths": [],
+  "formattingOnlyFiles": []
+}

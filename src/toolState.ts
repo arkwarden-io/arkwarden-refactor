@@ -167,11 +167,18 @@ export interface ToolState {
   // number of remediation PRs opened this run. set only in Remediate mode by
   // create_pull_request; read by the max_prs guardrail (mcp/guardrails.ts).
   remediationPrsOpened?: number;
+  // the guardrail refusals that stopped a pull request from opening this run (open-PR caps and
+  // the overlap check), written by recordPrRefusal and rendered in the job summary at the end.
+  prRefusals?: { what: string; detail: string; fix: string }[];
   // (destination repository, branch) → the commit push_branch pushed there this run,
   // keyed by `pushedHeadKey`. read by the pushed-head guardrail: a write mode's PR may
   // only present a commit this run pushed, because the push is where every content
   // guardrail runs.
   pushedHeads?: Map<string, string>;
+  // the keys (as in `pushedHeads`) of the remote branches this run CREATED: git reported
+  // "[new branch]" for the first push. Read by the end-of-run orphan cleanup, which deletes only
+  // a branch that did not exist before the run (a branch it merely updated may be a person's).
+  createdRemoteBranches?: Set<string>;
   // what each remediation push was confirmed with, in order: the answer to the
   // elicitation `push_branch` asked, or that the client could not be asked (see
   // mcp/pushConfirmation.ts). Written into the signed evidence bundle at the end of the run.

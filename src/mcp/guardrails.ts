@@ -58,13 +58,16 @@ export {
   scanDiffForSecrets,
 } from "#app/mcp/guardrails/secretScan";
 export {
+  assertChangeValidatedAndProven,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
+  assertNoFormattingChurn,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
   assertRefactorEquivalence,
   assertRefactorProofExists,
   assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
+  isFormattingOnlyChange,
   planDeferred,
 } from "#app/mcp/guardrails/terraformGates";

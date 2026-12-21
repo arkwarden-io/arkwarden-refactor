@@ -32,6 +32,7 @@ overrides:
   "zod@>=4.0.0 <4.6.6": "^4.6.6" # high advisory (via @modelcontextprotocol/client>@modelcontextprotocol/core)
   "vite@>=8.0.0 <8.1.6": "^8.1.6" # one high advisory (via vitest>@vitest/mocker)
   "fast-uri@>=3.0.0 <3.1.9": "^3.1.9" # path and scheme handling (via ajv)
+  "http-cache-semantics@<4.3.0": "^4.3.0" # GHSA-f27v-pv5m-c5g6, Vary wildcard matching (via @sigstore/sign>make-fetch-happen)
   "fast-xml-parser@<5.11.3": "^5.11.3" # quadratic scan (via @actions/cache>@azure/storage-blob)
   "cross-spawn@>=7.0.0 <7.1.0": "^7.1.2" # critical: command injection on Windows (via @modelcontextprotocol/client, @opencode-ai/sdk, execa)
   "semver@>=7.0.0 <7.8.6": "^7.8.6" # range-parsing ReDoS CVE-2026-137201 (via @stryker-mutator/core, which pins 7.8.5)

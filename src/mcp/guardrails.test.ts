@@ -262,7 +262,7 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
       prHourlyLimit: 2,
       recent: [
         { ref: "remediate-refactor/a", msAgo: 1000 },
-        { ref: "arkwarden/b", msAgo: 2000 },
+        { ref: "arkwarden/refactor-b", msAgo: 2000 },
       ],
     });
     await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Hourly remediation PR cap reached/);
@@ -527,13 +527,44 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     ).rejects.toThrow(/#5/);
   });
 
-  it("does not engage for Remediate, whose branch is its concern group's", async () => {
-    const { ctx, paginate } = makeCtx({
+  it("holds a second Remediate concern in the same file until the first PR is merged", async () => {
+    const { ctx } = makeCtx({
       mode: REMEDIATE_MODE,
-      open: [{ number: 5, ref: "remediate/other", files: ["env/dev/main.tf"] }],
+      open: [{ number: 5, ref: "remediate/s3-encryption", files: ["env/dev/main.tf"] }],
     });
-    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
-    expect(paginate).not.toHaveBeenCalled();
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-versioning" }),
+    ).rejects.toThrow(/#5 /);
+  });
+
+  it("lets a Remediate concern in another file open its PR alongside", async () => {
+    const { ctx } = makeCtx({
+      mode: REMEDIATE_MODE,
+      open: [{ number: 5, ref: "remediate/s3-encryption", files: ["env/prod/main.tf"] }],
+    });
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-versioning" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not hold a Remediate re-run of the same concern back: it is that PR's own branch", async () => {
+    const { ctx } = makeCtx({
+      mode: REMEDIATE_MODE,
+      open: [{ number: 5, ref: "remediate/s3-encryption", files: ["env/dev/main.tf"] }],
+    });
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-encryption" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not hold Remediate back for a person's PR over the same file", async () => {
+    const { ctx } = makeCtx({
+      mode: REMEDIATE_MODE,
+      open: [{ number: 5, ref: "feature/dev-bucket", files: ["env/dev/main.tf"] }],
+    });
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-versioning" }),
+    ).resolves.toBeUndefined();
   });
 
   it("fails closed, surfacing the error, when GitHub cannot be asked", async () => {
@@ -1904,11 +1935,28 @@ describe("refactor proof-EXISTS guardrail (skipping the check is not a way past 
       assertRefactorProofExists(
         ctx(REFACTOR_MODE, {
           refactorReviewedPlan: true,
+          refactorReviewedPlanFingerprint: CURRENT_TREE,
           lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 0, destructive: 0 },
           lastPlanFingerprint: CURRENT_TREE,
         }),
       ),
     ).not.toThrow();
+  });
+
+  it("a reviewed-plan marker is not sticky: it holds only for the plan it was recorded against", () => {
+    const base = {
+      refactorReviewedPlan: true,
+      lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 0, destructive: 0 },
+      lastPlanFingerprint: CURRENT_TREE,
+    };
+    // no binding at all (an older session, or a plan recorded since): refused
+    expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE, base))).toThrow(/recorded NO proof/);
+    // reviewed an earlier plan; a newer one has been taken since
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, { ...base, refactorReviewedPlanFingerprint: "an-earlier-plan" }),
+      ),
+    ).toThrow(/recorded NO proof/);
   });
 
   it("REFUSES a bare plan that changed anything — the closed plan-substitution hatch", () => {

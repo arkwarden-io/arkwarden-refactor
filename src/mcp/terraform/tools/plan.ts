@@ -453,6 +453,8 @@ async function reportPlan(
   // wider than the pairing's fingerprint below: it also covers `.tofu` and
   // variable files, which the plan read too
   session.lastPlanFingerprint = planTreeFingerprint(cwd);
+  // a new plan is not the one that was reviewed: the reviewed-plan claim must be recorded again for it
+  session.refactorReviewedPlanFingerprint = undefined;
   // which roots this plan covered, so the push-time destroy gate reads the git
   // diff for the ones it did not (skipped, or not discovered at all)
   session.lastPlanRoots = {
