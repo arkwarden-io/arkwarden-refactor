@@ -2,6 +2,7 @@ import { type } from "arktype";
 import { writerOf } from "#app/host/writer";
 import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
+import { withDraftNotice } from "#app/mcp/draftNotice";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import {
   assertChangeValidatedAndProven,
@@ -290,9 +291,14 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
           changed: changedFilesSinceRunStart(ctx),
         });
 
+        // a change whose plan was not taken here (the agent job holds no cloud credential) opens
+        // as a draft, whatever the model asked for: the verdict job takes it out of draft
+        const planWasDeferred = planDeferred(ctx);
+        const draft = params.draft === true || planWasDeferred;
+        // the body says why it is a draft and what makes it ready, when the engine forced the draft
         const bodyWithFooter = buildPrBodyWithFooter(
           ctx,
-          params.body,
+          planWasDeferred ? withDraftNotice(params.body) : params.body,
           concernIdsForBranch(ctx, currentBranch.trim()) ?? [],
         );
 
@@ -300,9 +306,6 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         // a host that takes labels with the create call gets them there; enforceRequiredPrLabels
         // below still verifies them (adding one that is already on changes nothing)
         const requiredLabels = writer.capabilities.prLabelsOnCreate ? requiredPrLabels(ctx) : [];
-        // a change whose plan was not taken here (the agent job holds no cloud credential) opens
-        // as a draft, whatever the model asked for: the verdict job takes it out of draft
-        const draft = params.draft === true || planDeferred(ctx);
         const result = await writer.createPullRequest({
           // title bypasses buildPrBodyWithFooter, so redact it on its own (LLM02).
           title: redactSecrets(params.title),
