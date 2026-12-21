@@ -1224,6 +1224,36 @@ describe("push_branch tool", () => {
     expect(textOf(result)).toContain("successfully pushed feature to origin/feature");
   });
 
+  describe("recording which remote branches the run created", () => {
+    const NEW_BRANCH = "*\tabc1234:refs/heads/feature\t[new branch]\nDone\n";
+    const UPDATED = " \tabc1234:refs/heads/feature\t1111111..2222222\nDone\n";
+
+    it("asks git for a porcelain result, so the answer does not depend on its locale", async () => {
+      happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+      mocks.$git.mockResolvedValue({ stdout: NEW_BRANCH, stderr: "" });
+      await runTool(PushBranchTool(featureCtx()), { force: false });
+      expect(mocks.$git.mock.calls[0]?.[1]).toContain("--porcelain");
+    });
+
+    it("records a branch git reported as new", async () => {
+      happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+      mocks.$git.mockResolvedValue({ stdout: NEW_BRANCH, stderr: "" });
+      const ctx = featureCtx();
+      await runTool(PushBranchTool(ctx), { force: false });
+      expect([...(ctx.toolState.createdRemoteBranches ?? [])]).toEqual(["origin feature"]);
+    });
+
+    it("does not record a branch the push only updated, or output it cannot read", async () => {
+      for (const out of [UPDATED, ""]) {
+        happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+        mocks.$git.mockResolvedValue({ stdout: out, stderr: "" });
+        const ctx = featureCtx();
+        await runTool(PushBranchTool(ctx), { force: false });
+        expect(ctx.toolState.createdRemoteBranches).toBeUndefined();
+      }
+    });
+  });
+
   describe("remediation push confirmation", () => {
     // an interactive run: CI and the Action are never asked, and CI sets these
     beforeEach(() => {
@@ -1527,10 +1557,14 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
     // local and remote branch names differ -> refspec form
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["upstream", "abc1234:refs/heads/topic"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["--porcelain", "upstream", "abc1234:refs/heads/topic"],
+      {
+        token: "test-token",
+        disableHooks: true,
+      },
+    );
     expect(textOf(result)).toContain("successfully pushed feature to upstream/topic");
   });
 
@@ -1547,10 +1581,14 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/feature"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["--porcelain", "origin", "abc1234:refs/heads/feature"],
+      {
+        token: "test-token",
+        disableHooks: true,
+      },
+    );
   });
 
   it("blocks pr-N pushes to a foreign remote branch when the run is not scoped to PR N", async () => {
@@ -1596,10 +1634,14 @@ describe("push_branch tool", () => {
     );
     const result = await runTool(t, { branchName: "pr-7", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/their-branch"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["--porcelain", "origin", "abc1234:refs/heads/their-branch"],
+      {
+        token: "test-token",
+        disableHooks: true,
+      },
+    );
   });
 
   it("blocks pushes to the default branch in restricted mode", async () => {
@@ -1737,10 +1779,14 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(makeCtx({ pushUrl: "https://github.com/fork/r.git" }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/feature"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["--porcelain", "origin", "abc1234:refs/heads/feature"],
+      {
+        token: "test-token",
+        disableHooks: true,
+      },
+    );
   });
 
   it("allows a fork PR whose head branch is called like the base default branch", async () => {
@@ -1760,10 +1806,14 @@ describe("push_branch tool", () => {
     );
     const result = await runTool(t, { branchName: "pr-9", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["pr-9", "abc1234:refs/heads/main"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["--porcelain", "pr-9", "abc1234:refs/heads/main"],
+      {
+        token: "test-token",
+        disableHooks: true,
+      },
+    );
   });
 
   it("uses --force and reports it in the result", async () => {
@@ -1773,7 +1823,7 @@ describe("push_branch tool", () => {
     expect(result.isError).toBeUndefined();
     expect(mocks.$git).toHaveBeenCalledWith(
       "push",
-      ["--force", "origin", "abc1234:refs/heads/feature"],
+      ["--porcelain", "--force", "origin", "abc1234:refs/heads/feature"],
       { token: "test-token", disableHooks: true },
     );
   });
@@ -1840,10 +1890,14 @@ describe("push_branch tool", () => {
     const ctx = featureCtx({ selectedMode: "Refactor" });
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/feature"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["--porcelain", "origin", "abc1234:refs/heads/feature"],
+      {
+        token: "test-token",
+        disableHooks: true,
+      },
+    );
     expect(ctx.toolState.pushedHeads?.get(pushedHeadKey("feature"))).toBe("abc1234");
   });
 

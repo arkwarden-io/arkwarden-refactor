@@ -175,6 +175,10 @@ export interface ToolState {
   // only present a commit this run pushed, because the push is where every content
   // guardrail runs.
   pushedHeads?: Map<string, string>;
+  // the keys (as in `pushedHeads`) of the remote branches this run CREATED: git reported
+  // "[new branch]" for the first push. Read by the end-of-run orphan cleanup, which deletes only
+  // a branch that did not exist before the run (a branch it merely updated may be a person's).
+  createdRemoteBranches?: Set<string>;
   // what each remediation push was confirmed with, in order: the answer to the
   // elicitation `push_branch` asked, or that the client could not be asked (see
   // mcp/pushConfirmation.ts). Written into the signed evidence bundle at the end of the run.

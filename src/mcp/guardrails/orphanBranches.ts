@@ -1,8 +1,10 @@
 import { errorMessage } from "@arkwarden/core/errors";
-import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
+import type { GitHubWriteToolContext, GitToolContext } from "#app/mcp/capabilityContext";
+import { assertRemoteWriteAllowed } from "#app/mcp/git";
 import { isGuardedMode } from "#app/mcp/guardrails/paths";
 import { recordPrRefusal } from "#app/mcp/guardrails/prRefusal";
 import { isEngineBranch } from "#app/mcp/staleFix";
+import { pushedHeadKey } from "#app/toolState";
 import { log } from "#app/utils/cli";
 
 const ORIGIN_PREFIX = "origin ";
@@ -17,16 +19,22 @@ const ORIGIN_PREFIX = "origin ";
  * branch whose work was never presented, or (in the branch-per-change modes) to improvise another
  * name. At the end of the run the engine deletes such a branch, so the next run starts clean.
  *
- * Deleted only when ALL of these hold, so a branch somebody or something else owns is never touched:
- *  - a guarded mode, and the branch is of the engine's own naming (never the default branch);
- *  - this run pushed it to origin (`pushedHeads`), and no PR of this run has it as its head;
- *  - no open PR has it as its head (an earlier run's PR this run only updated);
- *  - the remote branch still points at the commit this run pushed (nobody pushed to it since).
+ * It is a deletion on the remote, so it holds to the rules of `delete_branch` and then some:
+ *  - the run may delete branches at all: `push: enabled`, and the same write gate the tool applies
+ *    (a chosen committing mode, no text read from an outsider, an engine-named branch the run
+ *    pushed). Otherwise the orphan is only reported, with how to remove it;
+ *  - the branch did not exist before this run: git said "[new branch]" for its first push
+ *    (`createdRemoteBranches`). A branch this run only UPDATED, or whose prior state is unknown,
+ *    may be somebody's and is never deleted;
+ *  - a guarded mode, not the default branch, no PR of this run has it as its head, no open PR has
+ *    it as its head, and it still points at the commit this run pushed.
  *
  * Best-effort: each branch on its own, failures logged and never thrown (the run is ending).
  * Returns the branches deleted.
  */
-export async function deleteOrphanedBranches(ctx: GitHubWriteToolContext): Promise<string[]> {
+export async function deleteOrphanedBranches(
+  ctx: GitHubWriteToolContext & GitToolContext,
+): Promise<string[]> {
   if (!isGuardedMode(ctx)) return [];
   const pushed = ctx.toolState.pushedHeads;
   if (!pushed || pushed.size === 0) return [];
@@ -51,9 +59,25 @@ export async function deleteOrphanedBranches(ctx: GitHubWriteToolContext): Promi
       if (open.data.length > 0) continue;
       const ref = await ctx.octokit.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
       if (ref.data.object.sha !== sha) continue;
+
+      // from here the branch is an orphan this run pushed. Whether it may be deleted is
+      // delete_branch's question, answered by the same rules.
+      const refusal = deletionRefusal(ctx, branch, key);
+      if (refusal) {
+        log.warning(
+          `» '${branch}' was pushed by this run and has no pull request, and was left in place: ${refusal} ` +
+            `Delete it by hand before the next run (\`git push origin --delete ${branch}\`).`,
+        );
+        recordPrRefusal(ctx, {
+          what: `Branch \`${branch}\` was pushed and has no pull request`,
+          detail: "The run stopped after pushing the branch and before opening its pull request.",
+          fix: `Delete the branch before the next run (\`git push origin --delete ${branch}\`): ${refusal}`,
+        });
+        continue;
+      }
       await ctx.octokit.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` });
       deleted.push(branch);
-      log.info(`» deleted '${branch}': this run pushed it but opened no pull request from it`);
+      log.info(`» deleted '${branch}': this run created it and opened no pull request from it`);
       recordPrRefusal(ctx, {
         what: `No pull request was opened from \`${branch}\``,
         detail: "The run stopped after pushing the branch and before opening its pull request.",
@@ -66,4 +90,28 @@ export async function deleteOrphanedBranches(ctx: GitHubWriteToolContext): Promi
     }
   }
   return deleted;
+}
+
+/** why this orphan may not be deleted by the run, or undefined when it may */
+function deletionRefusal(
+  ctx: GitHubWriteToolContext & GitToolContext,
+  branch: string,
+  key: string,
+): string | undefined {
+  if (ctx.payload.push !== "enabled") {
+    return "deleting a branch needs `push: enabled`, as the delete_branch tool does.";
+  }
+  if (!ctx.toolState.createdRemoteBranches?.has(key)) {
+    return "this run did not create it (it may have existed before, or git did not say), so it is not this run's to delete.";
+  }
+  try {
+    assertRemoteWriteAllowed(ctx, "delete_branch", {
+      kind: "branch",
+      name: branch,
+      pushedByRun: ctx.toolState.pushedHeads?.has(pushedHeadKey(branch)) ?? false,
+    });
+  } catch (error) {
+    return errorMessage(error);
+  }
+  return undefined;
 }
