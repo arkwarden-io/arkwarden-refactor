@@ -527,13 +527,44 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
     ).rejects.toThrow(/#5/);
   });
 
-  it("does not engage for Remediate, whose branch is its concern group's", async () => {
-    const { ctx, paginate } = makeCtx({
+  it("holds a second Remediate concern in the same file until the first PR is merged", async () => {
+    const { ctx } = makeCtx({
       mode: REMEDIATE_MODE,
-      open: [{ number: 5, ref: "remediate/other", files: ["env/dev/main.tf"] }],
+      open: [{ number: 5, ref: "remediate/s3-encryption", files: ["env/dev/main.tf"] }],
     });
-    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
-    expect(paginate).not.toHaveBeenCalled();
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-versioning" }),
+    ).rejects.toThrow(/#5 /);
+  });
+
+  it("lets a Remediate concern in another file open its PR alongside", async () => {
+    const { ctx } = makeCtx({
+      mode: REMEDIATE_MODE,
+      open: [{ number: 5, ref: "remediate/s3-encryption", files: ["env/prod/main.tf"] }],
+    });
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-versioning" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not hold a Remediate re-run of the same concern back: it is that PR's own branch", async () => {
+    const { ctx } = makeCtx({
+      mode: REMEDIATE_MODE,
+      open: [{ number: 5, ref: "remediate/s3-encryption", files: ["env/dev/main.tf"] }],
+    });
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-encryption" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not hold Remediate back for a person's PR over the same file", async () => {
+    const { ctx } = makeCtx({
+      mode: REMEDIATE_MODE,
+      open: [{ number: 5, ref: "feature/dev-bucket", files: ["env/dev/main.tf"] }],
+    });
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "remediate/s3-versioning" }),
+    ).resolves.toBeUndefined();
   });
 
   it("fails closed, surfacing the error, when GitHub cannot be asked", async () => {

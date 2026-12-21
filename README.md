@@ -137,7 +137,9 @@ draft for you.
 **When a run is stopped by a cap.** If the repository already has too many open ArkWarden PRs
 (`pr_concurrent_limit`, or more than 30 for the modes that compare files), the run opens nothing and the
 job summary says **No pull request was opened**, with the count and what to merge or close. A branch the
-run pushed before it stopped, with no PR to carry it, is deleted so the next run starts clean.
+run pushed before it stopped, with no PR to carry it, is deleted so the next run starts clean. Each finding
+still gets its own PR, but one that touches a file another open ArkWarden PR already changes waits (the
+summary names that PR) until it is merged or closed, so two PRs never conflict.
 
 ### Which GitHub token
 

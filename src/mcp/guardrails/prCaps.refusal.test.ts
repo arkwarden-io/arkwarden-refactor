@@ -126,6 +126,19 @@ describe("a refusal is shown to the owner with the count and the fix", () => {
     expect(prRefusalSummary(toolState)).toMatch(/Merge or close #77/);
   });
 
+  it("a second Remediate concern in a file waits, and the owner is told which PR to merge", async () => {
+    const { ctx, toolState } = makeCtx([
+      { number: 12, ref: "remediate/s3-encryption", files: ["env/dev/main.tf"] },
+    ]);
+    toolState.selectedMode = "Remediate";
+    await expect(
+      assertNotAlreadyProposed(ctx as never, { ...NEW, branch: "remediate/s3-versioning" }),
+    ).rejects.toThrow(/#12/);
+    const summary = prRefusalSummary(toolState);
+    expect(summary).toMatch(/No pull request was opened/);
+    expect(summary).toMatch(/Merge or close #12/);
+  });
+
   it("the open-PR cap names the setting that raises it", async () => {
     const { ctx, toolState } = makeCtx([{ ref: "remediate/a" }, { ref: "remediate/b" }], {
       prConcurrentLimit: 2,

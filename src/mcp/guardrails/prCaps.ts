@@ -8,6 +8,7 @@ import {
   type OpenPrCapContext,
   REFACTOR_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
+  REMEDIATE_MODE,
   runMode,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
@@ -203,6 +204,16 @@ const BRANCH_PER_CHANGE_MODES: ReadonlySet<string> = new Set([
   COST_OPTIMIZATION_MODE,
 ]);
 
+/** the modes whose new PR must not touch files another open engine PR already changes: the
+ *  branch-per-change modes, and Remediate, whose concerns each get their own PR (one per
+ *  concern, so the Cloud closes each row) but must not conflict: a second concern in a file waits
+ *  until the first PR is merged or closed. A re-run of the same concern is not held back, it
+ *  names the same branch and is left out of the comparison. */
+const OVERLAP_GUARDED_MODES: ReadonlySet<string> = new Set([
+  ...BRANCH_PER_CHANGE_MODES,
+  REMEDIATE_MODE,
+]);
+
 /** whether a mode names a fresh branch for every change, so that a remote
  *  branch of the same name which this run did not push is another change. */
 export function isBranchPerChangeMode(mode: string | undefined): boolean {
@@ -221,7 +232,7 @@ const MAX_OPEN_PRS_COMPARED = 30;
  * being and where the GitHub API is reachable — the push tools deliberately
  * shell out without it. The pushed branch is left for the agent to delete.
  *
- * Every run of a branch-per-change mode names its own branch, so nothing else
+ * Every run of a branch-per-change mode (and every Remediate concern) names its own branch, so nothing else
  * notices that a scheduled run is re-proposing what last week's run proposed
  * and nobody has reviewed yet: each run opened another PR over the same code,
  * duplicating the review and conflicting with the first on merge. Overlapping
@@ -238,7 +249,8 @@ export async function assertNotAlreadyProposed(
   ctx: OpenPrCapContext,
   opts: { branch: string; base: string; changed: readonly string[] },
 ): Promise<void> {
-  if (!isBranchPerChangeMode(runMode(ctx))) return;
+  const mode = runMode(ctx);
+  if (mode === undefined || !OVERLAP_GUARDED_MODES.has(mode)) return;
   const changed = new Set(opts.changed);
   if (changed.size === 0) return;
   const owner = ctx.repo.owner;
@@ -267,7 +279,7 @@ export async function assertNotAlreadyProposed(
       recordPrRefusal(ctx, {
         what: "Change already proposed in an open pull request",
         detail: `#${pr.number} (\`${pr.head.ref}\`) is open against \`${opts.base}\` and changes ${shared.join(", ")}.`,
-        fix: `Merge or close #${pr.number}; the next run picks the work up again.`,
+        fix: `Merge or close #${pr.number}; the next run picks this work up again.`,
       });
       throw new OpenPrOverlapError(
         `PR blocked (open PR guardrail): #${pr.number} (\`${pr.head.ref}\`) is already open against ` +
