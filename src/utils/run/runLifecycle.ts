@@ -33,6 +33,7 @@ import { GitHubClient } from "#app/host/github/client";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import { draftUnplannedPullRequests, reapplyRequiredPrLabels } from "#app/mcp/guardrails";
+import { prRefusalSummary } from "#app/mcp/guardrails/prRefusal";
 import { shellNetworkSummary } from "#app/mcp/networkSummary";
 import type { ToolContext } from "#app/mcp/server";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
@@ -228,6 +229,7 @@ export async function finalizeSuccessRun(input: {
       deltaSummary,
       usageSummary,
       dispatchSummary,
+      prRefusalSummary(input.toolState),
       shellNetwork,
     ].filter(Boolean);
     if (parts.length > 0) {
@@ -698,6 +700,7 @@ export async function writeRunErrorOutputs(input: {
       input.toolState.lastProgressBody,
       usageSummary,
       dispatchSummary,
+      prRefusalSummary(input.toolState),
       shellNetworkSummary(),
     ].filter(Boolean);
     await writeSummary(parts.join("\n\n"));

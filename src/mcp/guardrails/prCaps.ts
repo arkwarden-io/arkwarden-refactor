@@ -11,9 +11,30 @@ import {
   runMode,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
-import { ENGINE_PR_BRANCH, isEngineBranch } from "#app/mcp/staleFix";
+import { recordPrRefusal } from "#app/mcp/guardrails/prRefusal";
+import { isEngineBranch } from "#app/mcp/staleFix";
+import { ARKWARDEN_DIVIDER } from "#app/utils/github/buildArkwardenFooter";
 
 export { isEngineBranch };
+
+/** the `arkwarden/<kind>-<name>` branches the modes name for their PRs (see each mode's prompt) */
+const ENGINE_KIND_BRANCH = /^arkwarden\/(?:refactor|update-deps|modernize|cost|generate)-/;
+
+/**
+ * Whether a listed PR is one this engine opened, for the caps and the overlap check.
+ *
+ * `isEngineBranch` says where the engine MAY push, so it admits any `arkwarden/…` name. Counting by
+ * it made a person's `arkwarden/anything` PR fill the caps and block another run's change. A PR is
+ * the engine's when its branch is in the `remediate/` or `remediate-refactor/` namespace, or an
+ * `arkwarden/` branch of one of the modes' own kinds, or an `arkwarden/` branch whose body carries the
+ * footer the engine adds to every PR it opens.
+ */
+export function isEnginePr(pr: { head: { ref: string }; body?: string | null }): boolean {
+  const ref = pr.head.ref;
+  if (!isEngineBranch(ref)) return false;
+  if (!ref.startsWith("arkwarden/")) return true;
+  return ENGINE_KIND_BRANCH.test(ref) || (pr.body ?? "").includes(ARKWARDEN_DIVIDER);
+}
 
 import { pushedHeadKey } from "#app/toolState";
 
@@ -124,8 +145,13 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
       state: "open",
       per_page: 100,
     });
-    const openRemediation = open.filter((pr) => isFromThisRepo(pr) && isEngineBranch(pr.head.ref));
+    const openRemediation = open.filter((pr) => isFromThisRepo(pr) && isEnginePr(pr));
     if (openRemediation.length >= concurrentLimit) {
+      recordPrRefusal(ctx, {
+        what: "Open pull request cap reached",
+        detail: `${openRemediation.length} ${PRODUCT_NAME} pull requests are already open and \`pr_concurrent_limit\` is ${concurrentLimit}.`,
+        fix: "Merge or close some of them, or raise `pr_concurrent_limit` (0 turns the cap off).",
+      });
       throw new Error(
         `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} ${PRODUCT_NAME} ` +
           `remediation PR(s) are already open and the cap is ${concurrentLimit}. Don't open another — stop here ` +
@@ -149,12 +175,14 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
       per_page: 100,
     });
     const recentRemediation = recent.data.filter(
-      (pr) =>
-        isFromThisRepo(pr) &&
-        isEngineBranch(pr.head.ref) &&
-        new Date(pr.created_at).getTime() >= cutoffMs,
+      (pr) => isFromThisRepo(pr) && isEnginePr(pr) && new Date(pr.created_at).getTime() >= cutoffMs,
     );
     if (recentRemediation.length >= hourlyLimit) {
+      recordPrRefusal(ctx, {
+        what: "Hourly pull request cap reached",
+        detail: `${recentRemediation.length} ${PRODUCT_NAME} pull requests were opened in the last hour and \`pr_hourly_limit\` is ${hourlyLimit}.`,
+        fix: "The next run after the hour opens one, or raise `pr_hourly_limit`.",
+      });
       throw new Error(
         `Hourly remediation PR cap reached (Terraform-only guardrail): ${recentRemediation.length} remediation ` +
           `PR(s) were opened in the last hour and the cap is ${hourlyLimit}. Stop here and report the remaining ` +
@@ -224,8 +252,7 @@ export async function assertNotAlreadyProposed(
       per_page: 100,
     });
     const engine = open.filter(
-      (pr) =>
-        isFromThisRepo(pr) && ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch,
+      (pr) => isFromThisRepo(pr) && isEnginePr(pr) && pr.head.ref !== opts.branch,
     );
     const ours = engine.slice(0, MAX_OPEN_PRS_COMPARED);
     for (const pr of ours) {
@@ -237,6 +264,11 @@ export async function assertNotAlreadyProposed(
       });
       const shared = files.map((f) => f.filename).filter((f) => changed.has(f));
       if (shared.length === 0) continue;
+      recordPrRefusal(ctx, {
+        what: "Change already proposed in an open pull request",
+        detail: `#${pr.number} (\`${pr.head.ref}\`) is open against \`${opts.base}\` and changes ${shared.join(", ")}.`,
+        fix: `Merge or close #${pr.number}; the next run picks the work up again.`,
+      });
       throw new OpenPrOverlapError(
         `PR blocked (open PR guardrail): #${pr.number} (\`${pr.head.ref}\`) is already open against ` +
           `\`${opts.base}\` and changes ${shared.join(", ")}. A second PR over the same code duplicates ` +
@@ -248,6 +280,11 @@ export async function assertNotAlreadyProposed(
     if (engine.length > MAX_OPEN_PRS_COMPARED) {
       // the PRs past the window were never read: an overlap there is exactly the duplicate this
       // guard exists to stop, so a run that cannot look at them does not open another
+      recordPrRefusal(ctx, {
+        what: "Too many open pull requests to check for overlap",
+        detail: `${engine.length} open ${PRODUCT_NAME} pull requests target \`${opts.base}\`, more than the ${MAX_OPEN_PRS_COMPARED} a run can compare against its change, so every new pull request is refused until fewer are open.`,
+        fix: `Merge or close at least ${engine.length - MAX_OPEN_PRS_COMPARED} of them (the ones on \`remediate/\`, \`remediate-refactor/\` or \`arkwarden/\` branches).`,
+      });
       throw new OpenPrOverlapError(
         `PR blocked (open PR guardrail): ${engine.length} open ${PRODUCT_NAME} PRs against \`${opts.base}\` ` +
           `are waiting for review, more than the ${MAX_OPEN_PRS_COMPARED} that can be checked for overlapping ` +

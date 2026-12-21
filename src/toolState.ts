@@ -167,6 +167,9 @@ export interface ToolState {
   // number of remediation PRs opened this run. set only in Remediate mode by
   // create_pull_request; read by the max_prs guardrail (mcp/guardrails.ts).
   remediationPrsOpened?: number;
+  // the guardrail refusals that stopped a pull request from opening this run (open-PR caps and
+  // the overlap check), written by recordPrRefusal and rendered in the job summary at the end.
+  prRefusals?: { what: string; detail: string; fix: string }[];
   // (destination repository, branch) → the commit push_branch pushed there this run,
   // keyed by `pushedHeadKey`. read by the pushed-head guardrail: a write mode's PR may
   // only present a commit this run pushed, because the push is where every content

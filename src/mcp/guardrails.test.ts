@@ -262,7 +262,7 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
       prHourlyLimit: 2,
       recent: [
         { ref: "remediate-refactor/a", msAgo: 1000 },
-        { ref: "arkwarden/b", msAgo: 2000 },
+        { ref: "arkwarden/refactor-b", msAgo: 2000 },
       ],
     });
     await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Hourly remediation PR cap reached/);

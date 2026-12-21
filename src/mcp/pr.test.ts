@@ -579,7 +579,8 @@ describe("CreatePullRequestTool", () => {
     vi.mocked(planDeferred).mockReturnValueOnce(true);
     const { ctx, octokit } = makeToolCtx();
     await runTool(CreatePullRequestTool(ctx), { title: "t", body: "the agent's body" });
-    const body = vi.mocked(octokit.rest.pulls.create).mock.calls[0]?.[0]?.body as string;
+    const [created] = vi.mocked(octokit.rest.pulls.create).mock.calls[0] as [{ body: string }];
+    const { body } = created;
     expect(body.startsWith(DRAFT_NOTICE_MARKER)).toBe(true);
     expect(body).toMatch(/draft on purpose/);
     expect(body).toMatch(/Ready for review/);
@@ -589,7 +590,8 @@ describe("CreatePullRequestTool", () => {
   it("adds no draft notice to a pull request a plan covers", async () => {
     const { ctx, octokit } = makeToolCtx();
     await runTool(CreatePullRequestTool(ctx), { title: "t", body: "the agent's body" });
-    const body = vi.mocked(octokit.rest.pulls.create).mock.calls[0]?.[0]?.body as string;
+    const [created] = vi.mocked(octokit.rest.pulls.create).mock.calls[0] as [{ body: string }];
+    const { body } = created;
     expect(body).not.toContain(DRAFT_NOTICE_MARKER);
   });
 
