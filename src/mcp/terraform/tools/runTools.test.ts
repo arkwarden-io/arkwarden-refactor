@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { type InfracostRunners, runInfracostDiff } from "#app/mcp/terraform/tools/infracostDiff";
 import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
 import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
@@ -448,6 +449,17 @@ describe("runPlan (injected runners)", () => {
     expect(planOneRoot).not.toHaveBeenCalled();
   });
 
+  it("a new plan voids the reviewed-plan binding: the review must be recorded again for it", async () => {
+    const ctx = makeCtx();
+    const session = scanSessionOf(ctx.toolState);
+    session.refactorReviewedPlan = true;
+    session.refactorReviewedPlanFingerprint = "the-plan-that-was-reviewed";
+    await runPlan(ctx, runners());
+    expect(session.refactorReviewedPlanFingerprint).toBeUndefined();
+    // the boolean stays: the third-party adoption gate still sees that an adoption was recorded
+    expect(session.refactorReviewedPlan).toBe(true);
+  });
+
   it("scrubs secrets out of the plan text it hands the model", async () => {
     const text = [
       "  # aws_db_instance.main will be updated in-place",
@@ -705,6 +717,81 @@ describe("runValidate records its verdict for the push and PR gates", () => {
     await runValidate(ctx, scanners([]));
     const v = (ctx.toolState as { scanSession?: { validation?: unknown } }).scanSession?.validation;
     expect(v).toMatchObject({ passed: true, tree_fingerprint: expect.any(String) });
+  });
+
+  const recorded = (ctx: LocalToolContext) => scanSessionOf(ctx.toolState).validation;
+
+  it("records a verdict about the whole tree even when `paths` narrows the report", async () => {
+    const ctx = makeCtx();
+    // a fmt failure OUTSIDE the scope the caller asked about
+    const result = await runValidate(ctx, scanners([fmtConcern("other/main.tf")]), ["envs/dev"]);
+    expect(result.passed).toBe(true); // the report is scoped, as documented
+    expect(recorded(ctx)?.passed).toBe(false); // the push gates are not
+    expect(result.gate_blockers).toEqual([expect.stringContaining("issue(s) over the whole tree")]);
+  });
+
+  it("records no pass when terraform validate and fmt never ran (terraform absent)", async () => {
+    const ctx = makeCtx();
+    const absent: ValidateScanners = {
+      ...scanners([]),
+      scanFmt: async () => ({
+        source: "terraform-fmt",
+        ran: false,
+        skipped_reason: "terraform not installed",
+        concerns: [],
+      }),
+      scanValidate: async () => ({
+        source: "terraform-validate",
+        ran: false,
+        skipped_reason: "terraform not installed",
+        concerns: [],
+      }),
+    };
+    const result = await runValidate(ctx, absent);
+    expect(recorded(ctx)?.passed).toBe(false);
+    expect(result.gate_blockers).toEqual([
+      expect.stringContaining("terraform fmt did not run (terraform not installed)"),
+      expect.stringContaining("terraform validate did not run (terraform not installed)"),
+    ]);
+  });
+
+  it("an operator who switched tflint off is not penalised for it", async () => {
+    const ctx = makeCtx();
+    (ctx.payload as { toolsEnabled: unknown }).toolsEnabled = parseToolSelection("-tflint");
+    const result = await runValidate(ctx, {
+      ...scanners([]),
+      scanTflint: async () => ({ source: "tflint", ran: false, concerns: [] }),
+    });
+    expect(recorded(ctx)?.passed).toBe(true);
+    expect(result.gate_blockers).toEqual([]);
+  });
+
+  it("a tflint that was asked for and did not run blocks the recorded verdict", async () => {
+    const ctx = makeCtx();
+    await runValidate(ctx, {
+      ...scanners([]),
+      scanTflint: async () => ({ source: "tflint", ran: false, concerns: [] }),
+    });
+    expect(recorded(ctx)?.passed).toBe(false);
+  });
+
+  it("binds the verdict to the tree it ran on, and to none when the tree changed under the scanners", async () => {
+    const stable = makeCtx();
+    await runValidate(stable, scanners([]));
+    expect(recorded(stable)?.tree_fingerprint).toEqual(expect.any(String));
+
+    const moving = makeCtx();
+    const cwd = moving.payload.cwd as string;
+    await runValidate(moving, {
+      ...scanners([]),
+      // the scanners run code from the checkout: one of them rewrites a source file
+      scanValidate: async () => {
+        writeFileSync(join(cwd, "main.tf"), 'resource "x" "y" {}\n');
+        return { source: "terraform-validate", ran: true, concerns: [] };
+      },
+    });
+    expect(recorded(moving)?.passed).toBe(true);
+    expect(recorded(moving)?.tree_fingerprint).toBeUndefined();
   });
 
   it("stores a failure, and the latest call wins", async () => {

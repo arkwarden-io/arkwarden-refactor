@@ -230,11 +230,15 @@ describe("terraform_emit_evidence (signing integration)", () => {
       const cwd = workspace();
       const ctx = buildLocalContext({ cwd });
       scanSessionOf(ctx.toolState).lastPlanTotals = plannedTotals;
+      scanSessionOf(ctx.toolState).lastPlanFingerprint = "plan-of-this-tree";
       const tool = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
       const result = await tool.execute({ reviewed_plan: true });
       expect(result.isError).toBeUndefined();
-      // the marker the refactor proof gate reads — session-only.
+      // the marker the refactor proof gate reads — session-only — bound to the plan it reviewed.
       expect(scanSessionOf(ctx.toolState).refactorReviewedPlan).toBe(true);
+      expect(scanSessionOf(ctx.toolState).refactorReviewedPlanFingerprint).toBe(
+        "plan-of-this-tree",
+      );
       // ...and NOT the Cloud-facing proposed-unproven flag: that would render a
       // plan-reviewed adoption on the dashboard as "shipped without a plan".
       expect(scanSessionOf(ctx.toolState).refactorProposedUnproven).toBeUndefined();

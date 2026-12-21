@@ -1090,6 +1090,23 @@ export function planDeferred(ctx: Parameters<typeof isGuardedMode>[0]): boolean 
   return isGuardedMode(ctx) && !planDescribesPushedTree(scanSessionOf(ctx.toolState));
 }
 
+/**
+ * Whether the recorded REVIEWED-plan claim stands for the tree being pushed. The marker is
+ * `terraform_emit_evidence reviewed_plan: true`; on its own it was sticky for the whole run, so a
+ * plan reviewed once discharged every later tree. It is bound to the fingerprint of the plan it
+ * reviewed (stored when it is emitted, cleared when `terraform_plan` records a new plan) and must still
+ * be the last plan, and that plan must describe the tree on disk.
+ */
+function reviewedPlanHolds(session: ReturnType<typeof scanSessionOf>): boolean {
+  const reviewed = session.refactorReviewedPlanFingerprint;
+  return (
+    session.refactorReviewedPlan === true &&
+    reviewed !== undefined &&
+    reviewed === session.lastPlanFingerprint &&
+    planDescribesPushedTree(session)
+  );
+}
+
 function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boolean {
   const recorded = session.lastPlanFingerprint;
   if (!recorded) return false;
@@ -1345,12 +1362,10 @@ export function assertChangeValidatedAndProven(ctx: GuardrailContext): void {
     return;
   }
   const planDerived =
-    session.refactorReviewedPlan || Boolean(session.lastPlanTotals && session.lastPlanPureMove);
-  if (
-    !session.refactorEquivalence &&
-    !session.refactorProposedUnproven &&
-    !(planDerived && planDescribesPushedTree(session))
-  )
+    reviewedPlanHolds(session) ||
+    (Boolean(session.lastPlanTotals && session.lastPlanPureMove) &&
+      planDescribesPushedTree(session));
+  if (!session.refactorEquivalence && !session.refactorProposedUnproven && !planDerived)
     throw new Error(
       `push/PR blocked (change verification guardrail): this ${mode} run changed Terraform but recorded NO proof. ` +
         "A config-preserving provider bump is proven by terraform_equivalence_check (equivalent: true); a major provider bump, " +
@@ -1463,12 +1478,12 @@ export function assertRefactorProofExists(ctx: GuardrailContext): void {
   const combined = mode === REMEDIATE_AND_REFACTOR_MODE;
   if (mode !== REFACTOR_MODE && !combined) return;
   const session = scanSessionOf(ctx.toolState);
-  const planDerived =
-    session.refactorReviewedPlan || Boolean(session.lastPlanTotals && session.lastPlanPureMove);
   if (
     session.refactorEquivalence ||
     session.refactorProposedUnproven ||
-    (planDerived && planDescribesPushedTree(session))
+    reviewedPlanHolds(session) ||
+    (Boolean(session.lastPlanTotals && session.lastPlanPureMove) &&
+      planDescribesPushedTree(session))
   )
     return;
 

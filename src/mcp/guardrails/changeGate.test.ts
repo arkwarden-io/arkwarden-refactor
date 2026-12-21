@@ -166,6 +166,7 @@ describe("change verification guardrail: UpdateDependencies and ModernizeDepreca
     const reviewed: Partial<ScanSession> = {
       ...validated,
       refactorReviewedPlan: true,
+      refactorReviewedPlanFingerprint: "tree-a",
       lastPlanTotals: { to_add: 1, to_change: 1, to_destroy: 0, destructive: 0 },
       lastPlanFingerprint: "tree-a",
     };
@@ -174,6 +175,24 @@ describe("change verification guardrail: UpdateDependencies and ModernizeDepreca
     ).not.toThrow();
     const stale = { ...reviewed, lastPlanFingerprint: "tree-0" };
     expect(() => assertChangeValidatedAndProven(ctx(UPDATE_DEPENDENCIES_MODE, stale))).toThrow(
+      /recorded NO proof/,
+    );
+  });
+
+  it("a reviewed-plan marker is not sticky: a later plan, or no recorded binding, voids it", () => {
+    const marker: Partial<ScanSession> = {
+      ...validated,
+      refactorReviewedPlan: true,
+      lastPlanTotals: { to_add: 1, to_change: 1, to_destroy: 0, destructive: 0 },
+      lastPlanFingerprint: "tree-a",
+    };
+    // terraform_plan cleared the binding when it recorded the newer plan
+    expect(() => assertChangeValidatedAndProven(ctx(UPDATE_DEPENDENCIES_MODE, marker))).toThrow(
+      /recorded NO proof/,
+    );
+    // the binding names a plan that is no longer the last one
+    const older = { ...marker, refactorReviewedPlanFingerprint: "tree-0" };
+    expect(() => assertChangeValidatedAndProven(ctx(MODERNIZE_DEPRECATED_MODE, older))).toThrow(
       /recorded NO proof/,
     );
   });

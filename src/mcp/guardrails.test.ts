@@ -1904,11 +1904,28 @@ describe("refactor proof-EXISTS guardrail (skipping the check is not a way past 
       assertRefactorProofExists(
         ctx(REFACTOR_MODE, {
           refactorReviewedPlan: true,
+          refactorReviewedPlanFingerprint: CURRENT_TREE,
           lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 0, destructive: 0 },
           lastPlanFingerprint: CURRENT_TREE,
         }),
       ),
     ).not.toThrow();
+  });
+
+  it("a reviewed-plan marker is not sticky: it holds only for the plan it was recorded against", () => {
+    const base = {
+      refactorReviewedPlan: true,
+      lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 0, destructive: 0 },
+      lastPlanFingerprint: CURRENT_TREE,
+    };
+    // no binding at all (an older session, or a plan recorded since): refused
+    expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE, base))).toThrow(/recorded NO proof/);
+    // reviewed an earlier plan; a newer one has been taken since
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, { ...base, refactorReviewedPlanFingerprint: "an-earlier-plan" }),
+      ),
+    ).toThrow(/recorded NO proof/);
   });
 
   it("REFUSES a bare plan that changed anything — the closed plan-substitution hatch", () => {
