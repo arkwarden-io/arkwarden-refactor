@@ -81,6 +81,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertChangeValidatedAndProven: mocks.assertChangeValidatedAndProven,
   assertNoFormattingChurn: vi.fn(),
   assertThirdPartyAdoptionOptIn: vi.fn(),
+  noteWeakenedLifecycleGuards: vi.fn(),
   enforceCiPathBaseline: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),

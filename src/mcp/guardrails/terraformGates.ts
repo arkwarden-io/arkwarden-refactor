@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
+import { readTerraformDirs, type TerraformFile } from "#app/mcp/guardrails/gitTrees";
+import { type GuardInfo, guardsOfDir, guardWeakened } from "#app/mcp/guardrails/lifecycleGuard";
 import {
   COST_OPTIMIZATION_MODE,
   changedFilesSinceRunStart,
@@ -439,9 +441,13 @@ function dirCoveredByPlan(
  * the final `<type>.<name>` must be a resource declared where the walk ends. A
  * registry or git module cannot be read from here, so it does not resolve.
  */
-function movedTargetResolves(root: string, dir: string, to: string): boolean {
+function resolveMovedTarget(
+  root: string,
+  dir: string,
+  to: string,
+): { dir: string; leaf: string } | null {
   // `root` is the repository root and `dir` the repository-relative directory holding the block
-  if (isModuleAddress(to)) return false;
+  if (isModuleAddress(to)) return null;
   const filesIn = (d: string): string[] => {
     try {
       return readdirSync(d, { withFileTypes: true })
@@ -456,28 +462,39 @@ function movedTargetResolves(root: string, dir: string, to: string): boolean {
     const call = filesIn(current)
       .flatMap((hcl) => parseModuleBlocks(hcl))
       .find((m) => m.name === hop);
-    if (call?.kind !== "local") return false;
+    if (call?.kind !== "local") return null;
     current = resolve(current, call.source);
   }
   const leaf = addressKey(to);
-  return filesIn(current).some((hcl) =>
+  const declared = filesIn(current).some((hcl) =>
     parseResourcesWithArgs(hcl).some((r) => `${r.type}.${r.name}` === leaf),
   );
+  return declared ? { dir: current, leaf } : null;
+}
+
+function movedTargetResolves(root: string, dir: string, to: string): boolean {
+  return resolveMovedTarget(root, dir, to) !== null;
+}
+
+/** a `moved {}` block this run added: `from` as written, `fromAddress` with instance keys stripped */
+interface CoveringMove {
+  from: string;
+  fromAddress: string;
+  to: string;
 }
 
 /**
- * The `from` addresses (instance keys stripped) of the `moved {}` blocks this run
- * ADDED in `dir` whose target resolves in the pushed tree. A block the base
- * already carried is an earlier refactor's relocation, not this run's, and one
+ * The `moved {}` blocks this run ADDED in `dir` whose target resolves in the pushed tree. A block
+ * the base already carried is an earlier refactor's relocation, not this run's, and one
  * pointing at a module or resource that does not exist moves nothing: the
  * resource is destroyed all the same.
  */
-function coveringMovedFrom(
+function coveringMoves(
   before: Map<string, MovedBlock[]>,
   after: Map<string, MovedBlock[]>,
   dir: string,
   repoRoot: string,
-): Set<string> {
+): CoveringMove[] {
   // a block credits a removal only when its `from` is the plain `<type>.<name>`
   // at THIS directory's own level: `module.x.aws_db.a` relocates a resource inside
   // a module, and says nothing about a top-level `aws_db.a` disappearing here.
@@ -488,17 +505,27 @@ function coveringMovedFrom(
   const had = new Set(
     (before.get(dir) ?? []).flatMap((m) => {
       const from = fromOf(m);
-      return from === undefined ? [] : [`${from}=>${m.to}`];
+      return from === undefined ? [] : [`${m.from}=>${m.to}`];
     }),
   );
-  const out = new Set<string>();
+  const out: CoveringMove[] = [];
   for (const m of after.get(dir) ?? []) {
-    const from = fromOf(m);
-    if (from === undefined) continue;
-    if (had.has(`${from}=>${m.to}`)) continue;
-    if (movedTargetResolves(repoRoot, dir, m.to)) out.add(from);
+    const fromAddress = fromOf(m);
+    if (fromAddress === undefined) continue;
+    if (had.has(`${m.from}=>${m.to}`)) continue;
+    if (movedTargetResolves(repoRoot, dir, m.to)) out.push({ from: m.from, fromAddress, to: m.to });
   }
   return out;
+}
+
+/** the `from` addresses (instance keys stripped) of {@link coveringMoves} */
+function coveringMovedFrom(
+  before: Map<string, MovedBlock[]>,
+  after: Map<string, MovedBlock[]>,
+  dir: string,
+  repoRoot: string,
+): Set<string> {
+  return new Set(coveringMoves(before, after, dir, repoRoot).map((m) => m.fromAddress));
 }
 
 /**
@@ -864,6 +891,23 @@ function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[
   return out;
 }
 
+/** the key of an instance address: `aws_x.a[0]` is `0` (unquoted), `aws_x.a["k"]` is `k` (quoted) */
+function instanceKey(address: string): { key: string; quoted: boolean } | null {
+  const m = /\[(?:"([^"]*)"|(\d+))\]$/.exec(address);
+  if (!m) return null;
+  return m[1] !== undefined ? { key: m[1], quoted: true } : { key: m[2] ?? "", quoted: false };
+}
+
+function describeRekey(r: {
+  dir: string;
+  address: string;
+  from: string;
+  to: string;
+  why?: string;
+}): string {
+  return `  - ${r.dir}: ${r.address} changed from \`${r.from}\` to \`${r.to}\`${r.why ? `\n      ${r.address}: ${r.why}` : ""}`;
+}
+
 /**
  * Block a push whose diff RENAMES a resource without saying so.
  *
@@ -904,10 +948,13 @@ function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[
  *
  * KNOWN, DELIBERATE GAPS. A relocation ACROSS directories forms no same-dir
  * pair and is not caught here (in the refactor modes the equivalence proof
- * covers it; elsewhere it is out of reach of a header-level read). Instance
- * keys are not modelled — headers carry no keys, so a `count`→`for_each`
- * conversion keeps its name and never pairs. And the unguarded modes (Build,
- * Task) stay unguarded: they are operator-driven work, not a proposed refactor.
+ * covers it; elsewhere it is out of reach of a header-level read). A resource
+ * that keeps its name but swaps `count` for `for_each` (or back) is read from
+ * its own block, since it re-keys every instance (`[0]` becomes `["0"]`): it
+ * needs a `moved {}` block from the old instance address, or `allow_replace`,
+ * like a rename. Other key changes (a new `count`, a different `for_each`
+ * expression) are not modelled. And the unguarded modes (Build, Task) stay
+ * unguarded: they are operator-driven work, not a proposed refactor.
  */
 export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
@@ -928,6 +975,8 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   // of the same directory must not read as removed-and-added.
   const treeAt = (ref: string) => {
     const byDir = new Map<string, Map<string, Set<string>>>();
+    // `<dir>` → `<type>.<name>` → how the resource repeats itself; absent for a single instance
+    const keyed = new Map<string, Map<string, Multiplicity>>();
     const moved = new Map<string, MovedBlock[]>();
     for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
       // null = absent at this ref (added or deleted here): no resources, no moves.
@@ -935,18 +984,21 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
       if (!hcl) continue;
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
       const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
+      const keyedHere = keyed.get(dir) ?? new Map<string, Multiplicity>();
       for (const r of parseResourcesWithArgs(hcl)) {
         const names = byType.get(r.type) ?? new Set<string>();
         names.add(r.name);
         byType.set(r.type, names);
+        if (r.multiplicity) keyedHere.set(`${r.type}.${r.name}`, r.multiplicity);
       }
+      keyed.set(dir, keyedHere);
       byDir.set(dir, byType);
       // Kept PER DIRECTORY for the same reason the resources are: a `moved {}`
       // block is read by the configuration that contains it, so one written in
       // `env/dev` says nothing about a disappearance in `env/prod`.
       moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
     }
-    return { byDir, moved };
+    return { byDir, keyed, moved };
   };
 
   const before = treeAt(base);
@@ -979,9 +1031,69 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
     }
   }
 
-  if (suspected.length === 0) {
+  // the same address, a different kind of key: `count` to `for_each` (or back) turns every
+  // `aws_x.a[0]` into `aws_x.a["0"]`, which Terraform applies as a destroy and a create. Every
+  // instance that is kept needs its own `moved {}` block, from its old key to a key the new set has;
+  // an instance the new set drops is removed on purpose. Keys that cannot be listed from the source
+  // cannot be checked, so only `allow_replace` answers for them.
+  const rekeyed: { dir: string; address: string; from: string; to: string; why?: string }[] = [];
+  for (const [dir, beforeKeyed] of before.keyed) {
+    const afterKeyed = after.keyed.get(dir);
+    if (!afterKeyed) continue;
+    for (const [address, was] of beforeKeyed) {
+      const now = afterKeyed.get(address);
+      if (now === undefined || now.kind === was.kind) continue;
+      const qualified = dir === "." ? address : `${dir}/${address}`;
+      if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
+      const entry = { dir, address, from: was.kind, to: now.kind };
+      const oldKeys = enumerateInstanceKeys(was);
+      const newKeys = enumerateInstanceKeys(now);
+      if (oldKeys === null || newKeys === null) {
+        rekeyed.push({ ...entry, why: "the instance keys cannot be listed from the source" });
+        continue;
+      }
+      const moves = coveringMoves(before.moved, after.moved, dir, repoRoot)
+        .filter((m) => m.fromAddress === address && stripIndices(m.to) === address)
+        .map((m) => ({ from: instanceKey(m.from), to: instanceKey(m.to) }));
+      const newSet = new Set(newKeys);
+      const named = new Set(
+        moves.flatMap((m) => (m.from?.quoted === (was.kind === "for_each") ? [m.from.key] : [])),
+      );
+      const missing = oldKeys.filter((k) => {
+        // nothing maps a `for_each` key to a `count` index by itself, so every instance is kept
+        const kept =
+          (was.kind === "for_each" && now.kind === "count") || newSet.has(k) || named.has(k);
+        if (!kept) return false;
+        return !moves.some(
+          (m) =>
+            m.from?.key === k &&
+            m.from.quoted === (was.kind === "for_each") &&
+            m.to !== null &&
+            m.to.quoted === (now.kind === "for_each") &&
+            newSet.has(m.to.key),
+        );
+      });
+      if (missing.length > 0) {
+        const shown = missing.map((k) => (was.kind === "for_each" ? `["${k}"]` : `[${k}]`));
+        rekeyed.push({ ...entry, why: `no \`moved {}\` block for instance ${shown.join(", ")}` });
+      }
+    }
+  }
+
+  if (suspected.length === 0 && rekeyed.length === 0) {
     log.info("» rename guardrail ok (no uncovered resource rename in the diff)");
     return;
+  }
+  if (suspected.length === 0) {
+    throw new Error(
+      `push blocked (state-safety guardrail): this change swaps the repetition of ${rekeyed.length} ` +
+        "resource(s) between `count` and `for_each`, which gives every instance a new address " +
+        '(`[0]` becomes `["0"]`) — Terraform applies that as a DESTROY and a CREATE of each. Declare ' +
+        "each kept instance with a `moved {}` block from its old instance address to the new one so " +
+        "state carries over, or, ONLY if the replacement is genuinely intended, name the address in " +
+        "the `allow_replace` input:\n" +
+        rekeyed.map(describeRekey).join("\n"),
+    );
   }
   throw new Error(
     `push blocked (state-safety guardrail): this change REMOVES ${suspected.length} resource ` +
@@ -992,7 +1104,100 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
       "replacement is genuinely intended, name the address in the `allow_replace` input:\n" +
       suspected
         .map((s) => `  - ${s.dir}: ${s.from} disappeared; ${s.to.join(", ")} appeared`)
+        .concat(rekeyed.map(describeRekey))
         .join("\n"),
+  );
+}
+
+/**
+ * Record, for the pull request's `needs-human` label, every resource whose `prevent_destroy`
+ * guard this run took away: removed, set to `false`, made conditional or changed to another
+ * expression, switched off by an override file, or the whole resource deleted or moved without the
+ * guard following it. Nothing here refuses the push: a guard can be removed on purpose, but a
+ * reviewer has to look before a destroy becomes possible, and no plan or scan sees it (the plan of
+ * a tree without the guard is clean). Derived from git at both refs, over every Terraform file of
+ * each changed directory (an override file changes a resource it never declares), like the other
+ * state gates, and sticky for the run. A file that cannot be read is recorded too: its guards
+ * cannot be checked.
+ */
+export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const base = runStartSha(ctx);
+  if (!base) return;
+  const changedFiles = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
+  if (changedFiles.length === 0) return;
+  const dirs = [...new Set(changedFiles.map((f) => posix.dirname(f)))].sort();
+  const changed = new Set(changedFiles);
+
+  const before = readTerraformDirs(base, dirs, changed);
+  const after = readTerraformDirs("HEAD", dirs, changed);
+  const movedOf = (tree: Map<string, TerraformFile[]>) =>
+    new Map([...tree].map(([dir, files]) => [dir, files.flatMap((f) => parseMovedBlocks(f.hcl))]));
+  const movedBefore = movedOf(before.dirs);
+  const movedAfter = movedOf(after.dirs);
+  const repoRoot = repoPlacement().top;
+
+  const weakened: string[] = [];
+  for (const path of new Set([...before.unreadable, ...after.unreadable])) {
+    weakened.push(`${path} could not be read, so its lifecycle guards cannot be checked`);
+  }
+  const guardsOnDisk = (absDir: string) => {
+    try {
+      const files = readdirSync(absDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && /\.(?:tf|tofu)(?:\.json)?$/.test(e.name))
+        .flatMap((e) => {
+          const text = readFileSync(join(absDir, e.name), "utf-8");
+          const hcl = isTfJsonPath(e.name) ? tfJsonToHcl(text) : text;
+          return hcl === null ? [] : [{ path: e.name, hcl }];
+        });
+      return guardsOfDir(files);
+    } catch {
+      return new Map<string, GuardInfo>();
+    }
+  };
+  for (const [dir, beforeFiles] of before.dirs) {
+    const wasGuards = guardsOfDir(beforeFiles);
+    const nowGuards = guardsOfDir(after.dirs.get(dir) ?? []);
+    const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot);
+    for (const [address, was] of wasGuards) {
+      if (was.state === "none" || was.state === "off") continue;
+      const now = nowGuards.get(address);
+      if (now !== undefined) {
+        if (guardWeakened(was, now)) {
+          weakened.push(
+            now.state === "dynamic" && was.state === "dynamic"
+              ? `${dir}: ${address} prevent_destroy changed to a different expression`
+              : `${dir}: ${address} no longer has prevent_destroy = true`,
+          );
+        }
+        continue;
+      }
+      // gone from this directory: a `moved {}` block this run added must carry the guard with it
+      const targets = moves.filter((m) => m.fromAddress === address);
+      if (targets.length === 0) {
+        weakened.push(`${dir}: ${address} was deleted`);
+        continue;
+      }
+      for (const m of targets) {
+        const target = resolveMovedTarget(repoRoot, dir, m.to);
+        const guard = target ? guardsOnDisk(target.dir).get(target.leaf) : undefined;
+        if (!guard || guardWeakened(was, guard)) {
+          weakened.push(
+            `${dir}: ${address} was moved to ${stripIndices(m.to)} without its prevent_destroy guard`,
+          );
+        }
+      }
+    }
+  }
+  if (weakened.length === 0) return;
+  const session = scanSessionOf(ctx.toolState);
+  const reasons = [...new Set(weakened)].map((w) => `a lifecycle guard was removed (${w})`);
+  session.escalation = {
+    ...session.escalation,
+    guards: [...new Set([...(session.escalation?.guards ?? []), ...reasons])],
+  };
+  log.warning(
+    `» ${reasons.length} resource(s) lost lifecycle { prevent_destroy }: the pull request will need a human (needs-human)`,
   );
 }
 

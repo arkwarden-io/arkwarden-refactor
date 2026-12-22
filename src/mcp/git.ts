@@ -26,6 +26,7 @@ import {
   isBranchPerChangeMode,
   isEngineBranch,
   isGuardedModeName,
+  noteWeakenedLifecycleGuards,
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
@@ -599,6 +600,10 @@ export function PushBranchTool(ctx: GitToolContext) {
         // create; the destroy gate above cannot see it without a plan, and the
         // equivalence proof below covers only the two refactor modes.
         assertNoUncoveredRename(ctx);
+
+        // not a refusal: a resource that lost `lifecycle { prevent_destroy }` makes the pull
+        // request carry `needs-human`, because no plan or scan can see the guard is gone.
+        noteWeakenedLifecycleGuards(ctx);
 
         // Refactor-mode guardrail: refuse to push if terraform_equivalence_check
         // could not prove the refactor preserves behaviour — most critically an

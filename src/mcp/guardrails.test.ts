@@ -109,6 +109,7 @@ import {
   enforceProtectedPaths,
   enforceRemediationPaths,
   isEngineBranch,
+  noteWeakenedLifecycleGuards,
   parseGitleaksReport,
   planDeferred,
   REFACTOR_MODE,
@@ -125,6 +126,7 @@ import {
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import { operatorAllowsWorkflowPaths } from "#app/mcp/guardrails/paths";
+import { requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
 import type { ToolContext } from "#app/mcp/server";
 import { gitBlobId, writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
@@ -1722,6 +1724,17 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
     shellMock.mockImplementation((_bin: string, args: string[]) => {
       if (args[0] === "rev-parse") return revParse(args);
       if (args[0] === "diff") return changed ?? `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+      if (args[0] === "ls-tree") {
+        // a directory listing (`ls-tree --full-tree <ref> [-- dir/]`); other calls name single paths
+        const dashed = args.includes("--");
+        const target = dashed ? (args[args.length - 1] ?? "") : "";
+        if (dashed && !target.endsWith("/")) return "";
+        const tree = args[2] === "basesha" ? base : head;
+        return Object.keys(tree)
+          .filter((p) => p.startsWith(target) && !p.slice(target.length).includes("/"))
+          .map((p) => `100644 blob 0123abc\t${p}`)
+          .join("\n");
+      }
       const spec = args[1] ?? "";
       const [ref, path] = [spec.slice(0, spec.indexOf(":")), spec.slice(spec.indexOf(":") + 1)];
       const tree = ref === "basesha" ? base : head;
@@ -1780,6 +1793,436 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
     pushedTree({ "main.tf": head });
     withTrees({ "main.tf": SG("open") }, { "main.tf": head });
     expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  describe("count and for_each on the same address (the instances are re-keyed)", () => {
+    const TOPIC = (repeat: string) =>
+      `resource "aws_sns_topic" "alerts" {\n  ${repeat}\n  name = "alerts"\n}`;
+    const COUNT = TOPIC("count = 2");
+    const FOR_EACH = TOPIC('for_each = toset(["0", "1"])');
+
+    it("refuses count turned into for_each with no `moved {}` block", () => {
+      withTrees({ "main.tf": COUNT }, { "main.tf": FOR_EACH });
+      const run = () => assertNoUncoveredRename(ctx(REMEDIATE_MODE));
+      expect(run).toThrow(/DESTROY and a CREATE/);
+      expect(run).toThrow(/aws_sns_topic\.alerts changed from `count` to `for_each`/);
+    });
+
+    it("refuses for_each turned into count", () => {
+      withTrees({ "main.tf": FOR_EACH }, { "main.tf": COUNT });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+        /aws_sns_topic\.alerts changed from `for_each` to `count`/,
+      );
+    });
+
+    it("names the re-keyed address in the same refusal as a rename", () => {
+      withTrees(
+        { "main.tf": `${COUNT}\n${SG("open")}` },
+        { "main.tf": `${FOR_EACH}\n${SG("locked")}` },
+      );
+      const run = () => assertNoUncoveredRename(ctx(REMEDIATE_MODE));
+      expect(run).toThrow(/aws_security_group\.open disappeared/);
+      expect(run).toThrow(/aws_sns_topic\.alerts changed from `count` to `for_each`/);
+    });
+
+    it("accepts it when `moved {}` blocks carry the instances over", () => {
+      const head = `${FOR_EACH}\nmoved {\n  from = aws_sns_topic.alerts[0]\n  to   = aws_sns_topic.alerts["0"]\n}\nmoved {\n  from = aws_sns_topic.alerts[1]\n  to   = aws_sns_topic.alerts["1"]\n}`;
+      pushedTree({ "main.tf": head });
+      withTrees({ "main.tf": COUNT }, { "main.tf": head });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+    });
+
+    it("does not credit a `moved {}` block that was already in the base", () => {
+      const old =
+        'moved {\n  from = aws_sns_topic.alerts[0]\n  to   = aws_sns_topic.alerts["0"]\n}';
+      withTrees({ "main.tf": `${COUNT}\n${old}` }, { "main.tf": `${FOR_EACH}\n${old}` });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(/DESTROY and a CREATE/);
+    });
+
+    const move = (from: string, to: string) =>
+      `moved {\n  from = aws_sns_topic.alerts${from}\n  to   = aws_sns_topic.alerts${to}\n}`;
+
+    it("refuses when one `moved {}` block covers only some of the instances", () => {
+      const head = `${FOR_EACH}\n${move("[0]", '["0"]')}`;
+      pushedTree({ "main.tf": head });
+      withTrees({ "main.tf": COUNT }, { "main.tf": head });
+      const run = () => assertNoUncoveredRename(ctx(REMEDIATE_MODE));
+      expect(run).toThrow(/DESTROY and a CREATE/);
+      expect(run).toThrow(/aws_sns_topic\.alerts: no `moved \{\}` block for instance \[1\]/);
+    });
+
+    it("refuses a `moved {}` block whose target key is not in the new set", () => {
+      const head = `${FOR_EACH}\n${move("[0]", '["0"]')}\n${move("[1]", '["x"]')}`;
+      pushedTree({ "main.tf": head });
+      withTrees({ "main.tf": COUNT }, { "main.tf": head });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+        /no `moved \{\}` block for instance \[1\]/,
+      );
+    });
+
+    it("refuses a `moved {}` block written in the wrong key form", () => {
+      // `[0]` to `[0]` keeps the count syntax on a for_each resource: it moves nothing
+      const head = `${FOR_EACH}\n${move("[0]", "[0]")}\n${move("[1]", "[1]")}`;
+      pushedTree({ "main.tf": head });
+      withTrees({ "main.tf": COUNT }, { "main.tf": head });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(/DESTROY and a CREATE/);
+    });
+
+    it("treats an instance the new set drops as removed on purpose, not as missing a block", () => {
+      const three = TOPIC("count = 3");
+      const head = `${FOR_EACH}\n${move("[0]", '["0"]')}\n${move("[1]", '["1"]')}`;
+      pushedTree({ "main.tf": head });
+      withTrees({ "main.tf": three }, { "main.tf": head });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+    });
+
+    it("refuses when the keys cannot be listed from the source, whatever `moved {}` says", () => {
+      const dynamic = TOPIC("for_each = var.topics");
+      const head = `${COUNT}\n${move('["a"]', "[0]")}`;
+      pushedTree({ "main.tf": head });
+      withTrees({ "main.tf": dynamic }, { "main.tf": head });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+        /instance keys cannot be listed from the source/,
+      );
+      // naming the address is the operator's explicit answer
+      expect(() =>
+        assertNoUncoveredRename(ctx(REMEDIATE_MODE, ["aws_sns_topic.alerts"])),
+      ).not.toThrow();
+    });
+
+    it("carries a for_each over to count only when every instance has its block", () => {
+      const keyed = TOPIC('for_each = toset(["a", "b"])');
+      const full = `${COUNT}\n${move('["a"]', "[0]")}\n${move('["b"]', "[1]")}`;
+      pushedTree({ "main.tf": full });
+      withTrees({ "main.tf": keyed }, { "main.tf": full });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+      const partial = `${COUNT}\n${move('["a"]', "[0]")}`;
+      pushedTree({ "main.tf": partial });
+      withTrees({ "main.tf": keyed }, { "main.tf": partial });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+        /no `moved \{\}` block for instance \["b"\]/,
+      );
+    });
+
+    it("accepts it when the operator allowed the replacement", () => {
+      withTrees({ "main.tf": COUNT }, { "main.tf": FOR_EACH });
+      expect(() =>
+        assertNoUncoveredRename(ctx(REMEDIATE_MODE, ["aws_sns_topic.alerts"])),
+      ).not.toThrow();
+    });
+
+    it("leaves a resource whose repetition did not change kind alone", () => {
+      withTrees({ "main.tf": COUNT }, { "main.tf": TOPIC("count = 3") });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+      withTrees({ "main.tf": FOR_EACH }, { "main.tf": TOPIC('for_each = toset(["a"])') });
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+    });
+
+    it("leaves an edit to the resource body alone", () => {
+      withTrees(
+        { "main.tf": COUNT },
+        { "main.tf": COUNT.replace('name = "alerts"', 'name = "alerts-2"') },
+      );
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+    });
+
+    it("does not read a count in another directory's resource of the same name", () => {
+      withTrees(
+        { "env/dev/main.tf": COUNT, "env/prod/main.tf": FOR_EACH },
+        { "env/dev/main.tf": COUNT, "env/prod/main.tf": FOR_EACH },
+      );
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+    });
+  });
+
+  describe("a lost `prevent_destroy` makes the pull request carry needs-human", () => {
+    const DB = (lifecycle: string) =>
+      `resource "aws_db_instance" "main" {\n  identifier = "main"\n${lifecycle}}`;
+    const GUARDED = "  lifecycle {\n    prevent_destroy = true\n  }\n";
+    const labelsAfter = (
+      base: Record<string, string>,
+      head: Record<string, string>,
+      mode: string | undefined = REMEDIATE_MODE,
+      changed?: string,
+    ) => {
+      withTrees(base, head, changed);
+      const c = ctx(mode);
+      // the gate must not refuse: it only records
+      expect(() => noteWeakenedLifecycleGuards(c)).not.toThrow();
+      return requiredPrLabels(c);
+    };
+
+    it("labels a push that removes the lifecycle block", () => {
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": DB("") })).toEqual([
+        "needs-human",
+      ]);
+    });
+
+    it("labels a push that removes only the prevent_destroy line", () => {
+      const other = "  lifecycle {\n    ignore_changes = [tags]\n  }\n";
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": DB(other) })).toEqual([
+        "needs-human",
+      ]);
+    });
+
+    it("labels a push that sets prevent_destroy to false", () => {
+      const off = "  lifecycle {\n    prevent_destroy = false\n  }\n";
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": DB(off) })).toEqual([
+        "needs-human",
+      ]);
+    });
+
+    it("labels a push that makes the guard conditional", () => {
+      const cond = "  lifecycle {\n    prevent_destroy = var.protect\n  }\n";
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": DB(cond) })).toEqual([
+        "needs-human",
+      ]);
+    });
+
+    it("labels a push that deletes a guarded resource", () => {
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": SG("x") })).toEqual([
+        "needs-human",
+      ]);
+    });
+
+    it("labels a guard dropped in a JSON configuration", () => {
+      const json = (lifecycle: object) =>
+        JSON.stringify({
+          resource: { aws_db_instance: { main: { identifier: "main", ...lifecycle } } },
+        });
+      expect(
+        labelsAfter(
+          { "main.tf.json": json({ lifecycle: { prevent_destroy: true } }) },
+          { "main.tf.json": json({}) },
+        ),
+      ).toEqual(["needs-human"]);
+    });
+
+    describe("a moved resource keeps its guard, or the loss is recorded", () => {
+      const moved = (to: string) => `moved {\n  from = aws_db_instance.main\n  to   = ${to}\n}`;
+      const renamed = (lifecycle: string) => DB(lifecycle).replace('"main" {', '"primary" {');
+
+      it("labels a guarded resource moved to a name that has no guard", () => {
+        const head = `${renamed("")}\n${moved("aws_db_instance.primary")}`;
+        pushedTree({ "main.tf": head });
+        expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": head })).toEqual([
+          "needs-human",
+        ]);
+      });
+
+      it("labels a guarded resource moved to a name that turns the guard off", () => {
+        const off = "  lifecycle {\n    prevent_destroy = false\n  }\n";
+        const head = `${renamed(off)}\n${moved("aws_db_instance.primary")}`;
+        pushedTree({ "main.tf": head });
+        expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": head })).toEqual([
+          "needs-human",
+        ]);
+      });
+
+      it("does not label a move that keeps the guard on", () => {
+        const head = `${renamed(GUARDED)}\n${moved("aws_db_instance.primary")}`;
+        pushedTree({ "main.tf": head });
+        expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": head })).toEqual([]);
+      });
+
+      it("reads the guard in a local module a resource is moved into", () => {
+        const root = `module "db" {\n  source = "./modules/db"\n}\n${moved("module.db.aws_db_instance.main")}`;
+        const guardedModule = { "main.tf": root, "modules/db/main.tf": DB(GUARDED) };
+        pushedTree(guardedModule);
+        expect(labelsAfter({ "main.tf": DB(GUARDED) }, guardedModule)).toEqual([]);
+        const bare = { "main.tf": root, "modules/db/main.tf": DB("") };
+        pushedTree(bare);
+        expect(labelsAfter({ "main.tf": DB(GUARDED) }, bare)).toEqual(["needs-human"]);
+      });
+
+      it("labels a move to a target it cannot resolve", () => {
+        const head = `${renamed(GUARDED)}\n${moved("module.elsewhere.aws_db_instance.main")}`;
+        pushedTree({ "main.tf": head });
+        expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": head })).toEqual([
+          "needs-human",
+        ]);
+      });
+
+      it("keeps a conditional guard conditional on the same expression", () => {
+        const cond = (e: string) => `  lifecycle {\n    prevent_destroy = ${e}\n  }\n`;
+        const same = `${renamed(cond("var.protect"))}\n${moved("aws_db_instance.primary")}`;
+        pushedTree({ "main.tf": same });
+        expect(labelsAfter({ "main.tf": DB(cond("var.protect")) }, { "main.tf": same })).toEqual(
+          [],
+        );
+        const other = `${renamed(cond("var.other"))}\n${moved("aws_db_instance.primary")}`;
+        pushedTree({ "main.tf": other });
+        expect(labelsAfter({ "main.tf": DB(cond("var.protect")) }, { "main.tf": other })).toEqual([
+          "needs-human",
+        ]);
+        const on = `${renamed(GUARDED)}\n${moved("aws_db_instance.primary")}`;
+        pushedTree({ "main.tf": on });
+        expect(labelsAfter({ "main.tf": DB(cond("var.protect")) }, { "main.tf": on })).toEqual([]);
+      });
+    });
+
+    describe("separate root directories have separate state", () => {
+      it("does not credit a guard the same address keeps in another directory", () => {
+        expect(
+          labelsAfter(
+            { "a/main.tf": DB(GUARDED), "b/main.tf": SG("x") },
+            { "a/main.tf": SG("x"), "b/main.tf": DB(GUARDED) },
+          ),
+        ).toEqual(["needs-human"]);
+      });
+
+      it("labels a guarded resource deleted in one directory though another declares it", () => {
+        expect(
+          labelsAfter(
+            { "a/main.tf": DB(GUARDED), "b/main.tf": DB(GUARDED) },
+            { "a/main.tf": SG("x"), "b/main.tf": DB(GUARDED) },
+          ),
+        ).toEqual(["needs-human"]);
+      });
+    });
+
+    describe("override files", () => {
+      const off = "  lifecycle {\n    prevent_destroy = false\n  }\n";
+      const OVERRIDE = (lifecycle: string) => `resource "aws_db_instance" "main" {\n${lifecycle}}`;
+
+      it("labels an override that switches the guard off, though the base file did not change", () => {
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED) },
+            { "main.tf": DB(GUARDED), "override.tf": OVERRIDE(off) },
+            REMEDIATE_MODE,
+            "override.tf\n",
+          ),
+        ).toEqual(["needs-human"]);
+      });
+
+      it("labels a `_override.tf` that does the same", () => {
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED) },
+            { "main.tf": DB(GUARDED), "db_override.tf": OVERRIDE(off) },
+            REMEDIATE_MODE,
+            "db_override.tf\n",
+          ),
+        ).toEqual(["needs-human"]);
+      });
+
+      it("does not let an override that does not mention the guard change the recorded state", () => {
+        const other = "  lifecycle {\n    ignore_changes = [tags]\n  }\n";
+        // sorted before the base file, so it would overwrite the base state if it were read as `none`
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED) },
+            { "main.tf": DB(GUARDED), "a_override.tf": OVERRIDE(other) },
+            REMEDIATE_MODE,
+            "a_override.tf\n",
+          ),
+        ).toEqual([]);
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED), "a_override.tf": OVERRIDE(other) },
+            { "main.tf": DB(GUARDED), "a_override.tf": OVERRIDE("") },
+            REMEDIATE_MODE,
+            "a_override.tf\n",
+          ),
+        ).toEqual([]);
+      });
+
+      it("does not label an override that turns the guard on, or one that is removed", () => {
+        expect(
+          labelsAfter(
+            { "main.tf": DB("") },
+            { "main.tf": DB(""), "override.tf": OVERRIDE(GUARDED) },
+            REMEDIATE_MODE,
+            "override.tf\n",
+          ),
+        ).toEqual([]);
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED), "override.tf": OVERRIDE(off) },
+            { "main.tf": DB(GUARDED) },
+            REMEDIATE_MODE,
+            "override.tf\n",
+          ),
+        ).toEqual([]);
+      });
+    });
+
+    describe("a conditional guard is judged by its expression", () => {
+      const cond = (e: string) => `  lifecycle {\n    prevent_destroy = ${e}\n  }\n`;
+      it.each([
+        ["one expression for another", "var.protect", "var.other"],
+        ["an expression that is always false", "var.protect", "var.protect && false"],
+        ["a quoted false", "true", '"false"'],
+        ["a quoted false for an expression", "var.protect", '"false"'],
+      ])("labels %s", (_name, was, now) => {
+        expect(labelsAfter({ "main.tf": DB(cond(was)) }, { "main.tf": DB(cond(now)) })).toEqual([
+          "needs-human",
+        ]);
+      });
+
+      it.each([
+        [
+          "the same expression reformatted",
+          'var.protect && var.env == "prod"',
+          'var.protect&&var.env=="prod"',
+        ],
+        ["a comment added", "var.protect", "var.protect # keep"],
+        ["a block comment added", "var.protect", "/* keep */ var.protect"],
+        ["a line comment inside parentheses", "var.protect", "(\n// keep\nvar.protect\n)"],
+        ["the expression made literal true", "var.protect", "true"],
+        ["a quoted true read as true", "true", '"true"'],
+        ["parentheses around the same expression", "var.protect", "(var.protect)"],
+      ])("does not label %s", (_name, was, now) => {
+        expect(labelsAfter({ "main.tf": DB(cond(was)) }, { "main.tf": DB(cond(now)) })).toEqual([]);
+      });
+    });
+
+    it("says why: the address is in the recorded reasons", () => {
+      withTrees({ "main.tf": DB(GUARDED) }, { "main.tf": DB("") });
+      const c = ctx(REMEDIATE_MODE);
+      noteWeakenedLifecycleGuards(c);
+      const reasons = (c.toolState.scanSession as { escalation?: { guards?: string[] } }).escalation
+        ?.guards;
+      expect(reasons).toEqual([expect.stringContaining("aws_db_instance.main")]);
+    });
+
+    it.each([
+      ["a guard that stays", GUARDED, GUARDED],
+      ["a guard that is added", "", GUARDED],
+      ["a resource that never had one", "", ""],
+      [
+        "a guard with other lifecycle arguments added",
+        GUARDED,
+        GUARDED.replace("}\n", "  ignore_changes = [tags]\n  }\n"),
+      ],
+    ])("does not label %s", (_name, was, now) => {
+      expect(labelsAfter({ "main.tf": DB(was) }, { "main.tf": DB(now) })).toEqual([]);
+    });
+
+    it("does not label a guarded resource moved to another file of the same directory", () => {
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "db.tf": DB(GUARDED) })).toEqual([]);
+    });
+
+    it("does not label a guarded resource whose relocation a `moved {}` block declares", () => {
+      const renamed = DB(GUARDED).replace('"main"', '"primary"');
+      const head = `${renamed}\nmoved {\n  from = aws_db_instance.main\n  to   = aws_db_instance.primary\n}`;
+      pushedTree({ "main.tf": head });
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": head })).toEqual([]);
+    });
+
+    it("does not look in a mode the guardrails do not bind", () => {
+      expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": DB("") }, "Build")).toEqual([]);
+    });
+
+    it("keeps the label for the run: a later push without the loss does not clear it", () => {
+      withTrees({ "main.tf": DB(GUARDED) }, { "main.tf": DB("") });
+      const c = ctx(REMEDIATE_MODE);
+      noteWeakenedLifecycleGuards(c);
+      withTrees({ "main.tf": DB(GUARDED) }, { "main.tf": DB(GUARDED) });
+      noteWeakenedLifecycleGuards(c);
+      expect(requiredPrLabels(c)).toEqual(["needs-human"]);
+    });
   });
 
   it("catches a rename that also RENAMED the file", () => {

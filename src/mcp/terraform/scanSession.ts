@@ -273,7 +273,13 @@ export interface ScanSession {
   // latest verify had no baseline to compare against (unknown is not "none"). Read by
   // `requiredPrLabels`, which turns them into the `needs-human` label no matter what the
   // model did.
-  escalation?: { plan?: string[]; regressions?: number; regressionsUnknown?: boolean };
+  // `guards` is every resource whose `prevent_destroy` the run took away, recorded by the push gates.
+  escalation?: {
+    plan?: string[];
+    regressions?: number;
+    regressionsUnknown?: boolean;
+    guards?: string[];
+  };
   // true once any scan or findings read recorded a non-empty concern set. Lets the combined
   // Remediate+Refactor gate tell a clean-scan pure refactor (nothing to prove ✗→✓) from a
   // run that had a fix to make; a later re-scan that comes back clean must not reset it.
