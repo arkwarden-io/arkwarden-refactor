@@ -13,6 +13,7 @@ import {
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
   assertNoFormattingChurn,
+  assertNoLoosenedUpperBound,
   assertNoSecretsInDiff,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
@@ -593,6 +594,10 @@ export function PushBranchTool(ctx: GitToolContext) {
         // rather than from a recorded tool result, so not calling
         // terraform_version_currency cannot bypass it.
         assertNoUnreviewedMajorBump(ctx);
+
+        // an existing upper bound (`< 5.16.0`, written to keep a release out) is kept unless the
+        // operator named the dependency in `allow_major_upgrade`. Derived from git, per directory.
+        assertNoLoosenedUpperBound(ctx);
 
         // State-safety guardrail, EVERY guarded mode: refuse to push a diff that
         // renames a resource address without a `moved {}` block or an

@@ -54,6 +54,40 @@ vi.mock("#app/scan/index", async (importOriginal) => {
 // --show-prefix` answers it: the gates place a plan's cwd-relative roots and a moved target on
 // disk against it. Unset, the working directory IS the repository root.
 const placement = vi.hoisted(() => ({ top: undefined as string | undefined, prefix: "" }));
+/**
+ * What `git ls-tree` prints for a fake tree, in the form real git prints it: a name with a
+ * character outside ASCII is C-quoted (`"m\303\263dulo/main.tf"`) unless `-z` is given, which
+ * separates records with NUL and prints names as stored. `modes` overrides the 100644 of a path
+ * (120000 for a symlink); `hidden` names are left out of a directory listing but answered when
+ * asked for by name.
+ */
+const lsTreeAnswer = (
+  args: string[],
+  tree: Record<string, string>,
+  modes: Record<string, string> = {},
+  hidden: ReadonlySet<string> = new Set(),
+): string => {
+  const zero = args.includes("-z");
+  const dash = args.indexOf("--");
+  const specs =
+    dash === -1 ? [""] : args.slice(dash + 1).map((a) => a.replace(/^:\(literal\)/, ""));
+  const quote = (name: string) =>
+    zero || !/[^\x20-\x7e]/.test(name)
+      ? name
+      : `"${[...Buffer.from(name)].map((b) => (b > 0x7e ? `\\${b.toString(8)}` : String.fromCharCode(b))).join("")}"`;
+  const entries = new Set<string>();
+  for (const spec of specs) {
+    if (spec === "" || spec.endsWith("/")) {
+      for (const p of Object.keys(tree)) {
+        if (p.startsWith(spec) && !p.slice(spec.length).includes("/") && !hidden.has(p))
+          entries.add(p);
+      }
+    } else if (spec in tree) entries.add(spec);
+  }
+  const lines = [...entries].map((p) => `${modes[p] ?? "100644"} blob 0123abc\t${quote(p)}`);
+  return zero ? lines.map((l) => `${l}\0`).join("") : lines.join("\n");
+};
+
 const revParse = (args: string[]): string =>
   args[1] === "--show-toplevel"
     ? `${placement.top ?? process.cwd()}\n${placement.prefix}`
@@ -90,6 +124,7 @@ import {
   assertHeadPushedThisRun,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
+  assertNoLoosenedUpperBound,
   assertNoSecretsInDiff,
   assertNotAlreadyProposed,
   assertNoUncoveredRename,
@@ -1698,12 +1733,16 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
   // a `moved {}` block only covers a rename when its target resolves in the
   // pushed tree, which is read from the working directory.
   let renameRoot: string;
+  const treeModes: Record<string, string> = {};
+  let hiddenPaths: ReadonlySet<string> = new Set();
   let renameCwd: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     renameRoot = mkdtempSync(join(tmpdir(), "rename-target-"));
     renameCwd = vi.spyOn(process, "cwd").mockReturnValue(renameRoot);
   });
   afterEach(() => {
+    for (const key of Object.keys(treeModes)) delete treeModes[key];
+    hiddenPaths = new Set();
     renameCwd.mockRestore();
     rmSync(renameRoot, { recursive: true, force: true });
   });
@@ -1725,15 +1764,7 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
       if (args[0] === "rev-parse") return revParse(args);
       if (args[0] === "diff") return changed ?? `${Object.keys({ ...base, ...head }).join("\n")}\n`;
       if (args[0] === "ls-tree") {
-        // a directory listing (`ls-tree --full-tree <ref> [-- dir/]`); other calls name single paths
-        const dashed = args.includes("--");
-        const target = dashed ? (args[args.length - 1] ?? "") : "";
-        if (dashed && !target.endsWith("/")) return "";
-        const tree = args[2] === "basesha" ? base : head;
-        return Object.keys(tree)
-          .filter((p) => p.startsWith(target) && !p.slice(target.length).includes("/"))
-          .map((p) => `100644 blob 0123abc\t${p}`)
-          .join("\n");
+        return lsTreeAnswer(args, args.includes("basesha") ? base : head, treeModes, hiddenPaths);
       }
       const spec = args[1] ?? "";
       const [ref, path] = [spec.slice(0, spec.indexOf(":")), spec.slice(spec.indexOf(":") + 1)];
@@ -2175,6 +2206,42 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
         ["parentheses around the same expression", "var.protect", "(var.protect)"],
       ])("does not label %s", (_name, was, now) => {
         expect(labelsAfter({ "main.tf": DB(cond(was)) }, { "main.tf": DB(cond(now)) })).toEqual([]);
+      });
+    });
+
+    describe("files git does not hand over as plain text", () => {
+      it("labels a changed file that is a symlink: its text is its target's name, not Terraform", () => {
+        // `main.tf` now points at `real.tf`, which carries the guard: read as text it would be an
+        // empty file, and a guard that cannot be shown to be kept is not shown
+        treeModes["main.tf"] = "120000";
+        const labels = labelsAfter(
+          { "main.tf": DB(GUARDED) },
+          { "main.tf": "real.tf", "real.tf": DB(GUARDED) },
+        );
+        expect(labels).toEqual(["needs-human"]);
+      });
+
+      it("does not refuse a symlink the push left alone", () => {
+        treeModes["main.tf"] = "120000";
+        const tree = { "main.tf": "real.tf", "real.tf": DB(GUARDED) };
+        expect(labelsAfter(tree, tree, REMEDIATE_MODE, "real.tf\n")).toEqual([]);
+      });
+
+      it("reads a file whose name git would quote", () => {
+        const dir = "módulo";
+        expect(
+          labelsAfter({ [`${dir}/main.tf`]: DB(GUARDED) }, { [`${dir}/main.tf`]: DB("") }),
+        ).toEqual(["needs-human"]);
+        expect(
+          labelsAfter({ [`${dir}/main.tf`]: DB(GUARDED) }, { [`${dir}/main.tf`]: DB(GUARDED) }),
+        ).toEqual([]);
+      });
+
+      it("labels a changed file that exists but is missing from its directory's listing", () => {
+        hiddenPaths = new Set(["main.tf"]);
+        expect(labelsAfter({ "main.tf": DB(GUARDED) }, { "main.tf": DB(GUARDED) })).toEqual([
+          "needs-human",
+        ]);
       });
     });
 
@@ -3888,6 +3955,186 @@ describe("parseGitleaksReport (optional gitleaks engine)", () => {
     expect(parseGitleaksReport(JSON.stringify([{ File: "", RuleID: "", StartLine: 2 }]))).toEqual([
       { file: "(unknown)", line: 2, rule: "gitleaks:secret" },
     ]);
+  });
+});
+
+describe("upper-bound guardrail (an Import cap such as `< 5.16.0` is kept)", () => {
+  type Tree = Record<string, string>;
+  const providersTf = (version: string | null, name = "aws") =>
+    `terraform {\n  required_providers {\n    ${name} = {\n      source = "hashicorp/aws"\n${
+      version === null ? "" : `      version = "${version}"\n`
+    }    }\n  }\n}\n`;
+  const useAws = 'resource "aws_s3_bucket" "b" {\n  bucket = "b"\n}\n';
+
+  const run = (
+    base: Tree,
+    head: Tree,
+    opts: {
+      mode?: string;
+      allow?: string[];
+      changed?: string;
+      modes?: Record<string, string>;
+      hidden?: ReadonlySet<string>;
+    } = {},
+  ) => {
+    shellMock.mockImplementation((_bin: string, args: string[]) => {
+      if (args[0] === "rev-parse") return revParse(args);
+      if (args[0] === "diff")
+        return opts.changed ?? `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+      if (args[0] === "ls-tree") {
+        return lsTreeAnswer(args, args.includes("basesha") ? base : head, opts.modes, opts.hidden);
+      }
+      const spec = args[1] ?? "";
+      const ref = spec.slice(0, spec.indexOf(":"));
+      const path = spec.slice(spec.indexOf(":") + 1);
+      return (ref === "basesha" ? base : head)[path] ?? "";
+    });
+    const c = {
+      toolState: {
+        selectedMode: opts.mode ?? REMEDIATE_MODE,
+        initialHead: { kind: "branch", name: "main" },
+      },
+      payload: { allowMajorUpgrade: opts.allow },
+    } as unknown as ToolContext;
+    return () => assertNoLoosenedUpperBound(c);
+  };
+
+  const CAP = ">= 4.0, < 5.16.0";
+
+  it.each([
+    ["relaxed to ~>", "~> 5.0"],
+    ["pinned to the excluded release", "5.16.0"],
+    ["raised", ">= 5.0, < 5.17.0"],
+    ["replaced by a constraint that cannot be read", "whatever"],
+  ])("blocks a cap %s", (_name, now) => {
+    const go = run({ "versions.tf": providersTf(CAP) }, { "versions.tf": providersTf(now) });
+    expect(go).toThrow(/LOOSENS 1 existing upper bound/);
+    expect(go).toThrow(/provider aws \(hashicorp\/aws\): '>= 4\.0, < 5\.16\.0'/);
+  });
+
+  it("says that a constraint could not be read", () => {
+    const go = run({ "versions.tf": providersTf(CAP) }, { "versions.tf": providersTf("whatever") });
+    expect(go).toThrow(/could not be read, so the bound cannot be shown to be kept/);
+  });
+
+  it("blocks it in the mode whose job is to move versions, too", () => {
+    const go = run(
+      { "versions.tf": providersTf("< 5.16.0") },
+      { "versions.tf": providersTf("5.16.0") },
+      { mode: UPDATE_DEPENDENCIES_MODE },
+    );
+    expect(go).toThrow(/LOOSENS/);
+  });
+
+  it("is lifted for a dependency the operator names, by name, source or glob, and only for it", () => {
+    const base = { "versions.tf": providersTf("< 5.16.0") };
+    const head = { "versions.tf": providersTf("5.16.0") };
+    for (const allow of [["aws"], ["hashicorp/aws"], ["aw*"], ["*"]]) {
+      expect(run(base, head, { mode: UPDATE_DEPENDENCIES_MODE, allow })).not.toThrow();
+    }
+    expect(run(base, head, { mode: UPDATE_DEPENDENCIES_MODE, allow: ["azurerm"] })).toThrow(
+      /LOOSENS/,
+    );
+  });
+
+  it.each([
+    ["the cap kept", CAP, CAP],
+    ["a floor raised under it", CAP, ">= 5.0, < 5.16.0"],
+    ["the cap lowered", ">= 5.0, < 5.16.0", ">= 5.0, < 5.10.0"],
+    ["an exact pin bumped, no cap involved", "5.15.0", "5.16.0"],
+    ["a pessimistic range bumped, no cap involved", "~> 5.0", "~> 5.2"],
+  ])("lets through %s", (_name, was, now) => {
+    expect(
+      run({ "versions.tf": providersTf(was) }, { "versions.tf": providersTf(now) }),
+    ).not.toThrow();
+  });
+
+  it("does not let the same name in another directory hide a loosened cap", () => {
+    const go = run(
+      { "a/versions.tf": providersTf(CAP), "b/versions.tf": providersTf("~> 5.0") },
+      { "a/versions.tf": providersTf("~> 5.0"), "b/versions.tf": providersTf("~> 5.0") },
+    );
+    expect(go).toThrow(/a: provider aws/);
+    expect(go).not.toThrow(/b: provider aws/);
+  });
+
+  describe("files git does not hand over as plain text", () => {
+    it("refuses a changed versions file that is a symlink instead of reading its target's name as HCL", () => {
+      // `versions.tf` now points at `real.tf`, which keeps the cap; as text it would be empty
+      const go = run(
+        { "versions.tf": providersTf(CAP) },
+        { "versions.tf": "real.tf", "real.tf": providersTf(CAP) },
+        { modes: { "versions.tf": "120000" } },
+      );
+      expect(go).toThrow(/versions\.tf could not be read as a Terraform/);
+    });
+
+    it("lets an untouched symlink be", () => {
+      const tree = { "versions.tf": "real.tf", "real.tf": providersTf(CAP) };
+      expect(
+        run(tree, tree, { modes: { "versions.tf": "120000" }, changed: "real.tf\n" }),
+      ).not.toThrow();
+    });
+
+    it("reads a file whose name git would quote", () => {
+      const path = "módulo/versions.tf";
+      expect(run({ [path]: providersTf(CAP) }, { [path]: providersTf("~> 5.0") })).toThrow(
+        /LOOSENS 1 existing upper bound/,
+      );
+      expect(run({ [path]: providersTf(CAP) }, { [path]: providersTf(CAP) })).not.toThrow();
+    });
+
+    it("refuses a changed file that exists but is missing from its directory's listing", () => {
+      const go = run(
+        { "versions.tf": providersTf(CAP) },
+        { "versions.tf": providersTf(CAP), "main.tf": useAws },
+        { hidden: new Set(["main.tf"]), changed: "versions.tf\nmain.tf\n" },
+      );
+      expect(go).toThrow(/main\.tf could not be read as a Terraform/);
+    });
+  });
+
+  it("reads the files of a directory the push did not touch, so a deleted entry is seen", () => {
+    const go = run(
+      { "versions.tf": providersTf(CAP), "main.tf": useAws },
+      { "versions.tf": "", "main.tf": useAws },
+      { changed: "versions.tf\n" },
+    );
+    expect(go).toThrow(
+      /removed from required_providers while the directory still uses the provider/,
+    );
+  });
+
+  it("lets a provider nothing uses any more be removed", () => {
+    expect(run({ "versions.tf": providersTf(CAP) }, { "versions.tf": "" })).not.toThrow();
+  });
+
+  it("lets a whole root move with its cap, and refuses the move that loosens it", () => {
+    const old = { "old/versions.tf": providersTf(CAP), "old/main.tf": useAws };
+    expect(run(old, { "new/versions.tf": providersTf(CAP), "new/main.tf": useAws })).not.toThrow();
+    expect(run(old, { "new/versions.tf": providersTf("~> 5.0"), "new/main.tf": useAws })).toThrow(
+      /LOOSENS/,
+    );
+  });
+
+  it("reads a JSON configuration, and refuses one it cannot read", () => {
+    const json = (version: string) =>
+      JSON.stringify({
+        terraform: { required_providers: { aws: { source: "hashicorp/aws", version } } },
+      });
+    expect(run({ "versions.tf.json": json(CAP) }, { "versions.tf.json": json("~> 5.0") })).toThrow(
+      /LOOSENS/,
+    );
+    expect(run({ "versions.tf.json": json(CAP) }, { "versions.tf.json": "{ oops" })).toThrow(
+      /could not be read as a Terraform configuration/,
+    );
+  });
+
+  it("does nothing outside a guarded mode, or when no Terraform file changed", () => {
+    const base = { "versions.tf": providersTf(CAP) };
+    const head = { "versions.tf": providersTf("~> 5.0") };
+    expect(run(base, head, { mode: "Build" })).not.toThrow();
+    expect(run(base, head, { changed: "README.md\n" })).not.toThrow();
   });
 });
 

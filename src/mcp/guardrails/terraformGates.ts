@@ -162,7 +162,7 @@ function resolveAllowReplace(ctx: GuardrailContext): string[] {
   return ctx.payload.allowReplace ?? [];
 }
 
-function isReplaceAllowed(address: string, allowList: string[]): boolean {
+export function isReplaceAllowed(address: string, allowList: string[]): boolean {
   return allowList.some(
     (a) => a === "*" || a === "all" || a === address || globToRegex(a).test(address),
   );
@@ -842,7 +842,7 @@ function provablyAtLeastOne(m: Multiplicity): boolean {
 }
 
 /** a file Terraform loads: HCL or JSON, either dialect. */
-const isTerraformSource = (f: string): boolean =>
+export const isTerraformSource = (f: string): boolean =>
   f.endsWith(".tf") || f.endsWith(".tofu") || isTfJsonPath(f);
 
 /** Terraform's override files: `override.tf`, `*_override.tf` and the OpenTofu spellings. */

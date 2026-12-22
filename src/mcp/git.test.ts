@@ -75,6 +75,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertNoSecretsInDiff: vi.fn(),
   assertNoUncoveredRename: vi.fn(),
   assertNoUnreviewedMajorBump: vi.fn(),
+  assertNoLoosenedUpperBound: vi.fn(),
   assertNoVendoredModuleEdits: vi.fn(),
   assertRefactorEquivalence: vi.fn(),
   assertRemediationVerified: mocks.assertRemediationVerified,
