@@ -1398,12 +1398,56 @@ const REFORMATTING_EXEMPT_MODES: ReadonlySet<string> = new Set([
   REMEDIATE_AND_REFACTOR_MODE,
 ]);
 
-/** a Terraform source with `terraform fmt`'s freedoms removed: trimmed lines, one space per run of blanks, no empty lines */
+// the operators `terraform fmt` puts single spaces around
+const SPACED_OPERATOR = /\s*(==|=>|!=|<=|>=|=)\s*/g;
+
+/** `a=b` and `a  =  b` alike, outside string literals: the text between quotes is left as written */
+function withOperatorSpacing(line: string): string {
+  let out = "";
+  let code = "";
+  let i = 0;
+  const flush = () => {
+    out += code.replace(SPACED_OPERATOR, " $1 ");
+    code = "";
+  };
+  while (i < line.length) {
+    const c = line[i] as string;
+    if (c === '"') {
+      flush();
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
+      out += line.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      code += c;
+      i++;
+    }
+  }
+  flush();
+  return out;
+}
+
+/** a Terraform source with `terraform fmt`'s freedoms removed: trimmed lines, one space per run of blanks, spaces around `=`, no empty lines */
 function withoutFormatting(text: string): string {
+  let heredocEnd: string | null = null;
   return text
     .replace(/\r\n?/g, "\n")
     .split("\n")
-    .map((l) => l.trim().replace(/[ \t]+/g, " "))
+    .map((raw) => {
+      const l = raw.trim().replace(/[ \t]+/g, " ");
+      // a heredoc body and a comment are text: only their indentation is formatting
+      if (heredocEnd !== null) {
+        if (l === heredocEnd) heredocEnd = null;
+        return l;
+      }
+      if (l.startsWith("#") || l.startsWith("//") || l.startsWith("/*") || l.startsWith("*"))
+        return l;
+      const start = /<<-?\s*(["']?)([A-Za-z_]\w*)\1\s*$/.exec(l);
+      if (start?.[2]) heredocEnd = start[2];
+      return withOperatorSpacing(l)
+        .replace(/[ \t]+/g, " ")
+        .trim();
+    })
     .filter((l) => l !== "")
     .join("\n");
 }
