@@ -61,7 +61,7 @@ import {
 } from "#app/mcp/terraform/tools";
 import { configureTerraformSandbox } from "#app/scan/index";
 import { log } from "#app/utils/cli";
-import { actionEnv } from "#app/utils/processEnv";
+import { cliVersion } from "#app/utils/cliVersion";
 import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 /**
@@ -110,13 +110,10 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
   ];
 }
 
-/** the bundled CLI version when it looks like semver (esbuild injects
- * CLI_VERSION at build time); a dev run without it reports 0.0.0. */
-function cliVersion(): `${number}.${number}.${number}` {
-  const raw = actionEnv.CLI_VERSION;
-  if (raw !== undefined && /^\d+\.\d+\.\d+$/.test(raw)) {
-    return raw as `${number}.${number}.${number}`;
-  }
+/** the bundled CLI version when it looks like semver; a dev run without one reports 0.0.0. */
+function localCliVersion(): `${number}.${number}.${number}` {
+  const raw = cliVersion();
+  if (/^\d+\.\d+\.\d+$/.test(raw)) return raw as `${number}.${number}.${number}`;
   return "0.0.0";
 }
 
@@ -130,7 +127,7 @@ export async function startLocalMcpServer(
   configureTerraformSandbox(ctx.payload.toolsNetwork);
   const server = new FastMCP({
     name: arkwardenMcpName,
-    version: cliVersion(),
+    version: localCliVersion(),
     instructions:
       "Read-only Terraform best-practice intelligence for the workspace at " +
       `${options.cwd}. Start with terraform_scan (findings) or terraform_module_graph ` +

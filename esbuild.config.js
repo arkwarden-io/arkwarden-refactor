@@ -70,7 +70,8 @@ const result = await build({
   splitting: true,
   metafile: true,
   define: {
-    "process.env.CLI_VERSION": JSON.stringify(pkg.version),
+    // read by src/utils/cliVersion.ts; `process.env.CLI_VERSION` never matched, the engine reads env by name
+    __CLI_VERSION__: JSON.stringify(pkg.version),
   },
 });
 
