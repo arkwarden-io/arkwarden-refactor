@@ -13,6 +13,7 @@ import {
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
   assertNoFormattingChurn,
+  assertNoLoosenedUpperBound,
   assertNoSecretsInDiff,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
@@ -26,6 +27,7 @@ import {
   isBranchPerChangeMode,
   isEngineBranch,
   isGuardedModeName,
+  noteWeakenedLifecycleGuards,
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
@@ -593,12 +595,20 @@ export function PushBranchTool(ctx: GitToolContext) {
         // terraform_version_currency cannot bypass it.
         assertNoUnreviewedMajorBump(ctx);
 
+        // an existing upper bound (`< 5.16.0`, written to keep a release out) is kept unless the
+        // operator named the dependency in `allow_major_upgrade`. Derived from git, per directory.
+        assertNoLoosenedUpperBound(ctx);
+
         // State-safety guardrail, EVERY guarded mode: refuse to push a diff that
         // renames a resource address without a `moved {}` block or an
         // `allow_replace` entry. Terraform applies a rename as a destroy and a
         // create; the destroy gate above cannot see it without a plan, and the
         // equivalence proof below covers only the two refactor modes.
         assertNoUncoveredRename(ctx);
+
+        // not a refusal: a resource that lost `lifecycle { prevent_destroy }` makes the pull
+        // request carry `needs-human`, because no plan or scan can see the guard is gone.
+        noteWeakenedLifecycleGuards(ctx);
 
         // Refactor-mode guardrail: refuse to push if terraform_equivalence_check
         // could not prove the refactor preserves behaviour — most critically an

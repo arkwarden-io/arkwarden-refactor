@@ -5,7 +5,7 @@
  * (the destroy gate, the version guard) parses HCL. Rather than a second reader for each,
  * the parts those gates act on are rewritten as the HCL they stand for: `resource` blocks
  * with their `count` / `for_each`, `module` calls with their `source` / `version` /
- * `count` / `for_each`, `moved` blocks and `terraform { required_providers }`. Everything
+ * `count` / `for_each` and `lifecycle { prevent_destroy }`, `moved` blocks and `terraform { required_providers }`. Everything
  * else is dropped; it is not what the gates decide on.
  *
  * Returns null for text that is not JSON, is not an object, or names something that cannot
@@ -41,6 +41,16 @@ function repetition(body: Record<string, Json>): string {
   return lines.join("\n");
 }
 
+/** a resource's `lifecycle { prevent_destroy }`, which the state gates read; other lifecycle arguments are dropped */
+function guard(body: Record<string, Json>): string {
+  for (const lifecycle of asList(body.lifecycle ?? [])) {
+    if (isObject(lifecycle) && lifecycle.prevent_destroy !== undefined) {
+      return `  lifecycle {\n    prevent_destroy = ${expr(lifecycle.prevent_destroy)}\n  }`;
+    }
+  }
+  return "";
+}
+
 export function tfJsonToHcl(text: string): string | null {
   let root: Json;
   try {
@@ -59,7 +69,8 @@ export function tfJsonToHcl(text: string): string | null {
         if (!LABEL.test(name)) return null;
         for (const body of asList(bodies)) {
           if (!isObject(body)) return null;
-          out.push(`resource "${type}" "${name}" {\n${repetition(body)}\n}`);
+          const lines = [repetition(body), guard(body)].filter(Boolean);
+          out.push(`resource "${type}" "${name}" {\n${lines.join("\n")}\n}`);
         }
       }
     }

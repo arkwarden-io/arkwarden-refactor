@@ -44,6 +44,14 @@ describe("requiredPrLabels", () => {
     expect(requiredPrLabels(ctx({ escalation: { regressionsUnknown: false } }).ctx)).toEqual([]);
   });
 
+  it("requires needs-human when a push took a lifecycle guard away", () => {
+    const lost = {
+      escalation: { guards: ["a lifecycle guard was removed (.: aws_db_instance.main)"] },
+    };
+    expect(requiredPrLabels(ctx(lost).ctx)).toEqual(["needs-human"]);
+    expect(requiredPrLabels(ctx({ escalation: { guards: [] } }).ctx)).toEqual([]);
+  });
+
   it("requires needs-human when the plan covered only some of the roots", () => {
     const partial = { lastPlanRoots: { planned: ["a"], all: ["a", "b"] } };
     expect(requiredPrLabels(ctx(partial).ctx)).toEqual(["needs-human"]);

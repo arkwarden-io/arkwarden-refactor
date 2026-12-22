@@ -27,6 +27,7 @@ export function requiredPrLabels(ctx: GuardrailContext): string[] {
   const partlyPlanned = roots !== undefined && roots.planned.length < roots.all.length;
   if (
     (escalation?.plan?.length ?? 0) > 0 ||
+    (escalation?.guards?.length ?? 0) > 0 ||
     (escalation?.regressions ?? 0) > 0 ||
     escalation?.regressionsUnknown === true ||
     partlyPlanned

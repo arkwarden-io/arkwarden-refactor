@@ -391,7 +391,7 @@ someone could over-read the product.
   the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
   present even when unsigned, because an omitted section is ambiguous.
 - **We do not claim the mutation score currently protects the guardrails.** Two Stryker
-  configurations cover the same thirty-five security-critical source files; those added most
+  configurations cover the same thirty-nine security-critical source files; those added most
   recently (fork detection, triggerer permission, the outsider-text gate and the write-policy
   module) have not been scored yet. The sandbox (the namespace runner, its egress proxy and
   credential cover) is `@arkwarden/sandbox` and the scanner's baseline, delta, trigger-trust and
@@ -443,7 +443,7 @@ The rules the code is held to, stated once because they explain the shape of the
 | --- | --- | --- |
 | Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
 | Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
-| Mutation | Stryker over thirty-five security-critical source files (the guardrails and outsider-text modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
+| Mutation | Stryker over thirty-nine security-critical source files (the guardrails and outsider-text modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
 | Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
 | Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |
 | Dependency CVEs | merge-base vs branch Trivy diff blocks a newly-vulnerable dependency | `scripts/dep-cve-gate.ts` |

@@ -31,6 +31,29 @@ describe("tfJsonToHcl", () => {
     ]);
   });
 
+  it("keeps a resource's prevent_destroy, as one object or a repeated block", () => {
+    const hcl = tfJsonToHcl(
+      JSON.stringify({
+        resource: {
+          aws_db_instance: {
+            main: { lifecycle: { prevent_destroy: true, ignore_changes: ["tags"] } },
+            list: { lifecycle: [{ prevent_destroy: "$" + "{var.protect}" }] },
+            plain: { lifecycle: { ignore_changes: ["tags"] } },
+          },
+        },
+      }),
+    );
+    expect(hcl).toContain("prevent_destroy = true");
+    expect(hcl).toContain("prevent_destroy = var.protect");
+    expect(hcl?.match(/prevent_destroy/g)).toHaveLength(2);
+    // it is read back as the same three resources, none of them gaining an argument
+    expect(parseResourcesWithArgs(hcl ?? "").map((r) => [r.name, r.argNames])).toEqual([
+      ["main", []],
+      ["list", []],
+      ["plain", []],
+    ]);
+  });
+
   it("keeps module calls, moved blocks and required providers", () => {
     const hcl =
       tfJsonToHcl(

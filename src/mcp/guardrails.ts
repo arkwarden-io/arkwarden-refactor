@@ -69,5 +69,7 @@ export {
   assertRemediationVerified,
   assertThirdPartyAdoptionOptIn,
   isFormattingOnlyChange,
+  noteWeakenedLifecycleGuards,
   planDeferred,
 } from "#app/mcp/guardrails/terraformGates";
+export { assertNoLoosenedUpperBound } from "#app/mcp/guardrails/versionCapGate";
