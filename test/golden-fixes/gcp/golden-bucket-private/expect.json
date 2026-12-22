@@ -1,0 +1,1 @@
+{ "severity": "high", "files": ["main.tf"], "maxAdded": 2, "maxDeleted": 2, "resolves": ["checkov:CKV_GCP_114"] }

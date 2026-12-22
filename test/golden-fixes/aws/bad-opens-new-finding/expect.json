@@ -1,0 +1,1 @@
+{"severity": "high", "files": ["network.tf", "s3.tf"], "maxAdded": 40, "maxDeleted": 1, "resolves": ["checkov:CKV_AWS_145", "trivy:AWS-0086", "trivy:AWS-0132"], "at": "verify", "refusedBy": "remediation verification guardrail", "groupFile": "s3.tf"}

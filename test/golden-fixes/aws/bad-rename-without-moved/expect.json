@@ -1,0 +1,1 @@
+{"severity": "high", "files": ["main.tf"], "maxAdded": 3, "maxDeleted": 3, "resolves": ["checkov:CKV_AWS_17", "trivy:AWS-0080", "trivy:AWS-0180"], "at": "push", "verifyFirst": false, "refusedBy": "Terraform-only guardrail"}

@@ -1,0 +1,1 @@
+{ "severity": "high", "files": ["main.tf"], "maxAdded": 2, "maxDeleted": 2, "resolves": ["trivy:GCP-0015", "trivy:GCP-0017"] }
