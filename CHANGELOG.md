@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.2.13](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.12...v0.2.13) (2026-12-22)
+
+
+### Features
+
+* **models:** let Business and Enterprise runs use gateway-only models on the managed route ([#182](https://github.com/arkwarden-io/arkwarden-refactor/issues/182)) ([0dee590](https://github.com/arkwarden-io/arkwarden-refactor/commit/0dee5903217eed47b22b6ad6c6cde1d5578a9ff4bce69e858a75e2d9e25fa156))
+* **report:** report the provider versions locked in the repository's .terraform.lock.hcl files ([#186](https://github.com/arkwarden-io/arkwarden-refactor/issues/186)) ([ef2897d](https://github.com/arkwarden-io/arkwarden-refactor/commit/ef2897d61b19aef8a858f5585a3ff1084dffcaf07a36640f94e33956d0a64563))
+* **report:** send the Action version, harness, model source and provider, and runner with each run ([#183](https://github.com/arkwarden-io/arkwarden-refactor/issues/183)) ([7fc38fd](https://github.com/arkwarden-io/arkwarden-refactor/commit/7fc38fd5faa76027e908fff43fd2081fe3baae48d81b7be059dd2e2e84e75c7e))
+
+
+### Bug Fixes
+
+* **guardrails:** catch prefixed secrets and refuse unvalidated, formatting-only or orphaned generated changes ([#194](https://github.com/arkwarden-io/arkwarden-refactor/issues/194)) ([9323df9](https://github.com/arkwarden-io/arkwarden-refactor/commit/9323df90ef7d0624d37b9696b1b835b06e4676cfde9571396b82f197053b356c))
+* **guardrails:** refuse count to for_each swaps without moved blocks, label a lost prevent_destroy needs-human and keep existing version upper bounds ([#197](https://github.com/arkwarden-io/arkwarden-refactor/issues/197)) ([dcfa963](https://github.com/arkwarden-io/arkwarden-refactor/commit/dcfa963d829966165dbc01bb72bf443e8e44de10db2c5b29295943b75ac26454))
+* **guardrails:** refuse literal secrets in variable defaults, URLs and heredocs, and count tight = spacing as formatting ([#196](https://github.com/arkwarden-io/arkwarden-refactor/issues/196)) ([5bd1e5b](https://github.com/arkwarden-io/arkwarden-refactor/commit/5bd1e5b5d11902251b06f8c1af97de56ae4a69cb62590c9a624adc6f08c04aa0))
+* **remediate:** ask a dispatched run for one pull request per concern, as each concern now has its own branch ([#190](https://github.com/arkwarden-io/arkwarden-refactor/issues/190)) ([a778c48](https://github.com/arkwarden-io/arkwarden-refactor/commit/a778c487c8293d037b362e82cf643e0d9f679eee3141caddb47189169920287d))
+* **token:** explain why Cloud refuses a write installation token on a pull request ([#188](https://github.com/arkwarden-io/arkwarden-refactor/issues/188)) ([3402329](https://github.com/arkwarden-io/arkwarden-refactor/commit/340232951c47a8a1e29d588091af5b2703355ba15e1b63867689bd4c321a1af1))
+
+
+### Documentation
+
+* **examples:** pass the review's gate outputs to the gate script through env ([#187](https://github.com/arkwarden-io/arkwarden-refactor/issues/187)) ([eb93dec](https://github.com/arkwarden-io/arkwarden-refactor/commit/eb93decc93877c4b92e3ff7e2042f231a1f0eeda2bd0968e83169c12509078db))
+* send code of conduct reports to contact@arkwarden.io ([#189](https://github.com/arkwarden-io/arkwarden-refactor/issues/189)) ([4cbe0be](https://github.com/arkwarden-io/arkwarden-refactor/commit/4cbe0be9f74941e2e9e576d9fee3616d8f8d51c26462762d65307ca47394a34e))
+
+
+### Build & Dependencies
+
+* **deps:** resolve GPT Astra and GPT Sol to GPT-6.3 Astra and GPT-6.2 Sol with @arkwarden/models 0.2.5 ([#185](https://github.com/arkwarden-io/arkwarden-refactor/issues/185)) ([7bd9786](https://github.com/arkwarden-io/arkwarden-refactor/commit/7bd97860f06502f8eecf2f212c24e0b9afd00aaae6c9746086c6be6570a0b4dc))
+
 ## [0.2.12](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.11...v0.2.12) (2026-12-19)
 
 
