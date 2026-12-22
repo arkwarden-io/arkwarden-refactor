@@ -1,0 +1,1 @@
+{"severity": "high", "files": ["alerts.tf", "s3.tf"], "maxAdded": 40, "maxDeleted": 3, "resolves": ["checkov:CKV_AWS_145", "trivy:AWS-0086", "trivy:AWS-0132"], "at": "push", "verifyFirst": true, "refusedBy": "formatting guardrail", "groupFile": "s3.tf"}

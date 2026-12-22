@@ -1,0 +1,1 @@
+{ "severity": "critical", "files": ["main.tf"], "maxAdded": 8, "maxDeleted": 3, "resolves": ["checkov:CKV2_AZURE_47", "checkov:CKV_AZURE_190", "trivy:AZU-0008", "trivy:AZU-0011", "trivy:AZU-0059"] }

@@ -50,53 +50,219 @@ const ASSIGNMENT = /(?<![\w-])["']?([A-Za-z_][\w-]*)["']?\s*[=:]\s*"([^"]*)"/g;
 const SECRET_KEY_SUFFIX =
   /(?:password|passwd|passphrase|secret|token|apikey|(?:^|_)(?:access_key|secret_key|api_key|private_key|account_key|signing_key|shared_key|credentials?|connection_string|secret_string|secret_data))$/;
 
-/**
- * True when an attribute name (HCL, JSON or tfvars; snake_case, kebab-case, camelCase or
- * PascalCase) names a secret: `password`, `master_password`, `administratorLoginPassword`,
- * `shared_access_key`, `AWS_SECRET_ACCESS_KEY`, `sas_token`, `client_secret`, `connection_string`.
- */
-export function isSecretKey(key: string): boolean {
-  const words = key
+// `pass` and `pwd` are secret names only as a whole word (`pass`, `db_pass`, `DB_PWD`), never as the
+// tail of another word (`bypass`, `compass`).
+const SECRET_KEY_SHORT_SUFFIX = /(?:^|_)(?:pass|pwd)$/;
+
+function keyWords(key: string): string {
+  return key
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .toLowerCase()
     .replace(/-/g, "_")
     .replace(/_wo$/, "");
-  return SECRET_KEY_SUFFIX.test(words);
+}
+
+/**
+ * True when an attribute name (HCL, JSON or tfvars; snake_case, kebab-case, camelCase or
+ * PascalCase) names a secret: `password`, `master_password`, `administratorLoginPassword`,
+ * `shared_access_key`, `AWS_SECRET_ACCESS_KEY`, `sas_token`, `client_secret`, `connection_string`,
+ * `pass`, `db_pwd`.
+ */
+export function isSecretKey(key: string): boolean {
+  const words = keyWords(key);
+  return SECRET_KEY_SUFFIX.test(words) || SECRET_KEY_SHORT_SUFFIX.test(words);
+}
+
+// the names this scanner has refused since before `pass` / `pwd`: a hit on any other key is a newer
+// shape, and a newer shape is not refused when the same line was already in the base
+function isLegacySecretKey(key: string): boolean {
+  return SECRET_KEY_SUFFIX.test(keyWords(key));
+}
+
+// `variable "db_password" {` (HCL), also the text git puts after a hunk header for such a block
+const HCL_VARIABLE = /(?:^|\s)variable\s+"([^"]+)"\s*\{?/;
+// `"db_password": {` (the .tf.json form); structural names are not variable names
+const JSON_OBJECT_KEY = /"([^"]+)"\s*:\s*\{/g;
+const JSON_STRUCTURAL = new Set([
+  "variable",
+  "validation",
+  "default",
+  "locals",
+  "resource",
+  "output",
+  "provider",
+  "data",
+  "module",
+  "terraform",
+  "tags",
+]);
+
+// a credential in a URL: `scheme://user:password@host`. The password stops at `@`, `/` or space.
+const URL_CREDENTIALS = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:@/"'$]+:([^\s@/"']+)@/g;
+
+// a heredoc start (`<<EOT`, `<<-EOT`, `<<-"EOT"`) at the end of a line, and a secret assignment inside it
+const HEREDOC_START = /<<-?\s*(["']?)([A-Za-z_]\w*)\1\s*$/;
+const BODY_ASSIGNMENT =
+  /^\s*(?:export\s+|ENV\s+|set\s+)?["']?([A-Za-z_][\w.-]*)["']?\s*[=:]\s*(\S.*?)\s*$/;
+const BODY_FLAG = /(?<![\w-])--?([A-Za-z][\w-]*)(?:=|\s+)("[^"]*"|'[^']*'|[^\s"'$-][^\s"']*)/g;
+
+// a value that is nothing but Terraform templates: `${var.pw}`, `%{...}`, or several in a row
+const WHOLE_TEMPLATE = /^(?:\$\{[^}]*\}|%\{[^}]*\})+$/;
+// a value that is nothing but one shell reference: `$PW`, `${PW}`, `$(cmd)`
+const WHOLE_SHELL_REFERENCE = /^\$(?:\{[^}]*\}|\([^)]*\)|[A-Za-z_]\w*)$/;
+
+/**
+ * A literal, not a reference: empty, a boolean or null, an unfilled placeholder, or a value that
+ * is wholly a template. A template next to literal text is not exempt, because the text is part of
+ * the secret. `shell` is for a heredoc body or a shell assignment, where a whole `$VAR` or `$(cmd)`
+ * reads the secret from elsewhere; in quoted HCL or JSON and in a URL a `$` is a plain character.
+ */
+function isLiteralSecretValue(raw: string, shell = false): boolean {
+  const value = raw.trim().replace(/^["']|["'][;\\]*$|[;\\]+$/g, "");
+  if (value === "") return false;
+  if (WHOLE_TEMPLATE.test(value)) return false;
+  if (shell && WHOLE_SHELL_REFERENCE.test(value)) return false;
+  if (/^(?:true|false|null)$/i.test(value)) return false;
+  // an unfilled placeholder such as `<password>`, `{password}` or `*****`
+  if (/^(?:<[^>]*>|\{[^}]*\}|\[[^\]]*\]|\*+)$/.test(value)) return false;
+  return true;
 }
 
 /**
  * Scan a unified `git diff` for inlined secrets on ADDED lines only. Tracks the
  * current file from `+++ b/<path>` headers and the new-side line number from
  * `@@` hunk headers, so each hit carries an accurate `file:line`. Pure — the
- * guardrail feeds it `git diff` output. Removed/context lines are ignored (a
- * secret already in the base isn't this run's doing).
+ * guardrail feeds it `git diff` output. Removed lines are ignored, and context lines are read only
+ * for the block they open (a secret already in the base isn't this run's doing).
+ *
+ * Besides the key-named assignment, three shapes are refused: a literal `default` in a `variable`
+ * whose name marks it secret, credentials in a URL, and a secret assigned inside a heredoc. These
+ * newer shapes are skipped when the same line (ignoring whitespace) was removed from the same file
+ * in this diff: a reformat is not a new secret. A hit never carries the value, only file:line and rule.
  */
 export function scanDiffForSecrets(diff: string): SecretHit[] {
+  const lines = parseDiffLines(diff);
+  const squash = (text: string) => text.replace(/\s+/g, "");
+
+  // pass 1: what each file lost, to tell a moved or re-indented line from a new one
+  const removedByFile = new Map<string, Set<string>>();
+  let removedFile = "(unknown)";
+  for (const line of lines) {
+    if (line.kind === "file") removedFile = line.path === "/dev/null" ? "(deleted)" : line.path;
+    else if (line.kind === "remove") {
+      const set = removedByFile.get(removedFile) ?? new Set<string>();
+      set.add(squash(line.text));
+      removedByFile.set(removedFile, set);
+    }
+  }
+
   const hits: SecretHit[] = [];
   let file = "(unknown)";
-  for (const line of parseDiffLines(diff)) {
+  let variableName: string | null = null;
+  // whether the top-level block the line sits in is known; a `default` in an unknown one is judged
+  // as if the variable were secret, because an unreadable context is not evidence it is harmless
+  let blockKnown = false;
+  let heredocEnd: string | null = null;
+  for (const line of lines) {
     if (line.kind === "file") {
       file = line.path === "/dev/null" ? "(deleted)" : line.path;
+      variableName = null;
+      blockKnown = false;
+      heredocEnd = null;
       continue;
     }
-    if (line.kind !== "add") continue;
+    if (line.kind === "hunk") {
+      // git names the block a hunk starts in after the second `@@`; a heredoc body cannot be known
+      const context = line.raw.replace(/^@@[^@]*@@/, "");
+      variableName = HCL_VARIABLE.exec(context)?.[1] ?? null;
+      blockKnown = context.trim() !== "";
+      heredocEnd = null;
+      continue;
+    }
+    if (line.kind !== "add" && line.kind !== "context") continue;
     const content = line.text;
+    const isJson = file.endsWith(".json");
+
+    // which block this line is in, for the `default` check; context lines carry the block header
+    const hclVariable = HCL_VARIABLE.exec(content);
+    if (hclVariable) variableName = hclVariable[1] ?? null;
+    else if (!isJson && /^\}/.test(content)) variableName = null;
+    if (/^[A-Za-z_}]/.test(content)) blockKnown = true;
+    if (isJson) {
+      for (const m of content.matchAll(JSON_OBJECT_KEY)) {
+        if (m[1] && !JSON_STRUCTURAL.has(m[1])) variableName = m[1];
+      }
+    }
+    // heredoc state: bodies are scanned only while inside one
+    const inHeredoc = heredocEnd !== null;
+    if (heredocEnd !== null && content.trim() === heredocEnd) heredocEnd = null;
+    else if (heredocEnd === null) {
+      const start = HEREDOC_START.exec(content);
+      if (start?.[2]) heredocEnd = start[2];
+    }
+
+    if (line.kind !== "add") continue;
+    const removed = removedByFile.get(file);
+    const alreadyThere = removed?.has(squash(content)) ?? false;
+    const hit = (rule: string) => hits.push({ file, line: line.newLine, rule });
+
     for (const [rule, re] of SECRET_VALUE_PATTERNS) {
-      if (re.test(content)) hits.push({ file, line: line.newLine, rule });
+      if (re.test(content)) hit(rule);
     }
     // only a real inlined literal trips it: skip empty strings and any value
     // carrying a `${...}` interpolation — including one with literal text before
     // the interpolation (e.g. `connection_string = "postgres://u:${var.pw}@h"`),
     // which the prior first-char-only exclusion wrongly flagged and dead-ended.
     for (const [, key, value] of content.matchAll(ASSIGNMENT)) {
-      if (key && value && !value.includes("${") && isSecretKey(key)) {
-        hits.push({ file, line: line.newLine, rule: "hardcoded-secret-assignment" });
+      if (!key || !value) continue;
+      if (!value.includes("${") && isSecretKey(key) && (isLegacySecretKey(key) || !alreadyThere)) {
+        hit("hardcoded-secret-assignment");
         break; // one hit per line, as before
       }
+      // `default` in a variable that is named like a secret: the name is not on this line
+      const unknownBlock = variableName === null && !blockKnown && /\.(?:tf|tofu)$/.test(file);
+      if (
+        key === "default" &&
+        (unknownBlock || (variableName !== null && isSecretKey(variableName))) &&
+        isLiteralSecretValue(value) &&
+        !alreadyThere
+      ) {
+        hit("hardcoded-secret-default");
+        break;
+      }
+    }
+    if (alreadyThere) continue;
+    // credentials inside a URL
+    for (const m of content.matchAll(URL_CREDENTIALS)) {
+      if (m[1] && isLiteralSecretValue(m[1])) {
+        hit("credentials-in-url");
+        break;
+      }
+    }
+    // a secret assigned in a script or config text inside a heredoc
+    // (a hunk that starts inside the body never saw its start line, so `export KEY=value` counts anywhere)
+    if ((inHeredoc && heredocEnd !== null) || /^\s*export\s/.test(content)) {
+      const assignment = BODY_ASSIGNMENT.exec(content);
+      let found =
+        !!assignment?.[1] && isSecretKey(assignment[1]) && isBodyValue(assignment[2] ?? "");
+      if (!found) {
+        for (const m of content.matchAll(BODY_FLAG)) {
+          if (m[1] && isSecretKey(m[1]) && isLiteralSecretValue(m[2] ?? "", true)) found = true;
+        }
+      }
+      if (found) hit("hardcoded-secret-in-heredoc");
     }
   }
   return hits;
+}
+
+// the right side of `KEY=value` or `key: value` in a heredoc: one token, or a quoted string
+function isBodyValue(raw: string): boolean {
+  const value = raw.trim();
+  const quoted = /^(["']).*\1[;\\]*$/.test(value);
+  if (!quoted && /\s/.test(value.replace(/[;\\]+$/, ""))) return false;
+  return isLiteralSecretValue(value, true);
 }
 
 /**

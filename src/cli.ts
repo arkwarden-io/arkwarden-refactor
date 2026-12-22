@@ -15,9 +15,9 @@ import { runPlanPreflightCli } from "#app/commands/planPreflight";
 import { runPlanVerdictCli } from "#app/commands/planVerdict";
 import { runRedactPlanCli } from "#app/commands/redactPlan";
 import { runVerifyEvidenceCli } from "#app/commands/verifyEvidence";
-import { actionEnv } from "#app/utils/processEnv";
+import { cliVersion } from "#app/utils/cliVersion";
 
-const VERSION = actionEnv.CLI_VERSION ?? "0.0.0";
+const VERSION = cliVersion();
 const bin = basename(process.argv[1] || "");
 const PROG = bin === "pf" || bin === CLI_BIN ? bin : CLI_BIN;
 const rawArgs = process.argv.slice(2);
