@@ -17,7 +17,7 @@ This mode is **read-only** — a policy-as-code gate, the conftest/OPA companion
 
 3. **find the plan to evaluate**: conftest evaluates a Terraform **plan JSON** that a workflow step before this one left in the workspace (\`plan.json\` or \`tfplan.json\`) — produced with the workflow's own cloud credentials, which ${PRODUCT_NAME} never holds. \`${t("terraform_plan")}\` does NOT write one (it deletes its plan file by design), so do not call it for this. With no plan JSON the gate is **INCONCLUSIVE, not passing**: report that plainly (step 5) so a green check never masks an unevaluated policy.
 
-4. **evaluate**: call \`${t("policy_check")}\`. It runs conftest against the plan JSON and returns \`passed\` plus any \`failures\`, or a skip \`code\` (\`no_target\`, \`conftest_not_installed\`, \`no_policy_dir\`) when it couldn't run — treat any skip as INCONCLUSIVE, never PASS.
+4. **evaluate**: call \`${t("policy_check")}\`. It runs conftest against the plan JSON and returns \`passed\` plus any \`failures\`, or a skip \`code\` (\`no_target\`, \`conftest_not_installed\`, \`conftest_not_enabled\`, \`no_policy_dir\`) when it couldn't run — treat any skip as INCONCLUSIVE, never PASS.
 
 5. **report + gate**:
    - call \`${t("report_progress")}\` once with the verdict: **PASS** (no failures), **FAIL** (list each \`failures\` entry — the policy, the resource, the message), or **INCONCLUSIVE** (conftest / plan / policy dir absent — say which).

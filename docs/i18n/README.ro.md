@@ -114,7 +114,7 @@ Dacă ai nevoie doar de findings și de un PR gate, folosește [ArkWarden Scan](
 | reîmprospătez PR-urile de reparare vechi | `refreshremediation` | Da |
 | urc versiunile vechi de provider și module | `updatedependencies` | Da |
 | înlocuiesc resursele depășite | `modernizedeprecated` | Da |
-| reduc costurile (necesită `INFRACOST_API_KEY`) | `costoptimization` | Da |
+| reduc costurile (`INFRACOST_API_KEY` opțional) | `costoptimization` | Da |
 | verific față de propria policy Rego | `policygate` | Nu |
 | verific drift-ul față de starea reală | `driftdetect` | Nu |
 | asociez findings cu controale și emit OSCAL | `complianceaudit` | Nu |

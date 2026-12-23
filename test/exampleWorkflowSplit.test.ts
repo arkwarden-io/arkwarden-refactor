@@ -275,6 +275,19 @@ describe("example workflows keep cloud credentials out of the agent's job", () =
       }
     });
 
+    it("takes a plan that compares with the code, and reads only an output the Action sets", () => {
+      const plan = (jobs[planName as string] as Job).steps?.find((s) =>
+        /terraform plan/.test(s.run ?? ""),
+      );
+      expect(plan?.run).not.toContain("-refresh-only");
+      const steps = (jobs[agentName as string] as Job).steps ?? [];
+      const agent = steps.find((s) => AGENT.test(s.uses ?? "")) as Step;
+      const schema = JSON.parse(String(agent.with?.output_schema));
+      expect(schema.required).toContain("drift");
+      const read = [...JSON.stringify(steps).matchAll(/steps\.drift\.outputs\.([\w-]+)/g)];
+      expect(read.map((m) => m[1])).toEqual(["result"]);
+    });
+
     it("hands the agent the redacted plan, not a workspace file", () => {
       const steps = (jobs[agentName as string] as Job).steps ?? [];
       expect(steps.some((s) => /^actions\/download-artifact@/.test(s.uses ?? ""))).toBe(true);

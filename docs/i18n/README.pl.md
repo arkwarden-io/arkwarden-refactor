@@ -114,7 +114,7 @@ Jeśli potrzebujesz tylko findings i bramki PR, użyj [ArkWarden Scan](https://g
 | odświeżyć nieaktualne PR-y z naprawami | `refreshremediation` | Tak |
 | podnieść nieaktualne wersje providerów i modułów | `updatedependencies` | Tak |
 | zastąpić przestarzałe zasoby | `modernizedeprecated` | Tak |
-| obniżyć koszty (wymaga `INFRACOST_API_KEY`) | `costoptimization` | Tak |
+| obniżyć koszty (`INFRACOST_API_KEY` opcjonalnie) | `costoptimization` | Tak |
 | sprawdzić względem własnej policy Rego | `policygate` | Nie |
 | sprawdzić drift względem stanu na żywo | `driftdetect` | Nie |
 | zmapować findings na kontrole i wygenerować OSCAL | `complianceaudit` | Nie |

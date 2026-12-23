@@ -92,7 +92,7 @@ jobs:
           # behaviour-preserving source; `third-party` is the explicit opt-in for a
           # behaviour-ALTERING registry-module adoption).
           refactor_source: ${{ inputs.refactor_source || 'auto' }}
-          push: enabled
+          push: restricted
           # NOTE: no provider key is set, so this uses OpenCode's free hosted model and your
           # Terraform is sent to it. For private code, set a provider key and a matching `model`
           # (see docs/models.md).

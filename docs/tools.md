@@ -183,7 +183,9 @@ compliance/documentation tool family (until the site page catches up):
   `read_findings` applies the same caps to a third-party SARIF or findings.json.
 - `detect_plan_drift` — zero-credential drift detection. Reads a `terraform show -json` plan artifact
   the CI already produced (`$ARKWARDEN_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
-  entry as drift at its `file:line`. Detection only (never applies). It needs a plan artifact: the agent
+  entry as drift at its `file:line`. A `-refresh-only` plan has no `resource_changes`, so its
+  `resource_drift[]` entries are reported instead; such a plan compares live infrastructure with the last
+  applied state, not with the code (`compared_with: state`). Detection only (never applies). It needs a plan artifact: the agent
   never plans live state, so with none the run reports inconclusive, never "no drift". Drift not found in
   code is surfaced under `unlocated`.
   A **provider-noise filter** excludes an update whose *entire* diff is provider-computed

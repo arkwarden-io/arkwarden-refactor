@@ -10,6 +10,7 @@ import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import {
   buildDriftStatement,
   classifyForgotten,
+  comparesWithConfiguration,
   detectDrift,
   driftToConcerns,
   filterProviderNoise,
@@ -71,7 +72,8 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
       "as JSON; this reads that artifact. The sovereign, zero-credential companion to running terraform_plan " +
       "against live state. On a run whose CODE is unchanged (a scheduled drift workflow), every mutating " +
       "`resource_changes[]` entry is drift: a resource updated/deleted/replaced/recreated to reconcile live " +
-      "state with code. Each drifted resource becomes a `reviewer`-source concern at its file:line (returning " +
+      "state with code. A `-refresh-only` plan has no `resource_changes`: its `resource_drift[]` entries are " +
+      "reported instead, and `compared_with` is then `state` (the last applied state), not `configuration`. Each drifted resource becomes a `reviewer`-source concern at its file:line (returning " +
       "the SAME { concerns, groups, summary } shape as terraform_scan); as drift it is not-code-verifiable by " +
       `the ✗→✓ re-scan (reconciling needs live cloud access — a human decision; ${PRODUCT_NAME} never applies). ` +
       "Drift whose address isn't in code is returned under `unlocated`. DETECTION ONLY — never edits, applies, " +
@@ -129,6 +131,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
       // document we do not understand, so say so rather than report a
       // confident 'no drift' derived from keys that may have moved.
       const formatSupported = isSupportedPlanFormat(document.format_version);
+      const comparedWithConfiguration = comparesWithConfiguration(document);
       // Provider-noise filter: an update whose ENTIRE diff is provider-computed
       // bookkeeping (aws tags_all, …) is not an operator touching infra. Kept
       // auditable — filtered items are returned, never silently dropped.
@@ -215,6 +218,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         forgotten,
         unlocated: unlocated.length,
         coverageGaps: coverageGap ? [coverageGap] : [],
+        comparedWithConfiguration,
       });
 
       const needsHumanReasons = statefulForgotten.map(
@@ -227,6 +231,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         found: true,
         source_file: planPath,
         drift: active.length > 0,
+        compared_with: comparedWithConfiguration ? "configuration" : "state",
         summary: {
           drifted: active.length,
           suppressed: suppressed.length,

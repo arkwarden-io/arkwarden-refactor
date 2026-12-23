@@ -297,14 +297,14 @@ follows the same path later.
 | Refresh stale fix PRs, close resolved ones | `refreshremediation` | Yes |
 | Bump stale provider and module versions | `updatedependencies` | Yes |
 | Replace deprecated resources | `modernizedeprecated` | Yes |
-| Cut cost (needs `INFRACOST_API_KEY`) | `costoptimization` | Yes |
+| Cut cost (`INFRACOST_API_KEY` optional) | `costoptimization` | Yes |
 | Check against my own Rego policy | `policygate` | No |
 | Check for drift from live state | `driftdetect` | No |
 | Map findings to controls and emit OSCAL | `complianceaudit` | No |
 
 ### All 12 modes
 
-`mode:` is case-insensitive. An unknown value falls back to automatic selection. An alias, where one is
+`mode:` is case-insensitive. An unknown value fails the run. An alias, where one is
 listed, selects the same mode.
 
 | Mode | Aliases | Commits? | What it does |
@@ -320,7 +320,7 @@ listed, selects the same mode.
 | **RemediateAndRefactor** | | ✅ | Fix and modularise in one PR with two separate proofs. |
 | **UpdateDependencies** | `ModuleUpgrade` | ✅ | Bumps stale provider and module pins, proven by equivalence or a reviewed plan. |
 | **ModernizeDeprecated** | `Modernize` | ✅ | Migrates deprecated patterns, one class per PR, proven by a reviewed plan. |
-| **CostOptimization** | `CostOptimisation` | ✅ | infracost-quantified rightsizing PRs (needs `INFRACOST_API_KEY`). |
+| **CostOptimization** | `CostOptimisation` | ✅ | Rightsizing PRs quantified by the built-in [idle floor](docs/cost-analysis.md), plus the infracost monthly delta when `INFRACOST_API_KEY` is set. |
 
 Besides these, ArkWarden selects general verbs from the trigger when no mode is pinned: **Build**,
 **Review**, **IncrementalReview**, **AddressReviews**, **Fix**, **Plan**, **SummarizePr**,

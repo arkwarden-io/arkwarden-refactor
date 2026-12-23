@@ -21,6 +21,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
   CONFTEST_CONFIG,
+  conftestOffReason,
   conftestSelectsNamespaces,
   DEFAULT_POLICY_DIRS,
   namespaceArgs,
@@ -828,6 +829,9 @@ export function evaluatePolicyGate(
     /** where the base ref's policy set is materialized. */
     tmpdir?: string | undefined;
     conftest?: typeof runConftest;
+    /** why `tools_enabled` keeps conftest from running: the repo Rego is then not judged,
+     *  which is inconclusive, never a pass. */
+    conftestOff?: string | undefined;
   } = {},
 ): PolicyGateResult | undefined {
   const notes: string[] = [];
@@ -896,6 +900,9 @@ export function evaluatePolicyGate(
   let repoInconclusive = false;
   if (repoPolicy && "unknown" in repoPolicy) {
     repo = { skipped: repoPolicy.unknown };
+    repoInconclusive = true;
+  } else if (repoPolicy && opts.conftestOff !== undefined) {
+    repo = { skipped: `conftest not run: ${opts.conftestOff}` };
     repoInconclusive = true;
   } else if (repoPolicy) {
     if (!planPath || !plan) {
@@ -974,6 +981,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
         baseRef: base.kind === "base" ? base.ref : undefined,
         headUntrusted: base.kind === "none-trusted",
         tmpdir: ctx.tmpdir,
+        conftestOff: conftestOffReason(ctx.payload),
       },
     );
     if (!result) return;

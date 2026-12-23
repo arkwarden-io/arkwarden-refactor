@@ -401,7 +401,7 @@ describe("resolveEffectivePrompt — engine-owned prompt for pinned vetted modes
 
   it("uses the workflow prompt as-is for a non-vetted / no mode", () => {
     expect(resolveEffectivePrompt("fix the lint", false, undefined)).toBe("fix the lint");
-    expect(resolveEffectivePrompt("refresh PRs", false, "RefreshRemediation")).toBe("refresh PRs");
+    expect(resolveEffectivePrompt("fix the lint", false, "Fix")).toBe("fix the lint");
   });
 
   it("logs the ignore-warning when a free-form prompt is dropped for a pinned vetted mode", () => {
@@ -424,9 +424,25 @@ describe("resolveEffectivePrompt — engine-owned prompt for pinned vetted modes
     expect(() => resolveEffectivePrompt("", false, undefined)).toThrow(
       /no mode pinned and no task to run/,
     );
-    expect(() => resolveEffectivePrompt("", false, "RefreshRemediation")).toThrow(
+    expect(() => resolveEffectivePrompt("", false, "Fix")).toThrow(
       /no mode pinned and no task to run/,
     );
+  });
+
+  it("gives `mode: refresh` a built-in standard, so it runs with no prompt and ignores one", () => {
+    const mode = parseMode("refresh");
+    expect(mode).toBe("RefreshRemediation");
+    const vetted = VETTED_MODE_PROMPTS.RefreshRemediation;
+    expect(vetted).toBeTruthy();
+    expect(resolveEffectivePrompt("", false, mode)).toBe(vetted);
+    expect(resolveEffectivePrompt("push to main", false, mode)).toBe(vetted);
+  });
+
+  it("does not stop a CostOptimization run for want of infracost, as the mode checklist says", () => {
+    const vetted = VETTED_MODE_PROMPTS.CostOptimization ?? "";
+    expect(vetted).toContain("idle floor");
+    expect(vetted).toContain("do not stop");
+    expect(vetted).not.toMatch(/unavailable and stop/);
   });
 });
 

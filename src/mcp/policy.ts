@@ -9,6 +9,7 @@ import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import {
   notRunReason,
   PLAN_JSON_NAMES,
+  resolveToolSelection,
   runTreeToolSandboxedSync,
   SUBPROCESS_TIMEOUT_MS,
   treeToolRefusal,
@@ -251,6 +252,13 @@ function resolvePolicyDir(cwd: string, explicit: string | undefined): string | n
   return null;
 }
 
+/** Why `tools_enabled` keeps conftest from running, or undefined when it may run. */
+export function conftestOffReason(payload: LocalToolContext["payload"]): string | undefined {
+  const selection = resolveToolSelection(payload);
+  if (selection.enabled("conftest")) return undefined;
+  return selection.offReason("conftest") ?? "disabled by tools_enabled";
+}
+
 const PolicyCheckParams = type({
   "target?": type.string.describe(
     "the file conftest evaluates — a terraform plan JSON (preferred; produce it with `terraform show -json plan.tfplan`) or an HCL file. Default: ./plan.json, then ./tfplan.json, in the workspace.",
@@ -266,7 +274,7 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
     description:
       "Run the repo's own policy-as-code (Rego) against the Terraform plan/HCL via the external `conftest` " +
       "(OPA) binary, so org policy can gate a fix. Opt-in and degrades green — returns `ok: false` " +
-      "(never fails the run) when conftest isn't installed or no policy dir is present. On success returns " +
+      "(never fails the run) when conftest isn't installed, tools_enabled switches it off or no policy dir is present. On success returns " +
       "`passed` (false when any policy DENY fired), the `failures` and `warnings` (each with msg + file), and " +
       "the count `tested`. When `passed` is false, treat it like a failed validate: fix the violation or " +
       "label the PR needs-human — do NOT push past a policy denial.",
@@ -276,6 +284,10 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
       // it (`http.send`): on a tree that must not be executed it is code from the pull request
       if (untrustedTreeReason() !== undefined) {
         return toolSkip("tree_untrusted", notRunReason("`conftest`"));
+      }
+      const off = conftestOffReason(ctx.payload);
+      if (off !== undefined) {
+        return toolSkip("conftest_not_enabled", `conftest not run: ${off}`);
       }
       const cwd = ctx.payload.cwd ?? process.cwd();
       const policyDir = resolvePolicyDir(cwd, policy_dir);

@@ -114,7 +114,7 @@ Brauchen Sie nur Findings und ein PR-Gate, nehmen Sie [ArkWarden Scan](https://g
 | veraltete Fix-PRs auffrischen | `refreshremediation` | Ja |
 | veraltete Provider-/Modulversionen anheben | `updatedependencies` | Ja |
 | veraltete Ressourcen ersetzen | `modernizedeprecated` | Ja |
-| Kosten senken (braucht `INFRACOST_API_KEY`) | `costoptimization` | Ja |
+| Kosten senken (`INFRACOST_API_KEY` optional) | `costoptimization` | Ja |
 | gegen eigene Rego-Policies prüfen | `policygate` | Nein |
 | Drift gegenüber dem Live-Zustand prüfen | `driftdetect` | Nein |
 | Findings Controls zuordnen, OSCAL erzeugen | `complianceaudit` | Nein |

@@ -8,7 +8,7 @@ export function costOptimizationMode(t: ToolRef): Mode {
       "Find and fix Terraform cost waste — resources that bill at zero traffic, oversized instances, idle/unattached resources, gp2 → gp3, missing lifecycle/retention — and open one scoped rightsizing PR per opportunity, quantified by the credential-free IDLE FLOOR and, when infracost is connected, the monthly delta too. The cost counterpart to the security remediation flow. Works with no cloud credentials and no pricing key; infracost (INFRACOST_API_KEY) is an optional deep mode.",
     prompt: `### Checklist
 
-This mode reduces Terraform spend the same disciplined way Remediate reduces risk: a minimal, reviewable change per opportunity, QUANTIFIED by the infracost monthly delta, opened as a PR for a human — never auto-applied. A rightsizing change ALTERS capacity/behaviour, so every PR carries the plan + the projected saving and escalates anything risky to human review.
+This mode reduces Terraform spend the same disciplined way Remediate reduces risk: a minimal, reviewable change per opportunity, QUANTIFIED by the idle floor (plus the infracost monthly delta when infracost runs), opened as a PR for a human — never auto-applied. A rightsizing change ALTERS capacity/behaviour, so every PR carries the plan + the projected saving and escalates anything risky to human review.
 
 1. **task list**: create your task list for this run as your first action.
 

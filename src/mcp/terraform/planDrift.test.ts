@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildDriftStatement,
   classifyForgotten,
+  comparesWithConfiguration,
   detectDrift,
   detectForgotten,
   driftToConcerns,
@@ -47,6 +49,66 @@ describe("detectDrift", () => {
 
   it("handles an empty / no-resource_changes document", () => {
     expect(detectDrift(PlanDocument.assert({}))).toEqual([]);
+  });
+});
+
+describe("resource_drift (what a refresh found changed since the last apply)", () => {
+  const change = (address: string, actions: string[]) => ({ address, change: { actions } });
+  const fixture = (name: string) =>
+    PlanDocument.assert(
+      JSON.parse(
+        readFileSync(
+          new URL(
+            `../../../test/fixtures/vendor/opentofu-opentofu-moved/tree/${name}/plan.json`,
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ),
+    );
+
+  it("reports the drift of a refresh-only plan, which carries no resource_changes", () => {
+    const refreshOnly = PlanDocument.assert({
+      resource_drift: [
+        {
+          address: "aws_s3_bucket.logs",
+          change: { actions: ["update"], before: { acl: "private" }, after: { acl: "public" } },
+        },
+        change("aws_instance.api", ["delete"]),
+      ],
+    });
+    expect(detectDrift(refreshOnly).map((i) => [i.address, i.kind, i.changed_fields])).toEqual([
+      ["aws_s3_bucket.logs", "modified", ["acl"]],
+      ["aws_instance.api", "deleted", null],
+    ]);
+    expect(comparesWithConfiguration(refreshOnly)).toBe(false);
+  });
+
+  it("counts a change listed in both arrays once, as the plan would reconcile it", () => {
+    const plan = PlanDocument.assert({
+      resource_drift: [change("aws_instance.api", ["delete"])],
+      resource_changes: [change("aws_instance.api", ["create"])],
+    });
+    expect(detectDrift(plan).map((i) => [i.address, i.kind])).toEqual([
+      ["aws_instance.api", "recreated"],
+    ]);
+    expect(comparesWithConfiguration(plan)).toBe(true);
+  });
+
+  it("does not report drift the plan compared with the code and found nothing to change", () => {
+    const plan = PlanDocument.assert({
+      resource_drift: [change("aws_autoscaling_group.web", ["update"])],
+      resource_changes: [change("aws_autoscaling_group.web", ["no-op"])],
+    });
+    expect(detectDrift(plan)).toEqual([]);
+  });
+
+  it("reads real plans: one item per drifted resource, none for a move", () => {
+    expect(detectDrift(fixture("moved_with_drift")).map((i) => i.address)).toEqual([
+      "tfcoremock_simple_resource.base_after",
+      "tfcoremock_simple_resource.dependent",
+    ]);
+    expect(detectDrift(fixture("moved_with_refresh_only"))).toEqual([]);
   });
 });
 
@@ -335,6 +397,20 @@ describe("buildDriftStatement — the signed claim, bounds included", () => {
     });
     expect(s.asserts).toMatch(/matched the committed configuration/);
     expect(s.detected).toBe(0);
+  });
+
+  it("claims only the last applied state for a clean refresh-only plan, never the code", () => {
+    const s = buildDriftStatement({
+      sourceFile: "plan.json",
+      kept: [],
+      filtered: [],
+      forgotten: [],
+      unlocated: 0,
+      comparedWithConfiguration: false,
+    });
+    expect(s.asserts).toContain("matched the last applied state");
+    expect(s.asserts).not.toContain("matched the committed configuration");
+    expect(s.does_not_assert).toContain("not compared with the committed configuration");
   });
 
   it("asserts only the detection when drift is present", () => {
