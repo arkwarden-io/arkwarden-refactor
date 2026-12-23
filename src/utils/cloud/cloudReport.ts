@@ -382,6 +382,11 @@ function concernFindingOf(c: Concern, cloud: CloudFeed | undefined) {
     // secret, so they are scrubbed before they leave the run (findings.ts does the
     // same for SARIF). A finding about a secret sends no source line at all.
     evidence: capWire(redactEgress(c.evidence), WIRE_CAPS.evidence),
+    // what the check looks for and why it matters, in the scanner's own words
+    description: capWireOpt(
+      redactEgress(c.description)?.trim() || undefined,
+      WIRE_CAPS.finding_description,
+    ),
     file: capWire(c.location.file, WIRE_CAPS.file),
     line: c.location.line ?? undefined,
     remediation_hint: capWireOpt(

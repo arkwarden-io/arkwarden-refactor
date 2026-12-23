@@ -342,6 +342,24 @@ describe("report wire contract — emitted body", () => {
     }
   });
 
+  it("sends the scanner's description, redacted and clipped, and no key when there is none", () => {
+    const findingWith = (description?: string) =>
+      buildReportBody(
+        toolState({
+          lastScanConcerns: [concern(description === undefined ? {} : { description })],
+        }),
+      ).findings[0];
+    expect(findingWith("Anyone on the internet can read it.")?.description).toBe(
+      "Anyone on the internet can read it.",
+    );
+    expect(findingWith("x".repeat(5000))?.description).toHaveLength(
+      contract.limits.finding_description ?? 0,
+    );
+    expect(findingWith(`key AKIA${"Q".repeat(16)}`)?.description).not.toContain("AKIAQQQQ");
+    expect(findingWith("  ")?.description).toBeUndefined();
+    expect(findingWith()?.description).toBeUndefined();
+  });
+
   /** the finding keys only a live-cloud finding carries, besides what a concern's finding has */
   const LIVE_CLOUD_KEYS = ["uid", "resource_uid", "import_outcome"] as const;
 
