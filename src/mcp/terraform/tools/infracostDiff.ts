@@ -11,7 +11,7 @@ import {
   runInfracostBreakdown,
 } from "#app/mcp/terraform/cost";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { notRunReason, untrustedTreeReason } from "#app/scan/index";
+import { notRunReason, resolveToolSelection, untrustedTreeReason } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { actionEnv } from "#app/utils/processEnv";
 
@@ -31,6 +31,13 @@ export async function runInfracostDiff(
   // infracost evaluates the tree through Terraform, and is handed the Infracost key to do it
   if (untrustedTreeReason() !== undefined) {
     return skipResult("tree_untrusted", notRunReason("`infracost`"));
+  }
+  const selection = resolveToolSelection(ctx.payload);
+  if (!selection.enabled("infracost")) {
+    return skipResult(
+      "infracost_not_enabled",
+      `infracost not run: ${selection.offReason("infracost") ?? "disabled by tools_enabled"}`,
+    );
   }
   const cwd = ctx.payload.cwd ?? process.cwd();
   const key = actionEnv.INFRACOST_API_KEY || undefined;
@@ -97,8 +104,8 @@ export function InfracostDiffTool(ctx: LocalToolContext) {
       "Estimate the monthly cost impact of the remediation. Runs Infracost on the current (fixed) " +
       "Terraform and, when the base branch is resolvable, on the base version too — returning the " +
       "monthly cost delta so a security fix that meaningfully raises spend can be flagged rather than " +
-      "merged blindly. Auto-skips (never fails) when INFRACOST_API_KEY is unset or the infracost CLI " +
-      "is absent — cost analysis is opt-in. Call it after the fix is committed and, when it returns " +
+      "merged blindly. Auto-skips (never fails) when INFRACOST_API_KEY is unset, the infracost CLI " +
+      "is absent or tools_enabled switches infracost off — cost analysis is opt-in. Call it after the fix is committed and, when it returns " +
       "`ran: true`, fold a one-line cost note into the PR body.",
     parameters: InfracostDiffParams,
     execute: execute(async () => runInfracostDiff(ctx)),

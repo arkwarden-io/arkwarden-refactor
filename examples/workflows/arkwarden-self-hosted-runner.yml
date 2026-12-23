@@ -99,7 +99,7 @@ jobs:
           severity_threshold: ${{ inputs.severity_threshold || 'high' }}
           scan_scope: full
           max_prs: ${{ inputs.max_prs || '1' }}
-          push: enabled
+          push: restricted
           autonomy_threshold: high
           # Use a self-hosted OpenAI-compatible model so inference never leaves your
           # network either — point it at a vLLM / Ollama / TGI on this runner's

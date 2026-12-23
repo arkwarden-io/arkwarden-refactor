@@ -18,7 +18,8 @@ import {
  *
  * Scope: a plan produced on a run whose CODE is unchanged (a scheduled / drift
  * workflow) shows changes only because the live state diverged — that is drift.
- * Each `resource_changes[]` entry with a mutating action is a drift item. Drift is
+ * Each `resource_changes[]` entry with a mutating action is a drift item; a refresh-only
+ * plan has none and lists its drift in `resource_drift[]` ({@link detectDrift}). Drift is
  * DETECTION ONLY here: reconciling it is an `apply` or a code change a human owns.
  *
  * NB the parser: this reads the `terraform show -json` DOCUMENT form
@@ -64,6 +65,8 @@ export const PlanDocument = type({
    *  old artifacts, so it stays optional — we tolerate rather than demand. */
   "format_version?": "string",
   "resource_changes?": PlanResourceChange.array(),
+  /** what the refresh found changed since the last apply (state → live). */
+  "resource_drift?": PlanResourceChange.array(),
   /** provider actions this plan will invoke (TF 1.15+). Absent on older plans. */
   "action_invocations?": PlanActionInvocation.array(),
 });
@@ -213,10 +216,27 @@ function changedFields(before: unknown, after: unknown): string[] | null {
   return [...keys].filter((k) => !sameValue(before[k], after[k])).sort();
 }
 
-/** Every drifted resource in a plan document. A clean plan yields `[]`. */
+/** False for a plan that lists no `resource_changes`, as a `-refresh-only` plan does: it
+ *  compares live infrastructure with the last applied state and says nothing about the
+ *  code. A normal plan lists every managed resource, unchanged ones as `no-op`. Pure. */
+export function comparesWithConfiguration(doc: typeof PlanDocument.infer): boolean {
+  return (doc.resource_changes ?? []).length > 0;
+}
+
+/**
+ * Every drifted resource in a plan document. A clean plan yields `[]`.
+ *
+ * `resource_changes` decides for every address it lists: a drifted resource appears there
+ * too, with the action that reconciles it (or `no-op` when the code has nothing to change,
+ * such as an ignored attribute). `resource_drift` is read only for the other addresses, so
+ * a change is never counted twice.
+ */
 export function detectDrift(doc: typeof PlanDocument.infer): DriftItem[] {
   const items: DriftItem[] = [];
-  for (const rc of doc.resource_changes ?? []) {
+  const changes = doc.resource_changes ?? [];
+  const planned = new Set(changes.map((rc) => rc.address));
+  const driftOnly = (doc.resource_drift ?? []).filter((rc) => !planned.has(rc.address));
+  for (const rc of [...changes, ...driftOnly]) {
     const kind = classify(rc.change.actions);
     if (!kind) continue;
     items.push({
@@ -369,9 +389,12 @@ export function buildDriftStatement(args: {
   forgotten: ReadonlyArray<ForgottenResource>;
   unlocated: number;
   coverageGaps?: readonly string[];
+  /** {@link comparesWithConfiguration} of the plan (default true). */
+  comparedWithConfiguration?: boolean;
 }): DriftEvidenceStatement {
   const { sourceFile, kept, filtered, forgotten, unlocated } = args;
   const coverage_gaps = [...(args.coverageGaps ?? [])];
+  const againstCode = args.comparedWithConfiguration ?? true;
   const by_kind: Record<DriftKind, number> = {
     modified: 0,
     deleted: 0,
@@ -385,16 +408,23 @@ export function buildDriftStatement(args: {
     asserts =
       "nothing confident — the plan artifact could not be fully read (see coverage_gaps); " +
       "treat this statement as INCONCLUSIVE, never as 'no drift'.";
+  } else if (kept.length === 0 && !againstCode) {
+    asserts =
+      "at the time the plan artifact was produced, every resource under Terraform management " +
+      "matched the last applied state (the refresh found no change).";
   } else if (kept.length === 0) {
     asserts =
       "at the time the plan artifact was produced, every resource under Terraform management " +
       "matched the committed configuration (no mutating change was planned).";
   } else {
     asserts =
-      `${kept.length} resource(s) had drifted from the committed configuration when the plan ` +
+      `${kept.length} resource(s) had drifted from the ${againstCode ? "committed configuration" : "last applied state"} when the plan ` +
       "artifact was produced (each listed with the reconciling action kind).";
   }
 
+  const stateOnlyNote = againstCode
+    ? ""
+    : " The plan lists no resource_changes (as a refresh-only plan does), so live infrastructure was not compared with the committed configuration.";
   const forgottenNote = forgotten.length
     ? ` ${forgotten.length} resource(s) are being dropped from management (\`forgotten\`) and are not observable by any later drift scan.`
     : "";
@@ -413,7 +443,7 @@ export function buildDriftStatement(args: {
     asserts,
     does_not_assert:
       "anything about resources outside Terraform management, or about changes made after " +
-      `the plan artifact was produced.${forgottenNote}${filteredNote}`,
+      `the plan artifact was produced.${stateOnlyNote}${forgottenNote}${filteredNote}`,
   };
 }
 

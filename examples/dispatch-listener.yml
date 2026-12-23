@@ -157,7 +157,7 @@ jobs:
           # your resources against this list — it never crawls a registry namespace.
           module_catalogue: ${{ github.event.client_payload.module_catalogue || '' }}
           # A refactor variant may need a credential (a read-only PAT for an
-          # `org-repo` b.1 module, or a token for a private `third-party` b.4
+          # `org-repo` module, or a token for a private `third-party`
           # registry). Two ways to supply one — pick EITHER:
           #   (1) Easiest — save it on the dashboard's API/PAT Tokens page. ArkWarden
           #       seals it (AES-256-GCM) in its vault and delivers it to the run over

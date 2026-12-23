@@ -9,6 +9,7 @@ import type { runConftest } from "#app/mcp/policy";
 import { emitPolicyHcl, emitRego } from "#app/mcp/terraform/policyAuthor";
 import { capturePolicyGate, evaluatePolicyGate, staticValues } from "#app/mcp/terraform/policyGate";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { parseToolSelection } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 
 const tempDirs: string[] = [];
@@ -539,6 +540,37 @@ describe("evaluatePolicyGate — the Rego the Cloud's policy PR committed for an
     const gate = evaluatePolicyGate(cwd, rules, { conftest });
     expect(seen).toEqual([["s3-sse-kms.rego"]]);
     expect(gate?.verdict).toBe("fail");
+  });
+});
+
+describe("evaluatePolicyGate: conftest switched off in tools_enabled", () => {
+  const off = "disabled via tools_enabled";
+
+  it("is inconclusive with the reason, never a pass, and never runs conftest", () => {
+    const cwd = makeDir({ "policy/a.rego": "package main", "plan.json": EMPTY_PLAN });
+    const gate = evaluatePolicyGate(cwd, [], { conftest: noConftest, conftestOff: off });
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.repo).toEqual({ skipped: `conftest not run: ${off}` });
+  });
+
+  it("changes nothing for a repo with no Rego of its own", () => {
+    const cwd = makeDir({ "main.tf": "" });
+    expect(evaluatePolicyGate(cwd, [], { conftest: noConftest, conftestOff: off })).toBeUndefined();
+  });
+
+  it("reaches the gate the run records", () => {
+    const ctx = {
+      payload: {
+        cwd: makeDir({ "policy/a.rego": "package main", "plan.json": EMPTY_PLAN }),
+        toolsEnabled: parseToolSelection("-conftest"),
+      },
+      toolState: {},
+      tmpdir: makeDir(),
+    } as unknown as LocalToolContext;
+    capturePolicyGate(ctx);
+    const gate = scanSessionOf(ctx.toolState as ToolState).policyGate;
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.repo).toEqual({ skipped: `conftest not run: ${off}` });
   });
 });
 

@@ -8,6 +8,13 @@ a resource exists, before a single request, byte or query. It is not a monthly e
 
 Source of truth: [`src/mcp/terraform/idleFloor.ts`](../src/mcp/terraform/idleFloor.ts).
 
+## With and without infracost
+
+`mode: costoptimization` always works from the idle floor and needs no key. When `INFRACOST_API_KEY` is
+set and the infracost CLI is installed, `infracost_diff` adds the monthly delta to the pull request.
+Without either, or with `tools_enabled: -infracost`, the run says the delta is unavailable and continues
+with the floor.
+
 ## Why not a monthly total
 
 The hard part of plan-based cost estimation is not the pricing API — it is that the usage half of a

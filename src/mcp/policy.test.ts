@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PolicyCheckTool, parseConftestOutput } from "#app/mcp/policy";
 import type { ToolContext } from "#app/mcp/server";
-import { markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
+import { markTreeUntrusted, parseToolSelection, resetTreeTrust } from "#app/scan/index";
 
 // the tool's absolute path comes from the real PATH, outside the checkout (workspaceTool.ts): here
 // the name stands for "found", so the dispatch below can key on it
@@ -177,6 +177,17 @@ describe("PolicyCheckTool", () => {
     } finally {
       resetTreeTrust();
     }
+  });
+
+  it("never runs conftest when tools_enabled switches it off", async () => {
+    filesExist(join(CWD, "policy"), join(CWD, "plan.json"));
+    const ctx = {
+      payload: { cwd: CWD, toolsEnabled: parseToolSelection("-conftest") },
+    } as unknown as ToolContext;
+    const result = await runTool(PolicyCheckTool(ctx), {});
+    expect(result.content[0].text).toContain("code: conftest_not_enabled");
+    expect(result.content[0].text).toContain("disabled via tools_enabled");
+    expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
   it("skips with no_policy_dir when no default policy dir exists", async () => {

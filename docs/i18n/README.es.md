@@ -114,7 +114,7 @@ Si solo necesitas findings y un PR gate, usa [ArkWarden Scan](https://github.com
 | refrescar PRs de corrección obsoletos | `refreshremediation` | Sí |
 | subir versiones obsoletas de providers y módulos | `updatedependencies` | Sí |
 | sustituir recursos obsoletos | `modernizedeprecated` | Sí |
-| reducir costes (requiere `INFRACOST_API_KEY`) | `costoptimization` | Sí |
+| reducir costes (`INFRACOST_API_KEY` opcional) | `costoptimization` | Sí |
 | comprobar contra mi propia policy Rego | `policygate` | No |
 | detectar drift respecto al estado real | `driftdetect` | No |
 | mapear findings a controles y emitir OSCAL | `complianceaudit` | No |

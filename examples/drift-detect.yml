@@ -102,13 +102,13 @@ jobs:
           role-to-assume: arn:aws:iam::<acct>:role/arkwarden-plan-readonly
           aws-region: eu-west-2
 
-      # `-refresh-only` surfaces exactly the drift between live state and the
-      # (unchanged) code. The raw plan stays in $RUNNER_TEMP, outside the
+      # A normal plan refreshes from the cloud and compares with the code, so on
+      # unchanged, applied code every planned change is drift. The raw plan stays in $RUNNER_TEMP, outside the
       # workspace, and is never uploaded.
       - name: Plan
         run: |
           terraform init -input=false
-          terraform plan -refresh-only -input=false -out "$RUNNER_TEMP/plan.out"
+          terraform plan -input=false -out "$RUNNER_TEMP/plan.out"
           terraform show -json "$RUNNER_TEMP/plan.out" > "$RUNNER_TEMP/plan.raw.json"
 
       # Strip every sensitive value. This fails (and writes nothing) on a plan it
@@ -153,16 +153,27 @@ jobs:
         uses: arkwarden-io/arkwarden-refactor@v0.2
         with:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
+          # Makes the run return its verdict as JSON in the `result` output, read below.
+          output_schema: >-
+            {"type":"object","required":["drift","drifted_resources","inconclusive"],
+            "properties":{"drift":{"type":"boolean"},"drifted_resources":{"type":"integer"},
+            "stateful_at_risk":{"type":"integer"},"inconclusive":{"type":"boolean"}}}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Zero-credential: ArkWarden reads the redacted plan produced above and
           # never touches the cloud itself.
           ARKWARDEN_PLAN_JSON_PATH: ${{ runner.temp }}/redacted-plan/plan.json
 
-      # Optional: fail the scheduled run (and surface a notification) on drift.
+      # Optional: fail the scheduled run on drift, and warn when it could not be
+      # measured. The verdict is the agent's report of `detect_plan_drift`.
       - name: Flag drift
-        if: steps.drift.outputs.drift == 'true'
         env:
-          DRIFTED: ${{ steps.drift.outputs.drifted_resources }}
+          RESULT: ${{ steps.drift.outputs.result }}
         run: |
-          echo "::warning::ArkWarden detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."
+          if [ "$(jq -r '.inconclusive' <<< "$RESULT")" = "true" ]; then
+            echo "::warning::Drift could not be measured. See the run summary."
+          fi
+          if [ "$(jq -r '.drift' <<< "$RESULT")" = "true" ]; then
+            echo "::error::$(jq -r '.drifted_resources' <<< "$RESULT") resource(s) differ from the committed Terraform. See the run summary."
+            exit 1
+          fi

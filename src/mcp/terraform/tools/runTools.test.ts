@@ -306,6 +306,17 @@ describe("runInfracostDiff (injected runners)", () => {
     }
   });
 
+  it.each(["-infracost", "none"])("never runs infracost under tools_enabled: %s", async (list) => {
+    vi.stubEnv("INFRACOST_API_KEY", "ic-key");
+    const ctx = makeCtx();
+    (ctx.payload as { toolsEnabled: unknown }).toolsEnabled = parseToolSelection(list);
+    const breakdown = vi.fn();
+    const result = await runInfracostDiff(ctx, runners({ runInfracostBreakdown: breakdown }));
+    expect(result).toMatchObject({ ok: false, code: "infracost_not_enabled", ran: false });
+    expect(JSON.stringify(result)).toContain("tools_enabled");
+    expect(breakdown).not.toHaveBeenCalled();
+  });
+
   it("skips (opt-in) when INFRACOST_API_KEY is unset", async () => {
     vi.stubEnv("INFRACOST_API_KEY", "");
     const result = await runInfracostDiff(makeCtx(), runners());
