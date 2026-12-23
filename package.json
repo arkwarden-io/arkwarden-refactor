@@ -107,7 +107,7 @@
     "@arkwarden/report-contract": "^0.2.6",
     "@arkwarden/sandbox": "^0.3.6",
     "@arkwarden/scan": "~0.1.7",
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@cdktf/hcl2json": "^0.21.0",
     "@modelcontextprotocol/client": "^2.4.0",
     "@octokit/auth-app": "^8.3.1",

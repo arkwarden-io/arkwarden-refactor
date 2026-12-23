@@ -42,8 +42,7 @@ interface ProvenanceComment {
 }
 
 export type CommentKind =
-  | { kind: "scanner"; finding: DeltaFinding }
-  | { kind: "judgement"; unknownFindingId?: string };
+  { kind: "scanner"; finding: DeltaFinding } | { kind: "judgement"; unknownFindingId?: string };
 
 export interface ClassifiedComments<T> {
   /** comments kept, each with its kind, in input order */
