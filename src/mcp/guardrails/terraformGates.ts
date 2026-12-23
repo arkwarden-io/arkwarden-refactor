@@ -451,8 +451,12 @@ function resolveMovedTarget(
   const filesIn = (d: string): string[] => {
     try {
       return readdirSync(d, { withFileTypes: true })
-        .filter((e) => e.isFile() && (e.name.endsWith(".tf") || e.name.endsWith(".tofu")))
-        .map((e) => readFileSync(join(d, e.name), "utf-8"));
+        .filter((e) => e.isFile() && isTerraformSource(e.name))
+        .map((e) => {
+          const text = readFileSync(join(d, e.name), "utf-8");
+          // a JSON file that cannot be read declares no target, so its move covers nothing
+          return isTfJsonPath(e.name) ? (tfJsonToHcl(text) ?? "") : text;
+        });
     } catch {
       return [];
     }
@@ -961,10 +965,10 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   const base = runStartSha(ctx);
   if (!base) return;
 
-  const changed = changedFilesSinceRunStart(ctx).filter(
-    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
-  );
+  const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return;
+  // JSON files this gate cannot read: their addresses cannot be compared
+  const unreadable = new Set<string>();
 
   // One pass per ref reads BOTH what a directory declares and what it relocates:
   // the rename test and its coverage test are the same two trees, and reading
@@ -978,10 +982,16 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
     // `<dir>` → `<type>.<name>` → how the resource repeats itself; absent for a single instance
     const keyed = new Map<string, Map<string, Multiplicity>>();
     const moved = new Map<string, MovedBlock[]>();
-    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
+    for (const [path, text] of gitShowManyOrNull(ref, changed)) {
       // null = absent at this ref (added or deleted here): no resources, no moves.
       // Any other git failure throws, so the gate fails closed.
-      if (!hcl) continue;
+      if (!text) continue;
+      // a JSON configuration is read as the HCL it stands for
+      const hcl = isTfJsonPath(path) ? tfJsonToHcl(text) : text;
+      if (hcl === null) {
+        unreadable.add(path);
+        continue;
+      }
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
       const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
       const keyedHere = keyed.get(dir) ?? new Map<string, Multiplicity>();
@@ -1009,6 +1019,13 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   const repoRoot = repoPlacement().top;
   const declaredIn = (dir: string) => coveringMovedFrom(before.moved, after.moved, dir, repoRoot);
   const allow = resolveAllowReplace(ctx);
+  const unchecked = [...unreadable].filter((path) => !isReplaceAllowed(path, allow)).sort();
+  if (unchecked.length > 0) {
+    throw new Error(
+      `push blocked (state-safety guardrail): ${unchecked.join(", ")} could not be read as a ` +
+        "Terraform JSON configuration, so a renamed resource in it cannot be seen. Fix the file, or revert it.",
+    );
+  }
 
   const suspected: { dir: string; from: string; to: string[] }[] = [];
   for (const [dir, beforeTypes] of before.byDir) {
@@ -1032,10 +1049,10 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   }
 
   // the same address, a different kind of key: `count` to `for_each` (or back) turns every
-  // `aws_x.a[0]` into `aws_x.a["0"]`, which Terraform applies as a destroy and a create. Every
-  // instance that is kept needs its own `moved {}` block, from its old key to a key the new set has;
-  // an instance the new set drops is removed on purpose. Keys that cannot be listed from the source
-  // cannot be checked, so only `allow_replace` answers for them.
+  // `aws_x.a[0]` into `aws_x.a["0"]` or some other key, which Terraform applies as a destroy and a
+  // create. EVERY old instance needs its own `moved {}` block, to a key the new set has: a new set
+  // that does not repeat an old key is no evidence the instance was meant to go. Keys that cannot be
+  // listed from the source cannot be checked, so only `allow_replace` answers for them.
   const rekeyed: { dir: string; address: string; from: string; to: string; why?: string }[] = [];
   for (const [dir, beforeKeyed] of before.keyed) {
     const afterKeyed = after.keyed.get(dir);
@@ -1046,8 +1063,8 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
       const qualified = dir === "." ? address : `${dir}/${address}`;
       if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
       const entry = { dir, address, from: was.kind, to: now.kind };
-      const oldKeys = enumerateInstanceKeys(was);
-      const newKeys = enumerateInstanceKeys(now);
+      const oldKeys = literalKeys(was);
+      const newKeys = literalKeys(now);
       if (oldKeys === null || newKeys === null) {
         rekeyed.push({ ...entry, why: "the instance keys cannot be listed from the source" });
         continue;
@@ -1056,23 +1073,17 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
         .filter((m) => m.fromAddress === address && stripIndices(m.to) === address)
         .map((m) => ({ from: instanceKey(m.from), to: instanceKey(m.to) }));
       const newSet = new Set(newKeys);
-      const named = new Set(
-        moves.flatMap((m) => (m.from?.quoted === (was.kind === "for_each") ? [m.from.key] : [])),
+      const missing = oldKeys.filter(
+        (k) =>
+          !moves.some(
+            (m) =>
+              m.from?.key === k &&
+              m.from.quoted === (was.kind === "for_each") &&
+              m.to !== null &&
+              m.to.quoted === (now.kind === "for_each") &&
+              newSet.has(m.to.key),
+          ),
       );
-      const missing = oldKeys.filter((k) => {
-        // nothing maps a `for_each` key to a `count` index by itself, so every instance is kept
-        const kept =
-          (was.kind === "for_each" && now.kind === "count") || newSet.has(k) || named.has(k);
-        if (!kept) return false;
-        return !moves.some(
-          (m) =>
-            m.from?.key === k &&
-            m.from.quoted === (was.kind === "for_each") &&
-            m.to !== null &&
-            m.to.quoted === (now.kind === "for_each") &&
-            newSet.has(m.to.key),
-        );
-      });
       if (missing.length > 0) {
         const shown = missing.map((k) => (was.kind === "for_each" ? `["${k}"]` : `[${k}]`));
         rekeyed.push({ ...entry, why: `no \`moved {}\` block for instance ${shown.join(", ")}` });
@@ -1089,7 +1100,7 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
       `push blocked (state-safety guardrail): this change swaps the repetition of ${rekeyed.length} ` +
         "resource(s) between `count` and `for_each`, which gives every instance a new address " +
         '(`[0]` becomes `["0"]`) — Terraform applies that as a DESTROY and a CREATE of each. Declare ' +
-        "each kept instance with a `moved {}` block from its old instance address to the new one so " +
+        "each old instance with a `moved {}` block from its old instance address to a new one so " +
         "state carries over, or, ONLY if the replacement is genuinely intended, name the address in " +
         "the `allow_replace` input:\n" +
         rekeyed.map(describeRekey).join("\n"),
@@ -1606,55 +1617,82 @@ const REFORMATTING_EXEMPT_MODES: ReadonlySet<string> = new Set([
 // the operators `terraform fmt` puts single spaces around
 const SPACED_OPERATOR = /\s*(==|=>|!=|<=|>=|=)\s*/g;
 
-/** `a=b` and `a  =  b` alike, outside string literals: the text between quotes is left as written */
-function withOperatorSpacing(line: string): string {
+/** the index just past the string literal opening at `open`, its `${...}` / `%{...}` templates and the strings in them included */
+function quotedEnd(line: string, open: number): number {
+  // the brace depth of each open template; 0 entries mean "inside a string"
+  const stack: number[] = [0];
+  for (let i = open + 1; i < line.length; i++) {
+    const c = line[i];
+    const depth = stack[stack.length - 1] as number;
+    if (depth === 0) {
+      if (c === "\\") i++;
+      else if (c === '"') {
+        stack.pop();
+        if (stack.length === 0) return i + 1;
+      } else if ((c === "$" || c === "%") && line[i + 1] === "{" && line[i - 1] !== c) {
+        stack.push(1);
+        i++;
+      }
+    } else if (c === '"') stack.push(0);
+    else if (c === "{") stack[stack.length - 1] = depth + 1;
+    else if (c === "}") {
+      if (depth === 1) stack.pop();
+      else stack[stack.length - 1] = depth - 1;
+    }
+  }
+  return line.length;
+}
+
+/** a line of code with one space per run of blanks and spaces around `=`; string literals as written */
+function normaliseCode(line: string): string {
   let out = "";
   let code = "";
   let i = 0;
   const flush = () => {
-    out += code.replace(SPACED_OPERATOR, " $1 ");
+    out += code.replace(/[ \t]+/g, " ").replace(SPACED_OPERATOR, " $1 ");
     code = "";
   };
   while (i < line.length) {
     const c = line[i] as string;
     if (c === '"') {
       flush();
-      let j = i + 1;
-      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
-      out += line.slice(i, j + 1);
-      i = j + 1;
+      const end = quotedEnd(line, i);
+      out += line.slice(i, end);
+      i = end;
     } else {
       code += c;
       i++;
     }
   }
   flush();
-  return out;
+  return out.trim();
 }
 
-/** a Terraform source with `terraform fmt`'s freedoms removed: trimmed lines, one space per run of blanks, spaces around `=`, no empty lines */
+/** a Terraform source with `terraform fmt`'s freedoms removed: trimmed lines, one space per run of blanks, spaces around `=`, no empty lines; strings and heredoc bodies untouched */
 function withoutFormatting(text: string): string {
   let heredocEnd: string | null = null;
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((raw) => {
-      const l = raw.trim().replace(/[ \t]+/g, " ");
-      // a heredoc body and a comment are text: only their indentation is formatting
-      if (heredocEnd !== null) {
-        if (l === heredocEnd) heredocEnd = null;
-        return l;
-      }
-      if (l.startsWith("#") || l.startsWith("//") || l.startsWith("/*") || l.startsWith("*"))
-        return l;
-      const start = /<<-?\s*(["']?)([A-Za-z_]\w*)\1\s*$/.exec(l);
-      if (start?.[2]) heredocEnd = start[2];
-      return withOperatorSpacing(l)
-        .replace(/[ \t]+/g, " ")
-        .trim();
-    })
-    .filter((l) => l !== "")
-    .join("\n");
+  const out: string[] = [];
+  for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const l = raw.trim();
+    // a heredoc body is a string: every blank and empty line in it is content
+    if (heredocEnd !== null) {
+      if (l === heredocEnd) {
+        heredocEnd = null;
+        out.push(l);
+      } else out.push(raw);
+      continue;
+    }
+    if (l === "") continue;
+    // a comment is text: only its blanks are formatting
+    if (l.startsWith("#") || l.startsWith("//") || l.startsWith("/*") || l.startsWith("*")) {
+      out.push(l.replace(/[ \t]+/g, " "));
+      continue;
+    }
+    const start = /<<-?\s*(["']?)([A-Za-z_]\w*)\1$/.exec(l);
+    if (start?.[2]) heredocEnd = start[2];
+    out.push(normaliseCode(l));
+  }
+  return out.join("\n");
 }
 
 /** whether `after` differs from `before` in formatting alone (indentation, `=` alignment, blank lines) */
@@ -1662,7 +1700,33 @@ export function isFormattingOnlyChange(before: string, after: string): boolean {
   return before !== after && withoutFormatting(before) === withoutFormatting(after);
 }
 
-export function assertNoFormattingChurn(ctx: GuardrailContext): void {
+/**
+ * The files whose reformatting IS the fix this branch ships: they had formatting drift at the
+ * baseline scan, and the branch's remediation group holds that `terraform-fmt` concern (a run
+ * dispatched for it, or asked to `fix rule terraform-fmt`).
+ */
+function requestedFormatting(ctx: GuardrailContext, branch: () => string): Set<string> {
+  const session = scanSessionOf(ctx.toolState);
+  const drifted = session.baselineFmtDriftFiles;
+  if (!drifted?.length) return new Set();
+  const group = remediationGroupFor(session, branch(), false);
+  if (!group) return new Set();
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  const { prefix } = repoPlacement();
+  const fromRoot = (file: string) => posix.join(prefix, relativeFile(file, cwd));
+  const flagged = new Set(drifted.map(fromRoot));
+  return new Set(
+    group.concern_ids.flatMap((id) => {
+      const concern = session.concernsById?.get(id);
+      if (concern?.source !== "terraform-fmt") return [];
+      const file = fromRoot(concern.location.file);
+      return flagged.has(file) ? [file] : [];
+    }),
+  );
+}
+
+/** @param pushBranch as for {@link assertRemediationVerified}; defaults to the checked-out branch */
+export function assertNoFormattingChurn(ctx: GuardrailContext, pushBranch?: () => string): void {
   const mode = runMode(ctx);
   if (!isGuardedMode(ctx) || !mode || REFORMATTING_EXEMPT_MODES.has(mode)) return;
   const base = runStartSha(ctx);
@@ -1671,12 +1735,17 @@ export function assertNoFormattingChurn(ctx: GuardrailContext): void {
   if (changed.length === 0) return;
   const before = gitShowManyOrNull(base, changed);
   const after = gitShowManyOrNull("HEAD", changed);
-  const churn = changed.filter((file) => {
+  const reformatted = changed.filter((file) => {
     const was = before.get(file);
     const now = after.get(file);
     if (typeof was !== "string" || typeof now !== "string") return false;
     return isFormattingOnlyChange(was, now);
   });
+  if (reformatted.length === 0) return;
+  const requested = requestedFormatting(ctx, () =>
+    (pushBranch?.() ?? gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false })).trim(),
+  );
+  const churn = reformatted.filter((file) => !requested.has(file));
   if (churn.length === 0) return;
   throw new Error(
     `push/PR blocked (formatting guardrail): ${churn.length} changed file(s) differ from the run's starting point in whitespace only (indentation, alignment, blank lines) — ` +
