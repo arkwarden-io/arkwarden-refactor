@@ -127,13 +127,18 @@ function withoutLineEnd(value: string): string {
 
 /**
  * Not a secret: empty, `none`, `null`, a boolean, or unfilled (`<password>`, `{db_password}`, `*****`).
- * Brackets alone prove nothing: they must hold words in one case that name a value, not a value.
+ * Brackets alone prove nothing: they must hold a short name, in one case, with a word that says so.
  */
 function isPlaceholder(value: string): boolean {
   if (value === "" || /^(?:none|null|false|true|\*+)$/i.test(value)) return true;
-  if (!/^(?:<.*>|\{.*\}|\[.*\])$/.test(value)) return false;
-  return /^(?:[a-z][a-z _.-]*|[A-Z][A-Z _.-]*)$/.test(value.slice(1, -1));
+  if (value.length > 48 || !/^(?:<.*>|\{.*\}|\[.*\])$/.test(value)) return false;
+  const name = value.slice(1, -1);
+  if (!/^(?:[a-z][a-z _.-]*|[A-Z][A-Z _.-]*)$/.test(name)) return false;
+  return name.split(/[ _.-]+/).some((word) => PLACEHOLDER_WORD.test(word));
 }
+
+const PLACEHOLDER_WORD =
+  /^(?:password|passwd|pass|pwd|secret|token|key|apikey|credentials?|your|my|me|set|change|changeme|replace|redacted|todo|value|placeholder|sensitive|hidden)$/i;
 
 /** the literal text of a quoted value, with its `${...}` and `%{...}` templates cut out */
 function literalParts(value: string): string[] {
@@ -272,15 +277,25 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
     // only a real inlined literal trips it: a placeholder does not, and a value with a `${...}`
     // template is judged on the literal text beside it, so `"${var.prefix}-token-name"` passes and
     // `"S3cret-${var.env}"` does not.
-    for (const [, key, value] of content.matchAll(ASSIGNMENT)) {
+    for (const match of content.matchAll(ASSIGNMENT)) {
+      const [whole, key, value] = match;
       if (!key || !value) continue;
       // more than one part means a template was cut out: an escaped `$${` or `%%{` is literal text. Text
-      // framed only by `%{...}` directives is one of the values itself, so it is judged as a literal.
+      // between `%{...}` directives is one of the values itself, so it is judged as a literal.
       const parts = literalParts(value);
-      const templated =
-        parts.length > 1 && (value.includes("${") || parts.every((part) => part === ""));
+      const templated = parts.length > 1;
+      const branches = /(?<!%)%\{/.test(value);
+      // the capture stops at the first quote, which can be one inside a template: the strings a
+      // conditional there answers with (`"${var.prod ? "..." : ""}"`) are values too, not lookup keys
+      const cut = value.lastIndexOf("${") > value.lastIndexOf("}");
+      const rest = cut ? content.slice(match.index + whole.length - value.length - 1) : "";
+      const nested = [...rest.matchAll(/[?:]\s?"([^"]*)"/g)].map((m) => m[1] ?? "");
       const literal = templated
-        ? !alreadyThere && parts.some(looksLikeSecretText)
+        ? !alreadyThere &&
+          (parts.some((part) =>
+            branches ? !isPlaceholder(part.trim()) : looksLikeSecretText(part),
+          ) ||
+            nested.some(looksLikeSecretText))
         : !isPlaceholder(value.trim()) && (isLegacySecretKey(key) || !alreadyThere);
       if (literal && isSecretKey(key)) {
         hit("hardcoded-secret-assignment");

@@ -111,8 +111,15 @@ describe("secret scan: templates and placeholders", () => {
     `$\${${LITERAL}}`,
     `%%{${LITERAL}}`,
     "%{if var.prod}correcthorse%{else}battery%{endif}",
+    "%{if var.prod}correcthorse%{else}${var.dev}%{endif}",
+    "<correcthorse>",
+    `\${var.prod ? "${LITERAL}" : ""}`,
   ])("refuses a literal dressed as a placeholder or template: %j", (value) => {
     expect(rules(assignment(value))).toEqual(["hardcoded-secret-assignment"]);
+  });
+
+  it("passes a reference that quotes a key inside its template", () => {
+    expect(rules(assignment('${data.aws_x.db2prod.result["password"]}'))).toEqual([]);
   });
 
   it.each(["<password>", "{db_password}", "[YOUR PASSWORD]", "*****"])(
