@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.14](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.13...v0.2.14) (2026-12-23)
+
+
+### Bug Fixes
+
+* **guardrails:** scan files .gitattributes hides, and require a move for every rekeyed instance ([#198](https://github.com/arkwarden-io/arkwarden-refactor/issues/198)) ([633e373](https://github.com/arkwarden-io/arkwarden-refactor/commit/633e373ff84294da5f4f12fbcc22db175097132dce7f0f344cd5886b1f9d2755))
+
 ## [0.2.13](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.12...v0.2.13) (2026-12-22)
 
 
