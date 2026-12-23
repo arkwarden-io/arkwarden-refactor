@@ -53,14 +53,14 @@ importers:
         specifier: ^0.2.5
         version: 0.2.5
       '@arkwarden/report-contract':
-        specifier: ^0.2.6
-        version: 0.2.6
+        specifier: ^0.2.7
+        version: 0.2.7
       '@arkwarden/sandbox':
         specifier: ^0.3.6
         version: 0.3.6
       '@arkwarden/scan':
-        specifier: ~0.1.7
-        version: 0.1.7(@arkwarden/core@0.3.4)(@arkwarden/sandbox@0.3.6)
+        specifier: ~0.1.11
+        version: 0.1.11(@arkwarden/core@0.3.4)(@arkwarden/sandbox@0.3.6)
       '@biomejs/biome':
         specifier: 2.6.11
         version: 2.6.11
@@ -296,8 +296,8 @@ packages:
     resolution: {integrity: sha512-IyqkOCUJLZZEEVnbyA2/rDMSEGgjWGEputjCmelAYuUJOyBdJpop/xs1rTTXaH1+4RS8CBCCslfO3Ik2tisbpQ==}
     engines: {node: '>=24'}
 
-  '@arkwarden/report-contract@0.2.6':
-    resolution: {integrity: sha512-eEmbRE0Dx1ovrlm65lzWKrsQ2OjQezADzSl89NhUTqZ3EoZub5g5kuEEsQhK1maw3O1fs5CyuXFF2ifowb1mSQ==}
+  '@arkwarden/report-contract@0.2.7':
+    resolution: {integrity: sha512-jVl6se5SeSgmI1GiLXgksB/t8SxyK+UFUH40zZtqxSmpo2V/95W3XSItwaggNMPQBuF+Z6Qp3RSywP68gVosnw==}
     engines: {node: '>=24'}
 
   '@arkwarden/sandbox@0.3.6':
@@ -308,13 +308,13 @@ packages:
     resolution: {integrity: sha512-zcqT8wI6fl+//l03oYLrDu3FwO9eGoiG69XXUM0RjSPRgVvXOfyBDYTUlxnAxU41nk3c0ql0tRuTX5H+WE+vPw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/scan@0.1.7':
-    resolution: {integrity: sha512-DdYozafa4pIn6nRqhPZPFtnYOGrGHADkLWWGn8wyalan57vzYO2+pDbhXmGRdR0Yff5UCYhHimF9M//9c8yYTA==}
+  '@arkwarden/scan@0.1.11':
+    resolution: {integrity: sha512-2ry+5TM5z6ZUdD066YGnZrXu1KoSCOekcpoDh90xVG95LFGRqbHhLY/yiesq+eKi3KEQuwGKMTsTdidCThcIUQ==}
     engines: {node: '>=24', pnpm: '>=11'}
     hasBin: true
     peerDependencies:
       '@arkwarden/core': ^0.3.4
-      '@arkwarden/sandbox': ^0.3.5
+      '@arkwarden/sandbox': ^0.3.6
 
   '@babel/code-frame@8.0.6':
     resolution: {integrity: sha512-uMHhvmDmwFiLuiozaoRYTZHqMFuu3fem/X9JY78lohAuLoh8LSGGC8JqUzo2cVuBsBxkjMZNk56CE7ock8Xxkw==}
@@ -3204,9 +3204,9 @@ snapshots:
   '@arkwarden/policy-spec@0.2.5':
     dependencies:
       '@arkwarden/crosswalk': 0.2.3
-      '@arkwarden/report-contract': 0.2.6
+      '@arkwarden/report-contract': 0.2.7
 
-  '@arkwarden/report-contract@0.2.6': {}
+  '@arkwarden/report-contract@0.2.7': {}
 
   '@arkwarden/sandbox@0.3.6':
     dependencies:
@@ -3216,12 +3216,13 @@ snapshots:
     dependencies:
       '@arkwarden/core': 0.3.5
 
-  '@arkwarden/scan@0.1.7(@arkwarden/core@0.3.4)(@arkwarden/sandbox@0.3.6)':
+  '@arkwarden/scan@0.1.11(@arkwarden/core@0.3.4)(@arkwarden/sandbox@0.3.6)':
     dependencies:
       '@actions/core': 3.0.1
       '@arkwarden/attest': 0.3.5
       '@arkwarden/core': 0.3.4
       '@arkwarden/nomenclature': 0.1.8
+      '@arkwarden/report-contract': 0.2.7
       '@arkwarden/sandbox': 0.3.6
       arg: 5.0.2
       arktype: 2.2.10

@@ -352,9 +352,7 @@ describe("report wire contract — emitted body", () => {
     expect(findingWith("Anyone on the internet can read it.")?.description).toBe(
       "Anyone on the internet can read it.",
     );
-    expect(findingWith("x".repeat(5000))?.description).toHaveLength(
-      contract.limits.finding_description ?? 0,
-    );
+    expect(findingWith("x".repeat(5000))?.description).toHaveLength(2000);
     expect(findingWith(`key AKIA${"Q".repeat(16)}`)?.description).not.toContain("AKIAQQQQ");
     expect(findingWith("  ")?.description).toBeUndefined();
     expect(findingWith()?.description).toBeUndefined();
