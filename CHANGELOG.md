@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.15](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.14...v0.2.15) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** update hono past the Host header advisory ([#202](https://github.com/arkwarden-io/arkwarden-refactor/issues/202)) ([38cfa37](https://github.com/arkwarden-io/arkwarden-refactor/commit/38cfa37340ace5b22ec5181bed8b265e7d67dee2c514f9cf81ee57f3e2005e82))
+* **modes:** run refresh without a prompt, read refresh-only drift and keep cost runs going without infracost ([#208](https://github.com/arkwarden-io/arkwarden-refactor/issues/208)) ([c9e2262](https://github.com/arkwarden-io/arkwarden-refactor/commit/c9e2262c74afe03b5b92e2afb1a58a339184f860335a973402f7bb54070fc0a5))
+* **review:** draw review diagrams with ArkWarden Diagram 0.2.4 and refuse breaking-change titles ([#200](https://github.com/arkwarden-io/arkwarden-refactor/issues/200)) ([0802cfd](https://github.com/arkwarden-io/arkwarden-refactor/commit/0802cfd1bf434667ba442eba0dacc659b28c603087e362d78ab39fbd5bc8de2c))
+
+
+### Build & Dependencies
+
+* **deps-dev:** bump @anthropic-ai/claude-code from 2.1.339 to 2.1.346 ([#193](https://github.com/arkwarden-io/arkwarden-refactor/issues/193)) ([88391df](https://github.com/arkwarden-io/arkwarden-refactor/commit/88391df334c2164a06406401bbd2240c12cfa8b18357839f011e1157a405dea8))
+* **deps:** update the npm dependencies ([#204](https://github.com/arkwarden-io/arkwarden-refactor/issues/204)) ([7e910f6](https://github.com/arkwarden-io/arkwarden-refactor/commit/7e910f6b37e3a2da04e8eefb44b98f2ff0ff5467fa5ecb8e3b11788da0743e9c))
+
 ## [0.2.14](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.13...v0.2.14) (2026-12-23)
 
 
