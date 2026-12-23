@@ -51,7 +51,7 @@ importers:
         version: 0.1.8
       '@arkwarden/policy-spec':
         specifier: ^0.2.5
-        version: 0.2.5
+        version: 0.2.6
       '@arkwarden/report-contract':
         specifier: ^0.2.7
         version: 0.2.7
@@ -89,8 +89,8 @@ importers:
         specifier: 5.0.1
         version: 5.0.1
       '@sigstore/sign':
-        specifier: 5.1.2
-        version: 5.1.2(supports-color@7.2.0)
+        specifier: 5.1.3
+        version: 5.1.3(supports-color@7.2.0)
       '@standard-schema/spec':
         specifier: 1.1.0
         version: 1.1.0
@@ -119,8 +119,8 @@ importers:
         specifier: ^5.0.2
         version: 5.0.2
       arkregex:
-        specifier: 0.0.23
-        version: 0.0.23
+        specifier: 0.0.26
+        version: 0.0.26
       arktype:
         specifier: 2.2.10
         version: 2.2.10
@@ -140,8 +140,8 @@ importers:
         specifier: ^6.3.1
         version: 6.3.1
       knip:
-        specifier: ~6.53.0
-        version: 6.53.0
+        specifier: ~6.55.0
+        version: 6.55.0
       lefthook:
         specifier: ^2.3.3
         version: 2.3.3
@@ -284,6 +284,10 @@ packages:
     resolution: {integrity: sha512-l4ajY60Usj990SratHUxjSZp02xeu7/488tY4wunXyjYSa7N9eUnrj8jBeYNXTb/OXNsoqniCoA1qvxYaEEK7g==}
     engines: {node: '>=24'}
 
+  '@arkwarden/crosswalk@0.2.6':
+    resolution: {integrity: sha512-0piGZaFYQ65cyu6ZzpGa1nKALwtA+SAeY5oxzXYhjKy9gxpQEjMS27pcQuh4fZgZIMyBMDKyRczqZopVsR50uw==}
+    engines: {node: '>=24'}
+
   '@arkwarden/models@0.2.5':
     resolution: {integrity: sha512-xJoKrx0J4k2s6Faa1OqJqFGQ2ygy6BMKzbY3KSx1vuN5FhaB2l5oEUPbgt1uyE8PsTvqn6ch7TcmcslTudW75Q==}
     engines: {node: '>=24'}
@@ -292,8 +296,8 @@ packages:
     resolution: {integrity: sha512-7PUMQPUmzcUt04hKUltu6pKJGt32pFhv1SigdaAjmeeCr2dofd0ePjftD84X0U80y3DkNqMkPPj+ETL0y91OqA==}
     engines: {node: '>=20'}
 
-  '@arkwarden/policy-spec@0.2.5':
-    resolution: {integrity: sha512-IyqkOCUJLZZEEVnbyA2/rDMSEGgjWGEputjCmelAYuUJOyBdJpop/xs1rTTXaH1+4RS8CBCCslfO3Ik2tisbpQ==}
+  '@arkwarden/policy-spec@0.2.6':
+    resolution: {integrity: sha512-sxMxxaUT6JD1d5+XWvXdXdRGpso+VW41bCNVckrqXMZLE1U+vtTMywjtJhdmg97Iu9OXcpFmuYUrADkbCRJWVA==}
     engines: {node: '>=24'}
 
   '@arkwarden/report-contract@0.2.7':
@@ -1421,16 +1425,16 @@ packages:
     resolution: {integrity: sha512-7q8DOObFzN+/eQrvL2O0cylDp95ssgBCAomQxSYfGAMO9+q4xceRbg0L3L0G2/8NyideoYCs7HuVxWKCdn/maQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  '@sigstore/core@4.0.1':
-    resolution: {integrity: sha512-9v5hRjujn5NXq8o7XFEUgLyAtdr5Iisb4pzM05u3K61IS5q3hP3luWAndk0RkPPLTUFoTbg7Vb84UQ1ZQeajWQ==}
+  '@sigstore/core@4.0.2':
+    resolution: {integrity: sha512-wf6WUZeztW4jUqCqFoofr9kcIKbDjhgIU1nddbb8H7Iwug36vOJkcvS5/6inmjjlLqgsHiHkfYh0ty0WQNBVTA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@sigstore/protobuf-specs@0.5.2':
     resolution: {integrity: sha512-SQqvFMt4V78fdjcDdYX6HbiVSOR4QK3ZgwCa2KOsopAgPIHy1rU5UDUmzLl02r5oyyaYcYHR1hpwDRk/yUe+Mw==}
     engines: {node: ^18.17.0 || >=20.5.0}
 
-  '@sigstore/sign@5.1.2':
-    resolution: {integrity: sha512-K3LcaG7jdk7JqP7Fd5LHnT/C1Q6irXLVLRA+IaifPrkol+t5U5vtlHV9zkTLebgbV3KEYwQG3dCp9e7dbMAfbg==}
+  '@sigstore/sign@5.1.3':
+    resolution: {integrity: sha512-6AjG2oe3CfKGwBDk1sTE6qr+eMYwNM5MKmcDFzPQaVpTCYuwla2+KtnzYRUW+tna1PIWjX0+lwDv2RWB5zrajg==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@sindresorhus/merge-streams@4.0.0':
@@ -1711,8 +1715,8 @@ packages:
   arkregex@0.0.15:
     resolution: {integrity: sha512-mu9vS4b8kTipqr2AfVIL1NYhGH47CZgPdYFzB762lu4/dsxm7hmNsN3ayDahcM9OhepOpTQc+W744yh4KE+mAw==}
 
-  arkregex@0.0.23:
-    resolution: {integrity: sha512-TYjkafs7JjoX2zWg7MO3BUUTjkjZM39O/q8dkiIZPtoDDW8AX2mKbKsUiLw0pCG6gf0yJgmDBe5ck01wkNb98Q==}
+  arkregex@0.0.26:
+    resolution: {integrity: sha512-4YKIUPY81hEfWuBiS90wxK+mYGnvrr6iX6WlBeIWELWufWELRtLNtrIjXw09KPDQDKtL+XAjXQZTAlfxA7TQaw==}
 
   arktype@2.2.10:
     resolution: {integrity: sha512-xfum3++1RGjULFBeeXph3XrejEhAfswZlpH/V5m324j8aZ/53tHUd8OPCXE1v5iU/2UEkn/ZDFUT0Exkjv96xA==}
@@ -2074,8 +2078,8 @@ packages:
     resolution: {integrity: sha512-kVCxPF3vQM/N0B1PmoqVUqgHP+EeVjmZSQn+1oCRPxd2P21P2F19lIgbR3HBosbB1PUhOAoctJnfEn2GbN2eZA==}
     engines: {node: '>=18'}
 
-  get-tsconfig@4.14.3:
-    resolution: {integrity: sha512-++QEw4DIY7WGoukz+/+A/8dGYPT9l9yIadnmSgZ8Rjr3YVSVDipQSO9CdnJo9ePqFqUUqh+wk9uIaoiAwsiPkA==}
+  get-tsconfig@4.14.6:
+    resolution: {integrity: sha512-rAoS+bjL3OtXp9TsB5FQZc3qPh01/82Ymqn1/VQUvtp5f+rKIfxyKLm9ZcT5/lj5j1VAndqJUzMdxjjXe7GC+A==}
 
   glob@14.0.7:
     resolution: {integrity: sha512-ob8P0VbyEjcLG2ycNYmzYhZj65kkcN5b7tt5moGhTq3rkXtuU8MB+i0GIzPtLnSHVF2DkK4M+nQRojDvsOGVJw==}
@@ -2212,8 +2216,8 @@ packages:
   jsonfile@6.2.1:
     resolution: {integrity: sha512-zwOTdL3rFQ/lRdBnntKVOX6k5cKJwEc1HdilT71BWEu7J41gXIB2MRp+vxduPSwZJPWBxEzv4yH1wYLJGUHX4Q==}
 
-  knip@6.53.0:
-    resolution: {integrity: sha512-wCShzCQnYAH6Xdpbv8KZfMxTla4E3MbsUUrAPQ7uRuA8FOSklbj6REjfuyrBwNM19W3MxuEh8WiIQZ4Jl2sylg==}
+  knip@6.55.0:
+    resolution: {integrity: sha512-in9W70/o85y4Ogy060DARmwvzVkvqfurrVX0yOyOFyMV2qlqVXIAt9GumiG5pIH1WfK5ZjUZllLNQ253N5HxXQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
@@ -3197,13 +3201,15 @@ snapshots:
 
   '@arkwarden/crosswalk@0.2.3': {}
 
+  '@arkwarden/crosswalk@0.2.6': {}
+
   '@arkwarden/models@0.2.5': {}
 
   '@arkwarden/nomenclature@0.1.8': {}
 
-  '@arkwarden/policy-spec@0.2.5':
+  '@arkwarden/policy-spec@0.2.6':
     dependencies:
-      '@arkwarden/crosswalk': 0.2.3
+      '@arkwarden/crosswalk': 0.2.6
       '@arkwarden/report-contract': 0.2.7
 
   '@arkwarden/report-contract@0.2.7': {}
@@ -4151,15 +4157,15 @@ snapshots:
     dependencies:
       '@sigstore/protobuf-specs': 0.5.2
 
-  '@sigstore/core@4.0.1': {}
+  '@sigstore/core@4.0.2': {}
 
   '@sigstore/protobuf-specs@0.5.2': {}
 
-  '@sigstore/sign@5.1.2(supports-color@7.2.0)':
+  '@sigstore/sign@5.1.3(supports-color@7.2.0)':
     dependencies:
       '@gar/promise-retry': 1.0.3
       '@sigstore/bundle': 5.0.1
-      '@sigstore/core': 4.0.1
+      '@sigstore/core': 4.0.2
       '@sigstore/protobuf-specs': 0.5.2
       make-fetch-happen: 16.0.2(supports-color@7.2.0)
       proc-log: 7.0.0
@@ -4413,7 +4419,7 @@ snapshots:
     dependencies:
       '@ark/util': 0.56.9
 
-  arkregex@0.0.23: {}
+  arkregex@0.0.26: {}
 
   arktype@2.2.10:
     dependencies:
@@ -4837,7 +4843,7 @@ snapshots:
       '@sec-ant/readable-stream': 0.4.1
       is-stream: 4.0.1
 
-  get-tsconfig@4.14.3:
+  get-tsconfig@4.14.6:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
@@ -4952,10 +4958,10 @@ snapshots:
     optionalDependencies:
       graceful-fs: 4.2.11
 
-  knip@6.53.0:
+  knip@6.55.0:
     dependencies:
       formatly: 0.12.3
-      get-tsconfig: 4.14.3
+      get-tsconfig: 4.14.6
       globster: 1.0.1
       jiti: 2.7.0
       oxc-parser: 0.161.0
