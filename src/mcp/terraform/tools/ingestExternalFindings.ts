@@ -503,7 +503,8 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
           doc_urls: docUrlsForGroup(g, active),
         })),
         batch_plan: batchPlan,
-        concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+        // the description is for the report's reader, as in `terraform_scan`
+        concerns: active.map((c) => ({ ...c, description: undefined, doc_url: ruleDocUrl(c) })),
         // A feed past the finding cap is ingested up to it, and says so.
         ...(findingsSkipped > 0
           ? {

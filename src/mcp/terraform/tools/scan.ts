@@ -314,6 +314,8 @@ export async function runScan(
       const risk = scoreConcern(c, noiseProfile);
       return {
         ...c,
+        // for the report's reader: `evidence` and the hint are what a fix needs, and this is prose per concern
+        description: undefined,
         doc_url: ruleDocUrl(c),
         risk_score: risk.score,
         // G7: never demote silently — the reason travels with the finding.
