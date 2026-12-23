@@ -80,7 +80,7 @@ Do not edit it by hand.
 | fuse.js | 7.5.0 | Apache-2.0 |
 | glob | 14.0.7 | BlueOak-1.0.0 |
 | has-flag | 4.0.0 | MIT |
-| hono | 4.13.24 | MIT |
+| hono | 4.13.27 | MIT |
 | http-cache-semantics | 4.3.0 | BSD-2-Clause |
 | http-proxy-agent | 9.1.0 | MIT |
 | https-proxy-agent | 9.1.0 | MIT |
@@ -3837,7 +3837,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## hono 4.13.24
+## hono 4.13.27
 
 Licence: MIT
 Source: https://github.com/honojs/hono
