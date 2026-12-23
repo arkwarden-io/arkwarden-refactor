@@ -37,9 +37,9 @@ const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
 // be bare or quoted (`=` for HCL, `:` for JSON and YAML). Whether the KEY names a secret is decided
 // by isSecretKey (a suffix of the snake_case / camelCase words), not by this pattern, so a prefixed
 // attribute such as `master_password` or `primary_access_key` is caught as well as a bare `password`.
-// The captured value is filtered in code (see scanDiffForSecrets) to exclude empty strings and any
-// value containing a Terraform interpolation `${...}` — references like `= var.x` / `= local.y`
-// already fail the quoted-value match. Only a real inlined literal trips it.
+// The captured value is filtered in code (see scanDiffForSecrets) to exclude placeholders, and a value
+// with a Terraform template `${...}` is judged on its literal text only — references like `= var.x` /
+// `= local.y` already fail the quoted-value match. Only a real inlined literal trips it.
 const ASSIGNMENT = /(?<![\w-])["']?([A-Za-z_][\w-]*)["']?\s*[=:]\s*"([^"]*)"/g;
 
 // A key names a secret when it ENDS in one of these words (after the `_wo` write-only marker is
@@ -55,12 +55,15 @@ const SECRET_KEY_SUFFIX =
 const SECRET_KEY_SHORT_SUFFIX = /(?:^|_)(?:pass|pwd)$/;
 
 function keyWords(key: string): string {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
-    .toLowerCase()
-    .replace(/-/g, "_")
-    .replace(/_wo$/, "");
+  return (
+    key
+      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+      // one capital and a lookahead, not `[A-Z]+`, which backtracks over a long run of capitals
+      .replace(/([A-Z])(?=[A-Z][a-z])/g, "$1_")
+      .toLowerCase()
+      .replace(/-/g, "_")
+      .replace(/_wo$/, "")
+  );
 }
 
 /**
@@ -99,18 +102,74 @@ const JSON_STRUCTURAL = new Set([
 ]);
 
 // a credential in a URL: `scheme://user:password@host`. The password stops at `@`, `/` or space.
-const URL_CREDENTIALS = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:@/"'$]+:([^\s@/"']+)@/g;
+// Only the scheme's last character is matched: a whole `[A-Za-z0-9+.-]*` is retried from every
+// position of a long line, which is quadratic.
+const URL_CREDENTIALS = /[A-Za-z0-9+.-]:\/\/[^\s:@/"'$]+:([^\s@/"']+)@/g;
 
 // a heredoc start (`<<EOT`, `<<-EOT`, `<<-"EOT"`) at the end of a line, and a secret assignment inside it
 const HEREDOC_START = /<<-?\s*(["']?)([A-Za-z_]\w*)\1\s*$/;
+// (matched on a right-trimmed line: a lazy value followed by `\s*$` is quadratic in a run of blanks)
 const BODY_ASSIGNMENT =
-  /^\s*(?:export\s+|ENV\s+|set\s+)?["']?([A-Za-z_][\w.-]*)["']?\s*[=:]\s*(\S.*?)\s*$/;
+  /^\s*(?:export\s+|ENV\s+|set\s+)?["']?([A-Za-z_][\w.-]*)["']?\s*[=:]\s*(\S[\s\S]*)$/;
 const BODY_FLAG = /(?<![\w-])--?([A-Za-z][\w-]*)(?:=|\s+)("[^"]*"|'[^']*'|[^\s"'$-][^\s"']*)/g;
 
 // a value that is nothing but Terraform templates: `${var.pw}`, `%{...}`, or several in a row
 const WHOLE_TEMPLATE = /^(?:\$\{[^}]*\}|%\{[^}]*\})+$/;
 // a value that is nothing but one shell reference: `$PW`, `${PW}`, `$(cmd)`
 const WHOLE_SHELL_REFERENCE = /^\$(?:\{[^}]*\}|\([^)]*\)|[A-Za-z_]\w*)$/;
+
+/** what is left of a value without its trailing `;` and `\` (a loop: `[;\\]+$` is quadratic) */
+function withoutLineEnd(value: string): string {
+  let end = value.length;
+  while (value[end - 1] === ";" || value[end - 1] === "\\") end--;
+  return value.slice(0, end);
+}
+
+/** not a secret: empty, `none`, `null`, a boolean, or unfilled (`<password>`, `{password}`, `*****`) */
+function isPlaceholder(value: string): boolean {
+  return (
+    value === "" ||
+    /^(?:none|null|false|true)$/i.test(value) ||
+    /^(?:<[^>]*>|\{[^}]*\}|\[[^\]]*\]|\*+)$/.test(value)
+  );
+}
+
+/** the literal text of a quoted value, with its `${...}` and `%{...}` templates cut out */
+function literalParts(value: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    // `$${` and `%%{` are the escapes for literal text
+    if ((c !== "$" && c !== "%") || value[i + 1] !== "{" || value[i - 1] === c) continue;
+    parts.push(value.slice(start, i));
+    let depth = 0;
+    for (i++; i < value.length; i++) {
+      if (value[i] === "{") depth++;
+      else if (value[i] === "}" && --depth === 0) break;
+    }
+    start = i + 1;
+  }
+  parts.push(value.slice(start));
+  return parts;
+}
+
+// a literal credential inside a connection string: `Password=hunter2;Server=${var.host}`
+const CONNECTION_SECRET = /(?:password|pwd|secret|accountkey|accesskey)=[^;&\s]/i;
+
+/**
+ * Does the literal text beside a template look like part of a secret? Text such as `-token-name`
+ * or `Server=db;Password=` names or frames a value; `S3cret-` is some of the value itself.
+ */
+function looksLikeSecretText(part: string): boolean {
+  if (CONNECTION_SECRET.test(part)) return true;
+  return part.split(/[-_./\\:;,=&?|@\s"']+/).some((word) => {
+    if (word.length < 4) return false;
+    if (/[!#$^*~]/.test(word)) return /[A-Za-z0-9]/.test(word);
+    if (!/\d/.test(word) || !/[A-Za-z]/.test(word)) return false;
+    return word.length >= 8 || (word.length >= 6 && /[a-z]/.test(word) && /[A-Z]/.test(word));
+  });
+}
 
 /**
  * A literal, not a reference: empty, a boolean or null, an unfilled placeholder, or a value that
@@ -119,13 +178,12 @@ const WHOLE_SHELL_REFERENCE = /^\$(?:\{[^}]*\}|\([^)]*\)|[A-Za-z_]\w*)$/;
  * reads the secret from elsewhere; in quoted HCL or JSON and in a URL a `$` is a plain character.
  */
 function isLiteralSecretValue(raw: string, shell = false): boolean {
-  const value = raw.trim().replace(/^["']|["'][;\\]*$|[;\\]+$/g, "");
-  if (value === "") return false;
+  let value = raw.trim().replace(/^["']/, "");
+  const bare = withoutLineEnd(value);
+  value = /["']$/.test(bare) ? bare.slice(0, -1) : bare;
+  if (isPlaceholder(value)) return false;
   if (WHOLE_TEMPLATE.test(value)) return false;
   if (shell && WHOLE_SHELL_REFERENCE.test(value)) return false;
-  if (/^(?:true|false|null)$/i.test(value)) return false;
-  // an unfilled placeholder such as `<password>`, `{password}` or `*****`
-  if (/^(?:<[^>]*>|\{[^}]*\}|\[[^\]]*\]|\*+)$/.test(value)) return false;
   return true;
 }
 
@@ -197,7 +255,7 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
     // heredoc state: bodies are scanned only while inside one
     const inHeredoc = heredocEnd !== null;
     if (heredocEnd !== null && content.trim() === heredocEnd) heredocEnd = null;
-    else if (heredocEnd === null) {
+    else if (heredocEnd === null && !/^\s*(?:#|\/\/)/.test(content)) {
       const start = HEREDOC_START.exec(content);
       if (start?.[2]) heredocEnd = start[2];
     }
@@ -210,13 +268,16 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
     for (const [rule, re] of SECRET_VALUE_PATTERNS) {
       if (re.test(content)) hit(rule);
     }
-    // only a real inlined literal trips it: skip empty strings and any value
-    // carrying a `${...}` interpolation — including one with literal text before
-    // the interpolation (e.g. `connection_string = "postgres://u:${var.pw}@h"`),
-    // which the prior first-char-only exclusion wrongly flagged and dead-ended.
+    // only a real inlined literal trips it: a placeholder does not, and a value with a `${...}`
+    // template is judged on the literal text beside it, so `"${var.prefix}-token-name"` passes and
+    // `"S3cret-${var.env}"` does not.
     for (const [, key, value] of content.matchAll(ASSIGNMENT)) {
       if (!key || !value) continue;
-      if (!value.includes("${") && isSecretKey(key) && (isLegacySecretKey(key) || !alreadyThere)) {
+      const templated = value.includes("${") || value.includes("%{");
+      const literal = templated
+        ? !alreadyThere && literalParts(value).some(looksLikeSecretText)
+        : !isPlaceholder(value.trim()) && (isLegacySecretKey(key) || !alreadyThere);
+      if (literal && isSecretKey(key)) {
         hit("hardcoded-secret-assignment");
         break; // one hit per line, as before
       }
@@ -241,9 +302,9 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
       }
     }
     // a secret assigned in a script or config text inside a heredoc
-    // (a hunk that starts inside the body never saw its start line, so `export KEY=value` counts anywhere)
+    // (`export KEY=value` counts anywhere: a script file has no heredoc around it)
     if ((inHeredoc && heredocEnd !== null) || /^\s*export\s/.test(content)) {
-      const assignment = BODY_ASSIGNMENT.exec(content);
+      const assignment = BODY_ASSIGNMENT.exec(content.trimEnd());
       let found =
         !!assignment?.[1] && isSecretKey(assignment[1]) && isBodyValue(assignment[2] ?? "");
       if (!found) {
@@ -261,7 +322,7 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
 function isBodyValue(raw: string): boolean {
   const value = raw.trim();
   const quoted = /^(["']).*\1[;\\]*$/.test(value);
-  if (!quoted && /\s/.test(value.replace(/[;\\]+$/, ""))) return false;
+  if (!quoted && /\s/.test(withoutLineEnd(value))) return false;
   return isLiteralSecretValue(value, true);
 }
 
@@ -367,7 +428,8 @@ function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | nu
       "--source",
       gitDir,
       "--log-opts",
-      `${base}..HEAD`,
+      // `--text`, as for the built-in diff: `.gitattributes` must not hide a file from the log
+      `--text ${base}..HEAD`,
       "--report-format",
       "json",
       "--report-path",
@@ -445,7 +507,12 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
         "Ensure the run started from a clean checkout.",
     );
   }
-  const diff = gitExec(["diff", base, "HEAD"], { log: false });
+  // `--text`: a committed `.gitattributes` (`-diff`, `binary`) otherwise hides every line of a file.
+  // The whole file as context, so a heredoc or a block opened far above a change is still seen.
+  // A diff past the output cap (a huge binary) throws, which blocks the push.
+  const diff = gitExec(["diff", "--text", "--no-color", "--unified=100000", base, "HEAD"], {
+    log: false,
+  });
   const hits = scanDiffForSecrets(diff);
 
   // optional deeper engine — merged on top of the built-in baseline. Opted in

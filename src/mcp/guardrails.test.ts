@@ -1899,12 +1899,14 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
       expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(/DESTROY and a CREATE/);
     });
 
-    it("treats an instance the new set drops as removed on purpose, not as missing a block", () => {
+    it("asks for allow_replace for an instance the new set has no place for", () => {
       const three = TOPIC("count = 3");
       const head = `${FOR_EACH}\n${move("[0]", '["0"]')}\n${move("[1]", '["1"]')}`;
       pushedTree({ "main.tf": head });
       withTrees({ "main.tf": three }, { "main.tf": head });
-      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+      expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+        /no `moved \{\}` block for instance \[2\]/,
+      );
     });
 
     it("refuses when the keys cannot be listed from the source, whatever `moved {}` says", () => {
@@ -3862,7 +3864,16 @@ describe("scanWithGitleaks subprocess contract", () => {
     // the diff itself is read with logging suppressed (restricted surface)
     expect(shellMock).toHaveBeenCalledWith(
       "git",
-      ["diff", "--no-ext-diff", "--no-textconv", "base-sha", "HEAD"],
+      [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--text",
+        "--no-color",
+        "--unified=100000",
+        "base-sha",
+        "HEAD",
+      ],
       {
         log: false,
         env: expect.objectContaining({ GIT_CONFIG_GLOBAL: "/dev/null" }),

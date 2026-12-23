@@ -631,7 +631,10 @@ export function PushBranchTool(ctx: GitToolContext) {
 
         // a file whose only change is formatting is churn the fix did not need: refuse it
         // (Refactor and the combined mode, which format as part of the job, are exempt)
-        assertNoFormattingChurn(ctx);
+        assertNoFormattingChurn(
+          ctx,
+          () => getPushDestination(branch, ctx.toolState.pushDest).remoteBranch,
+        );
 
         // Refactor-mode guardrail: refuse to push a third-party module adoption
         // when `refactor_source` did not ask for one. Behaviour-altering by
