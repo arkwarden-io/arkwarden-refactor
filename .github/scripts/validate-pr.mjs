@@ -13,8 +13,15 @@ const errors = [];
 // else is dropped), so a non-conforming title silently vanishes from the release
 // notes. The same subjects drive the version: release-please derives it from the commit type.
 const CONVENTIONAL =
-  /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9 ,_./-]+\))?!?: .+/i;
-if (!CONVENTIONAL.test(title)) {
+  /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9 ,_./-]+\))?: .+/i;
+// `!` marks a breaking change, which would move the version by more than a patch. No change is
+// released that way: a change of behaviour is described in the release and upgrade notes.
+if (/^[a-z]+(\([^)]*\))?!:/i.test(title)) {
+  errors.push(
+    `Title marks a breaking change with "!": "${title}". ` +
+      `Drop the "!" and describe the change for the release and upgrade notes.`,
+  );
+} else if (!CONVENTIONAL.test(title)) {
   errors.push(
     `Title is not a Conventional Commit: "${title}". ` +
       `Use e.g. "fix(mcp): handle stale git lock" — the changelog generator depends on it. ` +
