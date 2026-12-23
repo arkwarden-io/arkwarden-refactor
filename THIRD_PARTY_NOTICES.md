@@ -47,7 +47,7 @@ Do not edit it by hand.
 | @sigstore/bundle | 5.0.1 | Apache-2.0 |
 | @sigstore/core | 4.0.1 | Apache-2.0 |
 | @sigstore/protobuf-specs | 0.5.2 | Apache-2.0 |
-| @sigstore/sign | 5.1.1 | Apache-2.0 |
+| @sigstore/sign | 5.1.2 | Apache-2.0 |
 | @tokenizer/inflate | 0.4.1 | MIT |
 | @tokenizer/inflate | 0.6.0 | MIT |
 | @toon-format/toon | 4.4.0 | MIT |
@@ -58,7 +58,7 @@ Do not edit it by hand.
 | ansi-styles | 4.3.0 | MIT |
 | arg | 5.0.2 | MIT |
 | arkregex | 0.0.15 | MIT |
-| arkregex | 0.0.21 | MIT |
+| arkregex | 0.0.23 | MIT |
 | arktype | 2.2.10 | MIT |
 | astral-regex | 2.0.0 | MIT |
 | before-after-hook | 4.0.0 | Apache-2.0 |
@@ -73,7 +73,7 @@ Do not edit it by hand.
 | emoji-regex | 8.0.0 | MIT |
 | fast-deep-equal | 3.1.3 | MIT |
 | fast-uri | 3.1.9 | BSD-3-Clause |
-| fastmcp | 4.30.2 | MIT |
+| fastmcp | 4.30.39 | MIT |
 | file-type | 21.3.4 | MIT |
 | file-type | 22.3.0 | MIT |
 | fs-minipass | 3.0.3 | ISC |
@@ -89,7 +89,7 @@ Do not edit it by hand.
 | ip-address | 10.7.7 | MIT |
 | is-fullwidth-code-point | 3.0.0 | MIT |
 | isexe | 2.0.0 | ISC |
-| jose | 6.2.19 | MIT |
+| jose | 6.3.1 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
 | json-with-bigint | 3.5.12 | MIT |
 | lru-cache | 11.5.3 | BlueOak-1.0.0 |
@@ -132,8 +132,8 @@ Do not edit it by hand.
 | tunnel | 0.0.6 | MIT |
 | turndown | 7.2.5 | MIT |
 | uint8array-extras | 1.6.0 | MIT |
-| undici | 6.29.1 | MIT |
-| undici | 8.14.0 | MIT |
+| undici | 6.29.2 | MIT |
+| undici | 8.14.1 | MIT |
 | universal-github-app-jwt | 2.2.2 | MIT |
 | universal-user-agent | 7.0.3 | ISC |
 | uri-templates | 0.2.0 | Public domain |
@@ -2305,7 +2305,7 @@ Apache License
 
 ---
 
-## @sigstore/sign 5.1.1
+## @sigstore/sign 5.1.2
 
 Licence: Apache-2.0
 Source: https://github.com/sigstore/sigstore-js
@@ -2799,7 +2799,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## arkregex 0.0.21
+## arkregex 0.0.23
 
 Licence: MIT
 Source: https://github.com/arktypeio/arktype
@@ -3422,7 +3422,7 @@ The complete list of contributors can be found at:
 
 ---
 
-## fastmcp 4.30.2
+## fastmcp 4.30.39
 
 Licence: MIT
 Source: https://github.com/punkpeye/fastmcp
@@ -4093,7 +4093,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-## jose 6.2.19
+## jose 6.3.1
 
 Licence: MIT
 Source: panva/jose
@@ -5465,7 +5465,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## undici 6.29.1
+## undici 6.29.2
 
 Licence: MIT
 Source: https://github.com/nodejs/undici
@@ -5498,7 +5498,7 @@ SOFTWARE.
 
 ---
 
-## undici 8.14.0
+## undici 8.14.1
 
 Licence: MIT
 Source: https://github.com/nodejs/undici
