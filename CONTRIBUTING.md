@@ -102,10 +102,10 @@ is parsed and then deliberately **dropped**, so routine maintenance doesn't chur
 the release notes. An optional scope renders as a bold lead-in (`fix(mcp): …`
 becomes **mcp:** …) and each entry links its short commit SHA.
 
-The prefix **does** choose the version: `fix:` → patch, `feat:` → minor, and
-`feat!:` / `BREAKING CHANGE:` → major once past 1.0. While the version is still
-`0.x`, a breaking change bumps the **minor** instead (there is no major number to
-spend), which is why the docs tell consumers to pin `@v0.2` rather than `@v0`.
+The prefix **does** choose the version: while it is `0.x`, `fix:` and `feat:` both
+bump the patch. Never mark a change as breaking, with `!` or a `BREAKING CHANGE:`
+footer: the title check refuses `!`. Say in the pull request what users must change,
+for the release and upgrade notes.
 
 **Don't hand-edit the version in a feature PR.** release-please owns
 `package.json`'s `version`, `CHANGELOG.md` and `.release-please-manifest.json`;
