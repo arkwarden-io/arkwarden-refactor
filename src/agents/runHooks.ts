@@ -44,9 +44,7 @@ import { log } from "#app/utils/cli";
  *    be added by changing the one place a confirm is resolved.
  */
 export type GateDecision =
-  | { kind: "allow" }
-  | { kind: "deny"; reason: string }
-  | { kind: "confirm"; reason: string };
+  { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "confirm"; reason: string };
 
 /** A decision with nothing left to ask: the call goes ahead, or it is refused with `message`. */
 export type SettledGate = { allow: true } | { allow: false; message: string };

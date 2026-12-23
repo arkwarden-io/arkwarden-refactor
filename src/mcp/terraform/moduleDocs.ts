@@ -4,10 +4,7 @@ import { tableCell } from "#app/utils/markdownTable";
 import packageJson from "#package.json" with { type: "json" };
 
 export type ModuleDocsVerdict =
-  | "equivalence-proven"
-  | "equivalence-failed"
-  | "equivalence-unverifiable"
-  | "proposed-unproven";
+  "equivalence-proven" | "equivalence-failed" | "equivalence-unverifiable" | "proposed-unproven";
 
 interface ModuleDocsRefactorInput {
   /** every relocated address, `from → to` — from terraform_generate_moved. */

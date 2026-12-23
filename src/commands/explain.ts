@@ -46,9 +46,7 @@ import {
 
 /** where an effective value came from */
 type ValueOrigin =
-  | { kind: "file"; filename: string }
-  | { kind: "preset"; preset: string }
-  | { kind: "unset" };
+  { kind: "file"; filename: string } | { kind: "preset"; preset: string } | { kind: "unset" };
 
 type ResolvedKey = {
   key: ArkwardenConfigKey;

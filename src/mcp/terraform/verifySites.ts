@@ -48,9 +48,7 @@ const MAX_SKIP_FILE_BYTES = 1024 * 1024;
 
 /** What a skip file is: its text, nothing there, or there and not safe to read. */
 export type SkipFileRead =
-  | { kind: "text"; text: string }
-  | { kind: "absent" }
-  | { kind: "unreadable" };
+  { kind: "text"; text: string } | { kind: "absent" } | { kind: "unreadable" };
 
 /**
  * A reader for the skip files in the checkout, which a pull request author controls. Only a

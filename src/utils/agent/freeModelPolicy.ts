@@ -17,8 +17,7 @@ import { FREE_FALLBACK_SLUG } from "#app/utils/agent/byokFallback";
  * chosen it.
  */
 export type FreeModelPolicy =
-  | { allowed: true; why: "opted-in" | "public" }
-  | { allowed: false; why: "private" | "cloud" };
+  { allowed: true; why: "opted-in" | "public" } | { allowed: false; why: "private" | "cloud" };
 
 export function decideFreeModelPolicy(input: {
   /** the `allow_free_model` input */

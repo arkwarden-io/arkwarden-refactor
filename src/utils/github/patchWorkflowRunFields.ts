@@ -10,11 +10,7 @@ import { cloudRequest } from "#app/utils/cloud/cloudClient";
  * Keep in sync with `STRING_FIELDS` in `app/api/workflow-run/[runId]/route.ts`.
  */
 type WorkflowRunArtifactPatchKey =
-  | "prNodeId"
-  | "issueNodeId"
-  | "reviewNodeId"
-  | "planCommentNodeId"
-  | "summarySnapshot";
+  "prNodeId" | "issueNodeId" | "reviewNodeId" | "planCommentNodeId" | "summarySnapshot";
 
 /**
  * Usage fields — aggregated across all agent calls and PATCHed once at
@@ -23,11 +19,7 @@ type WorkflowRunArtifactPatchKey =
  * Keep in sync with `INT_FIELDS` + `DECIMAL_FIELDS` in the server route.
  */
 type WorkflowRunUsagePatchKey =
-  | "inputTokens"
-  | "outputTokens"
-  | "cacheReadTokens"
-  | "cacheWriteTokens"
-  | "costUsd";
+  "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens" | "costUsd";
 
 export type WorkflowRunPatch = Partial<Record<WorkflowRunArtifactPatchKey, string>> &
   Partial<Record<WorkflowRunUsagePatchKey, number>>;
