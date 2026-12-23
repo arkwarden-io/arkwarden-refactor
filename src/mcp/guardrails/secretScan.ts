@@ -125,13 +125,14 @@ function withoutLineEnd(value: string): string {
   return value.slice(0, end);
 }
 
-/** not a secret: empty, `none`, `null`, a boolean, or unfilled (`<password>`, `{password}`, `*****`) */
+/**
+ * Not a secret: empty, `none`, `null`, a boolean, or unfilled (`<password>`, `{db_password}`, `*****`).
+ * Brackets alone prove nothing: they must hold words in one case that name a value, not a value.
+ */
 function isPlaceholder(value: string): boolean {
-  return (
-    value === "" ||
-    /^(?:none|null|false|true)$/i.test(value) ||
-    /^(?:<[^>]*>|\{[^}]*\}|\[[^\]]*\]|\*+)$/.test(value)
-  );
+  if (value === "" || /^(?:none|null|false|true|\*+)$/i.test(value)) return true;
+  if (!/^(?:<.*>|\{.*\}|\[.*\])$/.test(value)) return false;
+  return /^(?:[a-z][a-z _.-]*|[A-Z][A-Z _.-]*)$/.test(value.slice(1, -1));
 }
 
 /** the literal text of a quoted value, with its `${...}` and `%{...}` templates cut out */
@@ -273,9 +274,13 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
     // `"S3cret-${var.env}"` does not.
     for (const [, key, value] of content.matchAll(ASSIGNMENT)) {
       if (!key || !value) continue;
-      const templated = value.includes("${") || value.includes("%{");
+      // more than one part means a template was cut out: an escaped `$${` or `%%{` is literal text. Text
+      // framed only by `%{...}` directives is one of the values itself, so it is judged as a literal.
+      const parts = literalParts(value);
+      const templated =
+        parts.length > 1 && (value.includes("${") || parts.every((part) => part === ""));
       const literal = templated
-        ? !alreadyThere && literalParts(value).some(looksLikeSecretText)
+        ? !alreadyThere && parts.some(looksLikeSecretText)
         : !isPlaceholder(value.trim()) && (isLegacySecretKey(key) || !alreadyThere);
       if (literal && isSecretKey(key)) {
         hit("hardcoded-secret-assignment");

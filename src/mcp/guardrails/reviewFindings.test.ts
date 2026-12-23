@@ -105,6 +105,24 @@ describe("secret scan over the real diff", () => {
 
 describe("secret scan: templates and placeholders", () => {
   it.each([
+    `{${LITERAL}}`,
+    `[${LITERAL}]`,
+    `<${LITERAL}>`,
+    `$\${${LITERAL}}`,
+    `%%{${LITERAL}}`,
+    "%{if var.prod}correcthorse%{else}battery%{endif}",
+  ])("refuses a literal dressed as a placeholder or template: %j", (value) => {
+    expect(rules(assignment(value))).toEqual(["hardcoded-secret-assignment"]);
+  });
+
+  it.each(["<password>", "{db_password}", "[YOUR PASSWORD]", "*****"])(
+    "passes the unfilled placeholder %j",
+    (value) => {
+      expect(rules(assignment(value))).toEqual([]);
+    },
+  );
+
+  it.each([
     `${LITERAL}-\${var.env}`,
     `\${var.env}-${LITERAL}`,
     `\${lookup(var.m, var.k)}${LITERAL}`,
