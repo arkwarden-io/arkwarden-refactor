@@ -177,6 +177,12 @@ describe("resolveModelAndAuth", () => {
 });
 
 describe("resolveModelAndAuth — the free hosted model is opt-in on private and Cloud-connected repositories", () => {
+  const namedFree = {
+    model: "opencode/big-pickle",
+    effectiveSlug: "opencode/big-pickle",
+    agent: fakeAgent,
+    warnings: [],
+  };
   const freeFallback = {
     model: "opencode/big-pickle",
     effectiveSlug: "opencode/big-pickle",
@@ -259,15 +265,33 @@ describe("resolveModelAndAuth — the free hosted model is opt-in on private and
     expect(autoSelectsFreeModel).not.toHaveBeenCalled();
   });
 
-  it("lets a model the run named itself through, free or not", async () => {
-    vi.mocked(resolveRunModel).mockResolvedValue({
-      model: "opencode/big-pickle",
-      effectiveSlug: "opencode/big-pickle",
-      agent: fakeAgent,
-      warnings: [],
-    });
+  it.each([
+    ["private", REFUSED_PRIVATE],
+    ["Cloud-connected", REFUSED_CLOUD],
+  ])("refuses a free model the run named on a %s repository", async (_n, policy) => {
+    vi.mocked(resolveRunModel).mockResolvedValue(namedFree);
+    const error = await resolveModelAndAuth(makeParams({ freeModelPolicy: policy })).catch(
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(FreeModelNotAllowedError);
+    expect(error.message).toContain("The run names the free model opencode/big-pickle.");
+    expect(error.message).toContain("allow_free_model: true");
+    expect(materializeVertexCredentials).not.toHaveBeenCalled();
+  });
+
+  it("warns once when a public repository uses a free model", async () => {
+    vi.mocked(resolveRunModel).mockResolvedValue(namedFree);
+    const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+    await resolveModelAndAuth(makeParams({ freeModelPolicy: ALLOWED }));
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning.mock.calls[0]?.[0]).toMatch(/free model.*may be used to improve the model/);
+  });
+
+  it("lets a paid model the run named through with no notice", async () => {
+    const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
     await expect(
       resolveModelAndAuth(makeParams({ freeModelPolicy: REFUSED_PRIVATE })),
-    ).resolves.toMatchObject({ resolvedModel: "opencode/big-pickle" });
+    ).resolves.toMatchObject({ resolvedModel: "claude-sonnet-4" });
+    expect(warning).not.toHaveBeenCalled();
   });
 });

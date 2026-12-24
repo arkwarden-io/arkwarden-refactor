@@ -5,6 +5,7 @@ import {
   FREE_MODEL_MARKER,
   FreeModelNotAllowedError,
   isCloudConnected,
+  isFreeHostedModel,
 } from "#app/utils/agent/freeModelPolicy";
 
 describe("decideFreeModelPolicy", () => {
@@ -82,4 +83,16 @@ describe("FreeModelNotAllowedError", () => {
     expect(error.summary).not.toContain("\n");
     expect(error.summary).toContain("allow_free_model: true");
   });
+});
+
+describe("isFreeHostedModel", () => {
+  it.each(["opencode/big-pickle", "opencode/minimax-m2.5-free", "opencode/anything-free"])(
+    "%s is free",
+    (model) => expect(isFreeHostedModel(model)).toBe(true),
+  );
+
+  it.each(["anthropic/claude-opus-5-5", "opencode/claude-sonnet", "openrouter/x-free"])(
+    "%s is not an OpenCode free model",
+    (model) => expect(isFreeHostedModel(model)).toBe(false),
+  );
 });

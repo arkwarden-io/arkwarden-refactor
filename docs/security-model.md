@@ -30,10 +30,11 @@ where data residency matters. ArkWarden has no backend that receives your Terraf
 model provider you configure, and nobody else, with one exception. If you set no key, the run can fall back
 to a free hosted model (`opencode/big-pickle`, served by OpenCode Zen), and your Terraform and prompts are
 then sent to that service under OpenCode's own terms. That fallback is on by itself only for a public
-repository that is not connected to ArkWarden Cloud. On a private repository (or one whose visibility
+repository that is not connected to ArkWarden Cloud (OpenCode says data sent to its free model during its free
+period may be used to improve the model: <https://opencode.ai/docs/console/models/>). On a private repository (or one whose visibility
 cannot be read) or a Cloud-connected one it is **opt-in**: without `allow_free_model: true` on the step, a
 Terraform review runs without a model and any other run fails, naming the three ways out (set a model key,
-use ArkWarden Cloud managed models, or opt in).
+use ArkWarden Cloud managed models, or opt in). Naming a free model there needs the same opt-in.
 At the start of each run the Action also downloads its own CLI from `registry.npmjs.org`.
 
 ## Terraform-write guardrails (enforced in code)

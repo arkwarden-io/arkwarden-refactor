@@ -1,3 +1,4 @@
+import { modelAliases } from "@arkwarden/models/catalog";
 import { DOC_LINKS, DOCS_URL, PRODUCT_NAME } from "#app/brand";
 import type { RepositoryVisibility } from "#app/host/visibility";
 import { FREE_FALLBACK_SLUG } from "#app/utils/agent/byokFallback";
@@ -13,8 +14,8 @@ import { FREE_FALLBACK_SLUG } from "#app/utils/agent/byokFallback";
  * "Private" is read as "not known to be public": a visibility nobody could learn, and an `internal`
  * repository, count as private, the opposite of how the findings disclosure reads an unknown one.
  *
- * Only the FALLBACK is governed. A run that names a free model itself (`opencode/big-pickle`) has
- * chosen it.
+ * It governs every way a run lands on a free model: the fallback, auto-select, and a run that names
+ * one itself (the `model` input, `ARKWARDEN_MODEL` or the Cloud's model setting).
  */
 export type FreeModelPolicy =
   { allowed: true; why: "opted-in" | "public" } | { allowed: false; why: "private" | "cloud" };
@@ -31,6 +32,23 @@ export function decideFreeModelPolicy(input: {
   if (input.visibility !== "public") return { allowed: false, why: "private" };
   if (input.cloudConnected) return { allowed: false, why: "cloud" };
   return { allowed: true, why: "public" };
+}
+
+/** Is this a free model hosted by OpenCode Zen: the fallback, a catalogue free alias or a `-free` id. */
+export function isFreeHostedModel(model: string): boolean {
+  return (
+    model === FREE_FALLBACK_SLUG ||
+    modelAliases.some((alias) => alias.isFree && alias.resolve === model) ||
+    (model.startsWith("opencode/") && model.endsWith("-free"))
+  );
+}
+
+/** Where OpenCode says what happens to data sent to its models. */
+export const OPENCODE_MODELS_URL = "https://opencode.ai/docs/console/models/";
+
+/** The one line a run that may use a free model logs before it does. */
+export function freeModelNotice(model: string | undefined): string {
+  return `» this run uses a free model hosted by OpenCode (${model ?? "chosen by OpenCode"}): the prompt and the Terraform it reads are sent to it, and OpenCode says data sent to Big Pickle during its free period may be used to improve the model (${OPENCODE_MODELS_URL}).`;
 }
 
 /**
@@ -53,17 +71,25 @@ export class FreeModelNotAllowedError extends Error {
   /** One line for a surface that runs model-free instead (the scan-only review's note). */
   readonly summary: string;
 
-  constructor(policy: Extract<FreeModelPolicy, { allowed: false }>, from: string | undefined) {
+  constructor(
+    policy: Extract<FreeModelPolicy, { allowed: false }>,
+    from: string | undefined,
+    named?: string,
+  ) {
     const reason =
       policy.why === "cloud"
         ? `this run is connected to ${PRODUCT_NAME} Cloud`
         : "this repository is private, or its visibility could not be read";
-    const why = from
-      ? `The configured model (${from}) has no key in this job`
-      : "No model is configured and no model key is set";
+    const why = named
+      ? `The run names the free model ${named}`
+      : `${
+          from
+            ? `The configured model (${from}) has no key in this job`
+            : "No model is configured and no model key is set"
+        }, so the run would fall back to it`;
     super(
       [
-        `${FREE_MODEL_MARKER} ${reason}, and the free model (${FREE_FALLBACK_SLUG}, on OpenCode Zen) is a third-party service that receives the prompt and the Terraform the run reads. ${why}, so the run would fall back to it. Choose one:`,
+        `${FREE_MODEL_MARKER} ${reason}, and a free model (${named ?? FREE_FALLBACK_SLUG}, on OpenCode Zen) is a third-party service that receives the prompt and the Terraform the run reads. ${why}. Choose one:`,
         "",
         `1. Set a model key for your provider as a GitHub Actions secret, and pass it in the step's env (see ${DOC_LINKS.providerKeys}).`,
         `2. Use the managed models: connect the repository to ${PRODUCT_NAME} Cloud on a pay-as-you-go plan (see ${DOCS_URL}/models).`,
