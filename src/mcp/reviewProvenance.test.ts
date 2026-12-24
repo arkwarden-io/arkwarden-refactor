@@ -168,6 +168,28 @@ describe("renderReviewVerdict", () => {
     ).toBe(true);
   });
 
+  it.each([[delta.introduced], [[]]])(
+    "leads with Not verified, never a pass, when the gate could not check everything",
+    (introduced) => {
+      const input = {
+        ...base,
+        delta: { ...delta, introduced },
+        verdict: { pass: true, gating: 0, required: 0, blocking: 0 },
+        notVerified: true,
+      };
+      const text = renderReviewVerdict(input);
+      expect(text.startsWith("**⚠️ Not verified**")).toBe(true);
+      expect(text).not.toContain("Passes");
+      const section = renderReviewSummarySection({
+        ...input,
+        dismissed: [],
+        unaddressed: [],
+        suggestions: { proven: 0, unproven: 0 },
+      });
+      expect(section).toContain("| ⚠️ Not verified |");
+    },
+  );
+
   it("separates a passing PR with lesser findings from one that introduces none", () => {
     const pass = { pass: true, gating: 0, required: 0, blocking: 0 };
     expect(renderReviewVerdict({ ...base, verdict: pass })).toContain(

@@ -114,9 +114,17 @@ const cell = (text: string): string =>
       .trim() || "—"
   }\``;
 
+/** The Gate column of a review or job summary table. */
+export function gateCell(verdict: DeltaVerdict, notVerified?: boolean): string {
+  if (!verdict.pass) return "❌ fail";
+  return notVerified ? "⚠️ Not verified" : "✅ pass";
+}
+
 export function renderDeltaSummary(input: {
   delta: GateDelta;
   verdict: DeltaVerdict;
+  /** a passing delta that is not a pass (`gateNotVerified`) */
+  notVerified?: boolean | undefined;
   heading: string;
   /** a line under the heading, e.g. why no model ran. */
   note?: string;
@@ -128,7 +136,7 @@ export function renderDeltaSummary(input: {
   countsOnly?: string;
 }): string {
   const { delta, verdict } = input;
-  const gate = verdict.pass ? "✅ pass" : "❌ fail";
+  const gate = gateCell(verdict, input.notVerified);
   const lines = [
     `## ${input.heading}`,
     "",

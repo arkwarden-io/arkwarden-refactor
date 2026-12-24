@@ -78,6 +78,8 @@ env:
   # ever retired, `opencode/mimo-v2-pro-free` is an equivalent free fallback; set it through the
   # variable rather than editing this file.
   ARKWARDEN_MODEL: ${{ inputs.model || vars.SECURITY_TESTS_MODEL || 'opencode/big-pickle' }}
+  # a free model needs the opt-in unless the run's repository is known to be public
+  INPUT_ALLOW_FREE_MODEL: "true"
 
 jobs:
   # Whether this PR touches what the tests guard (listed in the header). Decided

@@ -470,7 +470,7 @@ describe("renderAssessmentMarkdown", () => {
       expect(md).not.toContain("@arkwarden fix");
       expect(md).not.toContain("Fix it from here");
       expect(md).toContain("> **Caution**\n> 🚨");
-      expect(md).toContain("> **Warning**\n> **Inconclusive**");
+      expect(md).toContain("> **Warning**\n> **Not verified**");
       expect(renderAssessmentMarkdown(assess([]), { host })).toContain(
         "> **Note**\n> ✅ **0 concerns found**",
       );

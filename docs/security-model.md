@@ -30,10 +30,11 @@ where data residency matters. ArkWarden has no backend that receives your Terraf
 model provider you configure, and nobody else, with one exception. If you set no key, the run can fall back
 to a free hosted model (`opencode/big-pickle`, served by OpenCode Zen), and your Terraform and prompts are
 then sent to that service under OpenCode's own terms. That fallback is on by itself only for a public
-repository that is not connected to ArkWarden Cloud. On a private repository (or one whose visibility
+repository that is not connected to ArkWarden Cloud (OpenCode says data sent to Big Pickle during its free
+period may be used to improve the model: <https://opencode.ai/docs/console/models/>). On a private repository (or one whose visibility
 cannot be read) or a Cloud-connected one it is **opt-in**: without `allow_free_model: true` on the step, a
 Terraform review runs without a model and any other run fails, naming the three ways out (set a model key,
-use ArkWarden Cloud managed models, or opt in).
+use ArkWarden Cloud managed models, or opt in). Naming a free model there needs the same opt-in.
 At the start of each run the Action also downloads its own CLI from `registry.npmjs.org`.
 
 ## Terraform-write guardrails (enforced in code)
@@ -582,7 +583,7 @@ The same split applies to cloud credentials. A plan needs them and the agent mus
 is always taken in a job that alone holds the cloud role and `id-token: write`, redacted there, and only the
 redacted file leaves it. `examples/drift-detect.yml` does this for drift: `arkwarden-refactor redact-plan`
 redacts the `terraform show -json` output and the agent reads it through `ARKWARDEN_PLAN_JSON_PATH`. Drift needs
-such a plan artifact: the agent never plans live state, and with none the run is inconclusive. The raw plan
+such a plan artifact: the agent never plans live state, and with none the run reports NOT VERIFIED. The raw plan
 never leaves the credentialed job, and the job that runs the agent has no cloud credentials and no `id-token`.
 
 `redact-plan` removes every value Terraform marks sensitive (the `sensitive_values`, `before_sensitive`

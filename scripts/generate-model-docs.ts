@@ -123,19 +123,18 @@ export function renderModelDocs(): string {
   lines.push("moved to another model or zone: choose a model the zone serves, or ask an Admin to");
   lines.push("change the zone.");
   lines.push("");
-  lines.push("The free fallback is on by itself only for a **public repository that is not");
-  lines.push("connected to ArkWarden Cloud**. On a **private** repository (one whose");
-  lines.push("visibility the event does not state counts as private), or one connected to");
-  lines.push(
-    "ArkWarden Cloud, it is **opt-in**: set `allow_free_model: true` on the step. Without",
-  );
-  lines.push("it, a Terraform pull-request review runs without a model (the scanners'");
-  lines.push("findings only, with a note saying so), and any other run fails with the three");
-  lines.push("ways out: set a model key, use the managed models, or set `allow_free_model: true`.");
-  lines.push("This covers every way a run would land on the free model: a pinned model whose");
-  lines.push("key is missing, a free-tier organisation, and a run with no model that");
-  lines.push("auto-selects it. A model you name yourself, `opencode/big-pickle` included, is");
-  lines.push("your choice and is not affected.");
+  lines.push("The free model is meant for public repositories. OpenCode says data sent to");
+  lines.push("Big Pickle during its free period may be used to improve the model");
+  lines.push("([OpenCode models](https://opencode.ai/docs/console/models/)). A **public");
+  lines.push("repository that is not connected to ArkWarden Cloud** uses it with no setting,");
+  lines.push("and the log says so. On a **private** repository (one whose visibility the event");
+  lines.push("does not state counts as private), or one connected to ArkWarden Cloud, it is");
+  lines.push("**opt-in**: set `allow_free_model: true` on the step. Without it, a Terraform");
+  lines.push("pull-request review runs without a model (the scanners' findings only, with a");
+  lines.push("note saying so), and any other run fails, naming the input. This covers every");
+  lines.push("way a run would land on a free model: a pinned model whose key is missing, a");
+  lines.push("free-tier organisation, a run with no model that auto-selects it, and a run that");
+  lines.push("names a free model itself.");
   lines.push("");
   lines.push("### Agent harness routing");
   lines.push("");

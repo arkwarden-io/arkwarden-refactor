@@ -703,7 +703,7 @@ export function renderAssessmentMarkdown(
   if (v.coverage.inconclusive.length > 0) {
     lines.push("");
     lines.push(
-      `${callout("WARNING", host)}\n> **Inconclusive** (a coverage gap, not a pass) — these checks did not run:`,
+      `${callout("WARNING", host)}\n> **Not verified** (a coverage gap, not a pass) — these checks did not run:`,
     );
     for (const t of v.coverage.inconclusive) {
       // a planned name's gap lists the resources whose names break a rule: counted here

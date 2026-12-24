@@ -105,6 +105,7 @@ jobs:
           # Free OpenCode model — no provider key needed, but your Terraform is sent to
           # OpenCode's hosted service. For private code, or richer PR write-ups, swap to a
           # model you hold a key for (e.g. opencode/claude-sonnet + OPENCODE_API_KEY).
+          # A private repository must also set `allow_free_model: 'true'` to use a free model.
           model: opencode/big-pickle
         env:
           # Hand the action the job's built-in token (push + open-PR rights come

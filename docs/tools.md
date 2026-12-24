@@ -186,7 +186,7 @@ compliance/documentation tool family (until the site page catches up):
   entry as drift at its `file:line`. A `-refresh-only` plan has no `resource_changes`, so its
   `resource_drift[]` entries are reported instead; such a plan compares live infrastructure with the last
   applied state, not with the code (`compared_with: state`). Detection only (never applies). It needs a plan artifact: the agent
-  never plans live state, so with none the run reports inconclusive, never "no drift". Drift not found in
+  never plans live state, so with none the run reports NOT VERIFIED, never "no drift". Drift not found in
   code is surfaced under `unlocated`.
   A **provider-noise filter** excludes an update whose *entire* diff is provider-computed
   bookkeeping (aws `tags_all`, google `effective_labels`/`terraform_labels`; extend with

@@ -993,8 +993,8 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
     session.policyGate = result;
     for (const n of result.notes) log.warning(`» policy gate: ${n}`);
     log.info(
-      `» policy gate: ${result.verdict.toUpperCase()} — ${result.violations.length} violation(s), ` +
-        `${result.inconclusive.length} inconclusive` +
+      `» policy gate: ${result.verdict === "inconclusive" ? "Not verified" : result.verdict.toUpperCase()} — ${result.violations.length} violation(s), ` +
+        `${result.inconclusive.length} not verified` +
         (result.cloudSource ? ` (Cloud rules judged from ${result.cloudSource})` : ""),
     );
   } catch (error) {
@@ -1013,6 +1013,6 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
       ],
       notes: [],
     };
-    log.warning(`» policy gate: evaluation failed, so policy-gate is inconclusive — ${reason}`);
+    log.warning(`» policy gate: evaluation failed, so policy-gate is Not verified — ${reason}`);
   }
 }

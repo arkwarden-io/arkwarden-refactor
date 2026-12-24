@@ -20,6 +20,7 @@ import {
   controlsTouched,
   type DeltaVerdict,
   failsGate,
+  gateCell,
   renderUndeclaredRenames,
   reviewedFindings,
 } from "#app/mcp/terraform/deltaSummary";
@@ -172,6 +173,8 @@ export function renderReviewVerdict(input: {
   /** the run's `required_controls`, so findings on renamed resources can be told
    *  apart among the ones the gate fails on. */
   requiredControls?: readonly string[];
+  /** a passing delta that is not a pass (`gateNotVerified`) */
+  notVerified?: boolean | undefined;
 }): string {
   const { delta, verdict } = input;
   const introduced = delta.introduced.length;
@@ -191,6 +194,13 @@ export function renderReviewVerdict(input: {
       `**❌ Blocks merge** — this pull request introduces ${count(blocking, "finding")} ` +
       `the gate fails on${introduced > blocking ? `, and ${introduced - blocking} lesser` : ""}` +
       `${renamedBlocking > 0 ? `; ${renamedBlocking} of the blocking ones ${renamedBlocking === 1 ? "sits" : "sit"} on resources that look renamed without a \`moved\` block` : ""}.`;
+  } else if (input.notVerified) {
+    lead =
+      "**⚠️ Not verified** — the gate could not check everything, so this is not a pass." +
+      (introduced > 0
+        ? ` What was checked shows ${count(introduced, "new finding")}, none the gate fails on.`
+        : "") +
+      " The run's log says which gate could not check.";
   } else if (introduced > 0) {
     lead = `**✅ Passes the gate** — ${count(introduced, "new finding")}, none the gate fails on.`;
   } else {
@@ -232,6 +242,8 @@ export function renderReviewSummarySection(input: {
   dismissed: readonly Dismissal[];
   unaddressed: readonly DeltaFinding[];
   suggestions: { proven: number; unproven: number };
+  /** a passing delta that is not a pass (`gateNotVerified`) */
+  notVerified?: boolean | undefined;
 }): string {
   const { delta, verdict } = input;
   const byId = new Map(delta.introduced.map((f) => [f.concern.id, f]));
@@ -242,7 +254,7 @@ export function renderReviewSummarySection(input: {
     "",
     "| Introduced | Resolved | Unchanged | Gate |",
     "| ---: | ---: | ---: | --- |",
-    `| ${delta.introduced.length} | ${delta.resolved.length} | ${delta.unchanged.length} | ${verdict.pass ? "✅ pass" : "❌ fail"} |`,
+    `| ${delta.introduced.length} | ${delta.resolved.length} | ${delta.unchanged.length} | ${gateCell(verdict, input.notVerified)} |`,
     "",
     `<sub>Scanned \`${delta.headSha.slice(0, 7)}\` against its base \`${delta.baseSha.slice(0, 7)}\`; only findings this pull request introduced are commented on.</sub>`,
   ];

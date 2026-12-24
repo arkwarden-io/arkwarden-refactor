@@ -104,7 +104,7 @@ export interface VerificationSummary {
 
 const HONESTY_NOTE =
   "Statuses are code-verified only. A scanner that did not run leaves its checks " +
-  "INCONCLUSIVE (a coverage gap, not a pass); controls needing human/process " +
+  "Not verified (a coverage gap, not a pass); controls needing human/process " +
   "evidence are NOT-CODE-VERIFIABLE. Absence of a finding is not proof of compliance.";
 
 /**

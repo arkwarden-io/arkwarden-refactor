@@ -39,7 +39,7 @@ import { shellNetworkSummary } from "#app/mcp/networkSummary";
 import type { ToolContext } from "#app/mcp/server";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { POLICY_GATE_UNEVALUATED, type PolicyGateResult } from "#app/mcp/terraform/policyGate";
-import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { gateNotVerified, type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { buildSarifReport, type Concern, evaluateGate, lineageKeyOf } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
@@ -220,6 +220,7 @@ export async function finalizeSuccessRun(input: {
       ? renderDeltaSummary({
           delta,
           verdict: deltaVerdict(delta, input.toolContext.payload.requiredControls ?? []),
+          notVerified: gateNotVerified(scanSessionOf(input.toolState)),
           heading: `${PRODUCT_NAME} Terraform review — scan delta`,
           // the delta names only what the pull request introduced (`details`)
           ...(introducedDetailsShown(input.toolState) ? {} : { countsOnly: COUNTS_ONLY_NOTE }),
@@ -423,8 +424,8 @@ async function emitFindingsOutputs(
     if (session.gateInconclusive) {
       core.setOutput("findings-gate", "inconclusive");
       core.warning(
-        `findings-gate is inconclusive, not a pass: ${redactSecrets(listReasons(session.gateInconclusive))}.`,
-        { title: "findings gate inconclusive" },
+        `findings-gate is Not verified, not a pass: ${redactSecrets(listReasons(session.gateInconclusive))}.`,
+        { title: "findings gate Not verified" },
       );
     }
     return;
@@ -481,10 +482,10 @@ async function emitFindingsOutputs(
       session.gateInconclusive = gaps;
       // on a public repository a gap that names a finding is counted (`details`)
       const said = findingsGateGaps(session, !findingDetailsShown(toolState)).join("; ");
-      log.warning(`» gate: INCONCLUSIVE — ${said}`);
+      log.warning(`» gate: Not verified — ${said}`);
       core.warning(
-        `findings-gate is inconclusive, not a pass: the scan did not cover everything (${said}).`,
-        { title: "findings gate inconclusive" },
+        `findings-gate is Not verified, not a pass: the scan did not cover everything (${said}).`,
+        { title: "findings gate Not verified" },
       );
     }
     if (!gate.pass) {
@@ -631,7 +632,7 @@ export function inconclusiveGateFailure(
   const { parts, counted } = inconclusiveParts(session, findingDetailsShown(toolState));
   if (parts.length === 0) return undefined;
   const message =
-    `block_on_inconclusive: ${parts.join("; ")}. An inconclusive gate is not a pass.` +
+    `block_on_inconclusive: ${parts.join("; ")}. A Not verified gate is not a pass.` +
     (counted ? ` ${COUNTS_ONLY_NOTE}` : "");
   return redactSecrets(message);
 }
@@ -652,12 +653,12 @@ function inconclusiveParts(
     const reasons =
       named || !session.gateConcerns ? session.gateInconclusive : findingsGateGaps(session, true);
     counted ||= reasons.join("\n") !== session.gateInconclusive.join("\n");
-    parts.push(`findings-gate is inconclusive (${listReasons(reasons)})`);
+    parts.push(`findings-gate is Not verified (${listReasons(reasons)})`);
   }
   if (policy?.verdict === "inconclusive") {
     counted ||= !named && policy.inconclusive.some((o) => o.rule_id !== POLICY_GATE_UNEVALUATED);
     parts.push(
-      `policy-gate is inconclusive (${listReasons(policyInconclusiveReasons(policy, named))})`,
+      `policy-gate is Not verified (${listReasons(policyInconclusiveReasons(policy, named))})`,
     );
   }
   // the org's required controls are not part of either gate's own record: when the Cloud's

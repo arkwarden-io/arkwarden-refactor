@@ -53,17 +53,18 @@ available in your organisation's inference zone.` (code `model_not_in_zone`). It
 moved to another model or zone: choose a model the zone serves, or ask an Admin to
 change the zone.
 
-The free fallback is on by itself only for a **public repository that is not
-connected to ArkWarden Cloud**. On a **private** repository (one whose
-visibility the event does not state counts as private), or one connected to
-ArkWarden Cloud, it is **opt-in**: set `allow_free_model: true` on the step. Without
-it, a Terraform pull-request review runs without a model (the scanners'
-findings only, with a note saying so), and any other run fails with the three
-ways out: set a model key, use the managed models, or set `allow_free_model: true`.
-This covers every way a run would land on the free model: a pinned model whose
-key is missing, a free-tier organisation, and a run with no model that
-auto-selects it. A model you name yourself, `opencode/big-pickle` included, is
-your choice and is not affected.
+The free model is meant for public repositories. OpenCode says data sent to
+Big Pickle during its free period may be used to improve the model
+([OpenCode models](https://opencode.ai/docs/console/models/)). A **public
+repository that is not connected to ArkWarden Cloud** uses it with no setting,
+and the log says so. On a **private** repository (one whose visibility the event
+does not state counts as private), or one connected to ArkWarden Cloud, it is
+**opt-in**: set `allow_free_model: true` on the step. Without it, a Terraform
+pull-request review runs without a model (the scanners' findings only, with a
+note saying so), and any other run fails, naming the input. This covers every
+way a run would land on a free model: a pinned model whose key is missing, a
+free-tier organisation, a run with no model that auto-selects it, and a run that
+names a free model itself.
 
 ### Agent harness routing
 

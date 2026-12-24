@@ -242,8 +242,8 @@ configuration:
 | Configuration | What is sent, and where |
 | --- | --- |
 | **You set a model key** (for example `ANTHROPIC_API_KEY`) | The Terraform the agent reads, the scanner findings and the prompts go to that model provider, and to nowhere else. |
-| **You set no model key**, on a public repository that is not connected to ArkWarden Cloud | The run uses `opencode/big-pickle`, a free model hosted by OpenCode. **Your Terraform is sent to that service.** If you pinned a `model`, the log says `fell back from … to opencode/big-pickle — no provider key present in runner env`. If you pinned none, as in the quickstart, it says `model: opencode/big-pickle (auto-selected — preferred curated match)`. Several example workflows pin this model on purpose, to run without a key. |
-| **You set no model key**, on a private repository (or one whose visibility cannot be read) or one connected to ArkWarden Cloud | The free model is **not used** unless you set `allow_free_model: true` on the step. A Terraform pull-request review then runs without a model (the scanners' findings only, with a note saying so), and any other run fails with the three ways out: set a model key, use the managed models, or set `allow_free_model: true`. A model you name yourself, `opencode/big-pickle` included, is your choice and is not affected. |
+| **You set no model key**, on a public repository that is not connected to ArkWarden Cloud | The run uses `opencode/big-pickle`, a free model hosted by OpenCode. **Your Terraform is sent to that service.** If you pinned a `model`, the log says `fell back from … to opencode/big-pickle — no provider key present in runner env`. If you pinned none, as in the quickstart, it says `model: opencode/big-pickle (auto-selected — preferred curated match)`. A warning line says so either way. The free model is meant for public repositories: OpenCode says data sent to Big Pickle during its free period [may be used to improve the model](https://opencode.ai/docs/console/models/). Several example workflows pin this model on purpose, to run without a key. |
+| **You set no model key**, on a private repository (or one whose visibility cannot be read) or one connected to ArkWarden Cloud | The free model is **not used** unless you set `allow_free_model: true` on the step. A Terraform pull-request review then runs without a model (the scanners' findings only, with a note saying so), and any other run fails with the three ways out: set a model key, use the managed models, or set `allow_free_model: true`. Naming a free model, `opencode/big-pickle` included, needs the same opt-in. |
 | **You use the GitHub App path** (no `GH_TOKEN`) | A GitHub OIDC token is sent to `arkwarden.io` to get an installation token. |
 | **You connect ArkWarden Cloud** (`api_token`, or the App path) | The run reports its results to Cloud. A Cloud account on a plan with managed models can route a run with no key to that managed service instead of the free model. Managed runs use Claude Opus or Sonnet; Business and Enterprise organisations can also set `model` to `openai/gpt-6.3-astra`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-terra`, `google/gemini-4-carbon`, `google/gemini-4-argon`, `google/gemini-4-hydrogen`, `google/gemini-4-neon` or `google/gemini-4-neon-fast`, which are served only through the managed proxy, in the organisation's inference zone. See [Managed models](docs/models.md). |
 | **Every run** | At the start, the Action runs `npx --yes --package=@arkwarden/refactor@<its own exact version>`, which downloads that package and its dependencies from `registry.npmjs.org`. The agent CLI (OpenCode or Claude Code) is then downloaded from the registry as a tarball and checked against the digest the registry published; it fails closed if there is none. A self-hosted runner needs access to npm, or a mirror set through `npm_config_registry` (and `NPM_REGISTRY` for the agent CLI). |
@@ -311,8 +311,8 @@ listed, selects the same mode.
 | --- | --- | :---: | --- |
 | **Assess** (deprecated) | | ❌ | Read-only security and best-practice posture scan — the PR gate. |
 | **TerraformCodeReview** | `TfReview`, `TerraformReview` | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@arkwarden apply`. [How it works](docs/terraform-code-review.md). |
-| **PolicyGate** | | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
-| **DriftDetect** | `Drift`, `DriftCheck` | ❌ | Read-only scheduled drift check — reports drift from a redacted `terraform show -json` plan a separate credentials job produced (it never plans live state; with no plan it is inconclusive). |
+| **PolicyGate** | | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / NOT VERIFIED). |
+| **DriftDetect** | `Drift`, `DriftCheck` | ❌ | Read-only scheduled drift check — reports drift from a redacted `terraform show -json` plan a separate credentials job produced (it never plans live state; with no plan it reports NOT VERIFIED). |
 | **ComplianceAudit** | `Compliance` | ❌ | Read-only controls audit mapped to `required_controls`. Emits OSCAL. |
 | **Remediate** | | ✅ | Fixes the top finding group, one scoped PR, proven by a ✗ → ✓ re-scan. |
 | **RefreshRemediation** | `Refresh` | ✅ | Re-derives stale fix PRs on the current base, closes resolved ones, and escalates red ones to a human. |
@@ -340,6 +340,10 @@ a new review has proved it again. The commit starts a new review like any push; 
 `GITHUB_TOKEN`, GitHub may hold that run for approval or not start it. Setup:
 [Terraform PR review](docs/terraform-code-review.md) and
 [`examples/terraform-code-review-apply.yml`](examples/terraform-code-review-apply.yml).
+
+A review whose gate could not check everything says **Not verified** (`findings-gate` or
+`policy-gate` is `inconclusive`). It blocks in the workflow ArkWarden Cloud hands out, which sets
+`block_on_inconclusive: 'true'`. The Action's own default is `false`.
 
 ### Signed evidence
 
