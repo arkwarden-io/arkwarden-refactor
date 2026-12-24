@@ -1,7 +1,7 @@
-# Example: ad-hoc free-form run via the `prompt` input (the self-hosted path).
+# Example: ad-hoc free-form run via the `prompt` input.
 #
 # When NO vetted mode is pinned, the `prompt:` input supplies the task — this is
-# how a self-hosted user runs a one-off job without the Cloud dispatch UI
+# how you run a one-off job without the Cloud dispatch UI
 # (e.g. "explain the networking module", "add cost tags to every taggable
 # resource in staging/").
 #
