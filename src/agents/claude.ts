@@ -395,8 +395,8 @@ function writePretoolGateAssets(
  * translate per-agent model names — so on those routes we omit `model`
  * entirely and the lens inherits the orchestrator's (already valid) model.
  *
- * On the managed gateway a token names ONE model, so a lens on another would be refused: it
- * inherits the orchestrator's model there too (see gatewayModels.ts).
+ * On the managed route (Claude models included) a token names ONE model, so a lens on another
+ * would be refused: it inherits the orchestrator's model there too.
  *
  * Kept in lockstep with the `claude-sonnet` alias in models.ts (the opencode
  * path derives the same target via deriveSubagentModels); bump both together.
@@ -408,11 +408,11 @@ function writePretoolGateAssets(
 export function buildAgentsJson(routeAware?: {
   isBedrock: boolean;
   isVertex: boolean;
-  /** managed route with a gateway-only model (openai/…, google/…) */
-  isGateway?: boolean;
+  /** managed route: the proxy token is minted for the orchestrator's model only */
+  isManaged?: boolean;
 }): string {
   const inheritOrchestratorModel =
-    routeAware?.isBedrock || routeAware?.isVertex || routeAware?.isGateway;
+    routeAware?.isBedrock || routeAware?.isVertex || routeAware?.isManaged;
   const agents = {
     [REVIEWER_AGENT_NAME]: {
       description: REVIEWER_AGENT_DESCRIPTION,
@@ -1886,7 +1886,11 @@ export const claude = agent({
       "--disallowedTools",
       CLAUDE_DISALLOWED_TOOLS,
       "--agents",
-      buildAgentsJson({ isBedrock: onBedrock, isVertex: onVertex, isGateway: onGateway }),
+      buildAgentsJson({
+        isBedrock: onBedrock,
+        isVertex: onVertex,
+        isManaged: hasManagedProxySession(),
+      }),
     ];
 
     if (model) {

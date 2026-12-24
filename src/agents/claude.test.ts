@@ -546,17 +546,17 @@ describe("buildAgentsJson", () => {
   });
 });
 
-describe("buildAgentsJson on the managed route with a gateway-only model", () => {
+describe("buildAgentsJson on the managed route", () => {
   it("omits the Claude model id, so the lens inherits the one model a gateway token serves", () => {
     const agents = JSON.parse(
-      buildAgentsJson({ isBedrock: false, isVertex: false, isGateway: true }),
+      buildAgentsJson({ isBedrock: false, isVertex: false, isManaged: true }),
     ) as Record<string, { model?: string }>;
     expect(agents[REVIEWER_AGENT_NAME]?.model).toBeUndefined();
   });
 
   it("keeps the Sonnet downshift when there is no gateway model", () => {
     const agents = JSON.parse(
-      buildAgentsJson({ isBedrock: false, isVertex: false, isGateway: false }),
+      buildAgentsJson({ isBedrock: false, isVertex: false, isManaged: false }),
     ) as Record<string, { model?: string }>;
     expect(agents[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5-5");
   });
@@ -1653,7 +1653,7 @@ describe("claude.run", () => {
       expect(lens[REVIEWER_AGENT_NAME]?.model).toBeUndefined();
     });
 
-    it("keeps the Claude path as it was on the managed route (prefix stripped, Sonnet lens)", async () => {
+    it("strips the prefix for a Claude model on the managed route, and the lens inherits it", async () => {
       await engageManagedRoute("anthropic/claude-opus-5-5");
       await claude.run(makeRunCtx({ resolvedModel: "anthropic/claude-opus-5-5" }));
 
@@ -1665,7 +1665,7 @@ describe("claude.run", () => {
         string,
         { model?: string }
       >;
-      expect(lens[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5-5");
+      expect(lens[REVIEWER_AGENT_NAME]?.model).toBeUndefined();
     });
 
     it("BYOK is unchanged: with no managed session the prefix is stripped and the lens is Sonnet", async () => {
