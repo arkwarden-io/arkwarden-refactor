@@ -53,8 +53,8 @@ available in your organisation's inference zone.` (code `model_not_in_zone`). It
 moved to another model or zone: choose a model the zone serves, or ask an Admin to
 change the zone.
 
-The free model is meant for public repositories. OpenCode says data sent to its
-free model during its free period may be used to improve the model
+The free model is meant for public repositories. OpenCode says data sent to
+Big Pickle during its free period may be used to improve the model
 ([OpenCode models](https://opencode.ai/docs/console/models/)). A **public
 repository that is not connected to ArkWarden Cloud** uses it with no setting,
 and the log says so. On a **private** repository (one whose visibility the event

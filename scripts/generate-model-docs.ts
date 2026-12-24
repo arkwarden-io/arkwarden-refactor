@@ -123,8 +123,8 @@ export function renderModelDocs(): string {
   lines.push("moved to another model or zone: choose a model the zone serves, or ask an Admin to");
   lines.push("change the zone.");
   lines.push("");
-  lines.push("The free model is meant for public repositories. OpenCode says data sent to its");
-  lines.push("free model during its free period may be used to improve the model");
+  lines.push("The free model is meant for public repositories. OpenCode says data sent to");
+  lines.push("Big Pickle during its free period may be used to improve the model");
   lines.push("([OpenCode models](https://opencode.ai/docs/console/models/)). A **public");
   lines.push("repository that is not connected to ArkWarden Cloud** uses it with no setting,");
   lines.push("and the log says so. On a **private** repository (one whose visibility the event");
