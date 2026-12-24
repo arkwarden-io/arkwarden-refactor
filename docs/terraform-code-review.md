@@ -115,6 +115,10 @@ pull request Terraform cannot run, so the gate is always `inconclusive` and the 
 required check therefore never goes green on a PR that was not checked. The workflow has no `paths:` filter on purpose. A required check that never
 runs holds a PR forever, so a PR that changes no Terraform is skipped in seconds and passes.
 
+When the gate could not check everything, the review says **Not verified**, not passed. That
+blocks in the workflow ArkWarden Cloud hands out, which sets `block_on_inconclusive: 'true'`. The
+Action's own default is `false`: in your own workflow, set the input or read the two gate outputs.
+
 ## 2. The review — the model
 
 The model is given the diff and the introduced findings, each with an id. Then:

@@ -3,7 +3,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { gateNotVerified, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { isReviewedTerraformFile, type PullRequestRunContext, run } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -134,6 +134,7 @@ export async function runReviewWithoutAgent(
     ? renderDeltaSummary({
         delta: session.gateDelta,
         verdict: deltaVerdict(session.gateDelta, requiredControls),
+        notVerified: gateNotVerified(session),
         heading: `${PRODUCT_NAME} Terraform review (scan only)`,
         note,
         // the delta names only what the pull request introduced (`details`)

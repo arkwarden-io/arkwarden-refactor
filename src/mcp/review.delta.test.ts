@@ -192,6 +192,19 @@ describe("create_pull_request_review with an inline comment that says nothing", 
 });
 
 describe("create_pull_request_review on a customer PR (scan delta present)", () => {
+  it("leads with Not verified when the scan left a gap and nothing fails", async () => {
+    const { run, body } = setup({
+      scanSession: {
+        gateDelta: { ...delta, introduced: [] },
+        gateCoverage: { gaps: ["trivy did not run"] },
+      },
+    });
+    await run({ comments: [] });
+    expect(body().startsWith("**⚠️ Not verified**")).toBe(true);
+    expect(body()).toContain("| ⚠️ Not verified |");
+    expect(body()).not.toContain("✅ Passes");
+  });
+
   it("nudges once when an introduced finding is neither commented nor dismissed", async () => {
     const { run, body } = setup();
     const params = {

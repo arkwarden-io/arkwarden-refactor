@@ -498,6 +498,23 @@ export function hasBaseline(session: ScanSession): boolean {
 }
 
 /**
+ * Would a passing gate be "Not verified": the scan crashed or left a gap, the org's Cloud policy
+ * never arrived, or the policy gate could not judge. What a review says instead of a pass.
+ */
+export function gateNotVerified(
+  session:
+    | Pick<ScanSession, "gateInconclusive" | "gateCoverage" | "policyRules" | "policyGate">
+    | undefined,
+): boolean {
+  return Boolean(
+    session?.gateInconclusive?.length ||
+      session?.gateCoverage?.gaps.length ||
+      session?.policyRules === null ||
+      session?.policyGate?.verdict === "inconclusive",
+  );
+}
+
+/**
  * The review's scan delta, but only when the scan covered everything. A scanner
  * missing on BOTH the base and the head still yields a delta (the sides agree),
  * with no findings from that scanner: acting on "the PR no longer introduces

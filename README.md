@@ -341,6 +341,10 @@ a new review has proved it again. The commit starts a new review like any push; 
 [Terraform PR review](docs/terraform-code-review.md) and
 [`examples/terraform-code-review-apply.yml`](examples/terraform-code-review-apply.yml).
 
+A review whose gate could not check everything says **Not verified** (`findings-gate` or
+`policy-gate` is `inconclusive`). It blocks in the workflow ArkWarden Cloud hands out, which sets
+`block_on_inconclusive: 'true'`. The Action's own default is `false`.
+
 ### Signed evidence
 
 ArkWarden can write evidence files that record what a run found and proved, and sign them so an

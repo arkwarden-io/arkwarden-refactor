@@ -1261,7 +1261,7 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
 
   it("fails an inconclusive findings gate and names what did not run", async () => {
     const message = await judged({ gateConcerns: [], gateCoverage: { gaps } }, true);
-    expect(message).toContain("findings-gate is inconclusive");
+    expect(message).toContain("findings-gate is Not verified");
     expect(message).toContain("trivy did not run: trivy not installed");
     expect(message).toContain("checkov timed out");
     expect(message).toContain("not a pass");
@@ -1269,7 +1269,7 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
 
   it("fails an inconclusive policy gate with the rule's reason and the skipped repo policy", async () => {
     const message = await judged({ policyGate: policyInconclusive }, true);
-    expect(message).toContain("policy-gate is inconclusive");
+    expect(message).toContain("policy-gate is Not verified");
     expect(message).toContain("policy/s3-sse-kms on aws_s3_bucket.b");
     expect(message).toContain("needs a plan");
     expect(message).toContain("repo policy: no plan JSON");
@@ -1282,8 +1282,8 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
       { gateConcerns: [], gateCoverage: { gaps: many }, policyGate: policyInconclusive },
       true,
     );
-    expect(message).toContain("findings-gate is inconclusive");
-    expect(message).toContain("policy-gate is inconclusive");
+    expect(message).toContain("findings-gate is Not verified");
+    expect(message).toContain("policy-gate is Not verified");
     expect(message).toContain("and 3 more");
     expect(message).not.toContain("scanner-7");
   });
@@ -1294,7 +1294,7 @@ describe("inconclusiveGateFailure — block_on_inconclusive", () => {
     expect(outputValue("findings-gate")).toBe("inconclusive");
     vi.clearAllMocks();
     const message = await judged(crashed, true);
-    expect(message).toContain("findings-gate is inconclusive");
+    expect(message).toContain("findings-gate is Not verified");
     expect(message).toContain("scanner crashed");
     expect(outputValue("findings-gate")).toBe("inconclusive");
   });
@@ -1416,7 +1416,7 @@ describe("block_on_inconclusive and the inconclusive warnings on a public reposi
       input.toolContext = makeCtx(input.toolState);
       await finalizeSuccessRun(input);
       const message = inconclusiveGateFailure(input.toolState, true) ?? "";
-      expect(message).toContain("policy-gate is inconclusive (2 policy checks could not be judged");
+      expect(message).toContain("policy-gate is Not verified (2 policy checks could not be judged");
       expect(message).toContain("repo policy: no plan JSON");
       expect(message).toContain("details: full");
       for (const named of NAMED) expect(message).not.toContain(named);
@@ -1438,7 +1438,7 @@ describe("block_on_inconclusive and the inconclusive warnings on a public reposi
   it("counts them on a private repository with details: counts", async () => {
     const toolState = stateFor({ policyGate: policyInconclusive }, "private", "counts");
     const message = inconclusiveGateFailure(toolState, true) ?? "";
-    expect(message).toContain("policy-gate is inconclusive (2 policy checks could not be judged");
+    expect(message).toContain("policy-gate is Not verified (2 policy checks could not be judged");
     for (const named of NAMED) expect(message).not.toContain(named);
   });
 
@@ -1458,7 +1458,7 @@ describe("block_on_inconclusive and the inconclusive warnings on a public reposi
       notes: [],
     };
     const message = inconclusiveGateFailure(stateFor({ policyGate: crashed }, "public"), true);
-    expect(message).toContain("policy-gate is inconclusive (evaluation failed: conftest exploded)");
+    expect(message).toContain("policy-gate is Not verified (evaluation failed: conftest exploded)");
     expect(message).not.toContain("details: full");
   });
 
@@ -1501,7 +1501,7 @@ describe("block_on_inconclusive and the inconclusive warnings on a public reposi
     const toolState = stateFor({ gateConcerns: [], gateCoverage }, undefined);
     await finalizeWithoutAgent({ toolState, requiredControls: [], summary: "## scan only" });
     const message = inconclusiveGateFailure(toolState, true) ?? "";
-    expect(message).toContain("findings-gate is inconclusive");
+    expect(message).toContain("findings-gate is Not verified");
     for (const text of [message, warnings()]) {
       expect(text).toContain("adds 1 inline suppression directive(s); they apply once merged");
       for (const named of NAMED) expect(text).not.toContain(named);

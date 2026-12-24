@@ -65,7 +65,7 @@ import {
 import { deltaVerdict } from "#app/mcp/terraform/deltaSummary";
 import { gateScanContext } from "#app/mcp/terraform/gateScanSession";
 import { renderReviewDiagram } from "#app/mcp/terraform/reviewDiagram";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { gateNotVerified, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   findingKey,
   type GateDelta,
@@ -507,6 +507,7 @@ function countedReviewBody(input: {
   blocking: number;
   delta?: GateDelta | undefined;
   gatePasses?: boolean | undefined;
+  notVerified?: boolean | undefined;
 }): string {
   const lines = [
     `**${PRODUCT_NAME} review:** ${input.comments} inline comment(s) on lines this pull request ` +
@@ -518,7 +519,7 @@ function countedReviewBody(input: {
       "",
       "| Introduced | Resolved | Unchanged | Gate |",
       "| ---: | ---: | ---: | --- |",
-      `| ${delta.introduced.length} | ${delta.resolved.length} | ${delta.unchanged.length} | ${input.gatePasses ? "✅ pass" : "❌ fail"} |`,
+      `| ${delta.introduced.length} | ${delta.resolved.length} | ${delta.unchanged.length} | ${input.gatePasses ? (input.notVerified ? "⚠️ Not verified" : "✅ pass") : "❌ fail"} |`,
     );
   }
   lines.push("", `> ${COUNTS_ONLY_NOTE}`);
@@ -1061,7 +1062,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       ];
       if (approved && ctx.prApproveEnabled && !gateHeldBack && gateUnjudged.length > 0) {
         log.info(
-          "the scanner gate is inconclusive on this head: no approval, the review is posted as a comment",
+          "the scanner gate is Not verified on this head: no approval, the review is posted as a comment",
         );
         gateHeldBack = true;
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the scan of this head failed or did not cover everything, so this review is a comment only.`;
@@ -1536,6 +1537,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             applyCommand: APPLY_COMMAND,
             fixedThreads: ctx.toolState.fixedThreads,
             requiredControls: ctx.payload.requiredControls ?? [],
+            notVerified: gateNotVerified(ctx.toolState.scanSession),
           }) + body;
         body += renderReviewSummarySection({
           delta,
@@ -1543,6 +1545,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           dismissed,
           unaddressed: unaddressedFindings(delta, cited, dismissed),
           suggestions: suggestionCounts,
+          notVerified: gateNotVerified(ctx.toolState.scanSession),
         });
         // opt-in: the changed resources as a diagram, the introduced findings marked on it.
         // never throws, and adds nothing when the checkout has no graph.
@@ -1577,6 +1580,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           comments: posted.length,
           blocking: posted.filter((c) => claimsBlockingSeverity(c.body)).length,
           delta,
+          notVerified: gateNotVerified(ctx.toolState.scanSession),
           gatePasses: delta
             ? deltaVerdict(delta, ctx.payload.requiredControls ?? []).pass
             : undefined,
