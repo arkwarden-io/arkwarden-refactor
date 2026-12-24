@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.16](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.15...v0.2.16) (2026-12-23)
+
+
+### Features
+
+* report the scanner's description of each finding ([#209](https://github.com/arkwarden-io/arkwarden-refactor/issues/209)) ([099a5e1](https://github.com/arkwarden-io/arkwarden-refactor/commit/099a5e12e441f7d4bfe6886391fd5c058c9dc72136c48d039d37cf45ca0a6855))
+
 ## [0.2.15](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.14...v0.2.15) (2026-12-23)
 
 
