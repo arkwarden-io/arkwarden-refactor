@@ -24,7 +24,7 @@
 # The agent NEVER plans live state: `terraform_plan` does not run terraform in an
 # Action run, and this mode has no fallback that does. Drift needs a plan artifact,
 # and the `plan` job above is the only thing that produces one. With NO plan
-# artifact the run reports INCONCLUSIVE — never a false "no drift". The agent job
+# artifact the run reports NOT VERIFIED — never a false "no drift". The agent job
 # also holds no cloud credential of any kind: the Action fails the run at start if
 # it finds one (AWS_ACCESS_KEY_ID, ARM_CLIENT_SECRET, GOOGLE_CREDENTIALS and the like).
 #

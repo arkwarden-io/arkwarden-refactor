@@ -200,7 +200,7 @@ export function renderReviewVerdict(input: {
       (introduced > 0
         ? ` What was checked shows ${count(introduced, "new finding")}, none the gate fails on.`
         : "") +
-      " The run's log says what was not checked.";
+      " The run's log says which gate could not check.";
   } else if (introduced > 0) {
     lead = `**✅ Passes the gate** — ${count(introduced, "new finding")}, none the gate fails on.`;
   } else {

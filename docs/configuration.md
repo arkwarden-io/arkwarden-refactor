@@ -177,7 +177,7 @@ access — ArkWarden only consumes output another tool produced):
   named in the result and the heuristic carries on.
 - `ARKWARDEN_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials. Drift needs
-  it: the agent never plans live state, and with none the run is inconclusive.
+  it: the agent never plans live state, and with none the run reports NOT VERIFIED.
   Hand it a **redacted** plan: produce it in the job that holds the cloud role, run
   `arkwarden-refactor redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
   that runs the agent (the raw plan never leaves the credentialed job). With a `naming:` block, the cloud-name

@@ -6,7 +6,7 @@ name: ArkWarden Policy Gate
 # PLAN JSON, which this job does NOT produce: it holds no cloud credentials (a run
 # that finds one fails at start). A separate, approved credentials job plans and
 # redacts it and this job downloads the result as plan.json; without one, the Rego
-# is INCONCLUSIVE rather than a false green.
+# is NOT VERIFIED rather than a false green.
 #
 # ── HOW THE GATE WORKS ───────────────────────────────────────────────────────
 # The Action computes the verdict itself, before the agent starts, and exposes it
@@ -69,7 +69,7 @@ jobs:
           rm -f "$file" checksums.txt
 
       # conftest needs a plan to evaluate, and WITHOUT a plan JSON the repo Rego is
-      # INCONCLUSIVE instead of passing. This job holds no cloud role, so the plan
+      # NOT VERIFIED instead of passing. This job holds no cloud role, so the plan
       # comes from another job: one with the cloud role, behind an `environment`
       # with required reviewers, that never runs for a fork pull request (it would
       # run that pull request's Terraform with the role), plans with `terraform show
