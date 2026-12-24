@@ -44,7 +44,7 @@ export function isFreeHostedModel(model: string): boolean {
 }
 
 /** Where OpenCode says what happens to data sent to its models. */
-export const OPENCODE_MODELS_URL = "https://opencode.ai/docs/console/models/";
+const OPENCODE_MODELS_URL = "https://opencode.ai/docs/console/models/";
 
 /** The one line a run that may use a free model logs before it does. */
 export function freeModelNotice(model: string | undefined): string {
