@@ -472,3 +472,99 @@ match** — a waiver never waives a finding the author did not name.
 > Rule ids are matched namespaced (`arkwarden:deprecated-state-locking`) or bare
 > (`deprecated-state-locking`). An entry that matches nothing in a run is reported as a warning:
 > a typo'd or renamed rule id waives nothing, and silence there reads as coverage.
+
+## Action inputs in detail
+
+[Action inputs & outputs](action-inputs.md) says what each input does. This section holds the detail
+behind some of them.
+
+### `tools_network`
+
+Entries are comma- or newline-separated. `allowlist` (the default, also written `deny`) or `open` sets
+the policy for every tool, `<tool>=allowlist|open` overrides one (for example `terraform=open`), and
+`allow=<host>` admits an extra host for every scanner, such as a private database mirror. It is read
+only from the workflow, never from `.arkwarden.yml`.
+
+- **Terraform and OpenTofu** run in the same sandbox as the agent's shell. `init` and `plan` use the
+  [shell's allow-list](#the-agent-shells-network-shell_network_allow-and-shell_network):
+  `files.pythonhosted.org`, `registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`
+  and, for GitHub, `codeload.github.com`, `objects.githubusercontent.com` and
+  `release-assets.githubusercontent.com` (narrowed for Terraform as described there), plus your
+  `shell_network_allow`. `github.com`, `pypi.org`, `registry.npmjs.org`, `registry.yarnpkg.com` and
+  `api.github.com` are not on it; `github.com` and `pypi.org` come back only with the
+  `shell_network_restore` input. An allow-list limits destinations, not what is sent to them, so a
+  restored host is a residual exfiltration path. `validate`, `show` and `providers schema` get no
+  network at all. Add your private registry, module host and, for a plan, your cloud's API hosts to
+  `shell_network_allow` on the base branch. Only port 443 is reachable, so a `git::ssh` module source
+  needs `terraform=open`. Where the runner cannot give the sandbox, Terraform is reported as not run.
+- **Scanners** run behind a dead proxy that admits only their distribution endpoints (trivy:
+  `ghcr.io` and `public.ecr.aws`; tflint: GitHub release hosts; checkov: none, or the registries and
+  GitHub while it downloads external modules; infracost: `pricing.api.infracost.io`). Where the runner
+  grants a network namespace, a scan that needs no network also has no route out; the run summary and
+  evidence bundle record this as `kernel`, and otherwise as `partial`.
+
+See the [security model](security-model.md) for the whole sandbox.
+
+### `tools_enabled`
+
+It composes with the `gitleaks`, `terratest`, `terraform_mcp` and `opentofu_mcp` inputs. With
+`infracost` off, no cost change is computed. With `conftest` off, your Rego is not evaluated and
+`policy-gate` is `inconclusive` for a repository that has some. `terraform` always runs. `betterleaks`
+(version 2 is required) scans the lines a pull request adds for secrets, and never checks a found
+credential against its provider.
+
+### `module_catalogue`
+
+An entry is a public registry module (`terraform-aws-modules/vpc/aws ~> 5.0`), a private git module
+(`git::https://github.com/acme/tf-modules.git//aws/s3?ref=s3-v0.1.2`), a local path
+(`./modules/networking`) or `org:<name>`. `org:<name>` is expanded once per run, with the run's own
+token, into the organisation's module repositories: those named `terraform-<provider>-<name>` (or
+`tofu-`/`opentofu-`; provider and tooling repositories such as `terraform-provider-*` and
+`terraform-docs-*` are left out) and those with the topic `terraform-module`, `terraform-modules`,
+`tofu-module` or `opentofu-module`. A topic outranks the name. Each is pinned to its latest release,
+and a repository with no release is skipped. The agent sees the list through the `list_modules` tool,
+which also finds modules the repository already has.
+
+### Private modules and registries
+
+The job token reaches one repository, so modules elsewhere need a credential. `module_fetch_token`
+(HTTPS) is passed to each `git` subprocess through `GIT_CONFIG_*` and is never written to disk.
+`module_fetch_ssh_key` (a PEM key; use a YAML block scalar) is written with mode `0600` to the engine's
+private data directory (the run's temporary directory on a runner without one) and used through
+`GIT_SSH_COMMAND`. `registry_token` becomes `TF_TOKEN_<host>` for each host in `registry_host`, is never
+written to a CLI configuration file, and is sent by the module lookup tool only to those hosts.
+
+### `mode`
+
+The [README](../README.md#all-12-modes) lists every mode and alias.
+
+- `RemediateAndRefactor` fixes the highest-severity findings, then modularises on top, in one pull
+  request with the two proofs kept apart.
+- `PolicyGate`, `TerraformCodeReview`, `DriftDetect` and `ComplianceAudit` open no pull request.
+- `TerraformCodeReview` takes its gate from a base-against-head scan, never from the model. An
+  `@arkwarden apply` comment from someone with push access commits the proven suggestions.
+- `DriftDetect` reads a `terraform show -json` plan made by a separate job with cloud access
+  (`ARKWARDEN_PLAN_JSON_PATH`, or `plan.json`). It never plans itself; with no plan the result is
+  `inconclusive`.
+- `UpdateDependencies` proves a configuration-preserving bump by equivalence, and a major bump by a
+  reviewed plan. `ModernizeDeprecated` opens one pull request per pattern and never claims equivalence.
+- `CostOptimization` states the idle cost floor (no key needed), plus the infracost monthly change when
+  `INFRACOST_API_KEY` is set and infracost is installed.
+
+### `findings-gate` and `policy-gate`
+
+`findings-gate` is `inconclusive` when an enabled scanner did not run (missing, timed out or unreadable
+output), `terraform validate` could not parse a root, a root's `init` failed, a review's base and head
+scans ran different scanners, the organisation's Cloud policy did not reach the run, a pull request run
+had no readable base branch (so the gate settings are the defaults), or the scan crashed. The scan runs
+before the agent starts, so the `findings-*` outputs do not depend on what the agent does.
+
+`policy-gate` is computed before the agent starts too. When an earlier step leaves `plan.json` or
+`tfplan.json` in the workspace (a committed one is ignored), rules are judged against its create and
+update changes. Otherwise Cloud rules are judged against the literal values of the resource blocks the
+change adds or modifies (every resource outside a pull request), and variables, expressions, dynamic
+blocks, module contents from a registry or outside the working directory, and JSON syntax are
+`inconclusive`. So are Cloud rules when Cloud does not answer, and an evaluation that crashes. Every Rego
+package is evaluated unless a `conftest.toml` beside the policy picks namespaces. On a pull request the
+Rego and `conftest.toml` come from the base branch (`fetch-depth: 2` is enough); if the base cannot be
+fetched, the run stops.
