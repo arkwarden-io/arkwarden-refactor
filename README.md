@@ -248,7 +248,8 @@ configuration:
 | **You connect ArkWarden Cloud** (`api_token`, or the App path) | The run reports its results to Cloud. A Cloud account on a plan with managed models can route a run with no key to that managed service instead of the free model. Managed runs use Claude Opus or Sonnet; Business and Enterprise organisations can also set `model` to `openai/gpt-6.3-astra`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-terra`, `google/gemini-4-carbon`, `google/gemini-4-argon`, `google/gemini-4-hydrogen`, `google/gemini-4-neon` or `google/gemini-4-neon-fast`, which are served only through the managed proxy, in the organisation's inference zone. See [Managed models](docs/models.md). |
 | **Every run** | At the start, the Action runs `npx --yes --package=@arkwarden/refactor@<its own exact version>`, which downloads that package and its dependencies from `registry.npmjs.org`. The agent CLI (OpenCode or Claude Code) is then downloaded from the registry as a tarball and checked against the digest the registry published; it fails closed if there is none. A self-hosted runner needs access to npm, or a mirror set through `npm_config_registry` (and `NPM_REGISTRY` for the agent CLI). |
 
-For a run where no code leaves your network, point `model` at a self-hosted OpenAI-compatible endpoint:
+To keep model calls on your own network, point `model` at a self-hosted OpenAI-compatible endpoint (the run still
+needs GitHub and npm or a mirror):
 see [`examples/workflows/arkwarden-self-hosted-runner.yml`](examples/workflows/arkwarden-self-hosted-runner.yml).
 
 ## Cost and limits

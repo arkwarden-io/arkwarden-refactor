@@ -11,10 +11,10 @@ inputs:
     description: "The longest the run may take, for example 10m or 1h30m. Default: 1h"
     required: false
   model:
-    description: "The model to use, for example anthropic/claude-opus; it overrides repository settings. Default: auto-select (the preferred model for the provider key present). ArkWarden Cloud managed models need no key: Claude Opus and Sonnet, plus some OpenAI and Google models on the Business and Enterprise plans (ids, zones and billing in docs/models.md). With no model key at all, a public repository not connected to ArkWarden Cloud uses the free model opencode/big-pickle, served by OpenCode Zen under OpenCode's own terms, and your Terraform and prompts are sent there; a private or Cloud-connected repository does so only with allow_free_model."
+    description: "The model to use, for example anthropic/claude-opus; it overrides repository settings. Default: chosen from the provider key you set; ArkWarden Cloud managed models need no key (Claude Opus and Sonnet, plus some OpenAI and Google models on the Business and Enterprise plans). With no key at all, a public repository not connected to Cloud uses the free model opencode/big-pickle, a third-party service on OpenCode Zen that receives your Terraform and prompts, while a private or Cloud-connected one needs `allow_free_model`."
     required: false
   mode:
-    description: "Pins the run to one mode: Remediate, Refactor, RemediateAndRefactor, RefreshRemediation, TerraformCodeReview, PolicyGate, DriftDetect, ComplianceAudit, UpdateDependencies, ModernizeDeprecated, CostOptimization or Assess (the README lists all modes and aliases). Case and hyphens are ignored, an unknown value fails the run, and pinning is recommended in CI. 'Assess' is DEPRECATED: ArkWarden Scan, a separate product, replaces it from its first release; it keeps working with a warning until at least a later minor release. Default: automatic selection."
+    description: "Pins the run to one mode: Remediate, Refactor, RemediateAndRefactor, RefreshRemediation, TerraformCodeReview, PolicyGate, DriftDetect, ComplianceAudit, UpdateDependencies, ModernizeDeprecated, CostOptimization or Assess. Case and hyphens are ignored, an unknown value fails the run, pinning is recommended in CI, and the default is automatic selection. 'Assess' is DEPRECATED: ArkWarden Scan, a separate product, replaces it from its first release; it keeps working with a warning until at least a later minor release."
     required: false
   cwd:
     description: "The directory the agent works in; a relative path is taken from GITHUB_WORKSPACE. Default: GITHUB_WORKSPACE."
@@ -55,7 +55,7 @@ inputs:
     description: "The most remediation pull requests one run may open. Default: 1."
     required: false
   max_run_tokens:
-    description: "The most model tokens one run may use before it is stopped and reported as INCOMPLETE; cache reads count at a tenth. Set 0 to disable. Read only from the workflow, so a pull request cannot raise it. Default: 10000000. See docs/configuration.md."
+    description: "The most model tokens one run may use (cache reads count as a tenth) before it is stopped and reported as INCOMPLETE; 0 turns the limit off. Read only from the workflow, so a pull request cannot raise it. Default: 10000000."
     required: false
   max_run_cost_usd:
     description: "The most one run may spend on the model, in US dollars (decimals allowed), before it is stopped and reported as INCOMPLETE. Set 0 to disable. Read only from the workflow, so a pull request cannot raise it. Default: 200."
@@ -124,7 +124,7 @@ inputs:
     description: "Label a fix needs-human when infracost shows it raises the monthly cost by this many US dollars or more. Default: unset (no cost check)."
     required: false
   module_catalogue:
-    description: "Approved modules the agent should prefer over raw resources, separated by commas or new lines, each `[name=]<source>[ <version>]`: a registry, git or local module, or `org:<name>` for a GitHub organisation's module repositories at their latest release. Also settable in .arkwarden.yml. See docs/configuration.md. Default: none."
+    description: "Approved modules the agent should prefer over raw resources, separated by commas or new lines, each `[name=]<source>[ <version>]`: a registry, git or local module, or `org:<name>` for a GitHub organisation's module repositories at their latest release. Also settable in .arkwarden.yml. Default: none."
     required: false
   terratest:
     description: "Set 'true' to add a Terratest smoke test and a `*.tftest.hcl` test when generating a reusable module. The tests only plan and never apply; the test files are then allowed to be written. Default: false."
@@ -145,23 +145,23 @@ inputs:
     description: "Set 'true' to let a pull request review APPROVE or REQUEST_CHANGES, which counts towards branch protection; otherwise it only comments. Use it only if you want that token's approval to count. It never applies to fork pull requests, authors without owner, member or collaborator status, or runs started by someone below write access. Read only from the workflow. Default: false."
     required: false
   diagram:
-    description: "Set 'true' to add a diagram of the changed resources to a pull request review. It needs an ArkWarden Import graph at `_reports/evidence/graph.json`; the action then downloads a checksum-pinned renderer and runs it with no network. Read only from the workflow. See docs/terraform-code-review.md. Default: false."
+    description: "Set 'true' to add a diagram of the changed resources to a pull request review; it needs an ArkWarden Import graph at `_reports/evidence/graph.json`. The Action downloads a checksum-pinned renderer and runs it with no network. Read only from the workflow; default: false."
     required: false
   allow_free_model:
-    description: "Set 'true' to let a private repository (or one whose visibility cannot be read), or one connected to ArkWarden Cloud, use a free model hosted by OpenCode (by default opencode/big-pickle on OpenCode Zen), a third-party service that receives the prompt and the Terraform the run reads. OpenCode says data sent to Big Pickle during its free period may be used to improve the model (https://opencode.ai/docs/console/models/). Without it, a pull request review that would need the free model reports scanner findings only and any other such run fails; a public repository not connected to Cloud needs no opt-in. Read only from the workflow. Default: false."
+    description: "The free model is off for private repositories (also ones whose visibility cannot be read, or that are connected to ArkWarden Cloud) unless you set 'true'; a public repository not connected to Cloud can use it without this. The free model's provider, OpenCode, receives the prompt and the Terraform the run reads and may keep or train on them: it says data sent to Big Pickle during its free period may be used to improve the model (https://opencode.ai/docs/console/models/). While off, a pull request review that would need it reports scanner findings only and any other such run fails; read only from the workflow, default: false."
     required: false
   tools_enabled:
     description: "Turns external tools on or off, separated by commas or new lines: terraform, tflint, trivy, checkov, infracost, gitleaks, betterleaks, conftest, terratest, terratag, terraform_mcp, opentofu_mcp; prefix '-' to turn one off, or start from 'all' or 'none'. tflint, terratag, terraform_mcp and opentofu_mcp have non-permissive licences and run only when named, and gitleaks, betterleaks and terratest are opt-in. Also settable in .arkwarden.yml. Default: unset."
     required: false
   # test/shellAllowListDocs.test.ts keeps the host list in docs/configuration.md equal to the code.
   tools_network:
-    description: "Network limits for the tools the Action runs, to stop a compromised tool sending your code out. 'allowlist' (or 'deny') restricts them to the hosts they need, 'open' removes the limits, '<tool>=allowlist|open' sets one tool and 'allow=<host>' adds a host for the scanners; Terraform uses the agent shell's allow-list. Read only from the workflow. See docs/configuration.md. Default: allowlist."
+    description: "Network limits for the tools the Action runs, to stop a compromised tool sending your code out: 'allowlist' (the default, also 'deny') or 'open', '<tool>=allowlist|open' for one tool, 'allow=<host>' to add a host for the scanners. Terraform uses the agent shell's allow-list instead (see docs/configuration.md). Read only from the workflow."
     required: false
   web_fetch_allow:
     description: "Extra hosts the agent's web fetch may reach, separated by commas or new lines (`*.example.com` for subdomains); web search is always off. Terraform, OpenTofu, cloud and scanner documentation sites are allowed already. '*' removes the limit and can let data leave the run, so do not use it with private code. Read only from the workflow. Default: unset."
     required: false
   shell_network_restore:
-    description: "Lets the agent's shell reach 'github.com' and/or 'pypi.org' again (no other host is accepted). They are blocked because injected text could make the shell push or publish there with an attacker's token. Add other hosts with `shell_network_allow` in .arkwarden.yml. Read only from the workflow. Default: unset."
+    description: "Lets the agent's shell reach 'github.com' and/or 'pypi.org' (no other value is accepted). They are blocked by default because injected text could make the shell push or publish there with an attacker's token; add other hosts with `shell_network_allow` in .arkwarden.yml. Read only from the workflow; default: unset."
     required: false
   require_sandbox:
     description: "Set 'true' (or '1') to refuse to run any command outside the sandbox. Without it, a CI system the Action does not recognise (such as Jenkins or CodeBuild) runs the agent's shell, hooks, Terraform and scanners unsandboxed with a warning. Also switched on by ARKWARDEN_REQUIRE_SANDBOX; read only from the workflow and environment. Default: false."
@@ -208,16 +208,15 @@ inputs:
   # On the claim path the action re-executes itself without the OIDC request variables first,
   # so the agent cannot read them from /proc (utils/cloud/runTokenClaim.ts).
   api_token:
-    description: "An ArkWarden Cloud organisation token (akw_...) with the report:write scope; the run's findings are then sent to Cloud. Pass it as a secret, or omit it to keep results in CI. It also accepts `claim:<id>` from a separate identity job, which needs `permissions: id-token: write` in this job; the run then uses the workflow's GITHUB_TOKEN. See docs/security-model.md. Default: none."
+    description: "An ArkWarden Cloud organisation token (akw_...) with the report:write scope, used to send the run's findings to Cloud; pass it as a secret, or leave it unset to keep results in CI. It also accepts `claim:<id>` from a separate identity job, which needs `permissions: id-token: write` in this job and makes the run use the workflow's GITHUB_TOKEN. Default: none."
     required: false
   token:
     description: "The GitHub token for the job. Leave it unset unless you know you need another."
     required: false
     default: ${{ github.token }}
-  # Read by src/utils/config/payload.ts. Declared so the runner does not warn about an
-  # unexpected input on comment-triggered runs; not part of the supported public surface.
+  # Read by src/utils/config/payload.ts, always as plain text (see resolvePromptInput).
   command:
-    description: "Internal: the text of an `@arkwarden fix` comment, passed on by the comment workflow (examples/comment-fix.yml). Do not set it in your own workflow; use `prompt` or `mode`. Default: none."
+    description: "The text of an `@arkwarden fix` issue or pull request comment, used to limit what the run fixes. In a comment-triggered workflow pass it the comment body (`github.event.comment.body`); otherwise leave it unset and use `prompt` or `mode`. Default: none."
     required: false
 
 outputs:

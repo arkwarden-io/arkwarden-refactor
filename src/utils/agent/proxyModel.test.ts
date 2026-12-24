@@ -8,6 +8,7 @@ import {
   hasManagedProxySession,
   managedGatewayClaudeEnv,
   managedGatewayModel,
+  managedOneModelEnv,
   managedProxyEnv,
   managedProxyModel,
   mintProxyToken,
@@ -437,6 +438,16 @@ describe("managedGatewayClaudeEnv", () => {
     expect(env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe("1");
     expect(env.CLAUDE_CODE_DISABLE_STRUCTURED_OUTPUTS).toBe("1");
     expect(env.CLAUDE_CODE_DISABLE_THINKING).toBe("1");
+  });
+});
+
+describe("managedOneModelEnv", () => {
+  it("pins the background and subagent models of a managed Claude run, and leaves thinking on", () => {
+    const env = managedOneModelEnv("claude-opus-5-5");
+    expect(env.ANTHROPIC_SMALL_FAST_MODEL).toBe("claude-opus-5-5");
+    expect(env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe("claude-opus-5-5");
+    expect(env.CLAUDE_CODE_SUBAGENT_MODEL).toBe("claude-opus-5-5");
+    expect(env.CLAUDE_CODE_DISABLE_THINKING).toBeUndefined();
   });
 });
 

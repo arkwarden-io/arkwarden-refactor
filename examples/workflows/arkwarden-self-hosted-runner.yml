@@ -2,14 +2,15 @@ name: ArkWarden (self-hosted runner)
 
 # Run ArkWarden on YOUR OWN self-hosted GitHub Actions runner instead of a
 # GitHub-hosted one. ArkWarden is a standard Action, so this is just a different
-# `runs-on:` — but it unlocks the fully-sovereign setup: pair a self-hosted runner
-# with a self-hosted model and the run never leaves your network.
+# `runs-on:`. Pair it with a self-hosted model and your prompts and Terraform go
+# to your own model endpoint instead of a hosted model provider. The run is NOT
+# cut off from the internet: see the prerequisites below.
 #
 # ── WHEN TO USE THIS ─────────────────────────────────────────────────────────
 #  - Your Terraform / state lives behind a private network the GitHub-hosted
 #    runners can't reach.
-#  - Compliance requires the run (and the model) to stay inside your perimeter.
-#  - You want zero model egress: point ArkWarden at a self-hosted OpenAI-compatible
+#  - Compliance requires the model to stay inside your perimeter.
+#  - You want model calls to stay on your network: point ArkWarden at a self-hosted OpenAI-compatible
 #    server (vLLM / Ollama / TGI) running on the same network.
 #
 # ── RUNNER PREREQUISITES ─────────────────────────────────────────────────────
@@ -17,8 +18,12 @@ name: ArkWarden (self-hosted runner)
 #  trivy, checkov (and optionally tflint: it also needs `tools_enabled: +tflint`). Two ways to provide them:
 #    A. Internet-connected runner — keep the `Setup *` steps below (they download
 #       the tools per run, same as a GitHub-hosted runner).
-#    B. Air-gapped runner — DELETE the `Setup *` steps and bake terraform / trivy /
-#       checkov into the runner image instead, so nothing is fetched at run time.
+#    B. Restricted runner — DELETE the `Setup *` steps and bake terraform / trivy /
+#       checkov into the runner image instead.
+#  Either way the run still needs GitHub, and npm (or a mirror set through
+#  `npm_config_registry` and `NPM_REGISTRY`) to install the Action's CLI and the
+#  agent CLI. Terraform and the scanners may also download providers, modules and
+#  rule databases, and the last step uploads the SARIF file to GitHub.
 #  Label your runner (e.g. `self-hosted, linux, terraform`) and match it in
 #  `runs-on:` below.
 
@@ -57,7 +62,7 @@ jobs:
           fetch-depth: 0 # full history so base-ref / diff-scope resolution works
           persist-credentials: false
 
-      # ── scanner toolchain ─ (DELETE these three steps on an air-gapped runner
+      # ── scanner toolchain ─ (DELETE these three steps on a restricted runner
       #    and bake the tools into the runner image instead — see header) ─────────
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
@@ -101,13 +106,13 @@ jobs:
           max_prs: ${{ inputs.max_prs || '1' }}
           push: restricted
           autonomy_threshold: high
-          # Use a self-hosted OpenAI-compatible model so inference never leaves your
-          # network either — point it at a vLLM / Ollama / TGI on this runner's
+          # Use a self-hosted OpenAI-compatible model so inference stays on your
+          # network: point it at a vLLM / Ollama / TGI on this runner's
           # network. See the OPENAI_COMPATIBLE_* env below.
           model: openai-compatible/byok
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # ── sovereign, no-egress model ─ point ArkWarden at YOUR endpoint ──────
+          # ── self-hosted model ─ point ArkWarden at YOUR endpoint ──────
           # Any OpenAI-compatible server works: a self-hosted vLLM / Ollama / TGI, a
           # HuggingFace Inference Endpoint, or Azure OpenAI. OPENAI_COMPATIBLE_API_KEY
           # is optional — omit it for a keyless local server (e.g. Ollama).
