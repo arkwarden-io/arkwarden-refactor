@@ -120,6 +120,7 @@ import {
   hasManagedProxySession,
   managedGatewayClaudeEnv,
   managedGatewayModel,
+  managedOneModelEnv,
   refreshManagedProxyToken,
   usageCostScale,
 } from "#app/utils/agent/proxyModel";
@@ -1952,10 +1953,10 @@ export const claude = agent({
       applyClaudeVertexEnv(env);
       env.ANTHROPIC_MODEL = specifier;
     }
-    if (onGateway && model) {
-      // a token is minted for one model: every request of the run, subagents and the
-      // background model included, must name it, and Claude-only request shapes stay off
-      Object.assign(env, managedGatewayClaudeEnv(model));
+    if (model && (onGateway || hasManagedProxySession())) {
+      // a token is minted for one model: every request of the run, subagents and the background
+      // model included, must name it; on a non-Claude model, Claude-only request shapes stay off
+      Object.assign(env, onGateway ? managedGatewayClaudeEnv(model) : managedOneModelEnv(model));
     }
 
     // claude-code prefers ANTHROPIC_API_KEY over the OAuth token when both are

@@ -179,13 +179,11 @@ const PROXY_FALLBACK_NOTES: Record<"unconfigured" | "model_unavailable" | "trans
 };
 
 /**
- * What Claude Code needs to run a non-Claude model over the managed proxy. A token is minted for
- * ONE model, so every request of the run must name it: the main model, the alias-resolved models
- * (`haiku` is also its background model), and every subagent. Claude-only request shapes the
- * gateway would reject are switched off: pre-release `anthropic-beta` headers and body fields,
- * the `thinking` parameter and structured-output fields. Pure.
+ * What Claude Code needs on any managed run. A token is minted for ONE model and the proxy refuses
+ * another with a 403, so every request must name it: the main model, the alias-resolved models
+ * (`haiku` is also its background model), and every subagent. Pure.
  */
-export function managedGatewayClaudeEnv(model: string): Record<string, string> {
+export function managedOneModelEnv(model: string): Record<string, string> {
   return {
     ANTHROPIC_MODEL: model,
     ANTHROPIC_DEFAULT_OPUS_MODEL: model,
@@ -195,6 +193,17 @@ export function managedGatewayClaudeEnv(model: string): Record<string, string> {
     ANTHROPIC_SMALL_FAST_MODEL: model,
     CLAUDE_CODE_SUBAGENT_MODEL: model,
     CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+  };
+}
+
+/**
+ * The same for a non-Claude model, with the Claude-only request shapes its gateway would reject
+ * switched off: pre-release `anthropic-beta` headers and body fields, the `thinking` parameter and
+ * structured-output fields. Pure.
+ */
+export function managedGatewayClaudeEnv(model: string): Record<string, string> {
+  return {
+    ...managedOneModelEnv(model),
     CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
     CLAUDE_CODE_DISABLE_STRUCTURED_OUTPUTS: "1",
     CLAUDE_CODE_DISABLE_THINKING: "1",
