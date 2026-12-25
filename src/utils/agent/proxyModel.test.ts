@@ -375,6 +375,53 @@ describe("mintProxyToken", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  const repoLimit = {
+    code: "prepaid_repo_limit",
+    message: "This repository already has 3 managed-model tokens that have not been used yet.",
+  };
+
+  it("retries a repository token limit, then reports it with the Cloud's message", async () => {
+    const fetchImpl = vi.fn(async () => response(429, repoLimit, { "retry-after": "0" }));
+    const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
+    expect(result).toEqual({
+      ok: false,
+      reason: "prepaid_repo_limit",
+      cloudCode: repoLimit.code,
+      cloudMessage: repoLimit.message,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses the token when a place frees up during the retries", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(response(429, repoLimit))
+      .mockResolvedValueOnce(response(200, good));
+    const result = await mintProxyToken({ credential: "akw_x", fetchImpl, delaysMs: [0, 0] });
+    expect(result).toMatchObject({ ok: true, token: "tmpx_ok" });
+  });
+
+  it("stops the run on a repository token limit instead of using the free model", async () => {
+    const stopped = await applyManagedProxy({
+      gate: fallbackGate(),
+      plan: "payg",
+      credential: "akw_x",
+      resolveAgent,
+      mint: async () => ({
+        ok: false,
+        reason: "prepaid_repo_limit",
+        cloudCode: repoLimit.code,
+        cloudMessage: repoLimit.message,
+      }),
+    }).catch((e: unknown) => e);
+    expect(stopped).toBeInstanceOf(BillingError);
+    expect(stopped).toMatchObject({
+      code: repoLimit.code,
+      message: repoLimit.message,
+      fromCloud: true,
+    });
+  });
+
   it("retries a bare 500, then uses the token", async () => {
     const fetchImpl = vi
       .fn()

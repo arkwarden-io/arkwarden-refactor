@@ -60,9 +60,10 @@ export type ProxyMintResult =
         | "unconfigured"
         | "model_unavailable"
         | "model_not_in_zone"
+        | "prepaid_repo_limit"
         | "transient";
-      /** The Cloud's own `code` and `message` on a 402/403, when it sent them. They say which
-       *  billing stop this is (balance empty, cap reached, card needed, plan), so they are
+      /** The Cloud's own `code` and `message` on a billing stop, when it sent them. They say which
+       *  stop this is (balance empty, cap reached, card needed, plan, unused tokens), so they are
        *  carried to the user instead of one fixed sentence per status. */
       cloudCode?: string;
       cloudMessage?: string;
@@ -103,7 +104,7 @@ function parseCostScale(raw: unknown): number | undefined {
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
 }
 
-/** The Cloud's `code` and `message` from a 402/403 body, each only when it is a non-empty string. */
+/** The Cloud's `code` and `message` from a refusal body, each only when it is a non-empty string. */
 function cloudBillingFields(body: { code?: unknown; message?: unknown } | null): {
   cloudCode?: string;
   cloudMessage?: string;
@@ -153,6 +154,11 @@ export function classifyProxyMint(
   // with its own code, whatever the status it chose, and it is a stop for the run like a plan one.
   if (status !== 200 && body?.code === "model_not_in_zone") {
     return { ok: false, reason: "model_not_in_zone", ...cloudBillingFields(body) };
+  }
+  // A prepaid repository already holds as many unused tokens as it may. Only this code: any other
+  // 429 is a rate limit, and transient.
+  if (status === 429 && body?.code === "prepaid_repo_limit") {
+    return { ok: false, reason: "prepaid_repo_limit", ...cloudBillingFields(body) };
   }
   // 402 = a billing stop (no payment method, prepaid balance empty, spend cap reached,
   // managed models paused); 403 = the requested managed model needs a higher plan. The body's
@@ -255,8 +261,10 @@ export async function mintProxyToken(opts: {
           const error = new Error(`proxy-token HTTP ${r.status}`) as Error & {
             status: number;
             retryAfterMs?: number | undefined;
+            refused?: Response;
           };
           error.status = r.status;
+          error.refused = r;
           error.retryAfterMs = parseRetryAfter(r.headers?.get?.("retry-after"));
           throw error;
         }
@@ -270,7 +278,12 @@ export async function mintProxyToken(opts: {
           MINT_RETRY_STATUSES.has((error as { status?: number }).status ?? 0) ||
           isTransientServerError(error),
       },
-    );
+    ).catch((error: unknown) => {
+      // still a 429 after the retries: its body says whether this is a stop rather than a blip
+      const refused = (error as { refused?: Response }).refused;
+      if (refused?.status === 429) return refused;
+      throw error;
+    });
     // `code` is carried too: it is what separates the two 501s (see classifyProxyMint).
     let body: Parameters<typeof classifyProxyMint>[1] = null;
     try {
@@ -421,8 +434,8 @@ export function managedProxyModel(slug: string | undefined): string | undefined 
  * Overlay the managed proxy onto a model gate. A no-op (returns the gate unchanged)
  * unless the free fallback engaged (no BYO key) AND the org is on PAYG. On a
  * successful mint it routes the originally-requested model through the proxy and sets
- * `envToApply`; a `requires_card`, `requires_upgrade` or `model_not_in_zone` mint surfaces a
- * `BillingError` carrying the Cloud's message;
+ * `envToApply`; a `requires_card`, `requires_upgrade`, `model_not_in_zone` or `prepaid_repo_limit`
+ * mint surfaces a `BillingError` carrying the Cloud's message;
  * `unconfigured`/`transient` keep the free fallback the gate already chose.
  */
 export async function applyManagedProxy(input: {
@@ -504,6 +517,14 @@ export async function applyManagedProxy(input: {
         code: result.cloudCode ?? "model_not_in_zone",
         fromCloud: result.cloudMessage !== undefined,
       },
+    );
+  }
+
+  if (result.reason === "prepaid_repo_limit") {
+    throw new BillingError(
+      result.cloudMessage ??
+        "This repository already has as many unused managed-model tokens as it may hold. Wait for one of those runs to make a model call or to finish, then run again, or set your own model key (BYO).",
+      { code: "prepaid_repo_limit", fromCloud: result.cloudMessage !== undefined },
     );
   }
 
