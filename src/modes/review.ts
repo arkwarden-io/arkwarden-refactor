@@ -4,6 +4,7 @@ import {
   REVIEW_FINDING_PRECEDENTS,
   REVIEW_ORIENTATION,
 } from "#app/reviewQuality";
+import { ANTHROPIC_PROVIDER_REVIEW_RULE } from "./anthropicProviderRule.ts";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
@@ -130,6 +131,8 @@ export function reviewMode(t: ToolRef): Mode {
      \`approved: true\`. Body opens with \`> ✅ No new issues found.\\n\\n\` followed by the PR summary. Do NOT include inline \`comments\` — the ✅ signals "no action needed", which contradicts an actionable anchor; if a point is concrete enough to anchor to a line, downgrade the whole review to "minor suggestions only" (\`approved: false\`) instead.
    - **no actionable issues**:
      \`approved: true\`. Body opens with \`> ✅ No new issues found.\\n\\n\` followed by the PR summary.
+
+${ANTHROPIC_PROVIDER_REVIEW_RULE}
 
 ${REVIEW_FINDING_PRECEDENTS}
 
