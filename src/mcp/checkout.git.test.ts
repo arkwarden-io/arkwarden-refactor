@@ -360,6 +360,22 @@ describe("checkoutPrBranch into a shallow clone, against real git", () => {
   });
 });
 
+describe("checkoutPrBranch when HEAD is already the PR's head", () => {
+  it.each([
+    ["a detached HEAD", ["--detach"]],
+    ["the PR's source branch", ["-b", "feature"]],
+  ])("leaves %s on the local branch its result and push config name", async (_name, flags) => {
+    clone("--branch", "main");
+    git(work, "fetch", "-q", "origin", "refs/pull/5/head");
+    git(work, "checkout", "-q", ...flags, "FETCH_HEAD");
+
+    await checkoutPrBranch(makePr(), ...params(makeOctokit()).run);
+
+    expect(git(work, "rev-parse", "--abbrev-ref", "HEAD")).toBe("pr-5");
+    expect(git(work, "rev-parse", "HEAD")).toBe(sha.feature);
+  });
+});
+
 describe("checkoutPrBranch into a clone that is not shallow", () => {
   it("fetches without a depth and asks the compare API nothing", async () => {
     clone("--branch", "main");

@@ -1,3 +1,4 @@
+import { readHclValues, SECRET_VALUE_PATTERNS } from "#app/mcp/guardrails/hclValues";
 import type { Concern } from "#app/scan/index";
 import { redactSecrets } from "#app/utils/redact";
 
@@ -151,11 +152,32 @@ export function redactForModel(text: string): string {
   return redactEgress(masked);
 }
 
+/**
+ * A secret spelled across templates or functions, which no mask of the source text covers. Read
+ * after masking, so what the masks already took out does not count.
+ */
+function spellsSecret(masked: string): boolean {
+  const { values, gaveUpAt } = readHclValues(masked);
+  return (
+    gaveUpAt !== null ||
+    values.some(
+      (v) =>
+        v.folded &&
+        (SECRET_VALUE_PATTERNS.some(([, re]) => v.runs.some((run) => re.test(run))) ||
+          (v.whole &&
+            CREDENTIAL_NAME.test(v.key ?? "") &&
+            !/^(?:\*\*\*)?$/.test(v.runs.join("").trim()))),
+    )
+  );
+}
+
 /** The flagged source line(s), dropped for a secret finding and scrubbed otherwise. */
 export function snippetForEgress(
   c: Pick<Concern, "source" | "rule_id" | "code_snippet">,
 ): string | null | undefined {
   if (isSecretFinding(c)) return null;
   const snippet = c.code_snippet;
-  return typeof snippet === "string" ? redactEgress(maskCredentialAssignments(snippet)) : snippet;
+  if (typeof snippet !== "string") return snippet;
+  const masked = maskCredentialAssignments(snippet);
+  return spellsSecret(masked) ? null : redactEgress(masked);
 }

@@ -203,6 +203,8 @@ describe("formatFilesWithLineNumbers", () => {
       expect(lines[(entry?.endLine ?? 0) - 2]).toBe("(binary file or no changes)");
     }
     expect(b?.startLine).toBe((a?.endLine ?? 0) + 1);
+    // a blank line closes each file
+    expect(lines[(a?.endLine ?? 0) - 1]).toBe("");
   });
 
   it("numbers added, removed, and context lines and passes through markers", () => {
@@ -467,16 +469,19 @@ describe("checkoutPrBranch", () => {
   });
 
   it("skips fetch+checkout when HEAD already matches the PR head SHA", async () => {
-    // dispatch deliberately omits checkout keys: any checkout call would throw
+    // dispatch deliberately omits the base and head checkouts: either call would throw
     dispatch({
       "git rev-parse --is-shallow-repository": "false",
       "git rev-parse HEAD": HEAD_SHA,
+      "git checkout -B pr-5": "",
       "git config branch.pr-5.pushRemote origin": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
     });
     await checkoutPrBranch(makePr(), makeParams());
     // only the base fetch happened
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(1);
+    // the local branch the push config names is made at that commit
+    expect(gitCalls()).toContain("checkout -B pr-5");
   });
 
   it("configures a named fork remote and push URL for fork PRs", async () => {
@@ -628,6 +633,16 @@ describe("checkoutPrBranch", () => {
     fsCtl.locks.set(".git/shallow.lock", Date.now() - 60_000);
     fsCtl.locks.set(".git/index.lock", Date.now() - 1_000);
     await checkoutPrBranch(makePr(), makeParams());
+    expect(fsCtl.unlinked).toEqual([".git/shallow.lock"]);
+  });
+
+  it("treats a lock that is exactly 30 seconds old as stale", async () => {
+    branchDispatch();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    fsCtl.locks.set(".git/shallow.lock", 1_000_000 - 30_000);
+    fsCtl.locks.set(".git/index.lock", 1_000_000 - 29_999);
+    await checkoutPrBranch(makePr(), makeParams());
+    now.mockRestore();
     expect(fsCtl.unlinked).toEqual([".git/shallow.lock"]);
   });
 
@@ -882,6 +897,8 @@ describe("checkoutPrBranch", () => {
         { token: "tok" },
         "base branch main",
       );
+      // there is no sized depth to repeat: only the base and head fetches, then the deepen
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(2);
       expect(mocks.$git).toHaveBeenCalledTimes(1);
       expect(mocks.$git).toHaveBeenCalledWith(
         "fetch",
@@ -1415,6 +1432,16 @@ describe("checkout_pr tool", () => {
       expect(impact).not.toHaveBeenCalled();
     });
 
+    it("is left out without a warning when the change has nothing to list", async () => {
+      const warning = vi.spyOn(log, "warning");
+      toolDispatch();
+      impact.mockReturnValue(undefined);
+      const { ctx } = makeToolCtx();
+      const text = textOf(await runTool(CheckoutPrTool(ctx), { pull_number: 5 }));
+      expect(text).not.toContain("impactPath is a supplemental");
+      expect(warning).not.toHaveBeenCalled();
+    });
+
     it("does not fail the checkout when it cannot be built", async () => {
       const warning = vi.spyOn(log, "warning");
       toolDispatch();
@@ -1426,6 +1453,30 @@ describe("checkout_pr tool", () => {
       expect(result.isError).toBeUndefined();
       expect(warning).toHaveBeenCalledWith(expect.stringContaining("grep broke"));
     });
+  });
+
+  it("names the local branch it made and the PR's head ref in its result", async () => {
+    toolDispatch();
+    const { ctx } = makeToolCtx();
+    const text = textOf(await runTool(CheckoutPrTool(ctx), { pull_number: 5 }));
+    expect(text).toContain("localBranch: pr-5\n");
+    expect(text).toContain("remoteBranch: refs/heads/feature\n");
+  });
+
+  it("reports commit metadata as unknown when git cannot read the range", async () => {
+    toolDispatch({
+      "git rev-list --count origin/main..HEAD": () => {
+        throw new Error("fatal: ambiguous argument");
+      },
+    });
+    const { ctx } = makeToolCtx();
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    const text = textOf(result);
+    expect(result.isError).toBeUndefined();
+    expect(text).toContain("commitCount: 0\n");
+    expect(text).toContain('commitLog: ""\n');
+    expect(text).toContain("commitLogUnavailable: true");
+    expect(text).toContain("commitLogTruncated: false");
   });
 
   it("returns no incremental diff when the range-diff has nothing in it", async () => {
@@ -1497,9 +1548,9 @@ describe("checkout_pr tool", () => {
       "src/a.ts",
     ]);
 
-    // the formatted diff landed on disk at the path named in the response
-    const diffPathMatch = text.match(/pr-5-[0-9a-z]+\.diff/);
-    expect(diffPathMatch).not.toBeNull();
+    // the formatted diff landed on disk at the path named in the response, named for the
+    // checked-out commit
+    expect(text).toContain("pr-5-ead5a12.diff");
     const coverage = toolState.diffCoverage as {
       diffPath: string;
       totalLines: number;
@@ -1545,7 +1596,7 @@ describe("checkout_pr tool", () => {
     const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
     expect(result.isError).toBeUndefined();
     const text = textOf(result);
-    expect(text).toContain("-incremental.diff");
+    expect(text).toContain("pr-5-feedbee-ead5a12-incremental.diff");
     expect(text).toContain("read incrementalDiffPath FIRST");
     const match = text.match(/incrementalDiffPath:\s*(\S+-incremental\.diff)/);
     expect(match).not.toBeNull();
