@@ -45,9 +45,9 @@ Do not edit it by hand.
 | @octokit/rest | 22.0.1 | MIT |
 | @opencode-ai/sdk | 1.19.6 | MIT |
 | @sigstore/bundle | 5.0.1 | Apache-2.0 |
-| @sigstore/core | 4.0.1 | Apache-2.0 |
+| @sigstore/core | 4.0.2 | Apache-2.0 |
 | @sigstore/protobuf-specs | 0.5.2 | Apache-2.0 |
-| @sigstore/sign | 5.1.2 | Apache-2.0 |
+| @sigstore/sign | 5.1.3 | Apache-2.0 |
 | @tokenizer/inflate | 0.4.1 | MIT |
 | @tokenizer/inflate | 0.6.0 | MIT |
 | @toon-format/toon | 4.4.0 | MIT |
@@ -58,7 +58,7 @@ Do not edit it by hand.
 | ansi-styles | 4.3.0 | MIT |
 | arg | 5.0.2 | MIT |
 | arkregex | 0.0.15 | MIT |
-| arkregex | 0.0.23 | MIT |
+| arkregex | 0.0.26 | MIT |
 | arktype | 2.2.10 | MIT |
 | astral-regex | 2.0.0 | MIT |
 | before-after-hook | 4.0.0 | Apache-2.0 |
@@ -126,7 +126,7 @@ Do not edit it by hand.
 | strtok3 | 10.7.0 | MIT |
 | strtok3 | 10.8.0 | MIT |
 | supports-color | 7.2.0 | MIT |
-| table | 6.10.2 | BSD-3-Clause |
+| table | 6.10.3 | BSD-3-Clause |
 | toad-cache | 3.7.4 | MIT |
 | token-types | 6.2.0 | MIT |
 | tunnel | 0.0.6 | MIT |
@@ -1879,7 +1879,7 @@ Apache License
 
 ---
 
-## @sigstore/core 4.0.1
+## @sigstore/core 4.0.2
 
 Licence: Apache-2.0
 Source: https://github.com/sigstore/sigstore-js
@@ -2305,7 +2305,7 @@ Apache License
 
 ---
 
-## @sigstore/sign 5.1.2
+## @sigstore/sign 5.1.3
 
 Licence: Apache-2.0
 Source: https://github.com/sigstore/sigstore-js
@@ -2799,7 +2799,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## arkregex 0.0.23
+## arkregex 0.0.26
 
 Licence: MIT
 Source: https://github.com/arktypeio/arktype
@@ -5288,7 +5288,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## table 6.10.2
+## table 6.10.3
 
 Licence: BSD-3-Clause
 Source: https://github.com/gajus/table
