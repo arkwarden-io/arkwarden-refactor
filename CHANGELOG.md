@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.2.17](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.16...v0.2.17) (2026-12-25)
+
+
+### Features
+
+* check Anthropic Terraform provider risks in reviews, and fail early on an unusable output schema ([#219](https://github.com/arkwarden-io/arkwarden-refactor/issues/219)) ([a64178a](https://github.com/arkwarden-io/arkwarden-refactor/commit/a64178aa3edfe2a29ad19807cca7708d2cb695283b5c0dc82880ab1f744f273a))
+* explain Cloud's refusal of a write token off the default branch ([#220](https://github.com/arkwarden-io/arkwarden-refactor/issues/220)) ([ac34b6a](https://github.com/arkwarden-io/arkwarden-refactor/commit/ac34b6ab1060ce9819235acff5cbeea272fd8b29cc600698938a7802a6565e5b))
+
+
+### Bug Fixes
+
+* **agents:** keep every call of a managed Claude run on its one model, and describe the inputs plainly ([#214](https://github.com/arkwarden-io/arkwarden-refactor/issues/214)) ([1313676](https://github.com/arkwarden-io/arkwarden-refactor/commit/1313676684c208112454448ed38bf1ddc06e202ac82064665f6eb71489f8ca70))
+* **crosswalk:** name Cyber Essentials v3.3 (April 2026) as the mapped revision ([#215](https://github.com/arkwarden-io/arkwarden-refactor/issues/215)) ([b97ada1](https://github.com/arkwarden-io/arkwarden-refactor/commit/b97ada102262f3b0289c17759b5481e7312eda5a861842b0fa8353bf101fef74))
+* keep findings of sources a scan could not read in full, and flag plan changes that redirect requests ([#218](https://github.com/arkwarden-io/arkwarden-refactor/issues/218)) ([8b1e7f1](https://github.com/arkwarden-io/arkwarden-refactor/commit/8b1e7f1aabebc56abcfbd785287cbd645057ccf600638edad23723b037fced93))
+* require opt-in for free models on private repositories and say Not verified when a gate could not check ([#211](https://github.com/arkwarden-io/arkwarden-refactor/issues/211)) ([a212ceb](https://github.com/arkwarden-io/arkwarden-refactor/commit/a212ceb84bf00801091c13f7b1c7ac2773ebf314b88e2a8b31ea7ba9fd9973db))
+* stop with Cloud's message when a repository has too many unused managed-model tokens ([#221](https://github.com/arkwarden-io/arkwarden-refactor/issues/221)) ([9bd7a7b](https://github.com/arkwarden-io/arkwarden-refactor/commit/9bd7a7babdbd2f4238db940c092b2167fc61f59ef3cca9c8262d921353fd6e63))
+
+
+### Documentation
+
+* write plain, short descriptions for the Action's inputs and outputs ([#213](https://github.com/arkwarden-io/arkwarden-refactor/issues/213)) ([573b72d](https://github.com/arkwarden-io/arkwarden-refactor/commit/573b72d7ff9d98e0d67185524b455742db6aee159f9686ad4ec84f1b83c3a8aa))
+
+
+### Build & Dependencies
+
+* **deps-dev:** bump six npm minor and patch dependencies and regenerate the third-party notices ([#217](https://github.com/arkwarden-io/arkwarden-refactor/issues/217)) ([98f66a7](https://github.com/arkwarden-io/arkwarden-refactor/commit/98f66a7a0e44f04291ae05afafff1e137cbb51006246c5c27aa47b09816c4c66))
+
 ## [0.2.16](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.15...v0.2.16) (2026-12-23)
 
 
