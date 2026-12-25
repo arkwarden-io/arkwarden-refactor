@@ -49,7 +49,7 @@ export interface FrameworkDef extends FrameworkRegistryEntry {
  * entry whose provenance nobody has looked at.
  */
 const ENTRY_REVIEWED: Readonly<Record<string, string>> = {
-  "cyber-essentials": "2026-07-24",
+  "cyber-essentials": "2026-12-24",
   "nist-800-53": "2026-07-24",
   "nist-csf-2.0": "2026-07-24",
   "dora-rts-2024-1774": "2026-07-25",

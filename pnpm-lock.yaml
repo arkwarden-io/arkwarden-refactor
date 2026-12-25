@@ -41,8 +41,8 @@ importers:
         specifier: ^0.3.4
         version: 0.3.4
       '@arkwarden/crosswalk':
-        specifier: ^0.2.3
-        version: 0.2.3
+        specifier: ^0.2.7
+        version: 0.2.7
       '@arkwarden/models':
         specifier: ^0.2.5
         version: 0.2.5
@@ -50,8 +50,8 @@ importers:
         specifier: ^0.1.8
         version: 0.1.8
       '@arkwarden/policy-spec':
-        specifier: ^0.2.5
-        version: 0.2.5
+        specifier: ^0.2.12
+        version: 0.2.12
       '@arkwarden/report-contract':
         specifier: ^0.2.7
         version: 0.2.7
@@ -280,8 +280,8 @@ packages:
     resolution: {integrity: sha512-8InmpNPV2o+u6u2nGr6ccjtw8QCOMsBzYgUkGhOqFq6HfpBV0E2h8mYPI4ehbzxKXJyHLmJmgtNtoRLd0cnkYw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/crosswalk@0.2.3':
-    resolution: {integrity: sha512-l4ajY60Usj990SratHUxjSZp02xeu7/488tY4wunXyjYSa7N9eUnrj8jBeYNXTb/OXNsoqniCoA1qvxYaEEK7g==}
+  '@arkwarden/crosswalk@0.2.7':
+    resolution: {integrity: sha512-f+CChbLe0J1H/blaeWEwIzPJJcwvBStTftKoDYomd6Ul84XcyR36y+AQL7lLombIhQ38Pqxrg34KgApNUHffig==}
     engines: {node: '>=24'}
 
   '@arkwarden/models@0.2.5':
@@ -292,8 +292,8 @@ packages:
     resolution: {integrity: sha512-7PUMQPUmzcUt04hKUltu6pKJGt32pFhv1SigdaAjmeeCr2dofd0ePjftD84X0U80y3DkNqMkPPj+ETL0y91OqA==}
     engines: {node: '>=20'}
 
-  '@arkwarden/policy-spec@0.2.5':
-    resolution: {integrity: sha512-IyqkOCUJLZZEEVnbyA2/rDMSEGgjWGEputjCmelAYuUJOyBdJpop/xs1rTTXaH1+4RS8CBCCslfO3Ik2tisbpQ==}
+  '@arkwarden/policy-spec@0.2.12':
+    resolution: {integrity: sha512-2h+xXOZ8Qv/grJQKX8BrEeo4RBk8w1c7h7XCjuOMxn5dI6YVVA5DaArvoJrubXDZjvRcUSUqhQthMA87LbSusg==}
     engines: {node: '>=24'}
 
   '@arkwarden/report-contract@0.2.7':
@@ -3195,15 +3195,15 @@ snapshots:
     dependencies:
       semver: 7.8.6
 
-  '@arkwarden/crosswalk@0.2.3': {}
+  '@arkwarden/crosswalk@0.2.7': {}
 
   '@arkwarden/models@0.2.5': {}
 
   '@arkwarden/nomenclature@0.1.8': {}
 
-  '@arkwarden/policy-spec@0.2.5':
+  '@arkwarden/policy-spec@0.2.12':
     dependencies:
-      '@arkwarden/crosswalk': 0.2.3
+      '@arkwarden/crosswalk': 0.2.7
       '@arkwarden/report-contract': 0.2.7
 
   '@arkwarden/report-contract@0.2.7': {}

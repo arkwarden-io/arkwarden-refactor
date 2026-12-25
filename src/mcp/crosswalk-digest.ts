@@ -3,4 +3,4 @@
 // verified fail-closed before any compliance verdict is produced; see crosswalk.ts.
 // Regenerate this file whenever the crosswalk tables in @arkwarden/crosswalk/mapping change intentionally.
 export const EXPECTED_CROSSWALK_DIGEST =
-  "438db4cb1a57fdd773ae416dd8efda99c03dc95549d4d04a9c37bfcc9910a6fc";
+  "74c8c6c032b72c848e2a24b88fbf169ac2c3ed9fd01916e9acbabc1606521683";
