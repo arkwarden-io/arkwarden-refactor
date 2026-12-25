@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.18](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.17...v0.2.18) (2026-12-25)
+
+
+### Bug Fixes
+
+* ask for a read-only contents token in runs that cannot write code ([#222](https://github.com/arkwarden-io/arkwarden-refactor/issues/222)) ([a44611a](https://github.com/arkwarden-io/arkwarden-refactor/commit/a44611ab852314a14d477861678e451c20b61b0b83a99bf39d04215ddaf2d135))
+
 ## [0.2.17](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.16...v0.2.17) (2026-12-25)
 
 
