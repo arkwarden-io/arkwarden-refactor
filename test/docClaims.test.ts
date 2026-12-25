@@ -61,9 +61,9 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
       );
       return n + matches.length;
     }, 0);
-    expect(files).toBe(39);
-    expect(read("docs/mutation-testing.md")).toContain("thirty-nine");
-    expect(read("ASSURANCE_CASE.md")).toContain("thirty-nine");
+    expect(files).toBe(40);
+    expect(read("docs/mutation-testing.md")).toContain("forty");
+    expect(read("ASSURANCE_CASE.md")).toContain("forty");
     expect(read("ASSURANCE_CASE.md")).not.toMatch(/twelve modules|twenty-six security/);
   });
 });

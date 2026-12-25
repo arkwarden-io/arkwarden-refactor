@@ -391,7 +391,7 @@ someone could over-read the product.
   the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
   present even when unsigned, because an omitted section is ambiguous.
 - **We do not claim the mutation score shows that a test would catch every guardrail change.** Two
-  Stryker configurations cover the same thirty-nine security-critical source files. The scheduled run
+  Stryker configurations cover the same forty security-critical source files. The scheduled run
   of 21 December 2026 passed with a score of 82.39% against a break threshold of 72, so some mutants
   survived, and they have not all been triaged. Seven of the files
   (`gitTrees`, `lifecycleGuard`, `orphanBranches`, `prRefusal`, `versionCapGate` and `versionCaps`
@@ -442,7 +442,7 @@ The rules the code is held to, stated once because they explain the shape of the
 | --- | --- | --- |
 | Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
 | Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
-| Mutation | Stryker over thirty-nine security-critical source files (the guardrails and outsider-text modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
+| Mutation | Stryker over forty security-critical source files (the guardrails and outsider-text modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
 | Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
 | Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |
 | Dependency CVEs | merge-base vs branch Trivy diff blocks a newly-vulnerable dependency | `scripts/dep-cve-gate.ts` |

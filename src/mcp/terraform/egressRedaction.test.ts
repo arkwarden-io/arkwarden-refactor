@@ -123,6 +123,12 @@ describe("snippetForEgress: values the quoted-literal rule cannot see", () => {
     expect(out).not.toContain("hunter2hunter2");
   });
 
+  it("drops a snippet that spells a secret the masks cannot see", () => {
+    expect(snippet('password = join("", ["hun", "ter2"])')).toBeNull();
+    expect(snippet('x = join("", ["AKIA", "FAKEFAKEFAKE0000"])')).toBeNull();
+    expect(snippet('password = join("-", [var.a, "b"])')).not.toBeNull();
+  });
+
   it("stays linear on a long run of name characters", () => {
     const start = Date.now();
     snippet(`${"a-".repeat(100_000)}=`);

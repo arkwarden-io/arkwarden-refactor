@@ -3,11 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { resolveEnv } from "@arkwarden/core/secrets";
+import { readHclValues, SECRET_VALUE_PATTERNS } from "#app/mcp/guardrails/hclValues";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
 import { resolveToolSelection } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
-import { parseDiffLines } from "#app/utils/unifiedDiff";
+import { type DiffLine, parseDiffLines } from "#app/utils/unifiedDiff";
 
 // --- secrets-safe diff scan -------------------------------------------
 
@@ -16,21 +17,6 @@ export interface SecretHit {
   line: number;
   rule: string;
 }
-
-/**
- * High-signal secret detectors applied to lines a fix ADDED. Kept deliberately
- * narrow (low false-positive) — the goal is to stop a "fix" that hardcodes a
- * literal credential (e.g. resolving a "use a variable" finding by pasting the
- * secret), not to be a general-purpose scanner. Each entry is [rule, regex].
- */
-const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
-  ["aws-access-key-id", /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/],
-  ["pem-private-key", /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/],
-  ["gcp-api-key", /\bAIza[0-9A-Za-z_-]{35}\b/],
-  ["github-token", /\bgh[pousr]_[0-9A-Za-z]{36,}\b/],
-  ["slack-token", /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/],
-  ["private-key-pem-block", /-----BEGIN PRIVATE KEY-----/],
-];
 
 // An HCL / tfvars / JSON assignment of a STRING LITERAL to a secret-named attribute, e.g.
 // `password = "hunter2"`, `administrator_login_password = "x"` or `"password": "x"`. The key may
@@ -193,12 +179,125 @@ function isLiteralSecretValue(raw: string, shell = false): boolean {
   return true;
 }
 
+const HCL_FILE = /\.(?:tf|tofu|tfvars|hcl)$|\.(?:tf|tofu|tfvars)\.json$/;
+
+/** one hunk's new side: with the whole file as context, the file */
+interface Segment {
+  file: string;
+  startLine: number;
+  variable: string | null;
+  lines: string[];
+  added: Set<number>;
+}
+
+function newSides(lines: DiffLine[]): Segment[] {
+  const out: Segment[] = [];
+  let file = "(unknown)";
+  let segment: Segment | null = null;
+  for (const line of lines) {
+    if (line.kind === "file") {
+      file = line.path;
+      segment = null;
+    } else if (line.kind === "hunk") {
+      const variable = HCL_VARIABLE.exec(line.raw.replace(/^@@[^@]*@@/, ""))?.[1] ?? null;
+      segment = { file, startLine: line.header.newStart, variable, lines: [], added: new Set() };
+      if (HCL_FILE.test(file)) out.push(segment);
+    } else if (segment && (line.kind === "add" || line.kind === "context")) {
+      segment.lines.push(line.text);
+      if (line.kind === "add") segment.added.add(line.newLine);
+    }
+  }
+  return out.filter((s) => s.added.size > 0);
+}
+
+/**
+ * The same judgements on the values the HCL spells once its literals are folded, for what no single
+ * line shows. Adds to `hits` only where the line scan did not already report the same thing.
+ */
+function scanHclValues(
+  lines: DiffLine[],
+  removedByFile: Map<string, Set<string>>,
+  hits: SecretHit[],
+): void {
+  const rulesAt = new Map<string, Set<string>>();
+  const at = (file: string, line: number) => {
+    const key = `${line}:${file}`;
+    const rules = rulesAt.get(key) ?? new Set<string>();
+    rulesAt.set(key, rules);
+    return rules;
+  };
+  for (const h of hits) at(h.file, h.line).add(h.rule);
+
+  for (const segment of newSides(lines)) {
+    const { file, startLine, variable, added } = segment;
+    const json = file.endsWith(".json");
+    const read = readHclValues(segment.lines.join("\n"), { startLine, variable, json });
+    const removed = removedByFile.get(file);
+    // the added lines, ascending, so a value's first one is found without walking its range
+    const order = [...added].sort((a, b) => a - b);
+    const firstAdded = (from: number) => {
+      let low = 0;
+      let high = order.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if ((order[mid] as number) < from) low = mid + 1;
+        else high = mid;
+      }
+      return low;
+    };
+    const isNew = order.map(
+      (n) => !removed?.has((segment.lines[n - startLine] ?? "").replace(/\s+/g, "")),
+    );
+    const newBefore = [0];
+    for (const fresh of isNew) newBefore.push((newBefore.at(-1) as number) + (fresh ? 1 : 0));
+
+    if (read.gaveUpAt !== null) {
+      hits.push({ file, line: read.gaveUpAt, rule: "hcl-too-complex-to-scan" });
+    }
+    for (const value of read.values) {
+      const from = firstAdded(value.line);
+      const to = firstAdded(value.endLine + 1);
+      const line = order[from];
+      if (from >= to || line === undefined) continue;
+      const alreadyThere = newBefore[to] === newBefore[from];
+      const rules = at(file, line);
+      const report = (rule: string) => {
+        rules.add(rule);
+        hits.push({ file, line, rule });
+      };
+      for (const [rule, re] of SECRET_VALUE_PATTERNS) {
+        if (!rules.has(rule) && value.runs.some((run) => re.test(run))) report(rule);
+      }
+      if (rules.size > 0 || value.key === null) continue;
+      const literal = value.whole
+        ? !isPlaceholder((value.runs[0] ?? "").trim())
+        : !alreadyThere && value.runs.some(looksLikeSecretText);
+      if (!literal) continue;
+      // as for one line: only a plain literal under a long-refused name counts when it was already there
+      const counts = !alreadyThere || (!value.folded && isLegacySecretKey(value.key));
+      if (isSecretKey(value.key) && counts) {
+        report("hardcoded-secret-assignment");
+      } else if (
+        value.key === "default" &&
+        value.variable !== null &&
+        isSecretKey(value.variable) &&
+        !alreadyThere
+      ) {
+        report("hardcoded-secret-default");
+      }
+    }
+  }
+}
+
 /**
  * Scan a unified `git diff` for inlined secrets on ADDED lines only. Tracks the
  * current file from `+++ b/<path>` headers and the new-side line number from
  * `@@` hunk headers, so each hit carries an accurate `file:line`. Pure — the
  * guardrail feeds it `git diff` output. Removed lines are ignored, and context lines are read only
  * for the block they open (a secret already in the base isn't this run's doing).
+ *
+ * HCL files are also read as tokens (see hclValues), so the same rules apply to a value spelled
+ * across templates, `join()` / `format()` or a heredoc.
  *
  * Besides the key-named assignment, three shapes are refused: a literal `default` in a `variable`
  * whose name marks it secret, credentials in a URL, and a secret assigned inside a heredoc. These
@@ -335,6 +434,7 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
       if (found) hit("hardcoded-secret-in-heredoc");
     }
   }
+  scanHclValues(lines, removedByFile, hits);
   return hits;
 }
 
