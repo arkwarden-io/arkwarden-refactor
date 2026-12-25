@@ -75,11 +75,16 @@ vi.mock("#app/mcp/partialClone", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/mcp/partialClone")>()),
   ...partialClone,
 }));
-// neutralize backoff sleeps (utils/retry sleeps via node:timers/promises,
-// which vitest fake timers do not intercept) so retry-loop tests run instantly.
-vi.mock("node:timers/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:timers/promises")>();
-  return { ...actual, setTimeout: () => Promise.resolve() };
+// the real retry loop with its waits set to zero: the schedule it was asked for is recorded here.
+// (the package is external to vitest, so mocking node:timers/promises does not reach its sleep.)
+const backoff = vi.hoisted(() => ({ delaysMs: vi.fn<(delaysMs?: readonly number[]) => void>() }));
+vi.mock("@arkwarden/core/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/core/retry")>();
+  const retry: typeof actual.retry = (fn, options) => {
+    backoff.delaysMs(options?.delaysMs && [...options.delaysMs]);
+    return actual.retry(fn, { ...options, delaysMs: (options?.delaysMs ?? []).map(() => 0) });
+  };
+  return { ...actual, retry };
 });
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -1029,6 +1034,7 @@ describe("checkoutPrBranch", () => {
     );
     // base fetch + 1 initial attempt + 3 backoff retries
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(5);
+    expect(backoff.delaysMs).toHaveBeenLastCalledWith([2_000, 5_000, 10_000]);
   });
 });
 
