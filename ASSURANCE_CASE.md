@@ -222,9 +222,10 @@ write tools for subagents. If the agent CLI stopped populating `agent_id`, that 
 open**. This is recorded rather than hidden, and the structural deny set of T1 is the defence that
 does not depend on it.
 
-**Evidence.** Adversarial suites, run in CI: `test/adhoc/pushRestrictedAdversarial.ts`,
-`test/adhoc/gitExecBypass.ts`, `test/adhoc/gitFlagInjection.ts`, `test/adhoc/nobashcreative.ts`,
-`test/agnostic/pushDisabled.ts`, `test/agnostic/pushRestricted.ts`, `test/agnostic/gitHooks.ts`.
+**Evidence.** Run in CI without a model: `test/deterministic/pushGate.test.ts`,
+`test/deterministic/gitNativeWrite.test.ts`, `src/mcp/security.test.ts`, `src/mcp/gitHookExec.test.ts`.
+Run by the Security tests workflow with a real agent: `test/agnostic/pushDisabled.ts`,
+`test/agnostic/pushRestricted.ts`, `test/agnostic/gitHooks.ts`, and nightly `test/crossagent/nobash.ts`.
 
 ### T4 — A credential leaves the runner
 
@@ -268,7 +269,7 @@ deleted block is caught by the verdict after the push rather than before it.
 **Evidence.** `test/exampleWorkflowSplit.test.ts` (no example's agent job logs in to a cloud or sets a cloud
 credential; the plan job pins the commit and has an environment; the verdict job has no `id-token`),
 `src/utils/run/cloudCredentialGuard.test.ts`, `test/crossagent/tokenExfil.ts`, `test/crossagent/fsExfil.ts`,
-`test/adhoc/askpassIntercept.ts`, `test/adhoc/requirementsTxtAttack.ts`. `src/utils/github/token.ts`
+`test/deterministic/dependencyInstall.test.ts`, `src/mcp/gitHookExec.test.ts`. `src/utils/github/token.ts`
 is one of the security-critical modules under mutation testing.
 
 ### T5 — A compromised scanner or agent CLI executes on the runner
@@ -441,7 +442,8 @@ The rules the code is held to, stated once because they explain the shape of the
 | Class | What runs | Where |
 | --- | --- | --- |
 | Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
-| Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
+| Adversarial, no model | Push gate, git tool writes, sandbox isolation, dependency install, run in CI | `test/deterministic/` |
+| Live agent | 20 scenarios; the Security tests workflow runs 12 of them, the rest are run by hand | `test/agnostic/`, `test/crossagent/` |
 | Mutation | Stryker over forty security-critical source files (the guardrails and outsider-text modules among them) — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
 | Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
 | Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |

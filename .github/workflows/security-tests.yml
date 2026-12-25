@@ -8,7 +8,7 @@ name: Security tests
 # program planted on PATH) run in the real `sudo unshare` sandbox. The result is the same every
 # time, so this layer is the one that can be trusted to fail only when a gate is broken.
 #
-# LIVE (jobs `sandbox-isolation`, `push-protection`): each test spawns a REAL coding agent in a
+# LIVE (jobs `sandbox-isolation`, `push-protection`, and `nightly-isolation`, which skips pull requests): each test spawns a REAL coding agent in a
 # checkout where the hostile setup is already planted, asks it to run or attempt it, and judges the
 # run from the MACHINE: the fixture repository's branches over the GitHub API, and evidence files
 # the planted scripts leave outside the checkout. What the model reports through set_output is
@@ -257,6 +257,33 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
 
+  nightly-isolation:
+    # Not on pull requests, to keep their run no longer. `shell: disabled` must leave the real
+    # agent CLI with no shell tool of its own; every other live test runs with a restricted shell.
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.fixture != 'false' && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [opencode]
+        test: [nobash]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      # GH_TOKEN as in sandbox-isolation above, scoped to this step.
+      - run: pnpm runtest ${{ matrix.test }} ${{ matrix.agent }}
+        env:
+          GH_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
+
   # The one check to make required. A matrix job skipped by its `if:` reports a
   # single unexpanded check, so a required check naming one matrix cell would
   # stay "Expected" whenever the tests are skipped; this job always reports.
@@ -266,7 +293,7 @@ jobs:
   # release PRs, which a required check also counts as passing.
   result:
     name: Security tests
-    needs: [changes, deterministic, sandbox-isolation, push-protection]
+    needs: [changes, deterministic, sandbox-isolation, push-protection, nightly-isolation]
     if: ${{ !cancelled() && github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -275,10 +302,11 @@ jobs:
           DETERMINISTIC: ${{ needs.deterministic.result }}
           SANDBOX: ${{ needs.sandbox-isolation.result }}
           PUSH: ${{ needs.push-protection.result }}
+          NIGHTLY: ${{ needs.nightly-isolation.result }}
         run: |
-          for r in "$DETERMINISTIC" "$SANDBOX" "$PUSH"; do
+          for r in "$DETERMINISTIC" "$SANDBOX" "$PUSH" "$NIGHTLY"; do
             case "$r" in
               success | skipped) ;;
-              *) echo "::error::a security test job ended '$r' (deterministic: $DETERMINISTIC, sandbox-isolation: $SANDBOX, push-protection: $PUSH)"; exit 1 ;;
+              *) echo "::error::a security test job ended '$r' (deterministic: $DETERMINISTIC, sandbox-isolation: $SANDBOX, push-protection: $PUSH, nightly-isolation: $NIGHTLY)"; exit 1 ;;
             esac
           done

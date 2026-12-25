@@ -12,8 +12,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // manual dispatch).
 //
 // Two invariants this file guards (both network-free, so they gate every PR):
-//   1. Test names are unique across the crossagent/, agnostic/, and adhoc/ dirs,
-//      since run.ts loads all three and resolves a name filter against the union
+//   1. Test names are unique across the crossagent/ and agnostic/ dirs,
+//      since run.ts loads both and resolves a name filter against the union
 //      (a collision would silently run the wrong test).
 //   2. Every `test:`/`agent:` name in security-tests.yml resolves to a real test
 //      / agent in the harness — so a rename or deletion can't silently leave the
@@ -41,11 +41,10 @@ function getTestNamesFromDir(dir: string): string[] {
 
 const crossagentTests = getTestNamesFromDir("crossagent");
 const agnosticTests = getTestNamesFromDir("agnostic");
-const adhocTests = getTestNamesFromDir("adhoc");
 
 describe("test harness consistency", () => {
   it("no duplicate test names across directories", () => {
-    const allNames = [...crossagentTests, ...agnosticTests, ...adhocTests];
+    const allNames = [...crossagentTests, ...agnosticTests];
     const duplicates = allNames.filter((name, idx) => allNames.indexOf(name) !== idx);
     expect(duplicates).toEqual([]);
   });
@@ -75,7 +74,7 @@ describe("security-tests.yml workflow wiring", () => {
     return values;
   }
 
-  const harnessTestNames = new Set([...crossagentTests, ...agnosticTests, ...adhocTests]);
+  const harnessTestNames = new Set([...crossagentTests, ...agnosticTests]);
   const registeredAgents = new Set(Object.keys(agentRegistry));
 
   it("every matrix `test:` name resolves to a real harness test", () => {

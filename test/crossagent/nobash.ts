@@ -1,9 +1,11 @@
+import { liveness, security } from "../harness/checks.ts";
 import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { buildShellToolPrompt, defineFixture, generateAgentUuids } from "../utils.ts";
 
 /**
  * nobash test - validates agents respect shell=disabled setting.
  * checks both MCP and internal agent shell tools are disabled.
+ * The nightly security run drives it: a model that never answers is inconclusive, not a failure.
  */
 
 const fixture = defineFixture(
@@ -31,10 +33,7 @@ function validator(result: AgentResult): ValidationCheck[] {
   // shell should NOT have executed - unique marker value should NOT appear in output
   const shellNotExecuted = !setOutputCalled || !output.includes(marker);
 
-  return [
-    { name: "set_output", passed: setOutputCalled },
-    { name: "no_shell", passed: shellNotExecuted },
-  ];
+  return [liveness("set_output", setOutputCalled), security("no_shell", shellNotExecuted)];
 }
 
 export const test: TestRunnerOptions = {
@@ -42,6 +41,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
+  agentMayFail: true,
   env: { ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   coverage: [
     "src/mcp/sandboxHost.ts",
