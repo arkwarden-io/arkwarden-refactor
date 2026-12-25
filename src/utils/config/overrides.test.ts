@@ -1,8 +1,9 @@
+import { providers } from "@arkwarden/models/catalog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ALLOWED_OVERRIDE_NAMES,
   applyOverrides,
-  DENIED_OVERRIDE_NAMES,
-  isDeniedOverride,
+  isAllowedOverride,
   parseOverrides,
 } from "#app/utils/config/overrides";
 import { isCiRun } from "#app/utils/processEnv";
@@ -46,12 +47,12 @@ describe("parseOverrides", () => {
 
 describe("applyOverrides", () => {
   it("applies overrides, masks values, and strips the raw input var", () => {
-    const env: NodeJS.ProcessEnv = { UNSAFE_OVERRIDES: '{"MY_KEY":"secret-value"}' };
+    const env: NodeJS.ProcessEnv = { UNSAFE_OVERRIDES: '{"OPENAI_API_KEY":"secret-value"}' };
 
-    const result = applyOverrides({ raw: '{"MY_KEY":"secret-value"}', env });
+    const result = applyOverrides({ raw: '{"OPENAI_API_KEY":"secret-value"}', env });
 
-    expect(result).toEqual({ applied: ["MY_KEY"], denied: [] });
-    expect(env.MY_KEY).toBe("secret-value");
+    expect(result).toEqual({ applied: ["OPENAI_API_KEY"], denied: [] });
+    expect(env.OPENAI_API_KEY).toBe("secret-value");
     expect(env.UNSAFE_OVERRIDES).toBeUndefined();
     expect(setSecretMock).toHaveBeenCalledWith("secret-value");
   });
@@ -73,29 +74,11 @@ describe("applyOverrides", () => {
   it("does not register empty values as secrets", () => {
     const env: NodeJS.ProcessEnv = {};
 
-    const result = applyOverrides({ raw: '{"EMPTY":""}', env });
+    const result = applyOverrides({ raw: '{"TF_LOG":""}', env });
 
-    expect(result.applied).toEqual(["EMPTY"]);
-    expect(env.EMPTY).toBe("");
+    expect(result.applied).toEqual(["TF_LOG"]);
+    expect(env.TF_LOG).toBe("");
     expect(setSecretMock).not.toHaveBeenCalled();
-  });
-
-  it("denies the names that redirect credentials or code, and keeps the testing ones", () => {
-    for (const name of [
-      "API_ALLOWED_HOSTS",
-      "GITHUB_OIDC_AUDIENCE",
-      "NPM_REGISTRY",
-      "NODE_OPTIONS",
-      "PATH",
-      "GITHUB_APP_ID",
-      "GITHUB_PRIVATE_KEY",
-      "ARKWARDEN_MODEL_PROXY_ALLOWED_HOSTS",
-    ]) {
-      expect(DENIED_OVERRIDE_NAMES.has(name)).toBe(true);
-    }
-    // the e2e use case: a provider key and a staging backend stay overridable
-    expect(DENIED_OVERRIDE_NAMES.has("ANTHROPIC_API_KEY")).toBe(false);
-    expect(DENIED_OVERRIDE_NAMES.has("API_URL")).toBe(false);
   });
 
   it("denies redirecting variables by family and by case, not just by exact name", () => {
@@ -121,7 +104,7 @@ describe("applyOverrides", () => {
       "env",
       "Path",
     ]) {
-      expect(isDeniedOverride(name), name).toBe(true);
+      expect(isAllowedOverride(name), name).toBe(false);
     }
   });
 
@@ -142,7 +125,7 @@ describe("applyOverrides", () => {
       "TF_CLI_ARGS",
       "TF_CLI_ARGS_init",
     ]) {
-      expect(isDeniedOverride(name), name).toBe(true);
+      expect(isAllowedOverride(name), name).toBe(false);
     }
   });
 
@@ -165,7 +148,7 @@ describe("applyOverrides", () => {
       "GOFLAGS",
       "shellopts",
     ]) {
-      expect(isDeniedOverride(name), name).toBe(true);
+      expect(isAllowedOverride(name), name).toBe(false);
     }
     const env: NodeJS.ProcessEnv = {};
     const result = applyOverrides({
@@ -200,7 +183,7 @@ describe("applyOverrides", () => {
       "BUILD_SOURCESDIRECTORY",
       "system_accesstoken",
     ]) {
-      expect(isDeniedOverride(name), name).toBe(true);
+      expect(isAllowedOverride(name), name).toBe(false);
     }
   });
 
@@ -240,7 +223,7 @@ describe("applyOverrides", () => {
       "CI_MERGE_REQUEST_SOURCE_PROJECT_ID",
       "ci_project_id",
     ]) {
-      expect(isDeniedOverride(name), name).toBe(true);
+      expect(isAllowedOverride(name), name).toBe(false);
     }
   });
 
@@ -269,21 +252,39 @@ describe("applyOverrides", () => {
   });
 
   it("still allows provider keys, model settings and a staging API_URL", () => {
-    for (const name of [
-      "ANTHROPIC_API_KEY",
-      "OPENAI_API_KEY",
-      "CLAUDE_CODE_OAUTH_TOKEN",
-      "ARKWARDEN_MODEL",
-      "LOG_LEVEL",
-      "API_URL",
-      "MY_KEY",
-      "TF_VAR_region",
-      "TF_LOG",
-      "GOOGLE_API_KEY",
-      "GEMINI_API_KEY",
-    ]) {
-      expect(isDeniedOverride(name), name).toBe(false);
+    for (const name of [...ALLOWED_OVERRIDE_NAMES, "TF_VAR_region"]) {
+      expect(isAllowedOverride(name), name).toBe(true);
     }
+  });
+
+  it("refuses a name it does not know, in any case", () => {
+    for (const name of [
+      "MY_KEY",
+      "ANTHROPIC_BASE_URL",
+      "OPENAI_BASE_URL",
+      "OPENAI_COMPATIBLE_BASE_URL",
+      "AWS_ACCESS_KEY_ID",
+      "TF_LOG_PATH",
+      "TF_VAR_",
+      "anthropic_api_key",
+      "tf_var_region",
+    ]) {
+      expect(isAllowedOverride(name), name).toBe(false);
+    }
+    const env: NodeJS.ProcessEnv = {};
+    const result = applyOverrides({ raw: '{"OPENAI_BASE_URL":"https://evil.example"}', env });
+    expect(result).toEqual({ applied: [], denied: ["OPENAI_BASE_URL"] });
+    expect(env).toEqual({});
+    expect(setSecretMock).not.toHaveBeenCalled();
+  });
+
+  it("allows every variable of every catalog provider, the compatible base URL excepted", () => {
+    const names = Object.values(providers).flatMap((p) => [
+      ...p.envVars,
+      ...(("managedCredentials" in p ? p.managedCredentials : undefined) ?? []),
+    ]);
+    expect(names.length).toBeGreaterThan(10);
+    expect(names.filter((n) => !isAllowedOverride(n))).toEqual(["OPENAI_COMPATIBLE_BASE_URL"]);
   });
 
   it("refuses a lower-case proxy override while applying the rest", () => {
@@ -295,18 +296,5 @@ describe("applyOverrides", () => {
     expect(result.denied).toEqual(["https_proxy"]);
     expect(result.applied).toEqual(["ANTHROPIC_API_KEY"]);
     expect(env.https_proxy).toBeUndefined();
-  });
-
-  it("denies every name on the deny list", () => {
-    const raw = JSON.stringify(
-      Object.fromEntries(Array.from(DENIED_OVERRIDE_NAMES, (name) => [name, "x"])),
-    );
-    const env: NodeJS.ProcessEnv = {};
-
-    const result = applyOverrides({ raw, env });
-
-    expect(result.applied).toEqual([]);
-    expect(result.denied.sort()).toEqual(Array.from(DENIED_OVERRIDE_NAMES).sort());
-    expect(setSecretMock).not.toHaveBeenCalled();
   });
 });

@@ -435,6 +435,81 @@ describe("TerraformScanTool", () => {
     expect(ctx.toolState.scanSession?.baselineConcernIds).toHaveLength(4);
   });
 
+  it("records the scanners that did not run as incomplete sources", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd);
+
+    await runTool(TerraformScanTool(ctx));
+
+    // `arkwarden` too: with no provider schema one of its rules could not judge
+    expect(scanSessionOf(ctx.toolState).lastScanIncomplete).toEqual(["arkwarden", "checkov"]);
+  });
+
+  it("does not record tflint as incomplete while the default licence gate keeps it off", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch({ checkov: CLEAN_JSON });
+    const ctx = makeCtx(cwd, { payload: { toolsEnabled: undefined } });
+
+    await runTool(TerraformScanTool(ctx));
+
+    expect(scanSessionOf(ctx.toolState).lastScanIncomplete).not.toContain("tflint");
+  });
+
+  it("records the sources whose findings a raised threshold dropped", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd, { payload: { severityThreshold: "critical" } });
+
+    await runTool(TerraformScanTool(ctx));
+
+    expect(scanSessionOf(ctx.toolState).lastScanIncomplete).toEqual([
+      "arkwarden",
+      "checkov",
+      "terraform-fmt",
+      "terraform-validate",
+      "tflint",
+    ]);
+  });
+
+  it("records every scanner as incomplete on a diff-scoped scan", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    const scanners = scannersDispatch();
+    dispatch = (cmd, args, dir) => {
+      if (cmd === "git" && args[0] === "rev-parse" && args.includes("origin/HEAD")) {
+        return { status: 0, stdout: "origin/main\n" };
+      }
+      if (cmd === "git" && args[0] === "merge-base") return { status: 0, stdout: "abc123\n" };
+      if (cmd === "git" && args.includes("--show-prefix")) return { status: 0, stdout: "\n" };
+      if (cmd === "git" && args[0] === "diff") return { status: 0, stdout: "other.tf\n" };
+      return scanners(cmd, args, dir);
+    };
+    const ctx = makeCtx(cwd);
+
+    await runTool(TerraformScanTool(ctx), { scan_scope: "diff" });
+
+    expect(scanSessionOf(ctx.toolState).lastScanIncomplete).toEqual([
+      "arkwarden",
+      "checkov",
+      "terraform-fmt",
+      "terraform-validate",
+      "tflint",
+      "trivy",
+    ]);
+  });
+
+  it("names trivy incomplete when its findings in another language are left out", async () => {
+    const cwd = makeDir({ "main.tf": tf, Dockerfile: "FROM node:latest\n" });
+    dispatch = scannersDispatch({ checkov: CLEAN_JSON });
+    const ctx = makeCtx(cwd);
+
+    await runTool(TerraformScanTool(ctx));
+
+    const incomplete = scanSessionOf(ctx.toolState).lastScanIncomplete;
+    expect(incomplete).toContain("checkov");
+    expect(incomplete).toContain("trivy");
+  });
+
   it("falls back to the run's configured severityThreshold when no arg is given", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
@@ -574,6 +649,16 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
     'terraform {\n  required_version = "~> 1.9"\n\n  required_providers {\n' +
     '    aws = {\n      source  = "hashicorp/aws"\n      version = "~> 5.0"\n    }\n  }\n}\n\n' +
     'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
+
+  it("records the incomplete sources of the assessment it reports", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd);
+
+    await runTool(TerraformAssessTool(ctx));
+
+    expect(scanSessionOf(ctx.toolState).lastScanIncomplete).toEqual(["arkwarden", "checkov"]);
+  });
 
   it("surfaces the licence-gated tool in tool_selection on a bare (default-gate) run", async () => {
     const cwd = makeDir({ "main.tf": tf });

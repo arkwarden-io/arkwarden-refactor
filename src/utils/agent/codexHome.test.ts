@@ -104,11 +104,14 @@ describe("installCodexAuth", () => {
       }),
     );
 
+    const info = vi.spyOn(log, "info");
     const result = installCodexAuth();
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("is not saved"));
+    info.mockRestore();
 
     const xdgDataHome = join(homedir(), ".local", "share");
     const authPath = join(xdgDataHome, "opencode", "auth.json");
-    expect(result).toEqual({ authPath, xdgDataHome, originalRefresh: "r-1" });
+    expect(result).toEqual({ authPath, xdgDataHome });
     // load-bearing: every opencode subprocess discovers the auth.json via env
     expect(process.env.XDG_DATA_HOME).toBe(xdgDataHome);
     expect(vi.mocked(mkdirSync)).toHaveBeenCalledWith(join(xdgDataHome, "opencode"), {
@@ -160,7 +163,6 @@ describe("installCodexAuth", () => {
     expect(result).toEqual({
       authPath: join(ARKWARDEN_DATA_DIR, "opencode", "auth.json"),
       xdgDataHome: ARKWARDEN_DATA_DIR,
-      originalRefresh: "r-3",
     });
     expect(process.env.XDG_DATA_HOME).toBe(ARKWARDEN_DATA_DIR);
     const user = userInfo().username;

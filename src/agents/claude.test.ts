@@ -48,7 +48,6 @@ import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
 import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import type { ToolState } from "#app/toolState";
-import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import { applyManagedProxy, resetManagedProxySession } from "#app/utils/agent/proxyModel";
 import { log } from "#app/utils/cli";
 import { installBundledSkills } from "#app/utils/prompt/skills";
@@ -93,10 +92,6 @@ vi.mock("#app/utils/agent/anthropicFederation", () => ({
   hasAnthropicFederationSession: () => federationMock.active,
   refreshAnthropicFederationToken: federationMock.refresh,
 }));
-// subscription preflight makes a live Anthropic API call.
-vi.mock("#app/utils/agent/claudeSubscription", () => ({
-  preflightClaudeSubscription: vi.fn(),
-}));
 // finalizeAgentResult shells out to git via collectPostRunIssues — passthrough.
 vi.mock("#app/agents/postRun", () => ({
   finalizeAgentResult: vi.fn(async (params: { result: unknown }) => params.result),
@@ -131,7 +126,6 @@ vi.mock("#app/utils/setup/terraformMcp", async (importOriginal) => {
 const execFileSyncMock = vi.mocked(execFileSync);
 const spawnMock = vi.mocked(spawn);
 const startGateServerMock = vi.mocked(startGateServer);
-const preflightMock = vi.mocked(preflightClaudeSubscription);
 const finalizeMock = vi.mocked(finalizeAgentResult);
 const installMock = vi.mocked(installFromNpmTarball);
 const installBundledSkillsMock = vi.mocked(installBundledSkills);
@@ -1580,7 +1574,6 @@ describe("claude.run", () => {
         runtime: "",
       },
       toolState: {} as unknown as ToolState,
-      apiToken: "",
       ...overrides,
     };
     return ctx as unknown as AgentRunContext;
@@ -2199,44 +2192,33 @@ describe("claude.run", () => {
     },
   );
 
-  it("strips ANTHROPIC_API_KEY when the OAuth subscription preflight passes", async () => {
+  it("leaves both Anthropic credentials as given and says the API key is used", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "api-key");
     vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token");
-    preflightMock.mockResolvedValue({ usable: true });
-
-    await claude.run(makeRunCtx());
-
-    expect(preflightMock).toHaveBeenCalledWith({
-      token: "oauth-token",
-      model: "claude-opus-4-6",
-    });
-    const env = lastSpawnOptions().env ?? {};
-    expect("ANTHROPIC_API_KEY" in env).toBe(false);
-    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("oauth-token");
-  });
-
-  it("drops the OAuth token and keeps the API key when the preflight fails", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "api-key");
-    vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token");
-    preflightMock.mockResolvedValue({
-      usable: false,
-      reason: "weekly limit reached",
-    });
+    const info = vi.spyOn(log, "info");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
 
     await claude.run(makeRunCtx());
 
     const env = lastSpawnOptions().env ?? {};
-    expect("CLAUDE_CODE_OAUTH_TOKEN" in env).toBe(false);
     expect(env.ANTHROPIC_API_KEY).toBe("api-key");
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("oauth-token");
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("Claude Code uses the API key"));
+    // the subscription token is never sent anywhere by the Action itself
+    expect(JSON.stringify(fetchSpy.mock.calls)).not.toContain("oauth-token");
+    info.mockRestore();
+    fetchSpy.mockRestore();
   });
 
-  it("skips the preflight when no API key competes with the OAuth token", async () => {
+  it("passes a subscription token alone to Claude Code without a notice", async () => {
     vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token");
+    const info = vi.spyOn(log, "info");
 
     await claude.run(makeRunCtx());
 
-    expect(preflightMock).not.toHaveBeenCalled();
     expect(lastSpawnOptions().env?.CLAUDE_CODE_OAUTH_TOKEN).toBe("oauth-token");
+    expect(info).not.toHaveBeenCalledWith(expect.stringContaining("uses the API key"));
+    info.mockRestore();
   });
 
   it("installs managed settings via sudo when running in CI", async () => {
@@ -2328,7 +2310,6 @@ describe("claude.run", () => {
 
     await claude.run(makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }));
 
-    expect(preflightMock).not.toHaveBeenCalled();
     const env = lastSpawnOptions().env ?? {};
     expect(env.ANTHROPIC_API_KEY).toBe("api-key");
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("oauth-token");

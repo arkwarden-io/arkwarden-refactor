@@ -253,6 +253,17 @@ describe("terraform_emit_evidence (signing integration)", () => {
       expect(bundle.refactor.does_not_assert).toContain("+3 ~1 -0");
     });
 
+    it("names the change from the pinned mode when the run never called select_mode", async () => {
+      vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
+      const cwd = workspace();
+      const ctx = buildLocalContext({ cwd });
+      ctx.payload = { ...ctx.payload, mode: "UpdateDependencies" };
+      const tool = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
+      await tool.execute({ proposed_unproven: true });
+      const bundle = readFileSync(join(cwd, "compliance", "arkwarden-evidence.json"), "utf8");
+      expect(bundle).toContain("dependency version change");
+    });
+
     it("still says 'no terraform plan was run' for the credential-free b.4 path", async () => {
       vi.stubEnv("ARKWARDEN_SIGNING_KEY", "");
       const cwd = workspace();

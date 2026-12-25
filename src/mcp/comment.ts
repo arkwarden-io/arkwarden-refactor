@@ -7,6 +7,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { type } from "arktype";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
+import { runMode } from "#app/mcp/guardrails/paths";
 import { neutralizeEngineMarkers } from "#app/mcp/reviewMarkers";
 import { assertTargetInScope, isTargetInScope, scopedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -340,7 +341,7 @@ async function writeProgress(
   const issueNumber =
     scopedTarget(ctx) ??
     (lastRead !== undefined && isTargetInScope(ctx, lastRead) ? lastRead : undefined);
-  const isPlanMode = ctx.toolState.selectedMode === "Plan";
+  const isPlanMode = runMode(ctx) === "Plan";
   const apiCtx = { octokit: ctx.octokit, owner: ctx.repo.owner, repo: ctx.repo.name };
 
   // when editing existing plan: update the plan comment from tool state (set by select_mode)

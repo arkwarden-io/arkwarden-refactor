@@ -177,7 +177,10 @@ has), so try them on a test project before relying on them.
   `validate`, and the sandbox refuses root, so the job does what the gate does: it installs `sudo` and `iproute2`, gives the image's `node` user
   passwordless sudo, hands it the checkout, and runs both `akw` commands as `node`. The ID token
   file is chowned to `node` so the plan can read it. As root, Terraform does not run and the job
-  fails.
+  fails. The rule is
+  `NOPASSWD: ALL` in both job images: `akw`, and anything it starts outside the sandbox, can become
+  root in the job container. Commands inside the sandbox cannot (`no_new_privs`). A narrower rule
+  would not change that, because the sandbox starts through `sudo env`.
 - **`arkwarden-plan-verdict`**: no credential. It runs `akw plan-verdict --post --report-to gitlab
   --exit-code`. That refuses a bundle of any other commit than the merge request's head and a file
   that does not hash to the plan job's digest. It then posts one verdict thread and resolves the
@@ -214,6 +217,11 @@ as a project variable would therefore reach the merge request's Terraform, and a
 `AWS_ACCESS_KEY_ID` is used before the web identity token, so the plan would run with it instead
 of the read-only role. Scope such variables to the environment of the job that needs them, and
 keep static cloud keys out of the project.
+
+To name what Terraform gets instead, add `--env-allow` to the `akw plan-bundle` command, for
+example `--env-allow AWS_ROLE_ARN,AWS_WEB_IDENTITY_TOKEN_FILE,AWS_REGION` and each `TF_VAR_` name
+the configuration needs. Of the families above, only the named variables then reach Terraform. It
+is off by default, and needs a release after 0.2.16.
 
 `--allow-replace "<addresses>"` on the verdict command names the resources you accept being
 destroyed or replaced. On a `fail` verdict, or a pass that wants a person, the verdict job also adds

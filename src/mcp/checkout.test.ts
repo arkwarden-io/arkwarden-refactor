@@ -53,6 +53,18 @@ vi.mock("#app/host/writer", async (importOriginal) => {
       mocks.writer ?? actual.writerOf(target),
   };
 });
+// sees what the checkout records as the gate's base branch
+const prBase = vi.hoisted(() => vi.fn<(baseRef: string) => void>());
+vi.mock("#app/scan/index", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/scan/index")>();
+  return {
+    ...actual,
+    recordCheckedOutPrBase: (baseRef: string) => {
+      prBase(baseRef);
+      actual.recordCheckedOutPrBase(baseRef);
+    },
+  };
+});
 // neutralize backoff sleeps (utils/retry sleeps via node:timers/promises,
 // which vitest fake timers do not intercept) so retry-loop tests run instantly.
 vi.mock("node:timers/promises", async (importOriginal) => {
@@ -285,6 +297,11 @@ function branchDispatch(extra: Record<string, DollarResponse | DollarResponse[]>
   });
 }
 
+/** the git commands run so far, without the flags the engine adds to reads */
+function gitCalls(): string[] {
+  return mocks.$.mock.calls.map(([, args]) => args.join(" "));
+}
+
 describe("checkoutPrBranch", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -414,6 +431,52 @@ describe("checkoutPrBranch", () => {
       remoteBranch: "feature",
       localBranch: "pr-5",
     });
+    // the dispatch table only rejects calls it does not know: these must also have been made
+    expect(gitCalls()).toEqual(
+      expect.arrayContaining([
+        "remote add pr-5 https://github.com/fork/r.git",
+        "config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git",
+        "config branch.pr-5.pushRemote pr-5",
+        "config branch.pr-5.merge refs/heads/feature",
+      ]),
+    );
+    expect(gitCalls().filter((c) => c.startsWith("remote set-url"))).toEqual([]);
+  });
+
+  it("points a same-repository PR's push at origin and its head branch", async () => {
+    branchDispatch();
+    await checkoutPrBranch(makePr(), makeParams());
+    expect(gitCalls()).toEqual(
+      expect.arrayContaining([
+        "config branch.pr-5.pushRemote origin",
+        "config branch.pr-5.merge refs/heads/feature",
+      ]),
+    );
+    expect(gitCalls().filter((c) => c.startsWith("remote "))).toEqual([]);
+  });
+
+  it("records the PR's base as the branch the gate reads its settings from", async () => {
+    branchDispatch({ "git checkout -B release origin/release": "" });
+    await checkoutPrBranch(makePr({ baseRef: "release" }), makeParams());
+    expect(prBase).toHaveBeenCalledWith("release");
+  });
+
+  it("aborts when the PR is still open but its head moved since dispatch", async () => {
+    branchDispatch();
+    mocks.$gitFetchWithDeepen.mockImplementation(async (args: string[]) => {
+      if ((args[2] ?? "").startsWith("+pull/")) {
+        throw new Error("fatal: couldn't find remote ref pull/5/head");
+      }
+      return { stdout: "", stderr: "" };
+    });
+    const octokit = makeOctokit();
+    octokit.rest.pulls.get.mockResolvedValue({
+      data: { state: "open", head: { sha: "another0000000" } },
+    });
+    await expect(checkoutPrBranch(makePr(), makeParams({ octokit }))).rejects.toThrow(
+      /no longer in the state it was at dispatch/,
+    );
+    expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(2);
   });
 
   describe("a dependency installation in progress", () => {
@@ -487,6 +550,7 @@ describe("checkoutPrBranch", () => {
     await expect(
       checkoutPrBranch(makePr({ headRepoFullName: "fork/r" }), makeParams()),
     ).resolves.toBeDefined();
+    expect(gitCalls()).toContain("remote set-url pr-5 https://github.com/fork/r.git");
   });
 
   it("sweeps stale git lock files but leaves fresh ones alone", async () => {
@@ -998,6 +1062,32 @@ describe("checkout_pr tool", () => {
     expect(result.isError).toBe(true);
   });
 
+  it.each([
+    ["the PR's own branch again", { kind: "branch", name: "main" }, "pr-5"],
+    ["the detached commit the run started on", { kind: "detached", sha: "fedcba98" }, undefined],
+  ] as const)("allows a checkout from %s", async (_name, initialHead, branch) => {
+    toolDispatch({
+      "git symbolic-ref --short HEAD":
+        branch ??
+        (() => {
+          throw new Error("fatal: ref HEAD is not a symbolic ref");
+        }),
+      // detached: the first read is the HEAD probe
+      "git rev-parse HEAD": branch ? [BASE_SHA, HEAD_SHA] : ["fedcba98", BASE_SHA, HEAD_SHA],
+    });
+    const { ctx } = makeToolCtx({ initialHead });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBeUndefined();
+  });
+
+  it("blocks checkout from a branch when the run started detached", async () => {
+    dispatch({ "git status --porcelain": "", "git symbolic-ref --short HEAD": "pr-9" });
+    const { ctx } = makeToolCtx({ initialHead: { kind: "detached", sha: "fedcba98" } });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("cannot checkout PR #5 from branch `pr-9`");
+  });
+
   it("marks the run when the PR it returns was written by somebody without write access", async () => {
     toolDispatch({ "git symbolic-ref --short HEAD": "main" });
     const { ctx, toolState } = makeToolCtx({
@@ -1047,6 +1137,11 @@ describe("checkout_pr tool", () => {
     expect(text).toContain("pr-5");
     expect(toolState.issueNumber).toBe(5);
     expect(toolState.commentableLinesPullNumber).toBe(5);
+    // the run is now bound to this PR, with the lines a comment may anchor to
+    expect(toolState.boundPullNumber).toBe(5);
+    expect([...(toolState.commentableLinesByFile as Map<string, unknown>).keys()]).toEqual([
+      "src/a.ts",
+    ]);
 
     // the formatted diff landed on disk at the path named in the response
     const diffPathMatch = text.match(/pr-5-[0-9a-z]+\.diff/);

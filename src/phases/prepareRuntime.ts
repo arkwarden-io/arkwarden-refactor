@@ -72,8 +72,8 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
 
   // apply caller-supplied env overrides — JSON object forwarded as the
   // UNSAFE_OVERRIDES env var (NOT a `with:` input). gated by `actions:write`
-  // on the repo and refuses integrity-critical names; see utils/overrides.ts
-  // for the deny-list, its threat model and its usage.
+  // on the repo and sets only the names on the allow-list in
+  // utils/config/overrides.ts, which has its threat model and its usage.
   // the `unsafe` prefix is intentional: GH echoes the env-block value in the
   // step-header log, so the raw JSON is visible to anyone with `actions:read`.
   const overridesRaw = actionEnv.UNSAFE_OVERRIDES ?? "";
@@ -84,7 +84,8 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
     }
     if (result.denied.length > 0) {
       log.warning(
-        `» refused to override ${result.denied.length} protected env var(s): ${result.denied.join(", ")}`,
+        `» refused to override ${result.denied.length} env var(s): ${result.denied.join(", ")}. ` +
+          "unsafe_overrides sets only provider credentials, model settings, API_URL, LOG_LEVEL, TF_LOG and TF_VAR_*",
       );
     }
   }

@@ -132,8 +132,8 @@ describe("release.yml provenance chain", () => {
     // Any step of a job holding `id-token: write` can read the OIDC request variables, so a
     // compromised dependency lifecycle script or build tool in that job could mint a token
     // carrying the repo, workflow and npm-environment claims. Install, build, SBOM and
-    // signing therefore live in `build` (read-only), and `publish` only verifies, attests
-    // and publishes what `build` handed over.
+    // the SBOM therefore live in `build` (read-only), and `publish` only verifies, attests
+    // and publishes what was handed over.
     const jobNames = [...executableLines.matchAll(/\n {2}([a-z][a-z-]*):\n/g)].map(
       (m) => m[1] ?? "",
     );
@@ -152,9 +152,33 @@ describe("release.yml provenance chain", () => {
     expect(build).toMatch(/npm pack --ignore-scripts/);
   });
 
+  it("keeps the signing key out of every job that installs or builds", () => {
+    // A dependency's install script or a build tool can read anything its job is handed.
+    const holders = [...executableLines.matchAll(/\n {2}([a-z][a-z-]*):\n/g)]
+      .map((m) => m[1] ?? "")
+      .filter((name) => job(name).includes(`secrets.${ENV_PREFIX}SIGNING_KEY`));
+    expect(holders).toEqual(["sign"]);
+    const sign = job("sign");
+    expect(sign).not.toMatch(/pnpm|npm[ \t]|cache:[ \t]*["']?pnpm|id-token|attestations|: write/);
+    expect(sign.match(/^\s+(?:- )?run:.*node .*$/gm)?.map((l) => l.trim())).toEqual([
+      "run: node scripts/sign-sbom.ts",
+    ]);
+    // The script beside the key is main's own, not one a dispatched tag brings.
+    expect(sign).not.toMatch(/^\s+ref:/m);
+    expect(sign).toContain("needs.build.outputs.sums_sha256");
+    expect(sign).toContain("sha256sum --check --strict SHA256SUMS");
+  });
+
+  it("signs with a script that needs no installed package", () => {
+    const script = readFileSync(join(repoRoot, "scripts", "sign-sbom.ts"), "utf8");
+    const imports = [...script.matchAll(/(?:from|import\()\s*"([^"]+)"/g)].map((m) => m[1] ?? "");
+    expect(imports.length).toBeGreaterThan(0);
+    for (const specifier of imports) expect(specifier).toMatch(/^node:/);
+  });
+
   it("publishes the checksummed tarball build handed over, not a rebuild", () => {
     const publish = job("publish");
-    expect(publish).toContain("needs.build.outputs.sums_sha256");
+    expect(publish).toContain("needs.sign.outputs.sums_sha256");
     expect(publish).toContain("sha256sum --check --strict SHA256SUMS");
     expect(publish).toMatch(/npm publish "\$TARBALL"/);
     expect(publish).not.toMatch(/npm publish --/);
@@ -200,8 +224,8 @@ describe("release.yml provenance chain", () => {
     // `sign:sbom` aborts when the signing key is unset (--allow-unsigned is the
     // local-only escape hatch); the workflow must not pass that flag. This one
     // is NOT visibility-gated: it is the verification path while private.
-    expect(workflow).toMatch(/pnpm run sign:sbom/);
-    expect(workflow).not.toMatch(/sign:sbom[^\n]*--allow-unsigned/);
+    expect(workflow).toMatch(/node scripts\/sign-sbom\.ts/);
+    expect(workflow).not.toMatch(/sign-sbom[^\n]*--allow-unsigned/);
     expect(workflow).toMatch(new RegExp(`${ENV_PREFIX}SIGNING_KEY:\\s*\\$\\{\\{\\s*secrets\\.`));
   });
 

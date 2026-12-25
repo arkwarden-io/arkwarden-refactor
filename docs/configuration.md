@@ -222,6 +222,14 @@ read-only modes, so text it reads cannot talk it into an unguarded push. To use 
 such a trigger, pin it with the `mode` input; a comment, a review, an assignment or a manual
 dispatch by a person is offered every mode.
 
+## `push` in the modes without guardrails
+
+Build, Fix, Task, ResolveConflicts, AddressReviews and custom modes are outside the path and branch
+guardrails, pinned or not. With `push: enabled`, such a run can push branches that are not the
+engine's own (the default branch included) and can push tags. With `push: restricted`, the default,
+it pushes only a `remediate/…`, `remediate-refactor/…` or `arkwarden/…` branch, the branch of the
+pull request it checked out, or a branch it already pushed, and it pushes no tags.
+
 ## Subagent limits
 
 On the Claude Code harness the orchestrator can delegate to parallel subagents, and how many it

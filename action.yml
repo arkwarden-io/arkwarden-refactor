@@ -244,9 +244,8 @@ outputs:
 runs:
   using: "node24"
   main: "src/entry.ts"
-  # Always-run post step persists best-effort state that must survive
-  # cancellation, timeouts, and unhandled errors in the main step. Today's
-  # only consumer: Codex auth.json refresh write-back.
+  # Always-run post step: closes the run's activity trail, revokes its Cloud token and
+  # cleans up, also after cancellation, timeouts and unhandled errors in the main step.
   post: "src/entryPost.ts"
   post-if: "always()"
 

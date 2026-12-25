@@ -35,7 +35,6 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { getModelEnvVars } from "@arkwarden/models/catalog";
 import { log } from "#app/utils/cli";
-import { DENIED_OVERRIDE_NAMES } from "#app/utils/config/overrides";
 import { envWithout, runnerEnv } from "#app/utils/processEnv";
 
 /**
@@ -45,8 +44,7 @@ import { envWithout, runnerEnv } from "#app/utils/processEnv";
  *
  * `ANTHROPIC_AUTH_TOKEN` (the gateway variable) is kept out of the catalog's
  * `anthropic.envVars` entirely. `CLAUDE_CODE_OAUTH_TOKEN` is in it, because the
- * Cloud's paste affordances and the subscription preflight read
- * `getModelEnvVars` — so it is subtracted here instead, via `getOpenCodeEnvVars`
+ * Cloud's paste affordances read `getModelEnvVars` — so it is subtracted here instead, via `getOpenCodeEnvVars`
  * at every opencode-facing gate. Left in, it let `autoSelectModel` pin a Claude
  * model on a subscription-only account and hand it to opencode, which died with
  * `Model not found` before the first turn.
@@ -63,6 +61,40 @@ export const CLAUDE_CODE_ONLY_CREDENTIALS = ["ANTHROPIC_AUTH_TOKEN", "CLAUDE_COD
 export function getOpenCodeEnvVars(model: string): string[] {
   return getModelEnvVars(model).filter((v) => !CLAUDE_CODE_ONLY_CREDENTIALS.includes(v));
 }
+
+/** What `opencode models` is not given: the engine's own tokens and the runner's control names. */
+const WITHHELD_FROM_MODEL_LISTING = [
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "ACTIONS_RUNTIME_TOKEN",
+  "ACTIONS_RUNTIME_URL",
+  "ACTIONS_ID_TOKEN_REQUEST_URL",
+  "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+  "ACTIONS_CACHE_URL",
+  "ARKWARDEN_API_SECRET",
+  "VERCEL_AUTOMATION_BYPASS_SECRET",
+  "API_ALLOWED_HOSTS",
+  "ARKWARDEN_MODEL_PROXY_ALLOWED_HOSTS",
+  "GITHUB_OIDC_AUDIENCE",
+  "NPM_REGISTRY",
+  "GITHUB_REPOSITORY",
+  "GITHUB_APP_ID",
+  "GITHUB_PRIVATE_KEY",
+  "ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS",
+  "PATH",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "BASH_ENV",
+  "GITHUB_ENV",
+  "GITHUB_PATH",
+  "GITHUB_STATE",
+  "GITHUB_OUTPUT",
+  "CI",
+  "TF_BUILD",
+  "TF_PLUGIN_CACHE_DIR",
+];
 
 let baseline: Set<string> | undefined;
 let authorized: Set<string> | undefined;
@@ -87,7 +119,7 @@ function readModels(cliPath: string): Set<string> {
       encoding: "utf-8",
       timeout: 30_000,
       cwd: scratch,
-      env: { ...envWithout([...DENIED_OVERRIDE_NAMES]), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
+      env: { ...envWithout(WITHHELD_FROM_MODEL_LISTING), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
   } finally {

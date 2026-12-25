@@ -182,6 +182,8 @@ arkwarden-plan:
     # AWS provider assumes the role with the job's ID token, from a file outside the checkout
     # (plan-bundle passes Terraform only the AWS_*, ARM_*, ... variables). The file is the `node`
     # user's, so the plan can read it. As root, Terraform does not run and the job fails.
+    # To pass Terraform only named variables, add (a release after 0.2.16):
+    #   --env-allow AWS_ROLE_ARN,AWS_WEB_IDENTITY_TOKEN_FILE,AWS_REGION
     - |
       set -euo pipefail
       export AWS_WEB_IDENTITY_TOKEN_FILE="$(mktemp)"

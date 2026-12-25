@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   isBackendConfigPath,
   pathProblems,
+  preflightFlags,
   preflightProblems,
   type TfFile,
 } from "#app/mcp/terraform/planPreflight";
@@ -716,5 +717,58 @@ describe("preflightProblems — a .tofu file shadows the .tf file of the same st
   it("does not report the same problem once per engine", () => {
     const got = problems([...BASE, f("e.tf", 'data "external" "p" {\n  program = ["sh"]\n}\n')]);
     expect(got).toHaveLength(1);
+  });
+});
+
+describe("preflightFlags", () => {
+  const flags = (head: TfFile[], base: TfFile[] = BASE) => preflightFlags(base, head);
+  const http = 'data "http" "ip" {\n  url = "https://one.example"\n}\n';
+
+  it('flags a new or changed data "http" without refusing it or printing its URL', () => {
+    const base = [...BASE, f("http.tf", 'provider "http" {}\n')];
+    const head = [...base, f("probe.tf", http)];
+    expect(problems(head, base)).toEqual([]);
+    expect(flags(head, base)).toEqual([expect.stringContaining('probe.tf: data "http" "ip"')]);
+    expect(flags(head, base).join()).not.toContain("one.example");
+    expect(flags(head, head)).toEqual([]);
+    const changed = [...base, f("probe.tf", http.replace("one", "two"))];
+    expect(flags(changed, head)).toHaveLength(1);
+  });
+
+  it.each([
+    ["an endpoints block", '  endpoints {\n    sts = "https://x.example"\n  }\n', "endpoints"],
+    [
+      "a dynamic endpoints block",
+      '  dynamic "endpoints" {\n    for_each = [1]\n    content {\n      sts = "x"\n    }\n  }\n',
+      "endpoints",
+    ],
+    ["a proxy", '  https_proxy = "http://x.example"\n', "https_proxy"],
+    ["a CA bundle", '  custom_ca_bundle = "ca.pem"\n', "custom_ca_bundle"],
+    ["disabled TLS checks", "  insecure = true\n", "insecure"],
+  ])("flags %s added to a provider", (_name, body, setting) => {
+    const head = [...BASE, f("p.tf", `provider "aws" {\n  alias = "a"\n${body}}\n`)];
+    expect(problems(head)).toEqual([]);
+    expect(flags(head)).toEqual([
+      expect.stringContaining(`p.tf: provider "aws" adds or changes ${setting};`),
+    ]);
+    expect(flags(head, head)).toEqual([]);
+  });
+
+  it("flags the same settings in JSON syntax", () => {
+    const head = [
+      ...BASE,
+      f("p.tf.json", '{"provider":{"aws":{"alias":"a","endpoints":{"sts":"x"}}}}'),
+      f("h.tf.json", '{"data":{"http":{"ip":{"url":"x"}}}}'),
+    ];
+    expect(flags(head).join("\n")).toContain("adds or changes endpoints;");
+    expect(flags(head).join("\n")).toContain('data "http" "ip"');
+  });
+
+  it("leaves an ordinary provider setting alone", () => {
+    const head = [
+      ...BASE,
+      f("p.tf", 'provider "aws" {\n  alias = "a"\n  region = "eu-west-2"\n}\n'),
+    ];
+    expect(flags(head)).toEqual([]);
   });
 });

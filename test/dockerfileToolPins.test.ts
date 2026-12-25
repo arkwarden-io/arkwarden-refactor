@@ -153,6 +153,9 @@ describe("setup-terraform and setup-tflint in the shipped templates", () => {
   // a SHA-pinned action still installs floating-latest unless the tool version is pinned too
   const templates = [
     "README.md",
+    ...readdirSync(join(repoRoot, "docs", "i18n"))
+      .filter((name) => name.startsWith("README."))
+      .map((name) => `docs/i18n/${name}`),
     ...["examples", "examples/workflows"].flatMap((dir) =>
       readdirSync(join(repoRoot, dir))
         .filter((name) => name.endsWith(".yml"))
@@ -192,6 +195,20 @@ describe("setup-terraform and setup-tflint in the shipped templates", () => {
       }
     }
     expect(seen).toBeGreaterThan(20);
+  });
+});
+
+describe("the terraform download in the GitLab and Azure DevOps templates", () => {
+  // no setup action there: the template downloads the zip itself and checks its sha256
+  it.each([
+    "examples/gitlab-ci/findings-gate.gitlab-ci.yml",
+    "examples/azure-pipelines/findings-gate.yml",
+  ])("%s pins the Dockerfile's terraform and its amd64 sha256", (file) => {
+    const text = read(file);
+    const all = (name: string) =>
+      [...text.matchAll(new RegExp(`^\\s+${name}: "([^"]+)"`, "gm"))].map((m) => m[1]);
+    expect(new Set(all("TERRAFORM_VERSION"))).toEqual(new Set([TF]));
+    expect(new Set(all("TERRAFORM_SHA256"))).toEqual(new Set([dockerArg("TF_SHA256_AMD64")]));
   });
 });
 

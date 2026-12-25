@@ -45,6 +45,12 @@ export function wireId(value: string | null | undefined, max: number): string | 
   return value;
 }
 
+/** What tells a finding on an unmanaged resource from the next one of its check. With neither id
+ *  usable there is nothing, and the report leaves the finding out. */
+export function unmanagedBasis(u: { uid?: string | null; resource_uid?: string | null }) {
+  return wireId(u.uid, UID_CAP) ?? wireId(u.resource_uid, RESOURCE_UID_CAP);
+}
+
 /** The `uid`, `resource_uid` and `import_outcome` keys of a ref, each only when it has a valid value. */
 export function cloudRefFields(ref: CloudRef | undefined) {
   if (!ref) return {};
@@ -86,8 +92,7 @@ export function cloudOnlyFindings(cloud: ScanSession["cloudFindings"]): CloudOnl
   for (const u of cloud.unmanaged) {
     const uid = wireId(u.uid, UID_CAP);
     const resource = wireId(u.resource_uid, RESOURCE_UID_CAP);
-    // With neither id there is nothing to tell this finding from the next one of its check.
-    const basis = uid ?? resource;
+    const basis = unmanagedBasis(u);
     if (!basis) continue;
     const id = sha1(`unmanaged|${u.rule}|${basis}`);
     if (seen.has(id)) continue;

@@ -130,6 +130,14 @@ describe("handleAgentResult — the agent succeeded and wrote", () => {
     });
   }
 
+  it("treats a silent exit in a pinned review that never called select_mode as success", async () => {
+    const { selectedMode: _, ...pinnedOnly } = NEEDS_SALVAGE;
+    const ctx = makeCtx({ output: "nothing to review" }, pinnedOnly);
+    ctx.toolContext = { ...ctx.toolContext, payload: { mode: "IncrementalReview" } } as ToolContext;
+    expect((await handleAgentResult(ctx)).success).toBe(true);
+    expect(reportProgress).not.toHaveBeenCalled();
+  });
+
   it("does not salvage on a silent trigger (there is no one waiting on a comment)", async () => {
     const out = await handleAgentResult(makeCtx({ output: "x" }, NEEDS_SALVAGE, true));
     expect(out.success).toBe(true);

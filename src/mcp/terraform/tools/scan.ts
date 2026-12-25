@@ -5,6 +5,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import { incompleteSources } from "#app/mcp/terraform/incompleteSources";
 import { EMPTY_NOISE_PROFILE, explainNoiseAdjustment } from "#app/mcp/terraform/noiseProfile";
 import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -15,9 +16,11 @@ import {
   changedTerraformFiles,
   classifyRefusal,
   clusterByLocation,
+  detectIacLanguages,
   docUrlsForGroup,
   findReintroduced,
   inChangedFiles,
+  isTerraformFile,
   lineageResolver,
   loadBaseline,
   loadResolvedLedger,
@@ -25,6 +28,7 @@ import {
   type PreventiveControl,
   preventiveControlFor,
   repoFileReader,
+  resolveLanguageScope,
   resolveModuleCredentialEnv,
   resolveToolSelection,
   ruleDocUrl,
@@ -177,7 +181,19 @@ export async function runScan(
   );
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
-  recordScanConcerns(scanSessionOf(ctx.toolState), result.annotated);
+  recordScanConcerns(
+    scanSessionOf(ctx.toolState),
+    result.annotated,
+    incompleteSources({
+      outcomes,
+      cwd,
+      minRank,
+      scoped: changed !== null,
+      // this scan is Terraform-only: an assess run of the same tree reports more
+      languages: resolveLanguageScope("terraform", detectIacLanguages(cwd)),
+      keeps: (c) => isTerraformFile(c.location.file),
+    }),
+  );
   // a full-workspace scan with a scanner that ran: what the combined verb's pure-refactor exemption rests on
   if (changed === null && outcomes.some((o) => o.ran))
     scanSessionOf(ctx.toolState).fullScanRan = true;

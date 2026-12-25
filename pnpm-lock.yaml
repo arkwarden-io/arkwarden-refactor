@@ -53,8 +53,8 @@ importers:
         specifier: ^0.2.12
         version: 0.2.12
       '@arkwarden/report-contract':
-        specifier: ^0.2.7
-        version: 0.2.7
+        specifier: ^0.2.8
+        version: 0.2.8
       '@arkwarden/sandbox':
         specifier: ^0.3.6
         version: 0.3.7
@@ -292,8 +292,8 @@ packages:
     resolution: {integrity: sha512-2h+xXOZ8Qv/grJQKX8BrEeo4RBk8w1c7h7XCjuOMxn5dI6YVVA5DaArvoJrubXDZjvRcUSUqhQthMA87LbSusg==}
     engines: {node: '>=24'}
 
-  '@arkwarden/report-contract@0.2.7':
-    resolution: {integrity: sha512-jVl6se5SeSgmI1GiLXgksB/t8SxyK+UFUH40zZtqxSmpo2V/95W3XSItwaggNMPQBuF+Z6Qp3RSywP68gVosnw==}
+  '@arkwarden/report-contract@0.2.8':
+    resolution: {integrity: sha512-g7FRQi9NZSIDPzu0B5YPlMybz/xBKK4/w/CkuN4qX991CEBCXFqB4/4HUMqzEO2AgKIs0IpF9PWvtIVGs+hriw==}
     engines: {node: '>=24'}
 
   '@arkwarden/sandbox@0.3.7':
@@ -3192,9 +3192,9 @@ snapshots:
   '@arkwarden/policy-spec@0.2.12':
     dependencies:
       '@arkwarden/crosswalk': 0.2.7
-      '@arkwarden/report-contract': 0.2.7
+      '@arkwarden/report-contract': 0.2.8
 
-  '@arkwarden/report-contract@0.2.7': {}
+  '@arkwarden/report-contract@0.2.8': {}
 
   '@arkwarden/sandbox@0.3.7':
     dependencies:
@@ -3206,7 +3206,7 @@ snapshots:
       '@arkwarden/attest': 0.3.5
       '@arkwarden/core': 0.3.5
       '@arkwarden/nomenclature': 0.1.8
-      '@arkwarden/report-contract': 0.2.7
+      '@arkwarden/report-contract': 0.2.8
       '@arkwarden/sandbox': 0.3.7
       arg: 5.0.2
       arktype: 2.2.10

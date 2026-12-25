@@ -37,9 +37,9 @@ function configuredAllowedHosts(): string[] {
     .filter(Boolean);
 }
 
-// The ArkWarden JWT (apiToken) and codex write-back secret travel as
+// The ArkWarden JWT (apiToken) travels as
 // `Authorization: Bearer` to this host. Pin it to a known allowlist so a
-// misconfigured/hostile `API_URL` can't redirect those bearer credentials to
+// misconfigured/hostile `API_URL` can't redirect that bearer credential to
 // an attacker-controlled host (https alone is not enough — it must be the right
 // host). localhost stays exempt for local dev; self-hosted deployments add their
 // exact host via `API_ALLOWED_HOSTS`.

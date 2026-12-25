@@ -2,9 +2,10 @@ import { type } from "arktype";
 import { countedScorecard, renderAssessmentMarkdown, runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { incompleteSources } from "#app/mcp/terraform/incompleteSources";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import { SEVERITY_SCHEMA, type Severity } from "#app/scan/index";
+import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import {
   COUNTS_ONLY_NOTE,
@@ -54,7 +55,16 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       // so finalizeSuccessRun's emitFindingsOutputs + reportToCloud fire — assess IS
       // the report path, but lastScanConcerns was only ever set by terraform_scan
       // (Remediate), so Cloud reporting silently no-opped in Assess.
-      recordScanConcerns(scanSessionOf(ctx.toolState), concerns);
+      recordScanConcerns(
+        scanSessionOf(ctx.toolState),
+        concerns,
+        incompleteSources({
+          outcomes,
+          cwd,
+          minRank: SEVERITY_RANK[threshold],
+          languages: languageScope,
+        }),
+      );
       // On a public repository the report the agent posts counts findings without naming them,
       // and the scorecard it is handed names none either (`details`). The concern set above,
       // which feeds the outputs, the SARIF and the Cloud report, is the full one.

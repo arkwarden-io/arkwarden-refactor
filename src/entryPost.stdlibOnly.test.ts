@@ -92,7 +92,7 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
     expect(result.violations, JSON.stringify(result.violations, null, 2)).toEqual([]);
   });
 
-  it("walks the full transitive graph (entryPost + writeback + brand + 3 utils)", () => {
+  it("walks the full transitive graph (entryPost + brand + utils)", () => {
     const result = walk(ENTRY_FILE);
     expect(result.visited.size).toBeGreaterThanOrEqual(6);
   });
@@ -100,7 +100,6 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
   it("matches the modules entryPost actually imports today", () => {
     const direct = extractImports(ENTRY_FILE).sort();
     expect(direct).toEqual([
-      "#app/utils/agent/codexWriteback",
       "#app/utils/cloud/runTerminalStatus",
       "#app/utils/cloud/runTokenRevoke",
       "#app/utils/github/ghaCore",
@@ -109,16 +108,15 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
     ]);
   });
 
-  it("still reaches the write-back's own imports — the invariant is transitive", () => {
+  it("still reaches the jobs' own imports — the invariant is transitive", () => {
     // entryPost.ts delegating its work does not narrow the rule: the hook still
-    // loads whatever `codexWriteback` pulls in, so the walk above must be what
+    // loads whatever its jobs pull in, so the walk above must be what
     // enforces this, not the (now tiny) direct-import list.
     const result = walk(ENTRY_FILE);
     const visited = [...result.visited].map((f) => f.replace(/\\/g, "/"));
     for (const mod of [
-      "src/utils/agent/codexWriteback.ts",
       "src/utils/cloud/cloudFetchCore.ts",
-      "src/utils/agent/codexRefreshDetect.ts",
+      "src/utils/setup/stateGuard.ts",
       "src/brand.ts",
     ]) {
       expect(

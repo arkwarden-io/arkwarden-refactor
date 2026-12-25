@@ -12,9 +12,11 @@ run-name: "Release · ${{ github.ref_name }}"
 #                        release_created=true.
 #   2. verify          — only on a real release. Asserts the tag matches
 #                        package.json; the tests run on the PRs (test.yml).
-#   3. publish         — only after verify is green. Split in two jobs: `build`
-#                        (install, build, SBOM, sign, pack; read-only token) hands
-#                        the tarball over as a checksummed artifact to `publish`
+#   3. publish         — only after verify is green. Split in three jobs: `build`
+#                        (install, build, SBOM, pack; read-only token) hands the
+#                        tarball over as a checksummed artifact to `sign` (no
+#                        install; the only job with the signing key), which signs the
+#                        SBOM and hands everything to `publish`
 #                        (no install, no build; the only job with OIDC), which
 #                        attests provenance, publishes to npm via OIDC
 #                        trusted publishing (no npm token; see the SECURITY note
@@ -163,14 +165,14 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   # BUILD. Everything that runs third-party code (dependency install scripts, the
-  # esbuild bundle, the SBOM generator and the SBOM signer) lives HERE, in a job
-  # with read-only token scopes and no `npm` environment. Any step of a job holding
+  # esbuild bundle and the SBOM generator) lives HERE, in a job with no secret,
+  # read-only token scopes and no `npm` environment. Any step of a job holding
   # `id-token: write` can read the OIDC request variables and mint a token that
   # carries this repo, this workflow and the npm environment, so a compromised
-  # dependency must never share a job with that permission. The job hands the
-  # tarball and the release assets to `publish` as one artifact, and the sha256 of
-  # their checksum manifest through a job OUTPUT, a channel the artifact store
-  # does not control, so a tampered artifact fails the check in `publish`.
+  # dependency must never share a job with that permission, or with the signing
+  # key. The job hands the tarball and the SBOM to `sign` as one artifact, and the
+  # sha256 of their checksum manifest through a job OUTPUT, a channel the artifact
+  # store does not control, so a tampered artifact fails the check in `sign`.
   build:
     needs: [release-please, verify]
     if: >-
@@ -183,7 +185,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # sha256 of release-out/SHA256SUMS, which lists the tarball and every asset.
+      # sha256 of release-out/SHA256SUMS, which lists the tarball and the SBOM.
       sums_sha256: ${{ steps.pack.outputs.sums_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -206,18 +208,6 @@ jobs:
       # deterministic generator). Shipped as a release asset + provenance-attested
       # by `publish`, the companion to the customer-facing VEX the action emits.
       - run: pnpm run sbom
-      # Ed25519-sign the SBOM so a consumer can verify the inventory offline with
-      # only the public key. Writes the detached arkwarden.cdx.json.sig plus a
-      # .sig.json carrying the public key + sha256 fingerprint. Fail-closed: a
-      # release with ARKWARDEN_SIGNING_KEY unset aborts here rather than ship an
-      # unsigned SBOM (pass --allow-unsigned locally to skip). npm provenance
-      # still attests the build; this adds the key-based signature on top. The
-      # key is a signing key only: it cannot publish, and this job holds no
-      # OIDC or write capability.
-      - name: Sign the SBOM
-        run: pnpm run sign:sbom
-        env:
-          ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
       # `--ignore-scripts`: pack must not run a lifecycle script of its own. The
       # tarball is the exact artefact `publish` ships, so nothing is rebuilt after
       # this point.
@@ -227,10 +217,83 @@ jobs:
           set -euo pipefail
           mkdir release-out
           npm pack --ignore-scripts --pack-destination release-out
-          cp arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json release-out/
+          cp arkwarden.cdx.json release-out/
           cd release-out
           tarballs=(*.tgz)
           [ "${#tarballs[@]}" = "1" ] || { echo "expected exactly one tarball"; exit 1; }
+          sha256sum -- *.tgz arkwarden.cdx.json > SHA256SUMS
+          cat SHA256SUMS
+          echo "sums_sha256=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-unsigned
+          path: release-out/
+          if-no-files-found: error
+          retention-days: 7
+
+  # SIGN. The one job that reads ARKWARDEN_SIGNING_KEY, so it installs and builds
+  # NOTHING: no dependency's install script ever shares a runner with the key. It
+  # runs one script from this workflow's commit, which imports Node's own modules only
+  # (test/releaseProvenance.test.ts asserts both). Read-only token, no environment.
+  sign:
+    needs: [release-please, verify, build]
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        needs.release-please.outputs.release_created == 'true' ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      # sha256 of release-out/SHA256SUMS, which lists the tarball and every asset.
+      sums_sha256: ${{ steps.sums.outputs.sums_sha256 }}
+    steps:
+      # This workflow's own commit on main, never a tag or an input: only reviewed code
+      # runs beside the key. What it signs comes from `build`, checked below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-unsigned
+          path: release-out
+      - name: Verify the handed-over files against the build's checksums
+        env:
+          EXPECTED_SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        run: |
+          set -euo pipefail
+          cd release-out
+          [ -n "$EXPECTED_SUMS_SHA256" ] || { echo "build published no checksum"; exit 1; }
+          [ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_SUMS_SHA256" ] \
+            || { echo "SHA256SUMS does not match the build job's checksum"; exit 1; }
+          sha256sum --check --strict SHA256SUMS
+          files=(*)
+          [ "${#files[@]}" = "3" ] || { echo "unexpected files in the artifact: ${files[*]}"; exit 1; }
+          cp arkwarden.cdx.json ..
+      # Ed25519-sign the SBOM so a consumer can verify the inventory offline with
+      # only the public key. Writes the detached arkwarden.cdx.json.sig plus a
+      # .sig.json carrying the public key + sha256 fingerprint. Fail-closed: a
+      # release with ARKWARDEN_SIGNING_KEY unset aborts here rather than ship an
+      # unsigned SBOM (pass --allow-unsigned locally to skip). npm provenance
+      # still attests the build; this adds the key-based signature on top. The
+      # key is a signing key only: it cannot publish, and this job holds no
+      # OIDC or write capability.
+      - name: Sign the SBOM
+        run: node scripts/sign-sbom.ts
+        env:
+          ARKWARDEN_SIGNING_KEY: ${{ secrets.ARKWARDEN_SIGNING_KEY }}
+      - name: Checksum everything handed to publish
+        id: sums
+        run: |
+          set -euo pipefail
+          cp arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json release-out/
+          cd release-out
           sha256sum -- *.tgz arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json > SHA256SUMS
           cat SHA256SUMS
           echo "sums_sha256=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -243,10 +306,10 @@ jobs:
 
   # PUBLISH. Holds the npm OIDC and attestation capability, so it runs NO
   # dependency install, NO build and NO repository code: it checks the checksums
-  # of what `build` handed over, attests those exact bytes and publishes that exact
+  # of what `sign` handed over, attests those exact bytes and publishes that exact
   # tarball. Keep it that way (test/releaseProvenance.test.ts asserts it).
   publish:
-    needs: [release-please, verify, build]
+    needs: [release-please, verify, sign]
     # Redundant with the skip that propagates from `verify`, but stated so the
     # gate survives anyone later adding an `always()`-flavoured condition here.
     # Main only: the recovery dispatch also has to be run from main.
@@ -268,19 +331,19 @@ jobs:
         with:
           name: release-out
           path: release-out
-      # The artifact store is not trusted to be what `build` uploaded: the manifest
-      # must hash to the value `build` published as a job output, every listed file
+      # The artifact store is not trusted to be what `sign` uploaded: the manifest
+      # must hash to the value `sign` published as a job output, every listed file
       # must match it, and nothing may sit beside the listed files.
       - name: Verify the handed-over files against the build's checksums
         id: files
         env:
-          EXPECTED_SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+          EXPECTED_SUMS_SHA256: ${{ needs.sign.outputs.sums_sha256 }}
         run: |
           set -euo pipefail
           cd release-out
-          [ -n "$EXPECTED_SUMS_SHA256" ] || { echo "build published no checksum"; exit 1; }
+          [ -n "$EXPECTED_SUMS_SHA256" ] || { echo "sign published no checksum"; exit 1; }
           [ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_SUMS_SHA256" ] \
-            || { echo "SHA256SUMS does not match the build job's checksum"; exit 1; }
+            || { echo "SHA256SUMS does not match the sign job's checksum"; exit 1; }
           sha256sum --check --strict SHA256SUMS
           files=(*)
           [ "${#files[@]}" = "5" ] || { echo "unexpected files in the artifact: ${files[*]}"; exit 1; }
@@ -319,7 +382,7 @@ jobs:
       # internal repo needs Enterprise Cloud), so this step is gated on visibility.
       # If the repo is ever made private it is skipped rather than failing every
       # release, and it switches itself back on when the repo is public again.
-      # What is NOT lost either way: `pnpm run sign:sbom` in `build` still produces
+      # What is NOT lost either way: `scripts/sign-sbom.ts` in `sign` still produces
       # the Ed25519 detached signature, so the dependency inventory stays
       # offline-verifiable from the public key. Only the sigstore attestation goes.
       - if: github.event.repository.visibility == 'public'

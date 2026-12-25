@@ -1,17 +1,10 @@
 // Codex-to-OpenCode auth bridging for the action runtime.
 //
 // `CODEX_AUTH_JSON` (a Codex CLI `auth.json` blob) is read from the environment
-// — supplied directly as a GitHub Actions secret or workflow `env:` value. The
-// hosted per-org secret store + `dbSecrets` delivery + server-side rotation
-// (`maybeRotateCodexSecret`) were removed with the rest of the managed backend,
-// so the standalone fork reads the env value verbatim.
-//
-// Caveat (GH Actions secrets are immutable at runtime): the OAuth refresh chain
-// rotates on use, so a token stashed as a static secret expires on its first
-// refresh (~1h). Codex auth is therefore best for short runs; longer runs rely
-// on OpenCode's in-process CodexAuthPlugin to refresh mid-run. `entryPost.ts`
-// still detects a mid-run rotation, but its hosted write-back is now a no-op
-// without a backend to persist to.
+// — supplied directly as a GitHub Actions secret or workflow `env:` value — and
+// used as it is. The OAuth refresh chain rotates on use, and nothing saves a
+// refreshed sign-in: a static secret can stop working after a long run.
+// `OPENAI_API_KEY` has no such limit.
 //
 // This utility then:
 //   1. parses + validates the env value
@@ -26,8 +19,7 @@
 //      CI (sudo-bootstrapped, fail-closed if sudo unavailable),
 //      `$HOME/.local/share/opencode/auth.json` locally (sandbox is no-op
 //      locally so the path is irrelevant to security)
-//   5. returns the path + the original refresh token so the post-run hook
-//      can detect a mid-run rotation and write back to ArkWarden
+//   5. returns the path and XDG_DATA_HOME for the OpenCode subprocess
 //
 // Why `/var/lib/arkwarden/` and not `$HOME` in CI: bash via MCP runs inside a
 // mount namespace that overlays tmpfs on `/var/lib/arkwarden/` (see FS_MOUNTS
@@ -68,16 +60,10 @@ interface OpenCodeAuthFile {
 }
 
 export interface InstalledCodexAuth {
-  /** absolute path of the auth.json we wrote — caller passes this to the
-   * post-hook via core.saveState for refresh-detection later. */
+  /** absolute path of the auth.json we wrote. */
   authPath: string;
   /** value to set as XDG_DATA_HOME for the OpenCode subprocess. */
   xdgDataHome: string;
-  /** refresh_token from the env at materialization time. post-hook
-   * compares against the on-disk file after the run to detect whether
-   * OpenCode refreshed during the session (only happens on long runs
-   * that span >50min). */
-  originalRefresh: string;
 }
 
 /** materialize CODEX_AUTH_JSON from env into a disk path OpenCode reads from.
@@ -130,12 +116,11 @@ export function installCodexAuth(): InstalledCodexAuth | null {
   setEnvVar("XDG_DATA_HOME", xdgDataHome);
 
   log.info(`» installed Codex auth at ${authPath}`);
+  log.info(
+    `» ${CODEX_AUTH_ENV}: a sign-in refreshed during this run is not saved. If a later run cannot sign in, sign in again and update the secret, or remove it and set OPENAI_API_KEY.`,
+  );
 
-  return {
-    authPath,
-    xdgDataHome,
-    originalRefresh: body.tokens.refresh_token,
-  };
+  return { authPath, xdgDataHome };
 }
 
 /** pick the XDG_DATA_HOME for codex auth.

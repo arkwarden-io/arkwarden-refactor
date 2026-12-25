@@ -38,6 +38,7 @@ import {
   walkTfFiles,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
+import { unmanagedBasis } from "#app/utils/cloud/cloudFindings";
 import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 
 const IngestExternalFindingsParams = type({
@@ -208,11 +209,12 @@ function passRunAllowed(eventName: string | undefined): boolean {
 
 /** The findings of every feed of the run as one: a pass is kept once per scanner uid. */
 function mergeCloudFeeds(feeds: Iterable<CloudFeed>): CloudFeed {
-  const merged: CloudFeed = { refs: new Map(), unmanaged: [], passes: [] };
+  const merged: CloudFeed = { refs: new Map(), unmanaged: [], passes: [], complete: true };
   const seen = new Set<string>();
   for (const feed of feeds) {
     for (const [id, ref] of feed.refs) merged.refs.set(id, ref);
     merged.unmanaged.push(...feed.unmanaged);
+    if (!feed.complete) merged.complete = false;
     for (const pass of feed.passes) {
       if (seen.has(pass.uid) || merged.passes.length >= MAX_PASS_RECORDS) continue;
       seen.add(pass.uid);
@@ -441,10 +443,22 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       session.cloudFeeds ??= new Map();
       const feeds = session.cloudFeeds;
       const before = feeds.get(feedPath);
+      const reported = unmanagedFindings.filter((u) => SEVERITY_RANK[u.severity] >= minRank);
       feeds.set(feedPath, {
         refs: cloudRefs,
         // the same severity floor as the concerns: a finding below it is not reported
-        unmanaged: unmanagedFindings.filter((u) => SEVERITY_RANK[u.severity] >= minRank),
+        unmanaged: reported,
+        complete:
+          feedIsOperatorOwned &&
+          findingsSkipped === 0 &&
+          !prowler?.malformed &&
+          !prowler?.unknown_status &&
+          // muting is not fixing, and a manual check was not judged
+          !prowler?.muted &&
+          !prowler?.manual &&
+          reported.length === findings.length &&
+          // one the report would leave out for want of a usable id
+          reported.every((u) => unmanagedBasis(u) !== undefined),
         passes,
         proofIds: new Set(feedProofs.keys()),
       });

@@ -34,6 +34,14 @@ Change one, change both:
   writes it) and checked by `sanitizeRunProviders` from `@arkwarden/report-contract/contract`,
   which caps the list. The walk skips `.terraform` and `node_modules` and follows no link; a
   missing or malformed lock file leaves the field out and never fails the run.
+- `run.incomplete_sources` ⇄ UI `src/domain/report/scan-coverage.ts`: the finding `source` values
+  this report did not read in full, so the Cloud keeps their stored findings instead of reading them
+  as fixed (`src/mcp/terraform/incompleteSources.ts`, plus the wire cap and the cloud feed in
+  `buildReportBody`). `[]` = every source read in full; left out = not known. `reviewer` is read in
+  full only from an operator feed with no muted, manual or unreadable record and no alert the report
+  leaves out (PASS records still close findings by their `uid`). External modules are not covered:
+  checkov reads inside them only when a scan passes `download_external_modules` (the module-adoption
+  step), and a default scan does not call checkov incomplete for leaving them out.
 - `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
   `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
   `src/application/api/report-ingest-core.ts`. A review report is PR-scoped and carries

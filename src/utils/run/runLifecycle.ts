@@ -266,6 +266,7 @@ export async function finalizeSuccessRun(input: {
       toolState: input.toolState,
       repo: input.repo,
       apiToken: input.cloudApiToken,
+      pinnedMode: input.toolContext.payload.mode,
     }).catch((error) => {
       log.debug(`cloud report failed: ${error}`);
     });

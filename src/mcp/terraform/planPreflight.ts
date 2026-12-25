@@ -32,6 +32,9 @@
  * directory, while Terraform loads only the `.tf` files. Which engine runs is not known here, so
  * each is judged on its own view of both trees and a problem in either is a problem.
  *
+ * Two more are FLAGGED, not refused ([[preflightFlags]]): a `data "http"` that was added or
+ * changed, and a `provider` block that adds or changes an endpoint, proxy or TLS setting.
+ *
  * It compares two sets of Terraform files and reads HCL as HCL: comments and heredoc
  * bodies are blanked before any header is looked for, block extents come from the
  * brace matcher, and JSON-syntax files are parsed as JSON.
@@ -142,6 +145,8 @@ interface Declared {
   state: Map<string, { path: string; kind: string; sigs: Set<string> }>;
   /** backend-config files by path → their text. */
   backendFiles: Map<string, string>;
+  /** what a person should read but the preflight does not refuse; `key` is what is compared with the base. */
+  flags: { key: string; path: string; message: string }[];
   /** files that could not be read, with why */
   unreadable: { path: string; why: string }[];
 }
@@ -194,6 +199,7 @@ function emptyDeclared(): Declared {
     oddLocalModules: new Map(),
     state: new Map(),
     backendFiles: new Map(),
+    flags: [],
     unreadable: [],
   };
 }
@@ -219,6 +225,34 @@ function noteExternal(
   const list = d.externals.get(key) ?? [];
   list.push({ path, address: `data "${type}" "${name}"`, why: GUARDED_DATA[type], body });
   d.externals.set(key, list);
+}
+
+/** `data "http"`: flagged, because a plan sends the request from the job that holds the credential. */
+function noteHttp(d: Declared, path: string, name: string, body: string): void {
+  d.flags.push({
+    key: `${posix.dirname(path)}\0data.http.${name}\0${body}`,
+    path,
+    message: `data "http" "${name}" was added or changed; the plan sends its request from the job that holds the credential`,
+  });
+}
+
+/** provider settings that move where requests and credentials go, or which certificates are trusted. */
+const REDIRECTING_SETTING =
+  /(^|_)(endpoints?|proxy)(_|$)|^(custom_ca_bundle|insecure|metadata_host|oidc_request_url)$/;
+
+function noteOverride(
+  d: Declared,
+  path: string,
+  provider: string,
+  setting: string,
+  value: string,
+): void {
+  if (!REDIRECTING_SETTING.test(setting)) return;
+  d.flags.push({
+    key: `${posix.dirname(path)}\0provider.${provider}.${setting}\0${value}`,
+    path,
+    message: `provider "${provider}" adds or changes ${setting}; it can change where requests and credentials are sent, or which certificates are trusted`,
+  });
 }
 
 /** how many times a state block keyword appears at brace depth 0 of `body`, outside strings and comments. */
@@ -406,6 +440,7 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
       if (name !== undefined) noteExternal(d, path, type, name, rawBody(text, base, block));
       return;
     }
+    if (type === "http" && name !== undefined) noteHttp(d, path, name, rawBody(text, base, block));
     use.used.set(providerPrefix(type), path);
   };
 
@@ -422,9 +457,15 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
         if (first !== undefined && first !== "terraform_data")
           use.used.set(providerPrefix(first), path);
         break;
-      case "provider":
-        if (first !== undefined) use.used.set(first, path);
+      case "provider": {
+        if (first === undefined) break;
+        use.used.set(first, path);
+        const body = rawBody(text, 0, block);
+        // a `dynamic` block has no value of its own, so the whole provider body stands for it
+        for (const entry of topLevelEntries(body))
+          noteOverride(d, path, first, entry.name, entry.value ?? body);
         break;
+      }
       case "check": {
         // a check block may hold data sources of its own, `external` included
         const inner = listBlocks(
@@ -609,6 +650,13 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
   const dataGroups = (group: unknown) => {
     for (const types of asList(group)) {
       for (const [type, named] of Object.entries(asObj(types) ?? {})) {
+        if (type === "http") {
+          for (const instances of asList(named)) {
+            for (const [name, body] of Object.entries(asObj(instances) ?? {})) {
+              noteHttp(d, path, name, canonicalJson(body));
+            }
+          }
+        }
         if (!guardedData(type)) {
           use.used.set(providerPrefix(type), path);
           continue;
@@ -636,7 +684,22 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
     }
   }
   for (const group of asList(doc.provider)) {
-    for (const name of Object.keys(asObj(group) ?? {})) use.used.set(name, path);
+    for (const [name, configs] of Object.entries(asObj(group) ?? {})) {
+      use.used.set(name, path);
+      for (const config of asList(configs)) {
+        for (const [setting, value] of Object.entries(asObj(config) ?? {})) {
+          if (setting !== "dynamic") {
+            noteOverride(d, path, name, setting, canonicalJson(value));
+            continue;
+          }
+          for (const dynamic of asList(value)) {
+            for (const [inner, body] of Object.entries(asObj(dynamic) ?? {})) {
+              noteOverride(d, path, name, inner, canonicalJson(body));
+            }
+          }
+        }
+      }
+    }
   }
   for (const group of asList(doc.module)) {
     for (const [name, calls] of Object.entries(asObj(group) ?? {})) {
@@ -754,14 +817,35 @@ const terraformView = (files: readonly TfFile[]): TfFile[] =>
  * view standing.
  */
 export function preflightProblems(base: readonly TfFile[], head: readonly TfFile[]): string[] {
+  return inEachView(base, head, viewProblems);
+}
+
+/**
+ * What the change adds that the preflight reports and does not refuse: a `data "http"`, and a
+ * provider setting that redirects requests or changes certificate trust. Judged on the same
+ * views as {@link preflightProblems}. A value held in a variable or local is not followed.
+ */
+export function preflightFlags(base: readonly TfFile[], head: readonly TfFile[]): string[] {
+  return inEachView(base, head, viewFlags);
+}
+
+function viewFlags(base: readonly TfFile[], head: readonly TfFile[]): string[] {
+  const known = new Set(declarationsOf(base).flags.map((f) => f.key));
+  return declarationsOf(head)
+    .flags.filter((f) => !known.has(f.key))
+    .map((f) => `${f.path}: ${f.message}`);
+}
+
+function inEachView(
+  base: readonly TfFile[],
+  head: readonly TfFile[],
+  judge: (base: readonly TfFile[], head: readonly TfFile[]) => string[],
+): string[] {
   const b = loadable(base);
   const h = loadable(head);
-  if (![...b, ...h].some((file) => isTofuPath(file.path))) return viewProblems(b, h);
+  if (![...b, ...h].some((file) => isTofuPath(file.path))) return [...new Set(judge(b, h))];
   return [
-    ...new Set([
-      ...viewProblems(terraformView(b), terraformView(h)),
-      ...viewProblems(tofuView(b), tofuView(h)),
-    ]),
+    ...new Set([...judge(terraformView(b), terraformView(h)), ...judge(tofuView(b), tofuView(h))]),
   ];
 }
 

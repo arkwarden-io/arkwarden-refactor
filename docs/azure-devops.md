@@ -188,6 +188,13 @@ To set it up:
    [Who controls the pipeline](#who-controls-the-pipeline)).
 3. Add a **Status check** policy for `arkwarden/plan-verdict`, as for the findings gate.
 
+The `plan` stage gives Terraform every `AWS_*`, `ARM_*`, `AZURE_*`, `GCLOUD_*`, `GOOGLE_CLOUD_*`,
+`TF_VAR_*`, `TF_TOKEN_*` and `TF_CLI_*` variable in the step's environment, which includes the
+pipeline's non-secret variables of those names. To name what it gets instead, add `--env-allow` to
+the `akw plan-bundle` command, for example
+`--env-allow ARM_USE_OIDC,ARM_OIDC_TOKEN,ARM_CLIENT_ID,ARM_TENANT_ID,ARM_SUBSCRIPTION_ID` and each
+`TF_VAR_` name the configuration needs. It is off by default, and needs a release after 0.2.16.
+
 `--allow-replace "<addresses>"` on the verdict step names the resources you accept being
 destroyed or replaced. On a `fail` verdict, or a pass that wants a person, the verdict step also adds
 the `needs-human` label (a pull request tag) to the pull request, as on GitHub; on a pass that needs

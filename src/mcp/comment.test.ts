@@ -594,6 +594,18 @@ describe("reportProgress", () => {
     expect(updateBody.body).toContain("Implement plan");
   });
 
+  it("adds the implement link on a pinned Plan run that never called select_mode", async () => {
+    const { ctx, octokit } = makeCtx({
+      toolState: { progressComment: { id: 9, type: "issue" } },
+      event: { issue_number: 7 },
+    });
+    ctx.payload.mode = "Plan";
+    await reportProgress(ctx, { body: "progress" });
+
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    expect(updateBody.body).toContain("Implement plan");
+  });
+
   it("warns and falls through to the normal path when target_plan_comment has no stored id", async () => {
     const { ctx, octokit } = makeCtx({
       toolState: { progressComment: { id: 9, type: "issue" } },

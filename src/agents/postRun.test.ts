@@ -9,7 +9,6 @@ import {
   buildSummaryStalePrompt,
   buildUnsubmittedReviewPrompt,
   collectPostRunIssues,
-  effectiveMode,
   finalizeAgentResult,
   getUnsubmittedReview,
   runPostRunRetryLoop,
@@ -21,6 +20,7 @@ import {
   getGitStatus,
   MAX_POST_RUN_RETRIES,
 } from "#app/agents/shared";
+import { runMode } from "#app/mcp/guardrails/paths";
 import type { ToolState } from "#app/toolState";
 
 // getGitStatus shells out to `git status --porcelain` in the test runner's
@@ -311,10 +311,10 @@ describe("collectPostRunIssues", () => {
     const issues = await collectPostRunIssues(ctx);
 
     expect(issues.dirtyTree).toBeUndefined();
-    expect(effectiveMode(ctx)).toBe("Plan");
+    expect(runMode(ctx)).toBe("Plan");
     // what select_mode recorded wins over what was pinned
     ctx.toolState.selectedMode = "Build";
-    expect(effectiveMode(ctx)).toBe("Build");
+    expect(runMode(ctx)).toBe("Build");
   });
 
   it("looks for a review that landed despite a failed submission before calling the run review-less", async () => {

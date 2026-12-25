@@ -136,6 +136,23 @@ describe("plan-bundle", () => {
     expect(bundle.roots[0]?.stable).toBe(true);
   });
 
+  it("with --env-allow, hands Terraform only the named cloud variables", async () => {
+    planOneRootMock.mockResolvedValue(planned());
+    vi.stubEnv("AWS_ROLE_ARN", "arn:aws:iam::1:role/plan");
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "akia");
+    vi.stubEnv("TF_VAR_wanted", "w");
+    vi.stubEnv("TF_VAR_deploy_key", "k");
+    try {
+      await run("--trust-tree", "--out", out, "--env-allow", "AWS_ROLE_ARN, TF_VAR_wanted");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(planOneRootMock.mock.calls[0]?.[1]).toEqual({
+      AWS_ROLE_ARN: "arn:aws:iam::1:role/plan",
+      TF_VAR_wanted: "w",
+    });
+  });
+
   it("plans each root with the saved plan kept out of the repository, and asks for its JSON", async () => {
     mkdirSync(join(repo, "env/prod"), { recursive: true });
     mkdirSync(join(repo, "env/dev"), { recursive: true });

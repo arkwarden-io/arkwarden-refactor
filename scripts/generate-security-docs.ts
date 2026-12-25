@@ -840,8 +840,10 @@ export function renderSecurityModelDoc(): string {
     "environment's reviewers and a role that is read-only plus the state backend are the controls. Required reviewers",
     "on an environment are not available on a private repository on GitHub's Free plan; there the preflight is the",
     "only automated control, so keep the role read-only and the plan job's egress narrow. The preflight is a",
-    'list of refused constructs, not an allow-list: it does not refuse `data "http"`, nor a changed `provider` block',
-    "(an `endpoints` override or a proxy or CA setting). What a plan can send out from the credentials job is bounded by",
+    'list of refused constructs, not an allow-list. It flags, and does not refuse, a new or changed `data "http"` and a',
+    "`provider` block that adds or changes an endpoint, proxy or TLS setting (a value held in a variable or local is not",
+    "followed): the line is in the job's log and the exit code is unchanged, and the plan job's environment approval",
+    "comes before that log exists. What a plan can send out from the credentials job is bounded by",
     "the Terraform egress allow-list `plan-bundle` applies, and by the role being read-only; keep both, and read a pull",
     "request that touches a provider block or adds a data source before approving the environment.",
   );

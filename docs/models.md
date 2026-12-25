@@ -71,6 +71,10 @@ names a free model itself.
 - `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY`,
   `CLAUDE_CODE_OAUTH_TOKEN`, or [workload identity federation](#keyless-anthropic-workload-identity-federation))
   run on the **Claude Code** harness.
+- With both `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` set, Claude Code uses the API
+  key. To run on the subscription token, remove the API key.
+- A `CODEX_AUTH_JSON` sign-in that is refreshed during a run is not saved. If a later run cannot
+  sign in, sign in again and update the secret, or use `OPENAI_API_KEY`.
 - Every model on the managed route runs on the **Claude Code** harness, `openai/*` and
   `google/*` ones included: the managed gateway speaks the Anthropic Messages API. The model
   is named in full (`provider/model`) for the main agent, its subagents and the background

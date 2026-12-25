@@ -10,6 +10,7 @@ import {
   mergeAgentUsage,
   type PostRunIssues,
 } from "#app/agents/shared";
+import { runMode } from "#app/mcp/guardrails/paths";
 import { NON_COMMITTING_MODES } from "#app/modes";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -41,25 +42,12 @@ import { log } from "#app/utils/cli";
  * yet pass the gate, the exact silent outcome the gate exists to catch.
  * `selectedMode` still wins when present: it reflects what actually ran.
  */
-/**
- * The mode this run is in: the one `select_mode` recorded, else the one the
- * workflow pinned. A pinned run skips `select_mode` entirely, so reading
- * `selectedMode` alone made the dirty-tree gate treat it as having no mode: a
- * pinned review was told to commit its incidental tree dirt (up to three times).
- */
-export function effectiveMode(ctx: {
-  toolState: Pick<ToolState, "selectedMode">;
-  payload?: { mode?: string | undefined } | undefined;
-}): string | undefined {
-  return ctx.toolState.selectedMode ?? ctx.payload?.mode;
-}
-
 export function getUnsubmittedReview(
   toolState: ToolState,
   dispatchedMode?: string | undefined,
   pullRequest?: unknown,
 ): "Review" | "IncrementalReview" | "TerraformCodeReview" | null {
-  const mode = toolState.selectedMode ?? dispatchedMode;
+  const mode = runMode({ toolState, payload: { mode: dispatchedMode } });
   // a native `pull_request` Terraform review has no dispatcher-seeded progress comment, but it
   // is a review of a real pull request all the same: the pull request anchors the gate, so a
   // run that ends without a review is not a green run with nothing posted.
@@ -164,7 +152,7 @@ export async function collectPostRunIssues(
   // nudging the agent to commit it would produce a spurious PR. see
   // `NON_COMMITTING_MODES` in `src/modes/index.ts`.
   const status = await getGitStatus();
-  const mode = effectiveMode(ctx);
+  const mode = runMode(ctx);
   if (status) {
     if (mode && NON_COMMITTING_MODES.has(mode)) {
       log.info(`» dirty-tree gate suppressed: mode \`${mode}\` does not commit`);

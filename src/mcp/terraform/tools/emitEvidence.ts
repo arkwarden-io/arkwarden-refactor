@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
+import { runMode } from "#app/mcp/guardrails/paths";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -74,7 +75,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         proposedUnproven: proposed_unproven ?? false,
         planTotals: session.lastPlanTotals,
         reviewedPlan: reviewed_plan ?? false,
-        change: proposedChangeOf(ctx.toolState.selectedMode),
+        change: proposedChangeOf(runMode(ctx)),
       });
       // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
       // an equivalence proof, when present, takes precedence, so only record the
