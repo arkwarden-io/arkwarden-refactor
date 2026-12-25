@@ -1,5 +1,6 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
+import { PRODUCT_NAME } from "#app/brand";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
 import { findingKey, type GateDelta } from "#app/scan/index";
 import type { FixedThreads } from "#app/toolState";
@@ -58,7 +59,7 @@ export async function resolveFixedFindingThreads(input: {
         forbidden = true;
         outcome.unresolved += 1;
         log.warning(
-          "» review: this token may not resolve review threads — give the workflow `contents: write` to let the review close the threads of fixed findings",
+          `» review: this token may not resolve review threads, which needs \`contents: write\` (a review's ${PRODUCT_NAME} App token is read-only on code; the job's GITHUB_TOKEN or a GH_TOKEN can carry it)`,
         );
       } else {
         log.warning(`» review: could not resolve thread ${thread.id} — ${errorMessage(error)}`);

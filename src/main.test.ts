@@ -401,6 +401,14 @@ afterEach(() => {
 });
 
 describe("main – happy path", () => {
+  it("tells the token exchange which mode the workflow pinned", async () => {
+    vi.mocked(resolvePayload).mockReturnValueOnce(makePayload({ mode: "PolicyGate" }));
+    await main();
+    expect(resolveTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "PolicyGate", apply: false }),
+    );
+  });
+
   it("orchestrates a successful run end to end", async () => {
     const result = await main();
 

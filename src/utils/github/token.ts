@@ -4,6 +4,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { Octokit } from "@octokit/rest";
 import type { PushPermission } from "#app/external";
+import { NON_COMMITTING_MODES } from "#app/modes";
 import { log } from "#app/utils/cli";
 import { stashKeylessOidcCreds } from "#app/utils/cloud/keylessOidc";
 import { runTokenClaimRedeemed } from "#app/utils/cloud/runTokenClaim";
@@ -102,6 +103,13 @@ export type TokenRef = {
 type ResolveTokensParams = {
   push: PushPermission;
   /**
+   * The mode the workflow pinned. A read-only one (`nonCommitting`) is given no code write.
+   * Unset, the agent picks the mode later, possibly one that writes, so it keeps the write.
+   */
+  mode?: string | undefined;
+  /** `@arkwarden apply`: commits suggestions through the API, in a review mode. */
+  apply?: boolean;
+  /**
    * Whether the git token may carry the `workflows` permission (default true). It is the
    * permission that lets a push touch `.github/workflows`, so it is withheld from a run
    * whose thread an outsider wrote, and from one whose operator did not name a workflow path in
@@ -114,11 +122,11 @@ type ResolveTokensParams = {
 /**
  * resolve tokens for the action run.
  *
- * creates two separate tokens:
- * - gitToken: contents permission based on `push` setting (assumed exfiltratable)
- *   - push: enabled → contents:write (can push)
- *   - push: disabled → contents:read (read-only)
- * - mcpToken: full installation token - used for GitHub API calls in MCP tools (not exfiltratable)
+ * creates two separate tokens. Each asks for `contents: write` only when the run can write code:
+ * a pinned read-only mode or `push: disabled` gets `contents: read`.
+ * - gitToken: git operations (assumed exfiltratable), contents (and workflows) only
+ * - mcpToken: GitHub API calls in MCP tools (not exfiltratable). `@arkwarden apply` commits
+ *   with it, so that keeps `contents: write`.
  *
  * security-conscious users can pass their own token via GH_TOKEN env var or inputs.token.
  */
@@ -196,15 +204,15 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     }
   }
 
-  // create git token based on push permission (assumed exfiltratable)
-  // disabled = read-only, restricted/enabled = write (MCP tools enforce branch restrictions)
+  // create git token (assumed exfiltratable): write only when the run can push
+  // (MCP tools enforce branch restrictions under `restricted`)
   // workflows permission is write-only in the API, so only requested when pushing is allowed
-  const gitPermissions =
-    params.push === "disabled"
-      ? { contents: "read" as const }
-      : params.workflows === false
-        ? { contents: "write" as const }
-        : { contents: "write" as const, workflows: "write" as const };
+  const canPush = params.push !== "disabled" && !NON_COMMITTING_MODES.has(params.mode ?? "");
+  const gitPermissions = !canPush
+    ? { contents: "read" as const }
+    : params.workflows === false
+      ? { contents: "write" as const }
+      : { contents: "write" as const, workflows: "write" as const };
   let currentGitToken = await acquireNewToken({ permissions: gitPermissions });
   if (isGitHubActions) {
     core.setSecret(currentGitToken);
@@ -224,7 +232,7 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // not been granted it refuses the mint with a 4xx, which must not stop the run: the token is
   // minted again without it and the CI read says what it could not see.
   const baseMcpPermissions = {
-    contents: "write",
+    contents: canPush || params.apply ? ("write" as const) : ("read" as const),
     pull_requests: "write",
     issues: "write",
     checks: "read",

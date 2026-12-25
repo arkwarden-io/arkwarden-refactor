@@ -307,21 +307,22 @@ describe("resolveTokens with acquired installation tokens", () => {
     await ref[Symbol.asyncDispose]();
   });
 
-  it.each(["write_permissions_not_allowed_for_event", "write_permissions_not_allowed_for_ref"])(
-    "surfaces %s instead of blaming the statuses permission",
-    async (code) => {
-      const token = await loadToken();
-      const refused = Object.assign(new Error(`${code}: Cloud will not mint a write token`), {
-        name: "TokenExchangeError",
-        status: 403,
-      });
-      acquireNewTokenMock.mockResolvedValueOnce("git-token").mockRejectedValueOnce(refused);
+  it.each([
+    "write_permissions_not_allowed_for_event",
+    "write_permissions_not_allowed_for_ref",
+    "write_tokens_not_enabled",
+  ])("surfaces %s instead of blaming the statuses permission", async (code) => {
+    const token = await loadToken();
+    const refused = Object.assign(new Error(`${code}: Cloud will not mint a write token`), {
+      name: "TokenExchangeError",
+      status: 403,
+    });
+    acquireNewTokenMock.mockResolvedValueOnce("git-token").mockRejectedValueOnce(refused);
 
-      await expect(token.resolveTokens({ push: "enabled" })).rejects.toBe(refused);
-      // no second mint without statuses: it would be refused the same way
-      expect(acquireNewTokenMock).toHaveBeenCalledTimes(2);
-    },
-  );
+    await expect(token.resolveTokens({ push: "enabled" })).rejects.toBe(refused);
+    // no second mint without statuses: it would be refused the same way
+    expect(acquireNewTokenMock).toHaveBeenCalledTimes(2);
+  });
 
   it("does not retry a token exchange that failed for another reason", async () => {
     const token = await loadToken();
@@ -613,4 +614,84 @@ describe("revokeGitHubInstallationToken", () => {
     fetchMock.mockRejectedValueOnce("string failure");
     await expect(revokeGitHubInstallationToken("revoke-me")).resolves.toBeUndefined();
   });
+});
+
+// Every mode's code access is a decision: a new mode fails here until it gets a row.
+const CONTENTS_BY_MODE: Record<string, "read" | "write"> = {
+  Build: "write",
+  AddressReviews: "write",
+  Review: "read",
+  IncrementalReview: "read",
+  TerraformCodeReview: "read",
+  SummarizePr: "read",
+  Plan: "read",
+  Fix: "write",
+  ResolveConflicts: "write",
+  Assess: "read",
+  Remediate: "write",
+  RefreshRemediation: "write",
+  Refactor: "write",
+  RemediateAndRefactor: "write",
+  PolicyGate: "read",
+  UpdateDependencies: "write",
+  ModernizeDeprecated: "write",
+  CostOptimization: "write",
+  DriftDetect: "read",
+  ComplianceAudit: "read",
+  Task: "write",
+};
+
+describe("resolveTokens permissions per mode", () => {
+  const api = {
+    pull_requests: "write",
+    issues: "write",
+    checks: "read",
+    actions: "read",
+    statuses: "read",
+  };
+
+  async function requested(
+    params: Parameters<Awaited<ReturnType<typeof loadToken>>["resolveTokens"]>[0],
+  ) {
+    const token = await loadToken();
+    acquireNewTokenMock.mockResolvedValue("t");
+    const ref = await token.resolveTokens(params);
+    await ref[Symbol.asyncDispose]();
+    const [git, mcp] = acquireNewTokenMock.mock.calls.map(
+      (call) => (call[0] as { permissions: object }).permissions,
+    );
+    return { git, mcp };
+  }
+
+  const read = { git: { contents: "read" }, mcp: { contents: "read", ...api } };
+  const write = {
+    git: { contents: "write", workflows: "write" },
+    mcp: { contents: "write", ...api },
+  };
+
+  it("has a decision for every mode", async () => {
+    const { BUILTIN_MODE_NAMES } = await import("#app/modes");
+    expect(Object.keys(CONTENTS_BY_MODE)).toEqual(BUILTIN_MODE_NAMES);
+  });
+
+  it.each(Object.entries(CONTENTS_BY_MODE))("%s asks for contents: %s", async (mode, level) => {
+    expect(await requested({ push: "restricted", mode })).toEqual(level === "read" ? read : write);
+  });
+
+  it("keeps the write when no mode is pinned: the agent may pick one that writes", async () => {
+    expect(await requested({ push: "restricted" })).toEqual(write);
+  });
+
+  it.each([undefined, "Remediate"])("asks for no write under push: disabled (%s)", async (mode) => {
+    expect(await requested({ push: "disabled", mode })).toEqual(read);
+  });
+
+  it.each(["restricted", "disabled"] as const)(
+    "gives @arkwarden apply the API write it commits with (push: %s)",
+    async (push) => {
+      const { git, mcp } = await requested({ push, mode: "TerraformCodeReview", apply: true });
+      expect(git).toEqual(read.git);
+      expect(mcp).toEqual(write.mcp);
+    },
+  );
 });

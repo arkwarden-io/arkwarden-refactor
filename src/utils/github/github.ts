@@ -14,6 +14,7 @@ import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
 import {
   WRITE_PERMISSIONS_REF_REFUSED_CODE,
   WRITE_PERMISSIONS_REFUSED_CODE,
+  WRITE_TOKENS_NOT_ENABLED_CODE,
 } from "#app/utils/github/writeRefusal";
 import { heldOidcCreds, type OidcCreds } from "#app/utils/oidcHandoff";
 import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
@@ -224,6 +225,18 @@ function writeRefRefusedMessage(): string {
   );
 }
 
+/** as above, for a repository that has not allowed write tokens: only an Admin in Cloud changes that. */
+function writeTokensNotEnabledMessage(): string {
+  const repo = runnerEnv.GITHUB_REPOSITORY || "this repository";
+  return (
+    `${WRITE_TOKENS_NOT_ENABLED_CODE}: ${PRODUCT_NAME} Cloud will not mint a GitHub App installation token with write ` +
+    `permissions (\`contents: write\`) for ${repo}, because write tokens are off for it.\n` +
+    "\n" +
+    `to fix this, ask an Admin to turn on "Allow write tokens" on the repository's page in ${PRODUCT_NAME} Cloud, ` +
+    "then run again. a repository Cloud does not list yet must be connected first."
+  );
+}
+
 async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
   const oidcToken = opts?.oidc
     ? await fetchOidcIdToken(opts.oidc, cloudOidcAudience())
@@ -266,8 +279,10 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
           ? writePermissionsRefusedMessage()
           : serverMessage === WRITE_PERMISSIONS_REF_REFUSED_CODE
             ? writeRefRefusedMessage()
-            : (serverMessage ??
-              `Token exchange failed: ${tokenResponse.status} ${tokenResponse.statusText}`),
+            : serverMessage === WRITE_TOKENS_NOT_ENABLED_CODE
+              ? writeTokensNotEnabledMessage()
+              : (serverMessage ??
+                `Token exchange failed: ${tokenResponse.status} ${tokenResponse.statusText}`),
       );
     }
 
