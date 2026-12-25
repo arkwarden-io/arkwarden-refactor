@@ -406,6 +406,16 @@ describe("buildReportBody", () => {
     ).toBeUndefined();
   });
 
+  it("reports the workflow's pinned mode when the run never called select_mode", () => {
+    const run = (selectedMode?: string) =>
+      buildReportBody(
+        toolState({ lastScanConcerns: [], ...(selectedMode ? { selectedMode } : {}) }),
+        "Remediate",
+      ).run.mode;
+    expect(run()).toBe("remediate");
+    expect(run("Review")).toBe("review");
+  });
+
   it("maps the combined verb onto the remediate-refactor enum value", () => {
     expect(
       buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "RemediateAndRefactor" })).run

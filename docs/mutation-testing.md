@@ -3,7 +3,7 @@
 Moved out of `AGENTS.md`; read it before running or changing the Stryker configs.
 
 Both configs cover the same thirty-nine security-critical source
-files (twenty-nine `mutate` entries; the guardrails glob is five files). The sandbox files that were
+files (twenty-nine `mutate` entries; the guardrails glob is eleven files). The sandbox files that were
 among them (the runner, its network, egress proxy and credential cover) moved to `@arkwarden/sandbox`,
 and the baseline, delta, trigger-trust and scanner-network modules to `@arkwarden/scan`; both packages
 mutate them in their own configs. The first forty-four-file run, before those moves, is

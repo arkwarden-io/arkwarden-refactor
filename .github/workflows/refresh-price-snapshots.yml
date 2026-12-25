@@ -44,8 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,21 +69,19 @@ jobs:
       # never reaches the PR.
       - run: pnpm exec vitest run src/mcp/terraform/idleFloor.test.ts
 
-      # `gh` rather than a third-party PR action: this is the only job in the
-      # repo with `contents: write`, and the CLI is preinstalled on the runner,
-      # so the branch/commit/PR path adds no `uses:` to pin and no supply-chain
-      # surface to a job that can write to the default branch.
+      # `gh` rather than a third-party PR action: this job holds a token that can write
+      # to the repository, and the CLI is preinstalled on the runner, so the
+      # branch/commit/PR path adds no `uses:` to pin and no supply-chain surface.
       # A PR opened with GITHUB_TOKEN triggers no workflows, so the refresh would
-      # arrive with no checks. With the repository secret PRICE_REFRESH_TOKEN (a
-      # fine-grained PAT on this repo only: Contents and Pull requests read-write)
-      # the branch push and the PR come from that token and CI runs on the PR as on
-      # any other. Without it this falls back to GITHUB_TOKEN, as before.
+      # arrive with no checks: the branch push and the PR need the repository secret
+      # PRICE_REFRESH_TOKEN (a fine-grained PAT on this repo only: Contents and Pull
+      # requests read-write). Without it the step fails when a price has moved.
       # Earlier steps ran third-party code (pnpm install, the generators), which could
       # have written a git hook; hooks are off for the commit and push that carry the
       # token. The job runs only on the schedule or a dispatch, from the default branch.
       - name: Open a PR when a price moved
         env:
-          GH_TOKEN: ${{ secrets.PRICE_REFRESH_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PRICE_REFRESH_TOKEN }}
         run: |
           set -euo pipefail
           SNAPSHOTS="src/mcp/terraform/awsPrices.ts src/mcp/terraform/azurePrices.ts"
@@ -97,6 +94,10 @@ jobs:
             echo "price change detected"
           else
             echo "only the capture date advanced — not opening a PR"; exit 0
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::A price changed, but the repository secret PRICE_REFRESH_TOKEN is not set. Add it (a fine-grained token for this repository with Contents and Pull requests read-write) and run this workflow again."
+            exit 1
           fi
           BRANCH=chore/refresh-price-snapshots
           git config user.name "github-actions[bot]"

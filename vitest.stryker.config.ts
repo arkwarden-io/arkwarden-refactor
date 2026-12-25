@@ -13,7 +13,7 @@ import { BASE_EXCLUDE, baseTest, generousTimeouts } from "./vitest.shared.ts";
 // instrumentation) and minus the test files that are red on a Windows dev
 // host (POSIX signals, /bin/bash, env-var case) — Stryker refuses to start
 // from a non-green baseline. None of those test the modules listed in
-// `mutate`, so excluding them does not inflate the mutation score. The four
+// `mutate`, so excluding them does not inflate the mutation score. The five
 // git end-to-end files are excluded for a different reason: they chdir into
 // real clones, and Stryker runs Vitest in worker threads, which refuse
 // `process.chdir()`. They drive git.ts and the push gate through real git;
@@ -40,6 +40,7 @@ export default defineConfig({
       "src/utils/setup/setup.test.ts",
       // chdir into real clones, which worker threads refuse
       "src/mcp/checkout.git.test.ts",
+      "src/mcp/guardrails/reviewFindings.test.ts",
       "src/mcp/gitHookExec.test.ts",
       "test/deterministic/gitNativeWrite.test.ts",
       "test/deterministic/pushGate.test.ts",

@@ -390,15 +390,14 @@ someone could over-read the product.
 - **We do not claim a qualified electronic seal.** The evidence bundle's eIDAS declaration states
   the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
   present even when unsigned, because an omitted section is ambiguous.
-- **We do not claim the mutation score currently protects the guardrails.** Two Stryker
-  configurations cover the same thirty-nine security-critical source files; those added most
-  recently (fork detection, triggerer permission, the outsider-text gate and the write-policy
-  module) have not been scored yet. The sandbox (the namespace runner, its egress proxy and
-  credential cover) is `@arkwarden/sandbox` and the scanner's baseline, delta, trigger-trust and
-  scanner-network modules are `@arkwarden/scan`; each package's own mutation run covers them. The Vitest runner path reported a false
-  0.00% against Vitest 5 until a two-line fix to its test-name separator was committed as a pnpm
-  patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
-  it is not claimed as a control until it has.
+- **We do not claim the mutation score shows that a test would catch every guardrail change.** Two
+  Stryker configurations cover the same thirty-nine security-critical source files. The scheduled run
+  of 21 December 2026 passed with a score of 82.39% against a break threshold of 72, so some mutants
+  survived, and they have not all been triaged. Seven of the files
+  (`gitTrees`, `lifecycleGuard`, `orphanBranches`, `prRefusal`, `versionCapGate` and `versionCaps`
+  under `src/mcp/guardrails/`, and `src/mcp/checkout.ts`) were not in that run. The sandbox (the namespace runner, its egress proxy and credential cover) is
+  `@arkwarden/sandbox` and the scanner's baseline, delta, trigger-trust and scanner-network modules
+  are `@arkwarden/scan`; each package's own mutation run covers them.
 - **We do not claim network containment of scanners.** See T5.
 - **We do not claim more of the GitLab adapter than its findings gate.** The findings gate has run
   end to end against one live GitLab.com project on the shared runners, with a project access

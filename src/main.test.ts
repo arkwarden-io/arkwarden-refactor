@@ -481,7 +481,9 @@ describe("main – happy path", () => {
       expect.stringContaining("applied 1 env override(s): FOO"),
     );
     expect(log.warning).toHaveBeenCalledWith(
-      expect.stringContaining("refused to override 1 protected env var(s): GITHUB_TOKEN"),
+      expect.stringContaining(
+        "refused to override 1 env var(s): GITHUB_TOKEN. unsafe_overrides sets only",
+      ),
     );
   });
 

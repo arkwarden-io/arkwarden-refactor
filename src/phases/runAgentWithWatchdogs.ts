@@ -77,7 +77,6 @@ export type RunAgentParams = {
   tmpdir: string;
   subagentDeniedTools: string[];
   vertexCredentials: VertexCredentials | undefined;
-  apiToken: string;
   /** Idempotent stop for the MCP HTTP server. Called only if the safety net elapses. */
   stopToolPlane: () => Promise<void>;
   /** Reads a live boolean — `main()` flips this the moment it enters its catch. */
@@ -278,7 +277,6 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     todoTracker,
     toolState,
     adoptLandedReview: () => adoptLandedReview(params.toolContext),
-    apiToken: params.apiToken,
     onActivityTimeout: onInnerActivityTimeout,
     onTurnRecovered,
     tokenQuota,

@@ -1,6 +1,6 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -2097,7 +2097,6 @@ describe("opencode.run", () => {
       toolState,
       todoTracker,
       onToolUse,
-      apiToken: "",
       ...overrides,
     } as unknown as AgentRunContext;
     return { ctx, toolState, todoTracker, onToolUse };
@@ -2304,8 +2303,11 @@ describe("opencode.run", () => {
     installCodexAuthMock.mockReturnValue({
       authPath: "/var/lib/arkwarden/opencode/auth.json",
       xdgDataHome: "/var/lib/arkwarden",
-      originalRefresh: "refresh-token-1",
     });
+    const stateDir = mkdtempSync(join(tmpdir(), "iw-state-"));
+    const stateFile = join(stateDir, "state");
+    writeFileSync(stateFile, "");
+    vi.stubEnv("GITHUB_STATE", stateFile);
     const { ctx } = makeRunCtx();
 
     const result = await opencode.run(ctx);
@@ -2316,6 +2318,9 @@ describe("opencode.run", () => {
     };
     expect(spawnOptions.env.XDG_DATA_HOME).toBe("/var/lib/arkwarden");
     expect("OPENAI_API_KEY" in spawnOptions.env).toBe(false);
+    // nothing is handed to the post step: the sign-in is never sent anywhere
+    expect(readFileSync(stateFile, "utf8")).not.toContain("codex");
+    rmSync(stateDir, { recursive: true, force: true });
   });
 
   it("fails fast when session.create errors, surviving a teardown kill failure", async () => {

@@ -14,6 +14,7 @@ import { derivePosture as scorePosture } from "@arkwarden/report-contract/postur
 import { PRODUCT_NAME } from "#app/brand";
 import { packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
+import { runMode } from "#app/mcp/guardrails/paths";
 import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
@@ -446,7 +447,7 @@ function runModelOf(model: string | undefined): string | undefined {
 
 /** Build the `/report` request body from the finished run's tool state. Exported
  *  for tests; pure (reads only `toolState` + GitHub env). */
-export function buildReportBody(toolState: ToolState) {
+export function buildReportBody(toolState: ToolState, pinnedMode?: string | undefined) {
   const concerns = scanSessionOf(toolState).lastScanConcerns ?? [];
   const cloud = scanSessionOf(toolState).cloudFindings;
   const concernFindings = concerns
@@ -457,10 +458,21 @@ export function buildReportBody(toolState: ToolState) {
   // manages, a passing check): the report's cap never costs a failing concern its place.
   // The Cloud reads every key a cloud-only finding omits as optional (it has no file, no snippet, no
   // score), so they join the scan's findings under that one shape.
-  const findings: ReportFinding[] = [...concernFindings, ...cloudOnlyFindings(cloud)].slice(
-    0,
-    WIRE_CAPS.findings,
-  );
+  const all: ReportFinding[] = [...concernFindings, ...cloudOnlyFindings(cloud)];
+  const findings = all.slice(0, WIRE_CAPS.findings);
+  // Stated only when the scan's coverage is known. The wire cap cuts more, and without a cloud
+  // feed that is complete (`CloudFeed.complete`) the live-cloud (`reviewer`) findings were not all read.
+  const scanIncomplete = scanSessionOf(toolState).lastScanIncomplete;
+  const incomplete =
+    scanIncomplete &&
+    [
+      ...new Set([
+        ...scanIncomplete,
+        ...concerns.slice(WIRE_CAPS.findings).map((c) => c.source),
+        ...all.slice(WIRE_CAPS.findings).map((f) => f.source),
+        ...(!cloud?.complete ? ["reviewer"] : []),
+      ]),
+    ].sort();
 
   const runNumber = Number(runnerEnv.GITHUB_RUN_NUMBER);
   // DASH-1 which pull request this run belongs to, so the Cloud can group runs by
@@ -544,7 +556,8 @@ export function buildReportBody(toolState: ToolState) {
       // /workflow-run/{id} with, so Cloud can attach the late usage/cost telemetry
       // to the run row this report creates.
       external_run_id: runnerEnv.GITHUB_RUN_ID || undefined,
-      mode: normalizeMode(toolState.selectedMode),
+      // a pinned run need not call select_mode, so the pinned mode stands in
+      mode: normalizeMode(runMode({ toolState, payload: { mode: pinnedMode } })),
       // DASH-1 — undefined on a push/schedule run, which is what tells the Cloud
       // this run belongs to the repo's posture rather than to a pull request.
       pr_number: prNumber,
@@ -553,6 +566,7 @@ export function buildReportBody(toolState: ToolState) {
       ...runDimensionsOf(toolState),
       ...providersField(),
       status: "success" as const,
+      ...(incomplete ? { incomplete_sources: incomplete } : {}),
       // The engine crosswalk revision each finding's `compliance[]` was computed
       // against — stamped so a historical run's verdicts stay reproducible after
       // the rule-pack moves (Cloud stamps its own pack version at ingest).
@@ -646,6 +660,8 @@ export async function reportToCloud(input: {
   toolState: ToolState;
   repo: { owner: string; name: string };
   apiToken: string | undefined;
+  /** the mode the workflow pinned, for a run that never called `select_mode`. */
+  pinnedMode?: string | undefined;
 }): Promise<void> {
   if (!isBackendConfigured()) return;
   // a customer-PR review reports its scan delta whether or not the agent ran a
@@ -668,7 +684,7 @@ export async function reportToCloud(input: {
     // visible warning, not unwind into finalizeSuccessRun's catch and vanish.
     const body = review
       ? buildReviewReportBody(review, input.toolState.model, input.toolState)
-      : buildReportBody(input.toolState);
+      : buildReportBody(input.toolState, input.pinnedMode);
 
     // One key for this report, generated ONCE and resent on every attempt — that
     // is the whole mechanism. The Cloud recognises the resend and answers from the

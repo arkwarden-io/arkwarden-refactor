@@ -1,10 +1,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
 import {
   PREFLIGHT_SUFFIXES,
   pathProblems,
+  preflightFlags,
   preflightProblems,
   type TfFile,
   TOOL_OWNED_DIRS,
@@ -12,6 +14,7 @@ import {
 import { readTreeAtRef } from "#app/mcp/terraform/refactor/workspace";
 import { FINGERPRINT_WALK_MAX_DEPTH } from "#app/mcp/terraform/treeFingerprint";
 import { run, WALK_SKIP_DIRS } from "#app/scan/index";
+import { runnerEnv } from "#app/utils/processEnv";
 
 /**
  * `arkwarden-refactor plan-preflight <dir> --base <ref>` — the gate in front of the
@@ -27,6 +30,9 @@ import { run, WALK_SKIP_DIRS } from "#app/scan/index";
  * refuses a change under `terraform.d/` or `.terraform/` and a committed `.terraform/`.
  * It needs no credential, runs no terraform and prints
  * only the file and the kind of problem, never the text it found there.
+ *
+ * A new or changed `data "http"`, and a provider endpoint, proxy or TLS setting, are
+ * printed as flags and do not change the exit code.
  *
  * Exit 0: nothing refused. Exit 1: refused (one line per problem on stderr) or the
  * comparison could not be made: an unresolvable base, a directory that is not a git
@@ -82,12 +88,15 @@ export async function runPlanPreflightCli(params: {
     const baseFiles = readTreeAtRef(dir, baseCommit, PREFLIGHT_SUFFIXES);
     if (baseFiles === null) throw new Error(`could not read the tree at ${base}`);
     const head = readHead(dir);
+    const baseTree = baseFiles.map((f) => ({ path: f.path, text: f.hcl }));
+    for (const flag of preflightFlags(baseTree, head.files)) {
+      const line = `plan-preflight: flagged, not refused: ${flag}`;
+      if (runnerEnv.GITHUB_ACTIONS === "true") core.warning(line);
+      else console.error(line);
+    }
     const problems = [
       ...head.problems,
-      ...preflightProblems(
-        baseFiles.map((f) => ({ path: f.path, text: f.hcl })),
-        head.files,
-      ),
+      ...preflightProblems(baseTree, head.files),
       ...pathProblems(changedPaths(dir, baseCommit), gitPaths(dir, ["ls-files", "-z"])),
     ];
     if (problems.length > 0) {

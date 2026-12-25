@@ -1,3 +1,5 @@
+import { runMode } from "#app/mcp/guardrails/paths";
+import type { ToolState } from "#app/toolState";
 /**
  * The `show_findings` input: which of the findings gate's concerns a run writes as
  * annotations. Presentation only: the findings-* outputs, the gate verdict and the
@@ -40,9 +42,9 @@ export interface FindingsPresentation {
  */
 export function findingsPresentationOf(
   payload: { mode?: string | undefined; showFindings?: ShowFindings | undefined },
-  toolState: { selectedMode?: string | undefined },
+  toolState: Pick<ToolState, "selectedMode">,
 ): FindingsPresentation {
-  return { mode: payload.mode ?? toolState.selectedMode, showFindings: payload.showFindings };
+  return { mode: payload.mode ?? runMode({ toolState }), showFindings: payload.showFindings };
 }
 
 /**

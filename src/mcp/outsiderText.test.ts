@@ -183,6 +183,22 @@ describe("noteReadRoot", () => {
     expect(toolState.untrustedTextReason).toMatch(/written by @rita/);
   });
 
+  // a number is followed whole, whatever its length
+  it.each([
+    "see #1234",
+    "see GH-1234",
+    "see Octo/Repo#1234",
+    "see https://github.com/octo/repo/pull/1234",
+  ])("follows every digit of the number in %s", async (body) => {
+    const { run, toolState, get } = makeRootRun(
+      { rita: "read" },
+      { 1234: { login: "rita", type: "User" } },
+    );
+    await noteReadRoot(run, bot, "issue #9", { number: 9, body });
+    expect(get.mock.calls.map(([params]) => params.issue_number)).toEqual([1234]);
+    expect(toolState.untrustedTextReason).toMatch(/written by @rita/);
+  });
+
   it.each([
     "see other/repo#7",
     "see https://github.com/other/repo/pull/7",

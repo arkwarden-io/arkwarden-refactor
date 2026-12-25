@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { detectCodexRefresh } from "#app/utils/agent/codexRefreshDetect";
 import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
@@ -15,16 +14,6 @@ import { defineFixture } from "../utils.ts";
  *     with `expires: 0` (forces refresh on first request).
  *   - opencode's CodexAuthPlugin routes openai requests through the ChatGPT
  *     subscription instead of needing OPENAI_API_KEY.
- *   - the refresh chain advances during the run (proving the refresh path
- *     works end-to-end against live Codex auth servers).
- *   - detectCodexRefresh() would surface the rotation to entryPost.ts for
- *     write-back to ArkWarden's secret store.
- *
- * the post-hook itself runs in a separate GHA `post:` step and is not
- * invoked by `pnpm runtest`. instead, this test asserts the on-disk auth.json
- * state that the post-hook would consume, which is the genuine integration
- * boundary (everything past `detectCodexRefresh` is a single fetch + unit-
- * tested in codexRefreshDetect.test.ts).
  *
  * requires `CODEX_AUTH_JSON` in the environment. dev-local: put it in
  * `.env`. CI: provisioned as `secrets.CODEX_AUTH_JSON` and forwarded by the
@@ -43,18 +32,6 @@ const fixture = defineFixture(
   { localOnly: true },
 );
 
-function parseOriginalRefresh(): string | null {
-  const raw = process.env.CODEX_AUTH_JSON;
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as { tokens?: { refresh_token?: unknown } };
-    const rt = parsed?.tokens?.refresh_token;
-    return typeof rt === "string" && rt.length > 0 ? rt : null;
-  } catch {
-    return null;
-  }
-}
-
 function validator(result: AgentResult): ValidationCheck[] {
   const setOutputCalled = result.structuredOutput !== null;
   const tokenMatches = result.structuredOutput === token;
@@ -65,16 +42,11 @@ function validator(result: AgentResult): ValidationCheck[] {
   const authPath = pathMatch?.[1];
 
   let authMaterialized = false;
-  let refreshRotated = false;
 
   if (authPath) {
     try {
-      const content = readFileSync(authPath, "utf8");
+      readFileSync(authPath, "utf8");
       authMaterialized = true;
-      const originalRefresh = parseOriginalRefresh();
-      if (originalRefresh) {
-        refreshRotated = detectCodexRefresh({ authFileContent: content, originalRefresh }) !== null;
-      }
     } catch {
       // authMaterialized stays false
     }
@@ -84,7 +56,6 @@ function validator(result: AgentResult): ValidationCheck[] {
     { name: "set_output", passed: setOutputCalled },
     { name: "token_matches", passed: tokenMatches },
     { name: "auth_materialized", passed: authMaterialized },
-    { name: "refresh_rotated", passed: refreshRotated },
   ];
 }
 
@@ -97,12 +68,7 @@ export const test: TestRunnerOptions = {
     ARKWARDEN_MODEL: "openai/gpt",
     ARKWARDEN_DISABLE_SECURITY_INSTRUCTIONS: "1",
   },
-  coverage: [
-    "src/utils/agent/codexHome.ts",
-    "src/utils/agent/codexRefreshDetect.ts",
-    "src/entryPost.ts",
-    "src/agents/opencode.ts",
-  ],
+  coverage: ["src/utils/agent/codexHome.ts", "src/agents/opencode.ts"],
   // forks + contributors without the Codex secret skip cleanly rather than
   // failing on `auth_materialized=✗` and (with fail-fast: true) cascading
   // cancellation across the rest of the matrix. CI on this repo and

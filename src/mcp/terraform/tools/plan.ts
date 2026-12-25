@@ -269,11 +269,13 @@ const LLM_CRED_DENY = new Set([
   ...FEDERATION_ENV_NAMES,
 ]);
 
-export function collectCloudCredentials(): Record<string, string> {
+/** `only`, when given, narrows the result to those exact names; it never adds one. */
+export function collectCloudCredentials(only?: ReadonlySet<string>): Record<string, string> {
   const env: Record<string, string> = {};
   // env-direct: filters the whole inherited environment down to the cloud credentials the plan child needs
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
+    if (only && !only.has(k)) continue;
     if (LLM_CRED_DENY.has(k)) continue; // never leak a model-provider key, even if it matches a cloud prefix
     if (CLOUD_CRED_PREFIXES.some((p) => k.startsWith(p)) || CLOUD_CRED_NAMES.has(k)) env[k] = v;
   }

@@ -16,9 +16,10 @@ Three gated stages on every push to `main`:
 2. **verify** — asserts the tag matches `package.json`. The tests are not
    re-run here: merging the release PR is a push to `main`, so test.yml already
    runs its full gate set on the released SHA.
-3. **build** then **publish** — `build` has read-only scopes: it installs, builds,
-   generates and signs the SBOM and packs the tarball, then hands everything over as
-   an artifact with a checksum passed as a job output. `publish` (the only job with
+3. **build**, **sign**, then **publish** — `build` has read-only scopes and no secret: it installs,
+   builds, generates the SBOM and packs the tarball, then hands both over as an artifact with a
+   checksum passed as a job output. `sign` installs nothing: it checks that checksum and signs the
+   SBOM with `ARKWARDEN_SIGNING_KEY`, using Node's own modules only. `publish` (the only job with
    the OIDC and attestation capability) runs no install and no build: it verifies the
    checksums, attests the tarball and the release assets, publishes that exact tarball
    to npm via **OIDC trusted publishing** (no npm token exists anywhere), attaches the

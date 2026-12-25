@@ -57,6 +57,13 @@ export interface CloudFeed {
   refs: Map<string, CloudRef>;
   unmanaged: UnmanagedFinding[];
   passes: ProwlerPass[];
+  /**
+   * The Cloud may read a live-cloud finding this feed lacks as fixed: the operator supplied the feed, and every
+   * alert in it is in `unmanaged`. False for a feed from the checkout, one the agent named, one of a pull-request
+   * run, one with muted, manual or unreadable records, and one with an alert that was cut or tied to code,
+   * which the report does not carry.
+   */
+  complete: boolean;
 }
 
 export interface ScanSession {
@@ -85,6 +92,9 @@ export interface ScanSession {
   // by cloudReport to build the dashboard report. undefined until a scan ran;
   // [] means the scan came back clean.
   lastScanConcerns?: Concern[];
+  // the sources the scan behind `lastScanConcerns` did not read in full (see incompleteSources.ts).
+  // Empty = all read in full; undefined = not known, and the Cloud report says nothing.
+  lastScanIncomplete?: string[] | undefined;
   // every concern ANY concern source this run reported, by id. An id is
   // line-pinned, so a re-scan after an edit reports the same finding under a
   // new id and replaces lastScanConcerns; verify must still key the ids the
@@ -473,8 +483,13 @@ export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSes
 
 /** Publish a scan's reported concern set, and remember each concern for the
  *  rest of the run (see `concernsById`). */
-export function recordScanConcerns(session: ScanSession, concerns: Concern[]): void {
+export function recordScanConcerns(
+  session: ScanSession,
+  concerns: Concern[],
+  incomplete?: string[],
+): void {
   session.lastScanConcerns = concerns;
+  session.lastScanIncomplete = incomplete;
   if (concerns.length > 0) session.scanReportedConcerns = true;
   recordConcernKeys(session, concerns);
 }

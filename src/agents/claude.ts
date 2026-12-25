@@ -114,7 +114,6 @@ import {
   hasAnthropicFederationSession,
   refreshAnthropicFederationToken,
 } from "#app/utils/agent/anthropicFederation";
-import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import { rateLimitResetMs, withRateLimitReset } from "#app/utils/agent/providerErrors";
 import {
   hasManagedProxySession,
@@ -1792,7 +1791,7 @@ export const claude = agent({
     const cliPath = await installClaudeCli();
 
     const specifier = ctx.resolvedModel ?? autoSelectClaudeModel();
-    // mirror opencode's writeback: the caller could not know the fallback
+    // the caller could not know the fallback
     // pick, so `toolState.model` (footers + the persisted run model) would
     // otherwise report nothing for these runs.
     if (specifier) ctx.toolState.model = specifier;
@@ -1959,47 +1958,20 @@ export const claude = agent({
       Object.assign(env, onGateway ? managedGatewayClaudeEnv(model) : managedOneModelEnv(model));
     }
 
-    // claude-code prefers ANTHROPIC_API_KEY over the OAuth token when both are
-    // set, so we strip the API key to fall through to the Max-subscription
-    // path. the strip is gated on a 1-token preflight: an exhausted
-    // (session/weekly limit) or revoked subscription would otherwise kill the
-    // run at its first model call with a working API key sitting unused in env.
-    //
-    // Every exclusion below is one credential that OUTRANKS the subscription in
-    // claude-code's published precedence — cloud provider (1) >
-    // ANTHROPIC_AUTH_TOKEN (2) > ANTHROPIC_API_KEY (3) > apiKeyHelper (4) >
-    // CLAUDE_CODE_OAUTH_TOKEN (5), see
-    // https://code.claude.com/docs/en/authentication#authentication-precedence
-    // — so in each case the strip cannot reach what it is for, and would run a
-    // pointless api.anthropic.com preflight while logging that the subscription
-    // is paying when something else is (upstream #1245):
-    //
-    //   - bedrock / vertex: AWS or Google credentials rank above every
-    //     Anthropic env var. `applyClaudeVertexEnv` above sets
-    //     CLAUDE_CODE_USE_VERTEX, so a Vertex route is as excluded as Bedrock.
-    //   - ANTHROPIC_AUTH_TOKEN: claude-code's gateway bearer outranks BOTH
-    //     Anthropic keys, so deleting the API key just re-picks the token.
-    //   - ANTHROPIC_BASE_URL: under a gateway the credentials are sent
-    //     somewhere api.anthropic.com knows nothing about, so its verdict on
-    //     the subscription answers a question we did not ask.
-    const subscriptionOutrankedBy =
-      onBedrock || onVertex || !!env.ANTHROPIC_AUTH_TOKEN || !!env.ANTHROPIC_BASE_URL;
-    if (env.CLAUDE_CODE_OAUTH_TOKEN && !subscriptionOutrankedBy && env.ANTHROPIC_API_KEY) {
-      const preflight = await preflightClaudeSubscription({
-        token: env.CLAUDE_CODE_OAUTH_TOKEN,
-        model,
-      });
-      if (preflight.usable) {
-        log.debug(
-          "» CLAUDE_CODE_OAUTH_TOKEN present — stripping ANTHROPIC_API_KEY from Claude Code env so the OAuth subscription is used",
-        );
-        delete env.ANTHROPIC_API_KEY;
-      } else {
-        log.info(
-          `» Claude subscription unusable (${preflight.reason}) — falling back to ANTHROPIC_API_KEY`,
-        );
-        delete env.CLAUDE_CODE_OAUTH_TOKEN;
-      }
+    // claude-code uses ANTHROPIC_API_KEY ahead of CLAUDE_CODE_OAUTH_TOKEN, and both are left
+    // as given: say which one pays. A cloud provider, ANTHROPIC_AUTH_TOKEN or a gateway base
+    // URL has its own routing, so nothing is claimed there.
+    if (
+      env.CLAUDE_CODE_OAUTH_TOKEN &&
+      env.ANTHROPIC_API_KEY &&
+      !onBedrock &&
+      !onVertex &&
+      !env.ANTHROPIC_AUTH_TOKEN &&
+      !env.ANTHROPIC_BASE_URL
+    ) {
+      log.info(
+        "» ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN are both set: Claude Code uses the API key. To use the subscription token, remove ANTHROPIC_API_KEY.",
+      );
     }
 
     if (effort) log.info(`» effort: ${effort}`);

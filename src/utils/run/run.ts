@@ -1,6 +1,7 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import type { AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
+import { runMode } from "#app/mcp/guardrails/paths";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
@@ -50,7 +51,7 @@ export async function handleAgentResult(ctx: HandleAgentResultParams): Promise<M
   // create_pull_request_review, so the skip is redundant for the
   // substantive-review path but kept for symmetry with IncrementalReview.)
   const toolState = ctx.toolContext.toolState;
-  const mode = toolState.selectedMode;
+  const mode = runMode(ctx.toolContext);
   const isReviewMode =
     mode === "Review" || mode === "IncrementalReview" || mode === "TerraformCodeReview";
   if (!isReviewMode && !toolState.wasUpdated && toolState.hadProgressComment && !ctx.silent) {

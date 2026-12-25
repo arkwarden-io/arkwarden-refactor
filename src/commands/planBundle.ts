@@ -43,6 +43,9 @@ credentials in this job's environment: only for a tree you trust.
 options:
   --trust-tree           the tree may be executed (required)
   --out <file>           where to write the bundle (required)
+  --env-allow <names>    of the cloud variables Terraform is given (AWS_*, ARM_*, AZURE_*,
+                         GOOGLE_*, TF_VAR_*, TF_TOKEN_*, TF_CLI_*), pass only these exact names,
+                         separated by commas (default: all of them)
   --tools-network <spec> the egress policy for terraform (same syntax as the tools_network input)
   -h, --help             show help`;
 
@@ -102,7 +105,10 @@ export async function runPlanBundleCli(params: {
     configureTerraformSandbox(parseToolsNetwork(parsed["--tools-network"]));
     // the saved plans hold attribute values: they go to a directory of their own, never the repository
     scratch = mkdtempSync(join(tmpdir(), "arkwarden-plan-bundle-"));
-    const creds = collectCloudCredentials();
+    const allow = parsed["--env-allow"];
+    const creds = collectCloudCredentials(
+      allow === undefined ? undefined : new Set(allow.split(/[\s,]+/).filter(Boolean)),
+    );
     const roots: Parameters<typeof buildPlanBundle>[0]["roots"] = [];
     // one root at a time: each init writes its root's `.terraform`, and providers share plugin directories
     for (const root of resolveRoots(dir)) {
@@ -166,6 +172,7 @@ function parseArgs(argv: string[]) {
       "--out": String,
       "--trust-tree": Boolean,
       "--tools-network": String,
+      "--env-allow": String,
       "--help": Boolean,
       "-h": "--help",
     },

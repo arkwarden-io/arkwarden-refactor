@@ -87,6 +87,7 @@ function toolState(
 /** Live-cloud findings of every kind the report adds: a concern's refs, a finding on a resource no
  *  Terraform manages, and a passing check. */
 const CLOUD: NonNullable<ScanSession["cloudFindings"]> = {
+  complete: true,
   refs: new Map([
     [
       "abc123def456",

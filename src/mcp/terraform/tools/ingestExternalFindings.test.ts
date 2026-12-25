@@ -421,6 +421,15 @@ describe("ingest_external_findings — a feed too large to report whole", () => 
       ...(resource ? { resource } : {}),
     }));
 
+  it("does not call the Cloud feed complete when the cap skipped findings", async () => {
+    const cwd = makeWorkspace({
+      "external-findings.json": nativeFeed(many(MAX_FEED_FINDINGS + 1)),
+    });
+    const ctx = makeCtx(cwd);
+    await ingest(ctx);
+    expect(ctx.toolState.scanSession?.cloudFindings?.complete).toBe(false);
+  });
+
   it("ingests the first findings up to the cap and names what it skipped", async () => {
     const cwd = makeWorkspace({
       "external-findings.json": nativeFeed(many(MAX_FEED_FINDINGS + 5)),
@@ -506,6 +515,66 @@ describe("ingest_external_findings — passing checks", () => {
   it("keeps none on a pull-request run, or one not known to be otherwise", async () => {
     for (const event of ["pull_request", "pull_request_target", "issue_comment", undefined])
       expect(await passesKept({ envFeed: true, event })).toEqual([]);
+  });
+});
+
+describe("ingest_external_findings — a feed whose silence may close findings", () => {
+  const alert = (severity: string, resource?: string) => ({
+    rule_id: `rule-${severity}`,
+    severity,
+    ...(resource ? { resource: { terraform_address: resource } } : {}),
+  });
+
+  async function complete(
+    findings: unknown[],
+    opts: { env?: boolean; event?: string; raw?: unknown[] } = {},
+  ) {
+    const cwd = makeWorkspace({
+      "main.tf": 'resource "aws_s3_bucket" "logs" {}\n',
+      "feed.json": opts.raw ? JSON.stringify(opts.raw) : nativeFeed(findings as never),
+    });
+    const ctx = makeCtx(cwd);
+    vi.stubEnv("GITHUB_EVENT_NAME", opts.event ?? "push");
+    if (opts.env !== false) vi.stubEnv("ARKWARDEN_EXTERNAL_FINDINGS_PATH", join(cwd, "feed.json"));
+    try {
+      const out = await ingest(ctx, opts.env === false ? { path: "feed.json" } : {});
+      expect(out.found).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    return scanSessionOf(ctx.toolState).cloudFindings?.complete;
+  }
+
+  it("is one the operator supplied with nothing open", async () => {
+    expect(await complete([])).toBe(true);
+  });
+
+  it("is not one from the checkout, or of a pull-request run", async () => {
+    expect(await complete([], { env: false })).toBe(false);
+    expect(await complete([], { event: "pull_request" })).toBe(false);
+  });
+
+  it("is not a scanner feed with a record that could not be read", async () => {
+    const pass = {
+      type_uid: 200401,
+      metadata: { event_code: "check_a", product: { name: "Prowler" } },
+      status_code: "PASS",
+      severity: "High",
+      finding_info: { title: "check_a", uid: "uid-a" },
+      resources: [{ uid: "arn:aws:s3:::logs", name: "logs", type: "AwsS3Bucket" }],
+      cloud: { provider: "aws" },
+    };
+    expect(await complete([], { raw: [pass] })).toBe(true);
+    expect(await complete([], { raw: [pass, { ...pass, status_code: "NEW" }] })).toBe(false);
+    expect(await complete([], { raw: [pass, { type_uid: 200401 }] })).toBe(false);
+    expect(await complete([], { raw: [pass, { ...pass, status_code: "MANUAL" }] })).toBe(false);
+    const muted = { ...pass, status_code: "FAIL", status: "Suppressed" };
+    expect(await complete([], { raw: [pass, muted] })).toBe(false);
+  });
+
+  it("is not one with an alert the report does not carry", async () => {
+    expect(await complete([alert("high", "aws_s3_bucket.logs")])).toBe(false);
+    expect(await complete([alert("high")])).toBe(false);
   });
 });
 

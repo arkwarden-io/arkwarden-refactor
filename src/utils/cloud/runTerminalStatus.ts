@@ -97,9 +97,8 @@ export type TerminalStatusOutcome =
 /**
  * Close the activity trail if the main step did not.
  *
- * Returns the outcome rather than only logging it, for the same reason
- * `runCodexWriteback` does: a best-effort path that cannot fail the build is a
- * path whose bugs are otherwise silent, and the return value gives the behaviour
+ * Returns the outcome rather than only logging it: a best-effort path that cannot
+ * fail the build is a path whose bugs are otherwise silent, and the return value gives the behaviour
  * a surface a test can hold.
  */
 export async function reportTerminalStatus(): Promise<TerminalStatusOutcome> {

@@ -144,6 +144,14 @@ export function renderModelDocs(): string {
   );
   lines.push("  run on the **Claude Code** harness.");
   lines.push(
+    "- With both `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` set, Claude Code uses the API",
+  );
+  lines.push("  key. To run on the subscription token, remove the API key.");
+  lines.push(
+    "- A `CODEX_AUTH_JSON` sign-in that is refreshed during a run is not saved. If a later run cannot",
+  );
+  lines.push("  sign in, sign in again and update the secret, or use `OPENAI_API_KEY`.");
+  lines.push(
     "- Every model on the managed route runs on the **Claude Code** harness, `openai/*` and",
   );
   lines.push(

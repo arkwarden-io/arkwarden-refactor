@@ -4,8 +4,12 @@
  * to `generate-sbom.ts`. `npm publish --provenance` + `attest-build-provenance` already
  * bind the SBOM to *this build*; this adds an offline, key-based signature verifiable
  * with nothing but the public key, mirroring Cloud's `EVIDENCE_SIGNING_KEY` story and
- * reusing the exact same primitive as the action's runtime evidence signing
+ * in the same format as the action's runtime evidence signing
  * (`src/mcp/terraform/signing.ts`, verified by `arkwarden-refactor verify-evidence`).
+ *
+ * Node's own modules only: the release job that holds the key installs nothing, so
+ * this cannot import `@arkwarden/attest`. `test/sign-sbom.test.ts` holds the output
+ * to what that package produces.
  *
  * Produces two sibling files next to the SBOM:
  *   - `arkwarden.cdx.json.sig`      — the base64 detached Ed25519 signature over the
@@ -21,17 +25,38 @@
  * - run: `pnpm run sign:sbom` (after `pnpm run sbom`) → arkwarden.cdx.json.sig(.json)
  * - core signing is covered offline in `test/sign-sbom.test.ts`.
  */
+import { createHash, createPrivateKey, createPublicKey, type KeyObject, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  loadSigningKey,
-  SIGNING_KEY_ENV,
-  type SignatureMetadata,
-  type SigningKey,
-  signatureMetadata,
-  signBytes,
-} from "#app/mcp/terraform/signing";
+
+const SIGNING_KEY_ENV = "ARKWARDEN_SIGNING_KEY";
+
+type SigningKey = { privateKey: KeyObject; publicKeyPem: string; fingerprint: string };
+
+/** The key in the environment, or null when unset. Throws when it is not an Ed25519 key. */
+function loadSigningKey(): SigningKey | null {
+  // env-direct: this script runs alone, in a release job with no installed packages
+  const b64 = process.env.ARKWARDEN_SIGNING_KEY?.trim();
+  if (!b64) return null;
+  let privateKey: KeyObject;
+  try {
+    privateKey = createPrivateKey(Buffer.from(b64, "base64").toString("utf8"));
+  } catch {
+    throw new Error(`${SIGNING_KEY_ENV} is set but is not a base64-encoded PKCS#8 private key PEM`);
+  }
+  if (privateKey.asymmetricKeyType !== "ed25519") {
+    throw new Error(`${SIGNING_KEY_ENV} must be an Ed25519 key`);
+  }
+  const publicKey = createPublicKey(privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+  return {
+    privateKey,
+    publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
+    fingerprint: createHash("sha256")
+      .update(publicKey.export({ type: "spki", format: "der" }))
+      .digest("hex"),
+  };
+}
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
@@ -40,13 +65,17 @@ const SIG_FILE = `${SBOM_FILE}.sig`;
 const SIG_META_FILE = `${SBOM_FILE}.sig.json`;
 
 /** Detached signature + verifier-facing metadata for the exact SBOM bytes. */
-export function buildSbomSignature(
-  bytes: string | Buffer,
-  key: SigningKey,
-): { signature: string; metadata: SignatureMetadata } {
+export function buildSbomSignature(bytes: string | Buffer, key: SigningKey) {
+  const data = typeof bytes === "string" ? Buffer.from(bytes, "utf8") : bytes;
   return {
-    signature: signBytes(bytes, key),
-    metadata: signatureMetadata(key, SIG_FILE),
+    // Ed25519 is a pure scheme: the digest argument must be null
+    signature: sign(null, data, key.privateKey).toString("base64"),
+    metadata: {
+      algorithm: "Ed25519",
+      public_key: key.publicKeyPem,
+      fingerprint_sha256: key.fingerprint,
+      detached_signature: SIG_FILE,
+    },
   };
 }
 

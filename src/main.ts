@@ -7,7 +7,7 @@ import { startGitAuthServer } from "@arkwarden/ci/gitAuthServer";
 import { errorMessage } from "@arkwarden/core/errors";
 import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { PRODUCT_SLUG } from "#app/brand";
-import { operatorAllowsWorkflowPaths } from "#app/mcp/guardrails/paths";
+import { operatorAllowsWorkflowPaths, runMode } from "#app/mcp/guardrails/paths";
 import { ASKPASS_DIR_PREFIX } from "#app/mcp/harnessSeal";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScanSession";
@@ -348,7 +348,6 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       tmpdir,
       subagentDeniedTools,
       vertexCredentials,
-      apiToken: runContext.apiToken,
       // Idempotent — the `await using` cleanup at block exit stays safe after this.
       stopToolPlane: () => mcpHttpServer[Symbol.asyncDispose](),
       // Live read, not a snapshot: the catch below flips this the moment it runs.
@@ -506,7 +505,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       (usage.cacheReadTokens ?? 0) +
       (usage.cacheWriteTokens ?? 0);
     runSpan.attr({
-      "run.mode": toolState.selectedMode ?? payload.mode ?? "unpinned",
+      "run.mode": runMode({ toolState, payload }) ?? "unpinned",
       "run.model": toolState.model ?? payload.model ?? "auto",
       ...(tokens > 0 ? { "run.tokens": tokens } : {}),
       ...(usage.costUsd != null ? { "run.cost_usd": usage.costUsd } : {}),

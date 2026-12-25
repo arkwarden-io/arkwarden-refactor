@@ -37,7 +37,7 @@
  *   - OPENCODE_PERMISSION filesystem sandbox — deny-all + allow /tmp
  *   - MCP ArkWarden server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
- *   - codex auth materialization + post-hook writeback
+ *   - codex auth materialization
  *   - loupe subagent config / model derivation
  *   - bedrock model prefix routing
  *   - skills install
@@ -51,7 +51,6 @@ import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
-import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import { BEDROCK_MODEL_ID_ENV } from "@arkwarden/models/catalog";
 import { CostQuotaExceededError, type RunCostQuota } from "@arkwarden/models/costQuota";
@@ -1718,14 +1717,6 @@ export const opencode = agent({
     if (codexAuth) {
       env.XDG_DATA_HOME = codexAuth.xdgDataHome;
       delete env.OPENAI_API_KEY;
-      core.saveState(
-        "codex_writeback",
-        JSON.stringify({
-          apiToken: ctx.apiToken,
-          authPath: codexAuth.authPath,
-          originalRefresh: codexAuth.originalRefresh,
-        }),
-      );
     }
 
     log.debug(`» starting ${PRODUCT_NAME} (OpenCode, in-process SDK): ${cliPath}`);
