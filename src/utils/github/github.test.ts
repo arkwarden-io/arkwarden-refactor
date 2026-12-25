@@ -293,6 +293,23 @@ describe("acquireNewToken — OIDC path", () => {
     expect(retryState.lastOptions?.shouldRetry?.(error)).toBe(false);
   });
 
+  it("says where to turn write tokens on, and does not retry", async () => {
+    stubOidcEnv();
+    vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
+    apiFetchMock.mockResolvedValue(
+      jsonResponse({ error: "write_tokens_not_enabled" }, { status: 403 }),
+    );
+
+    const error = await acquireNewToken({ permissions: { contents: "write" } }).catch(
+      (e: unknown) => e as Error,
+    );
+
+    const message = (error as Error).message;
+    expect(message).toMatch(/^write_tokens_not_enabled: .*acme\/widgets/s);
+    expect(message).toContain('"Allow write tokens" on the repository\'s page in ArkWarden Cloud');
+    expect(retryState.lastOptions?.shouldRetry?.(error)).toBe(false);
+  });
+
   it("words the refusal without an event when the runner names none", async () => {
     stubOidcEnv();
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");

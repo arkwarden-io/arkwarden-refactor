@@ -13,10 +13,14 @@ export const WRITE_PERMISSIONS_REFUSED_CODE = "write_permissions_not_allowed_for
  */
 export const WRITE_PERMISSIONS_REF_REFUSED_CODE = "write_permissions_not_allowed_for_ref";
 
-/** either refusal: by design, so neither a retry nor a narrower request changes the answer. */
+/** the same refusal for a repository whose "Allow write tokens" switch is off in Cloud (its default). */
+export const WRITE_TOKENS_NOT_ENABLED_CODE = "write_tokens_not_enabled";
+
+/** any of these refusals: by design, so neither a retry nor a narrower request changes the answer. */
 export function isWriteRefusal(message: string): boolean {
   return (
     message.startsWith(WRITE_PERMISSIONS_REFUSED_CODE) ||
-    message.startsWith(WRITE_PERMISSIONS_REF_REFUSED_CODE)
+    message.startsWith(WRITE_PERMISSIONS_REF_REFUSED_CODE) ||
+    message.startsWith(WRITE_TOKENS_NOT_ENABLED_CODE)
   );
 }

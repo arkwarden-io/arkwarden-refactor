@@ -122,6 +122,8 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // (the push gate refuses it), so the credential has no legitimate use and carries no reach
   await using tokenRef = await resolveTokens({
     push: payload.push,
+    mode: payload.mode,
+    apply: reviewEntry.kind === "apply",
     workflows:
       operatorAllowsWorkflowPaths(payload.allowedPaths) &&
       !(triggererBelowWriteReason(payload) || payload.pullRequest?.fork),
