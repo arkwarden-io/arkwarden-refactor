@@ -568,6 +568,10 @@ export async function checkoutPrBranch(
     toolState.checkoutSha = gitExec(["rev-parse", "HEAD"], {
       log: false,
     }).trim();
+  } else {
+    // HEAD is already the PR's head, but it may be detached or on a branch of another name, and
+    // the push config and the tool's result name pr-<n>: make that branch here
+    gitExec(["checkout", "-B", localBranch], { log: false });
   }
 
   const beforeShaReachable = beforeSha

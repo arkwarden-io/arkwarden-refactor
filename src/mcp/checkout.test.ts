@@ -467,16 +467,19 @@ describe("checkoutPrBranch", () => {
   });
 
   it("skips fetch+checkout when HEAD already matches the PR head SHA", async () => {
-    // dispatch deliberately omits checkout keys: any checkout call would throw
+    // dispatch deliberately omits the base and head checkouts: either call would throw
     dispatch({
       "git rev-parse --is-shallow-repository": "false",
       "git rev-parse HEAD": HEAD_SHA,
+      "git checkout -B pr-5": "",
       "git config branch.pr-5.pushRemote origin": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
     });
     await checkoutPrBranch(makePr(), makeParams());
     // only the base fetch happened
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(1);
+    // the local branch the push config names is made at that commit
+    expect(gitCalls()).toContain("checkout -B pr-5");
   });
 
   it("configures a named fork remote and push URL for fork PRs", async () => {
