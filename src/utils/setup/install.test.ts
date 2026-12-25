@@ -11,11 +11,14 @@ import {
 } from "node:fs";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bundledNpmCli } from "#app/utils/npmCli";
 import {
   installEnv,
   installFromNpmTarball,
   verifyTarballIntegrity,
 } from "#app/utils/setup/install";
+
+vi.mock("#app/utils/npmCli", () => ({ bundledNpmCli: vi.fn(() => undefined) }));
 
 vi.mock("node:child_process", () => ({
   execFile: vi.fn(),
@@ -381,6 +384,20 @@ describe("installFromNpmTarball", () => {
         cwd: join(TEMP, "mytool", "package"),
         env: expect.objectContaining({ AUTHORIZED: "1" }),
       }),
+    );
+  });
+
+  it("runs node's own npm script rather than the npm on PATH, which may be a broken copy", async () => {
+    existsSyncMock.mockReturnValueOnce(false).mockReturnValue(true);
+    vi.mocked(bundledNpmCli).mockReturnValueOnce("/node/lib/npm-cli.js");
+    stubFetch(manifestResponse(), fakeResponse());
+
+    await installFromNpmTarball({ ...params, installDependencies: true });
+
+    expect(spawnSyncMock).toHaveBeenLastCalledWith(
+      process.execPath,
+      ["/node/lib/npm-cli.js", "install", "--omit=dev"],
+      expect.anything(),
     );
   });
 

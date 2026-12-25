@@ -4,8 +4,10 @@ import { accessSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runArkwardenCli } from "#app/runCli";
+import { bundledNpmCli } from "#app/utils/npmCli";
 import actionPackageJson from "#package.json" with { type: "json" };
 
+vi.mock("#app/utils/npmCli", () => ({ bundledNpmCli: vi.fn(() => undefined) }));
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return { ...actual, spawn: vi.fn() };
@@ -115,6 +117,16 @@ describe("runArkwardenCli – npx bootstrap path", () => {
     expect(env.npm_config_min_release_age).toBe("0");
     expect(env.pnpm_config_minimum_release_age).toBe("0");
     expect(env.PATH).toContain(nodeBinDir);
+  });
+
+  it("runs node's own npx script rather than the npx on PATH, which may be a broken copy", async () => {
+    vi.mocked(bundledNpmCli).mockReturnValueOnce("/node/lib/npx-cli.js");
+
+    await runArkwardenCli({ cliArgs: ["gha"] });
+
+    const { command, args } = execCall();
+    expect(command).toBe(process.execPath);
+    expect(args.slice(0, 2)).toEqual(["/node/lib/npx-cli.js", "--yes"]);
   });
 
   it("falls back to corepack pnpm dlx when npx is missing", async () => {

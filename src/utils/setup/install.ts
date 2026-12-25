@@ -16,6 +16,7 @@ import { errorMessage } from "@arkwarden/core/errors";
 import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
+import { bundledNpmCli } from "#app/utils/npmCli";
 import { actionEnv, liveEnv } from "#app/utils/processEnv";
 import {
   cpuinfoHasAvx2,
@@ -487,10 +488,12 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
   if (params.installDependencies) {
     await installPlatformPackages({ extractedDir, npmRegistry });
     log.debug(`» installing dependencies for ${params.packageName}...`);
-    const installResult = await runInstallStep("npm", ["install", "--omit=dev"], {
-      cwd: extractedDir,
-      env: installEnv(),
-    });
+    const npmCli = bundledNpmCli("npm");
+    const installResult = await runInstallStep(
+      npmCli ? process.execPath : "npm",
+      [...(npmCli ? [npmCli] : []), "install", "--omit=dev"],
+      { cwd: extractedDir, env: installEnv() },
+    );
     if (installResult.status !== 0) {
       throw new Error(
         `Failed to install dependencies: ${installResult.stderr || installResult.stdout || "Unknown error"}`,
