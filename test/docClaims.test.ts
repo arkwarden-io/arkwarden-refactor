@@ -155,3 +155,24 @@ describe("the Assess deprecation is stated wherever the mode is documented", () 
     expect(read("src/modes/index.ts")).toContain("assessMode(t),");
   });
 });
+
+describe("ASSURANCE_CASE.md counts the live scenarios as they are", () => {
+  const files = ["agnostic", "crossagent"].flatMap((dir) =>
+    readdirSync(new URL(`./${dir}`, import.meta.url)).filter((f) => f.endsWith(".ts")),
+  );
+  const workflow = read(".github/workflows/security-tests.yml");
+  const wired = new Set(
+    [...workflow.matchAll(/^\s+test:\s*\[([^\]]+)\]/gm)].flatMap((m) =>
+      m[1]!
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean),
+    ),
+  );
+
+  it("states how many there are and how many the workflow runs", () => {
+    expect(read("ASSURANCE_CASE.md")).toContain(
+      `${files.length} scenarios; the Security tests workflow runs ${wired.size} of them`,
+    );
+  });
+});

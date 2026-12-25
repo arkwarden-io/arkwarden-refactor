@@ -26,17 +26,15 @@ import {
  *   pnpm docker test/run.ts [filters…] # local docker container that mocks GHA
  *
  * filters can be test names, tags, or agent names:
- *   pnpm runtest                    # run all tests (excludes adhoc-tagged tests)
+ *   pnpm runtest                    # run all tests
  *   pnpm runtest smoke              # run tests named "smoke" or tagged "smoke"
  *   pnpm runtest opencode           # run all tests for opencode only
  *   pnpm runtest security           # run all tests tagged "security"
  *   pnpm runtest agnostic           # run all agnostic-tagged tests (with opencode)
- *   pnpm runtest adhoc              # run all adhoc-tagged tests
  *   pnpm runtest smoke opencode     # run smoke tests for opencode only
  *
  * special tags:
  *   - "agnostic": runs with opencode only, excluded when filtering by agent
- *   - "adhoc": excluded from default runs, must be explicitly requested
  *
  * the container matters when a test depends on the runner toolset (gh, jq,
  * python3, sudo) or on Linux namespace behaviour the host can't reproduce.
@@ -75,7 +73,7 @@ type TestModule = {
 // load all tests from all directories
 async function loadAllTests(): Promise<TestInfo[]> {
   const testInfos: TestInfo[] = [];
-  const dirs = ["crossagent", "agnostic", "adhoc"];
+  const dirs = ["crossagent", "agnostic"];
 
   for (const dir of dirs) {
     const dirPath = join(__dirname, dir);
@@ -136,10 +134,7 @@ function parseArgs(args: string[], allTests: TestInfo[]): ParsedArgs {
 
 // filter tests based on filters (names or tags)
 function filterTests(allTests: TestInfo[], filters: string[]): TestInfo[] {
-  if (filters.length === 0) {
-    // default: exclude adhoc tests
-    return allTests.filter((t) => !hasTag(t, "adhoc"));
-  }
+  if (filters.length === 0) return allTests;
 
   // match tests by name or tag
   return allTests.filter((t) => {

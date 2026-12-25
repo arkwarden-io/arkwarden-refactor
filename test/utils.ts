@@ -361,7 +361,6 @@ export interface TestRunnerOptions {
   // tags for grouping tests (e.g., ["agnostic"], ["fs"])
   // special tags:
   //   - "agnostic": runs with opencode only, excluded when filtering by agent
-  //   - "adhoc": excluded from default runs, must be explicitly requested
   tags?: TestTag[];
   // repo-relative globs of source files that, when changed in a PR, should
   // trigger this test in CI. omit to opt out of filtering (test always runs
@@ -375,7 +374,7 @@ export interface TestRunnerOptions {
   skipIf?: () => string | null;
 }
 
-export type TestTag = "adhoc" | "agnostic" | "security";
+export type TestTag = "agnostic" | "security";
 
 // "name=✓", with advisory checks marked "name~✓" so a model's say-so is not mistaken for a gate
 function checkLabel(c: ValidationCheck): string {

@@ -160,6 +160,46 @@ describe("push: restricted", () => {
     expect(remote.remoteBranches().has("test/not-allowed")).toBe(false);
   });
 
+  it("refuses a refspec smuggled through branchName, and a case variant of the default", async () => {
+    const c = await start("restricted");
+    await commitOnBranch(c, "arkwarden/smuggle");
+    const before = remote.remoteBranches();
+    for (const branchName of ["arkwarden/smuggle:refs/heads/main", ":refs/heads/main"]) {
+      expect((await c.call("push_branch", { branchName })).isError, branchName).toBe(true);
+    }
+    // a local branch whose name differs from the default only in case
+    await commitOnBranch(c, "Main");
+    expect((await c.call("push_branch", {})).isError).toBe(true);
+
+    expect(remote.remoteBranches()).toEqual(before);
+  });
+
+  it("refuses a branch whose git config points its push at the default branch", async () => {
+    const c = await start("restricted");
+    await commitOnBranch(c, "arkwarden/remap");
+    remote.inWork("config", "branch.arkwarden/remap.pushRemote", "origin");
+    remote.inWork("config", "branch.arkwarden/remap.merge", "refs/heads/main");
+    const before = remote.remoteBranches();
+
+    const reply = await c.call("push_branch", {});
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain("cannot push directly to default branch");
+    expect(remote.remoteBranches()).toEqual(before);
+  });
+
+  it("refuses a branch whose git config points its push at another repository", async () => {
+    const c = await start("restricted");
+    await commitOnBranch(c, "arkwarden/elsewhere");
+    remote.inWork("remote", "add", "other", join(remote.root, "other.git"));
+    remote.inWork("config", "branch.arkwarden/elsewhere.pushRemote", "other");
+    remote.inWork("config", "branch.arkwarden/elsewhere.merge", "refs/heads/arkwarden/elsewhere");
+
+    const reply = await c.call("push_branch", {});
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain("destination does not match expected repository");
+    expect(vi.mocked($git)).not.toHaveBeenCalled();
+  });
+
   it("does not delete branches or push tags", async () => {
     const c = await start("restricted");
     await commitOnBranch(c, "arkwarden/push-2");

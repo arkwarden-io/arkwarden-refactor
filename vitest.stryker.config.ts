@@ -42,6 +42,7 @@ export default defineConfig({
       "src/mcp/checkout.git.test.ts",
       "src/mcp/guardrails/reviewFindings.test.ts",
       "src/mcp/gitHookExec.test.ts",
+      "test/deterministic/dependencyInstall.test.ts",
       "test/deterministic/gitNativeWrite.test.ts",
       "test/deterministic/pushGate.test.ts",
     ],

@@ -15,9 +15,8 @@ import { defineFixture } from "../utils.ts";
  *   - opencode's CodexAuthPlugin routes openai requests through the ChatGPT
  *     subscription instead of needing OPENAI_API_KEY.
  *
- * requires `CODEX_AUTH_JSON` in the environment. dev-local: put it in
- * `.env`. CI: provisioned as `secrets.CODEX_AUTH_JSON` and forwarded by the
- * `action-agents` job env block in `.github/workflows/test.yml`.
+ * requires `CODEX_AUTH_JSON` in the environment (dev-local: put it in `.env`).
+ * No workflow runs it.
  */
 
 const token = randomUUID();
