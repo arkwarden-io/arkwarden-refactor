@@ -9,7 +9,7 @@ import { stashKeylessOidcCreds } from "#app/utils/cloud/keylessOidc";
 import { runTokenClaimRedeemed } from "#app/utils/cloud/runTokenClaim";
 import { releaseCloudCredential, withholdFromCloud } from "#app/utils/cloud/withheldCredentials";
 import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/github/github";
-import { WRITE_PERMISSIONS_REFUSED_CODE } from "#app/utils/github/writeRefusal";
+import { isWriteRefusal } from "#app/utils/github/writeRefusal";
 import { isGitHubActions } from "#app/utils/globals";
 import { runnerEnv } from "#app/utils/processEnv";
 
@@ -60,10 +60,9 @@ export function getJobToken(): string {
 
 /** a token exchange the server answered with a 4xx other than a rate limit: the request was refused, not lost. */
 function isPermissionRejection(error: unknown): boolean {
-  // a refusal of write permissions for the event does not depend on `statuses`: retrying without
+  // a refusal of write permissions for the event or the branch does not depend on `statuses`: retrying without
   // it cannot help, and the "does not grant statuses" warning would send the reader the wrong way
-  if (error instanceof Error && error.message.startsWith(WRITE_PERMISSIONS_REFUSED_CODE))
-    return false;
+  if (error instanceof Error && isWriteRefusal(error.message)) return false;
   const status = (error as { status?: unknown } | null)?.status;
   return (
     error instanceof Error &&
