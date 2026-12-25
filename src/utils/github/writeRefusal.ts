@@ -6,3 +6,17 @@
  * turn its `id-token: write` into a `contents: write` installation token.
  */
 export const WRITE_PERMISSIONS_REFUSED_CODE = "write_permissions_not_allowed_for_event";
+
+/**
+ * the same refusal for a run that asks for `contents: write` on a branch other than the
+ * repository's default branch.
+ */
+export const WRITE_PERMISSIONS_REF_REFUSED_CODE = "write_permissions_not_allowed_for_ref";
+
+/** either refusal: by design, so neither a retry nor a narrower request changes the answer. */
+export function isWriteRefusal(message: string): boolean {
+  return (
+    message.startsWith(WRITE_PERMISSIONS_REFUSED_CODE) ||
+    message.startsWith(WRITE_PERMISSIONS_REF_REFUSED_CODE)
+  );
+}

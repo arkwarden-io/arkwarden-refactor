@@ -275,6 +275,24 @@ describe("acquireNewToken — OIDC path", () => {
     expect(retryState.lastOptions?.shouldRetry?.(error)).toBe(false);
   });
 
+  it("explains a write grant refused off the default branch, and does not retry it", async () => {
+    stubOidcEnv();
+    vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
+    apiFetchMock.mockResolvedValue(
+      jsonResponse({ error: "write_permissions_not_allowed_for_ref" }, { status: 403 }),
+    );
+
+    const error = await acquireNewToken({ permissions: { contents: "write" } }).catch(
+      (e: unknown) => e as Error,
+    );
+
+    const message = (error as Error).message;
+    expect(message).toMatch(/^write_permissions_not_allowed_for_ref: .*default branch/s);
+    expect(message).toContain("claim:<id>");
+    expect(message).toContain("GH_TOKEN");
+    expect(retryState.lastOptions?.shouldRetry?.(error)).toBe(false);
+  });
+
   it("words the refusal without an event when the runner names none", async () => {
     stubOidcEnv();
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");

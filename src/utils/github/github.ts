@@ -11,7 +11,10 @@ import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { cloudOidcAudience } from "#app/utils/cloud/apiUrl";
 import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
-import { WRITE_PERMISSIONS_REFUSED_CODE } from "#app/utils/github/writeRefusal";
+import {
+  WRITE_PERMISSIONS_REF_REFUSED_CODE,
+  WRITE_PERMISSIONS_REFUSED_CODE,
+} from "#app/utils/github/writeRefusal";
 import { heldOidcCreds, type OidcCreds } from "#app/utils/oidcHandoff";
 import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
 
@@ -207,6 +210,20 @@ function writePermissionsRefusedMessage(): string {
   );
 }
 
+/** as above, for a run off the default branch: a different event does not help there. */
+function writeRefRefusedMessage(): string {
+  return (
+    `${WRITE_PERMISSIONS_REF_REFUSED_CODE}: ${PRODUCT_NAME} Cloud only gives a GitHub App installation token with write ` +
+    "permissions (`contents: write`) to a run on the repository's default branch.\n" +
+    "\n" +
+    "to fix this, use one of:\n" +
+    "  - the split-job form: an `identity` job that holds `id-token: write`, and a job that runs " +
+    `${PRODUCT_NAME} with \`api_token: claim:<id>\` and acts as the workflow's GITHUB_TOKEN ` +
+    "(see examples/terraform-code-review-cloud.yml).\n" +
+    "  - a GitHub token of your own: set `GH_TOKEN`."
+  );
+}
+
 async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
   const oidcToken = opts?.oidc
     ? await fetchOidcIdToken(opts.oidc, cloudOidcAudience())
@@ -247,7 +264,9 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
         tokenResponse.status,
         serverMessage === WRITE_PERMISSIONS_REFUSED_CODE
           ? writePermissionsRefusedMessage()
-          : (serverMessage ??
+          : serverMessage === WRITE_PERMISSIONS_REF_REFUSED_CODE
+            ? writeRefRefusedMessage()
+            : (serverMessage ??
               `Token exchange failed: ${tokenResponse.status} ${tokenResponse.statusText}`),
       );
     }

@@ -75,12 +75,23 @@ vi.mock("#app/mcp/partialClone", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/mcp/partialClone")>()),
   ...partialClone,
 }));
-// neutralize backoff sleeps (utils/retry sleeps via node:timers/promises,
-// which vitest fake timers do not intercept) so retry-loop tests run instantly.
-vi.mock("node:timers/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:timers/promises")>();
-  return { ...actual, setTimeout: () => Promise.resolve() };
+// the real retry loop with its waits set to zero: the schedule it was asked for is recorded here.
+// (the package is external to vitest, so mocking node:timers/promises does not reach its sleep.)
+const backoff = vi.hoisted(() => ({ delaysMs: vi.fn<(delaysMs?: readonly number[]) => void>() }));
+vi.mock("@arkwarden/core/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@arkwarden/core/retry")>();
+  const retry: typeof actual.retry = (fn, options) => {
+    backoff.delaysMs(options?.delaysMs && [...options.delaysMs]);
+    return actual.retry(fn, { ...options, delaysMs: (options?.delaysMs ?? []).map(() => 0) });
+  };
+  return { ...actual, retry };
 });
+// no artifact unless a test says otherwise
+const impact = vi.hoisted(() => vi.fn<(params: unknown) => unknown>());
+vi.mock("#app/utils/prompt/changeImpact", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/utils/prompt/changeImpact")>()),
+  createChangeImpactArtifact: impact,
+}));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   const statSync = ((path: unknown, ...rest: unknown[]) => {
@@ -405,6 +416,19 @@ describe("checkoutPrBranch", () => {
       expect(toolState.checkoutSha).toBe(HEAD_SHA);
     });
 
+    it("deepens the source branch, there being no head ref to name", async () => {
+      branchDispatch({ "git rev-parse --is-shallow-repository": "true" });
+      const octokit = makeOctokit();
+      octokit.rest.repos.compareCommits.mockRejectedValue(new Error("API down"));
+      mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
+      await checkoutPrBranch(makePr(), makeParams({ octokit }));
+      expect(mocks.$git).toHaveBeenCalledWith(
+        "fetch",
+        ["--deepen=1000", "--no-tags", "origin", "main", "refs/heads/feature"],
+        { token: "tok" },
+      );
+    });
+
     it("refuses a fork pull request before fetching anything or marking the tree", async () => {
       resetTreeTrust();
       await expect(
@@ -413,6 +437,26 @@ describe("checkoutPrBranch", () => {
       expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
       expect(mocks.$).not.toHaveBeenCalled();
     });
+  });
+
+  it("does not prefetch blobs in a full clone", async () => {
+    branchDispatch();
+    await checkoutPrBranch(makePr(), makeParams());
+    expect(partialClone.prefetchBlobs).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a fetch failure that is not a missing ref without asking about the PR", async () => {
+    branchDispatch();
+    mocks.$gitFetchWithDeepen.mockImplementation(async (args: string[]) => {
+      if ((args[2] ?? "").startsWith("+pull/")) throw new Error("fatal: unable to access");
+      return { stdout: "", stderr: "" };
+    });
+    const octokit = makeOctokit();
+    await expect(checkoutPrBranch(makePr(), makeParams({ octokit }))).rejects.toThrow(
+      /unable to access/,
+    );
+    expect(octokit.rest.pulls.get).not.toHaveBeenCalled();
+    expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(2);
   });
 
   it("surfaces a post-checkout hook warning without failing the checkout", async () => {
@@ -584,8 +628,7 @@ describe("checkoutPrBranch", () => {
     fsCtl.locks.set(".git/shallow.lock", Date.now() - 60_000);
     fsCtl.locks.set(".git/index.lock", Date.now() - 1_000);
     await checkoutPrBranch(makePr(), makeParams());
-    expect(fsCtl.unlinked).toContain(".git/shallow.lock");
-    expect(fsCtl.unlinked).not.toContain(".git/index.lock");
+    expect(fsCtl.unlinked).toEqual([".git/shallow.lock"]);
   });
 
   it("does not fail the checkout when a stale lock cannot be removed", async () => {
@@ -628,6 +671,40 @@ describe("checkoutPrBranch", () => {
         mocks.$.mock.invocationCallOrder[gitCalls().indexOf(args)] ?? 0;
       expect(prefetched[0]).toBeLessThan(checkedOut("checkout -B main origin/main"));
       expect(prefetched[1]).toBeLessThan(checkedOut("checkout pr-5"));
+    });
+
+    it("keeps the earlier version once a temp branch has fetched it", async () => {
+      branchDispatch({
+        [`git cat-file -t ${BEFORE}`]: () => {
+          throw new Error("fatal: not a valid object name");
+        },
+        [`git merge-base origin/main ${HEAD_SHA}`]: "base-head",
+        [`git merge-base origin/main ${BEFORE}`]: "base-before",
+      });
+      await checkoutPrBranch(makePr(), makeParams({ beforeSha: BEFORE }));
+      expect(ranges()[2]).toEqual([
+        { from: "base-head", to: HEAD_SHA, bothSides: true },
+        { from: "base-before", to: BEFORE, bothSides: true },
+      ]);
+    });
+
+    it("leaves out a fork's earlier version that is not held locally", async () => {
+      branchDispatch({
+        "git remote add pr-5 https://github.com/fork/r.git": "",
+        "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
+        "git config branch.pr-5.pushRemote pr-5": "",
+        [`git cat-file -t ${BEFORE}`]: () => {
+          throw new Error("fatal: not a valid object name");
+        },
+        [`git merge-base origin/main ${HEAD_SHA}`]: "base-head",
+        [`git merge-base origin/main ${BEFORE}`]: "base-before",
+      });
+      await checkoutPrBranch(
+        makePr({ headRepoFullName: "fork/r" }),
+        makeParams({ beforeSha: BEFORE }),
+      );
+      expect(ranges()[2]).toEqual([{ from: "base-head", to: HEAD_SHA, bothSides: true }]);
+      resetTreeTrust();
     });
 
     it("leaves out the earlier version when its commit could not be fetched", async () => {
@@ -716,6 +793,7 @@ describe("checkoutPrBranch", () => {
       );
       // the merge base is where the compare said, so there is nothing left to deepen
       expect(mocks.$git).not.toHaveBeenCalled();
+      expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(2);
     });
 
     it("deepens when only the earlier version's merge base is still out of reach", async () => {
@@ -754,6 +832,21 @@ describe("checkoutPrBranch", () => {
         { token: "tok" },
         "base branch main",
       );
+      expect(mocks.$git).not.toHaveBeenCalled();
+    });
+
+    it("does not deepen for an earlier version that could not be fetched", async () => {
+      shallowDispatch({
+        [`git cat-file -t ${BEFORE_SHA}`]: () => {
+          throw new Error("fatal: not a valid object name");
+        },
+        [`git merge-base origin/main ${HEAD_SHA}`]: MERGE_BASE,
+      });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 4, merge_base: MERGE_BASE },
+      });
+      octokit.rest.git.createRef.mockRejectedValue(new Error("403"));
+      await checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha: BEFORE_SHA }));
       expect(mocks.$git).not.toHaveBeenCalled();
     });
 
@@ -1029,6 +1122,12 @@ describe("checkoutPrBranch", () => {
     );
     // base fetch + 1 initial attempt + 3 backoff retries
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(5);
+    expect(backoff.delaysMs).toHaveBeenLastCalledWith([2_000, 5_000, 10_000]);
+    expect(octokit.rest.pulls.get).toHaveBeenCalledWith({
+      owner: "o",
+      repo: "r",
+      pull_number: 5,
+    });
   });
 });
 
@@ -1233,6 +1332,114 @@ describe("checkout_pr tool", () => {
     const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("cannot checkout PR #5 from branch `pr-9`");
+  });
+
+  it("marks the run when a bot's PR body points at something that cannot be checked", async () => {
+    toolDispatch({ "git symbolic-ref --short HEAD": "main" });
+    const { ctx, octokit, toolState } = makeToolCtx({
+      initialHead: { kind: "branch", name: "main" },
+    });
+    octokit.rest.pulls.get.mockResolvedValue({
+      data: {
+        number: 5,
+        title: "bump",
+        body: "see elsewhere/repo#3",
+        html_url: "https://github.com/o/r/pull/5",
+        maintainer_can_modify: true,
+        user: { login: "github-actions[bot]", type: "Bot" },
+        head: { sha: HEAD_SHA, ref: "feature", repo: { full_name: "o/r" } },
+        base: { ref: "main", repo: { full_name: "o/r" } },
+      },
+    });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBeUndefined();
+    expect(toolState.untrustedTextReason).toMatch(/pull request #5 refers to/);
+  });
+
+  it("asks GitHub for the pull request it was given, and for its files", async () => {
+    toolDispatch();
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    const pull = { owner: "o", repo: "r", pull_number: 5 };
+    expect(octokit.rest.pulls.get).toHaveBeenCalledWith(pull);
+    expect(octokit.paginate).toHaveBeenCalledWith(octokit.rest.pulls.listFiles, {
+      ...pull,
+      per_page: 100,
+    });
+  });
+
+  it("reports a fork's pull request as a fork", async () => {
+    toolDispatch({
+      "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
+      "git config branch.pr-5.pushRemote pr-5": "",
+    });
+    const { ctx, octokit } = makeToolCtx();
+    octokit.rest.pulls.get.mockResolvedValue({
+      data: {
+        number: 5,
+        title: "improve things",
+        body: null,
+        html_url: "https://github.com/o/r/pull/5",
+        maintainer_can_modify: true,
+        head: { sha: HEAD_SHA, ref: "feature", repo: { full_name: "fork/r" } },
+        base: { ref: "main", repo: { full_name: "o/r" } },
+      },
+    });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    resetTreeTrust();
+    expect(textOf(result)).toContain("isFork: true");
+  });
+
+  describe("the change impact artifact", () => {
+    const artifact = { path: "/tmp/impact.md", atomCount: 1, referenceCount: 2, bytes: 3 };
+
+    it("is returned with the diff, for the checked-out head", async () => {
+      toolDispatch();
+      impact.mockReturnValue(artifact);
+      const { ctx } = makeToolCtx();
+      const text = textOf(await runTool(CheckoutPrTool(ctx), { pull_number: 5 }));
+      expect(text).toContain("/tmp/impact.md");
+      expect(text).toContain("impactPath is a supplemental");
+      expect(impact).toHaveBeenCalledWith(
+        expect.objectContaining({ files: PR_FILES, pullNumber: 5, headSha: HEAD_SHA }),
+      );
+    });
+
+    it("is not built when ARKWARDEN_DISABLE_CHANGE_IMPACT=1", async () => {
+      vi.stubEnv("ARKWARDEN_DISABLE_CHANGE_IMPACT", "1");
+      toolDispatch();
+      const { ctx } = makeToolCtx();
+      const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+      expect(result.isError).toBeUndefined();
+      expect(impact).not.toHaveBeenCalled();
+    });
+
+    it("does not fail the checkout when it cannot be built", async () => {
+      const warning = vi.spyOn(log, "warning");
+      toolDispatch();
+      impact.mockImplementation(() => {
+        throw new Error("grep broke");
+      });
+      const { ctx } = makeToolCtx();
+      const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+      expect(result.isError).toBeUndefined();
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining("grep broke"));
+    });
+  });
+
+  it("returns no incremental diff when the range-diff has nothing in it", async () => {
+    const beforeSha = "feedbeef00000000000000000000000000000000";
+    toolDispatch({ [`git cat-file -t ${beforeSha}`]: "commit" });
+    const base = mocks.$.getMockImplementation();
+    mocks.$.mockImplementation((cmd, args, opts) => {
+      if (cmd === "sh") return "";
+      return base ? base(cmd, args, opts) : "";
+    });
+    const { ctx } = makeToolCtx({ beforeSha });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBeUndefined();
+    expect(textOf(result)).not.toMatch(/-incremental\.diff|read incrementalDiffPath FIRST/);
   });
 
   it("marks the run when the PR it returns was written by somebody without write access", async () => {

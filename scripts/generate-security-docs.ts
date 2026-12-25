@@ -695,6 +695,8 @@ export function renderSecurityModelDoc(): string {
     "may hold a write token: on `push`, `workflow_dispatch`, `schedule` and `repository_dispatch` runs. On a",
     "`pull_request` run Cloud refuses it with `write_permissions_not_allowed_for_event` (anyone who can open a",
     "pull request could otherwise push with that token), so use the split-job form there, or your own `GH_TOKEN`.",
+    "A write token is also only given to a run on the default branch: on any other branch Cloud refuses it with",
+    "`write_permissions_not_allowed_for_ref`, with the same two ways round it.",
   );
   lines.push("");
   lines.push(
