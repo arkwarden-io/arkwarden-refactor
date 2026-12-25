@@ -233,7 +233,7 @@ jobs:
 
   # SIGN. The one job that reads ARKWARDEN_SIGNING_KEY, so it installs and builds
   # NOTHING: no dependency's install script ever shares a runner with the key. It
-  # runs one script from the verified commit, which imports Node's own modules only
+  # runs one script from this workflow's commit, which imports Node's own modules only
   # (test/releaseProvenance.test.ts asserts both). Read-only token, no environment.
   sign:
     needs: [release-please, verify, build]
@@ -250,9 +250,10 @@ jobs:
       # sha256 of release-out/SHA256SUMS, which lists the tarball and every asset.
       sums_sha256: ${{ steps.sums.outputs.sums_sha256 }}
     steps:
+      # This workflow's own commit on main, never a tag or an input: only reviewed code
+      # runs beside the key. What it signs comes from `build`, checked below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.verify.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

@@ -163,6 +163,8 @@ describe("release.yml provenance chain", () => {
     expect(sign.match(/^\s+(?:- )?run:.*node .*$/gm)?.map((l) => l.trim())).toEqual([
       "run: node scripts/sign-sbom.ts",
     ]);
+    // The script beside the key is main's own, not one a dispatched tag brings.
+    expect(sign).not.toMatch(/^\s+ref:/m);
     expect(sign).toContain("needs.build.outputs.sums_sha256");
     expect(sign).toContain("sha256sum --check --strict SHA256SUMS");
   });
