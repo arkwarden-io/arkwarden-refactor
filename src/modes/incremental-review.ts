@@ -5,6 +5,7 @@ import {
   REVIEW_FINDING_PRECEDENTS,
   REVIEW_ORIENTATION,
 } from "#app/reviewQuality";
+import { ANTHROPIC_PROVIDER_REVIEW_RULE } from "./anthropicProviderRule.ts";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
@@ -101,6 +102,8 @@ export function incrementalReviewMode(t: ToolRef): Mode {
    - ELSE IF NEW MINOR SUGGESTIONS ONLY (single-line nits, doc/comment polish, defer-able observations, "rough edges"): call \`${t("create_pull_request_review")}\` with \`approved: false\`, all comments, and the review body. body opens with \`> ℹ️ No critical issues — minor suggestions inline.\\n\\n\` (vary the wording after ℹ️ to fit the review), followed by the PR summary using the default format below.
    - ELSE IF INFORMATIONAL OBSERVATIONS (mergeable as-is, but worth surfacing — e.g. prior feedback addressed cleanly with one minor stale doc reference, or a noteworthy positive observation): call \`${t("create_pull_request_review")}\` with \`approved: true\`, NO inline comments, and the review body. body opens with \`> ✅ No new issues found.\\n\\n\` (or similar friendly green opener), followed by the PR summary using the default format below. If a point is concrete enough to anchor to a line, downgrade the whole review to "minor suggestions only" (\`approved: false\`) instead — the ✅ signals "no action needed", which contradicts an actionable anchor.
    - ELSE IF NO NEW ISSUES, SUBSTANTIVE CHANGES (new functionality, behavior changes, or fixes to prior review feedback): call \`${t("create_pull_request_review")}\` to create a PR review. If all previous reviews have been properly addressed and no new issues were discovered, set \`approved: true\`. body opens with \`> ✅ No new issues found.\\n\\n\`, followed by the PR summary using the default format below.
+
+${ANTHROPIC_PROVIDER_REVIEW_RULE}
 
 ${REVIEW_FINDING_PRECEDENTS}
 

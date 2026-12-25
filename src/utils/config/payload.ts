@@ -1000,6 +1000,14 @@ export function resolveOutputSchema(): Record<string, unknown> | undefined {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`invalid output_schema: must be a JSON object`);
   }
+  // it becomes the input schema of the set_output tool, and a model provider refuses the whole
+  // request, every tool with it, when that root is not a plain object.
+  const root = parsed as Record<string, unknown>;
+  if (root.type !== "object" || "anyOf" in root || "oneOf" in root || "allOf" in root) {
+    throw new Error(
+      `invalid output_schema: the root must have "type": "object" and no anyOf, oneOf or allOf (put those under a property)`,
+    );
+  }
   log.info("» structured output schema provided — output will be required");
   return parsed as Record<string, unknown>;
 }

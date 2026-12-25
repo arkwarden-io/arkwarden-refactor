@@ -5,6 +5,7 @@ import {
   REVIEW_ORIENTATION,
   TERRAFORM_SECURITY_REFUTE_LENS,
 } from "#app/reviewQuality";
+import { ANTHROPIC_PROVIDER_REVIEW_RULE } from "./anthropicProviderRule.ts";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
@@ -66,6 +67,8 @@ ${REVIEW_ORIENTATION}
    Same opening-callout ladder + \`approved\` lever as Review — \`[!CAUTION]\` (a state-destroying or security-breaking change) → \`[!IMPORTANT]\` (a real misconfig to fix before merge; at least this tier whenever an introduced high/critical finding stands after verification) → \`> ℹ️ ...\` (minor HCL/style nits) → \`> ✅ No new issues found.\` (mergeable, \`approved: true\`, no inline comments). Pick the tier the author's actual next action justifies. note: the first \`create_pull_request_review\` submission may error with a one-time diff-coverage, audit or scan-delta nudge — fix what it names (stage what it asks for) and retry.
 
 9. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never commit/push, never open a PR or issue. Only Terraform files are in scope. The review is the only deliverable.
+
+${ANTHROPIC_PROVIDER_REVIEW_RULE}
 
 ${REVIEW_FINDING_PRECEDENTS}
 

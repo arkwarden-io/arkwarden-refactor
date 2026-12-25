@@ -60,6 +60,9 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Azure Pipelines: NodeTool and UsePythonVersion
   versionSpec: [`${node}.x`, "3.12"],
   CONFTEST_VERSION: ["0.56.0"],
+  // each from the release's own checksum file
+  CONFTEST_SHA256: ["620f41640d63bbde1646a108ce2816ba54c980466ceebb7e754dda2d508e8cd5"],
+  GITLEAKS_SHA256: ["5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba"],
   TFAUTOMV_VERSION: ["0.7.0"],
   TFAUTOMV_SHA256: ["aac0bf3160b8a45fb628571ff1cbcecde4fdb252099a019c56cb861ccbd2952b"],
   ARKWARDEN_VERSION: [cli],
@@ -100,6 +103,17 @@ describe("every tool pin in the workflows and templates is checked", () => {
       .filter((p) => !ALLOWED[p.name]?.includes(p.value))
       .map((p) => `${p.at} ${p.name}=${p.value}`);
     expect(wrong).toEqual([]);
+  });
+
+  it("checks a pinned sha256 in every step that downloads conftest or gitleaks", () => {
+    for (const tool of ["conftest", "gitleaks"]) {
+      const downloads = files.filter((file) => read(file).includes(`${tool}/releases/download/`));
+      expect(downloads.length, `a file downloads ${tool}`).toBeGreaterThan(0);
+      const unchecked = downloads.filter(
+        (file) => !read(file).includes(`echo "\${${tool.toUpperCase()}_SHA256}  `),
+      );
+      expect(unchecked, tool).toEqual([]);
+    }
   });
 
   it("installs by `==` and by container tag only what is held above", () => {

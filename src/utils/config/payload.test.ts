@@ -1653,6 +1653,17 @@ describe("resolveOutputSchema", () => {
     expect(() => resolveOutputSchema()).toThrow(/must be a JSON object/);
   });
 
+  it.each([
+    '{"anyOf":[{"type":"object"},{"type":"object"}]}',
+    '{"type":"object","oneOf":[{"required":["a"]},{"required":["b"]}]}',
+    '{"type":"object","allOf":[{"required":["a"]}]}',
+    '{"type":"string"}',
+    '{"properties":{"a":{"type":"string"}}}',
+  ])("refuses a root that model providers reject as a tool schema: %s", (schema) => {
+    setInputs({ output_schema: schema });
+    expect(() => resolveOutputSchema()).toThrow(/the root must have "type": "object"/);
+  });
+
   it("returns the parsed schema object", () => {
     setInputs({ output_schema: '{"type":"object","required":["result"]}' });
     expect(resolveOutputSchema()).toEqual({

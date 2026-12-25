@@ -96,6 +96,7 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
   "IncrementalReview": {
     "headings": [
       "### Checklist",
+      "### Anthropic Terraform provider (\`anthropics/anthropic\`)",
       "### Finding precedents (false-positive control)",
       "### Default format",
       "## 1. Reviewed changes preamble",
@@ -344,6 +345,7 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
   "Review": {
     "headings": [
       "### Checklist",
+      "### Anthropic Terraform provider (\`anthropics/anthropic\`)",
       "### Finding precedents (false-positive control)",
       "### Default format",
       "## 1. Reviewed changes preamble",
@@ -392,6 +394,7 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
   "TerraformCodeReview": {
     "headings": [
       "### Checklist",
+      "### Anthropic Terraform provider (\`anthropics/anthropic\`)",
       "### Finding precedents (false-positive control)",
       "### Default format",
       "## 1. Reviewed changes preamble",

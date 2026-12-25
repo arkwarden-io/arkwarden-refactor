@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_BIN, PRODUCT_SLUG } from "#app/brand";
+import { bundledNpmCli } from "#app/utils/npmCli";
 import { actionEnv, runnerEnv } from "#app/utils/processEnv";
 import actionPackageJson from "#package.json" with { type: "json" };
 
@@ -260,12 +261,15 @@ async function runPackageCli(
   packageSpec: string,
   cliArgs: string[],
 ): Promise<void> {
-  const npxPath = resolveExecutable({ command: "npx", env: context.env });
+  const npxCli = bundledNpmCli("npx");
+  const npxPath = npxCli
+    ? process.execPath
+    : resolveExecutable({ command: "npx", env: context.env });
   if (npxPath) {
     await runCommand({
       context,
       command: npxPath,
-      args: ["--yes", `--package=${packageSpec}`, CLI_BIN, ...cliArgs],
+      args: [...(npxCli ? [npxCli] : []), "--yes", `--package=${packageSpec}`, CLI_BIN, ...cliArgs],
     });
     return;
   }
