@@ -29,6 +29,21 @@ describe("BillingError", () => {
 });
 
 describe("formatBillingErrorSummary", () => {
+  it("heads a repository token limit as such, never as an empty balance", () => {
+    for (const fromCloud of [true, false]) {
+      const msg = formatBillingErrorSummary(
+        new BillingError("Wait for one of those runs.", {
+          code: "prepaid_repo_limit",
+          fromCloud,
+        }),
+        "acme",
+      );
+      expect(msg).toContain("too many managed-model runs waiting to start");
+      expect(msg).toContain("Wait for one of those runs.");
+      expect(msg).not.toContain("balance is empty");
+    }
+  });
+
   const BILLING = "https://arkwarden.io/o/acme/billing";
 
   it("shows the Cloud's own message and its billing page for a prepaid balance that is empty", () => {

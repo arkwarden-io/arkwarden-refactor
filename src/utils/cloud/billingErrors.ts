@@ -88,7 +88,7 @@ function cleanCloudMessage(raw: string): string | null {
 }
 
 /**
- * Headlines for the codes the Cloud's `/api/proxy-token` returns on a 402/403. The sentence
+ * Headlines for the codes the Cloud's `/api/proxy-token` returns on a billing stop. The sentence
  * under the headline is the Cloud's own message, which says what to do for that case. Plans,
  * models and prices are deliberately not named here: the Cloud owns them.
  */
@@ -99,6 +99,7 @@ const CLOUD_CODE_HEADLINES: Record<string, string> = {
   managed_models_frozen: "**Managed models are paused for this organisation.**",
   router_requires_upgrade: "**Your plan does not include this managed model.**",
   model_not_in_zone: "**This model is not available in your organisation's inference zone.**",
+  prepaid_repo_limit: "**This repository has too many managed-model runs waiting to start.**",
 };
 
 /**
@@ -116,7 +117,8 @@ const CLOUD_CODE_HEADLINES: Record<string, string> = {
  * Branches:
  *   - a Cloud code from the proxy-token mint (`router_requires_card`,
  *     `prepaid_balance_empty`, `router_over_cap`, `managed_models_frozen`,
- *     `router_requires_upgrade`, `model_not_in_zone`, or one we do not know yet) with a message:
+ *     `router_requires_upgrade`, `model_not_in_zone`, `prepaid_repo_limit`, or one we do not know
+ *     yet) with a message:
  *     the code's headline (or a neutral one) and the Cloud's message verbatim.
  *   - `router_keylimit_exhausted`: OpenRouter rejected mid-run because the
  *     per-run key budget was exhausted while the agent was working.
@@ -138,10 +140,10 @@ export function formatBillingErrorSummary(error: BillingError, owner: string): s
     ].join("\n");
   }
 
-  // A zone refusal is not about money, so it must not fall through to the empty-balance copy when
-  // the Cloud sent no message of its own: the engine's sentence says what to do.
-  const cloudMessage =
-    error.fromCloud || error.code === "model_not_in_zone" ? cleanCloudMessage(error.message) : null;
+  // A zone or unused-token refusal is not an empty balance, so neither may fall through to that
+  // copy when the Cloud sent no message of its own: the engine's sentence says what to do.
+  const ownSentence = error.code === "model_not_in_zone" || error.code === "prepaid_repo_limit";
+  const cloudMessage = error.fromCloud || ownSentence ? cleanCloudMessage(error.message) : null;
   if (cloudMessage) {
     return [
       (error.code && CLOUD_CODE_HEADLINES[error.code]) ??
