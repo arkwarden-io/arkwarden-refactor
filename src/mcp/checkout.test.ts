@@ -13,6 +13,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { type ArkwardenTool, guardOutwardWrite, type ToolResult } from "#app/mcp/shared";
 import { resetTreeTrust, untrustedTreeReason } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
+import { log } from "#app/utils/cli";
 
 const mocks = vi.hoisted(() => ({
   $: vi.fn<(cmd: string, args: string[], opts?: unknown) => string>(),
@@ -65,6 +66,15 @@ vi.mock("#app/scan/index", async (importOriginal) => {
     },
   };
 });
+// a full clone unless a test says otherwise
+const partialClone = vi.hoisted(() => ({
+  isPartialClone: vi.fn<() => boolean>(),
+  prefetchBlobs: vi.fn<(params: { ranges: unknown[] }) => Promise<void>>(),
+}));
+vi.mock("#app/mcp/partialClone", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/mcp/partialClone")>()),
+  ...partialClone,
+}));
 // neutralize backoff sleeps (utils/retry sleeps via node:timers/promises,
 // which vitest fake timers do not intercept) so retry-loop tests run instantly.
 vi.mock("node:timers/promises", async (importOriginal) => {
@@ -166,6 +176,22 @@ describe("formatFilesWithLineNumbers", () => {
     ]);
     expect(result.content).toContain("(binary file or no changes)");
     expect(result.toc).toContain("logo.png");
+  });
+
+  it("gives a binary file a TOC range that ends where the next file starts", () => {
+    const binary = (filename: string) =>
+      ({ filename }) as Parameters<typeof formatFilesWithLineNumbers>[0][number];
+    const result = formatFilesWithLineNumbers([binary("a.png"), binary("b.png")]);
+    const [a, b] = parseTocEntries(result.toc);
+    const lines = result.content.split("\n");
+
+    for (const entry of [a, b]) {
+      expect(lines[(entry?.startLine ?? 0) - 1]).toBe(
+        `diff --git a/${entry?.filename} b/${entry?.filename}`,
+      );
+      expect(lines[(entry?.endLine ?? 0) - 2]).toBe("(binary file or no changes)");
+    }
+    expect(b?.startLine).toBe((a?.endLine ?? 0) + 1);
   });
 
   it("numbers added, removed, and context lines and passes through markers", () => {
@@ -569,6 +595,79 @@ describe("checkoutPrBranch", () => {
     await expect(checkoutPrBranch(makePr(), makeParams())).resolves.toBeDefined();
   });
 
+  describe("a partial clone", () => {
+    const BEFORE = "feedbeef00000000000000000000000000000000";
+
+    function ranges(): unknown[][] {
+      return partialClone.prefetchBlobs.mock.calls.map(([params]) => params.ranges);
+    }
+
+    beforeEach(() => {
+      partialClone.isPartialClone.mockReturnValue(true);
+    });
+
+    it("fetches each checkout's blobs before git writes them, then both versions' for the range-diff", async () => {
+      branchDispatch({
+        [`git cat-file -t ${BEFORE}`]: "commit",
+        [`git merge-base origin/main ${HEAD_SHA}`]: "base-head",
+        [`git merge-base origin/main ${BEFORE}`]: "base-before",
+      });
+      await checkoutPrBranch(makePr(), makeParams({ beforeSha: BEFORE }));
+
+      expect(ranges().slice(0, 2)).toEqual([
+        [{ from: "HEAD", to: "origin/main", bothSides: false }],
+        [{ from: "HEAD", to: "pr-5", bothSides: false }],
+      ]);
+      expect(ranges()[2]).toEqual([
+        { from: "base-head", to: HEAD_SHA, bothSides: true },
+        { from: "base-before", to: BEFORE, bothSides: true },
+      ]);
+
+      const prefetched = partialClone.prefetchBlobs.mock.invocationCallOrder;
+      const checkedOut = (args: string) =>
+        mocks.$.mock.invocationCallOrder[gitCalls().indexOf(args)] ?? 0;
+      expect(prefetched[0]).toBeLessThan(checkedOut("checkout -B main origin/main"));
+      expect(prefetched[1]).toBeLessThan(checkedOut("checkout pr-5"));
+    });
+
+    it("leaves out the earlier version when its commit could not be fetched", async () => {
+      branchDispatch({
+        [`git merge-base origin/main ${HEAD_SHA}`]: "base-head",
+        [`git cat-file -t ${BEFORE}`]: () => {
+          throw new Error("fatal: not a valid object name");
+        },
+      });
+      const octokit = makeOctokit();
+      octokit.rest.git.createRef.mockRejectedValue(new Error("403"));
+      await checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha: BEFORE }));
+      expect(ranges()[2]).toEqual([{ from: "base-head", to: HEAD_SHA, bothSides: true }]);
+    });
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])("warns that a fork push will fail: maintainerCanModify=%s", async (canModify, times) => {
+    const warning = vi.spyOn(log, "warning");
+    dispatch({
+      "git rev-parse --is-shallow-repository": "false",
+      "git rev-parse HEAD": [BASE_SHA, HEAD_SHA],
+      "git checkout -B main origin/main": "",
+      "git checkout pr-5": "",
+      "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
+      "git config branch.pr-5.pushRemote pr-5": "",
+      "git config branch.pr-5.merge refs/heads/feature": "",
+    });
+    await checkoutPrBranch(
+      makePr({ headRepoFullName: "fork/r", maintainerCanModify: canModify }),
+      makeParams(),
+    );
+    expect(
+      warning.mock.calls.filter(([m]) => String(m).includes("maintainer_can_modify=false")),
+    ).toHaveLength(times);
+  });
+
   describe("a shallow clone", () => {
     const MERGE_BASE = "0badc0de00000000000000000000000000000000";
     const BEFORE_SHA = "feedbeef00000000000000000000000000000000";
@@ -617,6 +716,26 @@ describe("checkoutPrBranch", () => {
       );
       // the merge base is where the compare said, so there is nothing left to deepen
       expect(mocks.$git).not.toHaveBeenCalled();
+    });
+
+    it("deepens when only the earlier version's merge base is still out of reach", async () => {
+      shallowDispatch({
+        [`git cat-file -t ${BEFORE_SHA}`]: "commit",
+        [`git merge-base origin/main ${HEAD_SHA}`]: MERGE_BASE,
+        // git finds an older ancestor than the compare names for the earlier version
+        [`git merge-base origin/main ${BEFORE_SHA}`]: MERGE_BASE,
+      });
+      const octokit = compareAnswers({
+        [HEAD_SHA]: { ahead_by: 3, behind_by: 4, merge_base: MERGE_BASE },
+        [BEFORE_SHA]: { ahead_by: 2, behind_by: 4, merge_base: BEFORE_MERGE_BASE },
+      });
+      mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
+      await checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha: BEFORE_SHA }));
+      expect(mocks.$git).toHaveBeenCalledWith(
+        "fetch",
+        ["--deepen=1000", "--no-tags", "origin", "main", "pull/5/head"],
+        { token: "tok" },
+      );
     });
 
     it("sizes the base branch for the version whose merge base is furthest back", async () => {
@@ -1045,6 +1164,34 @@ describe("checkout_pr tool", () => {
     const text = textOf(result);
     expect(text).toContain("detached HEAD `0123456789abcdef`");
     expect(text).toContain("git checkout fedcba9876543210");
+  });
+
+  it.each([
+    ["0123456789abcdef", true],
+    ["fedcba9876543210", undefined],
+  ])("from a detached run entry, HEAD at %s is refused: %s", async (head, refused) => {
+    toolDispatch({
+      "git symbolic-ref --short HEAD": () => {
+        throw new Error("fatal: ref HEAD is not a symbolic ref");
+      },
+      "git rev-parse HEAD": [head, BASE_SHA, HEAD_SHA],
+    });
+    const { ctx } = makeToolCtx({ initialHead: { kind: "detached", sha: "fedcba9876543210" } });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    expect(result.isError).toBe(refused);
+  });
+
+  it.each([
+    ["200", false],
+    ["201", true],
+  ])("says the commit log was cut only past its cap: %s commits", async (count, cut) => {
+    toolDispatch({ "git rev-list --count origin/main..HEAD": count });
+    const { ctx } = makeToolCtx();
+    const text = textOf(await runTool(CheckoutPrTool(ctx), { pull_number: 5 }));
+    expect(text.includes(`capped at 200 entries out of ${count} commits`)).toBe(cut);
+    expect(text).toContain(`commitLogTruncated: ${cut}`);
+    expect(text).toContain("isFork: false");
+    expect(text).toContain("success: true");
   });
 
   it("blocks checkout when HEAD kind differs from the run-entry kind", async () => {
