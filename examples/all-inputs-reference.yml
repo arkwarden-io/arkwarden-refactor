@@ -59,10 +59,18 @@ jobs:
           pipx install checkov==3.3.22
           pipx runpip checkov install asteval==1.0.10
       # - run: |   # optional: conftest (OPA) for the policy_check gate
+      #     set -euo pipefail
       #     CONFTEST_VERSION=0.56.0
-      #     curl -sSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin conftest
+      #     CONFTEST_SHA256=620f41640d63bbde1646a108ce2816ba54c980466ceebb7e754dda2d508e8cd5
+      #     file="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+      #     curl -sSfL -o "$file" "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/$file"
+      #     echo "${CONFTEST_SHA256}  $file" | sha256sum -c -
+      #     sudo tar xz -C /usr/local/bin -f "$file" conftest
       # - run: |   # optional: gitleaks for the deep secret-diff scan
-      #     curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | sudo tar xz -C /usr/local/bin gitleaks
+      #     GITLEAKS_SHA256=5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
+      #     curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+      #     echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+      #     sudo tar xz -C /usr/local/bin -f gitleaks.tar.gz gitleaks
 
       - name: Run ArkWarden
         uses: arkwarden-io/arkwarden-refactor@v0.2
