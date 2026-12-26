@@ -577,3 +577,33 @@ describe("splats as Terraform evaluates them", () => {
     expect(rules(files)).toEqual(["aws-access-key-id"]);
   });
 });
+
+describe("the cost of a path", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  const objects = (n: number) => `[${Array.from({ length: n }, () => "{}").join(",")}]`;
+
+  it.each([
+    ["after a legacy splat", `z = local.l.*${".a".repeat(1000)}`],
+    ["of plain names", `z = local.l${".a".repeat(100)}`],
+    ["after a full splat", `z = local.l[*]${".a".repeat(100)}`],
+    ["of legacy splats", `z = local.l${".*".repeat(100)}`],
+  ])("refuses a path too long to follow: %s", (_name, use) => {
+    const text = block(`l = [{}]\n${use}`);
+    expect(rules({ "main.tf": text })).toContain("hcl-too-complex-to-scan");
+  });
+
+  it.each([
+    ["a full splat", `local.l[*]${".a".repeat(60)}`],
+    ["a legacy splat", `local.l.*${".a".repeat(60)}`],
+  ])("charges %s of a large list for every step", (_name, use) => {
+    const start = Date.now();
+    const text = block(`l = ${objects(5000)}\nz = ${use}`);
+    expect(rules({ "main.tf": text })).toContain("hcl-too-complex-to-scan");
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
+  it("lets through an ordinary splat of a long list", () => {
+    const text = block(`l = ${objects(500)}\nz = local.l[*].a.b`);
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+});

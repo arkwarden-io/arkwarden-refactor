@@ -313,6 +313,7 @@ class Reader {
   private readonly spread = new WeakSet<Val>();
   /** what a path selects from each set of candidates, so that one name keeps one choice */
   private readonly picked = new WeakMap<Val[], Map<string, Val>>();
+  private readonly pathIds = new WeakMap<Step[], string[]>();
   /** every name a reference asked for */
   readonly asked = new Set<string>();
 
@@ -408,18 +409,19 @@ class Reader {
   }
 
   /** the member or item `path` leads to, in each candidate where a name has several */
-  private pick(from: Val, path: Step[], span: Span): Val {
+  private pick(from: Val, path: Step[], span: Span, at = 0): Val {
     let v = from;
-    for (const [i, key] of path.entries()) {
-      if (v.k === "any") return this.pickEach(v.items, path.slice(i), span);
+    for (let i = at; i < path.length; i++) {
+      const key = path[i] as Step;
+      if (v.k === "any") return this.pickEach(v.items, path, i, span);
       if (typeof key !== "string") {
         const { line, endLine } = span;
         if (v.k === "unknown") return { k: "unknown", line, endLine };
         // a value that is no list counts as a list of one
         const items = v.k === "list" ? v.items : [v];
-        this.budget -= items.length * NODE_COST;
-        if (this.budget < 0) throw new TooComplex(line);
         const rest = key.each ?? path.slice(i + 1);
+        this.budget -= items.length * (1 + rest.length) * NODE_COST;
+        if (this.budget < 0) throw new TooComplex(line);
         const taken = items.map((item) => this.pick(item, rest, span));
         v = { k: "list", items: taken, line, endLine };
         if (key.each === null) return v;
@@ -434,18 +436,29 @@ class Reader {
     return v;
   }
 
-  private pickEach(items: Val[], path: Step[], span: Span): Val {
+  /** `path` from `at` on, written once however many items it is taken on */
+  private pathId(path: Step[], at: number): string {
+    let ids = this.pathIds.get(path);
+    if (!ids) {
+      ids = [];
+      this.pathIds.set(path, ids);
+    }
+    ids[at] ??= JSON.stringify(path.slice(at));
+    return ids[at] as string;
+  }
+
+  private pickEach(items: Val[], path: Step[], at: number, span: Span): Val {
     let known = this.picked.get(items);
     if (!known) {
       known = new Map();
       this.picked.set(items, known);
     }
-    const id = JSON.stringify(path);
+    const id = this.pathId(path, at);
     let value = known.get(id);
     if (!value) {
-      this.budget -= items.length * path.length * NODE_COST;
+      this.budget -= items.length * (path.length - at) * NODE_COST;
       if (this.budget < 0) throw new TooComplex(span.line);
-      const all = items.map((item) => this.pick(item, path, span));
+      const all = items.map((item) => this.pick(item, path, span, at));
       const found = all.filter((v) => v.k !== "unknown");
       // one candidate without the member is enough to leave a hole beside the others
       const hole = all.find((v) => v.k === "unknown");
@@ -1018,30 +1031,43 @@ class Parser {
   /** the `.name`, `.0`, `[0]` and `["name"]` after a reference, up to one that is not literal */
   private path(): Step[] {
     const path: Step[] = [];
-    while (path.length < MAX_DEPTH) {
+    let steps = 0;
+    // past the cap the rest must not be read as anything else, so the file is refused
+    const count = () => {
+      if (++steps > MAX_DEPTH) throw new TooComplex(this.tokens[this.i - 1]?.line ?? 0);
+    };
+    for (;;) {
       const next = this.tokens[this.i + 1];
       if (this.punct() === "[" && this.punct(1) === "*" && this.punct(2) === "]") {
+        count();
         path.push({ each: null });
         this.i += 3;
         continue;
       }
       if (this.punct() === "." && this.punct(1) === "*") {
+        count();
         this.i += 2;
         const each: string[] = [];
-        for (let step = this.dotted(); step !== null; step = this.dotted()) each.push(step);
+        for (let step = this.dotted(); step !== null; step = this.dotted()) {
+          count();
+          each.push(step);
+        }
         path.push({ each });
         continue;
       }
       const step = this.dotted();
       if (step !== null) {
+        count();
         path.push(step);
         continue;
       }
       if (this.punct() !== "[" || this.punct(2) !== "]") break;
       const [part, ...more] = next?.t === "str" ? next.parts : [];
-      if (next?.t === "num") path.push(next.v);
-      else if (part && "lit" in part && more.length === 0) path.push(part.lit);
-      else break;
+      const index = next?.t === "num" ? next.v : null;
+      const name = part && "lit" in part && more.length === 0 ? part.lit : index;
+      if (name === null) break;
+      count();
+      path.push(name);
       this.i += 3;
     }
     return path;
