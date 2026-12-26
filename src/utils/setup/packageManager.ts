@@ -4,6 +4,7 @@ import {
   type ProcessRunner,
 } from "@arkwarden/core/packageManager";
 import { spawn } from "@arkwarden/sandbox/subprocess";
+import { nodeLauncher } from "#app/utils/setup/nodeShims";
 
 export {
   packageManagerBinDir,
@@ -42,6 +43,6 @@ export async function ensurePackageManager(params: EnsurePackageManagerParams): 
   const cwd = provisioningCwd(params.binDir);
   return ensureSharedPackageManager({
     ...rest,
-    run: run ?? ((options) => spawn({ ...options, cwd })),
+    run: run ?? ((options) => spawn({ ...options, cmd: nodeLauncher(options.cmd), cwd })),
   });
 }
