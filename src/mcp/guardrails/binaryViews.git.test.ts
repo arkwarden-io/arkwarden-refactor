@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   assertNoBlockedDestroy,
+  assertNoUncoveredRename,
   noteWeakenedLifecycleGuards,
   REMEDIATE_MODE,
 } from "#app/mcp/guardrails";
@@ -181,6 +182,45 @@ describe("what stays as it was", () => {
     const override = { "override.tf": DB };
     const after = { "main.tf": resource("main", "  count = 0\n"), ...override };
     expect(refusal({ "main.tf": DB, ...override }, after)).toMatch(/aws_db_instance\.main \(count/);
+  });
+});
+
+describe("the rename gate reads each binary's view", () => {
+  const group = (name: string) => `resource "aws_security_group" "${name}" {}\n`;
+  const MOVE = moved("aws_security_group.a", "aws_security_group.b");
+  const rename = (before: Files, after: Files) => refusal(before, after, assertNoUncoveredRename);
+  const LOST = /aws_security_group\.a disappeared/;
+
+  it("does not credit Terraform with a block in a `.tofu` file", () => {
+    const after = { "main.tf": group("b"), "moves.tofu": MOVE };
+    expect(rename({ "main.tf": group("a") }, after)).toMatch(LOST);
+  });
+
+  it("does not credit OpenTofu with a block an unchanged `.tofu` twin hides", () => {
+    const before = { "main.tf": group("a"), "moves.tofu": "" };
+    const after = { "main.tf": group("b"), "moves.tf": MOVE, "moves.tofu": "" };
+    expect(rename(before, after)).toMatch(LOST);
+  });
+
+  it("sees a rename that only a `.tofu` twin makes", () => {
+    const before = { "main.tf": group("a") };
+    expect(rename(before, { ...before, "main.tofu": group("b") })).toMatch(LOST);
+  });
+
+  it("lets a rename through that both binaries see", () => {
+    const after = { "main.tf": group("b"), "moves.tf": MOVE };
+    expect(rename({ "main.tf": group("a") }, after)).toBe("");
+  });
+
+  it("asks Terraform nothing of a directory it could never load", () => {
+    const before = { "main.tofu": `${OPENTOFU_ONLY}${group("a")}` };
+    const after = { "main.tofu": `${OPENTOFU_ONLY}${group("b")}`, "moves.tofu": MOVE };
+    expect(rename(before, after)).toBe("");
+  });
+
+  it("lets a block move to a new file beside an unchanged one", () => {
+    const before = { "main.tf": group("a"), "other.tf": group("b") };
+    expect(rename(before, { "sg.tf": group("a"), "other.tf": group("b") })).toBe("");
   });
 });
 
