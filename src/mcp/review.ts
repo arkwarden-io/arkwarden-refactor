@@ -1067,6 +1067,32 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         gateHeldBack = true;
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the scan of this head failed or did not cover everything, so this review is a comment only.`;
       }
+      // the org's and the repository's policy has its own verdict on this head
+      const policyVerdict = session?.policyGate?.verdict;
+      if (approved && ctx.prApproveEnabled && (policyVerdict ?? "pass") !== "pass") {
+        const said = policyVerdict === "fail" ? "fails on" : "could not verify";
+        log.info(
+          `the policy gate ${said} this head: no approval, the review is posted as a comment`,
+        );
+        gateHeldBack = true;
+        body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the policy gate ${said} this head, so this review is a comment only.`;
+      }
+      // both gates judged the head the run started on. A later push, or a checkout_pr of it, moves
+      // the reviewed commit past what they saw, and their passes say nothing about it.
+      const judged = [
+        ...(delta ? [session?.gateHeadSha] : []),
+        ...(session?.policyGate ? [session.policyGate.headSha] : []),
+      ];
+      if (approved && ctx.prApproveEnabled && !gateHeldBack && judged.length > 0) {
+        const reviewing = commit_id ?? ctx.toolState.checkoutSha ?? (await readPr()).head.sha;
+        if (judged.some((sha) => sha !== reviewing)) {
+          log.info(
+            "the gates judged another commit than this review covers: no approval, the review is posted as a comment",
+          );
+          gateHeldBack = true;
+          body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the gates judged an earlier commit than ${reviewing.slice(0, 7)}, so this review is a comment only. A new run judges this one.`;
+        }
+      }
       if (policyHeldBack) {
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the org's ${PRODUCT_NAME} Cloud policy (required controls) was not available to this run, so this review is a comment only.`;
       }

@@ -29,6 +29,7 @@ import {
   type LifecycleHookResult,
 } from "#app/utils/run/lifecycle";
 import { logRunStartup } from "#app/utils/run/runStartupLog";
+import { relinkCopiedShims } from "#app/utils/setup/nodeShims";
 import {
   ensurePackageManager,
   packageManagerBinDir,
@@ -88,6 +89,15 @@ export async function buildToolContext(params: {
   if (agent.name === "claude") prepareHarnessSeal(params.tmpdir, CLAUDE_HARNESS_ROOT_FILES);
   // the write-time policy file too, for both agents: later published in place (see refreshWritePolicy)
   seedWritePolicy(params.tmpdir);
+
+  // a runner whose npm/npx/corepack are copies: every later start by name (the hooks,
+  // the install, the agent's shell) needs the link first on PATH
+  const relinked = relinkCopiedShims(packageManagerBinDir(params.tmpdir));
+  if (relinked.length > 0) {
+    log.info(
+      `» ${relinked.join(", ")} on PATH are copies that cannot load, linked to their scripts`,
+    );
+  }
 
   await setupGit({
     gitToken: tokenRef.gitToken,

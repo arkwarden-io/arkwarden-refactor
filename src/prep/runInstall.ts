@@ -3,6 +3,7 @@ import { spawn } from "@arkwarden/sandbox/subprocess";
 import { shellEnv } from "#app/mcp/sandboxHost";
 import { assertTreeStillTrusted } from "#app/prep/treeGuard";
 import { INSTALL_TIMEOUT_MS } from "#app/prep/types";
+import { nodeLauncher } from "#app/utils/setup/nodeShims";
 
 export interface InstallCall {
   cmd: string;
@@ -42,7 +43,7 @@ export async function runInstall(
   assertTreeStillTrusted();
   if (mode === "host") {
     const result = await spawn({
-      cmd: call.cmd,
+      cmd: nodeLauncher(call.cmd),
       args: call.args,
       env: call.env,
       ...(call.cwd !== undefined ? { cwd: call.cwd } : {}),

@@ -148,6 +148,9 @@ export interface ScanSession {
   // gate scan. When set, the gate judges only the findings the PR introduced.
   // undefined on every other run, and when the base could not be scanned.
   gateDelta?: GateDelta;
+  /** the commit the gate scan's tree was (see judgedCommit.ts); undefined when it was none. The
+   *  delta's `headSha` is the event's head, whatever was checked out. */
+  gateHeadSha?: string | undefined;
   // the findings-gate verdict as emitted at end of run, for the Cloud report.
   // undefined until the outputs are emitted, and when no gate scan ran.
   gateVerdict?: "pass" | "fail";

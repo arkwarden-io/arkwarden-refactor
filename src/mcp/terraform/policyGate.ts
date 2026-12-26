@@ -28,6 +28,7 @@ import {
   type PolicyResult,
   runConftest,
 } from "#app/mcp/policy";
+import { judgedCommit } from "#app/mcp/terraform/judgedCommit";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   classifyModuleSource,
@@ -99,6 +100,8 @@ export interface PolicyGateResult {
   repo?: { passed: boolean; failures: number } | { skipped: string };
   /** what the run log should say: base-ref overrides, ignored inputs, scope. */
   notes: string[];
+  /** the commit that was judged; an approval of any other commit cannot rest on this verdict. */
+  headSha?: string | undefined;
 }
 
 // ── Cloud rules ─────────────────────────────────────────────────────────────
@@ -971,6 +974,10 @@ export const POLICY_GATE_UNEVALUATED = "(policy gate)";
  *  crashed is recorded as an inconclusive gate, never a pass and never unset. */
 export function capturePolicyGate(ctx: LocalToolContext): void {
   const session = scanSessionOf(ctx.toolState);
+  // the scan gate, run just before, read the tree's commit before its own `terraform init` wrote
+  const headSha =
+    session.gateHeadSha ??
+    judgedCommit(ctx.payload.cwd ?? process.cwd(), ctx.payload.pullRequest?.headSha);
   try {
     const cwd = ctx.payload.cwd ?? process.cwd();
     const base = gateBase();
@@ -990,7 +997,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
     for (const o of [...result.violations, ...result.inconclusive]) {
       if (o.file) o.file = posix(relative(workspace, join(cwd, o.file)));
     }
-    session.policyGate = result;
+    session.policyGate = { ...result, headSha };
     for (const n of result.notes) log.warning(`» policy gate: ${n}`);
     log.info(
       `» policy gate: ${result.verdict === "inconclusive" ? "Not verified" : result.verdict.toUpperCase()} — ${result.violations.length} violation(s), ` +
@@ -1012,6 +1019,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
         },
       ],
       notes: [],
+      headSha,
     };
     log.warning(`» policy gate: evaluation failed, so policy-gate is Not verified — ${reason}`);
   }

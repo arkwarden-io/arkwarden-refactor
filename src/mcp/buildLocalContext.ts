@@ -35,6 +35,8 @@ export interface LocalMcpOptions extends LocalScanOptions {
 export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
   return {
     payload: {
+      // a local session reviews no pull request
+      pullRequest: undefined,
       // the scan settings `arkwarden assess` uses too
       ...localScanPayload(options),
       // no workflow pins a mode on the local server

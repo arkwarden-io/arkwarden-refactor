@@ -76,6 +76,8 @@ export interface LocalToolContext {
     | "fixMemory"
     // the PR base a remediation branch is named for (see remediationBranchSuffix)
     | "baseBranch"
+    // the head the policy gate records its verdict against
+    | "pullRequest"
     // whether Refactor may propose changes inside `examples/` (refactorScope)
     | "refactorExamples"
   >;
