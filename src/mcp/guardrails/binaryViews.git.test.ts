@@ -1,7 +1,7 @@
 // What a push destroys, judged once for each binary's view of the configuration, each against a
 // real repository: a `.tofu` file hides its `.tf` twin from OpenTofu and is not read by Terraform.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import {
   noteWeakenedLifecycleGuards,
   REMEDIATE_MODE,
 } from "#app/mcp/guardrails";
+import { assertNoSecretsInDiff } from "#app/mcp/guardrails/secretScan";
 import { assertNoLoosenedUpperBound } from "#app/mcp/guardrails/versionCapGate";
 import type { ToolContext } from "#app/mcp/server";
 import { readTreeAtRef, readWorkingTree } from "#app/mcp/terraform/refactor/workspace";
@@ -287,5 +288,43 @@ describe("a file Terraform ignores declares nothing", () => {
     repo({ "main.tf": DB }, { ".main.tf": DB });
     expect(readTreeAtRef(process.cwd(), "HEAD")).toEqual([]);
     expect(readWorkingTree(process.cwd())).toEqual([]);
+  });
+
+  it("keeps the lock file, backend settings and variable values, which are not found by a scan", () => {
+    const before = {
+      "main.tf": DB,
+      ".terraform.lock.hcl": "# lock\n",
+      ".prod.tfbackend": 'bucket = "state"\n',
+      ".auto.tfvars": "x = 1\n",
+    };
+    repo(before, before);
+    const suffixes = [".tf", ".tfvars", ".tfbackend", ".terraform.lock.hcl"];
+    const read = readTreeAtRef(process.cwd(), "HEAD", suffixes)?.map((f) => f.path);
+    expect(read?.sort()).toEqual(Object.keys(before).sort());
+  });
+
+  it("is still searched for a secret put together from its values: it is published all the same", () => {
+    // an obviously fake key, built here so this file is not a finding
+    const T = "$" + "{";
+    const split = `locals {\n  a = "${"AKIA"}"\n  b = "${"FAKEFAKEFAKE0000"}"\n}\noutput "x" {\n  value = "${T}local.a}${T}local.b}"\n}\n`;
+    const before = { "main.tf": DB };
+    expect(refusal(before, { ...before, "x.tf": split }, assertNoSecretsInDiff)).toMatch(/\bx\.tf/);
+    expect(refusal(before, { ...before, ".x.tf": split }, assertNoSecretsInDiff)).toMatch(
+      /\.x\.tf/,
+    );
+  });
+});
+
+describe("a file the rename gate cannot follow", () => {
+  it("is refused when it is a symlink, unless allow_replace names it", () => {
+    const ctx = repo({ "main.tf": DB }, { "main.tf": DB });
+    symlinkSync("elsewhere", "extra.tf");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    git("add", "-A");
+    git("commit", "-qm", "link");
+    expect(() => assertNoUncoveredRename(ctx)).toThrow(/extra\.tf could not be read/);
+    ctx.payload.allowReplace = ["extra.tf"];
+    expect(() => assertNoUncoveredRename(ctx)).not.toThrow();
   });
 });

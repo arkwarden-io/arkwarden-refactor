@@ -1029,14 +1029,14 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   const after = readTerraformDirs("HEAD", dirs, new Set(changed));
   const repoRoot = repoPlacement().top;
   const allow = resolveAllowReplace(ctx);
-  // JSON files this gate cannot read: their addresses cannot be compared
+  // what this gate cannot read (broken JSON, a symlink) hides the addresses it declares
   const unchecked = [...new Set([...before.unreadable, ...after.unreadable])]
-    .filter((path) => isTfJsonPath(path) && !isReplaceAllowed(path, allow))
+    .filter((path) => !isReplaceAllowed(path, allow))
     .sort();
   if (unchecked.length > 0) {
     throw new Error(
-      `push blocked (state-safety guardrail): ${unchecked.join(", ")} could not be read as a ` +
-        "Terraform JSON configuration, so a renamed resource in it cannot be seen. Fix the file, or revert it.",
+      `push blocked (state-safety guardrail): ${unchecked.join(", ")} could not be read as ` +
+        "Terraform configuration (broken JSON, or a symlink), so a renamed resource in it cannot be seen. Fix the file, revert it, or name it in allow_replace.",
     );
   }
 

@@ -516,7 +516,8 @@ function scanChangedDirs(base: string): SecretHit[] {
     .filter((path) => /\.(?:tf|tofu)(?:\.json)?$/.test(path));
   const dirs = [...new Set(changed.map((path) => posix.dirname(path)))];
   if (dirs.length === 0) return [];
-  const read = (ref: string) => readTerraformDirs(ref, dirs, new Set(), { raw: true }).dirs;
+  const read = (ref: string) =>
+    readTerraformDirs(ref, dirs, new Set(), { raw: true, includeIgnored: true }).dirs;
   return scanReferencedSecrets(read(base), read("HEAD"));
 }
 
