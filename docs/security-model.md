@@ -62,9 +62,9 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
     wrote; an edited artefact, or any other file beside it, is refused.
 - **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected. A
   recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`,
-  variable defaults and `.tfvars` values anywhere in one directory, including their attributes and
-  literal indexes, is put together before it is judged. References across directories or modules,
-  computed indexes, splats and other functions are not followed, and a password with no recognisable
+  variable defaults and `.tfvars` values anywhere in one directory, including their attributes,
+  literal indexes and splats, is put together before it is judged. References across directories or
+  modules, computed indexes and other functions are not followed, and a password with no recognisable
   shape that is split over references is not seen.
 - **No stateful destroy.** A change that would destroy/replace stateful data is blocked. The agent job
   runs no terraform, so the gate reads the plan bundle a credentials job took only when it describes

@@ -122,9 +122,9 @@ export function renderSecurityModelDoc(): string {
   lines.push(
     "- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected. A",
     "  recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`,",
-    "  variable defaults and `.tfvars` values anywhere in one directory, including their attributes and",
-    "  literal indexes, is put together before it is judged. References across directories or modules,",
-    "  computed indexes, splats and other functions are not followed, and a password with no recognisable",
+    "  variable defaults and `.tfvars` values anywhere in one directory, including their attributes,",
+    "  literal indexes and splats, is put together before it is judged. References across directories or",
+    "  modules, computed indexes and other functions are not followed, and a password with no recognisable",
     "  shape that is split over references is not seen.",
   );
   lines.push(

@@ -3,7 +3,7 @@
  * `join()` / `format()` / `concat()` or a heredoc is seen as one value. Only literals are folded,
  * through a short list of pure functions; any other function is a hole. So is a reference, except
  * that `readHclDirectory` can follow `local.x` and `var.x` (its default, or its value in a
- * `.tfvars` file) within one directory, with attributes and literal indexes of either.
+ * `.tfvars` file) within one directory, with attributes, literal indexes and splats of either.
  *
  * Written here rather than on `@cdktf/hcl2json`: that parser is asynchronous, keeps expressions as
  * source text, gives no line numbers and rejects a file it cannot parse whole. This reader is
@@ -50,6 +50,8 @@ const MAX_CHAIN = 32;
 const NODE_COST = 64;
 /** how many ways one value may be spelled by names that are defined more than once */
 const MAX_CANDIDATES = 64;
+/** `[*]` or `.*` in a path, spelled so that no attribute or key is taken for it */
+const SPLAT = "\\0*";
 
 class TooComplex extends Error {
   readonly line: number;
@@ -375,6 +377,14 @@ class Reader {
     let v = from;
     for (const [i, key] of path.entries()) {
       if (v.k === "any") return this.pickEach(v.items, path.slice(i), span);
+      if (key === SPLAT) {
+        if (v.k !== "list") return { k: "unknown", line: span.line, endLine: span.endLine };
+        this.budget -= v.items.length * NODE_COST;
+        if (this.budget < 0) throw new TooComplex(span.line);
+        const rest = path.slice(i + 1);
+        const items = v.items.map((item) => this.pick(item, rest, span));
+        return { k: "list", items, line: span.line, endLine: span.endLine };
+      }
       let next: Val | undefined;
       if (v.k === "map") next = v.entries.get(key);
       else if (v.k === "list" && /^\d+$/.test(key)) next = v.items[Number(key)];
@@ -912,6 +922,12 @@ class Parser {
     const path: string[] = [];
     while (path.length < MAX_DEPTH) {
       const next = this.tokens[this.i + 1];
+      const star = this.punct(1) === "*";
+      if (star && (this.punct() === "." || (this.punct() === "[" && this.punct(2) === "]"))) {
+        path.push(SPLAT);
+        this.i += this.punct() === "." ? 2 : 3;
+        continue;
+      }
       if (this.punct() === "." && (next?.t === "id" || next?.t === "num")) {
         path.push(next.v);
         this.i += 2;

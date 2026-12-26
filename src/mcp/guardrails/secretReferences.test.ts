@@ -494,3 +494,40 @@ describe("secrets completed from a variables file", () => {
     expect(Date.now() - start).toBeLessThan(5000);
   });
 });
+
+describe("secrets put together by a splat", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  const list = `[{ a = "${HEAD}" }, { a = "${TAIL}" }]`;
+  it.each([
+    ["a full splat", 'join("", local.l[*].a)'],
+    ["a legacy splat", 'join("", local.l.*.a)'],
+    ["a splat of a parenthesised list", 'join("", (local.l)[*].a)'],
+  ])("refuses: %s", (_name, value) => {
+    expect(rules({ "main.tf": `${block(`l = ${list}`)}x = ${value}\n` })).toEqual([
+      "aws-access-key-id",
+    ]);
+  });
+
+  it("splats a nested member", () => {
+    const text = `${block(`o = { l = [{ in = { a = "${HEAD}" } }, { in = { a = "${TAIL}" } }] }`)}x = join("", local.o.l[*].in.a)\n`;
+    expect(rules({ "main.tf": text })).toEqual(["aws-access-key-id"]);
+  });
+
+  it.each([
+    ["a computed index", 'join("", local.l[var.i].a)'],
+    ["a splat over an object", 'join("", local.o[*].a)'],
+  ])("lets through: %s", (_name, value) => {
+    const text = `${block(`l = ${list}\no = { a = "dev" }`)}x = ${value}\n`;
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+
+  it("gives up and refuses, quickly, on splats of lists that double", () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `a${i + 1} = [local.a${i}, local.a${i}]`);
+    const text = block(
+      ['a0 = ["s", "t"]', ...lines, `z = local.a30${"[*]".repeat(30)}`].join("\n"),
+    );
+    const start = Date.now();
+    expect(rules({ "main.tf": text })).toContain("hcl-too-complex-to-scan");
+    expect(Date.now() - start).toBeLessThan(5000);
+  });
+});
