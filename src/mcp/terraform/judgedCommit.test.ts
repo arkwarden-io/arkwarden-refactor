@@ -26,6 +26,7 @@ const commit = (file: string) => {
 let prHead = "";
 let base = "";
 let merge = "";
+let updated = "";
 
 /** a depth-1 clone of one branch, as `actions/checkout` leaves it */
 function checkout(branch: string): string {
@@ -44,6 +45,10 @@ beforeAll(() => {
   git(origin, "checkout", "-qb", "merge");
   git(origin, "merge", "-q", "--no-ff", "-m", "merge", "pr");
   merge = git(origin, "rev-parse", "HEAD");
+  // the branch after "Update branch": a later head, with the old one as its first parent
+  git(origin, "checkout", "-qb", "updated", "pr");
+  git(origin, "merge", "-q", "--no-ff", "-m", "update", "main");
+  updated = git(origin, "rev-parse", "HEAD");
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -63,12 +68,25 @@ describe("judgedCommit", () => {
     expect(judgedCommit(checkout("main"), prHead)).toBe(base);
   });
 
+  it("does not take a later head that merged the base in for the event head", () => {
+    expect(judgedCommit(checkout("updated"), prHead)).toBe(updated);
+  });
+
   it("is the checked-out commit on a run with no event head", () => {
     expect(judgedCommit(checkout("main"), undefined)).toBe(base);
   });
 
-  it.each(["pr.tf", "new.tf", "policy.rego"])("names no commit when %s differs from it", (file) => {
+  it.each([
+    "pr.tf",
+    "new.tf",
+    "policy.rego",
+    // git quotes this one unless told not to
+    "réseau.tf",
+    // left out of `git status`, but Terraform reads it
+    "ignored.auto.tfvars",
+  ])("names no commit when %s differs from it", (file) => {
     const dir = checkout("pr");
+    writeFileSync(join(dir, ".gitignore"), "ignored.*\n");
     writeFileSync(join(dir, file), "# changed\n");
     expect(judgedCommit(dir, prHead)).toBeUndefined();
   });
