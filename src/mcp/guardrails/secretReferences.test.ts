@@ -38,6 +38,20 @@ describe("secrets put together by reference", () => {
       },
     ],
     [
+      "a list local named in quotes",
+      {
+        "main.tf": `locals {\n  p = ["${HEAD}", "${TAIL}"]\n  q = "${ref("local.p")}"\n}\nx = join("", local.q)\n`,
+      },
+    ],
+    [
+      "a list local named by another in .tf.json",
+      {
+        "main.tf.json": JSON.stringify({
+          locals: { p: [HEAD, TAIL], q: ref("local.p"), x: ref('join("", local.q)') },
+        }),
+      },
+    ],
+    [
       "a for over a list local",
       {
         "main.tf": `locals {\n  p = ["${HEAD}", "${TAIL}"]\n}\nx = join("", [for v in local.p : v])\n`,
@@ -192,8 +206,42 @@ describe("definitions a reference can take", () => {
         "z.tf": block('p = ["dev"]'),
       },
     ],
+    [
+      "one of two lists spread as arguments",
+      {
+        "main.tf": `${block(`p = ["${HEAD}", "${TAIL}"]`)}x = format("%s%s", local.p...)\n`,
+        "z.tf": block('p = ["dev"]'),
+      },
+    ],
+    [
+      "one of two lists nested inside another",
+      {
+        "main.tf": `${block(`p = [["${HEAD}"], [["${TAIL}"]]]`)}x = join("", flatten([[local.p]]))\n`,
+        "z.tf": block('p = ["dev"]'),
+      },
+    ],
+    [
+      "a list that holds another name with two definitions",
+      {
+        "main.tf": `${block(`q = ["${HEAD}", "${TAIL}"]\np = [local.q]`)}x = join("", flatten(local.p))\n`,
+        "z.tf": block('q = ["dev"]\np = ["dev"]'),
+      },
+    ],
   ])("is not masked by %s", (_name, files) => {
     expect(rules(files)).toEqual(["aws-access-key-id"]);
+  });
+
+  it("is not hidden by a cycle that only an overridden definition closes", () => {
+    const files = {
+      // `first` reads `a`, which reads `b` while `a` is still open: `b` must not be kept without it
+      "main.tf": `first = local.a\n${block("a = local.b\nb = local.a")}x = "${ref("local.b")}${TAIL}"\n`,
+      "main_override.tf": block(`a = "${HEAD}"`),
+    };
+    expect(rules(files)).not.toEqual([]);
+  });
+
+  it("lets through a plain cycle, which Terraform rejects", () => {
+    expect(scan({ "main.tf": block("a = local.b\nb = local.a") })).toEqual([]);
   });
 
   const names = ["a", "b", "c", "d", "e", "f", "g"];

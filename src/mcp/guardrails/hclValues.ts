@@ -283,6 +283,8 @@ class Reader {
   private readonly resolved = new Map<string, { value: Val; size: number }>();
   private readonly resolving = new Set<string>();
   private readonly sizes = new WeakMap<Val, number>();
+  /** arguments written `x...` whose value is known only once a candidate is chosen */
+  private readonly spread = new WeakSet<Val>();
 
   constructor(values: HclValue[], length: number) {
     this.values = values;
@@ -303,8 +305,15 @@ class Reader {
   resolve(name: string, span: Span): Val {
     const unknown: Val = { k: "unknown", line: span.line, endLine: span.endLine };
     const candidates = this.follow ? this.definitions.get(name) : undefined;
-    // a cycle has no value, and Terraform rejects it
-    if (!candidates || this.resolving.has(name)) return unknown;
+    if (!candidates) return unknown;
+    if (this.resolving.has(name)) {
+      // Terraform rejects a cycle, unless another definition of one of its names breaks it: a value
+      // read with the cycle cut would then be kept without what it really spells
+      if ([...this.resolving].some((n) => (this.definitions.get(n)?.length ?? 0) > 1)) {
+        throw new TooComplex(span.line);
+      }
+      return unknown;
+    }
     let known = this.resolved.get(name);
     if (!known) {
       if (this.resolving.size >= MAX_CHAIN) throw new TooComplex(span.line);
@@ -407,6 +416,15 @@ class Reader {
     return new Parser(this, tokens).all(variable, depth);
   }
 
+  /** `v...` as a function's arguments */
+  spreadArgs(v: Val): Val[] {
+    if (v.k === "list") return v.items;
+    if (v.k !== "any") return [v];
+    const marked = { ...v };
+    this.spread.add(marked);
+    return [marked];
+  }
+
   /** the value of a quoted string or heredoc */
   template(token: StrToken, variable: string | null, depth: number): Val {
     const pieces: Val[] = [];
@@ -436,6 +454,13 @@ class Reader {
       const v = this.parse(part.code, variable, depth + 1);
       pieces.push(v ?? { k: "unknown", ...span });
     }
+    // `"${x}"` alone is `x` itself, not text: in JSON it is the only way to write a reference
+    const [only] = pieces;
+    if (only && token.parts.length === 1 && !token.heredoc) {
+      const list =
+        only.k === "list" || (only.k === "any" && only.items.some((v) => v.k === "list"));
+      if (list) return only;
+    }
     this.emitHoles(pieces, variable);
     const spelled = this.choices(pieces, span).map((chosen) => {
       const runs = [""];
@@ -459,7 +484,12 @@ class Reader {
     if (args.some((a) => a.k === "any") && folds(name)) {
       const calls = this.choices(args, span);
       return this.any(
-        calls.map((chosen) => this.call(name, chosen, span, variable)),
+        calls.map((chosen) => {
+          const passed = chosen.flatMap((v, i) =>
+            v.k === "list" && this.spread.has(args[i] as Val) ? v.items : [v],
+          );
+          return this.call(name, passed, span, variable);
+        }),
         span,
       );
     }
@@ -475,19 +505,25 @@ class Reader {
     }
     if (name === "concat" || name === "flatten") {
       const items: Val[] = [];
+      // `concat` takes the items of its lists, `flatten` those of the lists within them too
       const add = (v: Val, depth: number) => {
-        if (v.k === "list" && depth < 2) for (const item of v.items) add(item, depth + 1);
-        else items.push(v);
+        if (v.k !== "list" || depth === 0) items.push(v);
+        else for (const item of v.items) add(item, depth - 1);
       };
-      for (const a of args) add(a, name === "concat" ? 1 : 0);
+      for (const a of args) add(a, name === "concat" ? 1 : Number.POSITIVE_INFINITY);
       this.budget -= items.length;
       if (this.budget < 0) throw new TooComplex(span.line);
-      // an item with several definitions may be a list in each, flattened like any other
-      const lists = this.choices(items, span).map((chosen): Val => {
-        const flat = chosen.flatMap((v) => (v.k === "list" ? v.items : [v]));
-        return { k: "list", items: flat, line: span.line, endLine: span.endLine };
-      });
-      return this.any(lists, span);
+      const list = (of: Val[]): Val => ({ k: "list", items: of, ...span });
+      if (name === "concat") return list(items);
+      // an item with several definitions may be a list in some, to be flattened as well
+      return this.any(
+        this.choices(items, span).map((chosen) =>
+          chosen.some((v) => v.k === "list")
+            ? this.call(name, [list(chosen)], span, variable)
+            : list(chosen),
+        ),
+        span,
+      );
     }
     if (name === "join") {
       const [sep, ...lists] = args;
@@ -700,9 +736,8 @@ class Parser {
       const start = this.i;
       const value = this.expression(depth + 1);
       // `list...` passes the list's items as arguments
-      if (this.take("...") && value.k === "list") {
-        for (const item of value.items) out.push(item);
-      } else out.push(value);
+      const passed = this.take("...") ? this.reader.spreadArgs(value) : [value];
+      for (const v of passed) out.push(v);
       this.take(",");
       if (this.i === start) this.i++;
     }
