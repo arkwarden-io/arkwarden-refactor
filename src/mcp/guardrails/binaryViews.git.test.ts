@@ -1,0 +1,183 @@
+// What a push destroys, judged once for each binary's view of the configuration, each against a
+// real repository: a `.tofu` file hides its `.tf` twin from OpenTofu and is not read by Terraform.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import {
+  assertNoBlockedDestroy,
+  noteWeakenedLifecycleGuards,
+  REMEDIATE_MODE,
+} from "#app/mcp/guardrails";
+import type { ToolContext } from "#app/mcp/server";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+
+const cwd = process.cwd();
+const dirs: string[] = [];
+afterEach(() => process.chdir(cwd));
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+type Files = Record<string, string>;
+
+/** a repository holding `before` at the run's start and exactly `after` committed on top */
+function repo(before: Files, after: Files): ToolContext {
+  const dir = mkdtempSync(join(tmpdir(), "binary-views-"));
+  dirs.push(dir);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: dir,
+      encoding: "utf-8",
+    });
+  const commit = (files: Files) => {
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content);
+    }
+    git("add", "-A");
+    git("commit", "-qm", "c", "--allow-empty");
+  };
+  git("init", "-q", "-b", "main");
+  commit(before);
+  const sha = git("rev-parse", "HEAD").trim();
+  for (const path of Object.keys(before)) if (!(path in after)) rmSync(join(dir, path));
+  commit(after);
+  process.chdir(dir);
+  return {
+    payload: {},
+    toolState: {
+      selectedMode: REMEDIATE_MODE,
+      initialHead: { kind: "branch", name: "main" },
+      initialSha: sha,
+      scanSession: {},
+    },
+    tmpdir: dir,
+  } as unknown as ToolContext;
+}
+
+/** the refusal's message, or "" when the push goes through */
+function refusal(before: Files, after: Files): string {
+  const ctx = repo(before, after);
+  try {
+    assertNoBlockedDestroy(ctx);
+    return "";
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+/** why the pull request needs a human for a lost guard */
+function guards(before: Files, after: Files): string[] {
+  const ctx = repo(before, after);
+  noteWeakenedLifecycleGuards(ctx);
+  return scanSessionOf(ctx.toolState).escalation?.guards ?? [];
+}
+
+const resource = (name: string, body = "") =>
+  `resource "aws_db_instance" "${name}" {\n  engine = "postgres"\n${body}}\n`;
+const DB = resource("main");
+const GUARD = "  lifecycle {\n    prevent_destroy = true\n  }\n";
+const call = (name: string, source: string, body = "") =>
+  `module "${name}" {\n  source = "${source}"\n${body}}\n`;
+const CALL = call("db", "./modules/db");
+const MODULE = { "modules/db/main.tf": DB };
+const moved = (from: string, to: string) => `moved {\n  from = ${from}\n  to   = ${to}\n}\n`;
+const RENAME = moved("aws_db_instance.main", "aws_db_instance.other");
+const OPENTOFU_ONLY = 'terraform {\n  encryption {\n    method "aes_gcm" "m" {}\n  }\n}\n';
+
+describe("a `.tofu` twin that keeps the block but may leave it no instance", () => {
+  it.each(["count = 0", "for_each = {}"])("is refused with %s", (line) => {
+    const after = { "main.tf": DB, "main.tofu": resource("main", `  ${line}\n`) };
+    expect(refusal({ "main.tf": DB }, after)).toMatch(/aws_db_instance\.main \(count \/ for_each/);
+  });
+});
+
+describe("a `.tofu` twin that changes a module call", () => {
+  it.each([
+    ["drops it", "", /module\.db \(module call removed\)/],
+    ["repoints it", call("db", "./modules/bare"), /module\.db \(module call now points/],
+    ["disables it", call("db", "./modules/db", "  count = 0\n"), /module\.db \(module call: count/],
+  ])("is refused when it %s", (_name, tofu, message) => {
+    const before = { "main.tf": CALL, ...MODULE, "modules/bare/main.tf": "" };
+    expect(refusal(before, { ...before, "main.tofu": tofu })).toMatch(message);
+  });
+});
+
+describe("a move into a `.tofu` file takes it from Terraform", () => {
+  it("is refused for a resource", () => {
+    expect(refusal({ "main.tf": DB }, { "main.tofu": DB })).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("is refused for a module call", () => {
+    expect(refusal({ "main.tf": CALL, ...MODULE }, { "main.tofu": CALL, ...MODULE })).toMatch(
+      /module\.db/,
+    );
+  });
+
+  it("is let through where Terraform could never load the directory", () => {
+    const before = { "main.tf": `${OPENTOFU_ONLY}${DB}` };
+    expect(refusal(before, { "main.tofu": `${OPENTOFU_ONLY}${DB}` })).toBe("");
+  });
+});
+
+describe("a `moved {}` block covers a loss only for a binary that loads it and its target", () => {
+  it("does not credit Terraform with a block in a `.tofu` file", () => {
+    const after = { "main.tf": resource("other"), "moves.tofu": RENAME };
+    expect(refusal({ "main.tf": DB }, after)).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("does not credit OpenTofu with a block a `.tofu` twin hides", () => {
+    const after = {
+      "main.tf": resource("other"),
+      "moves.tf": RENAME,
+      "moves.tofu": "",
+    };
+    expect(refusal({ "main.tf": DB }, after)).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("does not credit Terraform with a target only OpenTofu loads", () => {
+    const after = {
+      "main.tf": `${call("x", "./modules/x")}${moved("aws_db_instance.main", "module.x.aws_db_instance.main")}`,
+      "modules/x/main.tofu": DB,
+    };
+    expect(refusal({ "main.tf": DB }, after)).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("lets a rename through that both binaries see", () => {
+    const after = { "main.tf": resource("other"), "moves.tf": RENAME };
+    expect(refusal({ "main.tf": DB }, after)).toBe("");
+  });
+
+  it("records the lost guard when only OpenTofu reads the block", () => {
+    const before = { "main.tf": resource("main", GUARD) };
+    const after = { "main.tf": resource("other", GUARD), "moves.tofu": RENAME };
+    expect(guards(before, after).join("\n")).toMatch(/aws_db_instance\.main was deleted/);
+  });
+
+  it("records nothing when both binaries read it", () => {
+    const before = { "main.tf": resource("main", GUARD) };
+    const after = { "main.tf": resource("other", GUARD), "moves.tf": RENAME };
+    expect(guards(before, after)).toEqual([]);
+  });
+});
+
+describe("what stays as it was", () => {
+  it("lets a block move between `.tf` files", () => {
+    expect(
+      refusal({ "main.tf": `${DB}${CALL}`, ...MODULE }, { "db.tf": `${DB}${CALL}`, ...MODULE }),
+    ).toBe("");
+  });
+
+  it("lets a `.tofu` twin through that declares the same resource and call", () => {
+    const before = { "main.tf": `${DB}${CALL}`, ...MODULE };
+    expect(refusal(before, { ...before, "main.tofu": `${DB}${CALL}` })).toBe("");
+  });
+
+  it("is not blinded by an unchanged override file that names the resource", () => {
+    const override = { "override.tf": DB };
+    const after = { "main.tf": resource("main", "  count = 0\n"), ...override };
+    expect(refusal({ "main.tf": DB, ...override }, after)).toMatch(/aws_db_instance\.main \(count/);
+  });
+});
