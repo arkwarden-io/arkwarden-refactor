@@ -62,7 +62,8 @@ describe("secrets put together by reference", () => {
     ]);
   });
 
-  it("takes an override file's definition", () => {
+  // the override is not the only definition judged: see "definitions a reference can take"
+  it("reads an override file's definition", () => {
     const over = `locals {\n  b = "${TAIL}"\n}\n`;
     const base = `locals {\n  a = "${HEAD}"\n  b = "dev"\n}\n`;
     expect(rules({ "a_override.tf": over, "main.tf": base + use })).toHaveLength(1);
@@ -135,5 +136,109 @@ describe("secrets put together by reference", () => {
       "hcl-too-complex-to-scan",
     );
     expect(Date.now() - start).toBeLessThan(5000);
+  });
+});
+
+describe("definitions a reference can take", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  const real = block(`a = "${HEAD}"\nb = "${TAIL}"`) + use;
+  const mask = block('b = "dev"');
+
+  it("reads a variable whose label is not quoted", () => {
+    const files = {
+      "variables.tf": `variable a {\n  default = "${HEAD}"\n}\n${variable("b", TAIL)}`,
+      "main.tf": `x = "${ref("var.a")}${ref("var.b")}"\n`,
+    };
+    expect(rules(files)).toEqual(["aws-access-key-id"]);
+  });
+
+  it("names nothing after a variable block without a label", () => {
+    const files = {
+      "main.tf": `variable {\n  default = "${HEAD}"\n}\nx = "${ref("var.null")}${TAIL}"\n`,
+    };
+    expect(scan(files)).toEqual([]);
+  });
+
+  const escaped = JSON.stringify(`${T}join("", ["AK", "IA"])}`);
+  const jsonUse = `"output":{"x":{"value":"${ref("local.a")}${ref("local.b")}"}}`;
+  it.each([
+    ["quoted arguments in a template", `{"locals":{"a":${escaped},"b":"${TAIL}"},${jsonUse}}`],
+    ["a repeated locals key", `{"locals":{"a":"${HEAD}"},"locals":{"b":"${TAIL}"},${jsonUse}}`],
+    [
+      "a repeated variable key",
+      `{"variable":{"a":{"default":"${HEAD}"}},"variable":[{"b":{"default":"${TAIL}"}}],` +
+        `"output":{"x":{"value":"${ref("var.a")}${ref("var.b")}"}}}`,
+    ],
+  ])("reads .tf.json: %s", (_name, text) => {
+    expect(rules({ "main.tf.json": text })).toEqual(["aws-access-key-id"]);
+  });
+
+  it.each([
+    ["an override file", { "main.tf": real, "main_override.tf": mask }],
+    ["a .tofu file beside a .tf file", { "main.tf": real, "main.tofu": mask }],
+    ["a repeated name", { "main.tf": real + mask }],
+    ["a repeated name, the real one last", { "a.tf": mask, "main.tf": real }],
+    [
+      "one of two lists",
+      {
+        "main.tf": `${block(`p = ["${HEAD}", "${TAIL}"]`)}x = join("", local.p)\n`,
+        "z.tf": block('p = ["dev"]'),
+      },
+    ],
+    [
+      "a list wrapped in flatten",
+      {
+        "main.tf": `${block(`p = ["${HEAD}", "${TAIL}"]`)}x = join("", flatten([local.p]))\n`,
+        "z.tf": block('p = ["dev"]'),
+      },
+    ],
+  ])("is not masked by %s", (_name, files) => {
+    expect(rules(files)).toEqual(["aws-access-key-id"]);
+  });
+
+  const names = ["a", "b", "c", "d", "e", "f", "g"];
+  const each = (value: string) => block(names.map((n) => `${n} = "${value}"`).join("\n"));
+  const all = `x = "${names.map((n) => ref(`local.${n}`)).join("")}"\n`;
+
+  it("gives up and refuses when the candidates multiply past the cap", () => {
+    const files = { "main.tf": each("dev") + all, "main.tofu": each("prod") };
+    expect(rules(files)).toContain("hcl-too-complex-to-scan");
+  });
+
+  it("lets through a configuration kept in both .tf and .tofu", () => {
+    expect(scan({ "main.tf": each("dev") + all, "main.tofu": each("dev") })).toEqual([]);
+  });
+
+  it("takes one definition of a name for each place it is used in a value", () => {
+    const x = `x = "${names.map(() => ref("local.a")).join("-")}"\n`;
+    expect(scan({ "main.tf": block('a = "dev"') + x, "o_override.tf": block('a = "p"') })).toEqual(
+      [],
+    );
+  });
+});
+
+describe("a secret known only by its header", () => {
+  const BEGIN = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+  const END = ["-----END", "PRIVATE KEY-----"].join(" ");
+  const whole = (body: string) => `k = <<EOT\n${BEGIN}\n${body}\n${END}\nEOT\n`;
+  const split = (body: string) =>
+    `locals {\n  head = "-----BEGIN"\n}\nj = "${ref("local.head")} PRIVATE KEY-----\\n${body}\\n${END}"\n`;
+
+  it("is new when another key is already there", () => {
+    const before = { "old.tf": whole("OLDFAKEBODY") };
+    expect(scan({ ...before, "new.tf": split("NEWFAKEBODY") }, before).map((h) => h.file)).toEqual([
+      "new.tf",
+    ]);
+  });
+
+  it("is not new when the same key moves within the directory", () => {
+    expect(scan({ "b.tf": split("OLDFAKEBODY") }, { "a.tf": split("OLDFAKEBODY") })).toEqual([]);
+  });
+
+  it("is new in a directory that did not hold it", () => {
+    const at = (dir: string) =>
+      [dir, [{ path: `${dir}/a.tf`, hcl: split("OLDFAKEBODY") }]] as const;
+    const hits = scanReferencedSecrets(new Map([at("m")]), new Map([at("m"), at("n")]));
+    expect(hits.map((h) => h.file)).toEqual(["n/a.tf"]);
   });
 });

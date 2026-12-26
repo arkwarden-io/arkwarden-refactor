@@ -47,6 +47,8 @@ const MAX_VALUE = 1 << 20;
 const MAX_CHAIN = 32;
 /** what each followed value costs beside its text, so that a list of many cannot fill memory */
 const NODE_COST = 64;
+/** how many ways one value may be spelled by names that are defined more than once */
+const MAX_CANDIDATES = 64;
 
 class TooComplex extends Error {
   readonly line: number;
@@ -251,6 +253,8 @@ type Val =
   | Str
   | (Span & { k: "list"; items: Val[] })
   | (Span & { k: "either"; items: Val[] })
+  // the candidates of a name with several definitions; unlike `either`, each is put together
+  | (Span & { k: "any"; items: Val[] })
   | (Span & { k: "unknown" });
 
 const BINARY = new Set(["==", "!=", "<", ">", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%"]);
@@ -266,11 +270,14 @@ const SAME: Record<string, (s: string) => string> = {
   base64decode: (s) => Buffer.from(s, "base64").toString("utf8"),
 };
 
+const folds = (name: string) =>
+  Object.hasOwn(SAME, name) || ["concat", "flatten", "join", "format"].includes(name);
+
 class Reader {
   private budget: number;
   readonly values: HclValue[];
-  /** where each `local.x` and `var.x` is defined, filled as blocks are read */
-  readonly definitions = new Map<string, Token[]>();
+  /** every definition of each `local.x` and `var.x`, filled as blocks and JSON are read */
+  readonly definitions = new Map<string, Token[][]>();
   /** follow references to `definitions`, else they are holes */
   follow = false;
   private readonly resolved = new Map<string, { value: Val; size: number }>();
@@ -295,9 +302,9 @@ class Reader {
   /** the value of `local.x` or `var.x`, read once; each use of it is charged to the budget */
   resolve(name: string, span: Span): Val {
     const unknown: Val = { k: "unknown", line: span.line, endLine: span.endLine };
-    const tokens = this.follow ? this.definitions.get(name) : undefined;
+    const candidates = this.follow ? this.definitions.get(name) : undefined;
     // a cycle has no value, and Terraform rejects it
-    if (!tokens || this.resolving.has(name)) return unknown;
+    if (!candidates || this.resolving.has(name)) return unknown;
     let known = this.resolved.get(name);
     if (!known) {
       if (this.resolving.size >= MAX_CHAIN) throw new TooComplex(span.line);
@@ -305,7 +312,11 @@ class Reader {
       const emitted = this.values.length;
       let value: Val;
       try {
-        value = this.parse(tokens, null, 1) ?? unknown;
+        // every candidate, so that no other definition can mask the one Terraform takes
+        value = this.any(
+          candidates.map((tokens) => this.parse(tokens, null, 1) ?? unknown),
+          span,
+        );
       } finally {
         // what the definition spells is reported where it is written, not once more here
         this.values.length = emitted;
@@ -319,6 +330,53 @@ class Reader {
     const value = { ...known.value, line: span.line, endLine: span.endLine };
     this.sizes.set(value, known.size);
     return value;
+  }
+
+  define(name: string, tokens: Token[]): void {
+    const known = this.definitions.get(name);
+    if (known) known.push(tokens);
+    else this.definitions.set(name, [tokens]);
+  }
+
+  /** one of `vals`, the same text counted once */
+  private any(vals: Val[], span: Span): Val {
+    const texts = new Set<string>();
+    const items = vals
+      .flatMap((v) => (v.k === "any" ? v.items : [v]))
+      .filter((v) => {
+        if (v.k !== "str") return true;
+        const text = JSON.stringify([v.directive, v.runs]);
+        if (texts.has(text)) return false;
+        texts.add(text);
+        return true;
+      });
+    if (items.length === 1) return items[0] as Val;
+    if (items.length > MAX_CANDIDATES) throw new TooComplex(span.line);
+    return { k: "any", items, line: span.line, endLine: span.endLine };
+  }
+
+  /**
+   * Each way of taking one candidate for every name in `vals` that has several; a name used twice
+   * takes the same one in both places.
+   */
+  private choices(vals: Val[], span: Span): Val[][] {
+    let picks = [new Map<Val[], Val>()];
+    for (const v of vals) {
+      if (v.k !== "any" || picks[0]?.has(v.items)) continue;
+      if (picks.length * v.items.length > MAX_CANDIDATES) throw new TooComplex(span.line);
+      picks = picks.flatMap((pick) => v.items.map((item) => new Map(pick).set(v.items, item)));
+      this.budget -= picks.length * vals.length * NODE_COST;
+      if (this.budget < 0) throw new TooComplex(span.line);
+    }
+    return picks.map((pick) => vals.map((v) => (v.k === "any" ? (pick.get(v.items) ?? v) : v)));
+  }
+
+  /** report what a value being put together holds that is not text, and so is left a hole */
+  private emitHoles(vals: Val[], variable: string | null): void {
+    for (const v of vals) {
+      if (v.k === "any") this.emitHoles(v.items, variable);
+      else if (v.k !== "str") this.emit(v, null, variable);
+    }
   }
 
   private str(runs: string[], span: Span, directive: boolean, folded: boolean): Str {
@@ -338,7 +396,7 @@ class Reader {
       if (number) return;
       const whole = runs.length === 1 && !directive;
       this.values.push({ runs, whole, folded, key, variable, line: from, endLine });
-    } else if (v.k === "either") {
+    } else if (v.k === "either" || v.k === "any") {
       for (const item of v.items) this.emit(item, key, variable, from, depth + 1);
     } else if (v.k === "list") {
       for (const item of v.items) this.emit(item, null, variable, item.line, depth + 1);
@@ -350,17 +408,22 @@ class Reader {
   }
 
   /** the value of a quoted string or heredoc */
-  template(token: StrToken, variable: string | null, depth: number): Str {
-    const runs = [""];
+  template(token: StrToken, variable: string | null, depth: number): Val {
+    const pieces: Val[] = [];
+    const span = { line: token.line, endLine: token.endLine };
     let directive = false;
     let folded = token.heredoc;
-    const append = (more: string[]) => {
-      runs[runs.length - 1] += more[0] ?? "";
-      for (let i = 1; i < more.length; i++) runs.push(more[i] as string);
-    };
     for (const part of token.parts) {
       if ("lit" in part) {
-        append([part.lit]);
+        const lit = [part.lit];
+        pieces.push({
+          k: "str",
+          runs: lit,
+          directive: false,
+          folded: false,
+          number: false,
+          ...span,
+        });
         continue;
       }
       folded = true;
@@ -371,19 +434,35 @@ class Reader {
         continue;
       }
       const v = this.parse(part.code, variable, depth + 1);
-      if (v?.k === "str") {
-        append(v.runs);
-        directive ||= v.directive;
-      } else {
-        if (v) this.emit(v, null, variable);
-        runs.push("");
-      }
+      pieces.push(v ?? { k: "unknown", ...span });
     }
-    return this.str(runs, token, directive, folded);
+    this.emitHoles(pieces, variable);
+    const spelled = this.choices(pieces, span).map((chosen) => {
+      const runs = [""];
+      let marked = directive;
+      for (const v of chosen) {
+        if (v.k !== "str") {
+          runs.push("");
+          continue;
+        }
+        marked ||= v.directive;
+        runs[runs.length - 1] += v.runs[0] ?? "";
+        for (let i = 1; i < v.runs.length; i++) runs.push(v.runs[i] as string);
+      }
+      return this.str(runs, token, marked, folded);
+    });
+    return this.any(spelled, span);
   }
 
   /** `name(args)`: folded when the function is one of the few above, else unknown */
   call(name: string, args: Val[], span: Span, variable: string | null): Val {
+    if (args.some((a) => a.k === "any") && folds(name)) {
+      const calls = this.choices(args, span);
+      return this.any(
+        calls.map((chosen) => this.call(name, chosen, span, variable)),
+        span,
+      );
+    }
     const unknown = (): Val => {
       for (const a of args) this.emit(a, null, variable);
       return { k: "unknown", line: span.line, endLine: span.endLine };
@@ -403,7 +482,12 @@ class Reader {
       for (const a of args) add(a, name === "concat" ? 1 : 0);
       this.budget -= items.length;
       if (this.budget < 0) throw new TooComplex(span.line);
-      return { k: "list", items, line: span.line, endLine: span.endLine };
+      // an item with several definitions may be a list in each, flattened like any other
+      const lists = this.choices(items, span).map((chosen): Val => {
+        const flat = chosen.flatMap((v) => (v.k === "list" ? v.items : [v]));
+        return { k: "list", items: flat, line: span.line, endLine: span.endLine };
+      });
+      return this.any(lists, span);
     }
     if (name === "join") {
       const [sep, ...lists] = args;
@@ -429,35 +513,36 @@ class Reader {
     return unknown();
   }
 
-  private concatenate(items: Val[], sep: string, span: Span, variable: string | null): Str {
-    const runs: string[] = [];
-    let current: string[] = [];
-    let size = 0;
-    let directive = false;
-    const push = (text: string) => {
-      size += text.length;
-      if (size > MAX_VALUE) throw new TooComplex(span.line);
-      current.push(text);
-    };
-    const hole = () => {
-      runs.push(current.join(""));
-      current = [];
-    };
-    for (const [i, item] of items.entries()) {
-      if (i > 0 && sep) push(sep);
-      if (item.k === "str") {
-        directive ||= item.directive;
-        for (const [j, run] of item.runs.entries()) {
-          if (j > 0) hole();
-          push(run);
-        }
-      } else {
-        this.emit(item, null, variable);
-        hole();
+  private concatenate(items: Val[], sep: string, span: Span, variable: string | null): Val {
+    this.emitHoles(items, variable);
+    const spelled = this.choices(items, span).map((chosen) => {
+      const runs: string[] = [];
+      let current: string[] = [];
+      let size = 0;
+      let directive = false;
+      const push = (text: string) => {
+        size += text.length;
+        if (size > MAX_VALUE) throw new TooComplex(span.line);
+        current.push(text);
+      };
+      const hole = () => {
+        runs.push(current.join(""));
+        current = [];
+      };
+      for (const [i, item] of chosen.entries()) {
+        if (i > 0 && sep) push(sep);
+        if (item.k === "str") {
+          directive ||= item.directive;
+          for (const [j, run] of item.runs.entries()) {
+            if (j > 0) hole();
+            push(run);
+          }
+        } else hole();
       }
-    }
-    hole();
-    return this.str(runs, span, directive, true);
+      hole();
+      return this.str(runs, span, directive, true);
+    });
+    return this.any(spelled, span);
   }
 }
 
@@ -514,7 +599,7 @@ class Parser {
         if (token.t !== "str") key = token.v;
         else {
           const name = this.reader.template(token, this.variable, depth);
-          if (name.runs.length === 1) key = name.runs[0] ?? null;
+          if (name.k === "str" && name.runs.length === 1) key = name.runs[0] ?? null;
         }
         this.i += 2;
         const from = this.i;
@@ -531,12 +616,12 @@ class Parser {
   }
 
   private define(key: string | null, depth: number, from: number): void {
-    // all are collected before any is followed; reading again must not put an earlier one back
+    // all are collected before any is followed
     if (this.reader.follow || key === null || this.defining?.depth !== depth) return;
     let name: string | null = null;
     if (this.defining.type === "locals") name = `local.${key}`;
-    else if (key === "default") name = `var.${this.variable}`;
-    if (name) this.reader.definitions.set(name, this.tokens.slice(from, this.i));
+    else if (key === "default" && this.variable !== null) name = `var.${this.variable}`;
+    if (name) this.reader.define(name, this.tokens.slice(from, this.i));
   }
 
   private block(type: string, depth: number): boolean {
@@ -551,8 +636,11 @@ class Parser {
     if (this.punct(j) !== "{") return false;
     const label = this.tokens[this.i + 1];
     const outer = this.variable;
-    if (type === "variable" && label?.t === "str") {
-      this.variable = this.reader.template(label, outer, depth).runs.join("");
+    // Terraform takes the label quoted or not
+    if (type === "variable" && label?.t === "id") this.variable = label.v;
+    else if (type === "variable" && label?.t === "str") {
+      const name = this.reader.template(label, outer, depth);
+      if (name.k === "str") this.variable = name.runs.join("");
     }
     this.i += j + 1;
     const enclosing = this.defining;
@@ -717,40 +805,68 @@ export function readHclValues(
   }
 }
 
-/** the `locals` and variable defaults of a `.tf.json` file, written as the HCL they stand for */
-function jsonDefinitions(text: string): string {
-  let root: unknown;
-  try {
-    root = JSON.parse(text);
-  } catch {
-    return "";
+/** a JSON value among its file's tokens: where it is, and what it holds */
+interface JsonNode {
+  from: number;
+  to: number;
+  members?: [string, JsonNode][];
+}
+
+/** reads the value at `from`; an array of objects counts as their members, repeated keys all kept */
+function jsonNode(tokens: Token[], from: number, depth: number): JsonNode {
+  if (depth > MAX_DEPTH) throw new TooComplex(tokens[from]?.line ?? 0);
+  const punct = (at: number) => {
+    const t = tokens[at];
+    return t?.t === "p" ? t.v : null;
+  };
+  const open = punct(from);
+  // a single token, or a minus sign and its number
+  if (open !== "{" && open !== "[") return { from, to: from + (open === "-" ? 2 : 1) };
+  const close = open === "{" ? "}" : "]";
+  const members: [string, JsonNode][] = [];
+  let at = from + 1;
+  while (at < tokens.length && punct(at) !== close) {
+    if (punct(at) === ",") {
+      at++;
+      continue;
+    }
+    const key = tokens[at];
+    const named = open === "{" && key?.t === "str" && punct(at + 1) === ":";
+    const value = jsonNode(tokens, named ? at + 2 : at, depth + 1);
+    if (named) {
+      const name = key.parts.map((part) => ("lit" in part ? part.lit : "")).join("");
+      members.push([name, value]);
+    } else for (const member of value.members ?? []) members.push(member);
+    at = value.to;
   }
-  const objects = (v: unknown): [string, unknown][] =>
-    (Array.isArray(v) ? v : [v]).flatMap((o) =>
-      typeof o === "object" && o !== null ? Object.entries(o) : [],
-    );
-  const named = (v: unknown) => objects(v).filter(([name]) => /^[A-Za-z_][\w-]*$/.test(name));
-  const top = Object.fromEntries(objects(root));
-  const locals = named(top.locals).map(([n, v]) => `${n} = ${JSON.stringify(v)}`);
-  const variables = named(top.variable).flatMap(([name, body]) =>
-    objects(body)
-      .filter(([key]) => key === "default")
-      .map(([, v]) => `variable "${name}" {\ndefault = ${JSON.stringify(v)}\n}`),
-  );
-  return ["locals {", ...locals, "}", ...variables].join("\n");
+  return { from, to: at + 1, members };
+}
+
+/** the `locals` and variable defaults of a `.tf.json` file, as slices of its tokens */
+function jsonDefinitions(tokens: Token[], reader: Reader): void {
+  const define = (name: string, v: JsonNode) => reader.define(name, tokens.slice(v.from, v.to));
+  for (const [block, body] of jsonNode(tokens, 0, 0).members ?? []) {
+    for (const [name, value] of body.members ?? []) {
+      if (block === "locals") define(`local.${name}`, value);
+      else if (block === "variable") {
+        for (const [key, v] of value.members ?? []) {
+          if (key === "default") define(`var.${name}`, v);
+        }
+      }
+    }
+  }
 }
 
 /**
  * The values each file of one directory spells, as `readHclValues` does, and with `follow` also
- * through `local.x` and `var.x` defaults defined in any of its files. An override file's
- * definition wins, as in Terraform.
+ * through `local.x` and `var.x` defaults defined in any of its files. A name defined more than
+ * once (an override file, `.tofu` beside `.tf`) is read with each of its definitions.
  */
 export function readHclDirectory(
   files: readonly { path: string; text: string }[],
   { follow }: { follow: boolean },
 ): (HclRead & { path: string })[] {
   const length = files.reduce((sum, f) => sum + f.text.length, 0);
-  const override = (path: string) => /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/.test(path);
   const reader = new Reader([], length);
   const gaveUp = new Map<string, number>();
   const attempt = (path: string, read: () => void) => {
@@ -761,21 +877,30 @@ export function readHclDirectory(
       if (!gaveUp.has(path)) gaveUp.set(path, error.line);
     }
   };
-  const parsed = [...files]
-    .sort((a, b) => Number(override(a.path)) - Number(override(b.path)))
-    .map(({ path, text }) => {
-      const json = path.endsWith(".json");
-      let tokens: Token[] = [];
-      attempt(path, () => {
-        tokens = new Lexer(text, 1, json).tokens(0, false);
-        const source = json ? new Lexer(jsonDefinitions(text), 1, false).tokens(0, false) : tokens;
-        // a first reading, for the definitions every file needs before any is followed
+  const parsed = files.map(({ path, text }) => {
+    const json = path.endsWith(".json");
+    let tokens: Token[] = [];
+    attempt(path, () => {
+      tokens = new Lexer(text, 1, json).tokens(0, false);
+      // the definitions every file needs before any is followed
+      if (json) jsonDefinitions(tokens, reader);
+      else {
         const first = new Reader([], length);
-        first.parse(source, null, 0);
-        for (const [name, value] of first.definitions) reader.definitions.set(name, value);
-      });
-      return { path, tokens };
+        first.parse(tokens, null, 0);
+        for (const [name, values] of first.definitions) {
+          for (const value of values) reader.define(name, value);
+        }
+      }
     });
+    return { path, tokens };
+  });
+  // the same definition written twice is one candidate, wherever it is written
+  const lineless = (key: string, v: unknown) => (key === "line" || key === "endLine" ? 0 : v);
+  for (const [name, values] of reader.definitions) {
+    if (values.length < 2) continue;
+    const distinct = new Map(values.map((v) => [JSON.stringify(v, lineless), v]));
+    reader.definitions.set(name, [...distinct.values()]);
+  }
   reader.follow = follow;
   return parsed.map(({ path, tokens }) => {
     const from = reader.values.length;

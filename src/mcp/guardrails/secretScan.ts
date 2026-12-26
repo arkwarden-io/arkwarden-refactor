@@ -446,11 +446,27 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
 /** Terraform directories by path, each with all its files */
 type Dirs = ReadonlyMap<string, readonly TerraformFile[]>;
 
-/** every secret-shaped string the directories spell, with where the first one is */
+// rules that match only a fixed header, which every key of the kind shares
+const HEADER_ONLY_RULES = new Set(["pem-private-key", "private-key-pem-block"]);
+
+/** the text after a header, up to the next `-----`, through any holes; blanks do not count */
+function bodyAfter(runs: string[], run: number, from: number): string {
+  let body = "";
+  for (let i = run; i < runs.length; i++) {
+    const text = runs[i] as string;
+    const start = i === run ? from : 0;
+    const end = text.indexOf("-----", start);
+    body += text.slice(start, end === -1 ? undefined : end);
+    if (end !== -1) break;
+  }
+  return body.replace(/\s+/g, "");
+}
+
+/** every secret the directories spell, told apart by directory and whole text */
 function spelledSecrets(dirs: Dirs, follow: boolean) {
   const found = new Map<string, SecretHit>();
   const gaveUp: SecretHit[] = [];
-  for (const files of dirs.values()) {
+  for (const [dir, files] of dirs) {
     const read = readHclDirectory(
       files.map((f) => ({ path: f.path, text: f.hcl })),
       { follow },
@@ -461,9 +477,13 @@ function spelledSecrets(dirs: Dirs, follow: boolean) {
       }
       for (const value of values) {
         for (const [rule, re] of SECRET_VALUE_PATTERNS) {
-          for (const run of value.runs) {
-            for (const [match] of run.matchAll(new RegExp(re.source, "g"))) {
-              if (!found.has(match)) found.set(match, { file: path, line: value.line, rule });
+          for (const [i, run] of value.runs.entries()) {
+            for (const match of run.matchAll(new RegExp(re.source, "g"))) {
+              const body = HEADER_ONLY_RULES.has(rule)
+                ? bodyAfter(value.runs, i, match.index + match[0].length)
+                : "";
+              const id = JSON.stringify([dir, match[0], body]);
+              if (!found.has(id)) found.set(id, { file: path, line: value.line, rule });
             }
           }
         }
@@ -475,7 +495,7 @@ function spelledSecrets(dirs: Dirs, follow: boolean) {
 
 /**
  * A secret split over `locals` or variable defaults and put together by reference, in any files of
- * one directory. Reported when the directories spell it after the change and did not before; one
+ * one directory. Reported when a directory spells it after the change and did not before; one
  * written whole is left to `scanDiffForSecrets`. Only the secret shapes are judged: by name alone,
  * a value built from references (`"${var.env}-token"`) is too often no secret.
  */
@@ -483,7 +503,7 @@ export function scanReferencedSecrets(before: Dirs, after: Dirs): SecretHit[] {
   const { found, gaveUp } = spelledSecrets(after, true);
   const old = spelledSecrets(before, true).found;
   const whole = spelledSecrets(after, false).found;
-  const hits = [...found].filter(([match]) => !old.has(match) && !whole.has(match));
+  const hits = [...found].filter(([id]) => !old.has(id) && !whole.has(id));
   return [...hits.map(([, hit]) => hit), ...gaveUp];
 }
 
