@@ -54,3 +54,11 @@ describe("buildArkwardenFooter — fallbackFrom annotation", () => {
     ).toContain("Using `Claude Opus`");
   });
 });
+
+describe("buildArkwardenFooter — attribution", () => {
+  it("links the product name to its site, with nothing in the address that tracks the reader", () => {
+    expect(buildArkwardenFooter({ triggeredBy: true })).toContain(
+      "<sup>[via ArkWarden](https://arkwarden.io)</sup>",
+    );
+  });
+});
