@@ -494,3 +494,116 @@ describe("secrets completed from a variables file", () => {
     expect(Date.now() - start).toBeLessThan(5000);
   });
 });
+
+describe("secrets put together by a splat", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  const list = `[{ a = "${HEAD}" }, { a = "${TAIL}" }]`;
+  it.each([
+    ["a full splat", 'join("", local.l[*].a)'],
+    ["a legacy splat", 'join("", local.l.*.a)'],
+    ["a splat of a parenthesised list", 'join("", (local.l)[*].a)'],
+  ])("refuses: %s", (_name, value) => {
+    expect(rules({ "main.tf": `${block(`l = ${list}`)}x = ${value}\n` })).toEqual([
+      "aws-access-key-id",
+    ]);
+  });
+
+  it("splats a nested member", () => {
+    const text = `${block(`o = { l = [{ in = { a = "${HEAD}" } }, { in = { a = "${TAIL}" } }] }`)}x = join("", local.o.l[*].in.a)\n`;
+    expect(rules({ "main.tf": text })).toEqual(["aws-access-key-id"]);
+  });
+
+  it.each([
+    ["a computed index", 'join("", local.l[var.i].a)'],
+    ["a splat over an object", 'join("", local.o[*].a)'],
+  ])("lets through: %s", (_name, value) => {
+    const text = `${block(`l = ${list}\no = { a = "dev" }`)}x = ${value}\n`;
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+
+  it("gives up and refuses, quickly, on splats of lists that double", () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `a${i + 1} = [local.a${i}, local.a${i}]`);
+    const text = block(
+      ['a0 = ["s", "t"]', ...lines, `z = local.a30${"[*]".repeat(30)}`].join("\n"),
+    );
+    const start = Date.now();
+    expect(rules({ "main.tf": text })).toContain("hcl-too-complex-to-scan");
+    expect(Date.now() - start).toBeLessThan(5000);
+  });
+});
+
+// checked against `terraform console`
+describe("splats as Terraform evaluates them", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  // each item holds the two pieces in an order that tells the two splats apart
+  const lists = block(`l = [{ a = ["${HEAD}", "no"] }, { a = ["${TAIL}", "no"] }]`);
+  const rows = block(`l = [{ a = ["${HEAD}", "${TAIL}"] }, { a = ["no", "no"] }]`);
+  const joined = (value: string) => `x = join("", ${value})\n`;
+
+  it.each([
+    ["a full splat then an index, joined", lists + joined("local.l[*].a[0]")],
+    ["an index on the list a legacy splat makes", rows + joined("local.l.*.a[0]")],
+    ["a legacy numeric step, taken on each item", lists + joined("local.l.*.a.0")],
+    [
+      "a splat of an object",
+      block(`o = { a = "${HEAD}" }`) + `x = "${ref("local.o.*.a[0]")}${TAIL}"\n`,
+    ],
+    ["a splat of a string", block(`s = "${HEAD}"`) + `x = "${ref("local.s.*[0]")}${TAIL}"\n`],
+    [
+      "a key spelled like the splat marker",
+      block(`o = { "\\u0000*" = "${HEAD}" }`) + `x = "${ref('local.o["\\u0000*"]')}${TAIL}"\n`,
+    ],
+  ])("refuses: %s", (_name, text) => {
+    expect(rules({ "main.tf": text })).toEqual(["aws-access-key-id"]);
+  });
+
+  it.each([
+    ["the second of the list a legacy splat makes", rows + joined("local.l.*.a[1]")],
+    ["a legacy index is not taken on each item", lists + joined("local.l.*.a[0]")],
+    ["an unknown value", joined("var.nope[*].a")],
+    [
+      "a conditional, which is never put together",
+      block(`o = { a = "${HEAD}" }`) + `x = "${ref("(var.c ? local.o : {}).*.a[0]")}${TAIL}"\n`,
+    ],
+  ])("lets through: %s", (_name, text) => {
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+
+  it("keeps a splat and a key spelled like it apart between two definitions", () => {
+    const files = {
+      "main.tf": `${block('o = { "\\u0000*" = "no" }')}y = "${ref('local.o["\\u0000*"]')}"\nx = "${ref("local.o[*]")}"\nz = "${ref("local.o.*.k[0]")}${TAIL}"\n`,
+      "z.tf": block(`o = { k = "${HEAD}" }`),
+    };
+    expect(rules(files)).toEqual(["aws-access-key-id"]);
+  });
+});
+
+describe("the cost of a path", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  const objects = (n: number) => `[${Array.from({ length: n }, () => "{}").join(",")}]`;
+
+  it.each([
+    ["after a legacy splat", `z = local.l.*${".a".repeat(1000)}`],
+    ["of plain names", `z = local.l${".a".repeat(100)}`],
+    ["after a full splat", `z = local.l[*]${".a".repeat(100)}`],
+    ["of legacy splats", `z = local.l${".*".repeat(100)}`],
+  ])("refuses a path too long to follow: %s", (_name, use) => {
+    const text = block(`l = [{}]\n${use}`);
+    expect(rules({ "main.tf": text })).toContain("hcl-too-complex-to-scan");
+  });
+
+  it.each([
+    ["a full splat", `local.l[*]${".a".repeat(60)}`],
+    ["a legacy splat", `local.l.*${".a".repeat(60)}`],
+  ])("charges %s of a large list for every step", (_name, use) => {
+    const start = Date.now();
+    const text = block(`l = ${objects(5000)}\nz = ${use}`);
+    expect(rules({ "main.tf": text })).toContain("hcl-too-complex-to-scan");
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
+  it("lets through an ordinary splat of a long list", () => {
+    const text = block(`l = ${objects(500)}\nz = local.l[*].a.b`);
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+});

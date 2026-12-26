@@ -217,7 +217,7 @@ function mergeIgnores(base: IgnoreInfo, over: IgnoreInfo): IgnoreInfo {
   return { all: base.all || over.all, attrs: list.attrs, expr: list.expr };
 }
 
-const MAX_MODULE_DEPTH = 5;
+export const MAX_MODULE_DEPTH = 5;
 
 type ReadDir = (dir: string) => readonly { path: string; hcl: string }[];
 
