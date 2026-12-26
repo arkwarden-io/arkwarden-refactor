@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.20](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.19...v0.2.20) (2026-12-26)
+
+
+### Features
+
+* **comments:** link "via ArkWarden" in pull request comments to arkwarden.io ([#234](https://github.com/arkwarden-io/arkwarden-refactor/issues/234)) ([f5abf86](https://github.com/arkwarden-io/arkwarden-refactor/commit/f5abf86e7d71c4574000f512863e0e6aea0bf4af3170fde37ba8812fcf5d5f74))
+* find secrets split across module inputs, module outputs and splats ([#233](https://github.com/arkwarden-io/arkwarden-refactor/issues/233)) ([c6e8e18](https://github.com/arkwarden-io/arkwarden-refactor/commit/c6e8e18b609a1a1c0ba8100f02e5722f6b9578d49e13f646003f5029727f6367))
+* label ignore_changes edits needs-human and find secrets split across more places ([#231](https://github.com/arkwarden-io/arkwarden-refactor/issues/231)) ([f5902d6](https://github.com/arkwarden-io/arkwarden-refactor/commit/f5902d68bdd5889c71a5eb8061c46cd1d61d96ef96c343671d29ce96bf82045a))
+
 ## [0.2.19](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.18...v0.2.19) (2026-12-26)
 
 
