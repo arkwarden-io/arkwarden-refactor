@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { judgedCommit } from "#app/mcp/terraform/judgedCommit";
 
 const root = mkdtempSync(join(tmpdir(), "judged-commit-"));
@@ -51,6 +51,7 @@ beforeAll(() => {
   updated = git(origin, "rev-parse", "HEAD");
 });
 
+afterEach(() => vi.unstubAllEnvs());
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("judgedCommit", () => {
@@ -61,7 +62,13 @@ describe("judgedCommit", () => {
   it("claims the event head for its merge commit in a shallow clone", () => {
     const dir = checkout("merge");
     expect(git(dir, "rev-parse", "HEAD")).toBe(merge);
+    vi.stubEnv("GITHUB_SHA", merge);
     expect(judgedCommit(dir, prHead)).toBe(prHead);
+  });
+
+  it("does not take a merge commit the run did not start on for the event head", () => {
+    vi.stubEnv("GITHUB_SHA", base);
+    expect(judgedCommit(checkout("merge"), prHead)).toBe(merge);
   });
 
   it("names the commit really checked out for another ref", () => {
@@ -69,6 +76,7 @@ describe("judgedCommit", () => {
   });
 
   it("does not take a later head that merged the base in for the event head", () => {
+    vi.stubEnv("GITHUB_SHA", updated);
     expect(judgedCommit(checkout("updated"), prHead)).toBe(updated);
   });
 
