@@ -57,8 +57,6 @@ const NODE_COST = 64;
 const MAX_CANDIDATES = 64;
 /** what reading one token of a module costs the budget, each time it is read again */
 const TOKEN_COST = 8;
-/** `[*]` or `.*` in a path, spelled so that no attribute or key is taken for it */
-const SPLAT = "\0*";
 
 class TooComplex extends Error {
   readonly line: number;
@@ -70,6 +68,13 @@ class TooComplex extends Error {
 }
 
 // --- tokens -----------------------------------------------------------
+
+/**
+ * One step of a path: a name or index, or a splat. `[*]` (`each: null`) takes every later step on
+ * each item; `.*` takes on each item only the `.name` and `.0` steps written after it, and what
+ * follows applies to the list they make.
+ */
+type Step = string | { each: string[] | null };
 
 type Part = { lit: string } | { code: Token[]; directive: boolean };
 
@@ -342,7 +347,7 @@ class Reader {
    * The value of `local.x` or `var.x`, read once, or what `path` selects in it; each use is
    * charged to the budget for what it takes.
    */
-  resolve(name: string, span: Span, path: string[] = []): Val {
+  resolve(name: string, span: Span, path: Step[] = []): Val {
     const unknown: Val = { k: "unknown", line: span.line, endLine: span.endLine };
     this.asked.add(name);
     const outside = this.follow && this.outside?.has(name) ? this.outside : null;
@@ -392,7 +397,7 @@ class Reader {
   }
 
   /** what `path` selects in a value that is not a plain reference, charged like a use of a name */
-  select(from: Val, path: string[], span: Span): Val {
+  select(from: Val, path: Step[], span: Span): Val {
     const selected = this.pick(from, path, span);
     const size = this.size(selected);
     this.budget -= size;
@@ -403,17 +408,22 @@ class Reader {
   }
 
   /** the member or item `path` leads to, in each candidate where a name has several */
-  private pick(from: Val, path: string[], span: Span): Val {
+  private pick(from: Val, path: Step[], span: Span): Val {
     let v = from;
     for (const [i, key] of path.entries()) {
       if (v.k === "any") return this.pickEach(v.items, path.slice(i), span);
-      if (key === SPLAT) {
-        if (v.k !== "list") return { k: "unknown", line: span.line, endLine: span.endLine };
-        this.budget -= v.items.length * NODE_COST;
-        if (this.budget < 0) throw new TooComplex(span.line);
-        const rest = path.slice(i + 1);
-        const items = v.items.map((item) => this.pick(item, rest, span));
-        return { k: "list", items, line: span.line, endLine: span.endLine };
+      if (typeof key !== "string") {
+        const { line, endLine } = span;
+        if (v.k === "unknown") return { k: "unknown", line, endLine };
+        // a value that is no list counts as a list of one
+        const items = v.k === "list" ? v.items : [v];
+        this.budget -= items.length * NODE_COST;
+        if (this.budget < 0) throw new TooComplex(line);
+        const rest = key.each ?? path.slice(i + 1);
+        const taken = items.map((item) => this.pick(item, rest, span));
+        v = { k: "list", items: taken, line, endLine };
+        if (key.each === null) return v;
+        continue;
       }
       let next: Val | undefined;
       if (v.k === "map") next = v.entries.get(key);
@@ -424,7 +434,7 @@ class Reader {
     return v;
   }
 
-  private pickEach(items: Val[], path: string[], span: Span): Val {
+  private pickEach(items: Val[], path: Step[], span: Span): Val {
     let known = this.picked.get(items);
     if (!known) {
       known = new Map();
@@ -966,20 +976,34 @@ class Parser {
     return this.reader.resolve(`module.${call.v}.${output.v}`, span, path);
   }
 
+  /** the `.name` or `.0` here, taken; null when there is none */
+  private dotted(): string | null {
+    const next = this.tokens[this.i + 1];
+    if (this.punct() !== "." || (next?.t !== "id" && next?.t !== "num")) return null;
+    this.i += 2;
+    return next.v;
+  }
+
   /** the `.name`, `.0`, `[0]` and `["name"]` after a reference, up to one that is not literal */
-  private path(): string[] {
-    const path: string[] = [];
+  private path(): Step[] {
+    const path: Step[] = [];
     while (path.length < MAX_DEPTH) {
       const next = this.tokens[this.i + 1];
-      const star = this.punct(1) === "*";
-      if (star && (this.punct() === "." || (this.punct() === "[" && this.punct(2) === "]"))) {
-        path.push(SPLAT);
-        this.i += this.punct() === "." ? 2 : 3;
+      if (this.punct() === "[" && this.punct(1) === "*" && this.punct(2) === "]") {
+        path.push({ each: null });
+        this.i += 3;
         continue;
       }
-      if (this.punct() === "." && (next?.t === "id" || next?.t === "num")) {
-        path.push(next.v);
+      if (this.punct() === "." && this.punct(1) === "*") {
         this.i += 2;
+        const each: string[] = [];
+        for (let step = this.dotted(); step !== null; step = this.dotted()) each.push(step);
+        path.push({ each });
+        continue;
+      }
+      const step = this.dotted();
+      if (step !== null) {
+        path.push(step);
         continue;
       }
       if (this.punct() !== "[" || this.punct(2) !== "]") break;

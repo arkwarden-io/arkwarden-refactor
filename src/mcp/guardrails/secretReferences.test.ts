@@ -531,3 +531,49 @@ describe("secrets put together by a splat", () => {
     expect(Date.now() - start).toBeLessThan(5000);
   });
 });
+
+// checked against `terraform console`
+describe("splats as Terraform evaluates them", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  // each item holds the two pieces in an order that tells the two splats apart
+  const lists = block(`l = [{ a = ["${HEAD}", "no"] }, { a = ["${TAIL}", "no"] }]`);
+  const rows = block(`l = [{ a = ["${HEAD}", "${TAIL}"] }, { a = ["no", "no"] }]`);
+  const joined = (value: string) => `x = join("", ${value})\n`;
+
+  it.each([
+    ["a full splat then an index, joined", lists + joined("local.l[*].a[0]")],
+    ["an index on the list a legacy splat makes", rows + joined("local.l.*.a[0]")],
+    ["a legacy numeric step, taken on each item", lists + joined("local.l.*.a.0")],
+    [
+      "a splat of an object",
+      block(`o = { a = "${HEAD}" }`) + `x = "${ref("local.o.*.a[0]")}${TAIL}"\n`,
+    ],
+    ["a splat of a string", block(`s = "${HEAD}"`) + `x = "${ref("local.s.*[0]")}${TAIL}"\n`],
+    [
+      "a key spelled like the splat marker",
+      block(`o = { "\\u0000*" = "${HEAD}" }`) + `x = "${ref('local.o["\\u0000*"]')}${TAIL}"\n`,
+    ],
+  ])("refuses: %s", (_name, text) => {
+    expect(rules({ "main.tf": text })).toEqual(["aws-access-key-id"]);
+  });
+
+  it.each([
+    ["the second of the list a legacy splat makes", rows + joined("local.l.*.a[1]")],
+    ["a legacy index is not taken on each item", lists + joined("local.l.*.a[0]")],
+    ["an unknown value", joined("var.nope[*].a")],
+    [
+      "a conditional, which is never put together",
+      block(`o = { a = "${HEAD}" }`) + `x = "${ref("(var.c ? local.o : {}).*.a[0]")}${TAIL}"\n`,
+    ],
+  ])("lets through: %s", (_name, text) => {
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+
+  it("keeps a splat and a key spelled like it apart between two definitions", () => {
+    const files = {
+      "main.tf": `${block('o = { "\\u0000*" = "no" }')}y = "${ref('local.o["\\u0000*"]')}"\nx = "${ref("local.o[*]")}"\nz = "${ref("local.o.*.k[0]")}${TAIL}"\n`,
+      "z.tf": block(`o = { k = "${HEAD}" }`),
+    };
+    expect(rules(files)).toEqual(["aws-access-key-id"]);
+  });
+});
