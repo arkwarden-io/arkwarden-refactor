@@ -31,7 +31,7 @@ describe("tfJsonToHcl", () => {
     ]);
   });
 
-  it("keeps a resource's prevent_destroy, as one object or a repeated block", () => {
+  it("keeps a resource's prevent_destroy and ignore_changes, as one object or a repeated block", () => {
     const hcl = tfJsonToHcl(
       JSON.stringify({
         resource: {
@@ -46,6 +46,7 @@ describe("tfJsonToHcl", () => {
     expect(hcl).toContain("prevent_destroy = true");
     expect(hcl).toContain("prevent_destroy = var.protect");
     expect(hcl?.match(/prevent_destroy/g)).toHaveLength(2);
+    expect(hcl?.match(/ignore_changes = \["tags"\]/g)).toHaveLength(2);
     // it is read back as the same three resources, none of them gaining an argument
     expect(parseResourcesWithArgs(hcl ?? "").map((r) => [r.name, r.argNames])).toEqual([
       ["main", []],

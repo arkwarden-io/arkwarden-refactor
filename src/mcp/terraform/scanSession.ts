@@ -286,7 +286,8 @@ export interface ScanSession {
   // latest verify had no baseline to compare against (unknown is not "none"). Read by
   // `requiredPrLabels`, which turns them into the `needs-human` label no matter what the
   // model did.
-  // `guards` is every resource whose `prevent_destroy` the run took away, recorded by the push gates.
+  // `guards` is every resource whose `prevent_destroy` the run took away or whose
+  // `ignore_changes` it changed, recorded by the push gates.
   escalation?: {
     plan?: string[];
     regressions?: number;

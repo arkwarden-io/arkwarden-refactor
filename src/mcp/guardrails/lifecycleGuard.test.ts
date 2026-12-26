@@ -5,6 +5,9 @@ import {
   guardsOfDir,
   guardsOfModule,
   guardWeakened,
+  type IgnoreInfo,
+  ignoreChange,
+  ignoresOfDir,
   localModuleCalls,
 } from "#app/mcp/guardrails/lifecycleGuard";
 
@@ -91,6 +94,56 @@ describe("guardWeakened", () => {
     for (const now of [off, none]) expect(guardWeakened(conditional, now)).toBe(true);
     expect(guardWeakened(on, on)).toBe(false);
     expect(guardWeakened(conditional, on)).toBe(false);
+  });
+});
+
+const ignoring = (value: string) => resource(`  lifecycle {\n    ignore_changes = ${value}\n  }`);
+const ignoreOf = (hcl: string, ...more: [string, string][]) =>
+  ignoresOfDir(
+    [["main.tf", hcl] as const, ...more].map(([path, text]) => ({ path, hcl: text })),
+  ).get("aws_db_instance.main") as IgnoreInfo;
+const change = (was: string, now: string) =>
+  ignoreChange(ignoreOf(ignoring(was)), ignoreOf(ignoring(now)));
+
+describe("what ignore_changes changed", () => {
+  it.each([
+    ["an attribute is removed", "[ami, tags]", "[tags]", "removed ami"],
+    ["an attribute is added", "[tags]", "[tags, ami]", "added ami"],
+    ["both", "[ami]", '[tags["Name"]]', 'removed ami; added tags["Name"]'],
+    ["all is dropped", "all", "[]", "removed all"],
+    ["all is narrowed to a list", "all", "[ami]", "removed all; added ami"],
+    ["all is added", "[ami]", "all", "added all"],
+    ["a list becomes an expression", "[ami]", "local.ignored", "changed to a different expression"],
+    ["an expression changes", "local.a", "local.b", "changed to a different expression"],
+  ])("says so when %s", (_name, was, now, said) => {
+    expect(change(was, now)).toBe(said);
+  });
+
+  it.each([
+    ["order", "[ami, tags]", "[tags, ami]"],
+    ["spacing and lines", "[ami,tags]", "[\n      ami,\n      tags\n    ]"],
+    ["comments", "[ami, tags]", "[\n ami, # why\n /* and */ tags // too\n ]"],
+    ["the legacy quoted form", "[tags, ami]", '["tags", "ami"]'],
+    ["a quoted key", '[tags["Name"]]', '["tags[\\"Name\\"]"]'],
+    ["a trailing comma", "[ami]", "[ami,]"],
+    ["a quoted all", "all", '"all"'],
+    ["an expression's spacing", "concat(local.a, local.b)", "concat( local.a,local.b )"],
+  ])("says nothing when only %s differs", (_name, was, now) => {
+    expect(change(was, now)).toBeNull();
+  });
+
+  it("reads no setting as an empty list", () => {
+    expect(ignoreChange(ignoreOf(resource("")), ignoreOf(ignoring("[]")))).toBeNull();
+  });
+
+  it("lets an override's list replace the base list", () => {
+    const merged = ignoreOf(ignoring("[ami]"), ["override.tf", ignoring("[tags]")]);
+    expect(ignoreChange(ignoreOf(ignoring("[tags]")), merged)).toBeNull();
+  });
+
+  it("keeps the base list when an override does not mention it", () => {
+    const merged = ignoreOf(ignoring("[ami]"), ["override.tf", guarded("true")]);
+    expect(merged.attrs).toEqual(["ami"]);
   });
 });
 

@@ -11,11 +11,15 @@ import {
   BINARIES,
   type Binary,
   filesLoadedBy,
-  type GuardInfo,
   guardsOfDir,
   guardsOfModule,
   guardWeakened,
+  type IgnoreInfo,
+  ignoreChange,
+  ignoresOfDir,
+  ignoresOfModule,
   localModuleCalls,
+  NO_IGNORE,
 } from "#app/mcp/guardrails/lifecycleGuard";
 import {
   COST_OPTIMIZATION_MODE,
@@ -1154,6 +1158,10 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
  * each changed directory (an override file changes a resource it never declares), like the other
  * state gates, and sticky for the run. A file that cannot be read is recorded too: its guards
  * cannot be checked.
+ *
+ * A change to `ignore_changes` on a resource that was already there is recorded the same way: an
+ * attribute removed from it can be overwritten by the next apply, and one added hides drift. New
+ * and deleted resources are not recorded.
  */
 export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
@@ -1172,7 +1180,12 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   for (const path of new Set([...before.unreadable, ...after.unreadable])) {
     weakened.push(`${path} could not be read, so its lifecycle guards cannot be checked`);
   }
-  const guardsOnDisk = (absDir: string, binary: Binary) => {
+  const ignored: string[] = [];
+  const noteIgnore = (where: string, was: IgnoreInfo, now: IgnoreInfo) => {
+    const said = ignoreChange(was, now);
+    if (said) ignored.push(`${where} ${said}`);
+  };
+  const onDisk = (absDir: string, binary: Binary) => {
     try {
       const files = readdirSync(absDir, { withFileTypes: true })
         .filter((e) => e.isFile() && isTerraformSource(e.name))
@@ -1181,11 +1194,15 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
           const hcl = isTfJsonPath(e.name) ? tfJsonToHcl(text) : text;
           return hcl === null ? [] : [{ path: e.name, hcl }];
         });
-      return guardsOfDir(filesLoadedBy(files, binary));
+      return filesLoadedBy(files, binary);
     } catch {
-      return new Map<string, GuardInfo>();
+      return [];
     }
   };
+  const guardsOnDisk = (absDir: string, binary: Binary) => guardsOfDir(onDisk(absDir, binary));
+  // a `moved {}` target that cannot be found reads as having no list
+  const ignoreAt = (target: { dir: string; leaf: string } | null, binary: Binary) =>
+    (target ? ignoresOfDir(onDisk(target.dir, binary)).get(target.leaf) : undefined) ?? NO_IGNORE;
   const reader = (ref: string, binary: Binary) => (dir: string) =>
     filesLoadedBy(readTerraformDirs(ref, [dir], new Set()).dirs.get(dir) ?? [], binary);
   // each binary on its own: a `.tofu` file hides its `.tf` twin from OpenTofu only
@@ -1198,6 +1215,18 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       const movedBefore = beforeView.flatMap((f) => parseMovedBlocks(f.hcl));
       const movedAfter = afterView.flatMap((f) => parseMovedBlocks(f.hcl));
       const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot, binary);
+      const nowIgnores = ignoresOfDir(afterView);
+      for (const [address, was] of ignoresOfDir(beforeView)) {
+        const now = nowIgnores.get(address);
+        if (now) {
+          noteIgnore(`${dir}: ${address}`, was, now);
+          continue;
+        }
+        for (const m of moves.filter((m) => m.fromAddress === address)) {
+          const target = resolveMovedTarget(repoRoot, dir, m.to, binary);
+          noteIgnore(`${dir}: ${address}`, was, ignoreAt(target, binary));
+        }
+      }
       for (const [address, was] of wasGuards) {
         if (was.state === "none" || was.state === "off") continue;
         const now = nowGuards.get(address);
@@ -1238,6 +1267,19 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
         const landedName = /^module\.([^.]+)$/.exec(stripIndices(renamed?.to ?? ""))?.[1] ?? name;
         const landed = nowCalls.get(landedName);
         if (landed === source) continue;
+        const keptIgnores = landed ? ignoresOfModule(reader("HEAD", binary), landed) : undefined;
+        for (const [inner, was] of ignoresOfModule(reader(base, binary), source)) {
+          const address = `module.${name}.${inner}`;
+          const now = keptIgnores?.get(inner);
+          if (now) {
+            noteIgnore(`${dir}: ${address}`, was, now);
+            continue;
+          }
+          for (const m of added.filter((m) => stripIndices(m.from) === address)) {
+            const target = resolveMovedTarget(repoRoot, dir, m.to, binary);
+            noteIgnore(`${dir}: ${address}`, was, ignoreAt(target, binary));
+          }
+        }
         const kept = landed ? guardsOfModule(reader("HEAD", binary), landed) : undefined;
         for (const [inner, was] of guardsOfModule(reader(base, binary), source)) {
           if (was.state === "none" || was.state === "off") continue;
@@ -1258,16 +1300,17 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       }
     }
   }
-  if (weakened.length === 0) return;
+  const reasons = [
+    ...[...new Set(weakened)].map((w) => `a lifecycle guard was removed (${w})`),
+    ...[...new Set(ignored)].map((w) => `lifecycle ignore_changes changed (${w})`),
+  ];
+  if (reasons.length === 0) return;
   const session = scanSessionOf(ctx.toolState);
-  const reasons = [...new Set(weakened)].map((w) => `a lifecycle guard was removed (${w})`);
   session.escalation = {
     ...session.escalation,
     guards: [...new Set([...(session.escalation?.guards ?? []), ...reasons])],
   };
-  log.warning(
-    `» ${reasons.length} resource(s) lost lifecycle { prevent_destroy }: the pull request will need a human (needs-human)`,
-  );
+  log.warning(`» the pull request will need a human (needs-human):\n${reasons.join("\n")}`);
 }
 
 /**

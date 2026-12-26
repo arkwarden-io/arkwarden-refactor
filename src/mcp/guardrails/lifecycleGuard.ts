@@ -63,19 +63,89 @@ function classifyGuard(raw: string): GuardInfo {
   return { state: "dynamic", expr };
 }
 
-/** what a resource block says about `prevent_destroy`; null when it does not mention it */
-function guardOf(body: string): GuardInfo | null {
-  let found: GuardInfo | null = null;
+/** what a resource block's `lifecycle` sets `argument` to; null when it does not mention it */
+function lifecycleArgument(body: string, argument: string): string | null {
+  let found: string | null = null;
   // comments blanked first: the entry reader does not see a name that follows `/* … */` on its line
   for (const entry of topLevelEntries(maskNonCode(body))) {
     if (entry.kind !== "block" || entry.name !== "lifecycle" || entry.value === null) continue;
     for (const inner of topLevelEntries(entry.value)) {
-      if (inner.kind === "attr" && inner.name === "prevent_destroy" && inner.value !== null) {
-        found = classifyGuard(inner.value);
+      if (inner.kind === "attr" && inner.name === argument && inner.value !== null) {
+        found = inner.value;
       }
     }
   }
   return found;
+}
+
+function guardOf(body: string): GuardInfo | null {
+  const raw = lifecycleArgument(body, "prevent_destroy");
+  return raw === null ? null : classifyGuard(raw);
+}
+
+/**
+ * How a resource's `lifecycle { ignore_changes }` reads: `all`, a list of attributes, or an
+ * expression that cannot be read (kept, normalised).
+ */
+export interface IgnoreInfo {
+  all: boolean;
+  attrs: string[];
+  expr: string;
+}
+
+export const NO_IGNORE: IgnoreInfo = { all: false, attrs: [], expr: "" };
+
+/** `[a, b]` cut at its own commas, not those inside a key */
+function listItems(list: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let from = 1;
+  for (let i = 1; i < list.length - 1; i++) {
+    const c = list[i];
+    if (c === '"') {
+      while (++i < list.length && list[i] !== '"') if (list[i] === "\\") i++;
+    } else if (c === "[" || c === "(" || c === "{") depth++;
+    else if (c === "]" || c === ")" || c === "}") depth--;
+    else if (c === "," && depth === 0) {
+      items.push(list.slice(from, i));
+      from = i + 1;
+    }
+  }
+  items.push(list.slice(from, -1));
+  return items.filter((item) => item !== "");
+}
+
+/** `tags`, the legacy `"tags"` and the JSON `"${tags}"` are one attribute */
+function ignoredAttribute(item: string): string {
+  const quoted = /^"((?:\\.|[^"\\])*)"$/.exec(item)?.[1];
+  const bare = quoted === undefined ? item : quoted.replace(/\\(.)/g, "$1");
+  return /^\$\{(.*)\}$/.exec(bare)?.[1] ?? bare;
+}
+
+function classifyIgnore(raw: string): IgnoreInfo {
+  const expr = normaliseExpression(raw);
+  if (ignoredAttribute(expr) === "all") return { ...NO_IGNORE, all: true };
+  if (!expr.startsWith("[") || !expr.endsWith("]")) return { ...NO_IGNORE, expr };
+  return { ...NO_IGNORE, attrs: [...new Set(listItems(expr).map(ignoredAttribute))] };
+}
+
+function ignoreOf(body: string): IgnoreInfo | null {
+  const raw = lifecycleArgument(body, "ignore_changes");
+  return raw === null ? null : classifyIgnore(raw);
+}
+
+/** what changed in what Terraform ignores, in words; null when nothing did */
+export function ignoreChange(was: IgnoreInfo, now: IgnoreInfo): string | null {
+  if (was.expr !== now.expr) return "changed to a different expression";
+  // `all` covers every attribute, so adding it leaves nothing listed to report as removed
+  if (now.all) return was.all ? null : "added all";
+  const removed = was.all ? ["all"] : was.attrs.filter((a) => !now.attrs.includes(a));
+  const added = now.attrs.filter((a) => !was.attrs.includes(a));
+  const said = [
+    ...(removed.length > 0 ? [`removed ${removed.sort().join(", ")}`] : []),
+    ...(added.length > 0 ? [`added ${added.sort().join(", ")}`] : []),
+  ];
+  return said.length > 0 ? said.join("; ") : null;
 }
 
 /** `override.tf`, `*_override.tf` and the OpenTofu and JSON spellings */
@@ -119,38 +189,53 @@ export function localModuleCalls(
 
 const MAX_MODULE_DEPTH = 5;
 
-/** The guards of a module and of the local modules it calls, addressed from inside it. */
-export function guardsOfModule(
-  read: (dir: string) => readonly { path: string; hcl: string }[],
+type ReadDir = (dir: string) => readonly { path: string; hcl: string }[];
+
+/** what `ofDir` finds in a module and the local modules it calls, addressed from inside it */
+function ofModule<T>(
+  ofDir: (files: ReturnType<ReadDir>) => Map<string, T>,
+  read: ReadDir,
   dir: string,
   depth = 0,
-): Map<string, GuardInfo> {
+): Map<string, T> {
   const files = read(dir);
-  const guards = guardsOfDir(files);
-  if (depth >= MAX_MODULE_DEPTH) return guards;
+  const found = ofDir(files);
+  if (depth >= MAX_MODULE_DEPTH) return found;
   for (const [name, target] of localModuleCalls(files, dir)) {
-    for (const [address, info] of guardsOfModule(read, target, depth + 1)) {
-      guards.set(`module.${name}.${address}`, info);
+    for (const [address, info] of ofModule(ofDir, read, target, depth + 1)) {
+      found.set(`module.${name}.${address}`, info);
     }
   }
-  return guards;
+  return found;
+}
+
+/** The guards of a module and of the local modules it calls, addressed from inside it. */
+export function guardsOfModule(read: ReadDir, dir: string): Map<string, GuardInfo> {
+  return ofModule(guardsOfDir, read, dir);
+}
+
+/** {@link guardsOfModule}, for `ignore_changes` */
+export function ignoresOfModule(read: ReadDir, dir: string): Map<string, IgnoreInfo> {
+  return ofModule(ignoresOfDir, read, dir);
 }
 
 /**
- * The `prevent_destroy` of every resource a directory declares, as Terraform merges it: the base
- * files first, then each override file in name order. An override replaces the setting only when
- * it mentions it; one that does not leaves what the base says untouched.
+ * One `lifecycle` setting of every resource a directory declares, as Terraform merges it: the
+ * base files first, then each override file in name order. An override replaces the setting only
+ * when it mentions it; one that does not leaves what the base says untouched.
  */
-export function guardsOfDir(
+function settingsOfDir<T>(
   files: readonly { path: string; hcl: string }[],
-): Map<string, GuardInfo> {
-  const guards = new Map<string, GuardInfo>();
+  settingOf: (body: string) => T | null,
+  unset: T,
+): Map<string, T> {
+  const settings = new Map<string, T>();
   const addressOf = (labels: string[]) =>
     labels[0] && labels[1] ? `${labels[0]}.${labels[1]}` : null;
   for (const f of files.filter((f) => !OVERRIDE_FILE.test(f.path))) {
     for (const block of parseBlocks(f.hcl, ["resource"])) {
       const address = addressOf(block.labels);
-      if (address) guards.set(address, guardOf(block.body) ?? NONE);
+      if (address) settings.set(address, settingOf(block.body) ?? unset);
     }
   }
   const overrides = files.filter((f) => OVERRIDE_FILE.test(f.path));
@@ -160,11 +245,25 @@ export function guardsOfDir(
   for (const f of overrides) {
     for (const block of parseBlocks(f.hcl, ["resource"])) {
       const address = addressOf(block.labels);
-      const info = guardOf(block.body);
-      if (address && info && guards.has(address)) guards.set(address, info);
+      const info = settingOf(block.body);
+      if (address && info !== null && settings.has(address)) settings.set(address, info);
     }
   }
-  return guards;
+  return settings;
+}
+
+/** the `prevent_destroy` of every resource a directory declares */
+export function guardsOfDir(
+  files: readonly { path: string; hcl: string }[],
+): Map<string, GuardInfo> {
+  return settingsOfDir(files, guardOf, NONE);
+}
+
+/** the `ignore_changes` of every resource a directory declares */
+export function ignoresOfDir(
+  files: readonly { path: string; hcl: string }[],
+): Map<string, IgnoreInfo> {
+  return settingsOfDir(files, ignoreOf, NO_IGNORE);
 }
 
 /**

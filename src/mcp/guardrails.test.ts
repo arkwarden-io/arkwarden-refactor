@@ -2161,7 +2161,7 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
       });
 
       it("does not let an override that does not mention the guard change the recorded state", () => {
-        const other = "  lifecycle {\n    ignore_changes = [tags]\n  }\n";
+        const other = "  lifecycle {\n    create_before_destroy = true\n  }\n";
         // sorted before the base file, so it would overwrite the base state if it were read as `none`
         expect(
           labelsAfter(
@@ -2419,7 +2419,7 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
       [
         "a guard with other lifecycle arguments added",
         GUARDED,
-        GUARDED.replace("}\n", "  ignore_changes = [tags]\n  }\n"),
+        GUARDED.replace("}\n", "  create_before_destroy = true\n  }\n"),
       ],
     ])("does not label %s", (_name, was, now) => {
       expect(labelsAfter({ "main.tf": DB(was) }, { "main.tf": DB(now) })).toEqual([]);

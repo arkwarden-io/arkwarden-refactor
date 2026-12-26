@@ -167,6 +167,73 @@ describe("a `moved {}` block covers a loss only for a binary that loads it and i
   });
 });
 
+const ignoring = (list: string) => `  lifecycle {\n    ignore_changes = ${list}\n  }\n`;
+const AMI = resource("main", ignoring("[ami]"));
+const reason = (what: string) => `lifecycle ignore_changes changed (.: ${what})`;
+
+describe("a changed ignore_changes needs a human", () => {
+  it.each([
+    ["removed", AMI, DB, "removed ami"],
+    ["added", DB, AMI, "added ami"],
+    ["all", AMI, resource("main", ignoring("all")), "added all"],
+  ])("when an attribute is %s", (_name, was, now, what) => {
+    expect(guards({ "main.tf": was }, { "main.tf": now })).toEqual([
+      reason(`aws_db_instance.main ${what}`),
+    ]);
+  });
+
+  it.each([
+    [
+      "a new resource",
+      { "main.tf": DB },
+      { "main.tf": `${DB}${resource("new", ignoring("all"))}` },
+    ],
+    ["a deleted resource", { "main.tf": AMI }, { "main.tf": "" }],
+    ["a list in another file", { "main.tf": AMI }, { "db.tf": AMI }],
+    [
+      "a rename that keeps the list",
+      { "main.tf": AMI },
+      { "main.tf": `${resource("other", ignoring("[ami]"))}${RENAME}` },
+    ],
+  ])("not for %s", (_name, before, after) => {
+    const found = guards(before as Files, after as Files);
+    expect(found.filter((r) => r.includes("ignore_changes"))).toEqual([]);
+  });
+
+  it("compares a renamed resource through its `moved {}` block", () => {
+    const after = { "main.tf": `${resource("other")}${RENAME}` };
+    expect(guards({ "main.tf": AMI }, after)).toEqual([reason("aws_db_instance.main removed ami")]);
+  });
+
+  it("merges an override file", () => {
+    const after = { "main.tf": AMI, "override.tf": resource("main", ignoring("all")) };
+    expect(guards({ "main.tf": AMI }, after)).toEqual([reason("aws_db_instance.main added all")]);
+  });
+
+  it("reads a `.tofu` twin for OpenTofu", () => {
+    expect(guards({ "main.tf": AMI }, { "main.tf": AMI, "main.tofu": DB })).toEqual([
+      reason("aws_db_instance.main removed ami"),
+    ]);
+  });
+
+  it("follows a module call to another module", () => {
+    const modules = { "modules/db/main.tf": AMI, "modules/bare/main.tf": DB };
+    const before = { "main.tf": CALL, ...modules };
+    const after = { "main.tf": call("db", "./modules/bare"), ...modules };
+    expect(guards(before, after)).toEqual([reason("module.db.aws_db_instance.main removed ami")]);
+  });
+
+  it("reads JSON configuration", () => {
+    const json = (list: string[]) =>
+      JSON.stringify({
+        resource: { aws_db_instance: { main: { lifecycle: { ignore_changes: list } } } },
+      });
+    expect(guards({ "main.tf.json": json(["ami"]) }, { "main.tf.json": json([]) })).toEqual([
+      reason("aws_db_instance.main removed ami"),
+    ]);
+  });
+});
+
 describe("what stays as it was", () => {
   it("lets a block move between `.tf` files", () => {
     expect(

@@ -136,6 +136,12 @@ export function renderSecurityModelDoc(): string {
     "  request in a guarded mode stays a draft until that verdict passes.",
   );
   lines.push(
+    "- **Lifecycle changes are labelled.** A pull request gets the `needs-human` label when a change takes",
+    "  away `prevent_destroy`, or changes `ignore_changes` on a resource that was already there: an attribute",
+    "  removed from the list, or `all` dropped, can let Terraform overwrite a change made on purpose; one added",
+    "  hides drift. New and deleted resources do not count for `ignore_changes`. It is a label, not a block.",
+  );
+  lines.push(
     "- **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository",
     "  shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only",
     "  ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so",
