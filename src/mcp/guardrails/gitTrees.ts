@@ -4,6 +4,7 @@ import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { gitExec } from "#app/utils/gitExec";
 
 const TERRAFORM_FILE = /\.(?:tf|tofu)(?:\.json)?$/;
+const VARIABLES_FILE = /\.tfvars(?:\.json)?$/;
 
 /**
  * Terraform and OpenTofu skip a hidden file or an editor's leftover (`IsIgnoredFile`) when they
@@ -55,15 +56,22 @@ const literal = (path: string) => `:(literal)${path}`;
  * up in its directory's listing. The caller refuses or escalates on `unreadable`.
  *
  * `includeIgnored` also returns the files both binaries skip: they declare nothing, but whoever
- * can read the repository can read them.
+ * can read the repository can read them. `includeVariables` also returns the `.tfvars` files, as
+ * they are written.
  */
 export function readTerraformDirs(
   ref: string,
   dirs: readonly string[],
   changed: ReadonlySet<string>,
-  { raw = false, includeIgnored = false }: { raw?: boolean; includeIgnored?: boolean } = {},
+  {
+    raw = false,
+    includeIgnored = false,
+    includeVariables = false,
+  }: { raw?: boolean; includeIgnored?: boolean; includeVariables?: boolean } = {},
 ): { dirs: Map<string, TerraformFile[]>; unreadable: string[] } {
-  const isWanted = includeIgnored ? (path: string) => TERRAFORM_FILE.test(path) : isLoaded;
+  const isTerraform = includeIgnored ? (path: string) => TERRAFORM_FILE.test(path) : isLoaded;
+  const isWanted = (path: string) =>
+    isTerraform(path) || (includeVariables && VARIABLES_FILE.test(path));
   const out = new Map<string, TerraformFile[]>();
   const unreadable: string[] = [];
   for (const dir of dirs) {
