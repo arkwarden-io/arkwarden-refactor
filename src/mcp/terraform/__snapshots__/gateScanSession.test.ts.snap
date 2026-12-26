@@ -612,7 +612,8 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
     "counted": [
       "betterleaks did not run fully: betterleaks not installed"
     ]
-  }
+  },
+  "gateHeadSha": "<head>"
 }"
 `;
 
@@ -688,6 +689,7 @@ exports[`gate scan session seeding snapshot > a review whose base commit cannot 
     "counted": [
       "betterleaks did not run: no base commit to scan from"
     ]
-  }
+  },
+  "gateHeadSha": "<head>"
 }"
 `;

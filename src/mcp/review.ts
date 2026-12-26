@@ -1080,7 +1080,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // both gates judged the head the run started on. A later push, or a checkout_pr of it, moves
       // the reviewed commit past what they saw, and their passes say nothing about it.
       const judged = [
-        ...(delta ? [delta.headSha] : []),
+        ...(delta ? [session?.gateHeadSha] : []),
         ...(session?.policyGate ? [session.policyGate.headSha] : []),
       ];
       if (approved && ctx.prApproveEnabled && !gateHeldBack && judged.length > 0) {

@@ -8,6 +8,7 @@
  */
 
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { judgedCommit } from "#app/mcp/terraform/judgedCommit";
 import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import {
@@ -67,5 +68,12 @@ export async function captureGateScan(
   scanners?: ScanScanners,
   review?: Pick<PullRequestRunContext, "baseSha" | "headSha">,
 ): Promise<void> {
-  seedGateScan(ctx.toolState, await scanGate(gateScanContext(ctx), scanners, review));
+  // read before the scan: its `terraform init` may write to the tree
+  const headSha = judgedCommit(
+    ctx.payload.cwd ?? process.cwd(),
+    review?.headSha ?? ctx.payload.pullRequest?.headSha,
+  );
+  const result = await scanGate(gateScanContext(ctx), scanners, review);
+  seedGateScan(ctx.toolState, result);
+  if (result && headSha) scanSessionOf(ctx.toolState).gateHeadSha = headSha;
 }

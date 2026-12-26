@@ -28,6 +28,7 @@ import {
   type PolicyResult,
   runConftest,
 } from "#app/mcp/policy";
+import { judgedCommit } from "#app/mcp/terraform/judgedCommit";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   classifyModuleSource,
@@ -969,18 +970,14 @@ function repoViolations(result: PolicyResult): RuleOutcome[] {
 /** The rule id and resource of the one inconclusive outcome a crashed evaluation records. */
 export const POLICY_GATE_UNEVALUATED = "(policy gate)";
 
-/** The pull request head the run was started on, else the checked-out commit. */
-function judgedCommit(ctx: LocalToolContext, cwd: string): string | undefined {
-  const event = ctx.payload.pullRequest?.headSha;
-  if (event) return event;
-  const head = run("git", ["rev-parse", "HEAD"], cwd);
-  return head.status === 0 ? head.stdout.trim() : undefined;
-}
-
 /** Record the policy gate on the session. Never throws: an evaluation that
  *  crashed is recorded as an inconclusive gate, never a pass and never unset. */
 export function capturePolicyGate(ctx: LocalToolContext): void {
   const session = scanSessionOf(ctx.toolState);
+  // the scan gate, run just before, read the tree's commit before its own `terraform init` wrote
+  const headSha =
+    session.gateHeadSha ??
+    judgedCommit(ctx.payload.cwd ?? process.cwd(), ctx.payload.pullRequest?.headSha);
   try {
     const cwd = ctx.payload.cwd ?? process.cwd();
     const base = gateBase();
@@ -1000,7 +997,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
     for (const o of [...result.violations, ...result.inconclusive]) {
       if (o.file) o.file = posix(relative(workspace, join(cwd, o.file)));
     }
-    session.policyGate = { ...result, headSha: judgedCommit(ctx, cwd) };
+    session.policyGate = { ...result, headSha };
     for (const n of result.notes) log.warning(`» policy gate: ${n}`);
     log.info(
       `» policy gate: ${result.verdict === "inconclusive" ? "Not verified" : result.verdict.toUpperCase()} — ${result.violations.length} violation(s), ` +
@@ -1022,7 +1019,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
         },
       ],
       notes: [],
-      headSha: judgedCommit(ctx, ctx.payload.cwd ?? process.cwd()),
+      headSha,
     };
     log.warning(`» policy gate: evaluation failed, so policy-gate is Not verified — ${reason}`);
   }

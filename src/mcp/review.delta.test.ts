@@ -818,7 +818,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
 
   describe("approving while the scanners say the change blocks merge", () => {
     const HEAD = "a".repeat(40);
-    const passing = { ...delta, introduced: [], headSha: HEAD };
+    const passing = { ...delta, introduced: [] };
     const policyPass = { verdict: "pass", violations: [], inconclusive: [], notes: [] };
     // a run that may bind: a pull request by its owner from this repository, the run bound to it
     const binding = () => {
@@ -832,8 +832,8 @@ describe("create_pull_request_review past review_comment_limit", () => {
       ctx.octokit.rest.pulls.listReviews = vi.fn();
       ctx.prApproveEnabled = true;
       ctx.payload = { requiredControls: [], event: { trigger: "unknown", issue_number: 5 } };
-      const session = (s.ctx.toolState as { scanSession?: { gateDelta?: GateDelta } }).scanSession;
-      if (session?.gateDelta) session.gateDelta = { ...session.gateDelta, headSha: HEAD };
+      const session = (s.ctx.toolState as { scanSession?: { gateHeadSha?: string } }).scanSession;
+      if (session) session.gateHeadSha = HEAD;
       ctx.octokit.rest.pulls.get = vi.fn().mockResolvedValue({
         data: {
           head: { sha: "a".repeat(40), repo: { full_name: "octo/repo" } },
@@ -860,6 +860,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
       const { run, ctx } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
         gateDelta: passing,
+        gateHeadSha: HEAD,
       };
       const result = await run({ approved: true, body: "> ✅ looks fine" });
       expect(result).toMatchObject({ posted_as: "APPROVE" });
@@ -879,6 +880,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
       const { run, ctx, body } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
         gateDelta: passing,
+        gateHeadSha: HEAD,
         gateCoverage: { gaps: ["checkov did not run on the base"] },
       };
       const result = await run({ approved: true, body: "> ✅ looks fine" });
@@ -892,6 +894,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
         const { run, ctx, body } = binding();
         (ctx.toolState as { scanSession: unknown }).scanSession = {
           gateDelta: passing,
+          gateHeadSha: HEAD,
           policyGate: { ...policyPass, verdict, headSha: HEAD },
         };
         const result = await run({ approved: true, body: "> ✅ looks fine" });
@@ -901,7 +904,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
     );
 
     it.each([
-      ["the scan", { gateDelta: { ...passing, headSha: "b".repeat(40) } }],
+      ["the scan", { gateDelta: passing, gateHeadSha: "b".repeat(40) }],
       ["the policy gate", { policyGate: { ...policyPass, headSha: "b".repeat(40) } }],
       ["the policy gate, at no known commit,", { policyGate: policyPass }],
     ])("posts a comment when %s judged another commit than the one reviewed", async (_, stale) => {
@@ -916,6 +919,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
       const { run, ctx } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
         gateDelta: passing,
+        gateHeadSha: HEAD,
         policyGate: { ...policyPass, headSha: HEAD },
       };
       const result = await run({ approved: true, body: "> ✅ looks fine" });
@@ -926,6 +930,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
       const { run, ctx } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
         gateDelta: passing,
+        gateHeadSha: HEAD,
         gateCoverage: { gaps: [] },
       };
       const result = await run({ approved: true, body: "> ✅ looks fine" });
