@@ -27,7 +27,7 @@ afterAll(() => {
 type Files = Record<string, string>;
 
 /** a repository holding `before` at the run's start and exactly `after` committed on top */
-function repo(before: Files, after: Files): ToolContext {
+function repo(before: Files, after: Files, link?: () => void): ToolContext {
   const dir = mkdtempSync(join(tmpdir(), "binary-views-"));
   dirs.push(dir);
   const git = (...args: string[]) =>
@@ -49,6 +49,13 @@ function repo(before: Files, after: Files): ToolContext {
   for (const path of Object.keys(before)) if (!(path in after)) rmSync(join(dir, path));
   commit(after);
   process.chdir(dir);
+  if (link) {
+    // the directory the deletions emptied gives way to a link
+    rmSync(join(dir, "modules/db"), { recursive: true, force: true });
+    mkdirSync(join(dir, "modules"), { recursive: true });
+    link();
+    commit({});
+  }
   return {
     payload: {},
     toolState: {
@@ -164,6 +171,170 @@ describe("a `moved {}` block covers a loss only for a binary that loads it and i
     const before = { "main.tf": resource("main", GUARD) };
     const after = { "main.tf": resource("other", GUARD), "moves.tf": RENAME };
     expect(guards(before, after)).toEqual([]);
+  });
+});
+
+const ignoring = (list: string) => `  lifecycle {\n    ignore_changes = ${list}\n  }\n`;
+const AMI = resource("main", ignoring("[ami]"));
+const reason = (what: string) => `lifecycle ignore_changes changed (.: ${what})`;
+
+describe("a changed ignore_changes needs a human", () => {
+  it.each([
+    ["removed", AMI, DB, "removed ami"],
+    ["added", DB, AMI, "added ami"],
+    ["all", AMI, resource("main", ignoring("all")), "added all"],
+  ])("when an attribute is %s", (_name, was, now, what) => {
+    expect(guards({ "main.tf": was }, { "main.tf": now })).toEqual([
+      reason(`aws_db_instance.main ${what}`),
+    ]);
+  });
+
+  it.each([
+    [
+      "a new resource",
+      { "main.tf": DB },
+      { "main.tf": `${DB}${resource("new", ignoring("all"))}` },
+    ],
+    ["a deleted resource", { "main.tf": AMI }, { "main.tf": "" }],
+    ["a list in another file", { "main.tf": AMI }, { "db.tf": AMI }],
+    [
+      "a rename that keeps the list",
+      { "main.tf": AMI },
+      { "main.tf": `${resource("other", ignoring("[ami]"))}${RENAME}` },
+    ],
+  ])("not for %s", (_name, before, after) => {
+    const found = guards(before as Files, after as Files);
+    expect(found.filter((r) => r.includes("ignore_changes"))).toEqual([]);
+  });
+
+  it("compares a renamed resource through its `moved {}` block", () => {
+    const after = { "main.tf": `${resource("other")}${RENAME}` };
+    expect(guards({ "main.tf": AMI }, after)).toEqual([reason("aws_db_instance.main removed ami")]);
+  });
+
+  it("merges an override file", () => {
+    const after = { "main.tf": AMI, "override.tf": resource("main", ignoring("all")) };
+    expect(guards({ "main.tf": AMI }, after)).toEqual([reason("aws_db_instance.main added all")]);
+  });
+
+  it("reads a `.tofu` twin for OpenTofu", () => {
+    expect(guards({ "main.tf": AMI }, { "main.tf": AMI, "main.tofu": DB })).toEqual([
+      reason("aws_db_instance.main removed ami"),
+    ]);
+  });
+
+  it("follows a module call to another module", () => {
+    const modules = { "modules/db/main.tf": AMI, "modules/bare/main.tf": DB };
+    const before = { "main.tf": CALL, ...modules };
+    const after = { "main.tf": call("db", "./modules/bare"), ...modules };
+    expect(guards(before, after)).toEqual([reason("module.db.aws_db_instance.main removed ami")]);
+  });
+
+  it("reads JSON configuration", () => {
+    const json = (list: string[]) =>
+      JSON.stringify({
+        resource: { aws_db_instance: { main: { lifecycle: { ignore_changes: list } } } },
+      });
+    expect(guards({ "main.tf.json": json(["ami"]) }, { "main.tf.json": json([]) })).toEqual([
+      reason("aws_db_instance.main removed ami"),
+    ]);
+  });
+});
+
+describe("a module call moved into another module", () => {
+  const before = { "main.tf": CALL, "modules/db/main.tf": AMI };
+  const nested = (inner: string, db = AMI) => ({
+    "main.tf": `${call("wrap", "./modules/wrap")}${moved("module.db", "module.wrap.module.db")}`,
+    "modules/wrap/main.tf": inner,
+    "modules/db/main.tf": db,
+  });
+
+  it("is quiet when the list came along", () => {
+    expect(guards(before, nested(call("db", "../db")))).toEqual([]);
+  });
+
+  it("needs a human when it lands on a module with another list", () => {
+    const after = { ...nested(call("db", "../bare")), "modules/bare/main.tf": DB };
+    expect(guards(before, after)).toEqual([reason("module.db.aws_db_instance.main removed ami")]);
+  });
+
+  it.each([
+    ["is a registry module", call("db", "terraform-aws-modules/rds/aws")],
+    ["is not declared", 'output "x" {\n  value = 1\n}\n'],
+  ])("needs a human when the module it lands on %s", (_, inner) => {
+    expect(guards(before, nested(inner))).toEqual([
+      "lifecycle ignore_changes cannot be checked (.: module.db.aws_db_instance.main)",
+    ]);
+  });
+
+  it("keeps the prevent_destroy guard it still has", () => {
+    const guarded = resource("main", GUARD);
+    const files = { ...before, "modules/db/main.tf": guarded };
+    expect(guards(files, nested(call("db", "../db"), guarded))).toEqual([]);
+  });
+});
+
+describe("a module call whose source can no longer be read", () => {
+  const before = { "main.tf": CALL, "modules/db/main.tf": AMI };
+  const unchecked =
+    "lifecycle ignore_changes cannot be checked (.: module.db.aws_db_instance.main)";
+  const ignores = (before: Files, after: Files) =>
+    guards(before, after).filter((r) => r.includes("ignore_changes"));
+
+  it.each([
+    ["a registry module", "terraform-aws-modules/rds/aws"],
+    ["a git module", "git::https://example.com/db.git"],
+    ["a path out of the repository", "../elsewhere"],
+    ["a directory that is not there", "./modules/gone"],
+  ])("needs a human when it becomes %s", (_name, source) => {
+    const after = { ...before, "main.tf": call("db", source) };
+    expect(ignores(before, after)).toEqual([unchecked]);
+    // the guard is reported lost in the same case
+    const guarded = { "main.tf": CALL, "modules/db/main.tf": resource("main", GUARD) };
+    expect(guards(guarded, { ...guarded, "main.tf": call("db", source) })).toEqual([
+      "a lifecycle guard was removed (.: module.db.aws_db_instance.main lost prevent_destroy with its module call)",
+    ]);
+  });
+
+  it("needs a human when a nested call can no longer be read", () => {
+    const nested = {
+      "main.tf": CALL,
+      "modules/db/main.tf": call("inner", "../inner"),
+      "modules/inner/main.tf": AMI,
+      "modules/other/main.tf": call("inner", "terraform-aws-modules/rds/aws"),
+    };
+    expect(ignores(nested, { ...nested, "main.tf": call("db", "./modules/other") })).toEqual([
+      "lifecycle ignore_changes cannot be checked (.: module.db.module.inner.aws_db_instance.main)",
+    ]);
+  });
+
+  it.each([
+    ["the call is gone", ""],
+    ["the new module does not declare the resource", call("db", "./modules/bare")],
+  ])("says nothing about ignore_changes when %s", (_name, main) => {
+    const files = { ...before, "modules/bare/main.tf": "" };
+    expect(ignores(files, { ...files, "main.tf": main })).toEqual([]);
+  });
+
+  it("says nothing for a resource that ignored nothing", () => {
+    const plain = { "main.tf": CALL, ...MODULE };
+    expect(ignores(plain, { ...plain, "main.tf": call("db", "a/b/c") })).toEqual([]);
+  });
+
+  it("names a file of the called module that cannot be read", () => {
+    const files = { ...before, "modules/new/main.tf": AMI, "modules/new/x.tf.json": "{" };
+    const after = { ...files, "main.tf": call("db", "./modules/new") };
+    expect(guards(files, after).join("\n")).toMatch(/modules\/new\/x\.tf\.json could not be read/);
+  });
+
+  it("needs a human when the module directory becomes a symlink", () => {
+    const ctx = repo(before, { "main.tf": CALL, "real/main.tf": AMI }, () =>
+      symlinkSync("../real", "modules/db"),
+    );
+    noteWeakenedLifecycleGuards(ctx);
+    expect(scanSessionOf(ctx.toolState).escalation?.guards).toContain(
+      "lifecycle ignore_changes cannot be checked (modules/db: aws_db_instance.main)",
+    );
   });
 });
 

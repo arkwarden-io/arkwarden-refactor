@@ -121,10 +121,11 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push(
     "- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected. A",
-    "  recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`",
-    "  and variable defaults anywhere in one directory, is put together before it is judged. References",
-    "  across directories or modules, `.tfvars` values, object attributes, indexes and other functions are",
-    "  not followed, and a password with no recognisable shape that is split over references is not seen.",
+    "  recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`,",
+    "  variable defaults and `.tfvars` values anywhere in one directory, including their attributes and",
+    "  literal indexes, is put together before it is judged. References across directories or modules,",
+    "  computed indexes, splats and other functions are not followed, and a password with no recognisable",
+    "  shape that is split over references is not seen.",
   );
   lines.push(
     "- **No stateful destroy.** A change that would destroy/replace stateful data is blocked. The agent job",
@@ -133,6 +134,12 @@ export function renderSecurityModelDoc(): string {
     "  that deletes a stateful resource block with no `moved {}` block or `allow_replace` entry. A force-new",
     "  argument change is no longer caught before the push: the verdict job catches it afterwards, and a pull",
     "  request in a guarded mode stays a draft until that verdict passes.",
+  );
+  lines.push(
+    "- **Lifecycle changes are labelled.** A pull request gets the `needs-human` label when a change takes",
+    "  away `prevent_destroy`, or changes `ignore_changes` on a resource that was already there: an attribute",
+    "  removed from the list, or `all` dropped, can let Terraform overwrite a change made on purpose; one added",
+    "  hides drift. New and deleted resources do not count for `ignore_changes`. It is a label, not a block.",
   );
   lines.push(
     "- **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository",

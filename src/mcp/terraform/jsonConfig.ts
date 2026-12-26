@@ -41,14 +41,17 @@ function repetition(body: Record<string, Json>): string {
   return lines.join("\n");
 }
 
-/** a resource's `lifecycle { prevent_destroy }`, which the state gates read; other lifecycle arguments are dropped */
+/** the `lifecycle` arguments the state gates read; the others are dropped */
 function guard(body: Record<string, Json>): string {
+  const lines: string[] = [];
   for (const lifecycle of asList(body.lifecycle ?? [])) {
-    if (isObject(lifecycle) && lifecycle.prevent_destroy !== undefined) {
-      return `  lifecycle {\n    prevent_destroy = ${expr(lifecycle.prevent_destroy)}\n  }`;
+    if (!isObject(lifecycle)) continue;
+    for (const argument of ["prevent_destroy", "ignore_changes"]) {
+      const value = lifecycle[argument];
+      if (value !== undefined) lines.push(`    ${argument} = ${expr(value)}`);
     }
   }
-  return "";
+  return lines.length > 0 ? `  lifecycle {\n${lines.join("\n")}\n  }` : "";
 }
 
 export function tfJsonToHcl(text: string): string | null {

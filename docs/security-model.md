@@ -61,16 +61,21 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
     wrote this run (bundle, signature, attestation) is admitted only with the exact bytes the tool
     wrote; an edited artefact, or any other file beside it, is refused.
 - **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected. A
-  recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`
-  and variable defaults anywhere in one directory, is put together before it is judged. References
-  across directories or modules, `.tfvars` values, object attributes, indexes and other functions are
-  not followed, and a password with no recognisable shape that is split over references is not seen.
+  recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`,
+  variable defaults and `.tfvars` values anywhere in one directory, including their attributes and
+  literal indexes, is put together before it is judged. References across directories or modules,
+  computed indexes, splats and other functions are not followed, and a password with no recognisable
+  shape that is split over references is not seen.
 - **No stateful destroy.** A change that would destroy/replace stateful data is blocked. The agent job
   runs no terraform, so the gate reads the plan bundle a credentials job took only when it describes
   the tree being pushed (a plan taken of an earlier tree is not evidence); otherwise it refuses a diff
   that deletes a stateful resource block with no `moved {}` block or `allow_replace` entry. A force-new
   argument change is no longer caught before the push: the verdict job catches it afterwards, and a pull
   request in a guarded mode stays a draft until that verdict passes.
+- **Lifecycle changes are labelled.** A pull request gets the `needs-human` label when a change takes
+  away `prevent_destroy`, or changes `ignore_changes` on a resource that was already there: an attribute
+  removed from the list, or `all` dropped, can let Terraform overwrite a change made on purpose; one added
+  hides drift. New and deleted resources do not count for `ignore_changes`. It is a label, not a block.
 - **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository
   shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only
   ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so

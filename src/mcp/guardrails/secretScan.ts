@@ -494,8 +494,8 @@ function spelledSecrets(dirs: Dirs, follow: boolean) {
 }
 
 /**
- * A secret split over `locals` or variable defaults and put together by reference, in any files of
- * one directory. Reported when a directory spells it after the change and did not before; one
+ * A secret split over `locals`, variable defaults or `.tfvars` values, or their attributes and
+ * items, and put together by reference, in any files of one directory. Reported when a directory spells it after the change and did not before; one
  * written whole is left to `scanDiffForSecrets`. Only the secret shapes are judged: by name alone,
  * a value built from references (`"${var.env}-token"`) is too often no secret.
  */
@@ -513,11 +513,15 @@ function scanChangedDirs(base: string): SecretHit[] {
     log: false,
   })
     .split("\0")
-    .filter((path) => /\.(?:tf|tofu)(?:\.json)?$/.test(path));
+    .filter((path) => /\.(?:tf|tofu|tfvars)(?:\.json)?$/.test(path));
   const dirs = [...new Set(changed.map((path) => posix.dirname(path)))];
   if (dirs.length === 0) return [];
   const read = (ref: string) =>
-    readTerraformDirs(ref, dirs, new Set(), { raw: true, includeIgnored: true }).dirs;
+    readTerraformDirs(ref, dirs, new Set(), {
+      raw: true,
+      includeIgnored: true,
+      includeVariables: true,
+    }).dirs;
   return scanReferencedSecrets(read(base), read("HEAD"));
 }
 

@@ -2,7 +2,8 @@
  * Reads HCL as tokens and reports the string values it spells, so a secret split over templates,
  * `join()` / `format()` / `concat()` or a heredoc is seen as one value. Only literals are folded,
  * through a short list of pure functions; any other function is a hole. So is a reference, except
- * that `readHclDirectory` can follow `local.x` and `var.x` (its default) within one directory.
+ * that `readHclDirectory` can follow `local.x` and `var.x` (its default, or its value in a
+ * `.tfvars` file) within one directory, with attributes and literal indexes of either.
  *
  * Written here rather than on `@cdktf/hcl2json`: that parser is asynchronous, keeps expressions as
  * source text, gives no line numbers and rejects a file it cannot parse whole. This reader is
@@ -255,6 +256,8 @@ type Val =
   | (Span & { k: "either"; items: Val[] })
   // the candidates of a name with several definitions; unlike `either`, each is put together
   | (Span & { k: "any"; items: Val[] })
+  // an object: its members are reported where they are written, and only selecting reads it
+  | (Span & { k: "map"; entries: ReadonlyMap<string, Val> })
   | (Span & { k: "unknown" });
 
 const BINARY = new Set(["==", "!=", "<", ">", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%"]);
@@ -274,7 +277,8 @@ const folds = (name: string) =>
   Object.hasOwn(SAME, name) || ["concat", "flatten", "join", "format"].includes(name);
 
 class Reader {
-  private budget: number;
+  budget: number;
+  readonly limit: number;
   readonly values: HclValue[];
   /** every definition of each `local.x` and `var.x`, filled as blocks and JSON are read */
   readonly definitions = new Map<string, Token[][]>();
@@ -285,10 +289,15 @@ class Reader {
   private readonly sizes = new WeakMap<Val, number>();
   /** arguments written `x...` whose value is known only once a candidate is chosen */
   private readonly spread = new WeakSet<Val>();
+  /** what a path selects from each set of candidates, so that one name keeps one choice */
+  private readonly picked = new WeakMap<Val[], Map<string, Val>>();
+  /** every name a reference asked for */
+  readonly asked = new Set<string>();
 
   constructor(values: HclValue[], length: number) {
     this.values = values;
-    this.budget = 8 * MAX_VALUE + 4 * length;
+    this.limit = 8 * MAX_VALUE + 4 * length;
+    this.budget = this.limit;
   }
 
   private size(v: Val): number {
@@ -296,14 +305,21 @@ class Reader {
     if (size !== undefined) return size;
     size = NODE_COST;
     if (v.k === "str") for (const run of v.runs) size += run.length + 1;
-    else if (v.k !== "unknown") for (const item of v.items) size += this.size(item);
+    // an object is never walked, so it costs no more than a value that is not known
+    else if (v.k !== "unknown" && v.k !== "map") {
+      for (const item of v.items) size += this.size(item);
+    }
     this.sizes.set(v, size);
     return size;
   }
 
-  /** the value of `local.x` or `var.x`, read once; each use of it is charged to the budget */
-  resolve(name: string, span: Span): Val {
+  /**
+   * The value of `local.x` or `var.x`, read once, or what `path` selects in it; each use is
+   * charged to the budget for what it takes.
+   */
+  resolve(name: string, span: Span, path: string[] = []): Val {
     const unknown: Val = { k: "unknown", line: span.line, endLine: span.endLine };
+    this.asked.add(name);
     const candidates = this.follow ? this.definitions.get(name) : undefined;
     if (!candidates) return unknown;
     if (this.resolving.has(name)) {
@@ -334,10 +350,58 @@ class Reader {
       known = { value, size: this.size(value) };
       this.resolved.set(name, known);
     }
-    this.budget -= known.size;
+    const selected = path.length ? this.pick(known.value, path, span) : known.value;
+    const size = path.length ? this.size(selected) : known.size;
+    this.budget -= size;
     if (this.budget < 0) throw new TooComplex(span.line);
-    const value = { ...known.value, line: span.line, endLine: span.endLine };
-    this.sizes.set(value, known.size);
+    const value = { ...selected, line: span.line, endLine: span.endLine };
+    this.sizes.set(value, size);
+    return value;
+  }
+
+  /** what `path` selects in a value that is not a plain reference, charged like a use of a name */
+  select(from: Val, path: string[], span: Span): Val {
+    const selected = this.pick(from, path, span);
+    const size = this.size(selected);
+    this.budget -= size;
+    if (this.budget < 0) throw new TooComplex(span.line);
+    const value = { ...selected, ...span };
+    this.sizes.set(value, size);
+    return value;
+  }
+
+  /** the member or item `path` leads to, in each candidate where a name has several */
+  private pick(from: Val, path: string[], span: Span): Val {
+    let v = from;
+    for (const [i, key] of path.entries()) {
+      if (v.k === "any") return this.pickEach(v.items, path.slice(i), span);
+      let next: Val | undefined;
+      if (v.k === "map") next = v.entries.get(key);
+      else if (v.k === "list" && /^\d+$/.test(key)) next = v.items[Number(key)];
+      if (!next) return { k: "unknown", line: span.line, endLine: span.endLine };
+      v = next;
+    }
+    return v;
+  }
+
+  private pickEach(items: Val[], path: string[], span: Span): Val {
+    let known = this.picked.get(items);
+    if (!known) {
+      known = new Map();
+      this.picked.set(items, known);
+    }
+    const id = JSON.stringify(path);
+    let value = known.get(id);
+    if (!value) {
+      this.budget -= items.length * path.length * NODE_COST;
+      if (this.budget < 0) throw new TooComplex(span.line);
+      const all = items.map((item) => this.pick(item, path, span));
+      const found = all.filter((v) => v.k !== "unknown");
+      // one candidate without the member is enough to leave a hole beside the others
+      const hole = all.find((v) => v.k === "unknown");
+      value = this.any(hole ? [...found, hole] : found, span);
+      known.set(id, value);
+    }
     return value;
   }
 
@@ -457,9 +521,8 @@ class Reader {
     // `"${x}"` alone is `x` itself, not text: in JSON it is the only way to write a reference
     const [only] = pieces;
     if (only && token.parts.length === 1 && !token.heredoc) {
-      const list =
-        only.k === "list" || (only.k === "any" && only.items.some((v) => v.k === "list"));
-      if (list) return only;
+      const whole = (v: Val) => v.k === "list" || v.k === "map";
+      if (whole(only) || (only.k === "any" && only.items.some(whole))) return only;
     }
     this.emitHoles(pieces, variable);
     const spelled = this.choices(pieces, span).map((chosen) => {
@@ -586,7 +649,7 @@ class Parser {
   private i = 0;
   private variable: string | null = null;
   /** the top-level `locals` or `variable` block being read, whose attributes define names */
-  private defining: { type: "locals" | "variable"; depth: number } | null = null;
+  private defining: { type: "locals" | "variable" | "tfvars"; depth: number } | null = null;
 
   private readonly reader: Reader;
   private readonly tokens: Token[];
@@ -594,6 +657,12 @@ class Parser {
   constructor(reader: Reader, tokens: Token[]) {
     this.reader = reader;
     this.tokens = tokens;
+  }
+
+  /** the top-level assignments of a `.tfvars` file, each a value for a variable */
+  variables(): void {
+    this.defining = { type: "tfvars", depth: 0 };
+    this.all(null, 0);
   }
 
   /** every statement; answers the value of the first one when it is a bare expression */
@@ -623,7 +692,7 @@ class Parser {
   }
 
   /** attributes, blocks, object members and loose expressions, up to `close` */
-  private sequence(close: string | null, depth: number): void {
+  private sequence(close: string | null, depth: number, members?: Map<string, Val>): void {
     if (depth > MAX_DEPTH) throw new TooComplex(this.tokens[this.i]?.line ?? 0);
     while (this.i < this.tokens.length) {
       if (close && this.take(close)) return;
@@ -641,6 +710,7 @@ class Parser {
         const from = this.i;
         const value = this.expression(depth + 1);
         this.define(key, depth, from);
+        if (key !== null) members?.set(key, value);
         this.reader.emit(value, key, this.variable, token.line);
       } else if (token.t === "id" && this.block(token.v, depth)) {
         continue;
@@ -656,6 +726,7 @@ class Parser {
     if (this.reader.follow || key === null || this.defining?.depth !== depth) return;
     let name: string | null = null;
     if (this.defining.type === "locals") name = `local.${key}`;
+    else if (this.defining.type === "tfvars") name = `var.${key}`;
     else if (key === "default" && this.variable !== null) name = `var.${this.variable}`;
     if (name) this.reader.define(name, this.tokens.slice(from, this.i));
   }
@@ -721,6 +792,16 @@ class Parser {
     }
     let value = this.primary(depth);
     for (;;) {
+      const known = this.reader.follow && value.k !== "unknown";
+      const path = known ? this.path() : [];
+      if (path.length > 0) {
+        this.reader.emit(value, null, this.variable);
+        value = this.reader.select(value, path, {
+          line: value.line,
+          endLine: this.endLine(value.line),
+        });
+        continue;
+      }
       if (this.take(".")) this.i++;
       else if (this.take("[")) this.sequence("]", depth + 1);
       else return value;
@@ -793,7 +874,10 @@ class Parser {
           return unknown();
         }
         this.i += 2;
-        return this.reader.resolve(`${token.v}.${name.v}`, { line, endLine: name.endLine });
+        // left to the caller when nothing is followed, so that a quoted key is still reported
+        const path = this.reader.follow ? this.path() : [];
+        const span = { line, endLine: this.endLine(line) };
+        return this.reader.resolve(`${token.v}.${name.v}`, span, path);
       }
       const args = this.items(")", depth);
       return this.reader.call(token.v, args, { line, endLine: this.endLine(line) }, this.variable);
@@ -812,8 +896,35 @@ class Parser {
       const items = this.items("]", depth);
       return { k: "list", items, line, endLine: this.endLine(line) };
     }
-    if (this.take("{")) this.sequence("}", depth + 1);
+    if (this.take("{")) {
+      // a `for` expression is no object literal
+      const next = this.tokens[this.i];
+      const loop = next?.t === "id" && next.v === "for" && this.tokens[this.i + 1]?.t === "id";
+      const entries = new Map<string, Val>();
+      this.sequence("}", depth + 1, loop ? undefined : entries);
+      if (!loop) return { k: "map", entries, line, endLine: this.endLine(line) };
+    }
     return unknown();
+  }
+
+  /** the `.name`, `.0`, `[0]` and `["name"]` after a reference, up to one that is not literal */
+  private path(): string[] {
+    const path: string[] = [];
+    while (path.length < MAX_DEPTH) {
+      const next = this.tokens[this.i + 1];
+      if (this.punct() === "." && (next?.t === "id" || next?.t === "num")) {
+        path.push(next.v);
+        this.i += 2;
+        continue;
+      }
+      if (this.punct() !== "[" || this.punct(2) !== "]") break;
+      const [part, ...more] = next?.t === "str" ? next.parts : [];
+      if (next?.t === "num") path.push(next.v);
+      else if (part && "lit" in part && more.length === 0) path.push(part.lit);
+      else break;
+      this.i += 3;
+    }
+    return path;
   }
 }
 
@@ -892,10 +1003,92 @@ function jsonDefinitions(tokens: Token[], reader: Reader): void {
   }
 }
 
+const TFVARS = /\.tfvars(?:\.json)?$/;
+const AUTO_TFVARS = /(?:^|\/)(?:terraform\.tfvars(?:\.json)?|[^/]*\.auto\.tfvars(?:\.json)?)$/;
+
+type Definitions = Map<string, Token[][]>;
+
+const lineless = (key: string, v: unknown) => (key === "line" || key === "endLine" ? 0 : v);
+
+/** what one `.tfvars` or `.tfvars.json` file sets each variable to */
+function tfvarsDefinitions(tokens: Token[], json: boolean, reader: Reader): void {
+  if (!json) {
+    new Parser(reader, tokens).variables();
+    return;
+  }
+  for (const [name, v] of jsonNode(tokens, 0, 0).members ?? []) {
+    reader.define(`var.${name}`, tokens.slice(v.from, v.to));
+  }
+}
+
+/**
+ * The definitions under each way of loading the variables files: those Terraform loads by itself,
+ * then each other file on top of them, as `-var-file` does. Files are not mixed beyond that, so
+ * that two environments are never put together, and their number never multiplies the candidates.
+ * `excess` names the first file that could not be taken: too many differ, or comparing them is too
+ * much work.
+ */
+function scenarios(
+  base: Definitions,
+  files: { path: string; values: Definitions }[],
+  asked: ReadonlySet<string>,
+): { ways: { path: string; definitions: Definitions }[]; excess: string | null } {
+  const rank = (path: string) => (/(?:^|\/)terraform\.tfvars(?:\.json)?$/.test(path) ? 0 : 1);
+  const relevant = files.map(({ path, values }) => ({
+    path,
+    set: [...values].filter(([name]) => asked.has(name)),
+  }));
+  const auto = relevant
+    .filter((f) => AUTO_TFVARS.test(f.path))
+    .sort((a, b) => rank(a.path) - rank(b.path) || (a.path < b.path ? -1 : 1));
+  const loaded = new Map(auto.flatMap((f) => f.set));
+  // the auto-loaded files together, then each of them on top (a value that a later one replaces is
+  // still in the repository), then each other file that sets something referred to
+  const named = relevant.filter((f) => !AUTO_TFVARS.test(f.path) && f.set.length > 0);
+  const first = auto.at(-1);
+  const all = first
+    ? [{ path: first.path, set: [] }, ...auto.filter((f) => f.set.length > 0), ...named]
+    : named;
+  // each value is spelled out once, however many ways hold it
+  const ids = new WeakMap<Token[][], number>();
+  const spellings = new Map<string, number>();
+  const id = (values: Token[][]) => {
+    let known = ids.get(values);
+    if (known === undefined) {
+      const spelled = JSON.stringify(values, lineless);
+      known = spellings.get(spelled) ?? spellings.size;
+      spellings.set(spelled, known);
+      ids.set(values, known);
+    }
+    return known;
+  };
+  const seen = new Set<string>();
+  const ways: { path: string; definitions: Definitions }[] = [];
+  let work = 0;
+  for (const file of all) {
+    work += loaded.size + file.set.length;
+    if (work > MAX_VALUE) return { ways, excess: file.path };
+    const set = new Map([...loaded, ...file.set]);
+    if (set.size === 0) continue;
+    const key = [...set]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([name, values]) => `${name}=${id(values)}`)
+      .join();
+    if (seen.has(key)) continue;
+    if (ways.length === MAX_CANDIDATES) return { ways, excess: file.path };
+    seen.add(key);
+    ways.push({ path: file.path, definitions: new Map([...base, ...set]) });
+  }
+  return { ways, excess: null };
+}
+
 /**
  * The values each file of one directory spells, as `readHclValues` does, and with `follow` also
  * through `local.x` and `var.x` defaults defined in any of its files. A name defined more than
  * once (an override file, `.tofu` beside `.tf`) is read with each of its definitions.
+ *
+ * `.tfvars` files are read for their values. With `follow`, the directory is read again under
+ * each of them, and what that adds is only what holds a secret shape.
  */
 export function readHclDirectory(
   files: readonly { path: string; text: string }[],
@@ -912,7 +1105,21 @@ export function readHclDirectory(
       if (!gaveUp.has(path)) gaveUp.set(path, error.line);
     }
   };
-  const parsed = files.map(({ path, text }) => {
+  const variables: { path: string; values: Definitions }[] = [];
+  const own: (HclRead & { path: string })[] = [];
+  for (const { path, text } of files.filter((f) => TFVARS.test(f.path))) {
+    const json = path.endsWith(".json");
+    const file = new Reader([], length);
+    attempt(path, () => {
+      const tokens = new Lexer(text, 1, json).tokens(0, false);
+      tfvarsDefinitions(tokens, json, file);
+      new Reader(file.values, length).parse(tokens, null, 0);
+    });
+    variables.push({ path, values: file.definitions });
+    own.push({ path, values: file.values, gaveUpAt: gaveUp.get(path) ?? null });
+  }
+  const configuration = files.filter((f) => !TFVARS.test(f.path));
+  const parsed = configuration.map(({ path, text }) => {
     const json = path.endsWith(".json");
     let tokens: Token[] = [];
     attempt(path, () => {
@@ -930,16 +1137,43 @@ export function readHclDirectory(
     return { path, tokens };
   });
   // the same definition written twice is one candidate, wherever it is written
-  const lineless = (key: string, v: unknown) => (key === "line" || key === "endLine" ? 0 : v);
   for (const [name, values] of reader.definitions) {
     if (values.length < 2) continue;
     const distinct = new Map(values.map((v) => [JSON.stringify(v, lineless), v]));
     reader.definitions.set(name, [...distinct.values()]);
   }
   reader.follow = follow;
-  return parsed.map(({ path, tokens }) => {
+  const reads = parsed.map(({ path, tokens }) => {
     const from = reader.values.length;
     attempt(path, () => reader.parse(tokens, null, 0));
     return { path, values: reader.values.slice(from), gaveUpAt: gaveUp.get(path) ?? null };
   });
+  if (!follow || gaveUp.size > 0) return [...reads, ...own];
+
+  const { ways, excess } = scenarios(reader.definitions, variables, reader.asked);
+  if (excess !== null) own.push({ path: excess, values: [], gaveUpAt: 1 });
+  // one budget for every way together, so that their number does not multiply the work
+  let budget = 4 * reader.limit;
+  for (const way of ways) {
+    const again = new Reader([], length);
+    again.follow = true;
+    for (const [name, values] of way.definitions) again.definitions.set(name, values);
+    again.budget = Math.min(again.limit, budget);
+    const given = again.budget;
+    for (const { path, tokens } of parsed) {
+      const from = again.values.length;
+      attempt(path, () => again.parse(tokens, null, 0));
+      const values = again.values
+        .splice(from)
+        .filter((v) => v.runs.some((run) => SECRET_VALUE_PATTERNS.some(([, re]) => re.test(run))));
+      own.push({ path, values, gaveUpAt: null });
+    }
+    budget -= given - again.budget;
+    const stopped = [...gaveUp][0];
+    if (stopped) {
+      own.push({ path: stopped[0], values: [], gaveUpAt: stopped[1] });
+      break;
+    }
+  }
+  return [...reads, ...own];
 }

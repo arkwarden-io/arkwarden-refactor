@@ -11,11 +11,17 @@ import {
   BINARIES,
   type Binary,
   filesLoadedBy,
-  type GuardInfo,
   guardsOfDir,
   guardsOfModule,
   guardWeakened,
+  type IgnoreInfo,
+  ignoreChange,
+  ignoresOfDir,
+  ignoresOfModule,
   localModuleCalls,
+  moduleNames,
+  NO_IGNORE,
+  unreadModules,
 } from "#app/mcp/guardrails/lifecycleGuard";
 import {
   COST_OPTIMIZATION_MODE,
@@ -1144,6 +1150,16 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   );
 }
 
+/** true when `dir`, or a directory above it, is a link or a submodule at `ref` */
+function isLinkedAway(ref: string, dir: string): boolean {
+  const parts = dir.split("/");
+  return parts.some((_, i) => {
+    const path = `:(literal)${parts.slice(0, i + 1).join("/")}`;
+    const entry = gitExec(["ls-tree", "--full-tree", ref, "--", path], { log: false });
+    return /^1[26]0000 /.test(entry);
+  });
+}
+
 /**
  * Record, for the pull request's `needs-human` label, every resource whose `prevent_destroy`
  * guard this run took away: removed, set to `false`, made conditional or changed to another
@@ -1154,6 +1170,10 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
  * each changed directory (an override file changes a resource it never declares), like the other
  * state gates, and sticky for the run. A file that cannot be read is recorded too: its guards
  * cannot be checked.
+ *
+ * A change to `ignore_changes` on a resource that was already there is recorded the same way: an
+ * attribute removed from it can be overwritten by the next apply, and one added hides drift. New
+ * and deleted resources are not recorded.
  */
 export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
@@ -1169,10 +1189,15 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   const repoRoot = repoPlacement().top;
 
   const weakened: string[] = [];
-  for (const path of new Set([...before.unreadable, ...after.unreadable])) {
+  const cannotRead = (path: string) =>
     weakened.push(`${path} could not be read, so its lifecycle guards cannot be checked`);
-  }
-  const guardsOnDisk = (absDir: string, binary: Binary) => {
+  for (const path of new Set([...before.unreadable, ...after.unreadable])) cannotRead(path);
+  const ignored: string[] = [];
+  const noteIgnore = (where: string, was: IgnoreInfo, now: IgnoreInfo) => {
+    const said = ignoreChange(was, now);
+    if (said) ignored.push(`${where} ${said}`);
+  };
+  const onDisk = (absDir: string, binary: Binary) => {
     try {
       const files = readdirSync(absDir, { withFileTypes: true })
         .filter((e) => e.isFile() && isTerraformSource(e.name))
@@ -1181,13 +1206,25 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
           const hcl = isTfJsonPath(e.name) ? tfJsonToHcl(text) : text;
           return hcl === null ? [] : [{ path: e.name, hcl }];
         });
-      return guardsOfDir(filesLoadedBy(files, binary));
+      return filesLoadedBy(files, binary);
     } catch {
-      return new Map<string, GuardInfo>();
+      return [];
     }
   };
-  const reader = (ref: string, binary: Binary) => (dir: string) =>
-    filesLoadedBy(readTerraformDirs(ref, [dir], new Set()).dirs.get(dir) ?? [], binary);
+  const guardsOnDisk = (absDir: string, binary: Binary) => guardsOfDir(onDisk(absDir, binary));
+  // a `moved {}` target that cannot be found reads as having no list
+  const ignoreAt = (target: { dir: string; leaf: string } | null, binary: Binary) =>
+    (target ? ignoresOfDir(onDisk(target.dir, binary)).get(target.leaf) : undefined) ?? NO_IGNORE;
+  const unchecked: string[] = [];
+  const noteUnchecked = (where: string, was: IgnoreInfo) => {
+    if (was.all || was.attrs.length > 0 || was.expr !== "") unchecked.push(where);
+  };
+  // a called module's files did not have to change to matter: one that cannot be read is reported
+  const reader = (ref: string, binary: Binary) => (dir: string) => {
+    const read = readTerraformDirs(ref, [dir], new Set(), { strict: true });
+    for (const path of read.unreadable) cannotRead(path);
+    return filesLoadedBy(read.dirs.get(dir) ?? [], binary);
+  };
   // each binary on its own: a `.tofu` file hides its `.tf` twin from OpenTofu only
   for (const binary of BINARIES) {
     for (const [dir, beforeFiles] of before.dirs) {
@@ -1198,6 +1235,21 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       const movedBefore = beforeView.flatMap((f) => parseMovedBlocks(f.hcl));
       const movedAfter = afterView.flatMap((f) => parseMovedBlocks(f.hcl));
       const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot, binary);
+      const nowIgnores = ignoresOfDir(afterView);
+      for (const [address, was] of ignoresOfDir(beforeView)) {
+        const now = nowIgnores.get(address);
+        if (now) {
+          noteIgnore(`${dir}: ${address}`, was, now);
+          continue;
+        }
+        if (afterView.length === 0 && isLinkedAway("HEAD", dir)) {
+          noteUnchecked(`${dir}: ${address}`, was);
+        }
+        for (const m of moves.filter((m) => m.fromAddress === address)) {
+          const target = resolveMovedTarget(repoRoot, dir, m.to, binary);
+          noteIgnore(`${dir}: ${address}`, was, ignoreAt(target, binary));
+        }
+      }
       for (const [address, was] of wasGuards) {
         if (was.state === "none" || was.state === "off") continue;
         const now = nowGuards.get(address);
@@ -1233,11 +1285,46 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       const had = new Set(movedBefore.map((m) => `${m.from}=>${m.to}`));
       const added = movedAfter.filter((m) => !had.has(`${m.from}=>${m.to}`));
       const nowCalls = localModuleCalls(afterView, dir);
+      const nowNames = moduleNames(afterView);
       for (const [name, source] of localModuleCalls(beforeView, dir)) {
         const renamed = added.find((m) => stripIndices(m.from) === `module.${name}`);
-        const landedName = /^module\.([^.]+)$/.exec(stripIndices(renamed?.to ?? ""))?.[1] ?? name;
-        const landed = nowCalls.get(landedName);
-        if (landed === source) continue;
+        // a `moved {}` block can put the call inside other modules, each to be followed in turn
+        const path = /^module\.[^.]+(?:\.module\.[^.]+)*$/.test(stripIndices(renamed?.to ?? ""))
+          ? stripIndices(renamed?.to ?? "")
+              .split(".")
+              .filter((_, i) => i % 2 === 1)
+          : [name];
+        const [outer = name, ...inside] = path;
+        const landed = inside.reduce(
+          (at, hop) => at && localModuleCalls(reader("HEAD", binary)(at), at).get(hop),
+          nowCalls.get(outer),
+        );
+        // the same source still has to be there to be read
+        if (landed === source && reader("HEAD", binary)(landed).length > 0) continue;
+        const keptIgnores = landed ? ignoresOfModule(reader("HEAD", binary), landed) : undefined;
+        // what of the call cannot be read now: nothing when the call is gone, and not merely moved
+        const unread =
+          !renamed && !nowNames.has(outer)
+            ? []
+            : landed
+              ? unreadModules(reader("HEAD", binary), landed)
+              : [""];
+        for (const [inner, was] of ignoresOfModule(reader(base, binary), source)) {
+          const address = `module.${name}.${inner}`;
+          const now = keptIgnores?.get(inner);
+          if (now) {
+            noteIgnore(`${dir}: ${address}`, was, now);
+            continue;
+          }
+          const movedOut = added.filter((m) => stripIndices(m.from) === address);
+          if (movedOut.length === 0 && unread.some((prefix) => inner.startsWith(prefix))) {
+            noteUnchecked(`${dir}: ${address}`, was);
+          }
+          for (const m of movedOut) {
+            const target = resolveMovedTarget(repoRoot, dir, m.to, binary);
+            noteIgnore(`${dir}: ${address}`, was, ignoreAt(target, binary));
+          }
+        }
         const kept = landed ? guardsOfModule(reader("HEAD", binary), landed) : undefined;
         for (const [inner, was] of guardsOfModule(reader(base, binary), source)) {
           if (was.state === "none" || was.state === "off") continue;
@@ -1258,16 +1345,18 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       }
     }
   }
-  if (weakened.length === 0) return;
+  const reasons = [
+    ...[...new Set(weakened)].map((w) => `a lifecycle guard was removed (${w})`),
+    ...[...new Set(ignored)].map((w) => `lifecycle ignore_changes changed (${w})`),
+    ...[...new Set(unchecked)].map((w) => `lifecycle ignore_changes cannot be checked (${w})`),
+  ];
+  if (reasons.length === 0) return;
   const session = scanSessionOf(ctx.toolState);
-  const reasons = [...new Set(weakened)].map((w) => `a lifecycle guard was removed (${w})`);
   session.escalation = {
     ...session.escalation,
     guards: [...new Set([...(session.escalation?.guards ?? []), ...reasons])],
   };
-  log.warning(
-    `» ${reasons.length} resource(s) lost lifecycle { prevent_destroy }: the pull request will need a human (needs-human)`,
-  );
+  log.warning(`» the pull request will need a human (needs-human):\n${reasons.join("\n")}`);
 }
 
 /**

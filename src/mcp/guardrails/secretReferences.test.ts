@@ -290,3 +290,207 @@ describe("a secret known only by its header", () => {
     expect(hits.map((h) => h.file)).toEqual(["n/a.tf"]);
   });
 });
+
+describe("secrets reached through an attribute or an index", () => {
+  const block = (body: string) => `locals {\n${body}\n}\n`;
+  const join2 = (a: string, b: string) => `x = "${ref(a)}${ref(b)}"\n`;
+  const pair = `["${HEAD}", "${TAIL}"]`;
+  const object = `{ a = "${HEAD}", b = "${TAIL}" }`;
+
+  it.each([
+    ["an object attribute", block(`o = ${object}`) + join2("local.o.a", "local.o.b")],
+    ["a nested object", block(`o = { in = ${object} }`) + join2("local.o.in.a", "local.o.in.b")],
+    [
+      "quoted keys",
+      block(`o = {\n  "k a": "${HEAD}"\n  "b" = "${TAIL}"\n}`) +
+        `x = "${ref('local.o["k a"]')}${ref('local.o["b"]')}"\n`,
+    ],
+    ["a list index", block(`p = ${pair}`) + join2("local.p[0]", "local.p[1]")],
+    ["a legacy list index", block(`p = ${pair}`) + join2("local.p.0", "local.p.1")],
+    ["a list of objects", block(`p = [${object}]`) + join2("local.p[0].a", 'local.p[0]["b"]')],
+    [
+      "an attribute that refers on",
+      block(`h = "${HEAD}"\no = { a = local.h }\nq = local.o`) +
+        `x = "${ref("local.q.a")}${TAIL}"\n`,
+    ],
+    ["a list attribute in a join", block(`o = { p = ${pair} }`) + `x = join("", local.o.p)\n`],
+    [
+      "an object variable default",
+      `variable "o" {\n  default = ${object}\n}\n${join2("var.o.a", "var.o.b")}`,
+    ],
+  ])("refuses: %s", (_name, text) => {
+    expect(rules({ "main.tf": text })).toEqual(["aws-access-key-id"]);
+  });
+
+  it("reads them from .tf.json", () => {
+    const text = JSON.stringify({
+      locals: { o: { a: HEAD }, p: [TAIL] },
+      output: { x: { value: `${ref("local.o.a")}${ref("local.p[0]")}` } },
+    });
+    expect(rules({ "main.tf.json": text })).toEqual(["aws-access-key-id"]);
+  });
+
+  it("reads each definition of an object", () => {
+    const files = {
+      "main.tf": block(`o = ${object}`) + join2("local.o.a", "local.o.b"),
+      "z.tf": block('o = { a = "dev", b = "dev" }'),
+    };
+    expect(rules(files)).toEqual(["aws-access-key-id"]);
+  });
+
+  it.each([
+    [
+      "the other member",
+      block(`o = { a = "${HEAD}", b = "dev", c = "${TAIL}" }`) + join2("local.o.a", "local.o.b"),
+    ],
+    [
+      "the other index",
+      block(`p = ["${HEAD}", "dev", "${TAIL}"]`) + join2("local.p[0]", "local.p[1]"),
+    ],
+    ["a missing key or index", block(`p = ${pair}`) + join2("local.p[5]", "local.p.nope")],
+    ["a key that is not known", block(`o = ${object}`) + `x = "${ref("local.o[var.k]")}"\n`],
+    [
+      "a for over an object",
+      block(`o = ${object}\np = { for k, v in local.o : k => v }`) +
+        join2("local.p.a", "local.p.local"),
+    ],
+  ])("lets through: %s", (_name, text) => {
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+
+  it("lets through an object in two definitions used many times", () => {
+    const uses = Array.from({ length: 10 }, () => ref("local.o.a")).join("-");
+    const files = {
+      "main.tf": `${block('o = { a = "dev" }')}x = "${uses}"\n`,
+      "main.tofu": block('o = { a = "prod" }'),
+    };
+    expect(scan(files)).toEqual([]);
+  });
+
+  it("lets through a large object read many times", () => {
+    const members = Array.from({ length: 2000 }, (_, i) => `k${i} = "value-${i}"`).join("\n");
+    const uses = Array.from({ length: 3000 }, (_, i) => `u${i} = local.o.k${i % 2000}`).join("\n");
+    const lists = Array.from({ length: 3000 }, (_, i) => `l${i} = local.all`).join("\n");
+    const text = block(`o = {\n${members}\n}\nall = [local.o, local.o]\n${uses}\n${lists}`);
+    expect(scan({ "main.tf": text })).toEqual([]);
+  });
+
+  it("stays quick when objects double at each step", () => {
+    const lines = Array.from(
+      { length: 30 },
+      (_, i) => `a${i + 1} = { p = local.a${i}, q = local.a${i} }`,
+    );
+    const start = Date.now();
+    scan({
+      "main.tf": block(
+        ['a0 = { p = "s" }', ...lines, `z = local.a30${".p".repeat(200)}`].join("\n"),
+      ),
+    });
+    expect(Date.now() - start).toBeLessThan(5000);
+  });
+});
+
+describe("secrets selected from a value that is not a plain reference", () => {
+  const object = `locals {\n  o = { a = "${HEAD}", l = ["${HEAD}", "${TAIL}"] }\n}\n`;
+  it.each([
+    ["a reference in parentheses", `${ref("(local.o).a")}${TAIL}`],
+    ["an index after parentheses", `${ref("(local.o.l)[0]")}${TAIL}`],
+    ["an object written in place", `${ref(`{ a = "${HEAD}" }.a`)}${TAIL}`],
+    ["a list written in place", `${ref(`["x", "${HEAD}"][1]`)}${TAIL}`],
+    ["a call's result", `${ref("concat(local.o.l, [])[0]")}${TAIL}`],
+  ])("reads %s", (_, value) => {
+    expect(rules({ "main.tf": `${object}x = "${value}"\n` })).toHaveLength(1);
+  });
+
+  it("lets through the member that is not part of a secret", () => {
+    const main = `locals {\n  o = { a = "${HEAD}", b = "ok" }\n}\nx = "${ref("(local.o).b")}${TAIL}"\n`;
+    expect(rules({ "main.tf": main })).toEqual([]);
+  });
+});
+
+describe("secrets completed from a variables file", () => {
+  const vars = `variable "a" {}\nvariable "b" {\n  default = "dev"\n}\n`;
+  const main = `${vars}x = "${ref("var.a")}${ref("var.b")}"\n`;
+  const values = `a = "${HEAD}"\nb = "${TAIL}"\n`;
+
+  it.each([
+    ["terraform.tfvars", { "terraform.tfvars": values }],
+    ["an .auto.tfvars file", { "x.auto.tfvars": values }],
+    ["a named .tfvars file", { "prod.tfvars": values }],
+    ["a .tfvars.json file", { "prod.tfvars.json": JSON.stringify({ a: HEAD, b: TAIL }) }],
+    [
+      "a named file on top of an auto file",
+      { "x.auto.tfvars": `a = "${HEAD}"\n`, "prod.tfvars": `b = "${TAIL}"\n` },
+    ],
+    [
+      "one environment among several",
+      { "dev.tfvars": 'a = "dev"\n', "prod.tfvars": values, "test.tfvars": 'a = "t"\n' },
+    ],
+  ])("refuses: %s", (_name, files) => {
+    expect(rules({ "main.tf": main, ...files })).toEqual(["aws-access-key-id"]);
+  });
+
+  it("reads a list and an object from one", () => {
+    const files = {
+      "main.tf": `x = "${ref("var.p[0]")}${ref("var.o.b")}"\n`,
+      "terraform.tfvars": `p = ["${HEAD}"]\no = { b = "${TAIL}" }\n`,
+    };
+    expect(rules(files)).toEqual(["aws-access-key-id"]);
+  });
+
+  it("is new when only the variables file changed", () => {
+    const before = { "main.tf": main, "p.tfvars": `a = "${HEAD}"\n` };
+    expect(scan({ ...before, "p.tfvars": values }, before)).toHaveLength(1);
+    expect(scan(before, before)).toEqual([]);
+  });
+
+  it("loads terraform.tfvars.auto.tfvars after the files before it by name", () => {
+    const files = {
+      "main.tf": main,
+      "a.auto.tfvars": 'a = "x"\nb = "y"\n',
+      "prod.tfvars": `b = "${TAIL}"\n`,
+      "terraform.tfvars.auto.tfvars": `a = "${HEAD}"\n`,
+    };
+    expect(rules(files)).toHaveLength(1);
+  });
+
+  it("reads an auto-loaded file whose values a later one replaces", () => {
+    const files = { "main.tf": main, "a.auto.tfvars": values, "b.auto.tfvars": 'a = "x"\n' };
+    expect(rules(files)).toHaveLength(1);
+  });
+
+  it("does not join pieces from two environments", () => {
+    const files = {
+      "main.tf": main,
+      "dev.tfvars": `a = "${HEAD}"\n`,
+      "prod.tfvars": `b = "${TAIL}"\n`,
+    };
+    expect(scan(files)).toEqual([]);
+  });
+
+  it("lets through many variables set per environment", () => {
+    const names = ["a", "b", "c", "d", "e", "f", "g"];
+    const tf =
+      names.map((n) => variable(n, "none")).join("") +
+      `x = "${names.map((n) => ref(`var.${n}`)).join("-")}"\n`;
+    const env = (value: string) => names.map((n) => `${n} = "${value}"`).join("\n");
+    const files = { "main.tf": tf, "dev.tfvars": env("dev"), "prod.tfvars": env("prod") };
+    expect(scan(files)).toEqual([]);
+  });
+
+  it("lets through any number of variables files that set nothing referred to", () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 200 }, (_, i) => [`e${i}.tfvars`, `unused = "${i}"\n`]),
+    );
+    expect(scan({ "main.tf": main, ...files })).toEqual([]);
+  });
+
+  it("gives up and refuses past the cap on differing variables files", () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 200 }, (_, i) => [`e${i}.tfvars`, `a = "${i}"\n`]),
+    );
+    const start = Date.now();
+    expect(rules({ "main.tf": main, ...files })).toEqual(["hcl-too-complex-to-scan"]);
+    expect(Date.now() - start).toBeLessThan(5000);
+  });
+});

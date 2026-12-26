@@ -4,6 +4,7 @@ import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { gitExec } from "#app/utils/gitExec";
 
 const TERRAFORM_FILE = /\.(?:tf|tofu)(?:\.json)?$/;
+const VARIABLES_FILE = /\.tfvars(?:\.json)?$/;
 
 /**
  * Terraform and OpenTofu skip a hidden file or an editor's leftover (`IsIgnoredFile`) when they
@@ -54,16 +55,26 @@ const literal = (path: string) => `:(literal)${path}`;
  * a file that cannot be turned into HCL, and a changed path that exists at `ref` but did not show
  * up in its directory's listing. The caller refuses or escalates on `unreadable`.
  *
+ * `strict` reports every file that cannot be read, changed or not.
+ *
  * `includeIgnored` also returns the files both binaries skip: they declare nothing, but whoever
- * can read the repository can read them.
+ * can read the repository can read them. `includeVariables` also returns the `.tfvars` files, as
+ * they are written.
  */
 export function readTerraformDirs(
   ref: string,
   dirs: readonly string[],
   changed: ReadonlySet<string>,
-  { raw = false, includeIgnored = false }: { raw?: boolean; includeIgnored?: boolean } = {},
+  {
+    raw = false,
+    includeIgnored = false,
+    includeVariables = false,
+    strict = false,
+  }: { raw?: boolean; includeIgnored?: boolean; includeVariables?: boolean; strict?: boolean } = {},
 ): { dirs: Map<string, TerraformFile[]>; unreadable: string[] } {
-  const isWanted = includeIgnored ? (path: string) => TERRAFORM_FILE.test(path) : isLoaded;
+  const isTerraform = includeIgnored ? (path: string) => TERRAFORM_FILE.test(path) : isLoaded;
+  const isWanted = (path: string) =>
+    isTerraform(path) || (includeVariables && VARIABLES_FILE.test(path));
   const out = new Map<string, TerraformFile[]>();
   const unreadable: string[] = [];
   for (const dir of dirs) {
@@ -94,7 +105,7 @@ export function readTerraformDirs(
     const paths: string[] = [];
     for (const e of listing) {
       if (e.type === "blob" && REGULAR_FILE_MODES.has(e.mode)) paths.push(e.path);
-      else if (changed.has(e.path)) unreadable.push(e.path);
+      else if (strict || changed.has(e.path)) unreadable.push(e.path);
     }
     if (paths.length === 0) continue;
     const files: TerraformFile[] = [];
@@ -102,7 +113,7 @@ export function readTerraformDirs(
       if (text === null) continue;
       const hcl = !raw && isTfJsonPath(path) && text.trim() !== "" ? tfJsonToHcl(text) : text;
       if (hcl === null) {
-        if (changed.has(path)) unreadable.push(path);
+        if (strict || changed.has(path)) unreadable.push(path);
         continue;
       }
       files.push({ path, hcl });
