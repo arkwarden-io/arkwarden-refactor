@@ -1067,6 +1067,16 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         gateHeldBack = true;
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the scan of this head failed or did not cover everything, so this review is a comment only.`;
       }
+      // the org's and the repository's policy has its own verdict on this head
+      const policyVerdict = session?.policyGate?.verdict;
+      if (approved && ctx.prApproveEnabled && (policyVerdict ?? "pass") !== "pass") {
+        const said = policyVerdict === "fail" ? "fails on" : "could not verify";
+        log.info(
+          `the policy gate ${said} this head: no approval, the review is posted as a comment`,
+        );
+        gateHeldBack = true;
+        body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the policy gate ${said} this head, so this review is a comment only.`;
+      }
       if (policyHeldBack) {
         body = `${body ? `${body}\n\n` : ""}> ⚠️ Not approved: the org's ${PRODUCT_NAME} Cloud policy (required controls) was not available to this run, so this review is a comment only.`;
       }

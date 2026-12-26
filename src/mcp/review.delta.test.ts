@@ -881,6 +881,20 @@ describe("create_pull_request_review past review_comment_limit", () => {
       expect(body()).toContain("did not cover everything");
     });
 
+    it.each(["fail", "inconclusive"] as const)(
+      "posts a comment, not an approval, when the policy gate says %s",
+      async (verdict) => {
+        const { run, ctx, body } = binding();
+        (ctx.toolState as { scanSession: unknown }).scanSession = {
+          gateDelta: { ...delta, introduced: [] },
+          policyGate: { verdict, violations: [], inconclusive: [], notes: [] },
+        };
+        const result = await run({ approved: true, body: "> ✅ looks fine" });
+        expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "APPROVE" });
+        expect(body()).toContain("Not approved: the policy gate");
+      },
+    );
+
     it("still approves a passing delta whose scan covered everything", async () => {
       const { run, ctx } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
