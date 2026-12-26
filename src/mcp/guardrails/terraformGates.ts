@@ -2,7 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
-import { readTerraformDirs, type TerraformFile } from "#app/mcp/guardrails/gitTrees";
+import {
+  isIgnoredByTerraform,
+  readTerraformDirs,
+  type TerraformFile,
+} from "#app/mcp/guardrails/gitTrees";
 import {
   BINARIES,
   type Binary,
@@ -827,7 +831,8 @@ function moduleMayHoldState(base: string, dir: string, call: ModuleBlock, depth:
   for (const entry of ls(`${target}/`)) {
     if (!entry) return true; // a line this cannot read
     const [, mode, , path] = entry;
-    if (path === undefined || posix.dirname(path) !== target) continue;
+    if (path === undefined || posix.dirname(path) !== target || isIgnoredByTerraform(path))
+      continue;
     const isTf = path.endsWith(".tf") || path.endsWith(".tofu");
     const isJson = path.endsWith(".tf.json") || path.endsWith(".tofu.json");
     if (isJson) return true;
@@ -890,9 +895,9 @@ function provablyAtLeastOne(m: Multiplicity): boolean {
   return (enumerateInstanceKeys(m)?.length ?? 0) > 0;
 }
 
-/** a file Terraform loads: HCL or JSON, either dialect. */
+/** a file Terraform loads: HCL or JSON, either dialect, and not one it ignores. */
 export const isTerraformSource = (f: string): boolean =>
-  f.endsWith(".tf") || f.endsWith(".tofu") || isTfJsonPath(f);
+  (f.endsWith(".tf") || f.endsWith(".tofu") || isTfJsonPath(f)) && !isIgnoredByTerraform(f);
 
 /** Terraform's override files: `override.tf`, `*_override.tf` and the OpenTofu spellings. */
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
@@ -1202,7 +1207,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   const guardsOnDisk = (absDir: string, binary: Binary) => {
     try {
       const files = readdirSync(absDir, { withFileTypes: true })
-        .filter((e) => e.isFile() && /\.(?:tf|tofu)(?:\.json)?$/.test(e.name))
+        .filter((e) => e.isFile() && isTerraformSource(e.name))
         .flatMap((e) => {
           const text = readFileSync(join(absDir, e.name), "utf-8");
           const hcl = isTfJsonPath(e.name) ? tfJsonToHcl(text) : text;

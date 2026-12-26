@@ -10,7 +10,9 @@ import {
   noteWeakenedLifecycleGuards,
   REMEDIATE_MODE,
 } from "#app/mcp/guardrails";
+import { assertNoLoosenedUpperBound } from "#app/mcp/guardrails/versionCapGate";
 import type { ToolContext } from "#app/mcp/server";
+import { readTreeAtRef, readWorkingTree } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 
 const cwd = process.cwd();
@@ -58,10 +60,10 @@ function repo(before: Files, after: Files): ToolContext {
 }
 
 /** the refusal's message, or "" when the push goes through */
-function refusal(before: Files, after: Files): string {
+function refusal(before: Files, after: Files, gate = assertNoBlockedDestroy): string {
   const ctx = repo(before, after);
   try {
-    assertNoBlockedDestroy(ctx);
+    gate(ctx);
     return "";
   } catch (error) {
     return (error as Error).message;
@@ -179,5 +181,71 @@ describe("what stays as it was", () => {
     const override = { "override.tf": DB };
     const after = { "main.tf": resource("main", "  count = 0\n"), ...override };
     expect(refusal({ "main.tf": DB, ...override }, after)).toMatch(/aws_db_instance\.main \(count/);
+  });
+});
+
+// both binaries skip a file whose name starts with "." or ends in "~", or is "#…#"
+describe("a file Terraform ignores declares nothing", () => {
+  it.each([".main.tf", "main.tf~", "#main.tf#"])("is a removal to rename into %s", (name) => {
+    expect(refusal({ "main.tf": DB }, { [name]: DB })).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("is a removal of a module call too", () => {
+    expect(refusal({ "main.tf": CALL, ...MODULE }, { ".main.tf": CALL, ...MODULE })).toMatch(
+      /module\.db/,
+    );
+  });
+
+  it("does not keep a resource an unchanged ignored file also declares", () => {
+    const hidden = { ".old.tf": DB };
+    expect(refusal({ "main.tf": DB, ...hidden }, hidden)).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("records the lost guard", () => {
+    const body = resource("main", GUARD);
+    expect(guards({ "main.tf": body }, { ".main.tf": body }).join("\n")).toMatch(
+      /aws_db_instance\.main was deleted/,
+    );
+  });
+
+  it("is no target for a `moved {}` block", () => {
+    const after = {
+      "main.tf": `${call("x", "./modules/x")}${moved("aws_db_instance.main", "module.x.aws_db_instance.main")}`,
+      "modules/x/.main.tf": DB,
+      "modules/x/outputs.tf": "",
+    };
+    expect(refusal({ "main.tf": DB }, after)).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("holds no `moved {}` block", () => {
+    const after = { "main.tf": resource("other"), ".moves.tf": RENAME };
+    expect(refusal({ "main.tf": DB }, after)).toMatch(/aws_db_instance\.main/);
+  });
+
+  it("loses a version cap renamed into it", () => {
+    const capped =
+      'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "< 6.0.0"\n    }\n  }\n}\n';
+    const use = { "main.tf": DB };
+    const gate = assertNoLoosenedUpperBound;
+    expect(
+      refusal({ "versions.tf": capped, ...use }, { ".versions.tf": capped, ...use }, gate),
+    ).toMatch(/LOOSENS/);
+  });
+
+  it("is let through when added, whatever it says", () => {
+    const before = { "main.tf": DB };
+    const after = {
+      ...before,
+      "._override.tf": resource("main", "  count = 0\n"),
+      ".x.tf.json": "{",
+    };
+    expect(refusal(before, after)).toBe("");
+    expect(guards(before, after)).toEqual([]);
+  });
+
+  it("is not part of the trees an equivalence proof compares", () => {
+    repo({ "main.tf": DB }, { ".main.tf": DB });
+    expect(readTreeAtRef(process.cwd(), "HEAD")).toEqual([]);
+    expect(readWorkingTree(process.cwd())).toEqual([]);
   });
 });

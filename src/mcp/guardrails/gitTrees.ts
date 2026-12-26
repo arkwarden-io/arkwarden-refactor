@@ -5,6 +5,18 @@ import { gitExec } from "#app/utils/gitExec";
 
 const TERRAFORM_FILE = /\.(?:tf|tofu)(?:\.json)?$/;
 
+/**
+ * Terraform and OpenTofu skip a hidden file or an editor's leftover (`IsIgnoredFile`), judged by
+ * its name: whatever it holds is declared nowhere. Of the three spellings (`.x`, `x~`, `#x#`)
+ * only the first can also end like a configuration file.
+ */
+export function isIgnoredByTerraform(path: string): boolean {
+  return posix.basename(path.replace(/\\/g, "/")).startsWith(".");
+}
+
+/** a file of a configuration that either binary loads */
+const isLoaded = (path: string) => TERRAFORM_FILE.test(path) && !isIgnoredByTerraform(path);
+
 export interface TerraformFile {
   path: string;
   /** the file as HCL; a JSON configuration is read as the HCL it stands for, unless `raw` */
@@ -31,7 +43,7 @@ function lsTreeEntries(listing: string): { mode: string; type: string; path: str
 const literal = (path: string) => `:(literal)${path}`;
 
 /**
- * Every Terraform file of each directory at `ref`, not only the ones this run changed: a
+ * Every loaded Terraform file of each directory at `ref`, not only the ones this run changed: a
  * directory is one configuration, and an override file or a sibling declares things the changed
  * file alone does not show. A directory with no Terraform file at `ref` is absent from the map.
  *
@@ -57,13 +69,13 @@ export function readTerraformDirs(
           : ["ls-tree", "-z", "--full-tree", ref, "--", literal(`${dir}/`)],
         { log: false },
       ),
-    ).filter((e) => posix.dirname(e.path) === dir && TERRAFORM_FILE.test(e.path));
+    ).filter((e) => posix.dirname(e.path) === dir && isLoaded(e.path));
     const listed = new Set(listing.map((e) => e.path));
 
     // a changed path of this directory the listing did not show: ask for it by name, and refuse
     // what exists
     const missing = [...changed].filter(
-      (p) => posix.dirname(p) === dir && TERRAFORM_FILE.test(p) && !listed.has(p),
+      (p) => posix.dirname(p) === dir && isLoaded(p) && !listed.has(p),
     );
     for (let i = 0; i < missing.length; i += LS_TREE_CHUNK) {
       const asked = missing.slice(i, i + LS_TREE_CHUNK);
