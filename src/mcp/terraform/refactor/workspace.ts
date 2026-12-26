@@ -16,6 +16,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { isIgnoredByTerraform } from "#app/mcp/guardrails/gitTrees";
 import { runMode } from "#app/mcp/guardrails/paths";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { planTreeFingerprint, workingTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
@@ -56,6 +57,7 @@ export function readTreeAtRef(
       .replace(/\\/g, "/");
     if (type !== "blob" || !id) continue;
     if (!suffixes.some((suffix) => path.endsWith(suffix))) continue;
+    if (isIgnoredByTerraform(path)) continue;
     wanted.push({ path, id });
   }
   if (wanted.length === 0) return [];
@@ -80,6 +82,7 @@ export function readWorkingTree(cwd: string): SourceFile[] {
   const files: SourceFile[] = [];
   for (const rel of walkTfFiles(cwd)) {
     if (!rel.endsWith(".tf") && !rel.endsWith(".tfvars")) continue;
+    if (isIgnoredByTerraform(rel)) continue;
     try {
       files.push({
         path: rel.replace(/\\/g, "/"),
@@ -317,7 +320,7 @@ function readTfDir(cwd: string, dir: string): SourceFile[] {
   let names: string[];
   try {
     names = readdirSync(join(cwd, dir), { withFileTypes: true })
-      .filter((d) => d.isFile() && d.name.endsWith(".tf"))
+      .filter((d) => d.isFile() && d.name.endsWith(".tf") && !isIgnoredByTerraform(d.name))
       .map((d) => d.name)
       .sort();
   } catch {

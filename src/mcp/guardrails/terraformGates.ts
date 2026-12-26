@@ -2,8 +2,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
-import { readTerraformDirs, type TerraformFile } from "#app/mcp/guardrails/gitTrees";
-import { type GuardInfo, guardsOfDir, guardWeakened } from "#app/mcp/guardrails/lifecycleGuard";
+import {
+  isIgnoredByTerraform,
+  readTerraformDirs,
+  type TerraformFile,
+} from "#app/mcp/guardrails/gitTrees";
+import {
+  BINARIES,
+  type Binary,
+  filesLoadedBy,
+  type GuardInfo,
+  guardsOfDir,
+  guardsOfModule,
+  guardWeakened,
+  localModuleCalls,
+} from "#app/mcp/guardrails/lifecycleGuard";
 import {
   COST_OPTIMIZATION_MODE,
   changedFilesSinceRunStart,
@@ -439,24 +452,27 @@ function dirCoveredByPlan(
  * walked from the directory holding the block: each `module.X` hop must be a
  * LOCAL call in that directory whose source directory then holds the next, and
  * the final `<type>.<name>` must be a resource declared where the walk ends. A
- * registry or git module cannot be read from here, so it does not resolve.
+ * registry or git module cannot be read from here, so it does not resolve. With `binary`, only
+ * the files that binary loads count.
  */
 function resolveMovedTarget(
   root: string,
   dir: string,
   to: string,
+  binary?: Binary,
 ): { dir: string; leaf: string } | null {
   // `root` is the repository root and `dir` the repository-relative directory holding the block
   if (isModuleAddress(to)) return null;
   const filesIn = (d: string): string[] => {
     try {
-      return readdirSync(d, { withFileTypes: true })
+      const sources = readdirSync(d, { withFileTypes: true })
         .filter((e) => e.isFile() && isTerraformSource(e.name))
-        .map((e) => {
-          const text = readFileSync(join(d, e.name), "utf-8");
-          // a JSON file that cannot be read declares no target, so its move covers nothing
-          return isTfJsonPath(e.name) ? (tfJsonToHcl(text) ?? "") : text;
-        });
+        .map((e) => ({ path: e.name }));
+      return (binary ? filesLoadedBy(sources, binary) : sources).map(({ path }) => {
+        const text = readFileSync(join(d, path), "utf-8");
+        // a JSON file that cannot be read declares no target, so its move covers nothing
+        return isTfJsonPath(path) ? (tfJsonToHcl(text) ?? "") : text;
+      });
     } catch {
       return [];
     }
@@ -476,10 +492,6 @@ function resolveMovedTarget(
   return declared ? { dir: current, leaf } : null;
 }
 
-function movedTargetResolves(root: string, dir: string, to: string): boolean {
-  return resolveMovedTarget(root, dir, to) !== null;
-}
-
 /** a `moved {}` block this run added: `from` as written, `fromAddress` with instance keys stripped */
 interface CoveringMove {
   from: string;
@@ -494,10 +506,11 @@ interface CoveringMove {
  * resource is destroyed all the same.
  */
 function coveringMoves(
-  before: Map<string, MovedBlock[]>,
-  after: Map<string, MovedBlock[]>,
+  before: readonly MovedBlock[],
+  after: readonly MovedBlock[],
   dir: string,
   repoRoot: string,
+  binary?: Binary,
 ): CoveringMove[] {
   // a block credits a removal only when its `from` is the plain `<type>.<name>`
   // at THIS directory's own level: `module.x.aws_db.a` relocates a resource inside
@@ -507,29 +520,89 @@ function coveringMoves(
     return moduleHops(from).length === 0 ? from : undefined;
   };
   const had = new Set(
-    (before.get(dir) ?? []).flatMap((m) => {
+    before.flatMap((m) => {
       const from = fromOf(m);
       return from === undefined ? [] : [`${m.from}=>${m.to}`];
     }),
   );
   const out: CoveringMove[] = [];
-  for (const m of after.get(dir) ?? []) {
+  for (const m of after) {
     const fromAddress = fromOf(m);
     if (fromAddress === undefined) continue;
     if (had.has(`${m.from}=>${m.to}`)) continue;
-    if (movedTargetResolves(repoRoot, dir, m.to)) out.push({ from: m.from, fromAddress, to: m.to });
+    if (resolveMovedTarget(repoRoot, dir, m.to, binary)) {
+      out.push({ from: m.from, fromAddress, to: m.to });
+    }
   }
   return out;
 }
 
 /** the `from` addresses (instance keys stripped) of {@link coveringMoves} */
 function coveringMovedFrom(
-  before: Map<string, MovedBlock[]>,
-  after: Map<string, MovedBlock[]>,
+  before: readonly MovedBlock[],
+  after: readonly MovedBlock[],
   dir: string,
   repoRoot: string,
+  binary?: Binary,
 ): Set<string> {
-  return new Set(coveringMoves(before, after, dir, repoRoot).map((m) => m.fromAddress));
+  return new Set(coveringMoves(before, after, dir, repoRoot, binary).map((m) => m.fromAddress));
+}
+
+/** a `module` call of a directory, with its `count` / `for_each` */
+interface ModuleCall {
+  call: ModuleBlock;
+  multi: Multiplicity | null;
+}
+
+/** what the files one binary loads from a directory declare */
+interface Declarations {
+  /** `<type>.<name>` to its `count` / `for_each` (null: a single instance) */
+  resources: Map<string, Multiplicity | null>;
+  modules: Map<string, ModuleCall>;
+  moved: MovedBlock[];
+}
+
+/** Merged as Terraform does: an override file changes only what it sets on a declared block. */
+function declarationsOf(files: readonly TerraformFile[]): Declarations {
+  const resources = new Map<string, Multiplicity | null>();
+  const modules = new Map<string, ModuleCall>();
+  const moved: MovedBlock[] = [];
+  const name = (f: TerraformFile) => posix.basename(f.path);
+  const ordered = [...files].sort(
+    (a, b) =>
+      Number(OVERRIDE_FILE.test(a.path)) - Number(OVERRIDE_FILE.test(b.path)) ||
+      name(a).localeCompare(name(b)),
+  );
+  for (const { path, hcl } of ordered) {
+    const override = OVERRIDE_FILE.test(path);
+    for (const r of parseResourcesWithArgs(hcl)) {
+      const address = `${r.type}.${r.name}`;
+      if (!override || (r.multiplicity && resources.has(address))) {
+        resources.set(address, r.multiplicity);
+      }
+    }
+    const multiOfCall = moduleCallMultiplicity(hcl);
+    for (const call of parseModuleBlocks(hcl)) {
+      const multi = multiOfCall.get(call.name) ?? null;
+      const declared = modules.get(call.name);
+      if (!override) modules.set(call.name, { call, multi });
+      else if (declared) {
+        modules.set(call.name, {
+          call: call.source ? call : declared.call,
+          multi: multi ?? declared.multi,
+        });
+      }
+    }
+    // an override that sets only a call's `count` has no source, so no block is parsed above
+    if (override) {
+      for (const [call, multi] of multiOfCall) {
+        const declared = modules.get(call);
+        if (declared && multi) modules.set(call, { ...declared, multi });
+      }
+    }
+    moved.push(...parseMovedBlocks(hcl));
+  }
+  return { resources, modules, moved };
 }
 
 /**
@@ -539,13 +612,27 @@ function coveringMovedFrom(
  * without a relocation is a destroy and a create. A covering block must be one
  * THIS run added (a repo carrying moves from an earlier refactor is not
  * relocating now) and its target must resolve in the pushed tree
- * ({@link movedTargetResolves}): a block pointing at a module that does not
+ * ({@link resolveMovedTarget}): a block pointing at a module that does not
  * exist moves nothing, and the resource is destroyed all the same. Read from git at both refs, so it cannot be skipped by not
  * calling a tool.
+ *
+ * Judged once for each binary, on every file it loads from a changed directory: a `.tofu` file
+ * hides its `.tf` twin from OpenTofu and is never read by Terraform.
  *
  * `inScope` limits the answer to some directories: with a plan on record, only
  * the ones the plan did not cover.
  */
+/**
+ * A directory already holding OpenTofu-only syntax is one Terraform could never load, so it says
+ * nothing about what Terraform loses.
+ */
+function neverLoads(binary: Binary, files: readonly TerraformFile[]): boolean {
+  return (
+    binary === "terraform" &&
+    files.some((f) => findDialectMarkers(f.hcl, f.path).some((m) => m.dialect === "opentofu"))
+  );
+}
+
 /** Which of `paths` (repository-relative) are symlinks, git mode 120000, at `ref`. */
 function symlinkedAt(ref: string, paths: readonly string[]): string[] {
   if (paths.length === 0) return [];
@@ -573,52 +660,21 @@ function removedStatefulResources(
   // changed files that cannot be read with confidence, and the override files among them
   const unreadable = new Map<string, string>();
   const overrides = new Map<string, { dir: string; hcl: string }>();
-  const treeAt = (ref: string) => {
-    const byDir = new Map<string, Map<string, Set<string>>>();
-    // each block's `count` / `for_each`, by directory and `<type>.<name>` (null: a single instance)
-    const multi = new Map<string, Map<string, Multiplicity | null>>();
-    const moved = new Map<string, MovedBlock[]>();
-    // each directory's `module` calls, with their `count` / `for_each`
-    const modules = new Map<
-      string,
-      Map<string, { call: ModuleBlock; multi: Multiplicity | null }>
-    >();
+  const readChanged = (ref: string) => {
     for (const [path, text] of gitShowManyOrNull(ref, changed)) {
       if (!text) continue;
-      const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+      const dir = posix.dirname(path);
       // a JSON configuration is read as the HCL it stands for
       const hcl = isTfJsonPath(path) ? tfJsonToHcl(text) : text;
       // a file this reader cannot follow to its end hides whatever follows the break
-      if (hcl === null) {
-        unreadable.set(path, dir);
-        continue;
-      }
-      if (!bracesBalance(hcl)) unreadable.set(path, dir);
-      if (OVERRIDE_FILE.test(path)) overrides.set(path, { dir, hcl });
-      const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
-      for (const r of parseResourcesWithArgs(hcl)) {
-        const names = byType.get(r.type) ?? new Set<string>();
-        names.add(r.name);
-        byType.set(r.type, names);
-        const forDir = multi.get(dir) ?? new Map<string, Multiplicity | null>();
-        forDir.set(`${r.type}.${r.name}`, r.multiplicity);
-        multi.set(dir, forDir);
-      }
-      byDir.set(dir, byType);
-      moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
-      const multiOfCall = moduleCallMultiplicity(hcl);
-      const calls = modules.get(dir) ?? new Map();
-      for (const call of parseModuleBlocks(hcl)) {
-        calls.set(call.name, { call, multi: multiOfCall.get(call.name) ?? null });
-      }
-      modules.set(dir, calls);
+      if (hcl === null || !bracesBalance(hcl)) unreadable.set(path, dir);
+      if (hcl !== null && OVERRIDE_FILE.test(path)) overrides.set(path, { dir, hcl });
     }
-    return { byDir, moved, multi, modules };
   };
-  const before = treeAt(base);
+  readChanged(base);
   // override files count at HEAD only: one the base carried is the state the repo already applies
   overrides.clear();
-  const after = treeAt("HEAD");
+  readChanged("HEAD");
 
   const out: string[] = [];
   const excused = (address: string, dir: string) =>
@@ -652,37 +708,45 @@ function removedStatefulResources(
     if (!inScope(dir, place) || isReplaceAllowed(path, allow)) continue;
     out.push(`${path} (a symlink where Terraform reads a file, which this check does not follow)`);
   }
-  for (const [dir, beforeTypes] of before.byDir) {
-    if (!inScope(dir, place)) continue;
-    const afterTypes = after.byDir.get(dir);
-    const declared = coveringMovedFrom(before.moved, after.moved, dir, place.top);
-    for (const [type, beforeNames] of beforeTypes) {
-      if (!STATEFUL_RESOURCE_TYPES.has(type)) continue;
-      const afterNames = afterTypes?.get(type) ?? new Set<string>();
-      for (const name of [...beforeNames].sort()) {
-        const address = `${type}.${name}`;
+  const dirs = [...new Set(changed.map((f) => posix.dirname(f)))]
+    .filter((dir) => inScope(dir, place))
+    .sort();
+  const before = readTerraformDirs(base, dirs, new Set(changed)).dirs;
+  const after = readTerraformDirs("HEAD", dirs, new Set(changed)).dirs;
+  // by address, so that a loss both binaries see is reported once
+  const resources = new Map<string, string>();
+  const calls = new Map<string, string>();
+  for (const dir of dirs) {
+    for (const binary of BINARIES) {
+      const beforeFiles = filesLoadedBy(before.get(dir) ?? [], binary);
+      if (neverLoads(binary, beforeFiles)) continue;
+      const was = declarationsOf(beforeFiles);
+      const now = declarationsOf(filesLoadedBy(after.get(dir) ?? [], binary));
+      const declared = coveringMovedFrom(was.moved, now.moved, dir, place.top, binary);
+      for (const [address, multi] of [...was.resources].sort(([a], [b]) => a.localeCompare(b))) {
+        if (!STATEFUL_RESOURCE_TYPES.has(address.slice(0, address.indexOf(".")))) continue;
         // the block is still there but this run added a `count` / `for_each` or changed it to
         // something not provably one or more: without a plan that may leave it no instance, and
         // the next apply destroys what it had as surely as deleting the block would
-        const disabled =
-          afterNames.has(name) &&
-          mayLeaveNoInstance(
-            before.multi.get(dir)?.get(address) ?? null,
-            after.multi.get(dir)?.get(address) ?? null,
-          );
-        if (afterNames.has(name) && !disabled) continue;
+        const kept = now.resources.has(address);
+        const disabled = kept && mayLeaveNoInstance(multi, now.resources.get(address) ?? null);
+        if (kept && !disabled) continue;
+        if (declared.has(address) || excused(address, dir)) continue;
         const qualified = dir === "." ? address : `${dir}/${address}`;
-        if (declared.has(address)) continue;
-        if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
-        out.push(
+        if (resources.has(qualified)) continue;
+        resources.set(
+          qualified,
           disabled
             ? `${qualified} (count / for_each added or changed, not provably one or more)`
             : qualified,
         );
       }
+      for (const [qualified, message] of removedModuleCalls(base, dir, was, now, allow)) {
+        if (!calls.has(qualified)) calls.set(qualified, message);
+      }
     }
   }
-  out.push(...removedModuleCalls(base, before, after, allow, inScope, place));
+  out.push(...resources.values(), ...calls.values());
   return out;
 }
 
@@ -697,51 +761,41 @@ function removedStatefulResources(
  */
 function removedModuleCalls(
   base: string,
-  before: {
-    modules: Map<string, Map<string, { call: ModuleBlock; multi: Multiplicity | null }>>;
-    moved: Map<string, MovedBlock[]>;
-  },
-  after: {
-    modules: Map<string, Map<string, { call: ModuleBlock; multi: Multiplicity | null }>>;
-    moved: Map<string, MovedBlock[]>;
-  },
+  dir: string,
+  before: Declarations,
+  after: Declarations,
   allow: string[],
-  inScope: (dir: string, place: { top: string; prefix: string }) => boolean,
-  place: { top: string; prefix: string },
-): string[] {
-  const out: string[] = [];
-  for (const [dir, calls] of before.modules) {
-    if (!inScope(dir, place)) continue;
-    const afterCalls = after.modules.get(dir);
-    const hadMoves = new Set((before.moved.get(dir) ?? []).map((m) => `${m.from}=>${m.to}`));
-    for (const [name, was] of [...calls].sort(([a], [b]) => a.localeCompare(b))) {
-      const now = afterCalls?.get(name);
-      // a call that stays but points at another module (`source`, a version or git ref bump of
-      // the same module aside) is a replacement: what the old module managed is destroyed
-      // unless the new one declares it again, which is not readable here
-      const replaced = now !== undefined && moduleIdentity(now.call) !== moduleIdentity(was.call);
-      const disabled = now !== undefined && mayLeaveNoInstance(was.multi, now.multi);
-      if (now !== undefined && !disabled && !replaced) continue;
-      const address = `module.${name}`;
-      const qualified = dir === "." ? address : `${dir}/${address}`;
-      if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
-      // a `moved {}` block this run added relocates the call: the same module under another name
-      const relocated = (after.moved.get(dir) ?? []).some((m) => {
-        if (hadMoves.has(`${m.from}=>${m.to}`) || stripIndices(m.from) !== address) return false;
-        const target = /^module\.([^.]+)$/.exec(stripIndices(m.to))?.[1];
-        const landed = target === undefined ? undefined : afterCalls?.get(target);
-        return landed !== undefined && moduleIdentity(landed.call) === moduleIdentity(was.call);
-      });
-      if (relocated && now === undefined) continue;
-      if (!moduleMayHoldState(base, dir, was.call, 0)) continue;
-      out.push(
-        replaced
-          ? `${qualified} (module call now points at another source)`
-          : disabled
-            ? `${qualified} (module call: count / for_each added or changed, not provably one or more)`
-            : `${qualified} (module call removed)`,
-      );
-    }
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const hadMoves = new Set(before.moved.map((m) => `${m.from}=>${m.to}`));
+  for (const [name, was] of [...before.modules].sort(([a], [b]) => a.localeCompare(b))) {
+    const now = after.modules.get(name);
+    // a call that stays but points at another module (`source`, a version or git ref bump of
+    // the same module aside) is a replacement: what the old module managed is destroyed
+    // unless the new one declares it again, which is not readable here
+    const replaced = now !== undefined && moduleIdentity(now.call) !== moduleIdentity(was.call);
+    const disabled = now !== undefined && mayLeaveNoInstance(was.multi, now.multi);
+    if (now !== undefined && !disabled && !replaced) continue;
+    const address = `module.${name}`;
+    const qualified = dir === "." ? address : `${dir}/${address}`;
+    if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
+    // a `moved {}` block this run added relocates the call: the same module under another name
+    const relocated = after.moved.some((m) => {
+      if (hadMoves.has(`${m.from}=>${m.to}`) || stripIndices(m.from) !== address) return false;
+      const target = /^module\.([^.]+)$/.exec(stripIndices(m.to))?.[1];
+      const landed = target === undefined ? undefined : after.modules.get(target);
+      return landed !== undefined && moduleIdentity(landed.call) === moduleIdentity(was.call);
+    });
+    if (relocated && now === undefined) continue;
+    if (!moduleMayHoldState(base, dir, was.call, 0)) continue;
+    out.set(
+      qualified,
+      replaced
+        ? `${qualified} (module call now points at another source)`
+        : disabled
+          ? `${qualified} (module call: count / for_each added or changed, not provably one or more)`
+          : `${qualified} (module call removed)`,
+    );
   }
   return out;
 }
@@ -782,7 +836,8 @@ function moduleMayHoldState(base: string, dir: string, call: ModuleBlock, depth:
   for (const entry of ls(`${target}/`)) {
     if (!entry) return true; // a line this cannot read
     const [, mode, , path] = entry;
-    if (path === undefined || posix.dirname(path) !== target) continue;
+    if (path === undefined || posix.dirname(path) !== target || isIgnoredByTerraform(path))
+      continue;
     const isTf = path.endsWith(".tf") || path.endsWith(".tofu");
     const isJson = path.endsWith(".tf.json") || path.endsWith(".tofu.json");
     if (isJson) return true;
@@ -845,9 +900,9 @@ function provablyAtLeastOne(m: Multiplicity): boolean {
   return (enumerateInstanceKeys(m)?.length ?? 0) > 0;
 }
 
-/** a file Terraform loads: HCL or JSON, either dialect. */
+/** a file Terraform loads: HCL or JSON, either dialect, and not one it ignores. */
 export const isTerraformSource = (f: string): boolean =>
-  f.endsWith(".tf") || f.endsWith(".tofu") || isTfJsonPath(f);
+  (f.endsWith(".tf") || f.endsWith(".tofu") || isTfJsonPath(f)) && !isIgnoredByTerraform(f);
 
 /** Terraform's override files: `override.tf`, `*_override.tf` and the OpenTofu spellings. */
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
@@ -967,155 +1022,124 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
 
   const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return;
-  // JSON files this gate cannot read: their addresses cannot be compared
-  const unreadable = new Set<string>();
-
-  // One pass per ref reads BOTH what a directory declares and what it relocates:
-  // the rename test and its coverage test are the same two trees, and reading
-  // them twice would double the git calls for no new information.
-  //
-  // `<dir>` → the `<type>.<name>` set that directory declares. A Terraform
-  // configuration is a DIRECTORY of files, so a block moving between two files
-  // of the same directory must not read as removed-and-added.
-  const treeAt = (ref: string) => {
-    const byDir = new Map<string, Map<string, Set<string>>>();
-    // `<dir>` → `<type>.<name>` → how the resource repeats itself; absent for a single instance
-    const keyed = new Map<string, Map<string, Multiplicity>>();
-    const moved = new Map<string, MovedBlock[]>();
-    for (const [path, text] of gitShowManyOrNull(ref, changed)) {
-      // null = absent at this ref (added or deleted here): no resources, no moves.
-      // Any other git failure throws, so the gate fails closed.
-      if (!text) continue;
-      // a JSON configuration is read as the HCL it stands for
-      const hcl = isTfJsonPath(path) ? tfJsonToHcl(text) : text;
-      if (hcl === null) {
-        unreadable.add(path);
-        continue;
-      }
-      const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
-      const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
-      const keyedHere = keyed.get(dir) ?? new Map<string, Multiplicity>();
-      for (const r of parseResourcesWithArgs(hcl)) {
-        const names = byType.get(r.type) ?? new Set<string>();
-        names.add(r.name);
-        byType.set(r.type, names);
-        if (r.multiplicity) keyedHere.set(`${r.type}.${r.name}`, r.multiplicity);
-      }
-      keyed.set(dir, keyedHere);
-      byDir.set(dir, byType);
-      // Kept PER DIRECTORY for the same reason the resources are: a `moved {}`
-      // block is read by the configuration that contains it, so one written in
-      // `env/dev` says nothing about a disappearance in `env/prod`.
-      moved.set(dir, [...(moved.get(dir) ?? []), ...parseMovedBlocks(hcl)]);
-    }
-    return { byDir, keyed, moved };
-  };
-
-  const before = treeAt(base);
-  const after = treeAt("HEAD");
-  // only blocks this RUN added declare this run's relocations, and only ones whose
-  // target resolves in the pushed tree — instance suffixes stripped, since a
-  // `for_each` migration writes one block per key for the same relocation.
+  // whole directories, not only the changed files: an unchanged `.tofu` or override file
+  // decides what a changed one declares
+  const dirs = [...new Set(changed.map((f) => posix.dirname(f)))];
+  const before = readTerraformDirs(base, dirs, new Set(changed));
+  const after = readTerraformDirs("HEAD", dirs, new Set(changed));
   const repoRoot = repoPlacement().top;
-  const declaredIn = (dir: string) => coveringMovedFrom(before.moved, after.moved, dir, repoRoot);
   const allow = resolveAllowReplace(ctx);
-  const unchecked = [...unreadable].filter((path) => !isReplaceAllowed(path, allow)).sort();
+  // what this gate cannot read (broken JSON, a symlink) hides the addresses it declares
+  const unchecked = [...new Set([...before.unreadable, ...after.unreadable])]
+    .filter((path) => !isReplaceAllowed(path, allow))
+    .sort();
   if (unchecked.length > 0) {
     throw new Error(
-      `push blocked (state-safety guardrail): ${unchecked.join(", ")} could not be read as a ` +
-        "Terraform JSON configuration, so a renamed resource in it cannot be seen. Fix the file, or revert it.",
+      `push blocked (state-safety guardrail): ${unchecked.join(", ")} could not be read as ` +
+        "Terraform configuration (broken JSON, or a symlink), so a renamed resource in it cannot be seen. Fix the file, revert it, or name it in allow_replace.",
     );
   }
 
-  const suspected: { dir: string; from: string; to: string[] }[] = [];
-  for (const [dir, beforeTypes] of before.byDir) {
-    const afterTypes = after.byDir.get(dir);
-    if (!afterTypes) continue;
-    const declared = declaredIn(dir);
-    for (const [type, beforeNames] of beforeTypes) {
-      const afterNames = afterTypes.get(type);
-      if (!afterNames) continue;
-      const removed = [...beforeNames].filter((n) => !afterNames.has(n)).sort();
-      const added = [...afterNames].filter((n) => !beforeNames.has(n)).sort();
-      if (removed.length === 0 || added.length === 0) continue;
-      for (const name of removed) {
-        const address = `${type}.${name}`;
-        const qualified = dir === "." ? address : `${dir}/${address}`;
-        if (declared.has(address)) continue;
-        if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
-        suspected.push({ dir, from: address, to: added.map((n) => `${type}.${n}`) });
-      }
-    }
-  }
-
+  // by address, so that a loss both binaries see is reported once
+  const suspected = new Map<string, { dir: string; from: string; to: string[] }>();
   // the same address, a different kind of key: `count` to `for_each` (or back) turns every
   // `aws_x.a[0]` into `aws_x.a["0"]` or some other key, which Terraform applies as a destroy and a
   // create. EVERY old instance needs its own `moved {}` block, to a key the new set has: a new set
   // that does not repeat an old key is no evidence the instance was meant to go. Keys that cannot be
   // listed from the source cannot be checked, so only `allow_replace` answers for them.
-  const rekeyed: { dir: string; address: string; from: string; to: string; why?: string }[] = [];
-  for (const [dir, beforeKeyed] of before.keyed) {
-    const afterKeyed = after.keyed.get(dir);
-    if (!afterKeyed) continue;
-    for (const [address, was] of beforeKeyed) {
-      const now = afterKeyed.get(address);
-      if (now === undefined || now.kind === was.kind) continue;
-      const qualified = dir === "." ? address : `${dir}/${address}`;
-      if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
-      const entry = { dir, address, from: was.kind, to: now.kind };
-      const oldKeys = literalKeys(was);
-      const newKeys = literalKeys(now);
-      if (oldKeys === null || newKeys === null) {
-        rekeyed.push({ ...entry, why: "the instance keys cannot be listed from the source" });
-        continue;
-      }
-      const moves = coveringMoves(before.moved, after.moved, dir, repoRoot)
-        .filter((m) => m.fromAddress === address && stripIndices(m.to) === address)
-        .map((m) => ({ from: instanceKey(m.from), to: instanceKey(m.to) }));
-      const newSet = new Set(newKeys);
-      const missing = oldKeys.filter(
-        (k) =>
-          !moves.some(
-            (m) =>
-              m.from?.key === k &&
-              m.from.quoted === (was.kind === "for_each") &&
-              m.to !== null &&
-              m.to.quoted === (now.kind === "for_each") &&
-              newSet.has(m.to.key),
-          ),
-      );
-      if (missing.length > 0) {
-        const shown = missing.map((k) => (was.kind === "for_each" ? `["${k}"]` : `[${k}]`));
-        rekeyed.push({ ...entry, why: `no \`moved {}\` block for instance ${shown.join(", ")}` });
+  const rekeyed = new Map<
+    string,
+    { dir: string; address: string; from: string; to: string; why?: string }
+  >();
+  // each binary on its own, as for removals: a `moved {}` block covers a loss only where loaded
+  for (const binary of BINARIES) {
+    for (const [dir, beforeFiles] of before.dirs) {
+      const beforeView = filesLoadedBy(beforeFiles, binary);
+      if (neverLoads(binary, beforeView)) continue;
+      const was = declarationsOf(beforeView);
+      const now = declarationsOf(filesLoadedBy(after.dirs.get(dir) ?? [], binary));
+      // only blocks this RUN added declare this run's relocations, and only ones whose
+      // target resolves in the pushed tree
+      const moves = coveringMoves(was.moved, now.moved, dir, repoRoot, binary);
+      // instance suffixes stripped: a `for_each` migration writes one block per key
+      const declared = new Set(moves.map((m) => m.fromAddress));
+      const typeOf = (address: string) => address.slice(0, address.indexOf("."));
+      const added = [...now.resources.keys()].filter((a) => !was.resources.has(a)).sort();
+      for (const [address, multi] of [...was.resources].sort(([a], [b]) => a.localeCompare(b))) {
+        const qualified = dir === "." ? address : `${dir}/${address}`;
+        const excused = isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow);
+        if (excused) continue;
+        if (!now.resources.has(address)) {
+          const to = added.filter((a) => typeOf(a) === typeOf(address));
+          if (to.length === 0 || declared.has(address)) continue;
+          const seen = suspected.get(qualified)?.to ?? [];
+          suspected.set(qualified, { dir, from: address, to: [...new Set([...seen, ...to])] });
+          continue;
+        }
+        const next = now.resources.get(address);
+        if (!multi || !next || next.kind === multi.kind) continue;
+        const entry = { dir, address, from: multi.kind, to: next.kind };
+        const oldKeys = literalKeys(multi);
+        const newKeys = literalKeys(next);
+        if (oldKeys === null || newKeys === null) {
+          rekeyed.set(qualified, {
+            ...entry,
+            why: "the instance keys cannot be listed from the source",
+          });
+          continue;
+        }
+        const own = moves
+          .filter((m) => m.fromAddress === address && stripIndices(m.to) === address)
+          .map((m) => ({ from: instanceKey(m.from), to: instanceKey(m.to) }));
+        const newSet = new Set(newKeys);
+        const missing = oldKeys.filter(
+          (k) =>
+            !own.some(
+              (m) =>
+                m.from?.key === k &&
+                m.from.quoted === (multi.kind === "for_each") &&
+                m.to !== null &&
+                m.to.quoted === (next.kind === "for_each") &&
+                newSet.has(m.to.key),
+            ),
+        );
+        if (missing.length > 0) {
+          const shown = missing.map((k) => (multi.kind === "for_each" ? `["${k}"]` : `[${k}]`));
+          rekeyed.set(qualified, {
+            ...entry,
+            why: `no \`moved {}\` block for instance ${shown.join(", ")}`,
+          });
+        }
       }
     }
   }
 
-  if (suspected.length === 0 && rekeyed.length === 0) {
+  if (suspected.size === 0 && rekeyed.size === 0) {
     log.info("» rename guardrail ok (no uncovered resource rename in the diff)");
     return;
   }
-  if (suspected.length === 0) {
+  const swapped = [...rekeyed.values()].map(describeRekey);
+  if (suspected.size === 0) {
     throw new Error(
-      `push blocked (state-safety guardrail): this change swaps the repetition of ${rekeyed.length} ` +
+      `push blocked (state-safety guardrail): this change swaps the repetition of ${rekeyed.size} ` +
         "resource(s) between `count` and `for_each`, which gives every instance a new address " +
         '(`[0]` becomes `["0"]`) — Terraform applies that as a DESTROY and a CREATE of each. Declare ' +
         "each old instance with a `moved {}` block from its old instance address to a new one so " +
         "state carries over, or, ONLY if the replacement is genuinely intended, name the address in " +
         "the `allow_replace` input:\n" +
-        rekeyed.map(describeRekey).join("\n"),
+        swapped.join("\n"),
     );
   }
   throw new Error(
-    `push blocked (state-safety guardrail): this change REMOVES ${suspected.length} resource ` +
+    `push blocked (state-safety guardrail): this change REMOVES ${suspected.size} resource ` +
       "address(es) while adding another of the same type in the same directory — a rename, which " +
       "Terraform applies as a DESTROY and a CREATE, not a move. Either declare the relocation with " +
       "a `moved {}` block (write it directly, or with terraform_generate_moved where this run " +
       "offers it) so state carries over, or, ONLY if the " +
       "replacement is genuinely intended, name the address in the `allow_replace` input:\n" +
-      suspected
+      [...suspected.values()]
         .map((s) => `  - ${s.dir}: ${s.from} disappeared; ${s.to.join(", ")} appeared`)
-        .concat(rekeyed.map(describeRekey))
+        .concat(swapped)
         .join("\n"),
   );
 }
@@ -1142,60 +1166,94 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
 
   const before = readTerraformDirs(base, dirs, changed);
   const after = readTerraformDirs("HEAD", dirs, changed);
-  const movedOf = (tree: Map<string, TerraformFile[]>) =>
-    new Map([...tree].map(([dir, files]) => [dir, files.flatMap((f) => parseMovedBlocks(f.hcl))]));
-  const movedBefore = movedOf(before.dirs);
-  const movedAfter = movedOf(after.dirs);
   const repoRoot = repoPlacement().top;
 
   const weakened: string[] = [];
   for (const path of new Set([...before.unreadable, ...after.unreadable])) {
     weakened.push(`${path} could not be read, so its lifecycle guards cannot be checked`);
   }
-  const guardsOnDisk = (absDir: string) => {
+  const guardsOnDisk = (absDir: string, binary: Binary) => {
     try {
       const files = readdirSync(absDir, { withFileTypes: true })
-        .filter((e) => e.isFile() && /\.(?:tf|tofu)(?:\.json)?$/.test(e.name))
+        .filter((e) => e.isFile() && isTerraformSource(e.name))
         .flatMap((e) => {
           const text = readFileSync(join(absDir, e.name), "utf-8");
           const hcl = isTfJsonPath(e.name) ? tfJsonToHcl(text) : text;
           return hcl === null ? [] : [{ path: e.name, hcl }];
         });
-      return guardsOfDir(files);
+      return guardsOfDir(filesLoadedBy(files, binary));
     } catch {
       return new Map<string, GuardInfo>();
     }
   };
-  for (const [dir, beforeFiles] of before.dirs) {
-    const wasGuards = guardsOfDir(beforeFiles);
-    const nowGuards = guardsOfDir(after.dirs.get(dir) ?? []);
-    const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot);
-    for (const [address, was] of wasGuards) {
-      if (was.state === "none" || was.state === "off") continue;
-      const now = nowGuards.get(address);
-      if (now !== undefined) {
-        if (guardWeakened(was, now)) {
-          weakened.push(
-            now.state === "dynamic" && was.state === "dynamic"
-              ? `${dir}: ${address} prevent_destroy changed to a different expression`
-              : `${dir}: ${address} no longer has prevent_destroy = true`,
-          );
+  const reader = (ref: string, binary: Binary) => (dir: string) =>
+    filesLoadedBy(readTerraformDirs(ref, [dir], new Set()).dirs.get(dir) ?? [], binary);
+  // each binary on its own: a `.tofu` file hides its `.tf` twin from OpenTofu only
+  for (const binary of BINARIES) {
+    for (const [dir, beforeFiles] of before.dirs) {
+      const beforeView = filesLoadedBy(beforeFiles, binary);
+      const afterView = filesLoadedBy(after.dirs.get(dir) ?? [], binary);
+      const wasGuards = guardsOfDir(beforeView);
+      const nowGuards = guardsOfDir(afterView);
+      const movedBefore = beforeView.flatMap((f) => parseMovedBlocks(f.hcl));
+      const movedAfter = afterView.flatMap((f) => parseMovedBlocks(f.hcl));
+      const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot, binary);
+      for (const [address, was] of wasGuards) {
+        if (was.state === "none" || was.state === "off") continue;
+        const now = nowGuards.get(address);
+        if (now !== undefined) {
+          if (guardWeakened(was, now)) {
+            weakened.push(
+              now.state === "dynamic" && was.state === "dynamic"
+                ? `${dir}: ${address} prevent_destroy changed to a different expression`
+                : `${dir}: ${address} no longer has prevent_destroy = true`,
+            );
+          }
+          continue;
         }
-        continue;
+        // gone from this directory: a `moved {}` block this run added must carry the guard with it
+        const targets = moves.filter((m) => m.fromAddress === address);
+        if (targets.length === 0) {
+          weakened.push(`${dir}: ${address} was deleted`);
+          continue;
+        }
+        for (const m of targets) {
+          const target = resolveMovedTarget(repoRoot, dir, m.to, binary);
+          const guard = target ? guardsOnDisk(target.dir, binary).get(target.leaf) : undefined;
+          if (!guard || guardWeakened(was, guard)) {
+            weakened.push(
+              `${dir}: ${address} was moved to ${stripIndices(m.to)} without its prevent_destroy guard`,
+            );
+          }
+        }
       }
-      // gone from this directory: a `moved {}` block this run added must carry the guard with it
-      const targets = moves.filter((m) => m.fromAddress === address);
-      if (targets.length === 0) {
-        weakened.push(`${dir}: ${address} was deleted`);
-        continue;
-      }
-      for (const m of targets) {
-        const target = resolveMovedTarget(repoRoot, dir, m.to);
-        const guard = target ? guardsOnDisk(target.dir).get(target.leaf) : undefined;
-        if (!guard || guardWeakened(was, guard)) {
-          weakened.push(
-            `${dir}: ${address} was moved to ${stripIndices(m.to)} without its prevent_destroy guard`,
-          );
+
+      // a module call that is gone, or points elsewhere, takes the guards inside it along: the
+      // module's own files need not change for its resources to be destroyed
+      const had = new Set(movedBefore.map((m) => `${m.from}=>${m.to}`));
+      const added = movedAfter.filter((m) => !had.has(`${m.from}=>${m.to}`));
+      const nowCalls = localModuleCalls(afterView, dir);
+      for (const [name, source] of localModuleCalls(beforeView, dir)) {
+        const renamed = added.find((m) => stripIndices(m.from) === `module.${name}`);
+        const landedName = /^module\.([^.]+)$/.exec(stripIndices(renamed?.to ?? ""))?.[1] ?? name;
+        const landed = nowCalls.get(landedName);
+        if (landed === source) continue;
+        const kept = landed ? guardsOfModule(reader("HEAD", binary), landed) : undefined;
+        for (const [inner, was] of guardsOfModule(reader(base, binary), source)) {
+          if (was.state === "none" || was.state === "off") continue;
+          const now = kept?.get(inner);
+          if (now && !guardWeakened(was, now)) continue;
+          const address = `module.${name}.${inner}`;
+          // moved out of the module by a `moved {}` block that lands on a resource with the guard
+          const carried = added.some((m) => {
+            if (stripIndices(m.from) !== address) return false;
+            const target = resolveMovedTarget(repoRoot, dir, m.to, binary);
+            const guard = target ? guardsOnDisk(target.dir, binary).get(target.leaf) : undefined;
+            return guard !== undefined && !guardWeakened(was, guard);
+          });
+          if (!carried) {
+            weakened.push(`${dir}: ${address} lost prevent_destroy with its module call`);
+          }
         }
       }
     }

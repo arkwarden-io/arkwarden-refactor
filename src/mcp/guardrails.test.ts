@@ -710,6 +710,10 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       shellMock.mockImplementation((_bin: string, args: string[]) => {
         if (args[0] === "rev-parse") return revParse(args);
         if (args[0] === "diff") return `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+        // `-z`: a whole directory read, as the gate takes it to see the `.tofu` twins
+        if (args.includes("-z")) {
+          return lsTreeAnswer(args, args.includes("basesha") ? base : head, treeModes);
+        }
         if (args.includes("ls-tree")) {
           // `git ls-tree --full-tree <ref> -- <path>`: a path with a trailing slash lists the
           // directory's immediate children, one without it names the entry itself
@@ -886,6 +890,22 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         withTrees({ "db.tf": DB }, { "db.tf": `${DB}\nresource "aws_s3_bucket" "b" {\n` });
         expect(() => assertNoBlockedDestroy(gitCtx(["db.tf"]))).not.toThrow();
       });
+    });
+
+    it("refuses a stateful resource emptied by a `count` that follows a comment", () => {
+      const off = DB.replace("  engine", "  /* off */ count = 0\n  engine");
+      withTrees({ "main.tf": DB }, { "main.tf": off });
+      expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+    });
+
+    it("refuses a `.tofu` file that hides a stateful resource from OpenTofu", () => {
+      withTrees({ "main.tf": DB }, { "main.tf": DB, "main.tofu": SG });
+      expect(() => assertNoBlockedDestroy(gitCtx())).toThrow(/aws_db_instance\.main/);
+    });
+
+    it("lets a `.tofu` file through that still declares what its `.tf` twin does", () => {
+      withTrees({ "main.tf": DB }, { "main.tf": DB, "main.tofu": DB });
+      expect(() => assertNoBlockedDestroy(gitCtx())).not.toThrow();
     });
 
     describe("a `.tf.json` file is read like HCL", () => {
@@ -2177,6 +2197,142 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
             REMEDIATE_MODE,
             "override.tf\n",
           ),
+        ).toEqual([]);
+      });
+    });
+
+    describe("a comment before the setting does not hide it", () => {
+      const off = "  lifecycle {\n    /* off for now */ prevent_destroy = false\n  }\n";
+
+      it.each([
+        ["the setting", off],
+        ["the lifecycle block", "  /* note */ lifecycle {\n    prevent_destroy = false\n  }\n"],
+      ])("labels an override that switches the guard off behind a comment on %s", (_name, body) => {
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED) },
+            {
+              "main.tf": DB(GUARDED),
+              "override.tf": `resource "aws_db_instance" "main" {\n${body}}`,
+            },
+            REMEDIATE_MODE,
+            "override.tf\n",
+          ),
+        ).toEqual(["needs-human"]);
+      });
+
+      it("labels the removal of a guard written behind a comment", () => {
+        const noted = "  lifecycle {\n    /* keep */ prevent_destroy = true\n  }\n";
+        expect(labelsAfter({ "main.tf": DB(noted) }, { "main.tf": DB("") })).toEqual([
+          "needs-human",
+        ]);
+      });
+    });
+
+    describe("each binary reads its own set of files", () => {
+      it("labels a `.tofu` file that hides the guarded `.tf` file from OpenTofu", () => {
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED) },
+            { "main.tf": DB(GUARDED), "main.tofu": SG("x") },
+            REMEDIATE_MODE,
+            "main.tofu\n",
+          ),
+        ).toEqual(["needs-human"]);
+      });
+
+      it("labels a guard that moved to a `.tofu` file Terraform does not read", () => {
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED) },
+            { "main.tf": DB(""), "main.tofu": DB(GUARDED) },
+            REMEDIATE_MODE,
+            "main.tf\nmain.tofu\n",
+          ),
+        ).toEqual(["needs-human"]);
+      });
+
+      it("does not label a `.tofu` twin that keeps the guard", () => {
+        expect(
+          labelsAfter(
+            { "main.tf": DB(GUARDED) },
+            { "main.tf": DB(GUARDED), "main.tofu": DB(GUARDED) },
+            REMEDIATE_MODE,
+            "main.tofu\n",
+          ),
+        ).toEqual([]);
+      });
+    });
+
+    describe("a module call that goes takes the guards inside it", () => {
+      const call = (name: string, source: string) =>
+        `module "${name}" {\n  source = "${source}"\n}\n`;
+      const moved = (from: string, to: string) => `moved {\n  from = ${from}\n  to   = ${to}\n}\n`;
+      const inModule = { "modules/db/main.tf": DB(GUARDED) };
+      const root = call("db", "./modules/db");
+      const push = (head: Record<string, string>) => {
+        pushedTree(head);
+        return labelsAfter({ "main.tf": root, ...inModule }, head, REMEDIATE_MODE, "main.tf\n");
+      };
+
+      it("labels a removed call", () => {
+        expect(push({ "main.tf": SG("x"), ...inModule })).toEqual(["needs-human"]);
+      });
+
+      it("labels a call pointed at a module without the guard", () => {
+        const head = {
+          "main.tf": call("db", "./modules/bare"),
+          "modules/bare/main.tf": DB(""),
+          ...inModule,
+        };
+        expect(push(head)).toEqual(["needs-human"]);
+      });
+
+      it("labels a removed call that reaches the guard through a nested module", () => {
+        const tree = { "modules/app/main.tf": call("db", "../db"), ...inModule };
+        const head = { "main.tf": SG("x"), ...tree };
+        pushedTree(head);
+        expect(
+          labelsAfter(
+            { "main.tf": call("app", "./modules/app"), ...tree },
+            head,
+            REMEDIATE_MODE,
+            "main.tf\n",
+          ),
+        ).toEqual(["needs-human"]);
+      });
+
+      it("does not label a call pointed at a module that keeps the guard", () => {
+        const head = {
+          "main.tf": call("db", "./modules/copy"),
+          "modules/copy/main.tf": DB(GUARDED),
+          ...inModule,
+        };
+        expect(push(head)).toEqual([]);
+      });
+
+      it("does not label a call renamed with a `moved {}` block", () => {
+        const head = {
+          "main.tf": `${call("data", "./modules/db")}${moved("module.db", "module.data")}`,
+          ...inModule,
+        };
+        expect(push(head)).toEqual([]);
+      });
+
+      it("does not label a resource moved out of the module with its guard", () => {
+        const head = {
+          "main.tf": `${DB(GUARDED)}\n${moved("module.db.aws_db_instance.main", "aws_db_instance.main")}`,
+          ...inModule,
+        };
+        expect(push(head)).toEqual([]);
+      });
+
+      it("does not label the removal of a module that guards nothing", () => {
+        const bare = { "modules/db/main.tf": DB("") };
+        const head = { "main.tf": SG("x"), ...bare };
+        pushedTree(head);
+        expect(
+          labelsAfter({ "main.tf": root, ...bare }, head, REMEDIATE_MODE, "main.tf\n"),
         ).toEqual([]);
       });
     });

@@ -5,6 +5,19 @@ import { gitExec } from "#app/utils/gitExec";
 
 const TERRAFORM_FILE = /\.(?:tf|tofu)(?:\.json)?$/;
 
+/**
+ * Terraform and OpenTofu skip a hidden file or an editor's leftover (`IsIgnoredFile`) when they
+ * list a directory's configuration: whatever it holds is declared nowhere. Of the three spellings
+ * (`.x`, `x~`, `#x#`) only the first can also end like a configuration file. Files opened by name
+ * (`.terraform.lock.hcl`, a `-backend-config`) and `*.auto.tfvars` are read whatever they are called.
+ */
+export function isIgnoredByTerraform(path: string): boolean {
+  return TERRAFORM_FILE.test(path) && posix.basename(path.replace(/\\/g, "/")).startsWith(".");
+}
+
+/** a file of a configuration that either binary loads */
+const isLoaded = (path: string) => TERRAFORM_FILE.test(path) && !isIgnoredByTerraform(path);
+
 export interface TerraformFile {
   path: string;
   /** the file as HCL; a JSON configuration is read as the HCL it stands for, unless `raw` */
@@ -31,7 +44,7 @@ function lsTreeEntries(listing: string): { mode: string; type: string; path: str
 const literal = (path: string) => `:(literal)${path}`;
 
 /**
- * Every Terraform file of each directory at `ref`, not only the ones this run changed: a
+ * Every loaded Terraform file of each directory at `ref`, not only the ones this run changed: a
  * directory is one configuration, and an override file or a sibling declares things the changed
  * file alone does not show. A directory with no Terraform file at `ref` is absent from the map.
  *
@@ -40,13 +53,17 @@ const literal = (path: string) => `:(literal)${path}`;
  * target path, which declares nothing, so one among `changed` is returned in `unreadable`, as is
  * a file that cannot be turned into HCL, and a changed path that exists at `ref` but did not show
  * up in its directory's listing. The caller refuses or escalates on `unreadable`.
+ *
+ * `includeIgnored` also returns the files both binaries skip: they declare nothing, but whoever
+ * can read the repository can read them.
  */
 export function readTerraformDirs(
   ref: string,
   dirs: readonly string[],
   changed: ReadonlySet<string>,
-  { raw = false }: { raw?: boolean } = {},
+  { raw = false, includeIgnored = false }: { raw?: boolean; includeIgnored?: boolean } = {},
 ): { dirs: Map<string, TerraformFile[]>; unreadable: string[] } {
+  const isWanted = includeIgnored ? (path: string) => TERRAFORM_FILE.test(path) : isLoaded;
   const out = new Map<string, TerraformFile[]>();
   const unreadable: string[] = [];
   for (const dir of dirs) {
@@ -57,13 +74,13 @@ export function readTerraformDirs(
           : ["ls-tree", "-z", "--full-tree", ref, "--", literal(`${dir}/`)],
         { log: false },
       ),
-    ).filter((e) => posix.dirname(e.path) === dir && TERRAFORM_FILE.test(e.path));
+    ).filter((e) => posix.dirname(e.path) === dir && isWanted(e.path));
     const listed = new Set(listing.map((e) => e.path));
 
     // a changed path of this directory the listing did not show: ask for it by name, and refuse
     // what exists
     const missing = [...changed].filter(
-      (p) => posix.dirname(p) === dir && TERRAFORM_FILE.test(p) && !listed.has(p),
+      (p) => posix.dirname(p) === dir && isWanted(p) && !listed.has(p),
     );
     for (let i = 0; i < missing.length; i += LS_TREE_CHUNK) {
       const asked = missing.slice(i, i + LS_TREE_CHUNK);

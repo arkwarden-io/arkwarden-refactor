@@ -40,6 +40,7 @@ export default defineConfig({
       "src/utils/setup/setup.test.ts",
       // chdir into real clones, which worker threads refuse
       "src/mcp/checkout.git.test.ts",
+      "src/mcp/guardrails/binaryViews.git.test.ts",
       "src/mcp/guardrails/reviewFindings.test.ts",
       "src/mcp/guardrails/secretReferences.git.test.ts",
       "src/mcp/gitHookExec.test.ts",
