@@ -1,7 +1,8 @@
 /**
  * Reads HCL as tokens and reports the string values it spells, so a secret split over templates,
  * `join()` / `format()` / `concat()` or a heredoc is seen as one value. Only literals are folded,
- * through a short list of pure functions; a variable or any other function is a hole.
+ * through a short list of pure functions; any other function is a hole. So is a reference, except
+ * that `readHclDirectory` can follow `local.x` and `var.x` (its default) within one directory.
  *
  * Written here rather than on `@cdktf/hcl2json`: that parser is asynchronous, keeps expressions as
  * source text, gives no line numbers and rejects a file it cannot parse whole. This reader is
@@ -42,6 +43,10 @@ interface HclRead {
 
 const MAX_DEPTH = 64;
 const MAX_VALUE = 1 << 20;
+/** how many locals or variables may be followed one inside another */
+const MAX_CHAIN = 32;
+/** what each followed value costs beside its text, so that a list of many cannot fill memory */
+const NODE_COST = 64;
 
 class TooComplex extends Error {
   readonly line: number;
@@ -264,10 +269,56 @@ const SAME: Record<string, (s: string) => string> = {
 class Reader {
   private budget: number;
   readonly values: HclValue[];
+  /** where each `local.x` and `var.x` is defined, filled as blocks are read */
+  readonly definitions = new Map<string, Token[]>();
+  /** follow references to `definitions`, else they are holes */
+  follow = false;
+  private readonly resolved = new Map<string, { value: Val; size: number }>();
+  private readonly resolving = new Set<string>();
+  private readonly sizes = new WeakMap<Val, number>();
 
   constructor(values: HclValue[], length: number) {
     this.values = values;
     this.budget = 8 * MAX_VALUE + 4 * length;
+  }
+
+  private size(v: Val): number {
+    let size = this.sizes.get(v);
+    if (size !== undefined) return size;
+    size = NODE_COST;
+    if (v.k === "str") for (const run of v.runs) size += run.length + 1;
+    else if (v.k !== "unknown") for (const item of v.items) size += this.size(item);
+    this.sizes.set(v, size);
+    return size;
+  }
+
+  /** the value of `local.x` or `var.x`, read once; each use of it is charged to the budget */
+  resolve(name: string, span: Span): Val {
+    const unknown: Val = { k: "unknown", line: span.line, endLine: span.endLine };
+    const tokens = this.follow ? this.definitions.get(name) : undefined;
+    // a cycle has no value, and Terraform rejects it
+    if (!tokens || this.resolving.has(name)) return unknown;
+    let known = this.resolved.get(name);
+    if (!known) {
+      if (this.resolving.size >= MAX_CHAIN) throw new TooComplex(span.line);
+      this.resolving.add(name);
+      const emitted = this.values.length;
+      let value: Val;
+      try {
+        value = this.parse(tokens, null, 1) ?? unknown;
+      } finally {
+        // what the definition spells is reported where it is written, not once more here
+        this.values.length = emitted;
+        this.resolving.delete(name);
+      }
+      known = { value, size: this.size(value) };
+      this.resolved.set(name, known);
+    }
+    this.budget -= known.size;
+    if (this.budget < 0) throw new TooComplex(span.line);
+    const value = { ...known.value, line: span.line, endLine: span.endLine };
+    this.sizes.set(value, known.size);
+    return value;
   }
 
   private str(runs: string[], span: Span, directive: boolean, folded: boolean): Str {
@@ -413,6 +464,8 @@ class Reader {
 class Parser {
   private i = 0;
   private variable: string | null = null;
+  /** the top-level `locals` or `variable` block being read, whose attributes define names */
+  private defining: { type: "locals" | "variable"; depth: number } | null = null;
 
   private readonly reader: Reader;
   private readonly tokens: Token[];
@@ -464,7 +517,9 @@ class Parser {
           if (name.runs.length === 1) key = name.runs[0] ?? null;
         }
         this.i += 2;
+        const from = this.i;
         const value = this.expression(depth + 1);
+        this.define(key, depth, from);
         this.reader.emit(value, key, this.variable, token.line);
       } else if (token.t === "id" && this.block(token.v, depth)) {
         continue;
@@ -473,6 +528,15 @@ class Parser {
       }
       if (this.i === start) this.i++;
     }
+  }
+
+  private define(key: string | null, depth: number, from: number): void {
+    // all are collected before any is followed; reading again must not put an earlier one back
+    if (this.reader.follow || key === null || this.defining?.depth !== depth) return;
+    let name: string | null = null;
+    if (this.defining.type === "locals") name = `local.${key}`;
+    else if (key === "default") name = `var.${this.variable}`;
+    if (name) this.reader.definitions.set(name, this.tokens.slice(from, this.i));
   }
 
   private block(type: string, depth: number): boolean {
@@ -491,7 +555,12 @@ class Parser {
       this.variable = this.reader.template(label, outer, depth).runs.join("");
     }
     this.i += j + 1;
+    const enclosing = this.defining;
+    if (depth === 0 && (type === "locals" || type === "variable")) {
+      this.defining = { type, depth: depth + 1 };
+    }
     this.sequence("}", depth + 1);
+    this.defining = enclosing;
     this.variable = outer;
     return true;
   }
@@ -552,6 +621,29 @@ class Parser {
     return out;
   }
 
+  /**
+   * `for x in <list> : x]`, after the `[`: the list itself. Any other `for` is read through to
+   * its `]` and has no value.
+   */
+  private forList(depth: number): Val | null {
+    const word = (offset: number) => {
+      const t = this.tokens[this.i + offset];
+      return t?.t === "id" ? t.v : null;
+    };
+    const name = word(1);
+    if (name !== null && word(2) === "in") {
+      this.i += 3;
+      const source = this.expression(depth + 1);
+      if (this.punct() === ":" && word(1) === name && this.punct(2) === "]") {
+        this.i += 3;
+        return source;
+      }
+      this.reader.emit(source, null, this.variable);
+    }
+    this.sequence("]", depth + 1);
+    return null;
+  }
+
   private primary(depth: number): Val {
     const token = this.tokens[this.i];
     const line = token?.line ?? 0;
@@ -568,7 +660,18 @@ class Parser {
     }
     if (token.t === "id") {
       this.i++;
-      if (!this.take("(")) return unknown();
+      if (!this.take("(")) {
+        const name = this.tokens[this.i + 1];
+        if (
+          (token.v !== "local" && token.v !== "var") ||
+          this.punct() !== "." ||
+          name?.t !== "id"
+        ) {
+          return unknown();
+        }
+        this.i += 2;
+        return this.reader.resolve(`${token.v}.${name.v}`, { line, endLine: name.endLine });
+      }
       const args = this.items(")", depth);
       return this.reader.call(token.v, args, { line, endLine: this.endLine(line) }, this.variable);
     }
@@ -580,8 +683,7 @@ class Parser {
     const isFor = this.tokens[this.i + 1]?.t === "id" && this.punct() === "[";
     if (isFor && (this.tokens[this.i + 1] as Token & { v: string }).v === "for") {
       this.i++;
-      this.sequence("]", depth + 1);
-      return unknown();
+      return this.forList(depth) ?? unknown();
     }
     if (this.take("[")) {
       const items = this.items("]", depth);
@@ -613,4 +715,71 @@ export function readHclValues(
     if (!(error instanceof TooComplex)) throw error;
     return { values, gaveUpAt: error.line };
   }
+}
+
+/** the `locals` and variable defaults of a `.tf.json` file, written as the HCL they stand for */
+function jsonDefinitions(text: string): string {
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    return "";
+  }
+  const objects = (v: unknown): [string, unknown][] =>
+    (Array.isArray(v) ? v : [v]).flatMap((o) =>
+      typeof o === "object" && o !== null ? Object.entries(o) : [],
+    );
+  const named = (v: unknown) => objects(v).filter(([name]) => /^[A-Za-z_][\w-]*$/.test(name));
+  const top = Object.fromEntries(objects(root));
+  const locals = named(top.locals).map(([n, v]) => `${n} = ${JSON.stringify(v)}`);
+  const variables = named(top.variable).flatMap(([name, body]) =>
+    objects(body)
+      .filter(([key]) => key === "default")
+      .map(([, v]) => `variable "${name}" {\ndefault = ${JSON.stringify(v)}\n}`),
+  );
+  return ["locals {", ...locals, "}", ...variables].join("\n");
+}
+
+/**
+ * The values each file of one directory spells, as `readHclValues` does, and with `follow` also
+ * through `local.x` and `var.x` defaults defined in any of its files. An override file's
+ * definition wins, as in Terraform.
+ */
+export function readHclDirectory(
+  files: readonly { path: string; text: string }[],
+  { follow }: { follow: boolean },
+): (HclRead & { path: string })[] {
+  const length = files.reduce((sum, f) => sum + f.text.length, 0);
+  const override = (path: string) => /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/.test(path);
+  const reader = new Reader([], length);
+  const gaveUp = new Map<string, number>();
+  const attempt = (path: string, read: () => void) => {
+    try {
+      read();
+    } catch (error) {
+      if (!(error instanceof TooComplex)) throw error;
+      if (!gaveUp.has(path)) gaveUp.set(path, error.line);
+    }
+  };
+  const parsed = [...files]
+    .sort((a, b) => Number(override(a.path)) - Number(override(b.path)))
+    .map(({ path, text }) => {
+      const json = path.endsWith(".json");
+      let tokens: Token[] = [];
+      attempt(path, () => {
+        tokens = new Lexer(text, 1, json).tokens(0, false);
+        const source = json ? new Lexer(jsonDefinitions(text), 1, false).tokens(0, false) : tokens;
+        // a first reading, for the definitions every file needs before any is followed
+        const first = new Reader([], length);
+        first.parse(source, null, 0);
+        for (const [name, value] of first.definitions) reader.definitions.set(name, value);
+      });
+      return { path, tokens };
+    });
+  reader.follow = follow;
+  return parsed.map(({ path, tokens }) => {
+    const from = reader.values.length;
+    attempt(path, () => reader.parse(tokens, null, 0));
+    return { path, values: reader.values.slice(from), gaveUpAt: gaveUp.get(path) ?? null };
+  });
 }

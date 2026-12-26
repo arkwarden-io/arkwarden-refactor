@@ -7,7 +7,7 @@ const TERRAFORM_FILE = /\.(?:tf|tofu)(?:\.json)?$/;
 
 export interface TerraformFile {
   path: string;
-  /** the file as HCL; a JSON configuration is read as the HCL it stands for */
+  /** the file as HCL; a JSON configuration is read as the HCL it stands for, unless `raw` */
   hcl: string;
 }
 
@@ -45,6 +45,7 @@ export function readTerraformDirs(
   ref: string,
   dirs: readonly string[],
   changed: ReadonlySet<string>,
+  { raw = false }: { raw?: boolean } = {},
 ): { dirs: Map<string, TerraformFile[]>; unreadable: string[] } {
   const out = new Map<string, TerraformFile[]>();
   const unreadable: string[] = [];
@@ -82,7 +83,7 @@ export function readTerraformDirs(
     const files: TerraformFile[] = [];
     for (const [path, text] of gitShowManyOrNull(ref, paths)) {
       if (text === null) continue;
-      const hcl = isTfJsonPath(path) && text.trim() !== "" ? tfJsonToHcl(text) : text;
+      const hcl = !raw && isTfJsonPath(path) && text.trim() !== "" ? tfJsonToHcl(text) : text;
       if (hcl === null) {
         if (changed.has(path)) unreadable.push(path);
         continue;

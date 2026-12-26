@@ -60,7 +60,11 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
   - A compliance artefact `terraform_emit_evidence`, `terraform_emit_oscal` or `terraform_emit_vex`
     wrote this run (bundle, signature, attestation) is admitted only with the exact bytes the tool
     wrote; an edited artefact, or any other file beside it, is refused.
-- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.
+- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected. A
+  recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`
+  and variable defaults anywhere in one directory, is put together before it is judged. References
+  across directories or modules, `.tfvars` values, object attributes, indexes and other functions are
+  not followed, and a password with no recognisable shape that is split over references is not seen.
 - **No stateful destroy.** A change that would destroy/replace stateful data is blocked. The agent job
   runs no terraform, so the gate reads the plan bundle a credentials job took only when it describes
   the tree being pushed (a plan taken of an earlier tree is not evidence); otherwise it refuses a diff
