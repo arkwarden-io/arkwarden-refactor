@@ -587,7 +587,9 @@ describe("capturePolicyGate — an evaluation that crashed", () => {
         throw new Error("rules blob unreadable");
       },
     });
+    Object.assign(ctx.payload, { pullRequest: { headSha: "c".repeat(40) } });
     expect(() => capturePolicyGate(ctx)).not.toThrow();
+    expect(session.policyGate?.headSha).toBe("c".repeat(40));
     expect(session.policyGate?.verdict).toBe("inconclusive");
     expect(session.policyGate?.violations).toEqual([]);
     expect(session.policyGate?.inconclusive[0]?.reason).toContain("rules blob unreadable");

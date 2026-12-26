@@ -817,6 +817,9 @@ describe("create_pull_request_review past review_comment_limit", () => {
   });
 
   describe("approving while the scanners say the change blocks merge", () => {
+    const HEAD = "a".repeat(40);
+    const passing = { ...delta, introduced: [], headSha: HEAD };
+    const policyPass = { verdict: "pass", violations: [], inconclusive: [], notes: [] };
     // a run that may bind: a pull request by its owner from this repository, the run bound to it
     const binding = () => {
       const s = setup({ findingAuditNudged: true, deltaCoverageNudged: true });
@@ -829,6 +832,8 @@ describe("create_pull_request_review past review_comment_limit", () => {
       ctx.octokit.rest.pulls.listReviews = vi.fn();
       ctx.prApproveEnabled = true;
       ctx.payload = { requiredControls: [], event: { trigger: "unknown", issue_number: 5 } };
+      const session = (s.ctx.toolState as { scanSession?: { gateDelta?: GateDelta } }).scanSession;
+      if (session?.gateDelta) session.gateDelta = { ...session.gateDelta, headSha: HEAD };
       ctx.octokit.rest.pulls.get = vi.fn().mockResolvedValue({
         data: {
           head: { sha: "a".repeat(40), repo: { full_name: "octo/repo" } },
@@ -854,7 +859,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
     it("still approves when the delta passes the gate", async () => {
       const { run, ctx } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
-        gateDelta: { ...delta, introduced: [] },
+        gateDelta: passing,
       };
       const result = await run({ approved: true, body: "> ✅ looks fine" });
       expect(result).toMatchObject({ posted_as: "APPROVE" });
@@ -873,7 +878,7 @@ describe("create_pull_request_review past review_comment_limit", () => {
     it("posts a comment, not an approval, when a passing delta has coverage gaps", async () => {
       const { run, ctx, body } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
-        gateDelta: { ...delta, introduced: [] },
+        gateDelta: passing,
         gateCoverage: { gaps: ["checkov did not run on the base"] },
       };
       const result = await run({ approved: true, body: "> ✅ looks fine" });
@@ -886,8 +891,8 @@ describe("create_pull_request_review past review_comment_limit", () => {
       async (verdict) => {
         const { run, ctx, body } = binding();
         (ctx.toolState as { scanSession: unknown }).scanSession = {
-          gateDelta: { ...delta, introduced: [] },
-          policyGate: { verdict, violations: [], inconclusive: [], notes: [] },
+          gateDelta: passing,
+          policyGate: { ...policyPass, verdict, headSha: HEAD },
         };
         const result = await run({ approved: true, body: "> ✅ looks fine" });
         expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "APPROVE" });
@@ -895,10 +900,32 @@ describe("create_pull_request_review past review_comment_limit", () => {
       },
     );
 
+    it.each([
+      ["the scan", { gateDelta: { ...passing, headSha: "b".repeat(40) } }],
+      ["the policy gate", { policyGate: { ...policyPass, headSha: "b".repeat(40) } }],
+      ["the policy gate, at no known commit,", { policyGate: policyPass }],
+    ])("posts a comment when %s judged another commit than the one reviewed", async (_, stale) => {
+      const { run, ctx, body } = binding();
+      (ctx.toolState as { scanSession: unknown }).scanSession = stale;
+      const result = await run({ approved: true, body: "> ✅ looks fine" });
+      expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "APPROVE" });
+      expect(body()).toContain("the gates judged an earlier commit");
+    });
+
+    it("still approves when both gates passed on the reviewed commit", async () => {
+      const { run, ctx } = binding();
+      (ctx.toolState as { scanSession: unknown }).scanSession = {
+        gateDelta: passing,
+        policyGate: { ...policyPass, headSha: HEAD },
+      };
+      const result = await run({ approved: true, body: "> ✅ looks fine" });
+      expect(result).toMatchObject({ posted_as: "APPROVE" });
+    });
+
     it("still approves a passing delta whose scan covered everything", async () => {
       const { run, ctx } = binding();
       (ctx.toolState as { scanSession: unknown }).scanSession = {
-        gateDelta: { ...delta, introduced: [] },
+        gateDelta: passing,
         gateCoverage: { gaps: [] },
       };
       const result = await run({ approved: true, body: "> ✅ looks fine" });

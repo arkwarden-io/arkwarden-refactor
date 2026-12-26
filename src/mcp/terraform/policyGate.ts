@@ -99,6 +99,8 @@ export interface PolicyGateResult {
   repo?: { passed: boolean; failures: number } | { skipped: string };
   /** what the run log should say: base-ref overrides, ignored inputs, scope. */
   notes: string[];
+  /** the commit that was judged; an approval of any other commit cannot rest on this verdict. */
+  headSha?: string | undefined;
 }
 
 // ── Cloud rules ─────────────────────────────────────────────────────────────
@@ -967,6 +969,14 @@ function repoViolations(result: PolicyResult): RuleOutcome[] {
 /** The rule id and resource of the one inconclusive outcome a crashed evaluation records. */
 export const POLICY_GATE_UNEVALUATED = "(policy gate)";
 
+/** The pull request head the run was started on, else the checked-out commit. */
+function judgedCommit(ctx: LocalToolContext, cwd: string): string | undefined {
+  const event = ctx.payload.pullRequest?.headSha;
+  if (event) return event;
+  const head = run("git", ["rev-parse", "HEAD"], cwd);
+  return head.status === 0 ? head.stdout.trim() : undefined;
+}
+
 /** Record the policy gate on the session. Never throws: an evaluation that
  *  crashed is recorded as an inconclusive gate, never a pass and never unset. */
 export function capturePolicyGate(ctx: LocalToolContext): void {
@@ -990,7 +1000,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
     for (const o of [...result.violations, ...result.inconclusive]) {
       if (o.file) o.file = posix(relative(workspace, join(cwd, o.file)));
     }
-    session.policyGate = result;
+    session.policyGate = { ...result, headSha: judgedCommit(ctx, cwd) };
     for (const n of result.notes) log.warning(`» policy gate: ${n}`);
     log.info(
       `» policy gate: ${result.verdict === "inconclusive" ? "Not verified" : result.verdict.toUpperCase()} — ${result.violations.length} violation(s), ` +
@@ -1012,6 +1022,7 @@ export function capturePolicyGate(ctx: LocalToolContext): void {
         },
       ],
       notes: [],
+      headSha: judgedCommit(ctx, ctx.payload.cwd ?? process.cwd()),
     };
     log.warning(`» policy gate: evaluation failed, so policy-gate is Not verified — ${reason}`);
   }
