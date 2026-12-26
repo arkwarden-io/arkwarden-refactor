@@ -59,8 +59,8 @@ importers:
         specifier: ^0.3.6
         version: 0.3.7
       '@arkwarden/scan':
-        specifier: ~0.1.11
-        version: 0.1.11(@arkwarden/core@0.3.5)(@arkwarden/sandbox@0.3.7)
+        specifier: ~0.1.12
+        version: 0.1.12(@arkwarden/core@0.3.5)(@arkwarden/sandbox@0.3.7)
       '@biomejs/biome':
         specifier: 2.6.11
         version: 2.6.11
@@ -300,8 +300,8 @@ packages:
     resolution: {integrity: sha512-zcqT8wI6fl+//l03oYLrDu3FwO9eGoiG69XXUM0RjSPRgVvXOfyBDYTUlxnAxU41nk3c0ql0tRuTX5H+WE+vPw==}
     engines: {node: '>=24'}
 
-  '@arkwarden/scan@0.1.11':
-    resolution: {integrity: sha512-2ry+5TM5z6ZUdD066YGnZrXu1KoSCOekcpoDh90xVG95LFGRqbHhLY/yiesq+eKi3KEQuwGKMTsTdidCThcIUQ==}
+  '@arkwarden/scan@0.1.12':
+    resolution: {integrity: sha512-eXd4YilMBf/54Kn56GhZQPXz9CtTuxxIw9nFvYprrws2z6V5QxBshQerbpaSMykmmh282MLaUB7qVXCIw3yAFQ==}
     engines: {node: '>=24', pnpm: '>=11'}
     hasBin: true
     peerDependencies:
@@ -3200,7 +3200,7 @@ snapshots:
     dependencies:
       '@arkwarden/core': 0.3.5
 
-  '@arkwarden/scan@0.1.11(@arkwarden/core@0.3.5)(@arkwarden/sandbox@0.3.7)':
+  '@arkwarden/scan@0.1.12(@arkwarden/core@0.3.5)(@arkwarden/sandbox@0.3.7)':
     dependencies:
       '@actions/core': 3.0.1
       '@arkwarden/attest': 0.3.5
