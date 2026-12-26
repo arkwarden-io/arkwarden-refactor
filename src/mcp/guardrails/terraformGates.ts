@@ -1288,17 +1288,27 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       const nowNames = moduleNames(afterView);
       for (const [name, source] of localModuleCalls(beforeView, dir)) {
         const renamed = added.find((m) => stripIndices(m.from) === `module.${name}`);
-        const landedName = /^module\.([^.]+)$/.exec(stripIndices(renamed?.to ?? ""))?.[1] ?? name;
-        const landed = nowCalls.get(landedName);
+        // a `moved {}` block can put the call inside other modules, each to be followed in turn
+        const path = /^module\.[^.]+(?:\.module\.[^.]+)*$/.test(stripIndices(renamed?.to ?? ""))
+          ? stripIndices(renamed?.to ?? "")
+              .split(".")
+              .filter((_, i) => i % 2 === 1)
+          : [name];
+        const [outer = name, ...inside] = path;
+        const landed = inside.reduce(
+          (at, hop) => at && localModuleCalls(reader("HEAD", binary)(at), at).get(hop),
+          nowCalls.get(outer),
+        );
         // the same source still has to be there to be read
         if (landed === source && reader("HEAD", binary)(landed).length > 0) continue;
         const keptIgnores = landed ? ignoresOfModule(reader("HEAD", binary), landed) : undefined;
-        // what of the call cannot be read now: nothing when the call is gone
-        const unread = !nowNames.has(landedName)
-          ? []
-          : landed
-            ? unreadModules(reader("HEAD", binary), landed)
-            : [""];
+        // what of the call cannot be read now: nothing when the call is gone, and not merely moved
+        const unread =
+          !renamed && !nowNames.has(outer)
+            ? []
+            : landed
+              ? unreadModules(reader("HEAD", binary), landed)
+              : [""];
         for (const [inner, was] of ignoresOfModule(reader(base, binary), source)) {
           const address = `module.${name}.${inner}`;
           const now = keptIgnores?.get(inner);

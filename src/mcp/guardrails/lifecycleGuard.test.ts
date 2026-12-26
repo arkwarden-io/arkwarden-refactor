@@ -244,6 +244,24 @@ describe("local modules", () => {
     ]);
   });
 
+  it("takes the source an override file sets, whatever order the files come in", () => {
+    const over = (hcl: string) =>
+      Object.fromEntries(
+        localModuleCalls(
+          [
+            { path: "env/a_override.tf", hcl },
+            { path: "env/main.tf", hcl: call("a", "./modules/a") },
+          ],
+          "env",
+        ),
+      );
+    expect(over(call("a", "terraform-aws-modules/vpc/aws"))).toEqual({});
+    expect(over(call("a", "./modules/b"))).toEqual({ a: "env/modules/b" });
+    expect(over('module "a" {\n  source = var.where\n}')).toEqual({});
+    expect(over('module "a" {\n  size = 1\n}')).toEqual({ a: "env/modules/a" });
+    expect(over(call("new", "./modules/n"))).toEqual({ a: "env/modules/a" });
+  });
+
   it("stops at a module that calls itself", () => {
     const hcl = `${guarded("true")}\n${call("again", "./")}`;
     const guards = guardsOfModule(() => [{ path: "m/main.tf", hcl }], "m");

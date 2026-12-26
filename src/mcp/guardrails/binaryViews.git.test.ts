@@ -241,6 +241,39 @@ describe("a changed ignore_changes needs a human", () => {
   });
 });
 
+describe("a module call moved into another module", () => {
+  const before = { "main.tf": CALL, "modules/db/main.tf": AMI };
+  const nested = (inner: string, db = AMI) => ({
+    "main.tf": `${call("wrap", "./modules/wrap")}${moved("module.db", "module.wrap.module.db")}`,
+    "modules/wrap/main.tf": inner,
+    "modules/db/main.tf": db,
+  });
+
+  it("is quiet when the list came along", () => {
+    expect(guards(before, nested(call("db", "../db")))).toEqual([]);
+  });
+
+  it("needs a human when it lands on a module with another list", () => {
+    const after = { ...nested(call("db", "../bare")), "modules/bare/main.tf": DB };
+    expect(guards(before, after)).toEqual([reason("module.db.aws_db_instance.main removed ami")]);
+  });
+
+  it.each([
+    ["is a registry module", call("db", "terraform-aws-modules/rds/aws")],
+    ["is not declared", 'output "x" {\n  value = 1\n}\n'],
+  ])("needs a human when the module it lands on %s", (_, inner) => {
+    expect(guards(before, nested(inner))).toEqual([
+      "lifecycle ignore_changes cannot be checked (.: module.db.aws_db_instance.main)",
+    ]);
+  });
+
+  it("keeps the prevent_destroy guard it still has", () => {
+    const guarded = resource("main", GUARD);
+    const files = { ...before, "modules/db/main.tf": guarded };
+    expect(guards(files, nested(call("db", "../db"), guarded))).toEqual([]);
+  });
+});
+
 describe("a module call whose source can no longer be read", () => {
   const before = { "main.tf": CALL, "modules/db/main.tf": AMI };
   const unchecked =

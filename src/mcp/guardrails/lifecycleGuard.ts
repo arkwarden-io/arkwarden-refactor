@@ -151,6 +151,17 @@ export function ignoreChange(was: IgnoreInfo, now: IgnoreInfo): string | null {
 /** `override.tf`, `*_override.tf` and the OpenTofu and JSON spellings */
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
 
+/** the base files, and the override files in the order they are merged: by name, byte by byte */
+function splitOverrides<F extends { path: string }>(files: readonly F[]): [F[], F[]] {
+  const name = (f: F) => Buffer.from(posix.basename(f.path));
+  return [
+    files.filter((f) => !OVERRIDE_FILE.test(f.path)),
+    files
+      .filter((f) => OVERRIDE_FILE.test(f.path))
+      .sort((a, b) => Buffer.compare(name(a), name(b))),
+  ];
+}
+
 /** OpenTofu reads `.tofu` files as well, and one stands in for the `.tf` file of the same name */
 export const BINARIES = ["terraform", "opentofu"] as const;
 export type Binary = (typeof BINARIES)[number];
@@ -170,18 +181,28 @@ export function filesLoadedBy<F extends { path: string }>(
 
 /**
  * The local `module` calls of a directory: name to the directory called, from the repository root.
- * A registry or git module, or a path out of the repository, cannot be read and is left out.
+ * A registry or git module, or a path out of the repository, cannot be read and is left out. The
+ * source an override file sets is the one that counts.
  */
 export function localModuleCalls(
   files: readonly { path: string; hcl: string }[],
   dir: string,
 ): Map<string, string> {
   const calls = new Map<string, string>();
-  for (const f of files) {
+  const targetOf = (call: ReturnType<typeof parseModuleBlocks>[number]) => {
+    if (call.kind !== "local") return null;
+    const target = posix.normalize(posix.join(dir, call.source)).replace(/\/$/, "");
+    return target === ".." || target.startsWith("../") ? null : target;
+  };
+  const [base, overrides] = splitOverrides(files);
+  const declared = moduleNames(base);
+  for (const f of [...base, ...overrides]) {
     for (const call of parseModuleBlocks(f.hcl)) {
-      if (call.kind !== "local") continue;
-      const target = posix.normalize(posix.join(dir, call.source)).replace(/\/$/, "");
-      if (target !== ".." && !target.startsWith("../")) calls.set(call.name, target);
+      // an override that sets no source leaves the call where it was
+      if (call.source === "" || !declared.has(call.name)) continue;
+      const target = targetOf(call);
+      if (target === null) calls.delete(call.name);
+      else calls.set(call.name, target);
     }
   }
   return calls;
@@ -266,22 +287,19 @@ function settingsOfDir<T>(
   const settings = new Map<string, T>();
   const addressOf = (labels: string[]) =>
     labels[0] && labels[1] ? `${labels[0]}.${labels[1]}` : null;
-  for (const f of files.filter((f) => !OVERRIDE_FILE.test(f.path))) {
+  const [base, overrides] = splitOverrides(files);
+  for (const f of base) {
     for (const block of parseBlocks(f.hcl, ["resource"])) {
       const address = addressOf(block.labels);
       if (address) settings.set(address, settingOf(block.body) ?? unset);
     }
   }
-  const overrides = files.filter((f) => OVERRIDE_FILE.test(f.path));
-  overrides.sort((a, b) =>
-    (a.path.split("/").pop() ?? "").localeCompare(b.path.split("/").pop() ?? ""),
-  );
   for (const f of overrides) {
     for (const block of parseBlocks(f.hcl, ["resource"])) {
       const address = addressOf(block.labels);
       const info = settingOf(block.body);
-      const base = address ? settings.get(address) : undefined;
-      if (address && info !== null && base !== undefined) settings.set(address, merge(base, info));
+      const was = address ? settings.get(address) : undefined;
+      if (address && info !== null && was !== undefined) settings.set(address, merge(was, info));
     }
   }
   return settings;
