@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.19](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.18...v0.2.19) (2026-12-26)
+
+
+### Bug Fixes
+
+* approve a pull request only on checks that passed on that commit ([#228](https://github.com/arkwarden-io/arkwarden-refactor/issues/228)) ([ffcf1a8](https://github.com/arkwarden-io/arkwarden-refactor/commit/ffcf1a8a83dd63e7a83ee96f7551897488c3c8d591dc1b179c24fd154913a36d))
+* refuse a push that loses a guarded or stateful resource for Terraform or OpenTofu alone ([#229](https://github.com/arkwarden-io/arkwarden-refactor/issues/229)) ([7517f9a](https://github.com/arkwarden-io/arkwarden-refactor/commit/7517f9afb5b98d8bfede1b091d9c780aee2ea618aac39780a84d8c027e532a59))
+* refuse a push whose secret is put together from locals or variable defaults ([#227](https://github.com/arkwarden-io/arkwarden-refactor/issues/227)) ([36abd56](https://github.com/arkwarden-io/arkwarden-refactor/commit/36abd56adf3766405a6090fc165f17d3851c8fde6fa6c58e78082ce14d52e519))
+* refuse a push whose secret is spelled through HCL expressions, and create the pr branch checkout_pr reports ([#224](https://github.com/arkwarden-io/arkwarden-refactor/issues/224)) ([579ae48](https://github.com/arkwarden-io/arkwarden-refactor/commit/579ae48aea44c62439ca253b2c6e96e766cd76e17012f85500f0d88302ef25bc))
+* scan for secrets with Betterleaks 2.0.3, through Scan 0.1.12 ([#230](https://github.com/arkwarden-io/arkwarden-refactor/issues/230)) ([a1e1972](https://github.com/arkwarden-io/arkwarden-refactor/commit/a1e19722cbc43e130c65b2064be2e2a3790aad696cb89885f14066ffadd00d66))
+
 ## [0.2.18](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.17...v0.2.18) (2026-12-25)
 
 
