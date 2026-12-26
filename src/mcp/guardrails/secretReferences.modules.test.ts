@@ -279,3 +279,56 @@ describe("what a module tree does not excuse or break on", () => {
     expect(Date.now() - start).toBeLessThan(10_000);
   });
 });
+
+describe("module outputs that are not simply there", () => {
+  const parts = { "env/main.tf": call("m", `a = "${HEAD}"\nb = "${TAIL}"`) };
+  const vars = variable("a") + variable("b");
+  const x = (after: string) => `x = "${ref("var.a")}${ref("var.b")}${after}"\n`;
+
+  it.each<[string, Tree]>([
+    [
+      "a module that is not there",
+      { "mod/main.tf": vars + call("g", "", "../gone") + x(ref("module.g.id")) },
+    ],
+    [
+      "one of two sources that is not there",
+      {
+        "mod/main.tf": vars + call("g", "", "../there") + x(ref("module.g.id")),
+        "mod/main.tofu": vars + call("g", "", "../gone") + x(ref("module.g.id")),
+        "there/main.tf": `output "id" {\n  value = "zzz"\n}\n`,
+      },
+    ],
+  ])("keeps the text around an output of %s", (_name, tree) => {
+    expect(rules({ ...tree, ...parts })).toEqual(["aws-access-key-id"]);
+  });
+
+  const out = { "mod/main.tf": `output "h" {\n  value = "${HEAD}"\n}\n` };
+  const env = (meta: string, value: string) => ({
+    ...out,
+    "env/main.tf": `${call("m", meta)}x = ${value}\n`,
+  });
+  const text = (value: string) => `"${ref(value)}${TAIL}"`;
+
+  it.each<[string, Tree]>([
+    ["a counted instance", env("count = 2", text("module.m[0].h"))],
+    ["a legacy instance index", env("count = 2", text("module.m.0.h"))],
+    ["a keyed instance", env('for_each = toset(["k"])', text('module.m["k"].h'))],
+    ["a splat over a count", env("count = 1", `join("", module.m[*].h, ["${TAIL}"])`)],
+    ["a legacy splat", env("count = 1", `join("", module.m.*.h, ["${TAIL}"])`)],
+    ["a legacy splat then an index", env("count = 2", text("module.m.*.h[1]"))],
+    ["a splat of a single module", env("", text("module.m.*.h[0]"))],
+  ])("follows %s", (_name, tree) => {
+    expect(rules(tree)).toEqual(["aws-access-key-id"]);
+  });
+
+  it.each<[string, Tree]>([
+    [
+      "a splat over a count that is not known",
+      env("count = var.n", `join("", module.m[*].h, ["${TAIL}"])`),
+    ],
+    ["a computed instance", env("count = 2", text("module.m[var.i].h"))],
+    ["an index past the count of a splat", env("count = 1", text("module.m.*.h[1]"))],
+  ])("leaves a hole for %s", (_name, tree) => {
+    expect(scan(tree)).toEqual([]);
+  });
+});

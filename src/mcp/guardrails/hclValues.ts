@@ -455,6 +455,15 @@ class Reader {
     return value;
   }
 
+  /** how many instances a splat of `module.<call>` lists; null when that is not a literal */
+  instances(call: string, span: Span): number | null {
+    if (this.definitions.has(`argument.${call}.for_each`)) return null;
+    if (!this.definitions.has(`argument.${call}.count`)) return 1;
+    const count = this.resolve(`argument.${call}.count`, span);
+    const n = count.k === "str" ? Number(count.runs.join("?")) : Number.NaN;
+    return Number.isInteger(n) && n >= 0 && n <= MAX_CANDIDATES ? n : null;
+  }
+
   define(name: string, tokens: Token[]): void {
     const known = this.definitions.get(name);
     if (known) known.push(tokens);
@@ -473,6 +482,8 @@ class Reader {
         texts.add(text);
         return true;
       });
+    // no candidate at all is a hole, not nothing: an empty set would take the text around it away
+    if (items.length === 0) return { k: "unknown", line: span.line, endLine: span.endLine };
     if (items.length === 1) return items[0] as Val;
     if (items.length > MAX_CANDIDATES) throw new TooComplex(span.line);
     return { k: "any", items, line: span.line, endLine: span.endLine };
@@ -966,14 +977,34 @@ class Parser {
 
   /** `module.x.y`, after `module`, where the reader can follow it */
   private moduleOutput(word: string): Val | null {
-    const [call, output] = [this.tokens[this.i + 1], this.tokens[this.i + 3]];
-    if (word !== "module" || !this.reader.outside || this.punct() !== ".") return null;
-    if (call?.t !== "id" || this.punct(2) !== "." || output?.t !== "id") return null;
+    const call = this.tokens[this.i + 1];
+    if (word !== "module" || !this.reader.outside) return null;
+    if (this.punct() !== "." || call?.t !== "id") return null;
+    const from = this.i;
     const line = this.tokens[this.i - 1]?.line ?? 0;
-    this.i += 4;
-    const path = this.path();
+    this.i += 2;
+    // `["k"]` or `[0]` picks an instance, and every instance runs the same module
+    const key = this.tokens[this.i + 1];
+    if (this.punct() === "[" && (key?.t === "str" || key?.t === "num") && this.punct(2) === "]") {
+      this.i += 3;
+    }
+    let [step, ...rest] = this.path();
+    // the legacy `module.x.0.y`
+    if (typeof step === "string" && /^\d+$/.test(step)) [step, ...rest] = rest;
+    // `[*]` takes every later step on each instance; `.*` only the names written right after it
+    const splat = typeof step === "object" ? step : null;
+    const [output, ...each] = splat ? (splat.each ?? rest) : ([step, ...rest] as Step[]);
+    if (typeof output !== "string") {
+      this.i = from;
+      return null;
+    }
     const span = { line, endLine: this.endLine(line) };
-    return this.reader.resolve(`module.${call.v}.${output.v}`, span, path);
+    const value = this.reader.resolve(`module.${call.v}.${output}`, span, each);
+    if (!splat) return value;
+    const count = this.reader.instances(call.v, span);
+    if (count === null) return { k: "unknown", ...span };
+    const list: Val = { k: "list", items: Array<Val>(count).fill(value), ...span };
+    return this.reader.select(list, splat.each ? rest : [], span);
   }
 
   /** the `.name` or `.0` here, taken; null when there is none */
@@ -1351,9 +1382,12 @@ export function readHclModules(
         const argument = passed?.names.get(name);
         if (passed && argument) return passed.from.resolve(argument, span);
         const [, call, output] = name.split(".") as [string, string, string];
-        const outputs = childrenOf(made, call).map((c) =>
-          c.reader.resolve(`output.${output}`, span),
-        );
+        const children = childrenOf(made, call);
+        const outputs = children.map((c) => c.reader.resolve(`output.${output}`, span));
+        // a source that could not be read may answer anything
+        if (children.length < (calls.get(dir)?.get(call)?.size ?? 0)) {
+          outputs.push({ k: "unknown", line: span.line, endLine: span.endLine });
+        }
         return reader.any(outputs, span);
       },
     };

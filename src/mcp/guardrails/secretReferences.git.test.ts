@@ -95,11 +95,16 @@ describe("the push guardrail follows module calls across directories", () => {
     `module "m" {\n  source = "../../modules/m"\n  a = "${a}"\n  b = "${b}"\n}\n`;
   const real = callerFile("AKIA", "FAKEFAKEFAKE0000");
 
+  // the block's key spelled with an escape, which no search for the word finds
+  const json = `{"\\u006dodule":{"m":{"source":"../../modules/m","a":"AKIA","b":"FAKEFAKEFAKE0000"}}}`;
+
   it.each([
     ["the caller", [moduleFile, callerFile("d", "e")], [moduleFile, real]],
     ["the module", ["y = 1\n", real], [moduleFile, real]],
+    ["a module that an escaped JSON caller fills", ["y = 1\n", json], [moduleFile, json]],
   ])("refuses a push that changes only %s", (name, was, now) => {
-    const repo = join(scratch, name.replace(" ", "-"));
+    const repo = join(scratch, name.replaceAll(" ", "-"));
+    const callerName = was[1]?.startsWith("{") ? "main.tf.json" : "main.tf";
     mkdirSync(join(repo, "modules", "m"), { recursive: true });
     mkdirSync(join(repo, "envs", "prod"), { recursive: true });
     const git = (...args: string[]) =>
@@ -110,7 +115,7 @@ describe("the push guardrail follows module calls across directories", () => {
       ).trim();
     const commit = ([mod, caller]: string[]) => {
       writeFileSync(join(repo, "modules", "m", "main.tf"), mod as string);
-      writeFileSync(join(repo, "envs", "prod", "main.tf"), caller as string);
+      writeFileSync(join(repo, "envs", "prod", callerName), caller as string);
       git("add", ".");
       git("commit", "-qm", "c");
     };

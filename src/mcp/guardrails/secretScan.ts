@@ -561,12 +561,29 @@ export function scanReferencedSecrets(before: Dirs, after: Dirs): SecretHit[] {
   return [...hits.map(([, hit]) => hit), ...gaveUp];
 }
 
-/** the directories holding a file at `ref` that may declare a `module` call */
+/**
+ * The directories holding a file at `ref` that may declare a `module` call: native files that say
+ * the word, and every JSON configuration, whose keys can be spelled with escapes.
+ */
 function dirsWithModules(ref: string): string[] {
-  // `top`: from the repository root, wherever the process stands
-  const paths = ["tf", "tofu", "tf.json", "tofu.json"].map((ext) => `:(top)*.${ext}`);
-  const listing = gitExec(
-    ["grep", "-z", "-l", "--full-name", "-w", "-F", "module", ref, "--", ...paths],
+  const json = gitExec(["ls-tree", "-r", "-z", "--name-only", "--full-tree", ref], { log: false })
+    .split("\0")
+    .filter((path) => path !== "" && isTfJsonPath(path));
+  const native = gitExec(
+    // `top`: from the repository root, wherever the process stands
+    [
+      "grep",
+      "-z",
+      "-l",
+      "--full-name",
+      "-w",
+      "-F",
+      "module",
+      ref,
+      "--",
+      ":(top)*.tf",
+      ":(top)*.tofu",
+    ],
     {
       log: false,
       // status 1 is no match
@@ -574,9 +591,11 @@ function dirsWithModules(ref: string): string[] {
         if (status !== 1) throw new Error(`git grep failed with status ${status}`);
       },
     },
-  );
-  const files = listing.split("\0").filter(Boolean);
-  return [...new Set(files.map((entry) => posix.dirname(entry.slice(ref.length + 1))))];
+  )
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => entry.slice(ref.length + 1));
+  return [...new Set([...native, ...json].map((path) => posix.dirname(path)))];
 }
 
 /** `dir` and the directories its module calls reach, under any of `graphs` */
@@ -611,7 +630,8 @@ function scanChangedDirs(base: string): SecretHit[] {
       includeIgnored: true,
       includeVariables: true,
     }).dirs;
-  const callers = new Set([base, "HEAD"].flatMap(dirsWithModules));
+  // the changed directories too, so that their calls are followed whatever the search finds
+  const callers = new Set([...dirs, ...[base, "HEAD"].flatMap(dirsWithModules)]);
   const sides = [base, "HEAD"].map((ref) => ({ ref, files: read(ref, callers) }));
   const graphs = sides.map(({ files }) => moduleCalls(files));
   const touched = new Set(dirs);
