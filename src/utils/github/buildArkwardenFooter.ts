@@ -4,14 +4,14 @@ import {
   providers,
   resolveDisplayAlias,
 } from "@arkwarden/models/catalog";
-import { PRODUCT_NAME } from "#app/brand";
+import { PRIMARY_DOMAIN, PRODUCT_NAME } from "#app/brand";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
 
 export const ARKWARDEN_DIVIDER = "<!-- ARKWARDEN_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 
 export interface BuildArkwardenFooterParams {
-  /** add "via ArkWarden" link */
+  /** add the "via ArkWarden" link to the product site */
   triggeredBy?: boolean;
   /** arbitrary custom parts (e.g., action links) */
   customParts?: string[] | undefined;
@@ -69,7 +69,7 @@ export function buildArkwardenFooter(params: BuildArkwardenFooterParams): string
   }
 
   if (params.triggeredBy) {
-    parts.push(`via ${PRODUCT_NAME}`);
+    parts.push(`[via ${PRODUCT_NAME}](https://${PRIMARY_DOMAIN})`);
   }
 
   if (params.model) {
