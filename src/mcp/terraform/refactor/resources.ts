@@ -168,7 +168,8 @@ export interface Multiplicity {
 /** the `count` / `for_each` of one block body, or null for a single instance.
  *  A block cannot legally carry both; `for_each` wins if malformed input has. */
 export function parseMultiplicity(body: string): Multiplicity | null {
-  const assignments = topLevelAssignments(body);
+  // comments blanked first: the entry reader does not see a name that follows `/* … */` on its line
+  const assignments = topLevelAssignments(maskNonCode(body));
   for (const kind of ["for_each", "count"] as const) {
     const found = assignments.find((a) => a.name === kind);
     if (found) {

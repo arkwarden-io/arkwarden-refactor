@@ -3,7 +3,16 @@ import { join, posix, resolve } from "node:path";
 import { globToRegex } from "@arkwarden/sandbox/glob";
 import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import { readTerraformDirs, type TerraformFile } from "#app/mcp/guardrails/gitTrees";
-import { type GuardInfo, guardsOfDir, guardWeakened } from "#app/mcp/guardrails/lifecycleGuard";
+import {
+  BINARIES,
+  type Binary,
+  filesLoadedBy,
+  type GuardInfo,
+  guardsOfDir,
+  guardsOfModule,
+  guardWeakened,
+  localModuleCalls,
+} from "#app/mcp/guardrails/lifecycleGuard";
 import {
   COST_OPTIMIZATION_MODE,
   changedFilesSinceRunStart,
@@ -683,6 +692,28 @@ function removedStatefulResources(
     }
   }
   out.push(...removedModuleCalls(base, before, after, allow, inScope, place));
+
+  // a `.tofu` file hides its `.tf` twin from OpenTofu, though the twin itself does not change
+  const tofuDirs = new Set(
+    changed.filter((f) => /\.tofu(?:\.json)?$/.test(f)).map((f) => posix.dirname(f)),
+  );
+  const openTofuStateful = (ref: string, dir: string) =>
+    new Set(
+      filesLoadedBy(readTerraformDirs(ref, [dir], new Set()).dirs.get(dir) ?? [], "opentofu")
+        .flatMap((f) => parseResourcesWithArgs(f.hcl))
+        .filter((r) => STATEFUL_RESOURCE_TYPES.has(r.type))
+        .map((r) => `${r.type}.${r.name}`),
+    );
+  for (const dir of [...tofuDirs].sort()) {
+    if (!inScope(dir, place)) continue;
+    const declared = coveringMovedFrom(before.moved, after.moved, dir, place.top);
+    const now = openTofuStateful("HEAD", dir);
+    for (const address of openTofuStateful(base, dir)) {
+      if (now.has(address) || declared.has(address) || excused(address, dir)) continue;
+      const qualified = dir === "." ? address : `${dir}/${address}`;
+      if (!out.includes(qualified)) out.push(qualified);
+    }
+  }
   return out;
 }
 
@@ -1152,7 +1183,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   for (const path of new Set([...before.unreadable, ...after.unreadable])) {
     weakened.push(`${path} could not be read, so its lifecycle guards cannot be checked`);
   }
-  const guardsOnDisk = (absDir: string) => {
+  const guardsOnDisk = (absDir: string, binary: Binary) => {
     try {
       const files = readdirSync(absDir, { withFileTypes: true })
         .filter((e) => e.isFile() && /\.(?:tf|tofu)(?:\.json)?$/.test(e.name))
@@ -1161,41 +1192,77 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
           const hcl = isTfJsonPath(e.name) ? tfJsonToHcl(text) : text;
           return hcl === null ? [] : [{ path: e.name, hcl }];
         });
-      return guardsOfDir(files);
+      return guardsOfDir(filesLoadedBy(files, binary));
     } catch {
       return new Map<string, GuardInfo>();
     }
   };
-  for (const [dir, beforeFiles] of before.dirs) {
-    const wasGuards = guardsOfDir(beforeFiles);
-    const nowGuards = guardsOfDir(after.dirs.get(dir) ?? []);
-    const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot);
-    for (const [address, was] of wasGuards) {
-      if (was.state === "none" || was.state === "off") continue;
-      const now = nowGuards.get(address);
-      if (now !== undefined) {
-        if (guardWeakened(was, now)) {
-          weakened.push(
-            now.state === "dynamic" && was.state === "dynamic"
-              ? `${dir}: ${address} prevent_destroy changed to a different expression`
-              : `${dir}: ${address} no longer has prevent_destroy = true`,
-          );
+  const reader = (ref: string, binary: Binary) => (dir: string) =>
+    filesLoadedBy(readTerraformDirs(ref, [dir], new Set()).dirs.get(dir) ?? [], binary);
+  // each binary on its own: a `.tofu` file hides its `.tf` twin from OpenTofu only
+  for (const binary of BINARIES) {
+    for (const [dir, beforeFiles] of before.dirs) {
+      const beforeView = filesLoadedBy(beforeFiles, binary);
+      const afterView = filesLoadedBy(after.dirs.get(dir) ?? [], binary);
+      const wasGuards = guardsOfDir(beforeView);
+      const nowGuards = guardsOfDir(afterView);
+      const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot);
+      for (const [address, was] of wasGuards) {
+        if (was.state === "none" || was.state === "off") continue;
+        const now = nowGuards.get(address);
+        if (now !== undefined) {
+          if (guardWeakened(was, now)) {
+            weakened.push(
+              now.state === "dynamic" && was.state === "dynamic"
+                ? `${dir}: ${address} prevent_destroy changed to a different expression`
+                : `${dir}: ${address} no longer has prevent_destroy = true`,
+            );
+          }
+          continue;
         }
-        continue;
+        // gone from this directory: a `moved {}` block this run added must carry the guard with it
+        const targets = moves.filter((m) => m.fromAddress === address);
+        if (targets.length === 0) {
+          weakened.push(`${dir}: ${address} was deleted`);
+          continue;
+        }
+        for (const m of targets) {
+          const target = resolveMovedTarget(repoRoot, dir, m.to);
+          const guard = target ? guardsOnDisk(target.dir, binary).get(target.leaf) : undefined;
+          if (!guard || guardWeakened(was, guard)) {
+            weakened.push(
+              `${dir}: ${address} was moved to ${stripIndices(m.to)} without its prevent_destroy guard`,
+            );
+          }
+        }
       }
-      // gone from this directory: a `moved {}` block this run added must carry the guard with it
-      const targets = moves.filter((m) => m.fromAddress === address);
-      if (targets.length === 0) {
-        weakened.push(`${dir}: ${address} was deleted`);
-        continue;
-      }
-      for (const m of targets) {
-        const target = resolveMovedTarget(repoRoot, dir, m.to);
-        const guard = target ? guardsOnDisk(target.dir).get(target.leaf) : undefined;
-        if (!guard || guardWeakened(was, guard)) {
-          weakened.push(
-            `${dir}: ${address} was moved to ${stripIndices(m.to)} without its prevent_destroy guard`,
-          );
+
+      // a module call that is gone, or points elsewhere, takes the guards inside it along: the
+      // module's own files need not change for its resources to be destroyed
+      const had = new Set((movedBefore.get(dir) ?? []).map((m) => `${m.from}=>${m.to}`));
+      const added = (movedAfter.get(dir) ?? []).filter((m) => !had.has(`${m.from}=>${m.to}`));
+      const nowCalls = localModuleCalls(afterView, dir);
+      for (const [name, source] of localModuleCalls(beforeView, dir)) {
+        const renamed = added.find((m) => stripIndices(m.from) === `module.${name}`);
+        const landedName = /^module\.([^.]+)$/.exec(stripIndices(renamed?.to ?? ""))?.[1] ?? name;
+        const landed = nowCalls.get(landedName);
+        if (landed === source) continue;
+        const kept = landed ? guardsOfModule(reader("HEAD", binary), landed) : undefined;
+        for (const [inner, was] of guardsOfModule(reader(base, binary), source)) {
+          if (was.state === "none" || was.state === "off") continue;
+          const now = kept?.get(inner);
+          if (now && !guardWeakened(was, now)) continue;
+          const address = `module.${name}.${inner}`;
+          // moved out of the module by a `moved {}` block that lands on a resource with the guard
+          const carried = added.some((m) => {
+            if (stripIndices(m.from) !== address) return false;
+            const target = resolveMovedTarget(repoRoot, dir, m.to);
+            const guard = target ? guardsOnDisk(target.dir, binary).get(target.leaf) : undefined;
+            return guard !== undefined && !guardWeakened(was, guard);
+          });
+          if (!carried) {
+            weakened.push(`${dir}: ${address} lost prevent_destroy with its module call`);
+          }
         }
       }
     }

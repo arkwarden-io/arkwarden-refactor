@@ -1,4 +1,5 @@
-import { parseBlocks, topLevelEntries } from "#app/scan/index";
+import { posix } from "node:path";
+import { maskNonCode, parseBlocks, parseModuleBlocks, topLevelEntries } from "#app/scan/index";
 
 /**
  * How a resource's `lifecycle { prevent_destroy }` reads: not set, literally on or off, or an
@@ -32,29 +33,22 @@ function wrapped(text: string): boolean {
 }
 
 /**
- * An expression with comments and whitespace outside string literals removed, and redundant
- * outer parentheses: two spellings of one expression compare equal, two expressions do not.
+ * An expression with whitespace outside string literals removed, and redundant outer
+ * parentheses: two spellings of one expression compare equal, two expressions do not. Comments
+ * are already blanked by the caller.
  */
 function normaliseExpression(raw: string): string {
   let out = "";
   let i = 0;
   while (i < raw.length) {
     const c = raw[i] as string;
-    const next = raw[i + 1];
     if (c === '"') {
       let j = i + 1;
       while (j < raw.length && raw[j] !== '"') j += raw[j] === "\\" ? 2 : 1;
       out += raw.slice(i, j + 1);
       i = j + 1;
-    } else if (c === "#" || (c === "/" && next === "/")) {
-      while (i < raw.length && raw[i] !== "\n") i++;
-    } else if (c === "/" && next === "*") {
-      const end = raw.indexOf("*/", i + 2);
-      i = end === -1 ? raw.length : end + 2;
-    } else if (/\s/.test(c)) {
-      i++;
     } else {
-      out += c;
+      if (!/\s/.test(c)) out += c;
       i++;
     }
   }
@@ -72,7 +66,8 @@ function classifyGuard(raw: string): GuardInfo {
 /** what a resource block says about `prevent_destroy`; null when it does not mention it */
 function guardOf(body: string): GuardInfo | null {
   let found: GuardInfo | null = null;
-  for (const entry of topLevelEntries(body)) {
+  // comments blanked first: the entry reader does not see a name that follows `/* … */` on its line
+  for (const entry of topLevelEntries(maskNonCode(body))) {
     if (entry.kind !== "block" || entry.name !== "lifecycle" || entry.value === null) continue;
     for (const inner of topLevelEntries(entry.value)) {
       if (inner.kind === "attr" && inner.name === "prevent_destroy" && inner.value !== null) {
@@ -85,6 +80,61 @@ function guardOf(body: string): GuardInfo | null {
 
 /** `override.tf`, `*_override.tf` and the OpenTofu and JSON spellings */
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
+
+/** OpenTofu reads `.tofu` files as well, and one stands in for the `.tf` file of the same name */
+export const BINARIES = ["terraform", "opentofu"] as const;
+export type Binary = (typeof BINARIES)[number];
+
+/** the files of one directory that `binary` loads */
+export function filesLoadedBy<F extends { path: string }>(
+  files: readonly F[],
+  binary: Binary,
+): F[] {
+  if (binary === "terraform") return files.filter((f) => !/\.tofu(?:\.json)?$/.test(f.path));
+  const paths = new Set(files.map((f) => f.path));
+  return files.filter(
+    (f) =>
+      !paths.has(f.path.replace(/\.tf(\.json)?$/, ".tofu$1")) || /\.tofu(?:\.json)?$/.test(f.path),
+  );
+}
+
+/**
+ * The local `module` calls of a directory: name to the directory called, from the repository root.
+ * A registry or git module, or a path out of the repository, cannot be read and is left out.
+ */
+export function localModuleCalls(
+  files: readonly { path: string; hcl: string }[],
+  dir: string,
+): Map<string, string> {
+  const calls = new Map<string, string>();
+  for (const f of files) {
+    for (const call of parseModuleBlocks(f.hcl)) {
+      if (call.kind !== "local") continue;
+      const target = posix.normalize(posix.join(dir, call.source)).replace(/\/$/, "");
+      if (target !== ".." && !target.startsWith("../")) calls.set(call.name, target);
+    }
+  }
+  return calls;
+}
+
+const MAX_MODULE_DEPTH = 5;
+
+/** The guards of a module and of the local modules it calls, addressed from inside it. */
+export function guardsOfModule(
+  read: (dir: string) => readonly { path: string; hcl: string }[],
+  dir: string,
+  depth = 0,
+): Map<string, GuardInfo> {
+  const files = read(dir);
+  const guards = guardsOfDir(files);
+  if (depth >= MAX_MODULE_DEPTH) return guards;
+  for (const [name, target] of localModuleCalls(files, dir)) {
+    for (const [address, info] of guardsOfModule(read, target, depth + 1)) {
+      guards.set(`module.${name}.${address}`, info);
+    }
+  }
+  return guards;
+}
 
 /**
  * The `prevent_destroy` of every resource a directory declares, as Terraform merges it: the base
@@ -118,13 +168,10 @@ export function guardsOfDir(
 }
 
 /**
- * Did the guard get weaker? Only a guard that was on (or conditional) can: it is weaker when it is
- * unset, off, conditional where it was on, or a different expression than before. Becoming
- * literally on is never weaker.
+ * Did the guard get weaker? Only a guard that was on (or conditional) can: it is weaker unless it
+ * reads as before or is now literally on.
  */
 export function guardWeakened(was: GuardInfo, now: GuardInfo): boolean {
   if (was.state === "none" || was.state === "off") return false;
-  if (now.state === "none" || now.state === "off") return true;
-  if (now.state === "on") return false;
-  return was.state === "on" || now.expr !== was.expr;
+  return now.state !== "on" && now.expr !== was.expr;
 }
