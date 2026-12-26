@@ -359,6 +359,17 @@ class Reader {
     return value;
   }
 
+  /** what `path` selects in a value that is not a plain reference, charged like a use of a name */
+  select(from: Val, path: string[], span: Span): Val {
+    const selected = this.pick(from, path, span);
+    const size = this.size(selected);
+    this.budget -= size;
+    if (this.budget < 0) throw new TooComplex(span.line);
+    const value = { ...selected, ...span };
+    this.sizes.set(value, size);
+    return value;
+  }
+
   /** the member or item `path` leads to, in each candidate where a name has several */
   private pick(from: Val, path: string[], span: Span): Val {
     let v = from;
@@ -781,6 +792,16 @@ class Parser {
     }
     let value = this.primary(depth);
     for (;;) {
+      const known = this.reader.follow && value.k !== "unknown";
+      const path = known ? this.path() : [];
+      if (path.length > 0) {
+        this.reader.emit(value, null, this.variable);
+        value = this.reader.select(value, path, {
+          line: value.line,
+          endLine: this.endLine(value.line),
+        });
+        continue;
+      }
       if (this.take(".")) this.i++;
       else if (this.take("[")) this.sequence("]", depth + 1);
       else return value;
@@ -1012,7 +1033,7 @@ function scenarios(
   files: { path: string; values: Definitions }[],
   asked: ReadonlySet<string>,
 ): { ways: { path: string; definitions: Definitions }[]; excess: string | null } {
-  const rank = (path: string) => (/(?:^|\/)terraform\.tfvars/.test(path) ? 0 : 1);
+  const rank = (path: string) => (/(?:^|\/)terraform\.tfvars(?:\.json)?$/.test(path) ? 0 : 1);
   const relevant = files.map(({ path, values }) => ({
     path,
     set: [...values].filter(([name]) => asked.has(name)),
@@ -1021,10 +1042,13 @@ function scenarios(
     .filter((f) => AUTO_TFVARS.test(f.path))
     .sort((a, b) => rank(a.path) - rank(b.path) || (a.path < b.path ? -1 : 1));
   const loaded = new Map(auto.flatMap((f) => f.set));
-  // the auto-loaded files alone, then each other file that sets something referred to
+  // the auto-loaded files together, then each of them on top (a value that a later one replaces is
+  // still in the repository), then each other file that sets something referred to
   const named = relevant.filter((f) => !AUTO_TFVARS.test(f.path) && f.set.length > 0);
   const first = auto.at(-1);
-  const all = first ? [{ path: first.path, set: [] }, ...named] : named;
+  const all = first
+    ? [{ path: first.path, set: [] }, ...auto.filter((f) => f.set.length > 0), ...named]
+    : named;
   // each value is spelled out once, however many ways hold it
   const ids = new WeakMap<Token[][], number>();
   const spellings = new Map<string, number>();

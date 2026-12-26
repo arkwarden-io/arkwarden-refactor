@@ -390,6 +390,24 @@ describe("secrets reached through an attribute or an index", () => {
   });
 });
 
+describe("secrets selected from a value that is not a plain reference", () => {
+  const object = `locals {\n  o = { a = "${HEAD}", l = ["${HEAD}", "${TAIL}"] }\n}\n`;
+  it.each([
+    ["a reference in parentheses", `${ref("(local.o).a")}${TAIL}`],
+    ["an index after parentheses", `${ref("(local.o.l)[0]")}${TAIL}`],
+    ["an object written in place", `${ref(`{ a = "${HEAD}" }.a`)}${TAIL}`],
+    ["a list written in place", `${ref(`["x", "${HEAD}"][1]`)}${TAIL}`],
+    ["a call's result", `${ref("concat(local.o.l, [])[0]")}${TAIL}`],
+  ])("reads %s", (_, value) => {
+    expect(rules({ "main.tf": `${object}x = "${value}"\n` })).toHaveLength(1);
+  });
+
+  it("lets through the member that is not part of a secret", () => {
+    const main = `locals {\n  o = { a = "${HEAD}", b = "ok" }\n}\nx = "${ref("(local.o).b")}${TAIL}"\n`;
+    expect(rules({ "main.tf": main })).toEqual([]);
+  });
+});
+
 describe("secrets completed from a variables file", () => {
   const vars = `variable "a" {}\nvariable "b" {\n  default = "dev"\n}\n`;
   const main = `${vars}x = "${ref("var.a")}${ref("var.b")}"\n`;
@@ -424,6 +442,21 @@ describe("secrets completed from a variables file", () => {
     const before = { "main.tf": main, "p.tfvars": `a = "${HEAD}"\n` };
     expect(scan({ ...before, "p.tfvars": values }, before)).toHaveLength(1);
     expect(scan(before, before)).toEqual([]);
+  });
+
+  it("loads terraform.tfvars.auto.tfvars after the files before it by name", () => {
+    const files = {
+      "main.tf": main,
+      "a.auto.tfvars": 'a = "x"\nb = "y"\n',
+      "prod.tfvars": `b = "${TAIL}"\n`,
+      "terraform.tfvars.auto.tfvars": `a = "${HEAD}"\n`,
+    };
+    expect(rules(files)).toHaveLength(1);
+  });
+
+  it("reads an auto-loaded file whose values a later one replaces", () => {
+    const files = { "main.tf": main, "a.auto.tfvars": values, "b.auto.tfvars": 'a = "x"\n' };
+    expect(rules(files)).toHaveLength(1);
   });
 
   it("does not join pieces from two environments", () => {
