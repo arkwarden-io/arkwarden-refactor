@@ -27,7 +27,7 @@ afterAll(() => {
 type Files = Record<string, string>;
 
 /** a repository holding `before` at the run's start and exactly `after` committed on top */
-function repo(before: Files, after: Files): ToolContext {
+function repo(before: Files, after: Files, link?: () => void): ToolContext {
   const dir = mkdtempSync(join(tmpdir(), "binary-views-"));
   dirs.push(dir);
   const git = (...args: string[]) =>
@@ -49,6 +49,13 @@ function repo(before: Files, after: Files): ToolContext {
   for (const path of Object.keys(before)) if (!(path in after)) rmSync(join(dir, path));
   commit(after);
   process.chdir(dir);
+  if (link) {
+    // the directory the deletions emptied gives way to a link
+    rmSync(join(dir, "modules/db"), { recursive: true, force: true });
+    mkdirSync(join(dir, "modules"), { recursive: true });
+    link();
+    commit({});
+  }
   return {
     payload: {},
     toolState: {
@@ -231,6 +238,70 @@ describe("a changed ignore_changes needs a human", () => {
     expect(guards({ "main.tf.json": json(["ami"]) }, { "main.tf.json": json([]) })).toEqual([
       reason("aws_db_instance.main removed ami"),
     ]);
+  });
+});
+
+describe("a module call whose source can no longer be read", () => {
+  const before = { "main.tf": CALL, "modules/db/main.tf": AMI };
+  const unchecked =
+    "lifecycle ignore_changes cannot be checked (.: module.db.aws_db_instance.main)";
+  const ignores = (before: Files, after: Files) =>
+    guards(before, after).filter((r) => r.includes("ignore_changes"));
+
+  it.each([
+    ["a registry module", "terraform-aws-modules/rds/aws"],
+    ["a git module", "git::https://example.com/db.git"],
+    ["a path out of the repository", "../elsewhere"],
+    ["a directory that is not there", "./modules/gone"],
+  ])("needs a human when it becomes %s", (_name, source) => {
+    const after = { ...before, "main.tf": call("db", source) };
+    expect(ignores(before, after)).toEqual([unchecked]);
+    // the guard is reported lost in the same case
+    const guarded = { "main.tf": CALL, "modules/db/main.tf": resource("main", GUARD) };
+    expect(guards(guarded, { ...guarded, "main.tf": call("db", source) })).toEqual([
+      "a lifecycle guard was removed (.: module.db.aws_db_instance.main lost prevent_destroy with its module call)",
+    ]);
+  });
+
+  it("needs a human when a nested call can no longer be read", () => {
+    const nested = {
+      "main.tf": CALL,
+      "modules/db/main.tf": call("inner", "../inner"),
+      "modules/inner/main.tf": AMI,
+      "modules/other/main.tf": call("inner", "terraform-aws-modules/rds/aws"),
+    };
+    expect(ignores(nested, { ...nested, "main.tf": call("db", "./modules/other") })).toEqual([
+      "lifecycle ignore_changes cannot be checked (.: module.db.module.inner.aws_db_instance.main)",
+    ]);
+  });
+
+  it.each([
+    ["the call is gone", ""],
+    ["the new module does not declare the resource", call("db", "./modules/bare")],
+  ])("says nothing about ignore_changes when %s", (_name, main) => {
+    const files = { ...before, "modules/bare/main.tf": "" };
+    expect(ignores(files, { ...files, "main.tf": main })).toEqual([]);
+  });
+
+  it("says nothing for a resource that ignored nothing", () => {
+    const plain = { "main.tf": CALL, ...MODULE };
+    expect(ignores(plain, { ...plain, "main.tf": call("db", "a/b/c") })).toEqual([]);
+  });
+
+  it("names a file of the called module that cannot be read", () => {
+    const files = { ...before, "modules/new/main.tf": AMI, "modules/new/x.tf.json": "{" };
+    const after = { ...files, "main.tf": call("db", "./modules/new") };
+    expect(guards(files, after).join("\n")).toMatch(/modules\/new\/x\.tf\.json could not be read/);
+  });
+
+  it("needs a human when the module directory becomes a symlink", () => {
+    const ctx = repo(before, { "main.tf": CALL, "real/main.tf": AMI }, () =>
+      symlinkSync("../real", "modules/db"),
+    );
+    noteWeakenedLifecycleGuards(ctx);
+    expect(scanSessionOf(ctx.toolState).escalation?.guards).toContain(
+      "lifecycle ignore_changes cannot be checked (modules/db: aws_db_instance.main)",
+    );
   });
 });
 

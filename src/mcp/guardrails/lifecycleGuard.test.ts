@@ -141,6 +141,16 @@ describe("what ignore_changes changed", () => {
     expect(ignoreChange(ignoreOf(ignoring("[tags]")), merged)).toBeNull();
   });
 
+  // as `module_merge.go` does: `all` is never unset, and an empty list replaces nothing
+  it.each([
+    ["all under an override's list", "all", "[tags]", "all"],
+    ["a list under an empty override", "[tags]", "[]", "[tags]"],
+    ["a list under an override's all", "[tags]", "all", "all"],
+  ])("keeps %s", (_name, base, override, effective) => {
+    const merged = ignoreOf(ignoring(base), ["override.tf", ignoring(override)]);
+    expect(ignoreChange(ignoreOf(ignoring(effective)), merged)).toBeNull();
+  });
+
   it("keeps the base list when an override does not mention it", () => {
     const merged = ignoreOf(ignoring("[ami]"), ["override.tf", guarded("true")]);
     expect(merged.attrs).toEqual(["ami"]);

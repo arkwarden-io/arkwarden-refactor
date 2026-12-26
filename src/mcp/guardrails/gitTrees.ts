@@ -55,6 +55,8 @@ const literal = (path: string) => `:(literal)${path}`;
  * a file that cannot be turned into HCL, and a changed path that exists at `ref` but did not show
  * up in its directory's listing. The caller refuses or escalates on `unreadable`.
  *
+ * `strict` reports every file that cannot be read, changed or not.
+ *
  * `includeIgnored` also returns the files both binaries skip: they declare nothing, but whoever
  * can read the repository can read them. `includeVariables` also returns the `.tfvars` files, as
  * they are written.
@@ -67,7 +69,8 @@ export function readTerraformDirs(
     raw = false,
     includeIgnored = false,
     includeVariables = false,
-  }: { raw?: boolean; includeIgnored?: boolean; includeVariables?: boolean } = {},
+    strict = false,
+  }: { raw?: boolean; includeIgnored?: boolean; includeVariables?: boolean; strict?: boolean } = {},
 ): { dirs: Map<string, TerraformFile[]>; unreadable: string[] } {
   const isTerraform = includeIgnored ? (path: string) => TERRAFORM_FILE.test(path) : isLoaded;
   const isWanted = (path: string) =>
@@ -102,7 +105,7 @@ export function readTerraformDirs(
     const paths: string[] = [];
     for (const e of listing) {
       if (e.type === "blob" && REGULAR_FILE_MODES.has(e.mode)) paths.push(e.path);
-      else if (changed.has(e.path)) unreadable.push(e.path);
+      else if (strict || changed.has(e.path)) unreadable.push(e.path);
     }
     if (paths.length === 0) continue;
     const files: TerraformFile[] = [];
@@ -110,7 +113,7 @@ export function readTerraformDirs(
       if (text === null) continue;
       const hcl = !raw && isTfJsonPath(path) && text.trim() !== "" ? tfJsonToHcl(text) : text;
       if (hcl === null) {
-        if (changed.has(path)) unreadable.push(path);
+        if (strict || changed.has(path)) unreadable.push(path);
         continue;
       }
       files.push({ path, hcl });

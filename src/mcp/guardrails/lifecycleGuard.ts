@@ -187,6 +187,15 @@ export function localModuleCalls(
   return calls;
 }
 
+/**
+ * As Terraform and OpenTofu merge an override (`module_merge.go`): `all` is never unset, and only
+ * an override that lists something replaces the list.
+ */
+function mergeIgnores(base: IgnoreInfo, over: IgnoreInfo): IgnoreInfo {
+  const list = over.attrs.length > 0 || over.expr !== "" ? over : base;
+  return { all: base.all || over.all, attrs: list.attrs, expr: list.expr };
+}
+
 const MAX_MODULE_DEPTH = 5;
 
 type ReadDir = (dir: string) => readonly { path: string; hcl: string }[];
@@ -209,6 +218,30 @@ function ofModule<T>(
   return found;
 }
 
+/**
+ * The module calls, at or below `dir`, that cannot be followed: a registry or git source, a path
+ * out of the repository or a directory with no configuration. Each is the address prefix of what
+ * it would declare (`""` for `dir` itself).
+ */
+export function unreadModules(read: ReadDir, dir: string, depth = 0): string[] {
+  const files = read(dir);
+  if (files.length === 0) return [""];
+  if (depth >= MAX_MODULE_DEPTH) return [];
+  const calls = localModuleCalls(files, dir);
+  return [...moduleNames(files)].flatMap((name) => {
+    const target = calls.get(name);
+    const below = target === undefined ? [""] : unreadModules(read, target, depth + 1);
+    return below.map((prefix) => `module.${name}.${prefix}`);
+  });
+}
+
+/** every `module` call a directory declares, readable or not */
+export function moduleNames(files: readonly { hcl: string }[]): Set<string> {
+  return new Set(
+    files.flatMap((f) => parseBlocks(f.hcl, ["module"]).flatMap((b) => b.labels.slice(0, 1))),
+  );
+}
+
 /** The guards of a module and of the local modules it calls, addressed from inside it. */
 export function guardsOfModule(read: ReadDir, dir: string): Map<string, GuardInfo> {
   return ofModule(guardsOfDir, read, dir);
@@ -221,13 +254,14 @@ export function ignoresOfModule(read: ReadDir, dir: string): Map<string, IgnoreI
 
 /**
  * One `lifecycle` setting of every resource a directory declares, as Terraform merges it: the
- * base files first, then each override file in name order. An override replaces the setting only
- * when it mentions it; one that does not leaves what the base says untouched.
+ * base files first, then each override file in name order. An override changes the setting only
+ * when it mentions it (`merge` says how); one that does not leaves what the base says untouched.
  */
 function settingsOfDir<T>(
   files: readonly { path: string; hcl: string }[],
   settingOf: (body: string) => T | null,
   unset: T,
+  merge: (base: T, over: T) => T = (_base, over) => over,
 ): Map<string, T> {
   const settings = new Map<string, T>();
   const addressOf = (labels: string[]) =>
@@ -246,7 +280,8 @@ function settingsOfDir<T>(
     for (const block of parseBlocks(f.hcl, ["resource"])) {
       const address = addressOf(block.labels);
       const info = settingOf(block.body);
-      if (address && info !== null && settings.has(address)) settings.set(address, info);
+      const base = address ? settings.get(address) : undefined;
+      if (address && info !== null && base !== undefined) settings.set(address, merge(base, info));
     }
   }
   return settings;
@@ -263,7 +298,7 @@ export function guardsOfDir(
 export function ignoresOfDir(
   files: readonly { path: string; hcl: string }[],
 ): Map<string, IgnoreInfo> {
-  return settingsOfDir(files, ignoreOf, NO_IGNORE);
+  return settingsOfDir(files, ignoreOf, NO_IGNORE, mergeIgnores);
 }
 
 /**
