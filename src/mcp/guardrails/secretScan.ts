@@ -1,9 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { resolveEnv } from "@arkwarden/core/secrets";
-import { readHclValues, SECRET_VALUE_PATTERNS } from "#app/mcp/guardrails/hclValues";
+import { readTerraformDirs, type TerraformFile } from "#app/mcp/guardrails/gitTrees";
+import {
+  readHclDirectory,
+  readHclValues,
+  SECRET_VALUE_PATTERNS,
+} from "#app/mcp/guardrails/hclValues";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
 import { resolveToolSelection } from "#app/scan/index";
 import { log } from "#app/utils/cli";
@@ -438,6 +443,83 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
   return hits;
 }
 
+/** Terraform directories by path, each with all its files */
+type Dirs = ReadonlyMap<string, readonly TerraformFile[]>;
+
+// rules that match only a fixed header, which every key of the kind shares
+const HEADER_ONLY_RULES = new Set(["pem-private-key", "private-key-pem-block"]);
+
+/** the text after a header, up to the next `-----`, through any holes; blanks do not count */
+function bodyAfter(runs: string[], run: number, from: number): string {
+  let body = "";
+  for (let i = run; i < runs.length; i++) {
+    const text = runs[i] as string;
+    const start = i === run ? from : 0;
+    const end = text.indexOf("-----", start);
+    body += text.slice(start, end === -1 ? undefined : end);
+    if (end !== -1) break;
+  }
+  return body.replace(/\s+/g, "");
+}
+
+/** every secret the directories spell, told apart by directory and whole text */
+function spelledSecrets(dirs: Dirs, follow: boolean) {
+  const found = new Map<string, SecretHit>();
+  const gaveUp: SecretHit[] = [];
+  for (const [dir, files] of dirs) {
+    const read = readHclDirectory(
+      files.map((f) => ({ path: f.path, text: f.hcl })),
+      { follow },
+    );
+    for (const { path, values, gaveUpAt } of read) {
+      if (gaveUpAt !== null) {
+        gaveUp.push({ file: path, line: gaveUpAt, rule: "hcl-too-complex-to-scan" });
+      }
+      for (const value of values) {
+        for (const [rule, re] of SECRET_VALUE_PATTERNS) {
+          for (const [i, run] of value.runs.entries()) {
+            for (const match of run.matchAll(new RegExp(re.source, "g"))) {
+              const body = HEADER_ONLY_RULES.has(rule)
+                ? bodyAfter(value.runs, i, match.index + match[0].length)
+                : "";
+              const id = JSON.stringify([dir, match[0], body]);
+              if (!found.has(id)) found.set(id, { file: path, line: value.line, rule });
+            }
+          }
+        }
+      }
+    }
+  }
+  return { found, gaveUp };
+}
+
+/**
+ * A secret split over `locals` or variable defaults and put together by reference, in any files of
+ * one directory. Reported when a directory spells it after the change and did not before; one
+ * written whole is left to `scanDiffForSecrets`. Only the secret shapes are judged: by name alone,
+ * a value built from references (`"${var.env}-token"`) is too often no secret.
+ */
+export function scanReferencedSecrets(before: Dirs, after: Dirs): SecretHit[] {
+  const { found, gaveUp } = spelledSecrets(after, true);
+  const old = spelledSecrets(before, true).found;
+  const whole = spelledSecrets(after, false).found;
+  const hits = [...found].filter(([id]) => !old.has(id) && !whole.has(id));
+  return [...hits.map(([, hit]) => hit), ...gaveUp];
+}
+
+/** `scanReferencedSecrets` on the directories of the Terraform files changed since `base` */
+function scanChangedDirs(base: string): SecretHit[] {
+  const changed = gitExec(["diff", "--name-only", "--no-renames", "-z", base, "HEAD"], {
+    log: false,
+  })
+    .split("\0")
+    .filter((path) => /\.(?:tf|tofu)(?:\.json)?$/.test(path));
+  const dirs = [...new Set(changed.map((path) => posix.dirname(path)))];
+  if (dirs.length === 0) return [];
+  const read = (ref: string) => readTerraformDirs(ref, dirs, new Set(), { raw: true }).dirs;
+  return scanReferencedSecrets(read(base), read("HEAD"));
+}
+
 // the right side of `KEY=value` or `key: value` in a heredoc: one token, or a quoted string
 function isBodyValue(raw: string): boolean {
   const value = raw.trim();
@@ -634,6 +716,12 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
     log: false,
   });
   const hits = scanDiffForSecrets(diff);
+  for (const hit of scanChangedDirs(base)) {
+    // a file the line scan already gave up on is not listed twice
+    if (!hits.some((h) => h.file === hit.file && h.rule === hit.rule && h.line === hit.line)) {
+      hits.push(hit);
+    }
+  }
 
   // optional deeper engine — merged on top of the built-in baseline. Opted in
   // via the `gitleaks` input OR by naming "gitleaks" in the unified tools_enabled
