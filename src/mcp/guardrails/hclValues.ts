@@ -3,13 +3,16 @@
  * `join()` / `format()` / `concat()` or a heredoc is seen as one value. Only literals are folded,
  * through a short list of pure functions; any other function is a hole. So is a reference, except
  * that `readHclDirectory` can follow `local.x` and `var.x` (its default, or its value in a
- * `.tfvars` file) within one directory, with attributes, literal indexes and splats of either.
+ * `.tfvars` file) within one directory, with attributes, literal indexes and splats of either, and
+ * `readHclModules` carries them through the arguments and outputs of local `module` calls.
  *
  * Written here rather than on `@cdktf/hcl2json`: that parser is asynchronous, keeps expressions as
  * source text, gives no line numbers and rejects a file it cannot parse whole. This reader is
  * synchronous and lenient, and the line-by-line pattern scan runs beside it whatever it makes of
  * the text. It works in time linear in the input, with caps on nesting and on folded text.
  */
+
+import { posix } from "node:path";
 
 /** the secret shapes, matched on a diff line and on every folded value */
 export const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
@@ -46,12 +49,16 @@ const MAX_DEPTH = 64;
 const MAX_VALUE = 1 << 20;
 /** how many locals or variables may be followed one inside another */
 const MAX_CHAIN = 32;
+/** the same, through a module and the modules it calls */
+const MAX_TREE_CHAIN = 4 * MAX_CHAIN;
 /** what each followed value costs beside its text, so that a list of many cannot fill memory */
 const NODE_COST = 64;
 /** how many ways one value may be spelled by names that are defined more than once */
 const MAX_CANDIDATES = 64;
+/** what reading one token of a module costs the budget, each time it is read again */
+const TOKEN_COST = 8;
 /** `[*]` or `.*` in a path, spelled so that no attribute or key is taken for it */
-const SPLAT = "\\0*";
+const SPLAT = "\0*";
 
 class TooComplex extends Error {
   readonly line: number;
@@ -278,8 +285,16 @@ const SAME: Record<string, (s: string) => string> = {
 const folds = (name: string) =>
   Object.hasOwn(SAME, name) || ["concat", "flatten", "join", "format"].includes(name);
 
+/** names whose value comes from another module: a passed `var.x`, a `module.x.y` output */
+interface Outside {
+  has(name: string): boolean;
+  get(name: string, span: Span): Val;
+}
+
 class Reader {
-  budget: number;
+  /** shared between the readers of one module tree, with how many names are being followed */
+  pool: { left: number; chain: number };
+  outside: Outside | null = null;
   readonly limit: number;
   readonly values: HclValue[];
   /** every definition of each `local.x` and `var.x`, filled as blocks and JSON are read */
@@ -299,7 +314,15 @@ class Reader {
   constructor(values: HclValue[], length: number) {
     this.values = values;
     this.limit = 8 * MAX_VALUE + 4 * length;
-    this.budget = this.limit;
+    this.pool = { left: this.limit, chain: 0 };
+  }
+
+  get budget(): number {
+    return this.pool.left;
+  }
+
+  set budget(left: number) {
+    this.pool.left = left;
   }
 
   private size(v: Val): number {
@@ -322,8 +345,9 @@ class Reader {
   resolve(name: string, span: Span, path: string[] = []): Val {
     const unknown: Val = { k: "unknown", line: span.line, endLine: span.endLine };
     this.asked.add(name);
+    const outside = this.follow && this.outside?.has(name) ? this.outside : null;
     const candidates = this.follow ? this.definitions.get(name) : undefined;
-    if (!candidates) return unknown;
+    if (!candidates && !outside) return unknown;
     if (this.resolving.has(name)) {
       // Terraform rejects a cycle, unless another definition of one of its names breaks it: a value
       // read with the cycle cut would then be kept without what it really spells
@@ -334,20 +358,26 @@ class Reader {
     }
     let known = this.resolved.get(name);
     if (!known) {
-      if (this.resolving.size >= MAX_CHAIN) throw new TooComplex(span.line);
+      if (this.resolving.size >= MAX_CHAIN || this.pool.chain >= MAX_TREE_CHAIN) {
+        throw new TooComplex(span.line);
+      }
+      this.pool.chain++;
       this.resolving.add(name);
       const emitted = this.values.length;
       let value: Val;
       try {
         // every candidate, so that no other definition can mask the one Terraform takes
-        value = this.any(
-          candidates.map((tokens) => this.parse(tokens, null, 1) ?? unknown),
-          span,
-        );
+        value = outside
+          ? outside.get(name, span)
+          : this.any(
+              (candidates ?? []).map((tokens) => this.parse(tokens, null, 1) ?? unknown),
+              span,
+            );
       } finally {
         // what the definition spells is reported where it is written, not once more here
         this.values.length = emitted;
         this.resolving.delete(name);
+        this.pool.chain--;
       }
       known = { value, size: this.size(value) };
       this.resolved.set(name, known);
@@ -422,7 +452,7 @@ class Reader {
   }
 
   /** one of `vals`, the same text counted once */
-  private any(vals: Val[], span: Span): Val {
+  any(vals: Val[], span: Span): Val {
     const texts = new Set<string>();
     const items = vals
       .flatMap((v) => (v.k === "any" ? v.items : [v]))
@@ -658,8 +688,8 @@ class Reader {
 class Parser {
   private i = 0;
   private variable: string | null = null;
-  /** the top-level `locals` or `variable` block being read, whose attributes define names */
-  private defining: { type: "locals" | "variable" | "tfvars"; depth: number } | null = null;
+  /** the top-level block being read, whose attributes define names */
+  private defining: { type: string; label: string; depth: number } | null = null;
 
   private readonly reader: Reader;
   private readonly tokens: Token[];
@@ -671,7 +701,7 @@ class Parser {
 
   /** the top-level assignments of a `.tfvars` file, each a value for a variable */
   variables(): void {
-    this.defining = { type: "tfvars", depth: 0 };
+    this.defining = { type: "tfvars", label: "", depth: 0 };
     this.all(null, 0);
   }
 
@@ -737,7 +767,10 @@ class Parser {
     let name: string | null = null;
     if (this.defining.type === "locals") name = `local.${key}`;
     else if (this.defining.type === "tfvars") name = `var.${key}`;
-    else if (key === "default" && this.variable !== null) name = `var.${this.variable}`;
+    else if (this.defining.type === "module") name = `argument.${this.defining.label}.${key}`;
+    else if (this.defining.type === "output") {
+      if (key === "value") name = `output.${this.defining.label}`;
+    } else if (key === "default" && this.variable !== null) name = `var.${this.variable}`;
     if (name) this.reader.define(name, this.tokens.slice(from, this.i));
   }
 
@@ -761,8 +794,10 @@ class Parser {
     }
     this.i += j + 1;
     const enclosing = this.defining;
-    if (depth === 0 && (type === "locals" || type === "variable")) {
-      this.defining = { type, depth: depth + 1 };
+    if (depth === 0 && ["locals", "variable", "module", "output"].includes(type)) {
+      let name = label?.t === "id" ? label.v : "";
+      if (label?.t === "str") name = label.parts.map((p) => ("lit" in p ? p.lit : "")).join("");
+      this.defining = { type, label: name, depth: depth + 1 };
     }
     this.sequence("}", depth + 1);
     this.defining = enclosing;
@@ -875,6 +910,8 @@ class Parser {
     if (token.t === "id") {
       this.i++;
       if (!this.take("(")) {
+        const output = this.moduleOutput(token.v);
+        if (output) return output;
         const name = this.tokens[this.i + 1];
         if (
           (token.v !== "local" && token.v !== "var") ||
@@ -915,6 +952,18 @@ class Parser {
       if (!loop) return { k: "map", entries, line, endLine: this.endLine(line) };
     }
     return unknown();
+  }
+
+  /** `module.x.y`, after `module`, where the reader can follow it */
+  private moduleOutput(word: string): Val | null {
+    const [call, output] = [this.tokens[this.i + 1], this.tokens[this.i + 3]];
+    if (word !== "module" || !this.reader.outside || this.punct() !== ".") return null;
+    if (call?.t !== "id" || this.punct(2) !== "." || output?.t !== "id") return null;
+    const line = this.tokens[this.i - 1]?.line ?? 0;
+    this.i += 4;
+    const path = this.path();
+    const span = { line, endLine: this.endLine(line) };
+    return this.reader.resolve(`module.${call.v}.${output.v}`, span, path);
   }
 
   /** the `.name`, `.0`, `[0]` and `["name"]` after a reference, up to one that is not literal */
@@ -1010,7 +1059,12 @@ function jsonDefinitions(tokens: Token[], reader: Reader): void {
   for (const [block, body] of jsonNode(tokens, 0, 0).members ?? []) {
     for (const [name, value] of body.members ?? []) {
       if (block === "locals") define(`local.${name}`, value);
-      else if (block === "variable") {
+      else if (block === "module" || block === "output") {
+        for (const [key, v] of value.members ?? []) {
+          if (block === "module") define(`argument.${name}.${key}`, v);
+          else if (key === "value") define(`output.${name}`, v);
+        }
+      } else if (block === "variable") {
         for (const [key, v] of value.members ?? []) {
           if (key === "default") define(`var.${name}`, v);
         }
@@ -1019,6 +1073,7 @@ function jsonDefinitions(tokens: Token[], reader: Reader): void {
   }
 }
 
+const START: Span = { line: 1, endLine: 1 };
 const TFVARS = /\.tfvars(?:\.json)?$/;
 const AUTO_TFVARS = /(?:^|\/)(?:terraform\.tfvars(?:\.json)?|[^/]*\.auto\.tfvars(?:\.json)?)$/;
 
@@ -1098,18 +1153,12 @@ function scenarios(
   return { ways, excess: null };
 }
 
-/**
- * The values each file of one directory spells, as `readHclValues` does, and with `follow` also
- * through `local.x` and `var.x` defaults defined in any of its files. A name defined more than
- * once (an override file, `.tofu` beside `.tf`) is read with each of its definitions.
- *
- * `.tfvars` files are read for their values. With `follow`, the directory is read again under
- * each of them, and what that adds is only what holds a secret shape.
- */
-export function readHclDirectory(
-  files: readonly { path: string; text: string }[],
-  { follow }: { follow: boolean },
-): (HclRead & { path: string })[] {
+type HclFile = { path: string; text: string };
+
+const isSecretShaped = (v: HclValue) =>
+  v.runs.some((run) => SECRET_VALUE_PATTERNS.some(([, re]) => re.test(run)));
+
+function loadDirectory(files: readonly HclFile[]) {
   const length = files.reduce((sum, f) => sum + f.text.length, 0);
   const reader = new Reader([], length);
   const gaveUp = new Map<string, number>();
@@ -1158,6 +1207,22 @@ export function readHclDirectory(
     const distinct = new Map(values.map((v) => [JSON.stringify(v, lineless), v]));
     reader.definitions.set(name, [...distinct.values()]);
   }
+  return { length, reader, parsed, variables, own, gaveUp, attempt };
+}
+
+/**
+ * The values each file of one directory spells, as `readHclValues` does, and with `follow` also
+ * through `local.x` and `var.x` defaults defined in any of its files. A name defined more than
+ * once (an override file, `.tofu` beside `.tf`) is read with each of its definitions.
+ *
+ * `.tfvars` files are read for their values. With `follow`, the directory is read again under
+ * each of them, and what that adds is only what holds a secret shape.
+ */
+export function readHclDirectory(
+  files: readonly HclFile[],
+  { follow }: { follow: boolean },
+): (HclRead & { path: string })[] {
+  const { length, reader, parsed, variables, own, gaveUp, attempt } = loadDirectory(files);
   reader.follow = follow;
   const reads = parsed.map(({ path, tokens }) => {
     const from = reader.values.length;
@@ -1179,9 +1244,7 @@ export function readHclDirectory(
     for (const { path, tokens } of parsed) {
       const from = again.values.length;
       attempt(path, () => again.parse(tokens, null, 0));
-      const values = again.values
-        .splice(from)
-        .filter((v) => v.runs.some((run) => SECRET_VALUE_PATTERNS.some(([, re]) => re.test(run))));
+      const values = again.values.splice(from).filter(isSecretShaped);
       own.push({ path, values, gaveUpAt: null });
     }
     budget -= given - again.budget;
@@ -1192,4 +1255,153 @@ export function readHclDirectory(
     }
   }
   return [...reads, ...own];
+}
+
+/** `v` written out, to tell one set of arguments from another; charged, as values share members */
+function spell(v: Val, reader: Reader, line: number): string {
+  reader.budget -= NODE_COST;
+  if (reader.budget < 0) throw new TooComplex(line);
+  if (v.k === "unknown") return "?";
+  if (v.k === "str") {
+    const text = JSON.stringify([v.directive, v.runs]);
+    reader.budget -= text.length;
+    return text;
+  }
+  if (v.k === "map") {
+    const members = [...v.entries].map(
+      ([k, m]) => `${JSON.stringify(k)}:${spell(m, reader, line)}`,
+    );
+    return `{${members.join()}}`;
+  }
+  return `${v.k}[${v.items.map((item) => spell(item, reader, line)).join()}]`;
+}
+
+/** one call of a module: what it reads with its caller's arguments, and the calls it makes */
+interface Instance {
+  dir: string;
+  reader: Reader;
+  /** the directories from the root caller down to this one */
+  above: readonly string[];
+  children: Map<string, Instance>;
+}
+
+/**
+ * The secret shapes spelled once values are carried through local `module` calls: arguments, read
+ * in the caller's scope, into the called module's `var.x`, and its outputs back as `module.x.y`.
+ * `calls` says which directories each directory's calls can lead to, `maxDepth` how many calls
+ * deep to go. Each call is read by itself, under each way of loading the root caller's variables
+ * files, so pieces of two calls or two environments are never put together. One budget covers it.
+ */
+export function readHclModules(
+  dirs: ReadonlyMap<string, readonly HclFile[]>,
+  calls: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>,
+  maxDepth: number,
+): (HclRead & { path: string; dir: string })[] {
+  const loaded = new Map([...dirs].map(([dir, files]) => [dir, loadDirectory(files)]));
+  // a directory too complex to read by itself is refused as that already
+  if ([...loaded.values()].some((d) => d.gaveUp.size > 0)) return [];
+  const length = [...loaded.values()].reduce((sum, d) => sum + d.length, 0);
+  const pool = { left: 4 * new Reader([], length).limit, chain: 0 };
+  const found: (HclRead & { path: string; dir: string })[] = [];
+  const visited = new Set<string>();
+  let at = "";
+
+  const instance = (
+    dir: string,
+    definitions: Definitions,
+    above: readonly string[],
+    passed: { from: Reader; names: ReadonlyMap<string, string> } | null,
+  ): Instance => {
+    const reader = new Reader([], length);
+    reader.follow = true;
+    reader.pool = pool;
+    for (const [name, values] of definitions) reader.definitions.set(name, values);
+    const made: Instance = { dir, reader, above, children: new Map() };
+    reader.outside = {
+      has: (name) => {
+        if (passed?.names.has(name)) return true;
+        const [type, call] = name.split(".");
+        return type === "module" && (calls.get(dir)?.has(call as string) ?? false);
+      },
+      get: (name, span) => {
+        const argument = passed?.names.get(name);
+        if (passed && argument) return passed.from.resolve(argument, span);
+        const [, call, output] = name.split(".") as [string, string, string];
+        const outputs = childrenOf(made, call).map((c) =>
+          c.reader.resolve(`output.${output}`, span),
+        );
+        return reader.any(outputs, span);
+      },
+    };
+    return made;
+  };
+
+  const childrenOf = (parent: Instance, call: string): Instance[] =>
+    [...(calls.get(parent.dir)?.get(call) ?? [])].flatMap((target) => {
+      const module = loaded.get(target);
+      const above = [...parent.above, parent.dir];
+      if (!module || above.length > maxDepth || above.includes(target)) return [];
+      const key = `${call}\0${target}`;
+      let child = parent.children.get(key);
+      if (!child) {
+        const names = new Map<string, string>();
+        const prefix = `argument.${call}.`;
+        for (const [name, values] of parent.reader.definitions) {
+          // `x = null` passes nothing, so the default stands
+          const none = values.every((v) => v.length === 1 && v[0]?.t === "id" && v[0].v === "null");
+          if (name.startsWith(prefix) && !none) names.set(`var.${name.slice(prefix.length)}`, name);
+        }
+        const passed = { from: parent.reader, names };
+        child = instance(target, module.reader.definitions, above, passed);
+        parent.children.set(key, child);
+      }
+      return [child];
+    });
+
+  const visit = (here: Instance): void => {
+    for (const { path, tokens } of loaded.get(here.dir)?.parsed ?? []) {
+      at = path;
+      pool.left -= tokens.length * TOKEN_COST;
+      if (pool.left < 0) throw new TooComplex(tokens[0]?.line ?? 1);
+      here.reader.parse(tokens, null, 0);
+      const values = here.reader.values.splice(0).filter(isSecretShaped);
+      if (values.length > 0) found.push({ dir: here.dir, path, values, gaveUpAt: null });
+    }
+    for (const call of calls.get(here.dir)?.keys() ?? []) {
+      for (const child of childrenOf(here, call)) {
+        // the same module given the same arguments spells the same, whoever calls it
+        const given = [...child.reader.definitions.keys(), ...passedNames(here, call)]
+          .filter((name) => name.startsWith("var.") && child.reader.outside?.has(name))
+          .sort()
+          .map((name) => `${name}=${spell(child.reader.resolve(name, START), child.reader, 1)}`);
+        const key = JSON.stringify([child.dir, child.above.length, [...new Set(given)]]);
+        if (visited.has(key)) continue;
+        visited.add(key);
+        visit(child);
+      }
+    }
+  };
+
+  const passedNames = (parent: Instance, call: string) =>
+    [...parent.reader.definitions.keys()]
+      .filter((name) => name.startsWith(`argument.${call}.`))
+      .map((name) => `var.${name.slice(`argument.${call}.`.length)}`);
+
+  try {
+    for (const [dir, { reader, variables }] of loaded) {
+      if (!calls.has(dir)) continue;
+      const first = instance(dir, reader.definitions, [], null);
+      visit(first);
+      const asked = first.reader.asked;
+      for (const way of scenarios(reader.definitions, variables, asked).ways) {
+        visit(instance(dir, way.definitions, [], null));
+      }
+    }
+  } catch (error) {
+    // a RangeError is the stack running out on a chain of deeply nested expressions
+    if (!(error instanceof TooComplex || error instanceof RangeError)) throw error;
+    const line = error instanceof TooComplex ? error.line : 1;
+    found.push({ dir: posix.dirname(at), path: at, values: [], gaveUpAt: line });
+  }
+  return found;
 }

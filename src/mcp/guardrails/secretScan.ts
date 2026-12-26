@@ -3,13 +3,25 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { errorMessage } from "@arkwarden/core/errors";
 import { resolveEnv } from "@arkwarden/core/secrets";
-import { readTerraformDirs, type TerraformFile } from "#app/mcp/guardrails/gitTrees";
+import {
+  isIgnoredByTerraform,
+  readTerraformDirs,
+  type TerraformFile,
+} from "#app/mcp/guardrails/gitTrees";
 import {
   readHclDirectory,
+  readHclModules,
   readHclValues,
   SECRET_VALUE_PATTERNS,
 } from "#app/mcp/guardrails/hclValues";
+import {
+  BINARIES,
+  filesLoadedBy,
+  localModuleCalls,
+  MAX_MODULE_DEPTH,
+} from "#app/mcp/guardrails/lifecycleGuard";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
+import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { resolveToolSelection } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
@@ -462,67 +474,157 @@ function bodyAfter(runs: string[], run: number, from: number): string {
   return body.replace(/\s+/g, "");
 }
 
+/** which directories each directory's local `module` calls can lead to, under either binary */
+function moduleCalls(dirs: Dirs) {
+  const calls = new Map<string, Map<string, Set<string>>>();
+  for (const [dir, files] of dirs) {
+    const readable = files.flatMap(({ path, hcl }) => {
+      if (isIgnoredByTerraform(path) || !/\.(?:tf|tofu)(?:\.json)?$/.test(path)) return [];
+      const text = isTfJsonPath(path) ? tfJsonToHcl(hcl) : hcl;
+      return text === null ? [] : [{ path, hcl: text }];
+    });
+    const own = new Map<string, Set<string>>();
+    for (const binary of BINARIES) {
+      for (const [name, target] of localModuleCalls(filesLoadedBy(readable, binary), dir)) {
+        own.set(name, (own.get(name) ?? new Set()).add(target));
+      }
+    }
+    if (own.size > 0) calls.set(dir, own);
+  }
+  return calls;
+}
+
 /** every secret the directories spell, told apart by directory and whole text */
 function spelledSecrets(dirs: Dirs, follow: boolean) {
   const found = new Map<string, SecretHit>();
   const gaveUp: SecretHit[] = [];
-  for (const [dir, files] of dirs) {
-    const read = readHclDirectory(
-      files.map((f) => ({ path: f.path, text: f.hcl })),
-      { follow },
-    );
-    for (const { path, values, gaveUpAt } of read) {
-      if (gaveUpAt !== null) {
-        gaveUp.push({ file: path, line: gaveUpAt, rule: "hcl-too-complex-to-scan" });
-      }
-      for (const value of values) {
-        for (const [rule, re] of SECRET_VALUE_PATTERNS) {
-          for (const [i, run] of value.runs.entries()) {
-            for (const match of run.matchAll(new RegExp(re.source, "g"))) {
-              const body = HEADER_ONLY_RULES.has(rule)
-                ? bodyAfter(value.runs, i, match.index + match[0].length)
-                : "";
-              const id = JSON.stringify([dir, match[0], body]);
-              if (!found.has(id)) found.set(id, { file: path, line: value.line, rule });
-            }
+  const asText = new Map(
+    [...dirs].map(([dir, files]) => [dir, files.map((f) => ({ path: f.path, text: f.hcl }))]),
+  );
+  const reads = [...asText].flatMap(([dir, files]) =>
+    readHclDirectory(files, { follow }).map((read) => ({ ...read, dir })),
+  );
+  const calls = follow ? moduleCalls(dirs) : new Map();
+  if (calls.size > 0) reads.push(...readHclModules(asText, calls, MAX_MODULE_DEPTH));
+  for (const { dir, path, values, gaveUpAt } of reads) {
+    if (gaveUpAt !== null) {
+      gaveUp.push({ file: path, line: gaveUpAt, rule: "hcl-too-complex-to-scan" });
+    }
+    for (const value of values) {
+      for (const [rule, re] of SECRET_VALUE_PATTERNS) {
+        for (const [i, run] of value.runs.entries()) {
+          for (const match of run.matchAll(new RegExp(re.source, "g"))) {
+            const body = HEADER_ONLY_RULES.has(rule)
+              ? bodyAfter(value.runs, i, match.index + match[0].length)
+              : "";
+            const id = JSON.stringify([dir, match[0], body]);
+            if (!found.has(id)) found.set(id, { file: path, line: value.line, rule });
           }
         }
       }
     }
   }
-  return { found, gaveUp };
+  return { found, gaveUp, calls };
 }
 
 /**
  * A secret split over `locals`, variable defaults or `.tfvars` values, or their attributes and
- * items, and put together by reference, in any files of one directory. Reported when a directory spells it after the change and did not before; one
- * written whole is left to `scanDiffForSecrets`. Only the secret shapes are judged: by name alone,
+ * items, and put together by reference, in any files of one directory or through the arguments and
+ * outputs of local module calls. Reported when a directory spells it after the change and did not
+ * before; one written whole is left to `scanDiffForSecrets`. Only the secret shapes are judged: by name alone,
  * a value built from references (`"${var.env}-token"`) is too often no secret.
  */
 export function scanReferencedSecrets(before: Dirs, after: Dirs): SecretHit[] {
-  const { found, gaveUp } = spelledSecrets(after, true);
+  const { found, gaveUp, calls } = spelledSecrets(after, true);
   const old = spelledSecrets(before, true).found;
   const whole = spelledSecrets(after, false).found;
-  const hits = [...found].filter(([id]) => !old.has(id) && !whole.has(id));
+  // written whole in the directory, or in one that a module call joins it to: an argument or an
+  // output carries it there
+  const trees = new Map<string, Set<string>>();
+  const tree = (dir: string) => {
+    const known = trees.get(dir) ?? moduleTree([calls], dir);
+    trees.set(dir, known);
+    return known;
+  };
+  const writtenWhole = new Map<string, string[]>();
+  for (const id of whole.keys()) {
+    const [dir, ...secret] = JSON.parse(id) as [string, string, string];
+    const key = JSON.stringify(secret);
+    writtenWhole.set(key, [...(writtenWhole.get(key) ?? []), dir]);
+  }
+  const isCarried = (id: string) => {
+    const [dir, ...secret] = JSON.parse(id) as [string, string, string];
+    const at = writtenWhole.get(JSON.stringify(secret)) ?? [];
+    return at.some((other) => tree(other).has(dir) || tree(dir).has(other));
+  };
+  const hits = [...found].filter(([id]) => !old.has(id) && !isCarried(id));
   return [...hits.map(([, hit]) => hit), ...gaveUp];
 }
 
-/** `scanReferencedSecrets` on the directories of the Terraform files changed since `base` */
+/** the directories holding a file at `ref` that may declare a `module` call */
+function dirsWithModules(ref: string): string[] {
+  // `top`: from the repository root, wherever the process stands
+  const paths = ["tf", "tofu", "tf.json", "tofu.json"].map((ext) => `:(top)*.${ext}`);
+  const listing = gitExec(
+    ["grep", "-z", "-l", "--full-name", "-w", "-F", "module", ref, "--", ...paths],
+    {
+      log: false,
+      // status 1 is no match
+      onError: ({ status }) => {
+        if (status !== 1) throw new Error(`git grep failed with status ${status}`);
+      },
+    },
+  );
+  const files = listing.split("\0").filter(Boolean);
+  return [...new Set(files.map((entry) => posix.dirname(entry.slice(ref.length + 1))))];
+}
+
+/** `dir` and the directories its module calls reach, under any of `graphs` */
+function moduleTree(graphs: ReturnType<typeof moduleCalls>[], dir: string): Set<string> {
+  const tree = new Set([dir]);
+  let level = [dir];
+  for (let depth = 0; depth < MAX_MODULE_DEPTH && level.length > 0; depth++) {
+    const targets = level.flatMap((from) =>
+      graphs.flatMap((calls) => [...(calls.get(from)?.values() ?? [])].flatMap((t) => [...t])),
+    );
+    level = [...new Set(targets)].filter((target) => !tree.has(target));
+    for (const target of level) tree.add(target);
+  }
+  return tree;
+}
+
+/**
+ * `scanReferencedSecrets` on the directories of the Terraform files changed since `base`, and on
+ * every directory of a module tree that holds one: its callers, and what they call.
+ */
 function scanChangedDirs(base: string): SecretHit[] {
   const changed = gitExec(["diff", "--name-only", "--no-renames", "-z", base, "HEAD"], {
     log: false,
   })
     .split("\0")
     .filter((path) => /\.(?:tf|tofu|tfvars)(?:\.json)?$/.test(path));
-  const dirs = [...new Set(changed.map((path) => posix.dirname(path)))];
-  if (dirs.length === 0) return [];
-  const read = (ref: string) =>
-    readTerraformDirs(ref, dirs, new Set(), {
+  const dirs = new Set(changed.map((path) => posix.dirname(path)));
+  if (dirs.size === 0) return [];
+  const read = (ref: string, of: Iterable<string>) =>
+    readTerraformDirs(ref, [...of], new Set(), {
       raw: true,
       includeIgnored: true,
       includeVariables: true,
     }).dirs;
-  return scanReferencedSecrets(read(base), read("HEAD"));
+  const callers = new Set([base, "HEAD"].flatMap(dirsWithModules));
+  const sides = [base, "HEAD"].map((ref) => ({ ref, files: read(ref, callers) }));
+  const graphs = sides.map(({ files }) => moduleCalls(files));
+  const touched = new Set(dirs);
+  for (const caller of callers) {
+    const tree = moduleTree(graphs, caller);
+    if ([...tree].some((dir) => dirs.has(dir))) for (const dir of tree) touched.add(dir);
+  }
+  const rest = [...touched].filter((dir) => !callers.has(dir));
+  const [before, after] = sides.map(
+    ({ ref, files }) =>
+      new Map([...[...files].filter(([dir]) => touched.has(dir)), ...read(ref, rest)]),
+  );
+  return scanReferencedSecrets(before as Dirs, after as Dirs);
 }
 
 // the right side of `KEY=value` or `key: value` in a heredoc: one token, or a quoted string

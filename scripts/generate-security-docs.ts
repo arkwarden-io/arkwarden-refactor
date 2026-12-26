@@ -123,9 +123,10 @@ export function renderSecurityModelDoc(): string {
     "- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected. A",
     "  recognisable key or token split over templates, `join()` / `format()` / `concat()`, or over `locals`,",
     "  variable defaults and `.tfvars` values anywhere in one directory, including their attributes,",
-    "  literal indexes and splats, is put together before it is judged. References across directories or",
-    "  modules, computed indexes and other functions are not followed, and a password with no recognisable",
-    "  shape that is split over references is not seen.",
+    "  literal indexes and splats, is put together before it is judged, as is one split across the arguments",
+    "  and outputs of local module calls, five calls deep. Other references across directories, registry and",
+    "  git modules, computed indexes and other functions are not followed, and a password with no",
+    "  recognisable shape that is split over references is not seen.",
   );
   lines.push(
     "- **No stateful destroy.** A change that would destroy/replace stateful data is blocked. The agent job",

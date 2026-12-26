@@ -81,3 +81,53 @@ describe("the push guardrail reads the unchanged files of a changed directory", 
     expect(() => assertNoSecretsInDiff(ctx)).toThrow("m/main.tf:1 (aws-access-key-id)");
   });
 });
+
+describe("the push guardrail follows module calls across directories", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "secret-modules-"));
+  const savedCwd = process.cwd();
+  afterAll(() => {
+    process.chdir(savedCwd);
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  const moduleFile = `variable "a" {}\nvariable "b" {}\nx = "${T}var.a}${T}var.b}"\n`;
+  const callerFile = (a: string, b: string) =>
+    `module "m" {\n  source = "../../modules/m"\n  a = "${a}"\n  b = "${b}"\n}\n`;
+  const real = callerFile("AKIA", "FAKEFAKEFAKE0000");
+
+  it.each([
+    ["the caller", [moduleFile, callerFile("d", "e")], [moduleFile, real]],
+    ["the module", ["y = 1\n", real], [moduleFile, real]],
+  ])("refuses a push that changes only %s", (name, was, now) => {
+    const repo = join(scratch, name.replace(" ", "-"));
+    mkdirSync(join(repo, "modules", "m"), { recursive: true });
+    mkdirSync(join(repo, "envs", "prod"), { recursive: true });
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@e.com", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo, encoding: "utf8" },
+      ).trim();
+    const commit = ([mod, caller]: string[]) => {
+      writeFileSync(join(repo, "modules", "m", "main.tf"), mod as string);
+      writeFileSync(join(repo, "envs", "prod", "main.tf"), caller as string);
+      git("add", ".");
+      git("commit", "-qm", "c");
+    };
+    git("init", "-q", "-b", "main");
+    commit(was);
+    const base = git("rev-parse", "HEAD");
+    commit(now);
+    process.chdir(repo);
+    const ctx = {
+      payload: { event: {}, push: "restricted" },
+      toolState: {
+        selectedMode: "Remediate",
+        initialHead: { kind: "detached", sha: base },
+        initialSha: base,
+      },
+      tmpdir: scratch,
+    } as unknown as ToolContext;
+    expect(() => assertNoSecretsInDiff(ctx)).toThrow("modules/m/main.tf:3 (aws-access-key-id)");
+  });
+});
