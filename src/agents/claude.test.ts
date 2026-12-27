@@ -99,6 +99,8 @@ vi.mock("#app/agents/postRun", () => ({
   // review is still unsubmitted. Stubbed to "nothing to rescue" so these tests
   // exercise the ordinary path; the grace-turn tests queue their own answers.
   getUnsubmittedReview: vi.fn(() => null),
+  // the first question of the pair; it shares the queue of answers above
+  settleUnsubmittedReview: vi.fn(async () => getUnsubmittedReview({} as never)),
   buildUnsubmittedReviewPrompt: vi.fn(() => "submit the review"),
 }));
 // skills install shells out to npx.

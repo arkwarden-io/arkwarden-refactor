@@ -411,6 +411,33 @@ export function guardOutwardWrite(
   } as ArkwardenTool;
 }
 
+/**
+ * Keep every call to a tool that writes to GitHub on `toolState.writesInFlight` until it
+ * settles. The call runs in this process, so it goes on after the agent that made it is gone.
+ */
+export function trackGitHubWrite(
+  toolState: Pick<ToolState, "writesInFlight">,
+  tool: ArkwardenTool,
+): ArkwardenTool {
+  const writes = tool.reach === "github" || tool.reach === "github-exempt";
+  if (!writes || typeof tool.execute !== "function") return tool;
+  const inner = tool.execute.bind(tool);
+  return {
+    ...tool,
+    execute: async (...args: Parameters<typeof inner>) => {
+      const call = Promise.resolve(inner(...args));
+      toolState.writesInFlight ??= new Set();
+      const inFlight = toolState.writesInFlight;
+      inFlight.add(call);
+      try {
+        return await call;
+      } finally {
+        inFlight.delete(call);
+      }
+    },
+  } as ArkwardenTool;
+}
+
 export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: ArkwardenTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
@@ -421,7 +448,10 @@ export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: Arkwarde
             server,
             guardOutwardWrite(
               ctx.toolState,
-              withObjectProperties(shouldSanitize ? sanitizeToolForGemini(tool) : tool),
+              trackGitHubWrite(
+                ctx.toolState,
+                withObjectProperties(shouldSanitize ? sanitizeToolForGemini(tool) : tool),
+              ),
             ),
           ),
         ),
