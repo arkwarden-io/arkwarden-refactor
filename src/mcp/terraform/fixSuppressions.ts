@@ -14,8 +14,17 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, posix } from "node:path";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { siteOf } from "#app/mcp/terraform/verifySites";
 import {
@@ -87,29 +96,53 @@ function inRepository(cwd: string): boolean {
   return inside;
 }
 
+/** Where `target`, as written in directory `dir` of the repository, leads from the repository's root. */
+const fromTop = (top: string, dir: string, target: string): string =>
+  posix.relative(top, posix.resolve(top, dir, target));
+
+/** Whether a path from the repository's root leaves the repository. */
+const leaves = (path: string): boolean => path === ".." || path.startsWith("../");
+
+/**
+ * Where the file at `full` really is, from the repository's root; null when nothing can be read
+ * there. The system resolves it, one link after the other: `..` after a linked directory is the
+ * parent of what the link leads to, which no reading of the path itself can tell.
+ */
+function realPlace(top: string, full: string): string | null {
+  if (!existsSync(full)) return null;
+  return posix.relative(realpathSync.native(top), realpathSync.native(full));
+}
+
 /**
  * The files the scanner config at `path` gets its content from: where each link leads, and what the
  * config names. `path` and the result are from the repository's root, `prefix` is the scanned
- * directory there. What lies outside the repository is left out.
+ * directory there. One outside the repository is listed, as a path that leaves it, but never read.
  */
 function configSources(top: string, prefix: string, path: string): string[] {
-  const out: string[] = [];
+  const real = realPlace(top, `${top}/${path}`);
+  if (real === null) return [];
+  const out = [real];
   let at = path;
-  for (let hops = 0; hops < 8; hops++) {
-    if (!lstatSync(join(top, at), { throwIfNoEntry: false })?.isSymbolicLink()) break;
-    const target = readlinkSync(join(top, at));
-    at = posix.normalize(posix.join(posix.dirname(at), target));
-    if (posix.isAbsolute(target) || at.startsWith("..")) return out;
+  for (let hops = 0; hops < 8 && existsSync(join(top, at)); hops++) {
+    if (!lstatSync(join(top, at)).isSymbolicLink()) break;
+    at = fromTop(top, posix.dirname(at), readlinkSync(join(top, at)));
+    if (leaves(at)) break;
     out.push(at);
   }
-  const st = lstatSync(join(top, at), { throwIfNoEntry: false });
-  if (!st?.isFile() || st.size > MAX_FILE_BYTES) return out;
-  for (const m of readFileSync(join(top, at), "utf-8").matchAll(CONFIG_REFERENCE)) {
-    const named = (m[1] ?? "").trim();
-    if (named === "" || posix.isAbsolute(named)) continue;
-    out.push(posix.join(posix.dirname(path), named), posix.join(prefix, named));
+  const st = leaves(real) ? null : statSync(join(top, real));
+  if (st?.isFile() && st.size <= MAX_FILE_BYTES) {
+    for (const m of readFileSync(join(top, real), "utf-8").matchAll(CONFIG_REFERENCE)) {
+      const named = (m[1] ?? "").trim();
+      if (named === "") continue;
+      for (const dir of [posix.dirname(path), prefix]) {
+        const place = realPlace(top, posix.isAbsolute(named) ? named : `${top}/${dir}/${named}`);
+        const written = fromTop(top, dir, named);
+        if (place !== null) out.push(place);
+        if (!leaves(written)) out.push(written);
+      }
+    }
   }
-  return out.filter((file) => !file.startsWith("..") && existsSync(join(top, file)));
+  return [...new Set(out)].filter((file) => file !== path && existsSync(join(top, file)));
 }
 
 /**
@@ -158,7 +191,8 @@ function snapshotTree(cwd: string, tmpdir: string): string | null {
     const configs = paths
       .split("\0")
       .filter((path) => CONFIG_NAMES.includes(posix.basename(path)))
-      .flatMap((path) => configSources(top, prefix, path));
+      .flatMap((path) => configSources(top, prefix, path))
+      .filter((path) => !leaves(path));
     // one git cannot add (it is in a submodule, or behind a linked directory) stays as HEAD has it
     for (const path of new Set(configs)) {
       git(["--literal-pathspecs", "add", "-f", "--", path], () => {});
@@ -323,9 +357,9 @@ function fileTouched(top: string, commit: string, path: string, depth = 0): bool
   }
   const target = readlinkSync(join(top, path));
   if (!before.link || !sameText(target, before.text) || depth > 8) return true;
-  const next = posix.normalize(posix.join(posix.dirname(path), target));
+  const next = fromTop(top, posix.dirname(path), target);
   // out of the repository: the change being shipped cannot carry an edit there
-  if (posix.isAbsolute(target) || next.startsWith("..")) return false;
+  if (leaves(next)) return false;
   return fileTouched(top, commit, next, depth + 1);
 }
 
@@ -368,17 +402,24 @@ async function withBase<T>(
 
 /**
  * The review writes the base's version of a config into the copy it scans, and git's version of a
- * link is the path it leads to, which no scanner can parse. Put what an untouched link leads to there.
+ * link is the path it leads to, which no scanner can parse. Put what an untouched link leads to there,
+ * unless that is outside the repository: it can be any file of the machine's.
  */
 function withLinkedConfigs(
   scan: typeof runScanners,
   cwd: string,
-  untouched: () => string[],
+  top: string,
+  untouched: string[],
 ): typeof runScanners {
   return async (root, options) => {
     if (root !== cwd) {
-      for (const file of untouched()) {
+      for (const file of untouched) {
         const dest = join(root, file);
+        const st = statSync(join(cwd, file));
+        if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
+        if (leaves(realPlace(top, join(cwd, file)) ?? "..")) continue;
+        // a directory that is a link would take the write out of the copy
+        if (realpathSync(dirname(dest)) !== join(realpathSync(root), dirname(file))) continue;
         rmSync(dest, { force: true });
         writeFileSync(dest, readFileSync(join(cwd, file), "utf-8"), { flag: "wx" });
       }
@@ -546,25 +587,29 @@ export async function restoreSilencedFindings(p: FixSuppressionParams): Promise<
         .filter(
           ({ file }) => existsSync(join(p.cwd, file)) && !fileTouched(top, before, prefix + file),
         );
-      const linked = (): string[] => configs.filter((c) => c.link).map((c) => c.file);
+      const linked = configs.filter((c) => c.link).map((c) => c.file);
       const review = await withBase(p.cwd, before, (base) =>
         reviewScannerSuppressions(p.cwd, p.outcomes, p.options, p.tmpdir, {
           base,
-          scan: withLinkedConfigs(p.scan, p.cwd, linked),
+          scan: withLinkedConfigs(p.scan, p.cwd, top, linked),
         }),
       );
       if (review) {
         const target = targetCommit(p);
         // the review sees neither what a linked config names nor what lies above the scanned directory
-        const unseen = review.configApplies
-          ? configs
-              .flatMap((c) => configSources(top, prefix, prefix + c.file))
-              .find(
-                (file) =>
-                  !review.configChanged.some((seen) => prefix + seen === file) &&
-                  fileTouched(top, before, file),
-              )
-          : undefined;
+        const sources = review.configApplies
+          ? configs.flatMap((c) => configSources(top, prefix, prefix + c.file))
+          : [];
+        // nothing kept what such a file said before, and an edit of it is in no diff
+        const outside = sources.find(leaves);
+        if (outside) {
+          throw new Error(`a scanner config reads ${outside}, which is outside the repository`);
+        }
+        const unseen = sources.find(
+          (file) =>
+            !review.configChanged.some((seen) => prefix + seen === file) &&
+            fileTouched(top, before, file),
+        );
         if (unseen) throw new Error(`the change edits ${unseen}, which a scanner config names`);
         const changed = review.configApplies
           ? review.configChanged.filter((file) => fileTouched(top, before, prefix + file))

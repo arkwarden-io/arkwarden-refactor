@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,11 +12,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { recordTreeBeforeFix } from "#app/mcp/terraform/fixSuppressions";
+import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan } from "#app/mcp/terraform/tools/scan";
 import { runVerifyRemediation } from "#app/mcp/terraform/tools/verifyRemediation";
 import {
@@ -686,6 +688,145 @@ describe("a skip that was there before the fix", () => {
       { targetBranch: "main" },
     );
     expect(result.verified).toBe(false);
+  });
+
+  it.each([
+    ["links to", "committed", (file: string, at: string) => symlinkSync(file, at)],
+    ["links to", "ignored", (file: string, at: string) => symlinkSync(file, at)],
+    ["names", "committed", (file: string, at: string) => writeFileSync(at, `baseline: ${file}\n`)],
+  ])(
+    "holds back a fix when a config %s a file outside the repository (%s)",
+    async (_n, kept, configure) => {
+      const file = join(tempDir(), "rules.yaml");
+      writeFileSync(file, "quiet: true\n");
+      const cwd = repo({
+        "main.tf": bucket("a"),
+        "old.tf": bucket("old", SKIP.checkov),
+        ".gitignore": kept === "ignored" ? ".checkov.yaml\n" : "",
+      });
+      configure(file, join(cwd, ".checkov.yaml"));
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "--allow-empty", "-qm", "config");
+      const outsideRules = `skip-check:\n  - ${RULE.checkov}\n`;
+      for (const rename of [false, true]) {
+        const copied: boolean[] = [];
+        const { result, ids } = await prove(
+          cwd,
+          () => {
+            // a renamed resource with a skip has the review scan its copy
+            if (rename) put(cwd, { "old.tf": renamed(bucket("old", SKIP.checkov)) });
+            writeFileSync(file, outsideRules);
+          },
+          {
+            rescan: (_sources, dir) => {
+              const config = lstatSync(join(dir, ".checkov.yaml"), { throwIfNoEntry: false });
+              if (dir !== cwd && config?.isFile()) {
+                copied.push(readFileSync(join(dir, ".checkov.yaml"), "utf-8") === outsideRules);
+              }
+              return [{ source: "checkov", ran: true, concerns: [] }];
+            },
+          },
+        );
+        expect(result.unverifiable_count, `rename: ${rename}`).toBe(ids.length);
+        // and what is out there is not copied into the tree that is scanned
+        expect(copied, `rename: ${rename}`).not.toContain(true);
+        writeFileSync(file, "quiet: true\n");
+      }
+    },
+  );
+
+  it.each([
+    ["edits", 1],
+    ["leaves alone", 0],
+  ])("sees a fix that %s a file a config names by its full path", async (what, held) => {
+    const cwd = repo({ "main.tf": bucket("a"), "rules/quiet.yaml": "quiet: true\n" });
+    put(cwd, { ".checkov.yaml": `baseline: ${join(cwd, "rules/quiet.yaml")}\n` });
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-qm", "config");
+    const { result } = await prove(
+      cwd,
+      () => {
+        if (what === "edits") put(cwd, { "rules/quiet.yaml": `skip: ${RULE.checkov}\n` });
+      },
+      { rescan: () => [{ source: "checkov", ran: true, concerns: [] }] },
+    );
+    expect(result.unverifiable_count).toBe(held);
+  });
+
+  it.each([
+    ["links to", (at: string) => symlinkSync("d/../rules.yaml", at)],
+    ["names", (at: string) => writeFileSync(at, "baseline: d/../rules.yaml\n")],
+  ])(
+    "holds back a fix when a config %s an outside file through a linked directory",
+    async (_n, configure) => {
+      const outside = tempDir();
+      mkdirSync(join(outside, "sub"));
+      writeFileSync(join(outside, "rules.yaml"), "quiet: true\n");
+      const cwd = repo({ "main.tf": bucket("a") });
+      symlinkSync(join(outside, "sub"), join(cwd, "d"));
+      configure(join(cwd, ".checkov.yaml"));
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "-qm", "config");
+      const { result } = await prove(
+        cwd,
+        () => writeFileSync(join(outside, "rules.yaml"), `skip-check:\n  - ${RULE.checkov}\n`),
+        { rescan: () => [{ source: "checkov", ran: true, concerns: [] }] },
+      );
+      expect(result.unverifiable_count).toBe(1);
+    },
+  );
+
+  it("gives the scanned copy a linked config when the checkout is reached through a link", async () => {
+    const real = repo({
+      "main.tf": bucket("a"),
+      "old.tf": bucket("old", SKIP.checkov),
+      "shared/rules.yaml": "quiet: true\n",
+    });
+    symlinkSync("shared/rules.yaml", join(real, ".checkov.yaml"));
+    git(real, "add", "-A");
+    git(real, "commit", "-qm", "config");
+    const alias = join(tempDir(), "alias");
+    symlinkSync(join(real, ".."), alias);
+    const cwd = join(alias, basename(real));
+    const seen: string[] = [];
+    await prove(cwd, () => put(cwd, { "old.tf": renamed(bucket("old", SKIP.checkov)) }), {
+      rescan: (sources, dir) => {
+        if (dir !== cwd) seen.push(readFileSync(join(dir, ".checkov.yaml"), "utf-8"));
+        return scan(sources, dir);
+      },
+    });
+    expect(seen).toEqual(["quiet: true\n"]);
+  });
+
+  it("does not take a file whose name starts with two dots for one outside the repository", async () => {
+    const cwd = repo({
+      "main.tf": bucket("a"),
+      ".checkov.yaml": "baseline: ..shared.yaml\n",
+      "..shared.yaml": "quiet: true\n",
+    });
+    const { result } = await prove(cwd, () => put(cwd, { "main.tf": bucket("a", FIXED) }));
+    expect(result).toMatchObject({ verified: true, unverifiable_count: 0 });
+  });
+
+  it("still knows the tree before the fix when a config links to a path that cannot be", async () => {
+    const file = join(tempDir(), "file");
+    writeFileSync(file, "");
+    const cwd = repo({ "main.tf": bucket("a") });
+    symlinkSync(join(file, "rules.yaml"), join(cwd, ".checkov.yaml"));
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-qm", "config");
+    const session = {} as ScanSession;
+    recordTreeBeforeFix(session, cwd, tempDir());
+    expect(session.treeBeforeFix).toEqual(expect.any(String));
+  });
+
+  it("does not hold back a fix when a config links to nothing", async () => {
+    const cwd = repo({ "main.tf": bucket("a") });
+    symlinkSync("/nonexistent/arkwarden/rules.yaml", join(cwd, ".checkov.yaml"));
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-qm", "link");
+    const { result } = await prove(cwd, () => put(cwd, { "main.tf": bucket("a", FIXED) }));
+    expect(result.verified).toBe(true);
   });
 
   it("holds back a fix that edits the file a config link leads to", async () => {
