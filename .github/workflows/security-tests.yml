@@ -90,7 +90,7 @@ jobs:
   # test/deterministic ARE the deterministic layer (and the harness's own rules), so a change to
   # one of them re-runs it.
   changes:
-    if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--')
+    if: github.actor != 'dependabot[bot]' && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -294,7 +294,7 @@ jobs:
   result:
     name: Security tests
     needs: [changes, deterministic, sandbox-isolation, push-protection, nightly-isolation]
-    if: ${{ !cancelled() && github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--') }}
+    if: ${{ !cancelled() && github.actor != 'dependabot[bot]' && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

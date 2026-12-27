@@ -26,7 +26,7 @@ jobs:
     # Dependabot's PRs get no repository secrets and a token that cannot read the
     # private @arkwarden packages, so the install failed within a minute
     # on every one of them (the same reason security-tests.yml skips them).
-    if: ${{ github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--') }}
+    if: ${{ github.actor != 'dependabot[bot]' && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

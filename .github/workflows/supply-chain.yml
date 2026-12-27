@@ -60,7 +60,7 @@ jobs:
   # never starts leaves a required check "Expected" forever; a job skipped by
   # its `if:` passes one. If this job fails, the gate runs anyway.
   changes:
-    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')
+    if: github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
