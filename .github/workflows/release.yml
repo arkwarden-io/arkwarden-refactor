@@ -224,6 +224,9 @@ jobs:
           sha256sum -- *.tgz arkwarden.cdx.json > SHA256SUMS
           cat SHA256SUMS
           echo "sums_sha256=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      # The tarball about to be signed and published, installed into an empty folder and run.
+      - name: Run the packed package
+        run: node scripts/smoke-package.ts release-out/*.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-unsigned

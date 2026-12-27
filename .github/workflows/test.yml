@@ -157,6 +157,8 @@ jobs:
       # Verify the esbuild bundle + type-declaration emit on every PR, so a
       # broken build is caught here rather than at release-publish time.
       - run: pnpm build
+      # The package as a user gets it: installed into an empty folder, --help and one assess.
+      - run: node scripts/smoke-package.ts
       # THIRD_PARTY_NOTICES.md ships in the npm tarball and is generated from the
       # bundle just built, so a dependency bump that is not followed by
       # `pnpm build && pnpm notices` fails here instead of shipping stale notices.
