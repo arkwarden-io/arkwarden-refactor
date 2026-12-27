@@ -58,6 +58,14 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   { regex: /\bfree usage limit reached\b/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   { regex: /\busage limit reached\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   { regex: /\bkey limit exceeded\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // Claude Code on a subscription, per window or per model:
+  //   You've hit your session limit · resets 3pm
+  //   You've reached your Fable limit. Switch to another model to continue.
+  {
+    regex:
+      /\b(?:hit|reached) your (?:session|weekly|usage|(?:five|5)[- ]hour|fable|opus|sonnet|haiku) limit\b/i,
+    label: PROVIDER_USAGE_LIMIT_LABEL,
+  },
   // Claude Code gives up when a compaction no sooner finishes than the window is full again
   // ("Autocompact is thrashing: the context refilled to the limit within N turns of the
   // previous compact, M times in a row"). The wording belongs to the CLI, so match its noun
@@ -107,6 +115,13 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // headers (no separator between "rate" and "limit") which routinely
   // appear in dumped 401 / 4xx error JSON.
   { regex: /\brate[_ ]limit/i, label: "rate limited" },
+  // any other plan's cap that says when it ends ("usage cap has been reached. It resets on
+  // December 26", "Your limit will reset at …"). After the rate limits, since a per-minute one
+  // can say when it resets too.
+  {
+    regex: /\b(?:limit|cap|budget)\b[^\n]{0,120}?\b(?:will reset|resets (?:on|at|in))\b/i,
+    label: PROVIDER_USAGE_LIMIT_LABEL,
+  },
   { regex: /\bRESOURCE_EXHAUSTED\b/, label: "quota exhausted" },
   // Google gRPC `INTERNAL` status. word-boundary anchors reject
   // `INTERNAL_SERVER_ERROR` (HTTP 500 message that may appear in unrelated

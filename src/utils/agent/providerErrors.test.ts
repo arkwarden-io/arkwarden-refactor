@@ -37,6 +37,29 @@ describe("subscription usage cap (upstream #1308)", () => {
     expect(isProviderBillingExhausted(text)).toBe(false);
   });
 
+  it.each([
+    "You've hit your session limit · resets 3pm",
+    "You've hit your Opus limit · resets 3pm",
+    "You've reached your Fable limit. Switch to another model to continue.",
+    "You've reached your 5-hour limit",
+    "The usage cap has been reached. It resets on December 26, 2026 at 7:12 PM UTC",
+    "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-13 03:18:49",
+  ])("classifies %j as a usage limit", (message) => {
+    expect(detectProviderError(message)).toBe("provider usage limit reached");
+    expect(isProviderBillingExhausted(message)).toBe(false);
+  });
+
+  it("keeps a rate limit that says when it resets a rate limit", () => {
+    expect(detectProviderError("Rate limit reached. Your limit will reset at 12:01")).toBe(
+      "rate limited",
+    );
+  });
+
+  it("does not take prose about limits for a cap", () => {
+    expect(detectProviderError("the instance limit is 5; the counter resets daily")).toBeNull();
+    expect(detectProviderError("you have hit your stride")).toBeNull();
+  });
+
   it("classifies the free-tier cap as billing, since the fix is to connect a provider", () => {
     const text = 'error={"message":"Free usage limit reached. Connect a provider to continue."}';
     expect(detectProviderError(text)).toBe("provider billing exhausted");
