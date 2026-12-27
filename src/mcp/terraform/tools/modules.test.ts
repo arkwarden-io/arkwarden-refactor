@@ -106,6 +106,7 @@ output "arn" {
       const text = result.content[0].text;
       expect(text).toContain("configured: false");
       expect(text).toContain("No catalogue or house modules");
+      expect(text).toContain("registry module marked verified");
     });
   });
 

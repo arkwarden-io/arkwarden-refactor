@@ -117,6 +117,29 @@ describe("fetchRunContext — a malformed response", () => {
   });
 });
 
+describe("fetchRunContext — the organisation's approved modules", () => {
+  const served = async (moduleCatalogue: unknown) => {
+    apiFetchMock.mockResolvedValue({ ok: true, json: async () => ({ moduleCatalogue }) });
+    return (await fetchRunContext({ token: "akw_org", repoContext })).moduleCatalogue;
+  };
+
+  it("keeps the list the Cloud sends", async () => {
+    const list =
+      "terraform-aws-modules/vpc/aws ~> 6.0\ngit::https://github.com/acme/m.git//net?ref=v1";
+    expect(await served(list)).toBe(list);
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["a blank list", " \n "],
+    ["something that is not text", ["terraform-aws-modules/vpc/aws"]],
+    ["a list over the size limit", "acme/vpc/aws\n".repeat(1000)],
+    ["control characters", "acme/vpc/aws\u001b[2J"],
+  ])("ignores %s", async (_what, value) => {
+    expect(await served(value)).toBeUndefined();
+  });
+});
+
 describe("fetchRunContext — a policy that did not arrive is not an empty policy", () => {
   const notApplied = "Cloud policy was not applied";
 

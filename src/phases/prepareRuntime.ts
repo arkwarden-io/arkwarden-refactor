@@ -148,7 +148,11 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
     runContext.requiredControls,
     runContext.moduleCredentials,
     collaboratorPermission,
+    runContext.moduleCatalogue,
   );
+  if (runContext.moduleCatalogue && payload.moduleCatalogue === runContext.moduleCatalogue) {
+    log.info("» approved modules: using the list your organisation keeps in the Cloud");
+  }
   toolState.model = payload.model;
   // what the run's annotations, job summary, log and review show of its findings (`details`):
   // under `auto` a public repository, or one whose visibility nobody states, names only what a

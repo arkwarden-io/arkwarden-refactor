@@ -530,6 +530,9 @@ export function resolvePayload(
    *  the run, looked up by the caller (see `lookupTriggererPermission`). Without it those
    *  associations are not taken for write access. */
   collaboratorPermission?: string,
+  /** The org's approved modules from the Cloud run-context, for a run whose workflow and
+   *  repository name none. */
+  orgModuleCatalogue?: string,
 ) {
   const [rawPrompt, jsonPayload] =
     typeof resolvedPromptInput !== "string"
@@ -846,7 +849,7 @@ export function resolvePayload(
     // operator-approved modules a fix/generation
     // should prefer; raw string, structured by `parseModuleCatalogue` in the
     // `list_modules` tool.
-    moduleCatalogue: inputs.module_catalogue ?? fileConfig.module_catalogue,
+    moduleCatalogue: inputs.module_catalogue ?? fileConfig.module_catalogue ?? orgModuleCatalogue,
     // opt in to scaffolding a Go Terratest smoke test + a native
     // `*.tftest.hcl` (both plan the module directly) when generating a reusable
     // module; also widens the push allow-list so the test files can be written.

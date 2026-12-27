@@ -72,7 +72,7 @@ export function ListModulesTool(ctx: LocalToolContext) {
       "with its real interface rather than re-implemented. Includes modules nothing calls yet — an unadopted " +
       "module is usually the standard the repo is converging on. Use a module's exact variable names and pin its " +
       "`version` (a git module's pin is its `?ref=`). When nothing is configured or discovered, fall back to " +
-      "a well-maintained public registry module (pinned) or well-formed raw resources. Where a module's " +
+      "a public registry module marked verified (terraform_module_search; pinned) or well-formed raw resources. Where a module's " +
       "`interface` could be read it is included: the `version` to write, `required_inputs` with their types, " +
       "`optional_inputs`, `outputs` and an `example` call to start from.",
     parameters: ListModulesParams,
@@ -104,7 +104,7 @@ export function ListModulesTool(ctx: LocalToolContext) {
         note:
           entries.length > 0 || discovered.length > 0
             ? "Prefer these modules (exact variable names; pin the version). Reuse a discovered house module with its real interface rather than re-implementing it."
-            : "No catalogue or house modules. Prefer a well-maintained public registry module (pinned) or well-formed raw resources.",
+            : "No catalogue or house modules. Use a public registry module marked verified (terraform_module_search; pin it) or well-formed raw resources.",
       });
     }),
   });

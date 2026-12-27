@@ -71,7 +71,7 @@ function moduleDetailBody(overrides: Record<string, unknown> = {}): unknown {
   };
 }
 
-function searchBody(addresses: string[]): unknown {
+function searchBody(addresses: string[], verified = false): unknown {
   return {
     modules: addresses.map((id) => {
       const [namespace, name, provider] = id.split("/");
@@ -83,7 +83,7 @@ function searchBody(addresses: string[]): unknown {
         version: "1.0.0",
         description: `${name} module`,
         downloads: 10,
-        verified: false,
+        verified,
       };
     }),
   };
@@ -482,6 +482,43 @@ describe("TerraformModuleSearchTool", () => {
       ok: false,
       code: "registry_unreachable",
     });
+  });
+});
+
+describe("TerraformModuleSearchTool uses verified modules by default", () => {
+  const search = async (params: Record<string, unknown>, found = ["Azure/network/azurerm"]) => {
+    const urls: string[] = [];
+    stubFetch((url) => {
+      urls.push(url);
+      // the registry filters: asked for verified modules, it returns no others
+      const verified = new URL(url).searchParams.get("verified") === "true";
+      return { status: 200, body: searchBody(found, verified) };
+    });
+    const fn = TerraformModuleSearchTool(makeCtx()).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+    const result = await fn({ query: "network", ...params });
+    return { verified: new URL(urls[0] ?? "").searchParams.get("verified"), result };
+  };
+
+  it("asks for verified modules only when nothing else is said", async () => {
+    const { verified, result } = await search({});
+    expect(verified).toBe("true");
+    expect(result.verified_only).toBe(true);
+    expect(result.note).toBeUndefined();
+  });
+
+  it("searches a publisher's whole namespace, verified or not, and says what may be used", async () => {
+    const { verified, result } = await search({ namespace: "acme" });
+    expect(verified).toBeNull();
+    expect(result.verified_only).toBe(false);
+    expect(result.note).toMatch(/verified: false.*approved/);
+    expect((await search({ namespace: "acme", verified: true })).verified).toBe("true");
+  });
+
+  it("says to write resources when no verified module matches", async () => {
+    const { result } = await search({}, []);
+    expect(result.note).toMatch(/No verified module/);
   });
 });
 

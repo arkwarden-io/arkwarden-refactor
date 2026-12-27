@@ -76,6 +76,15 @@ describe("resolveRunContextData — Cloud bearer selection", () => {
     expect(setSecret).toHaveBeenCalledWith("akw_minted_run_token");
   });
 
+  it("passes on the organisation's approved modules, and nothing when there are none", async () => {
+    expect(await resolveRunContextData({ octokit, token: "t" })).not.toHaveProperty(
+      "moduleCatalogue",
+    );
+    fetchRunContext.mockResolvedValue({ ...RC, moduleCatalogue: "acme/vpc/aws" });
+    const data = await resolveRunContextData({ octokit, token: "t" });
+    expect(data.moduleCatalogue).toBe("acme/vpc/aws");
+  });
+
   it("tells run-context whether the fix_memory input is on", async () => {
     await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
     expect(fetchRunContext).toHaveBeenLastCalledWith(expect.objectContaining({ fixMemory: false }));

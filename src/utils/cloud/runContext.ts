@@ -98,6 +98,10 @@ export interface RunContext {
   /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
    *  when none are stored for this repo. */
   moduleCredentials?: ModuleCredentials;
+  /** The approved Terraform modules the org keeps in the Cloud, in the format of the
+   *  `module_catalogue` input, which wins over it (as does `.arkwarden.yml`). undefined
+   *  when there are none. */
+  moduleCatalogue?: string;
 }
 
 const defaultSettings: RepoSettings = {
@@ -320,6 +324,20 @@ function cloudAuthHint(status: number, oidcToken: string | undefined): string {
   );
 }
 
+/** More than the Cloud stores (4,000 characters), so its limit can grow. */
+const MAX_MODULE_CATALOGUE_CHARS = 8000;
+
+/** The run-context's approved modules, or undefined for anything but a usable list. Each entry is
+ *  parsed and checked where it is used, like one from the workflow. */
+function parseModuleCatalogueText(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || raw.trim() === "") return undefined;
+  if (raw.length > MAX_MODULE_CATALOGUE_CHARS || /[^\P{Cc}\n\r\t]/u.test(raw)) {
+    log.warning("» the organisation's approved modules were ignored: too long, or not plain text");
+    return undefined;
+  }
+  return raw;
+}
+
 /** Coerce the untrusted run-context `moduleCredentials` blob into the typed shape,
  *  keeping only non-empty string values. Returns undefined when nothing usable is
  *  present (so the engine treats it as "no managed credentials"). */
@@ -428,6 +446,7 @@ export async function fetchRunContext(params: {
     const moduleCredentials = parseModuleCredentials(
       isRecord(data.moduleCredentials) ? data.moduleCredentials : undefined,
     );
+    const moduleCatalogue = parseModuleCatalogueText(data.moduleCatalogue);
     const { settings, ignored } = sanitizeRepoSettings(data.settings);
     if (ignored.length > 0) {
       log.warning(
@@ -450,6 +469,7 @@ export async function fetchRunContext(params: {
       noiseProfile: Array.isArray(data.noiseProfile) ? data.noiseProfile : [],
       policyRules: Array.isArray(data.policyRules) ? data.policyRules : [],
       ...(moduleCredentials ? { moduleCredentials } : {}),
+      ...(moduleCatalogue ? { moduleCatalogue } : {}),
     };
   } catch (err) {
     return fellBackToDefaults(errorMessageOr(err, "request failed"));

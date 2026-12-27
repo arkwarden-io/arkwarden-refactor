@@ -245,9 +245,11 @@ An APPROVED MODULES section in the prompt is the same list.
 Four source kinds you'll encounter, each pinned differently:
 
 - **Public registry module** — `terraform-aws-modules/vpc/aws`. Pin with a
-  `version = "~> 5.0"` argument. The big public collections
-  ([terraform-aws-modules](https://registry.terraform.io/namespaces/terraform-aws-modules):
-  `vpc`, `s3-bucket`, `rds`, `eks`, …) are the default when nothing is configured.
+  `version = "~> 5.0"` argument. When nothing is configured or nothing approved fits,
+  use only a module the registry marks **verified** (`terraform_module_search` returns
+  those by default; `aws-ia/*`, `Azure/*` and `terraform-google-modules/*` are examples).
+  A popular collection that is not verified, such as `terraform-aws-modules`, needs to be
+  on the approved list or named in the request.
   A registry submodule is `…/aws//modules/log-group`.
 - **Private registry module** — a host-prefixed address like
   `app.terraform.io/acme/networking/aws` (HCP Terraform / Terraform Enterprise / an
