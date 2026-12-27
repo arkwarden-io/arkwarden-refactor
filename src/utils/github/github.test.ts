@@ -25,7 +25,11 @@ vi.mock("#app/utils/cloud/apiFetch", () => ({
 
 const retryState = vi.hoisted(() => ({
   lastOptions: undefined as
-    | { label?: string; shouldRetry?: (error: unknown) => boolean }
+    | {
+        label?: string;
+        delaysMs?: readonly number[];
+        shouldRetry?: (error: unknown) => boolean;
+      }
     | undefined,
 }));
 
@@ -370,6 +374,19 @@ describe("acquireNewToken — OIDC path", () => {
     await acquireNewToken();
 
     expect(apiFetchMock.mock.calls[0]?.[0]).not.toHaveProperty("signal");
+  });
+
+  it("waits out an outage at the start of a run, but not while a tool call waits on a re-mint", async () => {
+    stubOidcEnv();
+    vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
+    apiFetchMock.mockImplementation(async () => jsonResponse({ token: "t" }));
+    const total = () => (retryState.lastOptions?.delaysMs ?? []).reduce((sum, ms) => sum + ms, 0);
+    await acquireNewToken();
+    expect(total()).toBeGreaterThanOrEqual(120_000);
+    await acquireNewToken({
+      oidc: { requestUrl: "https://oidc.example/req?v=1", requestToken: "rt" },
+    });
+    expect(total()).toBeLessThanOrEqual(5_000);
   });
 
   it("maps the default timeout's TimeoutError to a retryable timeout message", async () => {
