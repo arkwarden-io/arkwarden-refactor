@@ -129,3 +129,31 @@ export function upperBoundChange(
 export function loosensUpperBound(before: string | null, after: string | null): boolean {
   return upperBoundChange(before, after) !== null;
 }
+
+/** the lowest version a constraint admits, as far as its clauses say one */
+function floorOf(constraint: string): Ceiling | null {
+  let found: Ceiling | null = null;
+  for (const clause of constraint.split(",")) {
+    const m = CLAUSE.exec(clause);
+    const op = m?.[1] ?? "=";
+    const v = parseVersion(m?.[2] ?? "");
+    if (!v) return null;
+    if (op === "<" || op === "<=" || op === "!=") continue;
+    const limit = { ...v, inclusive: true };
+    if (!found || compare(limit, found) > 0) found = limit;
+  }
+  return found;
+}
+
+/**
+ * True when every version `after` admits is older than every one `before` did: a downgrade, such
+ * as `5.40.0` to `5.1.0`. A constraint that still admits some version of the old range (`~> 5.40`
+ * to `~> 5.0`), or one that cannot be read, is not reported.
+ */
+export function downgradesVersion(before: string | null, after: string | null): boolean {
+  if (!before || !after) return false;
+  const floor = floorOf(before);
+  const ceiling = ceilingOf(after);
+  if (!floor || !ceiling || ceiling === "unreadable") return false;
+  return compare(ceiling, floor) < 0;
+}

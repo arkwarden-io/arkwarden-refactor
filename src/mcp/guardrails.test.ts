@@ -4272,6 +4272,19 @@ describe("upper-bound guardrail (an Import cap such as `< 5.16.0` is kept)", () 
     );
   });
 
+  // REF-67
+  it("refuses a dependency update that lowers a version below the old floor", () => {
+    const tf = (v: string) => ({ "versions.tf": providersTf(v) });
+    const update = { mode: UPDATE_DEPENDENCIES_MODE };
+    expect(run(tf("5.40.0"), tf("5.1.0"), update)).toThrow(/LOWERS/);
+    expect(run(tf(">= 5.40, < 6.0"), tf("~> 5.1.0"), update)).toThrow(/LOWERS/);
+    expect(run(tf("5.1.0"), tf("5.40.0"), update)).not.toThrow();
+    expect(run(tf("~> 5.40"), tf("~> 5.0"), update)).not.toThrow();
+    expect(run(tf(">= 5.0"), tf("~> 5.40"), update)).not.toThrow();
+    // another mode may have a reason to pin an older release
+    expect(run(tf("5.40.0"), tf("5.1.0"))).not.toThrow();
+  });
+
   it("lets a provider nothing uses any more be removed", () => {
     expect(run({ "versions.tf": providersTf(CAP) }, { "versions.tf": "" })).not.toThrow();
   });

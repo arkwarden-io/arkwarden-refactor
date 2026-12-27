@@ -4,10 +4,16 @@ import {
   changedFilesSinceRunStart,
   type GuardrailContext,
   isGuardedMode,
+  runMode,
   runStartSha,
+  UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
 import { isReplaceAllowed, isTerraformSource } from "#app/mcp/guardrails/terraformGates";
-import { hasUpperBoundCap, upperBoundChange } from "#app/mcp/guardrails/versionCaps";
+import {
+  downgradesVersion,
+  hasUpperBoundCap,
+  upperBoundChange,
+} from "#app/mcp/guardrails/versionCaps";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import { maskNonCode, parseBlocks, parseModuleBlocks, topLevelEntries } from "#app/scan/index";
 import { log } from "#app/utils/cli";
@@ -141,6 +147,31 @@ export function findLoosenedBounds(
   return out;
 }
 
+/**
+ * Providers and modules whose new constraint admits only versions older than the old one did,
+ * compared by name within one directory.
+ */
+function findDowngrades(
+  base: ReadonlyMap<string, readonly string[]>,
+  head: ReadonlyMap<string, readonly string[]>,
+): (Declaration & { dir: string; after: string })[] {
+  return [...base].flatMap(([dir, texts]) => {
+    const now = (head.get(dir) ?? []).flatMap(declarationsOf);
+    return texts
+      .flatMap(declarationsOf)
+      .flatMap((was) =>
+        now.flatMap((d) =>
+          d.kind === was.kind &&
+          d.name === was.name &&
+          d.version !== null &&
+          downgradesVersion(was.version, d.version)
+            ? [{ ...was, dir, after: d.version }]
+            : [],
+        ),
+      );
+  });
+}
+
 const textsOf = (dirs: Map<string, TerraformFile[]>) =>
   new Map([...dirs].map(([dir, files]) => [dir, files.map((f) => f.hcl)] as const));
 
@@ -150,6 +181,9 @@ const textsOf = (dirs: Map<string, TerraformFile[]>) =>
  * bump that rewrites it, deletes the entry while the provider is still used, or pins what the cap
  * excluded, walks back into it. `allow_major_upgrade` naming the dependency (by name, source or
  * glob) is the operator's explicit request to upgrade it, and lifts the check for that dependency.
+ * UpdateDependencies is also refused a downgrade: it raises versions, and an older release brings
+ * back what has been fixed since.
+ *
  * Derived from git at both refs, so it cannot be skipped by not calling a tool. No-op outside a
  * guarded mode.
  */
@@ -175,9 +209,22 @@ export function assertNoLoosenedUpperBound(ctx: GuardrailContext): void {
   const allow = ctx.payload.allowMajorUpgrade ?? [];
   const allowed = (c: Declaration) =>
     isReplaceAllowed(c.name, allow) || (c.source !== null && isReplaceAllowed(c.source, allow));
-  const loosened = findLoosenedBounds(textsOf(before.dirs), textsOf(after.dirs)).filter(
-    (c) => !allowed(c),
-  );
+  const baseTexts = textsOf(before.dirs);
+  const headTexts = textsOf(after.dirs);
+  if (runMode(ctx) === UPDATE_DEPENDENCIES_MODE) {
+    const lowered = findDowngrades(baseTexts, headTexts).filter((c) => !allowed(c));
+    if (lowered.length > 0) {
+      throw new Error(
+        `push blocked (Terraform-only guardrail): a dependency update LOWERS ${lowered.length} ` +
+          "version constraint(s) to releases older than the ones in use. Keep the current version, " +
+          "or, if going back is genuinely intended, set the `allow_major_upgrade` input to include " +
+          `the name or source:\n${lowered
+            .map((c) => `  - ${c.dir}: ${c.kind} ${c.name}: '${c.version}' → '${c.after}'`)
+            .join("\n")}`,
+      );
+    }
+  }
+  const loosened = findLoosenedBounds(baseTexts, headTexts).filter((c) => !allowed(c));
   if (loosened.length === 0) {
     log.info("» upper-bound guardrail ok (no existing version cap was loosened)");
     return;
