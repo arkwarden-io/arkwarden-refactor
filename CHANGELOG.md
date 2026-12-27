@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.20](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.19...v0.2.20) (2026-12-27)
+
+
+### Features
+
+* **comments:** link "via ArkWarden" in pull request comments to arkwarden.io ([#234](https://github.com/arkwarden-io/arkwarden-refactor/issues/234)) ([f5abf86](https://github.com/arkwarden-io/arkwarden-refactor/commit/f5abf86e7d71c4574000f512863e0e6aea0bf4af3170fde37ba8812fcf5d5f74))
+* find secrets split across module inputs, module outputs and splats ([#233](https://github.com/arkwarden-io/arkwarden-refactor/issues/233)) ([c6e8e18](https://github.com/arkwarden-io/arkwarden-refactor/commit/c6e8e18b609a1a1c0ba8100f02e5722f6b9578d49e13f646003f5029727f6367))
+* label ignore_changes edits needs-human and find secrets split across more places ([#231](https://github.com/arkwarden-io/arkwarden-refactor/issues/231)) ([f5902d6](https://github.com/arkwarden-io/arkwarden-refactor/commit/f5902d68bdd5889c71a5eb8061c46cd1d61d96ef96c343671d29ce96bf82045a))
+* recommend which approved or verified modules cover the resources a task needs ([#244](https://github.com/arkwarden-io/arkwarden-refactor/issues/244)) ([c61e6f1](https://github.com/arkwarden-io/arkwarden-refactor/commit/c61e6f19a463338a70abf259fca19a6c55cdca5448ba4ace99d6f6c70a3e4324))
+* start runs that write Terraform with the approved modules' inputs and an example call ([#239](https://github.com/arkwarden-io/arkwarden-refactor/issues/239)) ([9e130e2](https://github.com/arkwarden-io/arkwarden-refactor/commit/9e130e2c73f95ad7f062f4538d3cd6c5b8bbf31049e6e0b4273961082e174a77))
+* use the organisation's approved modules, and only verified registry modules by default ([#241](https://github.com/arkwarden-io/arkwarden-refactor/issues/241)) ([5adf05b](https://github.com/arkwarden-io/arkwarden-refactor/commit/5adf05b8f023601cbada02c86d39f24b6196c73edd5af0042a674d752c9bf07f))
+
+
+### Bug Fixes
+
+* count a finding a fix only silenced as still open ([#238](https://github.com/arkwarden-io/arkwarden-refactor/issues/238)) ([4efba71](https://github.com/arkwarden-io/arkwarden-refactor/commit/4efba71b1da9a8acb39ccf378b0612c33f703e70e2eb5a1ee43f440261c38bf9))
+* **eval:** fail the detection check when a detection is lost or the check crashes ([#243](https://github.com/arkwarden-io/arkwarden-refactor/issues/243)) ([5ca151c](https://github.com/arkwarden-io/arkwarden-refactor/commit/5ca151c826c87a711332a0543c7b386934fa85d62831b61dc1b571a693fdf790))
+* hold back a fix when a scanner config depends on a file outside the repository ([#240](https://github.com/arkwarden-io/arkwarden-refactor/issues/240)) ([b7221b6](https://github.com/arkwarden-io/arkwarden-refactor/commit/b7221b65b3669cc39338b33936e32ba0c47cc3962ff635cfd78dec7234bbb4f5))
+* refuse secrets, downgrades and hidden major bumps the push guards let through ([#235](https://github.com/arkwarden-io/arkwarden-refactor/issues/235)) ([df4de24](https://github.com/arkwarden-io/arkwarden-refactor/commit/df4de24defeb5909d52350ce110dff0bf4cd7abb1b4306e1ce52264849edbfb1))
+* review and guard Terraform under non-ASCII paths, and files that are renamed away ([#236](https://github.com/arkwarden-io/arkwarden-refactor/issues/236)) ([30b70f6](https://github.com/arkwarden-io/arkwarden-refactor/commit/30b70f6fcea3c1834acf2bf477263dd24d17fe2f0aa485c1cab8dd7ddd966e6a))
+* revoke late GitHub tokens, wait for reviews still posting, and ride out short outages ([#237](https://github.com/arkwarden-io/arkwarden-refactor/issues/237)) ([bc863dc](https://github.com/arkwarden-io/arkwarden-refactor/commit/bc863dc98d1f4dc9a1d25175d4c68303d7dac1d433e54748c5618e3a27ab6500))
+
 ## [0.2.19](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.18...v0.2.19) (2026-12-26)
 
 
