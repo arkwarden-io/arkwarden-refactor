@@ -24,8 +24,9 @@ jobs:
   # versions or the dependencies. Decided in-workflow rather than by a `paths:`
   # filter for the reason plan-oracle.yml gives. If this job fails, the suite runs.
   changes:
-    # a release PR only bumps versions; the PRs it collects already ran this
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    # a release PR only bumps versions; the PRs it collects already ran this.
+    # Only this repository's own branch counts: a fork can name its branch anything.
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -164,13 +165,22 @@ jobs:
   # One result for the three clouds. A skipped matrix reports no per-cloud check, so
   # requiring those by name would leave every other pull request waiting forever.
   golden-fixes:
-    needs: clouds
+    needs: [changes, clouds]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A skipped suite passes only for one of the two reasons `changes` allows.
       - env:
-          RESULT: ${{ needs.clouds.result }}
+          CLOUDS: ${{ needs.clouds.result }}
+          CHANGES: ${{ needs.changes.result }}
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+          RELEASE_PR: ${{ startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          echo "golden and bad fixes: $RESULT"
-          [ "$RESULT" = success ] || [ "$RESULT" = skipped ]
+          echo "clouds: $CLOUDS, changes: $CHANGES, relevant: $RELEVANT, release PR: $RELEASE_PR"
+          case "$CLOUDS/$CHANGES/$RELEVANT/$RELEASE_PR" in
+            success/*) ;;
+            skipped/success/false/*) ;;
+            skipped/skipped//true) ;;
+            *) exit 1 ;;
+          esac
