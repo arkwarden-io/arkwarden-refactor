@@ -5,8 +5,9 @@ name: Golden fixes
 # ones must be refused by the gate that is meant to catch them. The unit tests stub
 # the scanners, so only this suite sees a scanner, provider or gate refuse a good fix.
 #
-# Every pull request starts this workflow, so its job can be a required check; the
-# `changes` job decides whether the suite itself runs, and on demand it always does.
+# Every pull request starts this workflow, and its last job, `golden-fixes`, always
+# reports, so that one can be a required check. The `changes` job decides whether the
+# suite itself runs, and on demand it always does.
 on:
   pull_request:
   workflow_dispatch:
@@ -54,7 +55,8 @@ jobs:
 
   # No cloud credentials are used or needed: the fixes are scanned and validated,
   # never planned or applied.
-  golden-fixes:
+  clouds:
+    name: golden-fixes (${{ matrix.cloud }})
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
@@ -158,3 +160,17 @@ jobs:
           ARKWARDEN_GOLDEN_FIXES: "1"
           CLOUD: ${{ matrix.cloud }}
         run: node node_modules/vitest/vitest.mjs run "test/deterministic/goldenFixes.${CLOUD}.test.ts"
+
+  # One result for the three clouds. A skipped matrix reports no per-cloud check, so
+  # requiring those by name would leave every other pull request waiting forever.
+  golden-fixes:
+    needs: clouds
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.clouds.result }}
+        run: |
+          echo "golden and bad fixes: $RESULT"
+          [ "$RESULT" = success ] || [ "$RESULT" = skipped ]
