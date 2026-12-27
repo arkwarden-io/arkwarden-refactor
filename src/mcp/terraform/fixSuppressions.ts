@@ -104,13 +104,37 @@ const fromTop = (top: string, dir: string, target: string): string =>
 const leaves = (path: string): boolean => path === ".." || path.startsWith("../");
 
 /**
- * Where the file at `full` really is, from the repository's root; null when nothing can be read
- * there. The system resolves it, one link after the other: `..` after a linked directory is the
- * parent of what the link leads to, which no reading of the path itself can tell.
+ * What reading `target`, as written in directory `dir`, passes through: every link on the way, linked
+ * directories included, and the file at the end, each from the repository's root. Followed one
+ * component at a time as the system does, because `..` after a linked directory is the parent of what
+ * the link leads to. It ends at the first step out of the repository, listed as a path that leaves
+ * it. Empty when there is nothing to read there.
  */
-function realPlace(top: string, full: string): string | null {
-  if (!existsSync(full)) return null;
-  return posix.relative(realpathSync.native(top), realpathSync.native(full));
+function placesOnTheWay(top: string, dir: string, target: string): string[] {
+  if (!existsSync(posix.isAbsolute(target) ? target : `${top}/${dir}/${target}`)) return [];
+  const out: string[] = [];
+  let at = "";
+  let rest = posix.isAbsolute(target) ? [target] : [...dir.split("/"), ...target.split("/")];
+  while (rest.length > 0) {
+    const [part = "", ...after] = rest;
+    rest = after;
+    if (posix.isAbsolute(part)) {
+      const place = posix.relative(top, part);
+      if (leaves(place)) return [...out, place];
+      at = "";
+      rest = [...place.split("/"), ...after];
+      continue;
+    }
+    if (part === "" || part === ".") continue;
+    at = posix.join(at, part);
+    if (leaves(at)) return [...out, at];
+    if (!lstatSync(join(top, at)).isSymbolicLink()) continue;
+    out.push(at);
+    const link = readlinkSync(join(top, at));
+    at = posix.dirname(at);
+    rest = [...(posix.isAbsolute(link) ? [link] : link.split("/")), ...after];
+  }
+  return [...out, at];
 }
 
 /**
@@ -119,30 +143,18 @@ function realPlace(top: string, full: string): string | null {
  * directory there. One outside the repository is listed, as a path that leaves it, but never read.
  */
 function configSources(top: string, prefix: string, path: string): string[] {
-  const real = realPlace(top, `${top}/${path}`);
-  if (real === null) return [];
-  const out = [real];
-  let at = path;
-  for (let hops = 0; hops < 8 && existsSync(join(top, at)); hops++) {
-    if (!lstatSync(join(top, at)).isSymbolicLink()) break;
-    at = fromTop(top, posix.dirname(at), readlinkSync(join(top, at)));
-    if (leaves(at)) break;
-    out.push(at);
-  }
-  const st = leaves(real) ? null : statSync(join(top, real));
-  if (st?.isFile() && st.size <= MAX_FILE_BYTES) {
-    for (const m of readFileSync(join(top, real), "utf-8").matchAll(CONFIG_REFERENCE)) {
+  const out = placesOnTheWay(top, "", path);
+  const file = out.at(-1);
+  if (file === undefined || leaves(file)) return out;
+  const st = statSync(join(top, file));
+  if (st.isFile() && st.size <= MAX_FILE_BYTES) {
+    for (const m of readFileSync(join(top, file), "utf-8").matchAll(CONFIG_REFERENCE)) {
       const named = (m[1] ?? "").trim();
       if (named === "") continue;
-      for (const dir of [posix.dirname(path), prefix]) {
-        const place = realPlace(top, posix.isAbsolute(named) ? named : `${top}/${dir}/${named}`);
-        const written = fromTop(top, dir, named);
-        if (place !== null) out.push(place);
-        if (!leaves(written)) out.push(written);
-      }
+      for (const dir of [posix.dirname(path), prefix]) out.push(...placesOnTheWay(top, dir, named));
     }
   }
-  return [...new Set(out)].filter((file) => file !== path && existsSync(join(top, file)));
+  return [...new Set(out)].filter((place) => place !== path);
 }
 
 /**
@@ -363,6 +375,13 @@ function fileTouched(top: string, commit: string, path: string, depth = 0): bool
   return fileTouched(top, commit, next, depth + 1);
 }
 
+/** The same for one step of `configSources`, which lists where a link leads as a step of its own. */
+function stepTouched(top: string, commit: string, path: string): boolean {
+  if (!lstatSync(join(top, path)).isSymbolicLink()) return fileTouched(top, commit, path);
+  const before = entryAt(top, commit, path);
+  return !before?.link || !sameText(readlinkSync(join(top, path)), before.text);
+}
+
 /** Whether the change added or altered a link, or a Terraform file too large to read skips in. */
 function unreadableFileTouched(top: string, commit: string): boolean {
   const list = (args: string[]): string[] =>
@@ -409,6 +428,7 @@ function withLinkedConfigs(
   scan: typeof runScanners,
   cwd: string,
   top: string,
+  prefix: string,
   untouched: string[],
 ): typeof runScanners {
   return async (root, options) => {
@@ -417,7 +437,7 @@ function withLinkedConfigs(
         const dest = join(root, file);
         const st = statSync(join(cwd, file));
         if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
-        if (leaves(realPlace(top, join(cwd, file)) ?? "..")) continue;
+        if (placesOnTheWay(top, prefix, file).some(leaves)) continue;
         // a directory that is a link would take the write out of the copy
         if (realpathSync(dirname(dest)) !== join(realpathSync(root), dirname(file))) continue;
         rmSync(dest, { force: true });
@@ -577,38 +597,38 @@ export async function restoreSilencedFindings(p: FixSuppressionParams): Promise<
     } else {
       const top = gitExec(["rev-parse", "--show-toplevel"], { cwd: p.cwd, log: false });
       const prefix = gitExec(["rev-parse", "--show-prefix"], { cwd: p.cwd, log: false });
-      const configs = gitExec(["ls-tree", "-r", "-z", before], { cwd: p.cwd, log: false })
+      const kept = gitExec(["ls-tree", "-r", "-z", before], { cwd: p.cwd, log: false })
         .split("\0")
         .filter((row) => CONFIG_NAMES.includes(posix.basename(row.slice(row.indexOf("\t") + 1))))
         .map((row) => ({
           link: row.startsWith("120000"),
           file: row.slice(row.indexOf("\t") + 1),
         }))
-        .filter(
-          ({ file }) => existsSync(join(p.cwd, file)) && !fileTouched(top, before, prefix + file),
-        );
+        .filter(({ file }) => existsSync(join(p.cwd, file)));
+      const configs = kept.filter(({ file }) => !fileTouched(top, before, prefix + file));
       const linked = configs.filter((c) => c.link).map((c) => c.file);
       const review = await withBase(p.cwd, before, (base) =>
         reviewScannerSuppressions(p.cwd, p.outcomes, p.options, p.tmpdir, {
           base,
-          scan: withLinkedConfigs(p.scan, p.cwd, top, linked),
+          scan: withLinkedConfigs(p.scan, p.cwd, top, prefix, linked),
         }),
       );
       if (review) {
         const target = targetCommit(p);
         // the review sees neither what a linked config names nor what lies above the scanned directory
-        const sources = review.configApplies
-          ? configs.flatMap((c) => configSources(top, prefix, prefix + c.file))
-          : [];
+        const sourcesOf = (some: typeof kept): string[] =>
+          review.configApplies
+            ? some.flatMap((c) => configSources(top, prefix, prefix + c.file))
+            : [];
         // nothing kept what such a file said before, and an edit of it is in no diff
-        const outside = sources.find(leaves);
+        const outside = sourcesOf(kept).find(leaves);
         if (outside) {
           throw new Error(`a scanner config reads ${outside}, which is outside the repository`);
         }
-        const unseen = sources.find(
+        const unseen = sourcesOf(configs).find(
           (file) =>
             !review.configChanged.some((seen) => prefix + seen === file) &&
-            fileTouched(top, before, file),
+            stepTouched(top, before, file),
         );
         if (unseen) throw new Error(`the change edits ${unseen}, which a scanner config names`);
         const changed = review.configApplies

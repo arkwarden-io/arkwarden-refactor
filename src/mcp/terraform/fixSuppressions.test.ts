@@ -776,6 +776,65 @@ describe("a skip that was there before the fix", () => {
     },
   );
 
+  it.each([
+    ["links to", "points elsewhere", 1, (at: string) => symlinkSync("d/../rules.yaml", at)],
+    [
+      "names",
+      "points elsewhere",
+      1,
+      (at: string) => writeFileSync(at, "baseline: d/../rules.yaml\n"),
+    ],
+    ["links to", "leaves alone", 0, (at: string) => symlinkSync("d/../rules.yaml", at)],
+    ["names", "leaves alone", 0, (at: string) => writeFileSync(at, "baseline: d/../rules.yaml\n")],
+  ])(
+    "follows a config that %s a file through a linked directory the fix %s",
+    async (_n, what, held, configure) => {
+      const cwd = repo({
+        "main.tf": bucket("a"),
+        "quiet/rules.yaml": "quiet: true\n",
+        "quiet/sub/main.txt": "",
+        "loud/rules.yaml": `skip-check:\n  - ${RULE.checkov}\n`,
+        "loud/sub/main.txt": "",
+      });
+      symlinkSync("quiet/sub", join(cwd, "d"));
+      configure(join(cwd, ".checkov.yaml"));
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "-qm", "config");
+      const { result } = await prove(
+        cwd,
+        () => {
+          if (what === "leaves alone") return;
+          rmSync(join(cwd, "d"));
+          symlinkSync("loud/sub", join(cwd, "d"));
+        },
+        { rescan: () => [{ source: "checkov", ran: true, concerns: [] }] },
+      );
+      expect(result.unverifiable_count).toBe(held);
+    },
+  );
+
+  it("holds back a fix when a config leads back into the repository through an outside link", async () => {
+    const cwd = repo({
+      "main.tf": bucket("a"),
+      "quiet.yaml": "quiet: true\n",
+      "loud.yaml": `skip-check:\n  - ${RULE.checkov}\n`,
+    });
+    const hop = join(tempDir(), "hop.yaml");
+    symlinkSync(join(cwd, "quiet.yaml"), hop);
+    symlinkSync(hop, join(cwd, ".checkov.yaml"));
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-qm", "config");
+    const { result } = await prove(
+      cwd,
+      () => {
+        rmSync(hop);
+        symlinkSync(join(cwd, "loud.yaml"), hop);
+      },
+      { rescan: () => [{ source: "checkov", ran: true, concerns: [] }] },
+    );
+    expect(result.unverifiable_count).toBe(1);
+  });
+
   it("gives the scanned copy a linked config when the checkout is reached through a link", async () => {
     const real = repo({
       "main.tf": bucket("a"),
