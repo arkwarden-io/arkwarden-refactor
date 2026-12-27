@@ -50,8 +50,11 @@ function buildRuntimeContext(ctx: InstructionsContext): string {
     cloudApiToken: _cat,
     ...rest
   } = ctx.payload;
-  // the APPROVED MODULES section says it all, and in a form the agent can use
-  const payloadRest = ctx.approvedModules ? { ...rest, moduleCatalogue: undefined } : rest;
+  // the APPROVED MODULES section says it all, and in a form the agent can use; without one, the tool
+  // does. Never the list itself: this section is logged, and an organisation's list can name private
+  // repositories in the log of a public one.
+  const listed = rest.moduleCatalogue && !ctx.approvedModules;
+  const payloadRest = { ...rest, moduleCatalogue: listed ? "set; call list_modules" : undefined };
 
   let gitStatus: string | undefined;
   try {

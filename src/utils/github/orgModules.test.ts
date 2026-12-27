@@ -13,6 +13,7 @@ import {
   type OrgRepo,
   readCatalogueGitHcl,
 } from "#app/utils/github/orgModules";
+import { setTranscriptNamed } from "#app/utils/transcriptDetail";
 
 const repo = (name: string, extra: Partial<OrgRepo> = {}): OrgRepo => ({
   name,
@@ -391,6 +392,30 @@ describe("expandOrgSources", () => {
       );
     } finally {
       warning.mockRestore();
+    }
+  });
+
+  it("names a module it could not read only on a run whose log shows everything", async () => {
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    const source = "git::https://github.com/acme/secret-project.git?ref=v1.0.0";
+    const logged = async (all: boolean) => {
+      info.mockClear();
+      setTranscriptNamed(all);
+      await readCatalogueGitHcl(
+        source,
+        [{ readModuleHcl: async () => null }],
+        new Map(),
+        "github.com",
+      );
+      return info.mock.calls.flat().join("\n");
+    };
+    try {
+      expect(await logged(false)).toMatch(/could not read the interface of a git module:/);
+      expect(await logged(false)).not.toMatch(/secret.project/);
+      expect(await logged(true)).toMatch(/secret.project/);
+    } finally {
+      setTranscriptNamed(false);
+      info.mockRestore();
     }
   });
 

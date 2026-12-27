@@ -16,6 +16,14 @@ export function setTranscriptNamed(value: boolean): void {
   named = value;
 }
 
+/**
+ * The names of approved modules as the log may carry them, ` (a, b)`, or "" on a run that does not
+ * show everything: an organisation's list can name private repositories, and a public one's log is public.
+ */
+export function moduleNamesForLog(...names: string[]): string {
+  return named ? ` (${names.join(", ")})` : "";
+}
+
 /** Whether the log may carry the agent's text and its tool calls' content at info level. */
 export function transcriptNamed(): boolean {
   return named;

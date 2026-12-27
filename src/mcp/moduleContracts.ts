@@ -38,6 +38,7 @@ import {
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
+import { moduleNamesForLog } from "#app/utils/transcriptDetail";
 
 export interface ModuleContract {
   label: string;
@@ -218,7 +219,9 @@ async function registryContract(
   }
   const version = (module.version === null ? row?.latest : row?.newest_satisfying) ?? null;
   if (version === null || !CONSTRAINT.test(version)) {
-    log.info(`» approved modules: no version of ${module.source} to read (${row?.lookup})`);
+    log.info(
+      `» approved modules: no version of a module to read: ${row?.lookup}${moduleNamesForLog(module.source)}`,
+    );
     return null;
   }
   const { status, module: detail } = await fetchModuleDetail(module.source, {
@@ -226,7 +229,9 @@ async function registryContract(
     auth: p.auth,
   });
   if (detail === null) {
-    log.info(`» approved modules: could not read ${module.source} ${version} (${status})`);
+    log.info(
+      `» approved modules: could not read a module: ${status}${moduleNamesForLog(`${module.source} ${version}`)}`,
+    );
     return null;
   }
   const pinned = { ...module, version: module.version ?? version };
@@ -330,7 +335,9 @@ export async function collectModuleContracts(p: CollectParams): Promise<ModuleCo
           p.cache?.set(key, contract);
           if (!late) found.set(c, contract);
         } catch (error) {
-          log.info(`» approved modules: could not read ${c.source} (${errorMessage(error)})`);
+          log.info(
+            `» approved modules: could not read a module: ${errorMessage(error)}${moduleNamesForLog(c.source)}`,
+          );
         }
       },
     );
