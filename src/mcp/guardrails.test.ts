@@ -4285,6 +4285,42 @@ describe("upper-bound guardrail (an Import cap such as `< 5.16.0` is kept)", () 
     expect(run(tf("5.40.0"), tf("5.1.0"))).not.toThrow();
   });
 
+  const mod = (name: string, version: string) =>
+    `module "${name}" {\n  source  = "terraform-aws-modules/vpc/aws"\n  version = "${version}"\n}\n`;
+
+  it.each([
+    ["a renamed module", { "main.tf": mod("a", "5.40.0") }, { "main.tf": mod("b", "5.1.0") }],
+    [
+      "a module moved to a new directory",
+      { "a/main.tf": mod("a", "5.40.0"), "a/x.tf": useAws },
+      { "a/x.tf": useAws, "b/main.tf": mod("a", "5.1.0") },
+    ],
+    [
+      "a root moved to a new directory",
+      { "a/versions.tf": providersTf("5.40.0") },
+      { "b/versions.tf": providersTf("5.1.0") },
+    ],
+  ])("refuses a downgrade behind %s", (_name, base, head) => {
+    expect(run(base, head, { mode: UPDATE_DEPENDENCIES_MODE })).toThrow(/LOWERS/);
+  });
+
+  it("lets an update rename and move a module", () => {
+    const go = run(
+      { "a/main.tf": mod("a", "5.1.0") },
+      { "b/main.tf": mod("b", "5.40.0") },
+      { mode: UPDATE_DEPENDENCIES_MODE },
+    );
+    expect(go).not.toThrow();
+  });
+
+  it("refuses a loosened cap on a module moved out of a directory that stays", () => {
+    const go = run(
+      { "a/main.tf": mod("a", "< 5.0"), "a/x.tf": useAws },
+      { "a/x.tf": useAws, "b/main.tf": mod("a", "~> 5.0") },
+    );
+    expect(go).toThrow(/LOOSENS/);
+  });
+
   it("lets a provider nothing uses any more be removed", () => {
     expect(run({ "versions.tf": providersTf(CAP) }, { "versions.tf": "" })).not.toThrow();
   });
