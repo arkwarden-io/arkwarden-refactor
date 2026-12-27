@@ -242,12 +242,17 @@ Where a module's `interface` could be read it carries the `version` to write, th
 `required_inputs` with their types, and an `example` call: start from that example.
 An APPROVED MODULES section in the prompt is the same list.
 
+Before you write NEW infrastructure, call `recommend_module` with the resource types you
+need. It compares them with what each approved module really creates, then with the
+registry's verified modules, and returns the fewest modules that cover them, each with a
+`reason` to repeat in the pull request, plus the types to write as resources.
+
 Four source kinds you'll encounter, each pinned differently:
 
 - **Public registry module** — `terraform-aws-modules/vpc/aws`. Pin with a
   `version = "~> 5.0"` argument. When nothing is configured or nothing approved fits,
-  use only a module the registry marks **verified** (`terraform_module_search` returns
-  those by default; `aws-ia/*`, `Azure/*` and `terraform-google-modules/*` are examples).
+  use only a module the registry marks **verified** (`recommend_module` and
+  `terraform_module_search` return those by default; `aws-ia/*`, `Azure/*` and `terraform-google-modules/*` are examples).
   A popular collection that is not verified, such as `terraform-aws-modules`, needs to be
   on the approved list or named in the request.
   A registry submodule is `…/aws//modules/log-group`.
