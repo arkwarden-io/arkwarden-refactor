@@ -51,6 +51,14 @@ describe("release.yml dispatch binding", () => {
     expect(publish).toContain("build");
   });
 
+  it("signs and publishes nothing until the tests pass on the verified commit", () => {
+    const tests = job("tests");
+    expect(tests).toContain("uses: $/.github/workflows/test.yml");
+    expect(tests).toMatch(/ref: \$\{\{ needs\.verify\.outputs\.sha \}\}/);
+    expect(job("sign")).toMatch(/needs: \[.*\btests\b.*\]/);
+    expect(publish).toMatch(/needs: \[.*\bsign\b.*\]/);
+  });
+
   it("moves a float tag only when the released tag is the newest in its line", () => {
     // A recovery dispatch of an older tag must not roll `v0` / `v0.N` back: each float moves
     // only when the tag is the highest released x.y.z tag in that scope.

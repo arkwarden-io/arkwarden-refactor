@@ -13,9 +13,8 @@ Three gated stages on every push to `main`:
    `release-please--branches--main--components--arkwarden`). Merging that PR
    cuts the tag and the GitHub Release. The commit TYPE derives the version;
    never hand-edit `version`, `CHANGELOG.md` or `.release-please-manifest.json`.
-2. **verify** — asserts the tag matches `package.json`. The tests are not
-   re-run here: merging the release PR is a push to `main`, so test.yml already
-   runs its full gate set on the released SHA.
+2. **verify** — asserts the tag matches `package.json`. Then **tests**
+   runs test.yml on that commit, and nothing is signed or published until it passes.
 3. **build**, **sign**, then **publish** — `build` has read-only scopes and no secret: it installs,
    builds, generates the SBOM and packs the tarball, then hands both over as an artifact with a
    checksum passed as a job output. `sign` installs nothing: it checks that checksum and signs the

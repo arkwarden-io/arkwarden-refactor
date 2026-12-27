@@ -3,9 +3,8 @@ name: Test
 # Pull requests, and every push to main. Two pull requests that are each green
 # can still combine into a broken main, and a commit pushed straight to main
 # (or a release PR opened with the default token, which triggers nothing) would
-# otherwise reach the release workflow with only a build as its check. The push
-# run is also what makes docs/RELEASING.md true: merging the release PR runs
-# this gate set on the released SHA.
+# otherwise reach the release workflow with only a build as its check. release.yml
+# calls this workflow on the commit it releases and signs nothing until it passes.
 #
 # A pull request from a fork runs the same gate as any other pull request. Every
 # dependency, including the @arkwarden/* packages, installs from public npm with no
@@ -19,6 +18,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check; the event's own when empty
+        type: string
+        default: ""
 
 # Least-privilege default token: this job only reads the checkout. Set here at top level so the
 # read-only scope applies even if the repo default is "read and write".
@@ -29,7 +34,9 @@ permissions:
 # in-flight CI obsolete, so don't burn a runner finishing it. (Releases use the
 # opposite policy — cancel-in-progress: false.)
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # In a called run github.workflow is the caller's name and github.ref is main,
+  # so the commit keeps a release's run apart from the push to main it came from.
+  group: test-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   # a superseded PR run is obsolete; a run on main is the record for that commit
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -47,6 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           # don't leave the runner token in .git/config for the rest of the job
           # (no step here pushes; the install/test steps shouldn't see it).
           persist-credentials: false
