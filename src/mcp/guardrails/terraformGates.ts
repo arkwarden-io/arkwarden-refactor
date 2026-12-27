@@ -277,7 +277,7 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
     );
   }
 
-  const verdict = guardVersionConstraints(baseFiles, headFiles);
+  const verdict = judgeVersionConstraints(baseFiles, headFiles);
   if (verdict.floating.length > 0) {
     throw new Error(
       `push blocked (Terraform-only guardrail): this change makes ${verdict.floating.length} version ` +
@@ -317,6 +317,39 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
         )
         .join("\n"),
   );
+}
+
+/** the files one binary loads from each directory, keyed by directory */
+function loadedByDirectory(files: SourceFile[], binary: Binary): Map<string, SourceFile[]> {
+  const dirs = new Map<string, SourceFile[]>();
+  for (const f of files)
+    dirs.set(posix.dirname(f.path), [...(dirs.get(posix.dirname(f.path)) ?? []), f]);
+  return new Map([...dirs].map(([dir, own]) => [dir, filesLoadedBy(own, binary)]));
+}
+
+/**
+ * {@link guardVersionConstraints} one directory and one binary at a time. A directory is a module
+ * with its own constraints, and the guard keeps the first declaration of a name it meets: judged
+ * all together, `aws` in one root (or in a `.tofu` twin) would stand in for every other. A root
+ * that moved is compared with what the run took away.
+ */
+function judgeVersionConstraints(base: SourceFile[], head: SourceFile[]) {
+  const floating = new Map<string, ConstraintChange>();
+  const crossing = new Map<string, ConstraintChange>();
+  for (const binary of BINARIES) {
+    const before = loadedByDirectory(base, binary);
+    const after = loadedByDirectory(head, binary);
+    const blank = (files: SourceFile[] | undefined) => !files?.some((f) => f.hcl.trim() !== "");
+    const vanished = [...before].flatMap(([dir, files]) => (blank(after.get(dir)) ? files : []));
+    for (const [dir, files] of after) {
+      const was = before.get(dir);
+      const verdict = guardVersionConstraints(blank(was) ? vanished : (was ?? []), files);
+      const key = (c: ConstraintChange) => [c.kind, c.name, c.before, c.after].join("\n");
+      for (const c of verdict.floating) floating.set(key(c), c);
+      for (const c of verdict.crossing) crossing.set(key(c), c);
+    }
+  }
+  return { floating: [...floating.values()], crossing: [...crossing.values()] };
 }
 
 /**
