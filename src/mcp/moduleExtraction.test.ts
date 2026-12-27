@@ -769,6 +769,16 @@ describe("findExtractionCandidates", () => {
       });
     });
 
+    it("is still matched by its name when its own resources say nothing and it calls others", () => {
+      const unrelated = 'resource "random_id" "suffix" { byte_length = 4 }\n';
+      const wrapper = `${unrelated}module "bucket" { source = "./modules/bucket" }\n`;
+      const matchOf = (text: string) =>
+        findExtractionCandidates(root(), ORG_SOURCE, new Map([[ORG_SOURCE, text]]))[0]
+          ?.candidates[0]?.match;
+      expect(matchOf(wrapper)).toBe("name_keyword");
+      expect(matchOf(unrelated)).toBeUndefined();
+    });
+
     it("reaches the tool from toolState, where the Action layer leaves it", async () => {
       const ctx = {
         payload: { cwd: root(), moduleCatalogue: ORG_SOURCE },

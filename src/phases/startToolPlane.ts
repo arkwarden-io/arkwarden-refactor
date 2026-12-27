@@ -1,27 +1,36 @@
 import { readFile } from "node:fs/promises";
+import { errorMessage } from "@arkwarden/core/errors";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { prepareHarnessSeal } from "@arkwarden/sandbox/seal";
 import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
 import type { Agent } from "#app/agents/shared";
 import { refreshWritePolicy, seedWritePolicy } from "#app/agents/writePolicy";
-import { findDanglingPromptToolRefs } from "#app/external";
+import { findDanglingPromptToolRefs, formatMcpToolRef } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
+import { collectModuleContracts, renderApprovedModules } from "#app/mcp/moduleContracts";
 import { orchestratorToolNames, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
-import { computeModes } from "#app/modes";
+import { computeModes, NON_COMMITTING_MODES } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
+import { noteReadThirdPartyText, registryHosts } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
 import { type ResolvedPayload, resolveOutputSchema } from "#app/utils/config/payload";
-import { expandOrgSources, githubOrgModuleDeps } from "#app/utils/github/orgModules";
+import { createOctokit } from "#app/utils/github/github";
+import {
+  expandOrgSources,
+  githubOrgModuleDeps,
+  readCatalogueGitHcl,
+} from "#app/utils/github/orgModules";
 import {
   fetchPreviousSnapshot,
   persistSummary,
   seedSummaryFile,
 } from "#app/utils/github/prSummary";
 import { getGitHubInstallationToken, type TokenRef } from "#app/utils/github/token";
+import { runnerEnv } from "#app/utils/processEnv";
 import { type ResolvedInstructions, resolveInstructions } from "#app/utils/prompt/instructions";
 import {
   describeSetupFailure,
@@ -50,6 +59,38 @@ import { setupGit } from "#app/utils/setup/setup";
  * by the data: `armToolPlane` reads `toolContext.mcpServerUrl` off the object
  * the first half returned.
  */
+
+/** Whether the run may write Terraform: a run pinned to a review, plan or gate mode never does. */
+function writesTerraform(payload: ResolvedPayload): boolean {
+  return !(payload.mode && NON_COMMITTING_MODES.has(payload.mode));
+}
+
+/** The APPROVED MODULES prompt section, or "" when there is nothing to show. Never throws. */
+async function approvedModulesSection(ctx: ToolContext): Promise<string> {
+  const { payload, toolState } = ctx;
+  if (!writesTerraform(payload)) return "";
+  try {
+    toolState.moduleContracts ??= new Map();
+    const found = await collectModuleContracts({
+      cwd: payload.cwd ?? process.cwd(),
+      catalogue: payload.moduleCatalogue,
+      orgModuleHcl: toolState.orgModuleHcl,
+      auth: { allowedHosts: registryHosts(payload.registryHost), token: payload.registryToken },
+      releasePolicy: payload.releasePolicy,
+      // a run that read third-party text saves no PR summary, so one that keeps a summary is
+      // shown such modules by name only
+      includeRemote: !toolState.summaryFilePath,
+      cache: toolState.moduleContracts,
+    });
+    const block = renderApprovedModules(found, (tool) => formatMcpToolRef(ctx.agentId, tool));
+    if (block.remote) noteReadThirdPartyText(toolState, "module interfaces (approved modules)");
+    if (block.count > 0) log.info(`» approved modules: ${block.count} shown with their inputs`);
+    return block.text;
+  } catch (error) {
+    log.warning(`» approved modules left out of the prompt (${errorMessage(error)})`);
+    return "";
+  }
+}
 
 type Timer = { checkpoint: (label: string) => void };
 
@@ -123,6 +164,17 @@ export async function buildToolContext(params: {
     githubOrgModuleDeps(octokit),
     orgModuleHcl,
   );
+  if (writesTerraform(payload)) {
+    // the token given for fetching modules reads the ones the run's own token cannot see
+    const clients = [octokit];
+    if (payload.moduleFetchToken) clients.push(createOctokit(payload.moduleFetchToken));
+    await readCatalogueGitHcl(
+      payload.moduleCatalogue,
+      clients.map(githubOrgModuleDeps),
+      orgModuleHcl,
+      new URL(runnerEnv.GITHUB_SERVER_URL || "https://github.com").host,
+    );
+  }
   if (orgModuleHcl.size > 0) toolState.orgModuleHcl = orgModuleHcl;
 
   // pin the project's package manager via corepack BEFORE the setup hook
@@ -291,6 +343,7 @@ export async function armToolPlane(params: {
     message: `${agent.name} starting${resolvedModel ? ` on ${resolvedModel}` : ""}`,
   });
 
+  const approvedModules = await approvedModulesSection(toolContext);
   const instructions = resolveInstructions({
     payload,
     repo: runContext.repo,
@@ -298,6 +351,7 @@ export async function armToolPlane(params: {
     agentId: toolContext.agentId,
     outputSchema,
     setupHookFailure: describeSetupFailure(setupHook.failure),
+    ...(approvedModules ? { approvedModules } : {}),
   });
   // the prompt and the tool registry are decided in different files off
   // overlapping conditions; this is what stops them disagreeing silently.
@@ -326,7 +380,15 @@ export async function armToolPlane(params: {
     title: "Instructions",
   });
   log.group("View full prompt", () => {
-    log.info(instructions.full);
+    // a private module's interface does not belong in a log more people can read than the module
+    log.info(
+      instructions.approvedModules
+        ? instructions.full.replace(
+            instructions.approvedModules,
+            () => "[APPROVED MODULES: not logged]",
+          )
+        : instructions.full,
+    );
   });
 
   // with `shell: enabled` the install runs lifecycle scripts, which can rewrite

@@ -43,7 +43,9 @@ import {
   CATALOGUE_NAME,
   type ModuleCatalogueEntry,
   ORG_SOURCE_PREFIX,
+  parseModuleCatalogue,
   parseOrgSources,
+  splitModuleSource,
   tokenizeCatalogue,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
@@ -63,14 +65,14 @@ export interface OrgRepo {
  * Three calls, all read-only, so the resolver is exercised with plain fakes and
  * never needs a recorded HTTP fixture. `latestReleaseTag` returns null for a
  * repo with no release — the skip condition above, and the reason it is a
- * nullable return rather than a throw. `readModuleHcl` returns the repo's root
- * `*.tf` files at `ref`, concatenated in name order, or null when there is
- * nothing it would stand behind as the WHOLE interface.
+ * nullable return rather than a throw. `readModuleHcl` returns the `*.tf` files
+ * of the repo's root (or of `dir`) at `ref`, concatenated in name order, or null
+ * when there is nothing it would stand behind as the WHOLE interface.
  */
 export interface OrgModuleDeps {
   listRepos(org: string): Promise<OrgRepo[]>;
   latestReleaseTag(org: string, repo: string): Promise<string | null>;
-  readModuleHcl(org: string, repo: string, ref: string): Promise<string | null>;
+  readModuleHcl(org: string, repo: string, ref: string, dir?: string): Promise<string | null>;
 }
 
 /**
@@ -383,6 +385,79 @@ export async function expandOrgSources(
   return all.length > 0 ? all.join("\n") : undefined;
 }
 
+/** How many hand-written git entries are read, and for how long all of them together may take. */
+const MAX_CATALOGUE_GIT_READS = 10;
+const CATALOGUE_GIT_CONCURRENCY = 4;
+const CATALOGUE_GIT_DEADLINE_MS = 10_000;
+
+/** Where a catalogue's git source is on `serverHost`, or null when it is not there or floats. */
+export function gitModuleLocation(
+  source: string,
+  serverHost: string,
+): { owner: string; repo: string; dir: string; ref: string } | null {
+  const { base, subdir, ref } = splitModuleSource(source);
+  const dir = subdir ?? "";
+  if (!ref || !SAFE_TAG.test(ref) || (dir !== "" && !SAFE_TAG.test(dir))) return null;
+  if ([ref, dir].some((part) => part.split("/").includes(".."))) return null;
+  const address = base.replace(/^git::/, "").replace(/^(?:https:\/\/|ssh:\/\/git@|git@)/, "");
+  const host = address.slice(0, serverHost.length).toLowerCase();
+  if (host !== serverHost.toLowerCase() || !/^[/:]/.test(address.slice(host.length))) return null;
+  const repo = address.slice(host.length + 1).match(/^([A-Za-z0-9-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+  if (!repo?.[1] || !repo[2] || /^\.+$/.test(repo[2])) return null;
+  return { owner: repo[1], repo: repo[2], dir, ref };
+}
+
+/**
+ * Read the `.tf` of the git modules the operator named one by one, at the ref each pins, into
+ * `interfaces` — what {@link expandOrgSources} does for the ones it discovers.
+ *
+ * `readers` are tried in order: the run's own token sees this repository's organisation at best,
+ * and the one given for fetching modules sees the rest. A module neither can read is reported and
+ * left out, so it is listed by name as before. Never throws.
+ */
+export async function readCatalogueGitHcl(
+  catalogue: string | undefined,
+  readers: Pick<OrgModuleDeps, "readModuleHcl">[],
+  interfaces: Map<string, string>,
+  serverHost: string,
+  deadlineMs = CATALOGUE_GIT_DEADLINE_MS,
+): Promise<void> {
+  const wanted = parseModuleCatalogue(catalogue)
+    .filter((entry) => entry.kind === "git" && !interfaces.has(entry.source))
+    .flatMap((entry) => {
+      const at = gitModuleLocation(entry.source, serverHost);
+      return at ? [{ entry, at }] : [];
+    })
+    .slice(0, MAX_CATALOGUE_GIT_READS);
+  if (wanted.length === 0) return;
+  let late = false;
+  const reads = mapWithConcurrency(wanted, CATALOGUE_GIT_CONCURRENCY, async ({ entry, at }) => {
+    let failure = "no .tf files that can be read whole";
+    for (const reader of readers) {
+      if (late) return;
+      try {
+        const hcl = await reader.readModuleHcl(at.owner, at.repo, at.ref, at.dir);
+        if (hcl === null) continue;
+        if (!late) interfaces.set(entry.source, hcl);
+        return;
+      } catch (error) {
+        failure = errorMessage(error);
+      }
+    }
+    log.info(
+      `» module_catalogue: could not read the interface of '${entry.name}' (${failure}) — ` +
+        `it is listed by name only`,
+    );
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, deadlineMs);
+  });
+  await Promise.race([reads, deadline]);
+  clearTimeout(timer);
+  late = true;
+}
+
 /**
  * The production binding: the run's own installation token, already scoped to
  * what the App was granted.
@@ -428,11 +503,11 @@ export function githubOrgModuleDeps(octokit: OctokitWithPlugins): OrgModuleDeps 
         throw error;
       }
     },
-    async readModuleHcl(org, repo, ref) {
-      const listing = await octokit.rest.repos.getContent({ owner: org, repo, path: "", ref });
+    async readModuleHcl(org, repo, ref, dir = "") {
+      const listing = await octokit.rest.repos.getContent({ owner: org, repo, path: dir, ref });
       if (!Array.isArray(listing.data)) return null;
       // Regular files only: a symlink's target is not read through the contents
-      // API, and a module is its ROOT directory — nested dirs are other modules.
+      // API, and a module is ONE directory — nested dirs are other modules.
       // `.tf.json` is half the interface in the other syntax, and this reads HCL
       // only — reading the `.tf` beside it would be a partial read.
       if (listing.data.some((e) => e.name.endsWith(".tf.json"))) return null;

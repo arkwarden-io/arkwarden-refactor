@@ -103,7 +103,15 @@ vi.mock("#app/mcp/server", () => ({
   orchestratorToolNames: vi.fn(() => ["push_branch", "create_pull_request", "select_mode"]),
   subagentDeniedToolNames: vi.fn(() => ["push_branch", "create_pull_request"]),
 }));
-vi.mock("#app/modes", () => ({ computeModes: vi.fn(() => []) }));
+vi.mock("#app/modes", () => ({
+  computeModes: vi.fn(() => []),
+  NON_COMMITTING_MODES: new Set(["PolicyGate"]),
+}));
+// the working directory of these tests is this repository, whose fixtures hold modules
+vi.mock("#app/mcp/moduleContracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/mcp/moduleContracts")>()),
+  collectModuleContracts: vi.fn(async () => ({ contracts: [], nameOnly: [], omitted: 0 })),
+}));
 vi.mock("#app/utils/cloud/activity", () => ({
   AGENT_ACTIVITY_TIMEOUT_MS: 900_000,
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS: 5_000,

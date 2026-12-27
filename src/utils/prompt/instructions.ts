@@ -19,6 +19,8 @@ interface InstructionsContext {
    * `describeSetupFailure`), rendered as a SETUP HOOK FAILED banner. empty
    * string when the hook succeeded, was skipped, or wasn't configured. */
   setupHookFailure: string;
+  /** the APPROVED MODULES section (see `renderApprovedModules`), or absent */
+  approvedModules?: string | undefined;
 }
 
 interface PromptContext extends InstructionsContext {
@@ -46,8 +48,10 @@ function buildRuntimeContext(ctx: InstructionsContext): string {
     moduleFetchSshKey: _mfk,
     registryToken: _rt,
     cloudApiToken: _cat,
-    ...payloadRest
+    ...rest
   } = ctx.payload;
+  // the APPROVED MODULES section says it all, and in a form the agent can use
+  const payloadRest = ctx.approvedModules ? { ...rest, moduleCatalogue: undefined } : rest;
 
   let gitStatus: string | undefined;
   try {
@@ -459,6 +463,8 @@ export interface ResolvedInstructions {
   user: string;
   eventInstructions: string;
   event: string;
+  /** the APPROVED MODULES section as the prompt carries it, "" when it does not */
+  approvedModules: string;
   runtime: string;
 }
 
@@ -468,6 +474,7 @@ function assembleFullPrompt(ctx: {
   setupFailure: string;
   procedure: string;
   eventContext: string;
+  approvedModules: string;
   system: string;
   runtime: string;
 }): string {
@@ -479,6 +486,7 @@ function assembleFullPrompt(ctx: {
     ctx.setupFailure,
     ctx.procedure,
     ctx.eventContext,
+    ctx.approvedModules,
     ctx.system,
     runtimeSection,
   ]
@@ -488,13 +496,26 @@ function assembleFullPrompt(ctx: {
   return rawFull.trim().replace(/\n{3,}/g, "\n\n");
 }
 
+/** Past this the APPROVED MODULES section is not worth its place: the task and the rules come first. */
+const MAX_PROMPT_BYTES_WITH_MODULES = 120_000;
+
 export function resolveInstructions(ctx: InstructionsContext): ResolvedInstructions {
+  const resolved = buildInstructions(ctx);
+  if (!ctx.approvedModules || Buffer.byteLength(resolved.full) <= MAX_PROMPT_BYTES_WITH_MODULES) {
+    return resolved;
+  }
+  log.warning("» the prompt is too long to carry the approved modules' interfaces; left out");
+  return buildInstructions({ ...ctx, approvedModules: undefined });
+}
+
+function buildInstructions(ctx: InstructionsContext): ResolvedInstructions {
   const pctx = buildPromptContext(ctx);
 
   const task = buildTaskSection(pctx);
   const setupFailure = buildSetupFailureSection(pctx.setupHookFailure);
   const procedure = buildProcedure(pctx);
   const eventContext = buildEventContext(pctx);
+  const approvedModules = ctx.approvedModules ?? "";
   const system = buildSystemBody(pctx);
 
   // build TOC from present sections (PROCEDURE, SYSTEM, RUNTIME are always present)
@@ -514,6 +535,11 @@ export function resolveInstructions(ctx: InstructionsContext): ResolvedInstructi
       label: "EVENT CONTEXT",
       description: "related PR/issue data",
     });
+  if (approvedModules)
+    tocEntries.push({
+      label: "APPROVED MODULES",
+      description: "modules to use as templates, with their inputs",
+    });
   tocEntries.push({
     label: "SYSTEM",
     description: "persona, security, tools, workflow rules",
@@ -528,6 +554,7 @@ export function resolveInstructions(ctx: InstructionsContext): ResolvedInstructi
     setupFailure,
     procedure,
     eventContext,
+    approvedModules,
     system,
     runtime: pctx.runtime,
   });
@@ -540,6 +567,7 @@ export function resolveInstructions(ctx: InstructionsContext): ResolvedInstructi
     user: pctx.payload.prompt,
     eventInstructions: pctx.payload.eventInstructions ?? "",
     event,
+    approvedModules,
     runtime: pctx.runtime,
   };
 }

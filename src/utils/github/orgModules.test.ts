@@ -6,10 +6,12 @@ import {
   discoverOrgModules,
   expandOrgSources,
   githubOrgModuleDeps,
+  gitModuleLocation,
   isModuleRepo,
   MAX_ORG_MODULES,
   type OrgModuleDeps,
   type OrgRepo,
+  readCatalogueGitHcl,
 } from "#app/utils/github/orgModules";
 
 const repo = (name: string, extra: Partial<OrgRepo> = {}): OrgRepo => ({
@@ -32,6 +34,75 @@ function fakeDeps(
     readModuleHcl: vi.fn(async (_org: string, name: string) => hcl[name] ?? null),
   };
 }
+
+describe("gitModuleLocation", () => {
+  const at = { owner: "acme", repo: "tf-modules", dir: "", ref: "v1.2.0" };
+
+  it.each([
+    ["git::https://github.com/acme/tf-modules.git?ref=v1.2.0", at],
+    ["git::ssh://git@github.com/acme/tf-modules.git?ref=v1.2.0", at],
+    ["git@github.com:acme/tf-modules.git?ref=v1.2.0", at],
+    ["github.com/acme/tf-modules?ref=v1.2.0", at],
+    ["git::https://github.com/acme/tf-modules.git//aws/s3?ref=v1.2.0", { ...at, dir: "aws/s3" }],
+  ])("finds %s", (source, expected) => {
+    expect(gitModuleLocation(source, "github.com")).toEqual(expected);
+  });
+
+  it.each([
+    "git::https://github.com/acme/tf-modules.git",
+    "git::https://github.com/acme/tf-modules.git?ref=v1/../../x",
+    "git::https://github.com/acme/tf-modules.git//../other?ref=v1",
+    "git::https://github.com/acme/..?ref=v1",
+    "git::https://gitlab.com/acme/tf-modules.git?ref=v1",
+    "git::https://github.com.example.org/acme/tf-modules.git?ref=v1",
+    "git::https://user:secret@github.com/acme/tf-modules.git?ref=v1",
+    "git::https://github.com/acme/tf-modules/tree/main?ref=v1",
+  ])("does not read %s", (source) => {
+    expect(gitModuleLocation(source, "github.com")).toBeNull();
+  });
+});
+
+describe("readCatalogueGitHcl", () => {
+  const S3 = "git::https://github.com/acme/tf-modules.git//aws/s3?ref=v1";
+  type Read = Parameters<typeof readCatalogueGitHcl>[1][number]["readModuleHcl"];
+  const reader = (read: Read) => ({ readModuleHcl: vi.fn(read) });
+
+  it("asks the second token when the first cannot see the module", async () => {
+    const own = reader(async () => {
+      throw new Error("HTTP 404");
+    });
+    const given = reader(async () => "locals {}");
+    const found = new Map<string, string>();
+    await readCatalogueGitHcl(`s3=${S3}`, [own, given], found, "github.com");
+    expect([...found]).toEqual([[S3, "locals {}"]]);
+    expect(given.readModuleHcl).toHaveBeenCalledWith("acme", "tf-modules", "v1", "aws/s3");
+  });
+
+  it("leaves alone what is already read, not in git, or on another host", async () => {
+    const own = reader(async () => "x");
+    const found = new Map([[S3, "already"]]);
+    const catalogue = `${S3}, ./modules/a, a/b/c ~> 1.0, git::https://gitlab.com/a/b.git?ref=v1`;
+    await readCatalogueGitHcl(catalogue, [own], found, "github.com");
+    expect(own.readModuleHcl).not.toHaveBeenCalled();
+    expect(found.get(S3)).toBe("already");
+  });
+
+  it("reports a module it cannot read and does not wait past its deadline", async () => {
+    const found = new Map<string, string>();
+    await readCatalogueGitHcl(S3, [reader(async () => null)], found, "github.com");
+    let answer: (hcl: string) => void = () => {};
+    const slow = reader(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await readCatalogueGitHcl(S3, [slow], found, "github.com", 10);
+    answer("too late");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(found.size).toBe(0);
+  });
+});
 
 describe("isModuleRepo", () => {
   it("accepts the registry naming convention, in all three prefixes", () => {
@@ -404,6 +475,19 @@ describe("githubOrgModuleDeps", () => {
             ],
           }
         : { data: files[path] };
+
+  it("reads a module from its directory", async () => {
+    const files: Record<string, string> = { "aws/s3/main.tf": "locals {}" };
+    const { octokit, getContent } = octokitWith({
+      getContent: async ({ path }) =>
+        path === "aws/s3"
+          ? { data: [{ type: "file", name: "main.tf", path: "aws/s3/main.tf", size: 9 }] }
+          : { data: files[path] },
+    });
+    const hcl = await githubOrgModuleDeps(octokit).readModuleHcl("acme", "m", "v1", "aws/s3");
+    expect(hcl).toBe("locals {}\n");
+    expect(getContent.mock.calls[0]?.[0]).toMatchObject({ path: "aws/s3", ref: "v1" });
+  });
 
   it("falls back to the user namespace when the login is not an org", async () => {
     // `org:acme` is the operator's word for "acme's repos". Whether that account

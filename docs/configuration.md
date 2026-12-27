@@ -530,13 +530,29 @@ token, into the organisation's module repositories: those named `terraform-<prov
 `tofu-`/`opentofu-`; provider and tooling repositories such as `terraform-provider-*` and
 `terraform-docs-*` are left out) and those with the topic `terraform-module`, `terraform-modules`,
 `tofu-module` or `opentofu-module`. A topic outranks the name. Each is pinned to its latest release,
-and a repository with no release is skipped. The agent sees the list through the `list_modules` tool,
-which also finds modules the repository already has.
+and a repository with no release is skipped.
+
+A run that may write Terraform starts with these modules in its prompt, and the modules the repository
+already has with them: each one's required inputs with their types, its other inputs and outputs by
+name, and an example call to start from. The `list_modules` tool returns the same. Nothing else of a
+module is passed on: no description, default or README.
+
+- A registry module is read at the newest version its constraint admits and the release hold and
+  minimum release age allow. With no constraint, that version is the one the example pins.
+- A git module on your GitHub server is read at its `?ref=`, with the run's token and then with
+  `module_fetch_token`. One with no `?ref=`, on another host, or reachable only by SSH key is listed
+  by name.
+- A module in the repository is read from its directory.
+
+Up to ten modules are shown in full and the rest by name, as is a module with more than 20 required
+inputs, a registry submodule (`//modules/x`), and any that cannot be read within ten seconds. On a run
+that keeps a pull request summary, modules from outside the repository are listed by name only.
 
 ### Private modules and registries
 
 The job token reaches one repository, so modules elsewhere need a credential. `module_fetch_token`
-(HTTPS) is passed to each `git` subprocess through `GIT_CONFIG_*` and is never written to disk.
+(HTTPS) is passed to each `git` subprocess through `GIT_CONFIG_*` and is never written to disk. It also
+reads the inputs of the git modules in `module_catalogue` through the GitHub API.
 `module_fetch_ssh_key` (a PEM key; use a YAML block scalar) is written with mode `0600` to the engine's
 private data directory (the run's temporary directory on a runner without one) and used through
 `GIT_SSH_COMMAND`. `registry_token` becomes `TF_TOKEN_<host>` for each host in `registry_host`, is never

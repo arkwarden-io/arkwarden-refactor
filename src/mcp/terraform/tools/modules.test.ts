@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "#app/mcp/server";
 import {
   ListModulesTool,
@@ -17,7 +17,7 @@ async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolR
 }
 
 function makeCtx(payload: { cwd?: string; moduleCatalogue?: string }): ToolContext {
-  return { payload } as unknown as ToolContext;
+  return { payload, toolState: {} } as unknown as ToolContext;
 }
 
 describe("module tools + fs helpers", () => {
@@ -59,7 +59,13 @@ output "arn" {
     mkdirSync(join(root, "modules", "cloudwatch_logs", "trap.tf"));
   });
 
+  // no test here may reach a registry
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("no network")));
+  });
+
   afterAll(() => {
+    vi.unstubAllGlobals();
     rmSync(root, { recursive: true, force: true });
     rmSync(emptyRoot, { recursive: true, force: true });
   });
@@ -79,6 +85,19 @@ output "arn" {
       expect(text).toContain("modules/cloudwatch_logs");
       expect(text).toContain("exists: true");
       expect(text).toContain("Prefer these modules");
+      // what the house module takes, and a call to start from
+      expect(text).toContain("required_inputs[1]{name,type}");
+      expect(text).toContain("name = <string>");
+      expect(text).toContain("retention");
+    });
+
+    it("keeps a run's PR summary: with one to save it reads nothing from outside", async () => {
+      const ctx = makeCtx({ cwd: root, moduleCatalogue: "terraform-aws-modules/vpc/aws ~> 5.0" });
+      ctx.toolState.summaryFilePath = "/tmp/summary.md";
+      const result = await runTool(ListModulesTool(ctx), {});
+      expect(fetch).not.toHaveBeenCalled();
+      expect(ctx.toolState.thirdPartyTextReason).toBeUndefined();
+      expect(result.content[0].text).toContain("terraform-aws-modules/vpc/aws");
     });
 
     it("falls back to the no-catalogue note when nothing is configured or discovered", async () => {
