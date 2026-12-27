@@ -710,12 +710,14 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
       shellMock.mockImplementation((_bin: string, args: string[]) => {
         if (args[0] === "rev-parse") return revParse(args);
         if (args[0] === "diff") return `${Object.keys({ ...base, ...head }).join("\n")}\n`;
-        // `-z`: a whole directory read, as the gate takes it to see the `.tofu` twins
-        if (args.includes("-z")) {
+        // a literal pathspec or none: a whole directory read, as the gate takes it to see the
+        // `.tofu` twins
+        const named = args.includes("--") && !args.at(-1)?.startsWith(":(literal)");
+        if (args.includes("-z") && !named) {
           return lsTreeAnswer(args, args.includes("basesha") ? base : head, treeModes);
         }
         if (args.includes("ls-tree")) {
-          // `git ls-tree --full-tree <ref> -- <path>`: a path with a trailing slash lists the
+          // `git ls-tree -z --full-tree <ref> -- <path>`: a path with a trailing slash lists the
           // directory's immediate children, one without it names the entry itself
           const target = args[args.length - 1] ?? "";
           const line = (mode: string, type: string, path: string) =>
@@ -724,7 +726,7 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
             return Object.keys(base)
               .filter((p) => p.startsWith(target) && !p.slice(target.length).includes("/"))
               .map((p) => line(treeModes[p] ?? "100644", "blob", p))
-              .join("\n");
+              .join("\0");
           }
           if (treeModes[target]) return line(treeModes[target], "commit", target);
           return Object.keys(base).some((p) => p.startsWith(`${target}/`))

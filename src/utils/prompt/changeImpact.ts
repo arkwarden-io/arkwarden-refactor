@@ -318,6 +318,8 @@ export function createChangeImpactArtifact(params: {
       ],
       {
         log: false,
+        // a hit's path is compared with the file names GitHub gave, so it is not quoted
+        config: { "core.quotePath": "false" },
         onError: (r) => {
           status = r.status;
           stderr = r.stderr;

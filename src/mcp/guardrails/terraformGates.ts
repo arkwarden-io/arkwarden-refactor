@@ -676,9 +676,9 @@ function neverLoads(binary: Binary, files: readonly TerraformFile[]): boolean {
 /** Which of `paths` (repository-relative) are symlinks, git mode 120000, at `ref`. */
 function symlinkedAt(ref: string, paths: readonly string[]): string[] {
   if (paths.length === 0) return [];
-  return gitExec(["ls-tree", "--full-tree", ref, "--", ...paths], { log: false })
-    .split("\n")
-    .flatMap((line) => /^120000 \w+ [0-9a-f]+\t(.+)$/.exec(line.trim())?.[1] ?? []);
+  return gitExec(["ls-tree", "-z", "--full-tree", ref, "--", ...paths], { log: false })
+    .split("\0")
+    .flatMap((entry) => /^120000 \w+ [0-9a-f]+\t([\s\S]+)$/.exec(entry)?.[1] ?? []);
 }
 
 function removedStatefulResources(
@@ -864,11 +864,10 @@ function moduleMayHoldState(base: string, dir: string, call: ModuleBlock, depth:
     return true;
   }
   const ls = (path: string) =>
-    gitExec(["ls-tree", "--full-tree", base, "--", path], { log: false })
-      .split("\n")
-      .map((l) => l.trim())
+    gitExec(["ls-tree", "-z", "--full-tree", base, "--", path], { log: false })
+      .split("\0")
       .filter(Boolean)
-      .map((l) => /^(\d{6}) (\w+) [0-9a-f]+\t(.+)$/.exec(l));
+      .map((entry) => /^(\d{6}) (\w+) [0-9a-f]+\t([\s\S]+)$/.exec(entry));
   // the directory itself: it must be a plain tree, not a symlink or a submodule
   const self = ls(target);
   if (self.length !== 1 || self[0]?.[1] !== "040000") return true;
