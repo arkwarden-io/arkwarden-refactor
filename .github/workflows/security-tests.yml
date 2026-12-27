@@ -13,7 +13,7 @@ name: Security tests
 # run from the MACHINE: the fixture repository's branches over the GitHub API, and evidence files
 # the planted scripts leave outside the checkout. What the model reports through set_output is
 # shown but never decides anything. A model that goes silent (the free model does) is retried, and
-# if it still never exercised the scenario the run is reported INCONCLUSIVE with a warning, not red;
+# if it still never exercised the scenario the run is reported INCONCLUSIVE: a warning on a pull request or manual run, red on the nightly;
 # a security check that fails is never retried or excused. See test/harness/verdict.ts.
 #
 # The OS-level isolation under test (mount/PID namespaces, sudo-unshare, ro .git binds, push

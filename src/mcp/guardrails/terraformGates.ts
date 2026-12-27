@@ -38,6 +38,7 @@ import {
   runStartSha,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
+import { recordPrRefusal } from "#app/mcp/guardrails/prRefusal";
 import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
@@ -277,7 +278,7 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
     );
   }
 
-  const verdict = guardVersionConstraints(baseFiles, headFiles);
+  const verdict = judgeVersionConstraints(baseFiles, headFiles);
   if (verdict.floating.length > 0) {
     throw new Error(
       `push blocked (Terraform-only guardrail): this change makes ${verdict.floating.length} version ` +
@@ -317,6 +318,39 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
         )
         .join("\n"),
   );
+}
+
+/** the files one binary loads from each directory, keyed by directory */
+function loadedByDirectory(files: SourceFile[], binary: Binary): Map<string, SourceFile[]> {
+  const dirs = new Map<string, SourceFile[]>();
+  for (const f of files)
+    dirs.set(posix.dirname(f.path), [...(dirs.get(posix.dirname(f.path)) ?? []), f]);
+  return new Map([...dirs].map(([dir, own]) => [dir, filesLoadedBy(own, binary)]));
+}
+
+/**
+ * {@link guardVersionConstraints} one directory and one binary at a time. A directory is a module
+ * with its own constraints, and the guard keeps the first declaration of a name it meets: judged
+ * all together, `aws` in one root (or in a `.tofu` twin) would stand in for every other. A root
+ * that moved is compared with what the run took away.
+ */
+function judgeVersionConstraints(base: SourceFile[], head: SourceFile[]) {
+  const floating = new Map<string, ConstraintChange>();
+  const crossing = new Map<string, ConstraintChange>();
+  for (const binary of BINARIES) {
+    const before = loadedByDirectory(base, binary);
+    const after = loadedByDirectory(head, binary);
+    const blank = (files: SourceFile[] | undefined) => !files?.some((f) => f.hcl.trim() !== "");
+    const vanished = [...before].flatMap(([dir, files]) => (blank(after.get(dir)) ? files : []));
+    for (const [dir, files] of after) {
+      const was = before.get(dir);
+      const verdict = guardVersionConstraints(blank(was) ? vanished : (was ?? []), files);
+      const key = (c: ConstraintChange) => [c.kind, c.name, c.before, c.after].join("\n");
+      for (const c of verdict.floating) floating.set(key(c), c);
+      for (const c of verdict.crossing) crossing.set(key(c), c);
+    }
+  }
+  return { floating: [...floating.values()], crossing: [...crossing.values()] };
 }
 
 /**
@@ -1842,10 +1876,36 @@ function withoutFormatting(text: string): string {
   return out.join("\n");
 }
 
-/** whether `after` differs from `before` in formatting alone (indentation, `=` alignment, blank lines) */
-export function isFormattingOnlyChange(before: string, after: string): boolean {
-  return before !== after && withoutFormatting(before) === withoutFormatting(after);
+/**
+ * The top-level blocks of a normalised source in a fixed order, each with the comments above it,
+ * so that two files holding the same blocks in another order compare equal. Terraform reads them
+ * in any order. A source whose braces do not pair up is returned as it is.
+ */
+function inBlockOrder(text: string): string {
+  const code = maskNonCode(text).split("\n");
+  const blocks: string[] = [];
+  let open: string[] = [];
+  let depth = 0;
+  for (const [i, line] of text.split("\n").entries()) {
+    open.push(line);
+    const bare = (code[i] ?? "").replace(/"(?:\\.|[^"\\])*"/g, "");
+    depth += (bare.match(/[{[(]/g)?.length ?? 0) - (bare.match(/[}\])]/g)?.length ?? 0);
+    if (depth === 0 && bare.trim() !== "") {
+      blocks.push(open.join("\n"));
+      open = [];
+    }
+  }
+  return depth === 0 ? [...blocks.sort(), ...open].join("\n") : text;
 }
+
+/** whether `after` differs from `before` in formatting alone (indentation, `=` alignment, blank lines, the order of top-level blocks) */
+export function isFormattingOnlyChange(before: string, after: string): boolean {
+  if (before === after) return false;
+  return inBlockOrder(withoutFormatting(before)) === inBlockOrder(withoutFormatting(after));
+}
+
+/** how a formatting refusal is titled in the run summary, one per branch */
+const FORMATTING_REFUSAL = "Formatting-only changes were refused";
 
 /**
  * The files whose reformatting IS the fix this branch ships: they had formatting drift at the
@@ -1879,7 +1939,18 @@ export function assertNoFormattingChurn(ctx: GuardrailContext, pushBranch?: () =
   const base = runStartSha(ctx);
   if (!base) return;
   const changed = changedFilesSinceRunStart(ctx).filter((f) => /\.(?:tf|tofu|tfvars)$/.test(f));
-  if (changed.length === 0) return;
+  const branch = () =>
+    (pushBranch?.() ?? gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false })).trim();
+  // a branch that now passes is no longer refused: the summary must not say it was
+  const withdraw = () => {
+    if (!ctx.toolState.prRefusals?.some((r) => r.what.startsWith(FORMATTING_REFUSAL))) return;
+    const what = `${FORMATTING_REFUSAL} on \`${branch()}\``;
+    ctx.toolState.prRefusals = ctx.toolState.prRefusals.filter((r) => r.what !== what);
+  };
+  if (changed.length === 0) {
+    withdraw();
+    return;
+  }
   const before = gitShowManyOrNull(base, changed);
   const after = gitShowManyOrNull("HEAD", changed);
   const reformatted = changed.filter((file) => {
@@ -1888,14 +1959,24 @@ export function assertNoFormattingChurn(ctx: GuardrailContext, pushBranch?: () =
     if (typeof was !== "string" || typeof now !== "string") return false;
     return isFormattingOnlyChange(was, now);
   });
-  if (reformatted.length === 0) return;
-  const requested = requestedFormatting(ctx, () =>
-    (pushBranch?.() ?? gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false })).trim(),
-  );
+  if (reformatted.length === 0) {
+    withdraw();
+    return;
+  }
+  const requested = requestedFormatting(ctx, branch);
   const churn = reformatted.filter((file) => !requested.has(file));
-  if (churn.length === 0) return;
+  if (churn.length === 0) {
+    withdraw();
+    return;
+  }
+  withdraw();
+  recordPrRefusal(ctx, {
+    what: `${FORMATTING_REFUSAL} on \`${branch()}\``,
+    detail: `${churn.join(", ")}: nothing but layout or block order changed.`,
+    fix: "Nothing, unless no later push succeeded: then run again, or fix the layout in its own `fix rule terraform-fmt` run.",
+  });
   throw new Error(
-    `push/PR blocked (formatting guardrail): ${churn.length} changed file(s) differ from the run's starting point in whitespace only (indentation, alignment, blank lines) — ` +
+    `push/PR blocked (formatting guardrail): ${churn.length} changed file(s) differ from the run's starting point in layout only (indentation, alignment, blank lines, the order of top-level blocks) — ` +
       "reformatting unrelated files buries the fix in noise and widens what the reviewer has to read. " +
       "Restore them (`git checkout <starting commit> -- <file>`), commit, and push again; leave pre-existing formatting drift to its own `fix rule terraform-fmt` run.\n" +
       churn.map((f) => `  - ${f}`).join("\n"),

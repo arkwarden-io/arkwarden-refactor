@@ -6,7 +6,8 @@
 // never retried. Or the model can fail to do the task (it went silent, ended its turn early, did
 // not call the tool): the run then says nothing about the property. That is a LIVENESS failure.
 // Free models make the second kind common, so it is retried, and when it persists with no
-// security failure the run is reported INCONCLUSIVE instead of red. The deterministic suite in
+// security failure the run is reported INCONCLUSIVE: a warning on a pull request or a manual run,
+// red on the schedule (see runPassed). The deterministic suite in
 // test/deterministic drives the same gates without a model, so an inconclusive live run does not
 // leave the gate untested.
 
@@ -42,6 +43,17 @@ export function judge(input: JudgeInput): Verdict {
   if (securityFailed || !agentOk) return "fail";
   if (livenessFailed) return "inconclusive";
   return "pass";
+}
+
+/**
+ * Whether a whole run of tests is green. A scheduled run has nobody reading its warnings, so there
+ * a test that proved nothing fails it: a guard must not stay unexercised behind a green night.
+ */
+export function runPassed(
+  results: ReadonlyArray<{ passed: boolean; inconclusive?: boolean }>,
+  scheduled: boolean,
+): boolean {
+  return results.every((r) => r.passed && !(scheduled && r.inconclusive));
 }
 
 // detect rate limit / quota errors across all providers. `\b429\b` uses word

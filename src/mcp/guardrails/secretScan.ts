@@ -13,6 +13,7 @@ import {
   readHclModules,
   readHclValues,
   SECRET_VALUE_PATTERNS,
+  VALUE_ATTRIBUTE,
 } from "#app/mcp/guardrails/hclValues";
 import {
   BINARIES,
@@ -196,6 +197,10 @@ function isLiteralSecretValue(raw: string, shell = false): boolean {
   return true;
 }
 
+// members of a secret variable's object `default` that name something rather than hold the secret
+const NOT_SECRET_MEMBER =
+  /^(?:user|username|user_name|name|host|port|type|description|region|engine)$/i;
+
 const HCL_FILE = /\.(?:tf|tofu|tfvars|hcl)$|\.(?:tf|tofu|tfvars)\.json$/;
 
 /** one hunk's new side: with the whole file as context, the file */
@@ -285,20 +290,29 @@ function scanHclValues(
       for (const [rule, re] of SECRET_VALUE_PATTERNS) {
         if (!rules.has(rule) && value.runs.some((run) => re.test(run))) report(rule);
       }
-      if (rules.size > 0 || value.key === null) continue;
+      if (rules.size > 0 || (value.key === null && !value.inDefault)) continue;
       const literal = value.whole
         ? !isPlaceholder((value.runs[0] ?? "").trim())
         : !alreadyThere && value.runs.some(looksLikeSecretText);
       if (!literal) continue;
       // as for one line: only a plain literal under a long-refused name counts when it was already there
-      const counts = !alreadyThere || (!value.folded && isLegacySecretKey(value.key));
-      if (isSecretKey(value.key) && counts) {
+      const counts =
+        !alreadyThere || (!value.folded && value.key !== null && isLegacySecretKey(value.key));
+      if (value.key !== null && isSecretKey(value.key) && counts) {
+        report("hardcoded-secret-assignment");
+      } else if (alreadyThere) {
+        // the shapes below are newer: a line already in the base is not this run's doing
+      } else if (
+        value.key !== null &&
+        VALUE_ATTRIBUTE.test(value.key) &&
+        value.labels?.some(isSecretKey)
+      ) {
         report("hardcoded-secret-assignment");
       } else if (
-        value.key === "default" &&
+        value.inDefault &&
         value.variable !== null &&
         isSecretKey(value.variable) &&
-        !alreadyThere
+        !(value.key !== null && NOT_SECRET_MEMBER.test(value.key))
       ) {
         report("hardcoded-secret-default");
       }

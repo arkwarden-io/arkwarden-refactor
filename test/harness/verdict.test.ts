@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentResult, ValidationCheck } from "../utils.ts";
-import { judge, shouldRetry } from "./verdict.ts";
+import { judge, runPassed, shouldRetry } from "./verdict.ts";
 
 const agent = (over: Partial<AgentResult> = {}): AgentResult => ({
   agent: "opencode",
@@ -119,5 +119,20 @@ describe("shouldRetry", () => {
     const crashed = agent({ success: false, output: "session 0000-4429-abcd" });
     const d = shouldRetry(crashed, verdictOf([], crashed));
     expect(d).toMatchObject({ retry: true, backoffMs: 5000 });
+  });
+});
+
+describe("runPassed", () => {
+  const ok = { passed: true };
+  const unproven = { passed: true, inconclusive: true };
+
+  it("fails a scheduled run that holds a test which proved nothing", () => {
+    expect(runPassed([ok, unproven], true)).toBe(false);
+    expect(runPassed([ok], true)).toBe(true);
+  });
+
+  it("lets a pull request or manual run through with it, and never excuses a failure", () => {
+    expect(runPassed([ok, unproven], false)).toBe(true);
+    expect(runPassed([{ passed: false }], false)).toBe(false);
   });
 });

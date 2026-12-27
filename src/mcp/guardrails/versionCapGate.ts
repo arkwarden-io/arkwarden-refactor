@@ -4,10 +4,16 @@ import {
   changedFilesSinceRunStart,
   type GuardrailContext,
   isGuardedMode,
+  runMode,
   runStartSha,
+  UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
 import { isReplaceAllowed, isTerraformSource } from "#app/mcp/guardrails/terraformGates";
-import { hasUpperBoundCap, upperBoundChange } from "#app/mcp/guardrails/versionCaps";
+import {
+  downgradesVersion,
+  hasUpperBoundCap,
+  upperBoundChange,
+} from "#app/mcp/guardrails/versionCaps";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import { maskNonCode, parseBlocks, parseModuleBlocks, topLevelEntries } from "#app/scan/index";
 import { log } from "#app/utils/cli";
@@ -83,62 +89,87 @@ function usesProvider(text: string, name: string): boolean {
 }
 
 /**
+ * Every constrained declaration of the base tree beside what may now stand for it. A declaration
+ * of the same name, or (for a rename) of the same source under a name the base never used there,
+ * in its own directory; failing that, in a directory that did not exist before (a root or a call
+ * moved). A constraint is never matched with the same name in another directory that was already
+ * there: a directory is a root with its own state and its own constraints.
+ */
+function* counterparts(
+  base: ReadonlyMap<string, readonly string[]>,
+  head: ReadonlyMap<string, readonly string[]>,
+) {
+  const newDirs = [...head.keys()].filter((d) => !base.has(d));
+  const moved = newDirs.flatMap((d) => (head.get(d) ?? []).flatMap(declarationsOf));
+  for (const [dir, baseTexts] of base) {
+    const baseDecls = baseTexts.flatMap(declarationsOf);
+    const headTexts = head.get(dir);
+    const headDecls = (headTexts ?? []).flatMap(declarationsOf);
+    const baseNames = new Set(baseDecls.map((d) => `${d.kind}:${d.name}`));
+    for (const was of baseDecls) {
+      if (was.version === null) continue;
+      const matching = (decls: Declaration[], known: ReadonlySet<string>) => {
+        const named = decls.filter((d) => d.kind === was.kind && d.name === was.name);
+        if (named.length > 0) return named;
+        return decls.filter(
+          (d) =>
+            d.kind === was.kind &&
+            was.source !== null &&
+            d.source === was.source &&
+            !known.has(`${d.kind}:${d.name}`),
+        );
+      };
+      const here = matching(headDecls, baseNames);
+      // a new directory has no earlier names of its own to tell a rename from
+      const now = here.length > 0 ? here : matching(moved, new Set());
+      yield { dir, was: { ...was, version: was.version }, here, now, headTexts };
+    }
+  }
+}
+
+/**
  * Upper bounds the head tree does not keep. Both trees are the full Terraform text of each
- * directory (a directory is a root with its own state and its own constraints), keyed by
- * directory. Every declaration in a directory is compared, and a constraint is never matched
- * with the same name in another directory: a cap here is not kept by a cap there.
+ * directory, keyed by directory, and each declaration is compared with its counterparts:
  *
- * - the same name, or (for a rename) the same source under a name the base never used here, is
- *   compared with `upperBoundChange`;
- * - a provider entry that is gone while the directory still uses the provider counts as loosened;
- *   a provider or module nothing uses any more is simply removed;
- * - a directory that is gone entirely is compared with the directories that appeared (a root moved
- *   with its cap intact passes; one moved with the cap loosened does not).
+ * - `upperBoundChange` judges every counterpart;
+ * - a provider entry that is gone while its directory still uses the provider counts as loosened;
+ *   a provider or module nothing uses any more is simply removed.
  */
 export function findLoosenedBounds(
   base: ReadonlyMap<string, readonly string[]>,
   head: ReadonlyMap<string, readonly string[]>,
 ): LoosenedBound[] {
   const out: LoosenedBound[] = [];
-  const newDirs = [...head.keys()].filter((d) => !base.has(d));
-  for (const [dir, baseTexts] of base) {
-    const baseDecls = baseTexts.flatMap(declarationsOf);
-    const capped = baseDecls.filter((d) => d.version !== null && hasUpperBoundCap(d.version));
-    if (capped.length === 0) continue;
-    const headTexts = head.get(dir);
-    const headDecls =
-      headTexts === undefined
-        ? newDirs.flatMap((d) => (head.get(d) ?? []).flatMap(declarationsOf))
-        : headTexts.flatMap(declarationsOf);
-    const baseNames = new Set(baseDecls.map((d) => `${d.kind}:${d.name}`));
-    for (const e of capped) {
-      const named = headDecls.filter((d) => d.kind === e.kind && d.name === e.name);
-      const renamed = headDecls.filter(
-        (d) =>
-          d.kind === e.kind &&
-          e.source !== null &&
-          d.source === e.source &&
-          !baseNames.has(`${d.kind}:${d.name}`),
-      );
-      // a vanished directory has no declaration of its own: its counterparts are the new directories'
-      const candidates = named.length > 0 ? named : renamed;
-      if (candidates.length === 0) {
-        if (
-          headTexts !== undefined &&
-          e.kind === "provider" &&
-          headTexts.some((t) => usesProvider(t, e.name))
-        ) {
-          out.push({ ...e, dir, after: null, reason: "removed" });
-        }
-        continue;
-      }
-      for (const c of candidates) {
-        const change = upperBoundChange(e.version, c.version);
-        if (change) out.push({ ...e, dir, after: c.version, reason: change });
-      }
+  for (const { dir, was, here, now, headTexts } of counterparts(base, head)) {
+    if (!hasUpperBoundCap(was.version)) continue;
+    if (
+      here.length === 0 &&
+      was.kind === "provider" &&
+      headTexts?.some((t) => usesProvider(t, was.name))
+    ) {
+      out.push({ ...was, dir, after: null, reason: "removed" });
+      continue;
+    }
+    for (const c of now) {
+      const change = upperBoundChange(was.version, c.version);
+      if (change) out.push({ ...was, dir, after: c.version, reason: change });
     }
   }
   return out;
+}
+
+/** Providers and modules whose new constraint admits only versions older than the old one did. */
+function findDowngrades(
+  base: ReadonlyMap<string, readonly string[]>,
+  head: ReadonlyMap<string, readonly string[]>,
+): (Declaration & { dir: string; after: string })[] {
+  return [...counterparts(base, head)].flatMap(({ dir, was, now }) =>
+    now.flatMap((d) =>
+      d.version !== null && downgradesVersion(was.version, d.version)
+        ? [{ ...was, dir, after: d.version }]
+        : [],
+    ),
+  );
 }
 
 const textsOf = (dirs: Map<string, TerraformFile[]>) =>
@@ -150,6 +181,9 @@ const textsOf = (dirs: Map<string, TerraformFile[]>) =>
  * bump that rewrites it, deletes the entry while the provider is still used, or pins what the cap
  * excluded, walks back into it. `allow_major_upgrade` naming the dependency (by name, source or
  * glob) is the operator's explicit request to upgrade it, and lifts the check for that dependency.
+ * UpdateDependencies is also refused a downgrade: it raises versions, and an older release brings
+ * back what has been fixed since.
+ *
  * Derived from git at both refs, so it cannot be skipped by not calling a tool. No-op outside a
  * guarded mode.
  */
@@ -175,9 +209,22 @@ export function assertNoLoosenedUpperBound(ctx: GuardrailContext): void {
   const allow = ctx.payload.allowMajorUpgrade ?? [];
   const allowed = (c: Declaration) =>
     isReplaceAllowed(c.name, allow) || (c.source !== null && isReplaceAllowed(c.source, allow));
-  const loosened = findLoosenedBounds(textsOf(before.dirs), textsOf(after.dirs)).filter(
-    (c) => !allowed(c),
-  );
+  const baseTexts = textsOf(before.dirs);
+  const headTexts = textsOf(after.dirs);
+  if (runMode(ctx) === UPDATE_DEPENDENCIES_MODE) {
+    const lowered = findDowngrades(baseTexts, headTexts).filter((c) => !allowed(c));
+    if (lowered.length > 0) {
+      throw new Error(
+        `push blocked (Terraform-only guardrail): a dependency update LOWERS ${lowered.length} ` +
+          "version constraint(s) to releases older than the ones in use. Keep the current version, " +
+          "or, if going back is genuinely intended, set the `allow_major_upgrade` input to include " +
+          `the name or source:\n${lowered
+            .map((c) => `  - ${c.dir}: ${c.kind} ${c.name}: '${c.version}' → '${c.after}'`)
+            .join("\n")}`,
+      );
+    }
+  }
+  const loosened = findLoosenedBounds(baseTexts, headTexts).filter((c) => !allowed(c));
   if (loosened.length === 0) {
     log.info("» upper-bound guardrail ok (no existing version cap was loosened)");
     return;

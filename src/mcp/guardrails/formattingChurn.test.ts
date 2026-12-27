@@ -26,6 +26,7 @@ import {
   REMEDIATE_MODE,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails";
+import { prRefusalSummary } from "#app/mcp/guardrails/prRefusal";
 import type { ToolContext } from "#app/mcp/server";
 
 function ctx(mode: string, changed: string[]) {
@@ -104,6 +105,43 @@ describe("formatting guardrail", () => {
       expect(() => assertNoFormattingChurn(ctx(mode, ["main.tf"]))).not.toThrow();
     },
   );
+
+  // REF-81
+  const A = `resource "aws_s3_bucket" "a" {\n  bucket = "a"\n}\n`;
+  const B = `# the second bucket\nresource "aws_s3_bucket" "b" {\n  bucket = "}"\n}\n`;
+
+  it("refuses a file whose top-level blocks were only reordered", () => {
+    trees.base = { "other.tf": `${A}\n${B}` };
+    trees.head = { "other.tf": `${B}\n${A}` };
+    expect(() => assertNoFormattingChurn(ctx(REMEDIATE_MODE, ["other.tf"]))).toThrow(
+      /order of top-level blocks/,
+    );
+  });
+
+  it("allows a reorder that comes with a real change, and a swap of what two blocks hold", () => {
+    trees.base = { "main.tf": `${A}\n${B}`, "swap.tf": `${A}\n${B}` };
+    trees.head = {
+      "main.tf": `${B}\n${A.replace('"a"\n', '"c"\n')}`,
+      "swap.tf": `${A.replace('"a"\n', '"}"\n')}\n${B.replace('"}"', '"a"')}`,
+    };
+    expect(() =>
+      assertNoFormattingChurn(ctx(REMEDIATE_MODE, ["main.tf", "swap.tf"])),
+    ).not.toThrow();
+  });
+
+  it("records the refusal for the run summary, once, and drops it when the push is put right", () => {
+    const c = ctx(REMEDIATE_MODE, ["other.tf"]);
+    trees.base = { "other.tf": UNFORMATTED };
+    trees.head = { "other.tf": FORMATTED };
+    const push = () => assertNoFormattingChurn(c, () => "remediate/x");
+    expect(push).toThrow();
+    expect(push).toThrow();
+    expect(prRefusalSummary(c.toolState)?.match(/Formatting-only/g)).toHaveLength(1);
+    expect(prRefusalSummary(c.toolState)).toContain("other.tf");
+    trees.head = { "other.tf": UNFORMATTED };
+    expect(push).not.toThrow();
+    expect(prRefusalSummary(c.toolState)).toBeUndefined();
+  });
 
   it("is a no-op outside a guarded mode", () => {
     trees.base = { "main.tf": UNFORMATTED };
