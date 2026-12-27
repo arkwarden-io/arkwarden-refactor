@@ -8,11 +8,8 @@
 // `terraform_verify_remediation`, pushed through `push_branch` to a bare remote, then checked on
 // the fixed tree itself: `terraform fmt`, `terraform validate` and `tofu validate` with no warning
 // the original lacked, and the diff exactly the files the case lists and no bigger than its bound.
-// STATUS 22 Dec: with ARKWARDEN_GOLDEN_FIXES=1 the re-scan after the edit reports one extra
-// `terraform-validate` concern (`no package for registry.terraform.io/hashicorp/<p> <v> cached in
-// .terraform/providers`) as a regression, so the golden cases fail here; the same flow driven by hand
-// without vitest passed once and failed once. Cause not found (suspect the init stash in
-// @arkwarden/scan scanners.js ~225). See run-log-2026-12-22-refactor.md.
+// Never leave `terraform init` output in a case's folder: copied into the checkout, it makes the
+// re-scan's validate report every provider as missing, which reads as a regression.
 // A bad case must be refused by the gate its `expect.json` names, and the remote must be unchanged.
 
 import { join } from "node:path";

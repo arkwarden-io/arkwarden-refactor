@@ -1,0 +1,160 @@
+name: Golden fixes
+
+# Known-good fixes for AWS, Azure and Google go through the real MCP server with
+# the real scanners, terraform and tofu, and must be verified and pushed; known-bad
+# ones must be refused by the gate that is meant to catch them. The unit tests stub
+# the scanners, so only this suite sees a scanner, provider or gate refuse a good fix.
+#
+# Every pull request starts this workflow, so its job can be a required check; the
+# `changes` job decides whether the suite itself runs, and on demand it always does.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Whether this PR touches the tools a fix goes through, the cases, the scanners'
+  # versions or the dependencies. Decided in-workflow rather than by a `paths:`
+  # filter for the reason plan-oracle.yml gives. If this job fails, the suite runs.
+  changes:
+    # a release PR only bumps versions; the PRs it collects already ran this
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR's merge commit and its base parent
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          relevant=true
+          if [ "$EVENT" = "pull_request" ] && git diff --quiet HEAD^1 HEAD -- \
+            ':(glob)src/mcp/**' \
+            ':(glob)src/scan/**' \
+            ':(glob)test/golden-fixes/**' \
+            ':(glob)test/harness/golden*' \
+            ':(glob)test/deterministic/goldenFixes.*' \
+            ':(glob)docker/checkov-requirements.txt' \
+            ':(glob)package.json' \
+            ':(glob)pnpm-lock.yaml' \
+            ':(glob).github/workflows/golden-fixes.yml'
+          then relevant=false; fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
+  # No cloud credentials are used or needed: the fixes are scanned and validated,
+  # never planned or applied.
+  golden-fixes:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [aws, azure, gcp]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+
+      # Same version + checksum discipline as the plan-oracle job, for both engines.
+      - name: Install terraform (pinned + checksum-verified)
+        env:
+          TF_VERSION: "1.17.3"
+          TF_SHA256: "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
+        run: |
+          set -euo pipefail
+          url="https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
+          curl -fsSL --retry 3 -o /tmp/terraform.zip "$url"
+          echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c -
+          sudo unzip -o -q /tmp/terraform.zip -d /usr/local/bin
+          # Captured, not piped. `cmd | head -1 | grep -q` races: both readers
+          # exit early, the writer gets SIGPIPE (exit 141), and `pipefail` — set
+          # above; a `run:` with no `shell:` is plain `bash -e` — fails the step
+          # for it. Intermittent by construction, and it says nothing about which
+          # version installed.
+          tf_version="$(terraform version)"
+          [[ "$tf_version" == *"v${TF_VERSION}"* ]] || {
+            echo "::error::expected terraform v${TF_VERSION}, got: ${tf_version%%$'\n'*}"
+            exit 1
+          }
+
+      - name: Install tofu (pinned + checksum-verified)
+        env:
+          TOFU_VERSION: "1.13.11"
+          TOFU_SHA256: "3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba"
+        run: |
+          set -euo pipefail
+          url="https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_amd64.zip"
+          curl -fsSL --retry 3 -o /tmp/tofu.zip "$url"
+          echo "${TOFU_SHA256}  /tmp/tofu.zip" | sha256sum -c -
+          sudo unzip -o -q /tmp/tofu.zip tofu -d /usr/local/bin
+          # captured, not piped — see the terraform step above.
+          tofu_version="$(tofu version)"
+          [[ "$tofu_version" == *"v${TOFU_VERSION}"* ]] || {
+            echo "::error::expected tofu v${TOFU_VERSION}, got: ${tofu_version%%$'\n'*}"
+            exit 1
+          }
+
+      # trivy + checkov at the Dockerfile's own pins, so "the toolchain" means
+      # one thing in the image, in CI and in a published accuracy number. The
+      # tool version is pinned as well as the action SHA: a SHA-pinned action
+      # still installs floating-latest, which is the half of the March 2026
+      # compromise the SHA pin did not cover.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
+          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+      - run: |
+          trivy_version="$(trivy --version)"
+          [[ "$trivy_version" == *"0.76.2"* ]] || {
+            echo "::error::expected trivy 0.76.2, got: ${trivy_version%%$'\n'*}"
+            exit 1
+          }
+      # checkov from the image's own hashed requirements, installed the way the
+      # Dockerfile does (uv, Python 3.13, --no-deps --require-hashes). pipx would
+      # resolve checkov's exact asteval==1.0.6 pin again, below asteval's
+      # sandbox-escape fixes; the file overrides it, and a re-pointed dependency
+      # fails the step instead of landing on the runner.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14" # the uv the Dockerfile copies in
+          # uv-x86_64-unknown-linux-gnu.tar.gz, from the release's own .sha256
+          checksum: "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595"
+          enable-cache: false
+      - run: |
+          # not under $RUNNER_TEMP: a CI run refuses a scanner that is only there or in the checkout
+          sudo install -d -o "$USER" /opt/checkov
+          uv venv --quiet --python 3.13 /opt/checkov
+          uv pip install --quiet --no-deps --require-hashes --python /opt/checkov/bin/python -r docker/checkov-requirements.txt
+          sudo ln -sf /opt/checkov/bin/checkov /usr/local/bin/checkov
+      - run: |
+          checkov_version="$(checkov --version)"
+          [[ "$checkov_version" == *"3.3.22"* ]] || {
+            echo "::error::expected checkov 3.3.22, got: ${checkov_version##*$'\n'}"
+            exit 1
+          }
+
+      # With the flag set and a binary missing, the suite throws rather than skips.
+      - name: Run the golden and bad fixes
+        env:
+          ARKWARDEN_GOLDEN_FIXES: "1"
+          CLOUD: ${{ matrix.cloud }}
+        run: node node_modules/vitest/vitest.mjs run "test/deterministic/goldenFixes.${CLOUD}.test.ts"

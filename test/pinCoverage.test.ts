@@ -63,6 +63,9 @@ const ALLOWED: Record<string, readonly string[]> = {
   // each from the release's own checksum file
   CONFTEST_SHA256: ["620f41640d63bbde1646a108ce2816ba54c980466ceebb7e754dda2d508e8cd5"],
   GITLEAKS_SHA256: ["5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba"],
+  // the digest GitHub lists for the release's linux_amd64 zip
+  TOFU_VERSION: ["1.13.11"],
+  TOFU_SHA256: ["3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba"],
   TFAUTOMV_VERSION: ["0.7.0"],
   TFAUTOMV_SHA256: ["aac0bf3160b8a45fb628571ff1cbcecde4fdb252099a019c56cb861ccbd2952b"],
   ARKWARDEN_VERSION: [cli],
