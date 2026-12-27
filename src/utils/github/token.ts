@@ -13,12 +13,16 @@ import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/githu
 import { isWriteRefusal } from "#app/utils/github/writeRefusal";
 import { isGitHubActions } from "#app/utils/globals";
 import { runnerEnv } from "#app/utils/processEnv";
+import { settleWithin } from "#app/utils/settleWithin";
 
 // re-export for `arkwarden-refactor gha token` subcommand
 export {
   acquireNewToken as acquireInstallationToken,
   revokeGitHubInstallationToken as revokeInstallationToken,
 };
+
+/** how long disposal waits for a re-mint that is still in flight; a cancelled job is killed within seconds. */
+const DISPOSE_REFRESH_WAIT_MS = 5_000;
 
 // store MCP token in memory for getGitHubInstallationToken()
 let mcpTokenValue: string | undefined;
@@ -278,6 +282,15 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // gets the current one without minting, and only the first caller of a given
   // stale token triggers acquireNewToken. The memo clears in `finally` so a
   // transient mint failure doesn't permanently poison the run.
+  //
+  // A mint can still be waiting on the server when the run disposes its tokens. What it brings
+  // back is then revoked at once and never stored: nothing would revoke it later.
+  let disposed = false;
+  const refuseAfterDispose = async (fresh: string): Promise<void> => {
+    if (!disposed) return;
+    await revokeGitHubInstallationToken(fresh);
+    throw new Error("tokens already disposed");
+  };
   let gitRefreshPromise: Promise<string> | undefined;
   const refreshGitToken = oidc
     ? (stale: string): Promise<string> => {
@@ -287,8 +300,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
           permissions: gitPermissions,
           oidc,
         })
-          .then((fresh) => {
+          .then(async (fresh) => {
             if (isGitHubActions) core.setSecret(fresh);
+            await refuseAfterDispose(fresh);
             const superseded = currentGitToken;
             currentGitToken = fresh;
             void revokeGitHubInstallationToken(superseded);
@@ -311,8 +325,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
           permissions: mcpPermissions,
           oidc,
         })
-          .then((fresh) => {
+          .then(async (fresh) => {
             if (isGitHubActions) core.setSecret(fresh);
+            await refuseAfterDispose(fresh);
             const superseded = currentMcpToken;
             currentMcpToken = fresh;
             mcpTokenValue = fresh;
@@ -337,12 +352,15 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     }
     disposingRef = Promise.withResolvers();
     try {
+      disposed = true;
       mcpTokenValue = undefined;
       refreshMcpTokenFn = undefined;
-      // revoke the freshest tokens (a re-mint already revoked any superseded one)
+      // revoke the freshest tokens (a re-mint already revoked any superseded one), and give a
+      // re-mint still in flight a moment to land and revoke its own: the process may exit next
       await Promise.all([
         revokeGitHubInstallationToken(currentGitToken),
         revokeGitHubInstallationToken(currentMcpToken),
+        settleWithin([gitRefreshPromise, mcpRefreshPromise], DISPOSE_REFRESH_WAIT_MS),
       ]);
     } finally {
       removeSignalHandler();
