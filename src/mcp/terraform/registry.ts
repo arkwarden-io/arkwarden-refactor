@@ -64,6 +64,21 @@ export interface ModuleDetail {
   provider_dependencies: string[];
   inputs: ModuleInput[];
   outputs: ModuleOutput[];
+  /** the resource types the module itself declares, not those of modules it calls */
+  resource_types: string[];
+  calls_modules: boolean;
+  /** the modules under it that can be called on their own (`…//modules/x`) */
+  submodules: ModulePart[];
+}
+
+/** One callable directory of a published module. */
+export interface ModulePart {
+  /** `modules/x` */
+  path: string;
+  inputs: ModuleInput[];
+  outputs: ModuleOutput[];
+  resource_types: string[];
+  calls_modules: boolean;
 }
 
 function parseInputs(root: unknown): ModuleInput[] {
@@ -108,6 +123,31 @@ function parseProviderDependencies(root: unknown): string[] {
   return out;
 }
 
+const RESOURCE_TYPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+
+/** What a part of a published module declares; only names that can be a resource type are kept. */
+function parsePart(part: unknown): Omit<ModulePart, "path"> {
+  const listed = isRecord(part) && Array.isArray(part.resources) ? part.resources : [];
+  const types = listed
+    .map((r) => (isRecord(r) ? asString(r.type) : null))
+    .filter((type): type is string => type !== null && RESOURCE_TYPE.test(type));
+  return {
+    inputs: parseInputs(part),
+    outputs: parseOutputs(part),
+    resource_types: [...new Set(types)].sort(),
+    calls_modules:
+      isRecord(part) && Array.isArray(part.dependencies) && part.dependencies.length > 0,
+  };
+}
+
+function parseSubmodules(body: Record<string, unknown>): ModulePart[] {
+  if (!Array.isArray(body.submodules)) return [];
+  return body.submodules.flatMap((raw) => {
+    const path = isRecord(raw) ? asString(raw.path) : null;
+    return path === null ? [] : [{ path, ...parsePart(raw) }];
+  });
+}
+
 function parseModuleDetail(body: unknown): ModuleDetail | null {
   if (!isRecord(body)) return null;
   const source = asString(body.source) ?? asString(body.id);
@@ -121,8 +161,8 @@ function parseModuleDetail(body: unknown): ModuleDetail | null {
     downloads: asNumber(body.downloads),
     published_at: asString(body.published_at),
     provider_dependencies: parseProviderDependencies(root),
-    inputs: parseInputs(root),
-    outputs: parseOutputs(root),
+    ...parsePart(root),
+    submodules: parseSubmodules(body),
   };
 }
 

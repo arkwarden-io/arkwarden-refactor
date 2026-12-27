@@ -306,6 +306,8 @@ describe("armToolPlane", () => {
       optionalCount: 0,
       outputs: [],
       outputCount: 0,
+      creates: [],
+      callsModules: false,
       remote: true,
     };
     const found = (contract: ModuleContract) => ({

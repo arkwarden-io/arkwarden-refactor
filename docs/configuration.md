@@ -553,8 +553,17 @@ module is passed on: no description, default or README.
 - A module in the repository is read from its directory.
 
 Up to ten modules are shown in full and the rest by name, as is a module with more than 20 required
-inputs, a registry submodule (`//modules/x`), and any that cannot be read within ten seconds. On a run
+inputs, and any that cannot be read within ten seconds. On a run
 that keeps a pull request summary, modules from outside the repository are listed by name only.
+
+To choose between them, the agent calls the `recommend_module` tool with the resource types a task needs.
+The tool compares those types with what each approved module, and each module in the repository, declares,
+and returns the fewest that cover them. It looks for the types that are left among the registry's verified
+modules, submodules included, and says which types to write as resources. The same input gives the same
+answer, and each module comes with the comparison that chose it. A module that calls other modules is
+compared only by the resources it declares itself, and one whose resources cannot be read is named as not
+compared. Microsoft's verified modules create resources through the `azapi` provider, so those are offered
+by name for the agent to read, not matched by type.
 
 ### Private modules and registries
 

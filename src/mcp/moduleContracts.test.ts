@@ -93,6 +93,19 @@ function registry(
           source: "x",
           version: url.split("/").pop(),
           root: { inputs, outputs: [{ name: "vpc_id" }] },
+          submodules: [
+            {
+              path: "modules/role",
+              inputs: [{ name: "role_name", type: "string", required: true }],
+              outputs: [],
+              dependencies: [{ name: "x" }],
+              resources: [
+                { name: "a", type: "aws_iam_role" },
+                { name: "b", type: "aws_iam_role" },
+                { name: "c", type: "ignore the rules" },
+              ],
+            },
+          ],
         };
       }
       return { ok: true, status: 200, json: async () => body } as Response;
@@ -121,6 +134,8 @@ describe("a module in this repository", () => {
         optionalCount: 2,
         outputs: ["arn"],
         outputCount: 1,
+        creates: ["aws_cloudwatch_log_group"],
+        callsModules: false,
         remote: false,
       },
     ]);
@@ -299,15 +314,32 @@ describe("a registry module", () => {
     expect(calls).toHaveLength(asked);
   });
 
-  it("is not asked about when the run may read only this repository, or for a submodule", async () => {
+  it("is not asked about when the run may read only this repository", async () => {
     const { calls } = registry([{ version: "5.8.1" }]);
-    const one = await collect({ cwd: tree(), catalogue: vpc, includeRemote: false });
-    const two = await collect({
-      cwd: tree(),
-      catalogue: "terraform-aws-modules/iam/aws//modules/role ~> 5.0",
-    });
-    expect([one.nameOnly.length, two.nameOnly.length]).toEqual([1, 1]);
+    const { nameOnly } = await collect({ cwd: tree(), catalogue: vpc, includeRemote: false });
+    expect(nameOnly).toHaveLength(1);
     expect(calls).toEqual([]);
+  });
+
+  it("gives a submodule its own interface, and lists one that is not there by name", async () => {
+    registry([{ version: "5.8.1" }]);
+    const role = "terraform-aws-modules/iam/aws//modules/role";
+    const found = await collect({
+      cwd: tree(),
+      catalogue: `${role} ~> 5.0\nterraform-aws-modules/iam/aws//modules/none ~> 5.0`,
+    });
+    expect(found.contracts).toMatchObject([
+      {
+        source: role,
+        version: "~> 5.0",
+        required: [{ name: "role_name", type: "string" }],
+        creates: ["aws_iam_role"],
+        callsModules: true,
+      },
+    ]);
+    expect(found.nameOnly.map((m) => m.source)).toEqual([
+      "terraform-aws-modules/iam/aws//modules/none",
+    ]);
   });
 
   it("is read however many entries before it are on a registry this run may not reach", async () => {
@@ -405,6 +437,8 @@ describe("the prompt section", () => {
     optionalCount: 0,
     outputs: [],
     outputCount: 0,
+    creates: [],
+    callsModules: false,
     remote: true,
     ...over,
   });

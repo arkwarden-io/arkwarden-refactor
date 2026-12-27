@@ -33,6 +33,7 @@ export { TerraformProviderSchemaTool } from "#app/mcp/terraform/tools/providerSc
 export { TerraformProviderUpgradeTool } from "#app/mcp/terraform/tools/providerUpgrade";
 export { TerraformQueryInventoryTool } from "#app/mcp/terraform/tools/queryInventory";
 export { ReadFindingsTool } from "#app/mcp/terraform/tools/readFindings";
+export { RecommendModuleTool } from "#app/mcp/terraform/tools/recommendModule";
 export { ReviewScanDeltaTool } from "#app/mcp/terraform/tools/reviewScanDelta";
 export { TerraformRootsTool } from "#app/mcp/terraform/tools/roots";
 export { TerraformScanTool } from "#app/mcp/terraform/tools/scan";

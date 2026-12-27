@@ -24,6 +24,7 @@ describe("buildLocalTools", () => {
       "list_modules",
       "module_extraction_candidates",
       "read_findings",
+      "recommend_module",
       // pre-edit dossier: reads waivers, the baseline and fix memory; writes nothing.
       "terraform_advise",
       "terraform_assess",
