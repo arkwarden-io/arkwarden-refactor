@@ -39,7 +39,19 @@ vi.mock("#app/utils/run/lifecycle", () => ({
   executeLifecycleHook: vi.fn(async () => ({})),
   describeSetupFailure: vi.fn(() => undefined),
 }));
-vi.mock("#app/modes", () => ({ computeModes: vi.fn(() => ["Review"]) }));
+vi.mock("#app/modes", () => ({
+  computeModes: vi.fn(() => ["Review"]),
+  NON_COMMITTING_MODES: new Set(["Review"]),
+}));
+vi.mock("#app/mcp/moduleContracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/mcp/moduleContracts")>()),
+  collectModuleContracts: vi.fn(async () => ({ contracts: [], nameOnly: [], omitted: 0 })),
+}));
+vi.mock("#app/utils/github/github", () => ({ createOctokit: vi.fn(() => ({})) }));
+vi.mock("#app/utils/github/orgModules", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/utils/github/orgModules")>()),
+  readCatalogueGitHcl: vi.fn(async () => {}),
+}));
 vi.mock("#app/utils/config/payload", () => ({ resolveOutputSchema: vi.fn(() => undefined) }));
 vi.mock("#app/reviewQuality", () => ({
   mergeReviewModeInstructions: vi.fn((base: unknown) => base),
@@ -53,7 +65,10 @@ vi.mock("#app/mcp/server", () => ({
   orchestratorToolNames: vi.fn(() => ["push_branch"]),
   subagentDeniedToolNames: vi.fn(() => ["push_branch"]),
 }));
-vi.mock("#app/external", () => ({ findDanglingPromptToolRefs: vi.fn(() => []) }));
+vi.mock("#app/external", () => ({
+  findDanglingPromptToolRefs: vi.fn(() => []),
+  formatMcpToolRef: (_agent: string, tool: string) => tool,
+}));
 vi.mock("#app/mcp/dependencies", () => ({ startInstallation: vi.fn() }));
 vi.mock("#app/utils/cloud/activityFeed", () => ({ emitActivity: vi.fn() }));
 vi.mock("#app/utils/cloud/apiUrl", () => ({ isBackendConfigured: vi.fn(() => false) }));
@@ -70,10 +85,13 @@ vi.mock("@arkwarden/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
+import { collectModuleContracts, type ModuleContract } from "#app/mcp/moduleContracts";
 import { armToolPlane, type BuiltToolContext, buildToolContext } from "#app/phases/startToolPlane";
 import { log } from "#app/utils/cli";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
+import { createOctokit } from "#app/utils/github/github";
+import { readCatalogueGitHcl } from "#app/utils/github/orgModules";
 import { seedSummaryFile } from "#app/utils/github/prSummary";
 import { resolveInstructions } from "#app/utils/prompt/instructions";
 import { executeLifecycleHook } from "#app/utils/run/lifecycle";
@@ -206,6 +224,23 @@ describe("buildToolContext", () => {
     expect(toolContext.githubInstallationToken).toBe("live-mcp-token");
   });
 
+  it("reads the catalogue's git modules with the run's token, then the one for fetching modules", async () => {
+    const payload = {
+      shell: "disabled",
+      event: {},
+      moduleCatalogue: "a/b/c",
+      moduleFetchToken: "fetch-token",
+    } as unknown as ResolvedPayload;
+    await buildToolContext(makeBuildParams({ payload }));
+    expect(createOctokit).toHaveBeenCalledWith("fetch-token");
+    const [catalogue, readers, , host] = vi.mocked(readCatalogueGitHcl).mock.calls[0] ?? [];
+    expect([catalogue, readers?.length, host]).toEqual(["a/b/c", 2, "github.com"]);
+
+    vi.mocked(readCatalogueGitHcl).mockClear();
+    await buildToolContext(makeBuildParams({ payload: { ...payload, mode: "Review" } }));
+    expect(readCatalogueGitHcl).not.toHaveBeenCalled();
+  });
+
   it("leaves the MCP server fields blank — main() owns the disposable that fills them", async () => {
     const { toolContext } = await buildToolContext(makeBuildParams());
     expect(toolContext.mcpServerUrl).toBe("");
@@ -258,6 +293,77 @@ describe("armToolPlane", () => {
     const built2 = await makeBuilt({ payload: prPayload });
     await armToolPlane(makeArmParams(built2, { payload: prPayload }));
     expect(seedSummaryFile).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the approved modules", () => {
+    const vpc: ModuleContract = {
+      label: "vpc",
+      origin: "approved",
+      source: "terraform-aws-modules/vpc/aws",
+      version: "~> 5.0",
+      required: [{ name: "cidr", type: "string" }],
+      optional: [],
+      optionalCount: 0,
+      outputs: [],
+      outputCount: 0,
+      remote: true,
+    };
+    const found = (contract: ModuleContract) => ({
+      contracts: [contract],
+      nameOnly: [],
+      omitted: 0,
+    });
+
+    it("reach the prompt but not the log, and mark the run only when read from outside", async () => {
+      vi.mocked(log.group).mockImplementation((_title, body) => body());
+      vi.mocked(resolveInstructions).mockImplementationOnce((ctx) => {
+        const approvedModules = ctx.approvedModules ?? "";
+        return { full: `A ${approvedModules} Z`, event: "E", approvedModules } as never;
+      });
+      vi.mocked(collectModuleContracts).mockResolvedValueOnce(found(vpc));
+      const built = await makeBuilt();
+      const { instructions } = await armToolPlane(makeArmParams(built));
+      expect(instructions.full).toContain("cidr = <string>");
+      const logged = vi.mocked(log.info).mock.calls.flat().join("\n");
+      expect(logged).toContain("A [APPROVED MODULES: not logged] Z");
+      expect(logged).not.toContain("cidr");
+      expect(built.toolContext.toolState.thirdPartyTextReason).toBeDefined();
+      expect(built.toolContext.toolState.untrustedTextReason).toBeUndefined();
+
+      vi.mocked(collectModuleContracts).mockResolvedValueOnce(found({ ...vpc, remote: false }));
+      const local = await makeBuilt({ toolState: {} });
+      await armToolPlane(makeArmParams(local));
+      expect(local.toolContext.toolState.thirdPartyTextReason).toBeUndefined();
+    });
+
+    it("are not collected for a run that never writes Terraform", async () => {
+      const payload = { shell: "disabled", event: {}, mode: "Review" } as never;
+      const built = await makeBuilt({ payload });
+      await armToolPlane(makeArmParams(built, { payload }));
+      expect(collectModuleContracts).not.toHaveBeenCalled();
+    });
+
+    it("are read from this repository alone on a run that saves a PR summary", async () => {
+      const payload = {
+        shell: "disabled",
+        generateSummary: true,
+        event: { is_pr: true, issue_number: 7 },
+      } as unknown as ResolvedPayload;
+      const built = await makeBuilt({ payload, toolState: {} });
+      await armToolPlane(makeArmParams(built, { payload }));
+      expect(collectModuleContracts).toHaveBeenCalledWith(
+        expect.objectContaining({ includeRemote: false }),
+      );
+    });
+
+    it("never fail a run", async () => {
+      vi.mocked(collectModuleContracts).mockRejectedValueOnce(new Error("disk full"));
+      const built = await makeBuilt();
+      await expect(armToolPlane(makeArmParams(built))).resolves.toBeDefined();
+      expect(vi.mocked(resolveInstructions).mock.calls[0]?.[0]).not.toHaveProperty(
+        "approvedModules",
+      );
+    });
   });
 
   it("warns on dangling prompt tool refs but never throws — customer text controls the predicate", async () => {

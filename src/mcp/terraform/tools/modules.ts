@@ -1,13 +1,16 @@
 import { resolveWithinCwd } from "@arkwarden/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { collectModuleContracts, exampleCall, moduleKey } from "#app/mcp/moduleContracts";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
   collectModuleGraph,
   collectModuleInterface,
   dependencyOrderedModuleDirs,
   moduleDirExists,
+  noteReadThirdPartyText,
   parseModuleCatalogue,
+  registryHosts,
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 
@@ -17,6 +20,46 @@ import { log } from "#app/utils/cli";
  */
 
 const ListModulesParams = type({});
+
+/** The `interface` field for the module at a source, `{}` where it could not be read. */
+async function moduleInterfaces(
+  ctx: LocalToolContext,
+  cwd: string,
+): Promise<(source: string, name: string) => { interface?: Record<string, unknown> }> {
+  const { payload, toolState } = ctx;
+  toolState.moduleContracts ??= new Map();
+  const { contracts } = await collectModuleContracts({
+    cwd,
+    catalogue: payload.moduleCatalogue,
+    orgModuleHcl: toolState.orgModuleHcl,
+    auth: { allowedHosts: registryHosts(payload.registryHost), token: payload.registryToken },
+    releasePolicy: payload.releasePolicy,
+    // a run that read third-party text saves no PR summary
+    includeRemote: !toolState.summaryFilePath,
+    cache: toolState.moduleContracts,
+  });
+  if (contracts.some((c) => c.remote)) {
+    noteReadThirdPartyText(toolState, "module interfaces (list_modules)");
+  }
+  return (source, name) => {
+    // two entries may name one registry module at two versions; a directory is one module
+    const c = contracts.find(
+      (m) =>
+        moduleKey(m.source) === moduleKey(source) && (source.startsWith(".") || m.label === name),
+    );
+    if (!c) return {};
+    return {
+      interface: {
+        version: c.version,
+        required_inputs: c.required,
+        optional_inputs: c.optional,
+        optional_count: c.optionalCount,
+        outputs: c.outputs,
+        example: exampleCall(c),
+      },
+    };
+  };
+}
 
 export function ListModulesTool(ctx: LocalToolContext) {
   return tool({
@@ -29,7 +72,9 @@ export function ListModulesTool(ctx: LocalToolContext) {
       "with its real interface rather than re-implemented. Includes modules nothing calls yet — an unadopted " +
       "module is usually the standard the repo is converging on. Use a module's exact variable names and pin its " +
       "`version` (a git module's pin is its `?ref=`). When nothing is configured or discovered, fall back to " +
-      "a well-maintained public registry module (pinned) or well-formed raw resources.",
+      "a well-maintained public registry module (pinned) or well-formed raw resources. Where a module's " +
+      "`interface` could be read it is included: the `version` to write, `required_inputs` with their types, " +
+      "`optional_inputs`, `outputs` and an `example` call to start from.",
     parameters: ListModulesParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
@@ -41,18 +86,20 @@ export function ListModulesTool(ctx: LocalToolContext) {
       // gap. One definition of "house module" across every consumer.
       const graph = collectModuleGraph(cwd);
       const callersByDir = new Map(graph.localModuleDirs.map((d) => [d.dir, d.callers]));
+      const interfaceOf = await moduleInterfaces(ctx, cwd);
       const discovered = graph.houseModuleDirs.map((dir) => ({
         name: dir.split("/").pop() ?? dir,
         path: dir,
         callers: callersByDir.get(dir) ?? [],
         exists: moduleDirExists(cwd, dir),
+        ...interfaceOf(`./${dir}`, dir),
       }));
       log.info(
         `» list_modules: ${entries.length} catalogue module(s), ${discovered.length} discovered house module(s)`,
       );
       return toolOk({
         configured: entries.length > 0,
-        modules: entries,
+        modules: entries.map((entry) => ({ ...entry, ...interfaceOf(entry.source, entry.name) })),
         discovered_house_modules: discovered,
         note:
           entries.length > 0 || discovered.length > 0

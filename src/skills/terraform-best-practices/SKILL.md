@@ -238,6 +238,9 @@ Prefer a well-formed module over a pile of raw resources when one cleanly fits â
 it carries the secure defaults for you. **Always call `list_modules` first**; it
 returns three things: the operator's `module_catalogue`, the
 `discovered_house_modules` (local modules already used in THIS repo), and a note.
+Where a module's `interface` could be read it carries the `version` to write, the
+`required_inputs` with their types, and an `example` call: start from that example.
+An APPROVED MODULES section in the prompt is the same list.
 
 Four source kinds you'll encounter, each pinned differently:
 

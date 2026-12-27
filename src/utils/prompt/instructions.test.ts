@@ -65,6 +65,33 @@ function resolve(
   });
 }
 
+describe("resolveInstructions — approved modules", () => {
+  const payload = makePayload({ moduleCatalogue: "vpc=terraform-aws-modules/vpc/aws ~> 5.0" });
+  const approvedModules = "************* APPROVED MODULES *************\n\nvpc needs a cidr";
+
+  it("sit between the task and the rules, and replace the raw catalogue", () => {
+    const { full, runtime } = resolve(payload, { approvedModules });
+    expect(full).toContain("- APPROVED MODULES — ");
+    expect(full.indexOf("vpc needs a cidr")).toBeGreaterThan(full.indexOf("* YOUR TASK *"));
+    expect(full.indexOf("vpc needs a cidr")).toBeLessThan(full.indexOf("* SYSTEM *"));
+    expect(runtime).not.toContain("moduleCatalogue");
+  });
+
+  it("leave the prompt as it was when there are none", () => {
+    const { full, runtime, approvedModules: none } = resolve(payload);
+    expect(full).not.toContain("APPROVED MODULES");
+    expect(runtime).toContain("terraform-aws-modules/vpc/aws ~> 5.0");
+    expect(none).toBe("");
+  });
+
+  it("give way when the prompt is very long", () => {
+    const long = { ...payload, prompt: "x".repeat(120_000) } as ResolvedPayload;
+    const { full, runtime } = resolve(long, { approvedModules });
+    expect(full).not.toContain("APPROVED MODULES");
+    expect(runtime).toContain("moduleCatalogue");
+  });
+});
+
 describe("resolveInstructions — task section", () => {
   it("blockquotes the user prompt and appends the previous-runs note", () => {
     const resolved = resolve(

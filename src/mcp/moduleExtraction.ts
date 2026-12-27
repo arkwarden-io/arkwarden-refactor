@@ -40,6 +40,7 @@ import {
   type ModuleSourceKind,
   maskNonCode,
   PUBLIC_REGISTRY_HOST,
+  parseModuleBlocks,
   parseModuleCatalogue,
   parseModuleInterface,
   RESOURCE_HEADER,
@@ -287,6 +288,8 @@ export interface HouseModuleSignature {
   /** the module's own resources with the arguments each SETS — what the
    *  partial-interface check compares a cluster against. */
   resources: { type: string; name: string; argNames: string[] }[];
+  /** it calls other modules, so `resources` is not all it creates */
+  callsModules?: boolean;
 }
 
 /**
@@ -674,7 +677,8 @@ export function matchCluster(
         clusterArgs,
       );
       if (candidate && exactEnough(fetchedSig, candidate)) out.push(candidate);
-      continue;
+      // what its child modules create is not in the signature, so no match there says nothing
+      if (candidate || !fetchedSig.callsModules) continue;
     }
     if (opts.exactDuplicate) continue;
     const overlap = keywordOverlap(cluster.resource_types, `${entry.name} ${entry.source}`);
@@ -749,6 +753,7 @@ function moduleSignature(
       name: r.name,
       argNames: r.argNames,
     })),
+    callsModules: parseModuleBlocks(text).length > 0,
   };
 }
 

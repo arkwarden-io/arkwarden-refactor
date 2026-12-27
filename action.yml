@@ -173,7 +173,7 @@ inputs:
     description: "The number of days a provider or module release must have been out before it is proposed, to give a hostile release time to be noticed. '0' turns it off; anything that is not a whole number keeps the default. Read only from the workflow. Default: 7."
     required: false
   module_fetch_token:
-    description: "A token used only to fetch private Terraform modules from other GitHub repositories (`git::https://` sources) during `terraform init` and `plan`. Give it read access to just those repositories and pass it as a secret. Default: unset."
+    description: "A token used only to read private Terraform modules in other GitHub repositories (`git::https://` sources): to fetch them during `terraform init` and `plan`, and to look up the inputs of those in `module_catalogue`. Give it read access to just those repositories and pass it as a secret. Default: unset."
     required: false
   module_fetch_ssh_key:
     description: "A private SSH or deploy key used only to fetch private Terraform modules over SSH (`git::ssh://` sources) during `terraform init` and `plan`. It is kept out of the agent's reach and removed at exit; pass it as a secret. Default: unset."
