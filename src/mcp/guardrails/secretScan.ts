@@ -13,6 +13,7 @@ import {
   readHclModules,
   readHclValues,
   SECRET_VALUE_PATTERNS,
+  VALUE_ATTRIBUTE,
 } from "#app/mcp/guardrails/hclValues";
 import {
   BINARIES,
@@ -301,7 +302,11 @@ function scanHclValues(
         report("hardcoded-secret-assignment");
       } else if (alreadyThere) {
         // the shapes below are newer: a line already in the base is not this run's doing
-      } else if (value.key === "value" && value.label && isSecretKey(value.label)) {
+      } else if (
+        value.key !== null &&
+        VALUE_ATTRIBUTE.test(value.key) &&
+        value.labels?.some(isSecretKey)
+      ) {
         report("hardcoded-secret-assignment");
       } else if (
         value.inDefault &&

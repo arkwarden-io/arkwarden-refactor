@@ -179,6 +179,80 @@ const refused: [string, string, string[]][] = [
     "main.tf",
     ['resource "aws_ssm_parameter" "db" {', '  type  = "SecureString"', '  value = "hunter2"', "}"],
   ],
+  // a label inside a secret resource's value must not be lost to the outer one, or hide it
+  [
+    "secret name inside a plain SSM value",
+    "main.tf",
+    [
+      'resource "aws_ssm_parameter" "r" {',
+      '  name  = "cfg"',
+      '  value = jsonencode([{ name = "DB_PASSWORD", value = "hunter2" }])',
+      "}",
+    ],
+  ],
+  [
+    "plain name inside a Key Vault secret value",
+    "main.tf",
+    [
+      'resource "azurerm_key_vault_secret" "db" {',
+      '  value = jsonencode({ name = "svc", value = "hunter2" })',
+      "}",
+    ],
+  ],
+  [
+    "Key Vault write-only value",
+    "main.tf",
+    ['resource "azurerm_key_vault_secret" "db" {', '  value_wo = "hunter2"', "}"],
+  ],
+  [
+    "SSM write-only SecureString value",
+    "main.tf",
+    [
+      'resource "aws_ssm_parameter" "db" {',
+      '  type     = "SecureString"',
+      '  value_wo = "hunter2"',
+      "}",
+    ],
+  ],
+  ["upper around a fallback", "main.tf", ['password = upper(coalesce(var.x, "hunter2"))']],
+  ["a fallback in a lone template", "main.tf", [`password = "${T}coalesce(var.x, "hunter2")}"`]],
+  [
+    "a fallback in a lone template, unescaped",
+    "main.tf",
+    [`password = "${T}try(var.x, "hunter2")}"`],
+  ],
+  [
+    "tf.json variable default list",
+    "variables.tf.json",
+    ['{"variable": {"db_password": {"default": ["hunter2"]}}}'],
+  ],
+  [
+    "tf.json variable default map, array-wrapped",
+    "variables.tf.json",
+    ['{"variable": [{"db_password": [{"default": {"prod": "hunter2"}}]}]}'],
+  ],
+  [
+    "tf.json fallback",
+    "main.tf.json",
+    [`{"locals": {"password": "${T}coalesce(var.x, \\"hunter2\\")}"}}`],
+  ],
+  [
+    "tf.json name/value pair",
+    "main.tf.json",
+    ['{"locals": {"env": [{"name": "DB_PASSWORD", "value": "hunter2"}]}}'],
+  ],
+  [
+    "tf.json Key Vault secret value",
+    "main.tf.json",
+    ['{"resource": {"azurerm_key_vault_secret": {"db": {"value": "hunter2"}}}}'],
+  ],
+  [
+    "tf.json SSM SecureString, array-wrapped",
+    "main.tf.json",
+    [
+      '{"resource": [{"aws_ssm_parameter": [{"db": [{"type": "SecureString", "value_wo": "hunter2"}]}]}]}',
+    ],
+  ],
 ];
 
 // controls: what must keep passing
@@ -309,6 +383,21 @@ const passed: [string, string, string[]][] = [
     "a plain SSM parameter",
     "main.tf",
     ['resource "aws_ssm_parameter" "r" {', '  type  = "String"', '  value = "eu-west-1"', "}"],
+  ],
+  [
+    "a tf.json list default of a variable that is not secret",
+    "variables.tf.json",
+    ['{"variable": {"zones": {"default": ["eu-west-1a"]}}}'],
+  ],
+  [
+    "a plain tf.json SSM parameter",
+    "main.tf.json",
+    ['{"resource": {"aws_ssm_parameter": {"r": {"type": "String", "value": "eu-west-1"}}}}'],
+  ],
+  [
+    "a wrapped fallback to nothing",
+    "main.tf",
+    [`password = "${T}try(var.x, "")}"`, "token = trimspace(coalesce(var.a, var.b))"],
   ],
 ];
 

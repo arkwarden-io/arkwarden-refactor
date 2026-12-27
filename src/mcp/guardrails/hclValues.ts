@@ -24,6 +24,9 @@ export const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ["private-key-pem-block", /-----BEGIN PRIVATE KEY-----/],
 ];
 
+/** the attributes that hold the value of a secret or a parameter, write-only form included */
+export const VALUE_ATTRIBUTE = /^value(?:_wo)?$/;
+
 interface HclValue {
   /** the literal text, split where an unknown (a variable, another function) sits */
   runs: string[];
@@ -38,10 +41,10 @@ interface HclValue {
   /** part of that variable's `default`, however deep in a list or an object */
   inDefault?: boolean;
   /**
-   * For a `value` attribute, the name that says what it is: the `name` beside it, or `secret` for
-   * a Key Vault secret and an SSM `SecureString`.
+   * For what sits in a `value` or `value_wo` attribute, the names that say what it is, innermost
+   * first: the `name` beside it, or `secret` for a Key Vault secret and an SSM `SecureString`.
    */
-  label?: string;
+  labels?: string[];
   line: number;
   endLine: number;
 }
@@ -307,6 +310,8 @@ class Reader {
   /** shared between the readers of one module tree, with how many names are being followed */
   pool: { left: number; chain: number };
   outside: Outside | null = null;
+  /** reading a `.tf.json` file */
+  json = false;
   readonly limit: number;
   readonly values: HclValue[];
   /** every definition of each `local.x` and `var.x`, filled as blocks and JSON are read */
@@ -603,7 +608,9 @@ class Reader {
     const [only] = pieces;
     if (only && token.parts.length === 1 && !token.heredoc) {
       const whole = (v: Val) => v.k === "list" || v.k === "map";
-      if (whole(only) || (only.k === "any" && only.items.some(whole))) return only;
+      if (whole(only) || only.k === "either" || (only.k === "any" && only.items.some(whole))) {
+        return only;
+      }
     }
     this.emitHoles(pieces, variable);
     const spelled = this.choices(pieces, span).map((chosen) => {
@@ -646,6 +653,11 @@ class Reader {
     const [first] = args;
     const same = Object.hasOwn(SAME, name) ? SAME[name] : undefined;
     if (same) {
+      // a conditional or a fallback inside stays one of its values, each under the same key
+      if (args.length === 1 && first?.k === "either") {
+        const items = first.items.map((item) => this.call(name, [item], span, variable));
+        return { k: "either", items, ...span };
+      }
       if (args.length !== 1 || first?.k !== "str") return unknown();
       return this.str(first.runs.map(same), span, first.directive, true);
     }
@@ -775,6 +787,14 @@ class Parser {
   }
 
   /** attributes, blocks, object members and loose expressions, up to `close` */
+  /** the object keys leading here, kept for `.tf.json`, where they stand for HCL's blocks */
+  private readonly keys: string[] = [];
+
+  /** the resource type whose body the keys of a `.tf.json` file has reached */
+  private jsonResource(): string | undefined {
+    return this.keys.length === 3 && this.keys[0] === "resource" ? this.keys[1] : undefined;
+  }
+
   private sequence(
     close: string | null,
     depth: number,
@@ -801,6 +821,11 @@ class Parser {
         const from = this.i;
         // an object's members are reported while it is read, so count from before that
         const mark = this.reader.values.length;
+        const outer = this.variable;
+        if (this.reader.json && key !== null) {
+          this.keys.push(key);
+          if (this.keys.length === 2 && this.keys[0] === "variable") this.variable = key;
+        }
         const value = this.expression(depth + 1);
         this.define(key, depth, from);
         if (key !== null) members?.set(key, value);
@@ -810,9 +835,14 @@ class Parser {
             (this.reader.values[i] as HclValue).inDefault = true;
           }
         }
-        if (key === "value") valueRanges.push([mark, this.reader.values.length]);
+        if (key !== null && VALUE_ATTRIBUTE.test(key))
+          valueRanges.push([mark, this.reader.values.length]);
         if ((key === "name" || key === "type") && value.k === "str" && value.runs.length === 1) {
           said.set(key, value.runs[0] as string);
+        }
+        if (this.reader.json && key !== null) {
+          this.keys.pop();
+          this.variable = outer;
         }
       } else if (token.t === "id" && this.block(token.v, depth)) {
         continue;
@@ -821,13 +851,17 @@ class Parser {
       }
       if (this.i === start) this.i++;
     }
+    resource ??= this.reader.json ? this.jsonResource() : undefined;
     const secret =
       resource === "azurerm_key_vault_secret" ||
       (resource === "aws_ssm_parameter" && said.get("type") === "SecureString");
     const label = secret ? "secret" : said.get("name");
     if (label === undefined) return;
     for (const [from, to] of valueRanges) {
-      for (let i = from; i < to; i++) (this.reader.values[i] as HclValue).label = label;
+      for (let i = from; i < to; i++) {
+        const inner = this.reader.values[i] as HclValue;
+        inner.labels = [...(inner.labels ?? []), label];
+      }
     }
   }
 
@@ -1130,7 +1164,9 @@ export function readHclValues(
   const values: HclValue[] = [];
   try {
     const tokens = new Lexer(text, startLine, json).tokens(0, false);
-    new Reader(values, text.length).parse(tokens, variable, 0);
+    const reader = new Reader(values, text.length);
+    reader.json = json;
+    reader.parse(tokens, variable, 0);
     return { values, gaveUpAt: null };
   } catch (error) {
     if (!(error instanceof TooComplex)) throw error;
