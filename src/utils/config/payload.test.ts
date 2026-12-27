@@ -1322,6 +1322,18 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
     }
   });
 
+  it("uses the organisation's approved modules only when the workflow and the repository name none", () => {
+    const org = "terraform-aws-modules/vpc/aws ~> 6.0";
+    const resolved = () =>
+      resolvePayload("p", makeRepoSettings(), [], undefined, undefined, org).moduleCatalogue;
+    setInputs({});
+    expect(resolved()).toBe(org);
+    withConfig("module_catalogue: vpc=acme/vpc/aws");
+    expect(resolved()).toBe("vpc=acme/vpc/aws");
+    setInputs({ module_catalogue: "./modules/network" });
+    expect(resolved()).toBe("./modules/network");
+  });
+
   describe("the shell's network allow-list", () => {
     /** a push to the default branch: the one run with no base ref that trusts its own file. */
     const pushToDefaultBranch = (): void => {

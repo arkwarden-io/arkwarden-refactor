@@ -51,6 +51,7 @@ import {
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
+import { moduleNamesForLog } from "#app/utils/transcriptDetail";
 
 /** A repo as the enumeration needs to see it. */
 export interface OrgRepo {
@@ -351,8 +352,8 @@ export async function expandOrgSources(
       const all = found.unreadable.length === found.entries.length;
       (all ? log.warning : log.info)(
         `${all ? "" : "» "}module_catalogue: could not read the interface of ` +
-          `${all ? "ANY" : found.unreadable.length} module(s) in '${org}' at their pinned tag ` +
-          `(${found.unreadable.join(", ")})` +
+          `${all ? "ANY" : found.unreadable.length} module(s) in '${org}' at their pinned tag` +
+          moduleNamesForLog(...found.unreadable) +
           (found.firstReadError ? ` — first error: ${found.firstReadError}` : "") +
           ` — they are matched by name only, and their interface is reported as not checked.`,
       );
@@ -360,7 +361,7 @@ export async function expandOrgSources(
     if (found.unpinnable.length > 0) {
       log.warning(
         `module_catalogue: skipped ${found.unpinnable.length} module repo(s) in '${org}' with ` +
-          `no release to pin to (${found.unpinnable.join(", ")}). A git source with no ?ref= ` +
+          `no release to pin to${moduleNamesForLog(...found.unpinnable)}. A git source with no ?ref= ` +
           `resolves to whatever the default branch holds today, so these are left out rather ` +
           `than offered unpinned. Cut a release to include them.`,
       );
@@ -368,14 +369,14 @@ export async function expandOrgSources(
     if (found.unnameable.length > 0) {
       log.warning(
         `module_catalogue: ${found.unnameable.length} module repo(s) in '${org}' have names the ` +
-          `catalogue cannot carry as a \`name=\` prefix (${found.unnameable.join(", ")}) — they ` +
+          `catalogue cannot carry as a \`name=\` prefix${moduleNamesForLog(...found.unnameable)} — they ` +
           `are included with a derived name instead.`,
       );
     }
     if (found.truncated.length > 0) {
       log.warning(
         `module_catalogue: '${org}' has more than ${MAX_ORG_MODULES} pinnable module repos; ` +
-          `dropped ${found.truncated.join(", ")}. Name the ones you want explicitly instead of ` +
+          `dropped ${found.truncated.length}${moduleNamesForLog(...found.truncated)}. Name the ones you want explicitly instead of ` +
           `relying on the org form.`,
       );
     }
@@ -445,7 +446,7 @@ export async function readCatalogueGitHcl(
       }
     }
     log.info(
-      `» module_catalogue: could not read the interface of '${entry.name}' (${failure}) — ` +
+      `» module_catalogue: could not read the interface of a git module${moduleNamesForLog(entry.name)}: ${failure} — ` +
         `it is listed by name only`,
     );
   });

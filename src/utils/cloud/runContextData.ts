@@ -49,6 +49,9 @@ export interface RunContextData {
    *  fallback for the matching action inputs; an explicit input still wins.
    *  undefined when none are stored. */
   moduleCredentials?: ModuleCredentials;
+  /** The approved Terraform modules the org keeps in the Cloud; the `module_catalogue`
+   *  input and `.arkwarden.yml` win over it. undefined when there are none. */
+  moduleCatalogue?: string;
 }
 
 interface ResolveRunContextDataParams {
@@ -141,5 +144,6 @@ export async function resolveRunContextData(
     ...(runContext.policyRulesUnavailable ? { policyRulesUnavailable: true } : {}),
     ...(runContext.cloudUnreachable ? { cloudUnreachable: true } : {}),
     ...(runContext.moduleCredentials ? { moduleCredentials: runContext.moduleCredentials } : {}),
+    ...(runContext.moduleCatalogue ? { moduleCatalogue: runContext.moduleCatalogue } : {}),
   };
 }

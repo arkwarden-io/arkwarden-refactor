@@ -126,7 +126,7 @@ ref**, not from the pull request's own head.
 **Mechanism.** `src/utils/config/baseRefConfig.ts` in `@arkwarden/scan` sources
 `allowed_paths`, `protected_paths`, `required_controls`, `severity_threshold`,
 `autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, `repeated_literal_threshold`
-and `suppressions:` from the base. So is `module_catalogue`, which names repositories the run's tokens read. Only cosmetic keys (`language`, `grouping`) come from the head. If the
+and `suppressions:` from the base. So is `module_catalogue`, which names repositories the run's tokens read; without one, the organisation's own list from the Cloud is used. Only cosmetic keys (`language`, `grouping`) come from the head. If the
 base cannot be read, **the run stops with an error** rather than use the head's values.
 
 Separately, the run-shape inputs — `mode`, `push`, `shell`, `max_run_tokens`, `max_run_cost_usd`,

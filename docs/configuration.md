@@ -532,6 +532,14 @@ token, into the organisation's module repositories: those named `terraform-<prov
 `tofu-module` or `opentofu-module`. A topic outranks the name. Each is pinned to its latest release,
 and a repository with no release is skipped.
 
+With ArkWarden Cloud, an Admin can approve modules once for the whole organisation (**Settings**, **Approved
+Terraform modules**). A run uses that list when neither the workflow nor `.arkwarden.yml` sets
+`module_catalogue`; it never adds to one of yours.
+
+When no approved module fits, the agent uses a public registry module only if the registry marks it
+verified (`Azure/*`, `terraform-google-modules/*` and `aws-ia/*` are), or writes resources. A module that
+is not verified, such as those of `terraform-aws-modules`, must be on the list or named in the request.
+
 A run that may write Terraform starts with these modules in its prompt, and the modules the repository
 already has with them: each one's required inputs with their types, its other inputs and outputs by
 name, and an example call to start from. The `list_modules` tool returns the same. Nothing else of a

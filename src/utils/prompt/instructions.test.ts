@@ -80,7 +80,9 @@ describe("resolveInstructions — approved modules", () => {
   it("leave the prompt as it was when there are none", () => {
     const { full, runtime, approvedModules: none } = resolve(payload);
     expect(full).not.toContain("APPROVED MODULES");
-    expect(runtime).toContain("terraform-aws-modules/vpc/aws ~> 5.0");
+    // the prompt is logged, and the list can name an organisation's private repositories
+    expect(full).not.toContain("terraform-aws-modules/vpc/aws");
+    expect(runtime).toMatch(/moduleCatalogue.*list_modules/);
     expect(none).toBe("");
   });
 
