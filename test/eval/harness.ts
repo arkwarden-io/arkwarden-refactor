@@ -50,6 +50,15 @@ export interface EvalCapture {
   runtimeMs: number;
 }
 
+/**
+ * The eval's exit code: 1 when a detection was lost (a baseline finding or a declared defect is
+ * gone, or one defect is reported more than once), 3 when there are only new findings, else 0.
+ */
+export function evalExitCode(counts: { lost: number; unexpected: number }): 0 | 1 | 3 {
+  if (counts.lost > 0) return 1;
+  return counts.unexpected > 0 ? 3 : 0;
+}
+
 /** The committed ground-truth file for one target. */
 export interface EvalBaseline {
   /** repo-relative target dir the baseline was captured from (informational). */

@@ -62,12 +62,10 @@ jobs:
   # than a judgement call. It existed as a script nothing ran, which is the
   # failure mode the baseline exists to prevent, one level up.
   #
-  # NON-BLOCKING on drift (exit 1 is a warning) and deliberately so. The baseline is a
-  # detection-quality signal, not a correctness gate: a scanner's own rule
-  # updates move it through no fault of a PR, and a red wall nobody can fix
-  # from their branch is how a signal gets ignored. The report is uploaded so
-  # drift is inspectable; making this blocking is a Phase 5 decision, taken
-  # together with the full baseline re-capture.
+  # A lost detection fails the job. New findings alone (exit 3) are a warning: a
+  # scanner's own rule updates bring them through no fault of a PR. Any other exit
+  # fails too: a crash exits 1, and while 1 meant "drift, warn" this job stayed
+  # green without measuring.
   #
   # THE FULL TOOLCHAIN runs here (terraform, tflint, trivy, checkov) — this is
   # the full-toolchain host the re-capture always needed. Two things follow:
@@ -165,9 +163,11 @@ jobs:
           checksum: "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595"
           enable-cache: false
       - run: |
-          uv venv --quiet --python 3.13 "$RUNNER_TEMP/checkov"
-          uv pip install --quiet --no-deps --require-hashes --python "$RUNNER_TEMP/checkov/bin/python" -r docker/checkov-requirements.txt
-          sudo ln -sf "$RUNNER_TEMP/checkov/bin/checkov" /usr/local/bin/checkov
+          # not under $RUNNER_TEMP: a CI run refuses a scanner that is only there or in the checkout
+          sudo install -d -o "$USER" /opt/checkov
+          uv venv --quiet --python 3.13 /opt/checkov
+          uv pip install --quiet --no-deps --require-hashes --python /opt/checkov/bin/python -r docker/checkov-requirements.txt
+          sudo ln -sf /opt/checkov/bin/checkov /usr/local/bin/checkov
       - run: |
           checkov_version="$(checkov --version)"
           [[ "$checkov_version" == *"3.3.22"* ]] || {
@@ -177,32 +177,21 @@ jobs:
 
       # Drift against the committed baseline (terraform-bad is the only target
       # with one today; see the note above on re-capturing).
-      # Exit 1 is drift: reported as a warning, not a failure (see above). Exit 2
-      # is a broken harness (bad target, missing baseline) and fails the step,
-      # since an eval that stopped measuring must not read as a quiet pass.
       - name: Detection drift vs the committed baseline
         run: |
           status=0
           node test/eval/run.ts || status=$?
-          if [ "$status" -eq 1 ]; then echo "::warning::detection drift vs the committed baseline; see the eval-scan-report artifact"
+          if [ "$status" -eq 3 ]; then echo "::warning::new findings that the committed baseline does not have; see the eval-scan-report artifact"
           elif [ "$status" -ne 0 ]; then exit "$status"; fi
 
       # Accuracy against DECLARED ground truth. These fixtures carry no drift
       # baseline yet — deliberately: accuracy needs `expected.json`, not a
       # baseline, so the measurement lands before the re-capture does.
       - name: Detection accuracy vs declared ground truth (multi-provider)
-        run: |
-          status=0
-          node test/eval/run.ts --target fixtures/terraform-critical-multicloud || status=$?
-          if [ "$status" -eq 1 ]; then echo "::warning::multi-provider accuracy drift; see the eval-scan-report artifact"
-          elif [ "$status" -ne 0 ]; then exit "$status"; fi
+        run: node test/eval/run.ts --target fixtures/terraform-critical-multicloud
 
       - name: Cross-scanner dedup vs declared ground truth
-        run: |
-          status=0
-          node test/eval/run.ts --target fixtures/terraform-dedup || status=$?
-          if [ "$status" -eq 1 ]; then echo "::warning::cross-scanner dedup drift; see the eval-scan-report artifact"
-          elif [ "$status" -ne 0 ]; then exit "$status"; fi
+        run: node test/eval/run.ts --target fixtures/terraform-dedup
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

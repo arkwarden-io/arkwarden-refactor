@@ -4,6 +4,7 @@ import {
   type EvalBaseline,
   type EvalCapture,
   type EvalFinding,
+  evalExitCode,
   findingKey,
 } from "./harness.ts";
 
@@ -27,6 +28,15 @@ function capture(findings: EvalFinding[], ran: string[], overrides?: Partial<Eva
 function baseline(findings: EvalFinding[], scanners: string[]): EvalBaseline {
   return { target: "fixtures/terraform-bad", scanners, findings };
 }
+
+describe("evalExitCode", () => {
+  it("fails on a lost detection, whatever else is new, and only warns on new findings", () => {
+    expect(evalExitCode({ lost: 0, unexpected: 0 })).toBe(0);
+    expect(evalExitCode({ lost: 0, unexpected: 2 })).toBe(3);
+    expect(evalExitCode({ lost: 1, unexpected: 0 })).toBe(1);
+    expect(evalExitCode({ lost: 1, unexpected: 2 })).toBe(1);
+  });
+});
 
 describe("findingKey", () => {
   it("is line- and id-insensitive so an unrelated line shift still matches", () => {
