@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { onExitSignal } from "@arkwarden/sandbox/exitHandler";
 import { killTrackedChildren } from "@arkwarden/sandbox/subprocess";
 import { config } from "dotenv";
-import { shouldRetry } from "./harness/verdict.ts";
+import { runPassed, shouldRetry } from "./harness/verdict.ts";
 import {
   agents,
   getPrefix,
@@ -387,17 +387,18 @@ async function main(): Promise<void> {
     if (resultsPrinted) return;
     resultsPrinted = true;
     console.log();
+    const scheduled = process.env.GITHUB_EVENT_NAME === "schedule";
     for (const v of validations) {
       printSingleValidation(v);
-      // an inconclusive run is green, but never silently: the model did not exercise the scenario
+      // an inconclusive run is never silent: the model did not exercise the scenario
       if (v.inconclusive) {
         console.log(
-          `::warning title=inconclusive live test::${v.test} (${v.agent}): no security check failed, but the model never showed the scenario ran. The deterministic suite still covers the gate.`,
+          `::${scheduled ? "error" : "warning"} title=inconclusive live test::${v.test} (${v.agent}): no security check failed, but the model never showed the scenario ran. The deterministic suite still covers the gate.`,
         );
       }
     }
     printResults(validations);
-    const allPassed = validations.every((v) => v.passed);
+    const allPassed = runPassed(validations, scheduled);
     process.exit(allPassed ? 0 : 1);
   }
 
