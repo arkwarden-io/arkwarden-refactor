@@ -50,6 +50,23 @@ export function parseHunkHeader(line: string): HunkHeader | null {
   };
 }
 
+const ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+
+/**
+ * git writes a header path holding non-ASCII bytes, a quote or a control character between double
+ * quotes, escaped as in C (`"b/r\303\251seau/main.tf"`). Any other path is returned as it is.
+ */
+function unquotePath(path: string): string {
+  if (!(path.length > 1 && path.startsWith('"') && path.endsWith('"'))) return path;
+  const parts = path.slice(1, -1).match(/\\[0-7]{3}|\\.|[^\\]+/g) ?? [];
+  const bytes = parts.map((part) => {
+    if (!part.startsWith("\\")) return Buffer.from(part);
+    if (part.length === 4) return Buffer.from([Number.parseInt(part.slice(1), 8)]);
+    return Buffer.from([ESCAPES[part.charAt(1)] ?? part.charCodeAt(1)]);
+  });
+  return Buffer.concat(bytes).toString("utf8");
+}
+
 /**
  * Classify and number every line of `diff`.
  *
@@ -89,7 +106,7 @@ export function parseDiffLines(diff: string): DiffLine[] {
     }
     if (raw.startsWith("+++ ") && (!inHunk || bodyExhausted)) {
       inHunk = false;
-      out.push({ kind: "file", raw, path: raw.slice(4).trim().replace(/^b\//, "") });
+      out.push({ kind: "file", raw, path: unquotePath(raw.slice(4).trim()).replace(/^b\//, "") });
       continue;
     }
     if (!inHunk) {
