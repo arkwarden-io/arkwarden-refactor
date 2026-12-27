@@ -1647,6 +1647,8 @@ function remediationRefusal(
     return `the re-scan did not clear ${open.length} concern(s): ${open.slice(0, 5).join(", ")} (still present, or a scanner that reads them did not run).`;
   if (v.regressions.length > 0)
     return `the fix introduced ${v.regressions.length} new concern(s) (${v.regressions.slice(0, 5).join(", ")}) that the pre-fix scan did not have — rework it.`;
+  if (v.suppressions_unchecked)
+    return "whether the change hides a new finding behind a skip comment or scanner config could not be checked: see the scanner error, then run terraform_verify_remediation again.";
   return null;
 }
 

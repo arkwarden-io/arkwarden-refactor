@@ -34,7 +34,8 @@ function ctx(
   over: { payload?: Record<string, unknown>; session?: ScanSession } = {},
 ): LocalToolContext {
   return {
-    payload: { cwd: undefined, fixMemory: true, ...(over.payload ?? {}) },
+    // no repository: nothing to compare a skip comment with
+    payload: { cwd: mkdtempSync(join(tmpdir(), "fm-")), fixMemory: true, ...(over.payload ?? {}) },
     toolState: { scanSession: over.session ?? {} },
     tmpdir: "/tmp",
   } as unknown as LocalToolContext;

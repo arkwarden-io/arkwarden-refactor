@@ -8,6 +8,7 @@ import {
   type SeedCapResult,
   type SeedCaps,
 } from "#app/mcp/terraform/coverage";
+import { recordTreeBeforeFix } from "#app/mcp/terraform/fixSuppressions";
 import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { recordConcernSites } from "#app/mcp/terraform/verifySites";
 import {
@@ -40,7 +41,7 @@ export interface ConcernResult {
 
 /** The branch this run's PRs target, as `create_pull_request` resolves it: the
  *  `base_branch` input, else the branch the run started on, else the default. */
-function remediationBaseOf(ctx: LocalToolContext): string | undefined {
+export function remediationBaseOf(ctx: LocalToolContext): string | undefined {
   const head = ctx.toolState.initialHead;
   return (
     ctx.payload.baseBranch?.trim() ||
@@ -109,6 +110,7 @@ export function buildConcernResult(
   );
   recordConcernKeys(session, fullBaseline);
   if (fullBaseline.length > 0) session.scanReportedConcerns = true;
+  recordTreeBeforeFix(session, opts.cwd, ctx.tmpdir);
   recordConcernSites(session, fullBaseline, opts.cwd, opts.linesMatchTree ?? false);
   // the files already unformatted at this (pre-fix) scan. terraform_validate
   // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a

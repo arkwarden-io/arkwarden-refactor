@@ -107,6 +107,10 @@ export interface ScanSession {
   // on one resource while the rule still fires on another (see verifySites).
   siteById?: Map<string, string | null>;
   firstSitesByKey?: Map<string, Set<string | null>>;
+  // the Terraform and scanner config as they stood when the run first read findings, as a commit
+  // no ref names; null outside a repository or when git could not build it. terraform_verify_remediation tells a skip comment
+  // added since from one that was there (see fixSuppressions).
+  treeBeforeFix?: string | null;
   // what proves each ingested cloud finding's fix, by its concern id: the Checkov
   // / Trivy rules (`checkov:CKV_AWS_19`) the Prowler crosswalk names for its
   // check, the file and the resource they are read on after the fix — or, for a
@@ -326,6 +330,8 @@ export interface ScanSession {
     /** ingested cloud findings nothing static proves (the plan is their only proof) */
     unproven: string[];
     regressions: string[];
+    /** true when a skip the change added may hide a new defect, because the check for it could not run */
+    suppressions_unchecked?: boolean | undefined;
   };
   // the latest terraform_validate result, bound to the tree it validated. Read by the push and PR
   // gates (assertChangeValidatedAndProven) for the modes that ship a change no ✗→✓ re-scan covers

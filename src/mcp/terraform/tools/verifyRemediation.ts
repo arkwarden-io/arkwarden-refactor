@@ -1,8 +1,10 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { remediationBaseOf } from "#app/mcp/terraform/concernResult";
 import { externalProofs } from "#app/mcp/terraform/externalProof";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
+import { restoreSilencedFindings } from "#app/mcp/terraform/fixSuppressions";
 import { initUpgradeFor } from "#app/mcp/terraform/initUpgrade";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
@@ -24,6 +26,7 @@ import {
   initArtefacts,
   initFailures,
   partitionByKey,
+  type RunScannersOptions,
   regressionIdsByKey,
   removeNewInitArtefacts,
   resolveModuleCredentialEnv,
@@ -133,7 +136,7 @@ export async function runVerifyRemediation(
   // still hashes to this once the re-scan is done, so an edit made while it ran cannot ride in
   const treeBefore = treeFingerprintOrUnreadable(cwd);
   const artefactsBefore = initArtefacts(cwd);
-  const outcomes = await scanners.runScanners(cwd, {
+  const scanOptions: RunScannersOptions = {
     selection: resolveToolSelection(ctx.payload),
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
       sshKeyDir: ctx.tmpdir,
@@ -154,6 +157,21 @@ export async function runVerifyRemediation(
     // an ingested cloud finding is cleared only if no skip silenced its rules: checkov says so
     // in a run of its own, for the rules those findings' proofs read
     checkovSkipRules: checkovRulesOf(concern_ids, session.externalFixProofs),
+  };
+  const rescan = await scanners.runScanners(cwd, scanOptions);
+  const read = fileReader(cwd);
+  // a skip comment or scanner config the fix added leaves the finding out of the re-scan without
+  // fixing it: put every finding silenced since the first scan back before anything is judged
+  const { outcomes, silenced, unchecked, compared } = await restoreSilencedFindings({
+    cwd,
+    outcomes: rescan,
+    options: scanOptions,
+    tmpdir: ctx.tmpdir,
+    scan: scanners.runScanners,
+    session,
+    requested: concern_ids,
+    targetBranch: remediationBaseOf(ctx),
+    read,
   });
   const currentConcerns = dedupe(outcomes.flatMap((o) => o.concerns));
   const currentIds = currentConcerns.map((c) => c.id);
@@ -182,7 +200,6 @@ export async function runVerifyRemediation(
   const byKey = partitionByKey(keyed, currentKeys);
   // a rule still firing in the file may have been fixed on THIS finding's
   // resource; count it only under the conditions verifySites spells out
-  const read = fileReader(cwd);
   const remainingKeyed = keyed.filter((k) => byKey.remaining.includes(k.id));
   const atSite = new Set(
     resolvedAtSite({
@@ -293,7 +310,9 @@ export async function runVerifyRemediation(
     : baselineIds
       ? computeRegressions(baselineIds, currentIds)
       : [];
-  const regressionsKnown = hasBaseline(session);
+  const hasPreFixScan = hasBaseline(session);
+  // a scanner whose suppressions could not be checked may hide a new defect
+  const regressionsKnown = hasPreFixScan && unchecked.length === 0 && compared;
   // sticky (largest count wins); no baseline means unknown, which needs a person as much as a regression
   session.escalation = {
     ...session.escalation,
@@ -340,7 +359,8 @@ export async function runVerifyRemediation(
     known_ids: concern_ids.filter((id) => reported.has(id)),
     firing_ids: stillFiringIds({
       reported,
-      current: currentConcerns.map((c) => ({
+      // the re-scan's own findings only: one the change silenced is not "untouched by it"
+      current: dedupe(rescan.flatMap((o) => o.concerns)).map((c) => ({
         key: concernKeyOf(c),
         site: siteOf(c, read),
         line: c.location.line,
@@ -352,6 +372,7 @@ export async function runVerifyRemediation(
     unverifiable: unverifiable.map((u) => u.concern_id),
     unproven: unproven.map((u) => u.concern_id),
     regressions: [...regressions],
+    suppressions_unchecked: hasPreFixScan && !regressionsKnown,
   };
 
   // deterministic confidence from the evidence on hand.
@@ -370,6 +391,7 @@ export async function runVerifyRemediation(
       (unverifiable.length ? `, ${unverifiable.length} unverifiable (scanner did not look)` : "") +
       (unproven.length ? `, ${unproven.length} unproven (plan only)` : "") +
       (regressionsKnown ? `, ${regressions.length} regression(s)` : "") +
+      (silenced.length ? `, ${silenced.length} silenced, not fixed` : "") +
       `) — confidence: ${confidence.level} — from [${ran.join(", ")}]`,
   );
   return toolOk({
@@ -386,14 +408,28 @@ export async function runVerifyRemediation(
     // and `verified` is false. The plan is the proof, and the PR says so
     unproven_count: unproven.length,
     unproven,
+    // findings a skip comment or scanner config added since the first scan hides: still open
+    ...(silenced.length
+      ? {
+          silenced: silenced.map((c) => ({
+            concern_id: c.id,
+            rule_id: c.rule_id,
+            file: c.location.file,
+            line: c.location.line,
+          })),
+          silenced_note:
+            "a skip comment or scanner config this change added hides these findings; that is not a fix. Remove it and fix the resource, or report the finding as not fixed.",
+        }
+      : {}),
     // regression guard
     has_regressions: regressions.length > 0,
     regressions,
     ...(regressionsKnown
       ? {}
       : {
-          regressions_note:
-            "no pre-fix baseline captured (run terraform_scan first) — regressions not checked",
+          regressions_note: hasPreFixScan
+            ? `whether the change silenced a new finding could not be checked${unchecked.length ? ` for ${unchecked.join(", ")}` : ""}: regressions may be missing`
+            : "no pre-fix baseline captured (run terraform_scan first) — regressions not checked",
         }),
     // confidence label
     confidence: confidence.level,
@@ -412,7 +448,9 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
       "`concern_ids` into `resolved` (gone from the re-scan) and `remaining` (still present), with a " +
       "`verified` flag that is true ONLY when every id is gone. An id whose scanner did not run on the " +
       "re-scan (or whose terraform root could not be validated) is listed in `unverifiable`, never " +
-      "`resolved`, and `verified` is false. A cloud finding from `ingest_external_findings` is " +
+      "`resolved`, and `verified` is false. A finding the change silenced (a scanner skip comment or a " +
+      "scanner config edit) is not fixed: it stays `remaining` and is listed in `silenced`, so never " +
+      "add one to clear a finding. A cloud finding from `ingest_external_findings` is " +
       "`resolved` only when a static rule fired on ITS resource before the fix and does not now " +
       "(`static_proof`); one a skip comment silences is `remaining`, and one nothing static proves " +
       "(or whose check no static rule reads) is in `unproven`, never `resolved`, with `verified` " +

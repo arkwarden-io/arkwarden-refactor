@@ -23,7 +23,7 @@ function concern(overrides: Partial<Concern> = {}): Concern {
 
 // A bare toolState bag, plus what names the remediation branch.
 function fakeCtx(over: Partial<LocalToolContext> = {}): LocalToolContext {
-  return { toolState: {}, payload: {}, ...over } as unknown as LocalToolContext;
+  return { toolState: {}, payload: {}, tmpdir: tmpdir(), ...over } as unknown as LocalToolContext;
 }
 
 function withTmpCwd(fn: (cwd: string) => void): void {
