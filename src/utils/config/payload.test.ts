@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -1292,6 +1293,33 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
     expect(p.scanScope).toBeUndefined();
     expect(p.protectedPaths).toBeUndefined();
     expect(p.toolsEnabled).toBeUndefined();
+  });
+
+  it("takes module_catalogue from the base branch: a pull request must not pick what the tokens read", () => {
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      withConfig("module_catalogue: vpc=acme/vpc/aws");
+      const cwd = process.env.GITHUB_WORKSPACE ?? "";
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          cwd,
+          stdio: "ignore",
+        });
+      git("init", "-q");
+      git("add", "-A");
+      git("commit", "-qm", "base");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      writeFileSync(
+        join(cwd, ".arkwarden.yml"),
+        "module_catalogue: x=git::https://github.com/acme/private.git?ref=main\n",
+      );
+      vi.stubEnv("GITHUB_EVENT_NAME", "pull_request");
+      vi.stubEnv("GITHUB_BASE_REF", "main");
+      setInputs({});
+      expect(resolvePayload("p", makeRepoSettings()).moduleCatalogue).toBe("vpc=acme/vpc/aws");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   describe("the shell's network allow-list", () => {
