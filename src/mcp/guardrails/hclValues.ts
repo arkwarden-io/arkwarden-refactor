@@ -786,7 +786,6 @@ class Parser {
     return this.tokens[this.i - 1]?.endLine ?? from;
   }
 
-  /** attributes, blocks, object members and loose expressions, up to `close` */
   /** the object keys leading here, kept for `.tf.json`, where they stand for HCL's blocks */
   private readonly keys: string[] = [];
 
@@ -795,6 +794,7 @@ class Parser {
     return this.keys.length === 3 && this.keys[0] === "resource" ? this.keys[1] : undefined;
   }
 
+  /** attributes, blocks, object members and loose expressions, up to `close` */
   private sequence(
     close: string | null,
     depth: number,
