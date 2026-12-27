@@ -62,6 +62,20 @@ const guardCtx = (base: string) =>
 const bucket = 'resource "aws_s3_bucket" "logs" {\n  bucket = "logs"\n}\n';
 const database = 'resource "aws_db_instance" "main" {\n  identifier = "main"\n}\n';
 
+describe("a pull request that only renames a Terraform file away", () => {
+  it("is reviewed: its resources are gone although no .tf file is listed as new", () => {
+    const { dir, base, git } = repo({ "main.tf": bucket }, {});
+    git("mv", "main.tf", "main.tf.bak");
+    git("commit", "-qm", "c");
+    const payload = {
+      mode: "TerraformCodeReview",
+      cwd: dir,
+      pullRequest: { baseSha: base, draft: false, fork: false },
+    } as unknown as ResolvedPayload;
+    expect(classifyReviewEntry(payload)).toMatchObject({ kind: "review" });
+  });
+});
+
 describe("non-ASCII paths", () => {
   it("reviews a pull request whose only Terraform is under an accented folder", () => {
     const { dir, base } = repo({ "README.md": "a\n" }, { "réseau/main.tf": bucket });

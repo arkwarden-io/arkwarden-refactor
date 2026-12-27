@@ -54,7 +54,12 @@ function changedPullRequestFiles(cwd: string, baseSha: string): string[] | null 
   const mergeBase = run("git", ["merge-base", baseSha, "HEAD"], cwd);
   if (mergeBase.status !== 0 || !mergeBase.stdout.trim()) return null;
   // `-z`: a non-ASCII path is printed as it is, not quoted and escaped
-  const diff = run("git", ["diff", "--name-only", "-z", mergeBase.stdout.trim(), "HEAD"], cwd);
+  // `--no-renames`: a `.tf` file renamed to something else is listed under its old name too
+  const diff = run(
+    "git",
+    ["diff", "--no-renames", "--name-only", "-z", mergeBase.stdout.trim(), "HEAD"],
+    cwd,
+  );
   if (diff.status !== 0) return null;
   return diff.stdout.split("\0").filter(Boolean);
 }
