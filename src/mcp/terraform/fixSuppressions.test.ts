@@ -312,6 +312,31 @@ describe("a finding the fix silenced", () => {
     expect(result.resolved).toEqual([]);
     expect(result.unverifiable_count).toBe(1);
   });
+
+  it("is recorded for the push gate when another scanner's skips could not be checked", async () => {
+    const cwd = repo({ "main.tf": bucket("a") });
+    const { result, recorded } = await prove(
+      cwd,
+      () => put(cwd, { "main.tf": bucket("a", FIXED), "new.tf": bucket("n", SKIP.trivy) }),
+      {
+        sources: ["checkov", "trivy"],
+        pick: (c) => c.source === "checkov",
+        rescan: (sources, root) =>
+          root === cwd
+            ? scan(sources, root).map((o) => ({
+                ...o,
+                concerns: o.concerns.filter((c) => c.location.file === "main.tf"),
+              }))
+            : scan(sources, root).map((o) =>
+                o.source === "trivy"
+                  ? { ...o, ran: false, concerns: [], skipped_reason: "timed out" }
+                  : o,
+              ),
+      },
+    );
+    expect(result.resolved).toHaveLength(1);
+    expect(recorded?.suppressions_unchecked).toBe(true);
+  });
 });
 
 describe("a skip comment that is hard to see", () => {
@@ -614,6 +639,54 @@ describe("a skip that was there before the fix", () => {
       expect(seen.length).toBe(sub === "" ? 1 : 0);
     },
   );
+
+  it.each([
+    ["a config link leads to", "shared/rules.yaml", "accepted.json", "."],
+    ["a config names above the scanned directory", "stack/.checkov.yaml", "accepted.json", "stack"],
+  ])("holds back a fix that edits the file named by one %s", async (_n, config, named, sub) => {
+    const root = repo({
+      [config]: `baseline: ${sub === "." ? "" : "../"}${named}\n`,
+      [named]: "{}\n",
+      "stack/main.tf": bucket("a"),
+    });
+    if (sub === ".") {
+      symlinkSync(config, join(root, ".checkov.yaml"));
+      git(root, "add", "-A");
+      git(root, "commit", "-qm", "link");
+    }
+    // the scanner leaves out what the baseline lists, in the checkout and in the review's copy
+    const listed = () => readFileSync(join(root, named), "utf-8").includes(RULE.checkov);
+    const { result, ids } = await prove(
+      join(root, sub),
+      () => put(root, { [named]: `["${RULE.checkov}"]\n` }),
+      {
+        rescan: (sources, dir) =>
+          listed() ? [{ source: "checkov", ran: true, concerns: [] }] : scan(sources, dir),
+      },
+    );
+    expect(result.verified).toBe(false);
+    expect(result.unverifiable_count).toBe(ids.length);
+  });
+
+  it("does not call a finding fixed when the target branch's config hides it and the check could not run", async () => {
+    const outside = tempDir();
+    put(outside, { "shared.tf": "locals {}\n" });
+    const cwd = repo({ "main.tf": bucket("a") });
+    symlinkSync(join(outside, "shared.tf"), join(cwd, "shared.tf"));
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-qm", "link");
+    const { result } = await prove(
+      cwd,
+      () => {
+        put(cwd, { ".checkov.yaml": `skip-check:\n  - ${RULE.checkov}\n` });
+        git(cwd, "add", "-A");
+        git(cwd, "commit", "-qm", "theirs");
+        git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
+      },
+      { targetBranch: "main" },
+    );
+    expect(result.verified).toBe(false);
+  });
 
   it("holds back a fix that edits the file a config link leads to", async () => {
     const cwd = repo({ "shared/rules.yaml": "quiet: true\n", "main.tf": bucket("a") });

@@ -5080,6 +5080,7 @@ describe("remediation verification guardrail (a fix ships only on a clean ✗→
       { remaining: ["c1"] },
       { unverifiable: ["c1"] },
       { regressions: ["new1"] },
+      { suppressions_unchecked: true },
     ]) {
       expect(() =>
         assertRemediationVerified(

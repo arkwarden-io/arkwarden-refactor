@@ -372,6 +372,7 @@ export async function runVerifyRemediation(
     unverifiable: unverifiable.map((u) => u.concern_id),
     unproven: unproven.map((u) => u.concern_id),
     regressions: [...regressions],
+    suppressions_unchecked: hasPreFixScan && !regressionsKnown,
   };
 
   // deterministic confidence from the evidence on hand.

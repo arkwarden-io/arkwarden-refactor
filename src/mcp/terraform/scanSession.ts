@@ -330,6 +330,8 @@ export interface ScanSession {
     /** ingested cloud findings nothing static proves (the plan is their only proof) */
     unproven: string[];
     regressions: string[];
+    /** true when a skip the change added may hide a new defect, because the check for it could not run */
+    suppressions_unchecked?: boolean | undefined;
   };
   // the latest terraform_validate result, bound to the tree it validated. Read by the push and PR
   // gates (assertChangeValidatedAndProven) for the modes that ship a change no ✗→✓ re-scan covers

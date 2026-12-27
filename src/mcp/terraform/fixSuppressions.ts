@@ -536,17 +536,17 @@ export async function restoreSilencedFindings(p: FixSuppressionParams): Promise<
     } else {
       const top = gitExec(["rev-parse", "--show-toplevel"], { cwd: p.cwd, log: false });
       const prefix = gitExec(["rev-parse", "--show-prefix"], { cwd: p.cwd, log: false });
-      const linked = (): string[] =>
-        gitExec(["ls-tree", "-r", "-z", before], { cwd: p.cwd, log: false })
-          .split("\0")
-          .filter((row) => row.startsWith("120000"))
-          .map((row) => row.slice(row.indexOf("\t") + 1))
-          .filter(
-            (file) =>
-              CONFIG_NAMES.includes(posix.basename(file)) &&
-              existsSync(join(p.cwd, file)) &&
-              !fileTouched(top, before, prefix + file),
-          );
+      const configs = gitExec(["ls-tree", "-r", "-z", before], { cwd: p.cwd, log: false })
+        .split("\0")
+        .filter((row) => CONFIG_NAMES.includes(posix.basename(row.slice(row.indexOf("\t") + 1))))
+        .map((row) => ({
+          link: row.startsWith("120000"),
+          file: row.slice(row.indexOf("\t") + 1),
+        }))
+        .filter(
+          ({ file }) => existsSync(join(p.cwd, file)) && !fileTouched(top, before, prefix + file),
+        );
+      const linked = (): string[] => configs.filter((c) => c.link).map((c) => c.file);
       const review = await withBase(p.cwd, before, (base) =>
         reviewScannerSuppressions(p.cwd, p.outcomes, p.options, p.tmpdir, {
           base,
@@ -555,6 +555,17 @@ export async function restoreSilencedFindings(p: FixSuppressionParams): Promise<
       );
       if (review) {
         const target = targetCommit(p);
+        // the review sees neither what a linked config names nor what lies above the scanned directory
+        const unseen = review.configApplies
+          ? configs
+              .flatMap((c) => configSources(top, prefix, prefix + c.file))
+              .find(
+                (file) =>
+                  !review.configChanged.some((seen) => prefix + seen === file) &&
+                  fileTouched(top, before, file),
+              )
+          : undefined;
+        if (unseen) throw new Error(`the change edits ${unseen}, which a scanner config names`);
         const changed = review.configApplies
           ? review.configChanged.filter((file) => fileTouched(top, before, prefix + file))
           : [];
@@ -570,7 +581,7 @@ export async function restoreSilencedFindings(p: FixSuppressionParams): Promise<
         );
         // what it cannot read was like that before, and the change touched no suppression
         const untouched =
-          !configTouched &&
+          changed.length === 0 &&
           review.addedSkips.every((site) => DOWNLOADED.test(site)) &&
           !unreadableFileTouched(top, before);
         const failed = (reason: string): boolean => reason.startsWith("the re-scan without");
