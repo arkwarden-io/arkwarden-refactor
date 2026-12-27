@@ -99,11 +99,8 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # RELEASE STATE CHECK. The test suite is NOT re-run here: every change reached
-  # main through a PR that ran test.yml, the release PR included (it is opened
-  # with a PAT, so it triggers PR checks), and repeating it would only spend
-  # Actions minutes. This job only asserts the tag and package.json agree,
-  # before publish spends a build on them.
+  # RELEASE STATE CHECK. Asserts that the tag and package.json agree, before the
+  # tests and the build spend time on them.
   verify:
     needs: release-please
     if: >-
@@ -163,6 +160,23 @@ jobs:
       - name: Pin the verified commit
         id: pin
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # TESTS. The run test.yml makes for the merge of the release PR starts beside this
+  # workflow and nothing here waited for it, so a red main could still publish. The
+  # same checks run here on the verified commit, without secrets: the comparison with
+  # the private Cloud repository is left to the push run.
+  tests:
+    needs: [release-please, verify]
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        needs.release-please.outputs.release_created == 'true' ||
+        github.event_name == 'workflow_dispatch'
+      )
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ needs.verify.outputs.sha }}
 
   # BUILD. Everything that runs third-party code (dependency install scripts, the
   # esbuild bundle and the SBOM generator) lives HERE, in a job with no secret,
@@ -236,7 +250,7 @@ jobs:
   # runs one script from this workflow's commit, which imports Node's own modules only
   # (test/releaseProvenance.test.ts asserts both). Read-only token, no environment.
   sign:
-    needs: [release-please, verify, build]
+    needs: [release-please, verify, tests, build]
     if: >-
       github.ref == 'refs/heads/main' && (
         needs.release-please.outputs.release_created == 'true' ||

@@ -235,6 +235,8 @@ describe("release.yml provenance chain", () => {
     const uses = [...workflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1] ?? "");
     expect(uses.length).toBeGreaterThan(0);
     for (const ref of uses) {
+      // this repository's own workflow, called by path, is the one at the same commit
+      if (ref === "./.github/workflows/test.yml") continue;
       expect(ref, `${ref} must be SHA-pinned`).toMatch(/@[0-9a-f]{40}$/);
     }
   });
