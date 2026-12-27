@@ -333,7 +333,8 @@ is never restated as `proven` on a plan's authority.
 disappears from a re-scan for a reason other than having been fixed.
 
 **Claim.** Absence of a finding is never presented as proof. A scanner that did not run leaves its
-checks inconclusive, and a coverage gap is subtracted rather than scored.
+checks inconclusive, and a coverage gap is subtracted rather than scored. A finding a
+fix silenced, with a scanner skip comment or a scanner config edit, counts as still open.
 
 **Mechanism.** A scanner that was gated, missing or unparseable is reported as `inconclusive`, never
 folded into a pass; a scanner that ran but was partially blind contributes a named coverage gap in

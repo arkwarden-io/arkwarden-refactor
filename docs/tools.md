@@ -136,6 +136,13 @@ compliance/documentation tool family (until the site page catches up):
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to
   `modules/**/README.md` + `docs/arkwarden/**/*.md`.
+- `terraform_verify_remediation` — the ✗→✓ proof behind every fix: it scans again and says which of
+  the findings are gone, which are still there and which the fix introduced. A finding is not fixed
+  because it was silenced. Checkov, Trivy and TFLint leave a finding out when a skip comment or a
+  config file of theirs says so, so what the change added since the run first read its findings is
+  switched off in a copy of the tree and scanned once more. A finding that comes back is listed under
+  `silenced`, stays `remaining`, and the push is refused. A skip that was there before, or that
+  the target branch already has, is left alone. If that second look cannot run, the finding is `unverifiable`.
 - `ingest_external_findings` — zero-credential CSPM / external-findings ingestion. Reads a feed your
   own cloud-security tool produced (`$ARKWARDEN_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
   back to the offending Terraform resource (by address, then type+name, then a cloud id / ARN

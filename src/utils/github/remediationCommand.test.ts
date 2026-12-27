@@ -296,7 +296,7 @@ describe("the concern id the Assess report's Top risks show", () => {
     try {
       // what terraform_scan hands the fix run: its groups and the ids in them
       const { groups } = buildConcernResult(
-        { toolState: {}, payload: {} } as unknown as LocalToolContext,
+        { toolState: {}, payload: {}, tmpdir: tmpdir() } as unknown as LocalToolContext,
         concerns,
         { cwd, minRank: SEVERITY_RANK.low, grouping: "file", autonomyThreshold: "high" },
       );
