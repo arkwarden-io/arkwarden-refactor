@@ -143,7 +143,8 @@ compliance/documentation tool family (until the site page catches up):
   switched off in a copy of the tree and scanned once more. A finding that comes back is listed under
   `silenced`, stays `remaining`, and the push is refused. A skip that was there before, or that
   the target branch already has, is left alone. If that second look cannot run, the finding is
-  `unverifiable` and the push is refused.
+  `unverifiable` and the push is refused. The same goes when a
+  scanner config links to or names a file outside the repository, as nothing shows an edit of it.
 - `ingest_external_findings` — zero-credential CSPM / external-findings ingestion. Reads a feed your
   own cloud-security tool produced (`$ARKWARDEN_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
   back to the offending Terraform resource (by address, then type+name, then a cloud id / ARN
