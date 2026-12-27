@@ -813,6 +813,30 @@ describe("a skip that was there before the fix", () => {
     },
   );
 
+  it.each([
+    ["links to", (file: string, at: string) => symlinkSync(file, at)],
+    ["names", (file: string, at: string) => writeFileSync(at, `baseline: ${file}\n`)],
+  ])(
+    "is not misled by a full path through a linked directory that a config %s",
+    async (_n, configure) => {
+      const outside = tempDir();
+      mkdirSync(join(outside, "sub"));
+      writeFileSync(join(outside, "rules.yaml"), "quiet: true\n");
+      // what the path would lead to if `d/..` were dropped from it
+      const cwd = repo({ "main.tf": bucket("a"), "rules.yaml": "quiet: true\n" });
+      symlinkSync(join(outside, "sub"), join(cwd, "d"));
+      configure(`${cwd}/d/../rules.yaml`, join(cwd, ".checkov.yaml"));
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "-qm", "config");
+      const { result } = await prove(
+        cwd,
+        () => writeFileSync(join(outside, "rules.yaml"), `skip-check:\n  - ${RULE.checkov}\n`),
+        { rescan: () => [{ source: "checkov", ran: true, concerns: [] }] },
+      );
+      expect(result.unverifiable_count).toBe(1);
+    },
+  );
+
   it("holds back a fix when a config leads back into the repository through an outside link", async () => {
     const cwd = repo({
       "main.tf": bucket("a"),

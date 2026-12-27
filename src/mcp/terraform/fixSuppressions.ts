@@ -100,8 +100,9 @@ function inRepository(cwd: string): boolean {
 const fromTop = (top: string, dir: string, target: string): string =>
   posix.relative(top, posix.resolve(top, dir, target));
 
-/** Whether a path from the repository's root leaves the repository. */
-const leaves = (path: string): boolean => path === ".." || path.startsWith("../");
+/** Whether a path from the repository's root, or a full one, leaves the repository. */
+const leaves = (path: string): boolean =>
+  path === ".." || path.startsWith("../") || posix.isAbsolute(path);
 
 /**
  * What reading `target`, as written in directory `dir`, passes through: every link on the way, linked
@@ -119,10 +120,10 @@ function placesOnTheWay(top: string, dir: string, target: string): string[] {
     const [part = "", ...after] = rest;
     rest = after;
     if (posix.isAbsolute(part)) {
-      const place = posix.relative(top, part);
-      if (leaves(place)) return [...out, place];
+      // only as it is written: tidying the path would drop a `..` that comes after a link
+      if (part !== top && !part.startsWith(`${top}/`)) return [...out, part];
       at = "";
-      rest = [...place.split("/"), ...after];
+      rest = [...part.slice(top.length).split("/"), ...after];
       continue;
     }
     if (part === "" || part === ".") continue;
