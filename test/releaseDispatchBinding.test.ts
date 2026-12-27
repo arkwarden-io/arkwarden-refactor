@@ -53,7 +53,7 @@ describe("release.yml dispatch binding", () => {
 
   it("signs and publishes nothing until the tests pass on the verified commit", () => {
     const tests = job("tests");
-    expect(tests).toContain("uses: ./.github/workflows/test.yml");
+    expect(tests).toContain("uses: $/.github/workflows/test.yml");
     expect(tests).toMatch(/ref: \$\{\{ needs\.verify\.outputs\.sha \}\}/);
     expect(job("sign")).toMatch(/needs: \[.*\btests\b.*\]/);
     expect(publish).toMatch(/needs: \[.*\bsign\b.*\]/);
