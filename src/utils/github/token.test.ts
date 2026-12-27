@@ -549,6 +549,54 @@ describe("resolveTokens — mid-run re-minting (#891/#972)", () => {
     await ref[Symbol.asyncDispose]();
   });
 
+  it.each(["git", "MCP"])("revokes a %s token that lands after dispose", async (kind) => {
+    const { getMcpTokenRefresh, resolveTokens } = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock.mockResolvedValueOnce("git-tok").mockResolvedValueOnce("mcp-tok");
+    const ref = await resolveTokens({ push: "restricted" });
+
+    const mint = Promise.withResolvers<string>();
+    acquireNewTokenMock.mockReturnValueOnce(mint.promise);
+    const refresh =
+      kind === "git" ? ref.refreshGitToken?.("git-tok") : getMcpTokenRefresh()?.("mcp-tok");
+    const refused = expect(refresh).rejects.toThrow("tokens already disposed");
+    const disposed = ref[Symbol.asyncDispose]();
+    mint.resolve("late-tok");
+    await Promise.all([refused, disposed]);
+
+    const revoked = fetchMock.mock.calls.map(
+      ([, init]) => new Headers((init as RequestInit).headers).get("authorization") ?? "",
+    );
+    expect(revoked).toHaveLength(3);
+    for (const token of ["git-tok", "mcp-tok", "late-tok"]) {
+      expect(revoked.some((header) => header.includes(token))).toBe(true);
+    }
+    expect(ref.gitToken).toBe("git-tok");
+  });
+
+  it("does not hold a finished run for a re-mint that never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const { resolveTokens } = await loadToken();
+      readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+      acquireNewTokenMock.mockResolvedValueOnce("git-tok").mockResolvedValueOnce("mcp-tok");
+      const ref = await resolveTokens({ push: "restricted" });
+      acquireNewTokenMock.mockReturnValueOnce(new Promise(() => {}));
+      void ref.refreshGitToken?.("git-tok");
+      let done = false;
+      const disposed = ref[Symbol.asyncDispose]().then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      await disposed;
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("dispose clears the MCP re-minter", async () => {
     const token = await loadToken();
     readOidcCredsMock.mockReturnValue(OIDC_CREDS);

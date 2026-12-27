@@ -6,6 +6,7 @@ import { log } from "#app/utils/cli";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import type { RepoContext } from "#app/utils/github/github";
+import { STARTUP_RETRY_DELAYS_MS } from "#app/utils/startupRetry";
 
 interface Mode {
   id: string;
@@ -334,9 +335,6 @@ export function parseModuleCredentials(
   return out.moduleFetchToken || out.registryToken ? out : undefined;
 }
 
-/** the waits before the second and third attempt at the run-context request */
-const RUN_CONTEXT_RETRY_DELAYS_MS = [1_000, 3_000] as const;
-
 /**
  * fetch run context from ArkWarden API
  * returns settings + API token for subsequent calls
@@ -394,7 +392,7 @@ export async function fetchRunContext(params: {
           return res;
         },
         {
-          delaysMs: RUN_CONTEXT_RETRY_DELAYS_MS,
+          delaysMs: STARTUP_RETRY_DELAYS_MS,
           label: "run-context",
           // every status thrown above (a bare 500 included), and a dropped connection
           shouldRetry: (error) =>

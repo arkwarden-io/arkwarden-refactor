@@ -18,6 +18,7 @@ import {
 } from "#app/utils/github/writeRefusal";
 import { heldOidcCreds, type OidcCreds } from "#app/utils/oidcHandoff";
 import { runnerEnv, setEnvVar } from "#app/utils/processEnv";
+import { STARTUP_RETRY_DELAYS_MS } from "#app/utils/startupRetry";
 
 export type { OidcCreds };
 
@@ -465,6 +466,8 @@ export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<strin
   if (opts?.oidc || isOIDCAvailable()) {
     return await retry(() => acquireTokenViaOIDC(opts), {
       label: "token exchange",
+      // stashed creds mean a re-mint mid-run, where a tool call is waiting on the token
+      delaysMs: opts?.oidc ? [1_000, 2_000] : STARTUP_RETRY_DELAYS_MS,
       shouldRetry: (error) => {
         // 4xx is terminal user state (app not installed, permissions wrong) —
         // retrying just triples our log noise and the user's CI bill (see

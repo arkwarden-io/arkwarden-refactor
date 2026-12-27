@@ -223,6 +223,9 @@ export interface ToolState {
   reviewSubmitFailure?:
     | { pullNumber: number; commitId: string | undefined; nonce: string; commentCount: number }
     | undefined;
+  // calls to tools that write to GitHub which have not come back yet. An agent can die while its
+  // review is still being posted, so the stop gate waits for these before it reads `review`.
+  writesInFlight?: Set<Promise<unknown>>;
   // comments and dismissals stage_review holds for the next review submission
   stagedReview?: StagedReview | undefined;
   // refusals per inline-comment position of comments that carried neither text

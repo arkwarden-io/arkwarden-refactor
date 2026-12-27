@@ -375,6 +375,16 @@ describe("mintProxyToken", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  it("asks three times on a 429 however long the waits, but goes on through an outage", async () => {
+    const delaysMs = [0, 0, 0, 0, 0, 0];
+    const limited = vi.fn().mockResolvedValue(response(429, null, { "retry-after": "0" }));
+    await mintProxyToken({ credential: "akw_x", fetchImpl: limited, delaysMs });
+    expect(limited).toHaveBeenCalledTimes(3);
+    const down = vi.fn().mockResolvedValue(response(503));
+    await mintProxyToken({ credential: "akw_x", fetchImpl: down, delaysMs });
+    expect(down).toHaveBeenCalledTimes(7);
+  });
+
   const repoLimit = {
     code: "prepaid_repo_limit",
     message: "This repository already has 3 managed-model tokens that have not been used yet.",

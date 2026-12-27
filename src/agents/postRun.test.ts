@@ -21,6 +21,7 @@ import {
   MAX_POST_RUN_RETRIES,
 } from "#app/agents/shared";
 import { runMode } from "#app/mcp/guardrails/paths";
+import { type ArkwardenTool, trackGitHubWrite } from "#app/mcp/shared";
 import type { ToolState } from "#app/toolState";
 
 // getGitStatus shells out to `git status --porcelain` in the test runner's
@@ -347,6 +348,49 @@ describe("collectPostRunIssues", () => {
     untouched.adoptLandedReview = vi.fn(async () => {});
     expect((await collectPostRunIssues(untouched)).unsubmittedReview).toBe("Review");
     expect(untouched.adoptLandedReview).not.toHaveBeenCalled();
+  });
+
+  it("waits for a review still being posted when the agent stopped", async () => {
+    const ctx = makeCtx({ selectedMode: "Review", hadProgressComment: true });
+    const post = Promise.withResolvers<void>();
+    const submit = trackGitHubWrite(ctx.toolState, {
+      name: "create_pull_request_review",
+      reach: "github-exempt",
+      mutates: true,
+      execute: async () => {
+        await post.promise;
+        ctx.toolState.review = { id: 1, nodeId: "n", reviewedSha: "abc" };
+        return "posted";
+      },
+    } as unknown as ArkwardenTool);
+    const call = submit.execute({}, {} as never);
+    const issues = collectPostRunIssues(ctx);
+    setTimeout(() => post.resolve(), 20);
+
+    expect((await issues).unsubmittedReview).toBeUndefined();
+    await call;
+    expect(ctx.toolState.writesInFlight?.size).toBe(0);
+  });
+
+  it("stops waiting for a write that never returns, and does not wait once a review is in", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = new Set([new Promise<unknown>(() => {})]);
+      const ctx = makeCtx({
+        selectedMode: "Review",
+        hadProgressComment: true,
+        writesInFlight: stuck,
+      });
+      const issues = collectPostRunIssues(ctx);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await issues).unsubmittedReview).toBe("Review");
+
+      ctx.toolState.review = { id: 1, nodeId: "n", reviewedSha: "abc" };
+      // no timer is advanced: this returns only if it does not wait
+      expect((await collectPostRunIssues(ctx)).unsubmittedReview).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports nothing on a clean tree without summary/review state", async () => {

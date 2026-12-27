@@ -10,6 +10,7 @@ import { BillingError } from "#app/utils/cloud/billingErrors";
 import type { AccountPlan } from "#app/utils/cloud/runContext";
 import { cloudEnv, setEnvVar } from "#app/utils/processEnv";
 import { registerSecret } from "#app/utils/redact";
+import { STARTUP_RETRY_DELAYS_MS } from "#app/utils/startupRetry";
 
 /**
  * Managed-model routing (the engine half of Phase D). On a PAYG plan with no BYO
@@ -229,6 +230,9 @@ export function applyModelEnv(env: Record<string, string>): void {
 
 const MINT_RETRY_DELAYS_MS = [1_000, 3_000] as const;
 
+/** how many times a mint answered with a 429 is asked for in all */
+const MINT_ATTEMPTS_ON_429 = 3;
+
 /** The mint answers retried. A 501 is not among them: it is the Cloud saying the managed proxy
  *  is not set up or does not serve the model, which {@link classifyProxyMint} turns into the
  *  documented fallback. */
@@ -244,6 +248,7 @@ export async function mintProxyToken(opts: {
   delaysMs?: readonly number[];
 }): Promise<ProxyMintResult> {
   const doFetch = opts.fetchImpl ?? apiFetch;
+  let refusals = 0;
   try {
     // a blip must not move a paying run to another model, so a transient answer is retried
     const res = await retry(
@@ -274,9 +279,13 @@ export async function mintProxyToken(opts: {
         delaysMs: opts.delaysMs ?? MINT_RETRY_DELAYS_MS,
         label: "proxy token",
         // a status thrown above is one worth retrying; anything else thrown is the connection
-        shouldRetry: (error) =>
-          MINT_RETRY_STATUSES.has((error as { status?: number }).status ?? 0) ||
-          isTransientServerError(error),
+        shouldRetry: (error) => {
+          const status = (error as { status?: number }).status ?? 0;
+          // a 429 can be a stop (the repository's cap) and only its body says so: ask twice more,
+          // not for as long as an outage is waited out
+          if (status === 429) return ++refusals < MINT_ATTEMPTS_ON_429;
+          return MINT_RETRY_STATUSES.has(status) || isTransientServerError(error);
+        },
       },
     ).catch((error: unknown) => {
       // still a 429 after the retries: its body says whether this is a stop rather than a blip
@@ -457,6 +466,7 @@ export async function applyManagedProxy(input: {
   const result = await mintFn({
     credential: input.credential,
     model: requested,
+    delaysMs: STARTUP_RETRY_DELAYS_MS,
   });
 
   if (result.ok) {

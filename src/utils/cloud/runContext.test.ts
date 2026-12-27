@@ -42,6 +42,7 @@ import {
   parseModuleCredentials,
   sanitizeRepoSettings,
 } from "#app/utils/cloud/runContext";
+import { STARTUP_RETRY_DELAYS_MS } from "#app/utils/startupRetry";
 
 const repoContext = { owner: "acme", name: "infra" } as never;
 
@@ -549,7 +550,7 @@ describe("fetchRunContext — a transient Cloud failure is retried before policy
 
     const ctx = await fetchRunContext({ token: "akw_org", repoContext });
 
-    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+    expect(apiFetchMock).toHaveBeenCalledTimes(STARTUP_RETRY_DELAYS_MS.length + 1);
     expect(ctx.policyRulesUnavailable).toBe(true);
     expect(ctx.cloudUnreachable).toBe(true);
   });

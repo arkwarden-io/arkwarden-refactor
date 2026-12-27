@@ -14,6 +14,7 @@ import { runMode } from "#app/mcp/guardrails/paths";
 import { NON_COMMITTING_MODES } from "#app/modes";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
+import { settleWithin } from "#app/utils/settleWithin";
 
 /**
  * derive "agent picked a review mode but never produced visible output" from
@@ -63,6 +64,26 @@ export function getUnsubmittedReview(
     return toolState.review || toolState.finalSummaryWritten ? null : "IncrementalReview";
   }
   return null;
+}
+
+/** how long the stop gate waits for a write to GitHub the agent left behind. */
+const WRITES_IN_FLIGHT_WAIT_MS = 15_000;
+
+/**
+ * `getUnsubmittedReview`, asked only once the answer can be trusted. An agent can stop, or be
+ * stopped, while its review is still being posted, and a submission that threw may have posted
+ * it all the same: wait for the first and look for the second before calling a review missing.
+ */
+export async function settleUnsubmittedReview(
+  ctx: AgentRunContext,
+): Promise<ReturnType<typeof getUnsubmittedReview>> {
+  const unsubmitted = () =>
+    getUnsubmittedReview(ctx.toolState, ctx.payload?.mode, ctx.payload?.pullRequest);
+  if (unsubmitted() && ctx.toolState.writesInFlight?.size) {
+    await settleWithin(ctx.toolState.writesInFlight, WRITES_IN_FLIGHT_WAIT_MS);
+  }
+  if (unsubmitted() && ctx.toolState.reviewSubmitFailure) await ctx.adoptLandedReview?.();
+  return unsubmitted();
 }
 
 /** check whether the seeded summary file is byte-identical to its seed.
@@ -166,18 +187,7 @@ export async function collectPostRunIssues(
     const stale = await isSummaryUnchanged(summaryFilePath, summarySeed);
     if (stale) issues.summaryStale = { filePath: summaryFilePath };
   }
-  // a submit that threw may still have posted the review: look before calling it missing
-  if (
-    getUnsubmittedReview(ctx.toolState, ctx.payload?.mode, ctx.payload?.pullRequest) &&
-    ctx.toolState.reviewSubmitFailure
-  ) {
-    await ctx.adoptLandedReview?.();
-  }
-  const unsubmittedMode = getUnsubmittedReview(
-    ctx.toolState,
-    ctx.payload?.mode,
-    ctx.payload?.pullRequest,
-  );
+  const unsubmittedMode = await settleUnsubmittedReview(ctx);
   if (unsubmittedMode) issues.unsubmittedReview = unsubmittedMode;
   if (!options.skipMissingOutput && ctx.toolState.outputRequired && !ctx.toolState.output) {
     issues.missingOutput = true;
