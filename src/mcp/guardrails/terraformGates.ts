@@ -24,7 +24,11 @@ import {
   NO_IGNORE,
   unreadModules,
 } from "#app/mcp/guardrails/lifecycleGuard";
-import { type MovedTarget, resolveMovedTarget } from "#app/mcp/guardrails/movedTarget";
+import {
+  type MovedTarget,
+  type ReadDir,
+  resolveMovedTarget,
+} from "#app/mcp/guardrails/movedTarget";
 import {
   COST_OPTIMIZATION_MODE,
   changedFilesSinceRunStart,
@@ -454,8 +458,8 @@ function removalError(removed: string[], missing: string): Error {
  * `payload.cwd`, which may be a subdirectory (`infra/`), but git reports a changed
  * path from the repository root: `prefix` is the working directory's offset from
  * that root (`""` at the root, else `infra`) and `top` is the root itself. The plan
- * records its roots relative to the working directory, and a `moved {}` target is
- * walked on disk, so each must be placed against the root before it meets a git path.
+ * records its roots relative to the working directory, so each must be placed against the
+ * root before it meets a git path.
  *
  * Throws when git cannot say, so the gate that asked fails closed.
  */
@@ -510,6 +514,29 @@ function covers(move: CoveringMove, address: string, multi: Multiplicity | null)
 }
 
 /**
+ * The directories a `moved {}` target is looked for in, as the commit being pushed holds them.
+ * The disk is no evidence: a file git ignores, or one marked `skip-worktree`, can say something
+ * else there while the tree counts as clean.
+ */
+function committedDirs(): ReadDir {
+  const known = new Map<string, ReturnType<ReadDir>>();
+  return (dir) => {
+    if (dir === ".." || dir.startsWith("../") || posix.isAbsolute(dir)) return [];
+    const files = known.get(dir) ?? readCommittedDir(dir);
+    known.set(dir, files);
+    return files;
+  };
+}
+
+function readCommittedDir(dir: string): ReturnType<ReadDir> {
+  const read = readTerraformDirs("HEAD", [dir], new Set(), { strict: true });
+  return [
+    ...(read.dirs.get(dir) ?? []),
+    ...read.unreadable.map((path) => ({ path, hcl: "", unreadable: true })),
+  ];
+}
+
+/**
  * The `moved {}` blocks this run ADDED in `dir` whose target resolves in the pushed tree. A block
  * the base already carried is an earlier refactor's relocation, not this run's, and one
  * pointing at a module or resource that does not exist moves nothing: the
@@ -519,7 +546,7 @@ function coveringMoves(
   before: readonly MovedBlock[],
   after: readonly MovedBlock[],
   dir: string,
-  repoRoot: string,
+  readDir: ReadDir,
   binary: Binary,
   modules: RegistryModules,
   /** filled with why a target in a registry module could not be confirmed, by `from` address */
@@ -543,7 +570,7 @@ function coveringMoves(
     const fromAddress = fromOf(m);
     if (fromAddress === undefined) continue;
     if (had.has(`${m.from}=>${m.to}`)) continue;
-    const target = resolveMovedTarget(repoRoot, dir, m.to, binary, modules);
+    const target = resolveMovedTarget(readDir, dir, m.to, binary, modules);
     if (typeof target === "string") refused?.set(fromAddress, target);
     else if (target) out.push({ from: m.from, fromAddress, to: m.to, target });
   }
@@ -567,7 +594,7 @@ export async function readMovedRegistryModules(
   const dirs = [...new Set(changed.map((f) => posix.dirname(f)))];
   const before = readTerraformDirs(base, dirs, new Set(changed)).dirs;
   const after = readTerraformDirs("HEAD", dirs, new Set(changed)).dirs;
-  const { top } = repoPlacement();
+  const readDir = committedDirs();
   const modules = registryModulesOf(ctx);
   modules.begin();
   for (const dir of dirs) {
@@ -578,7 +605,7 @@ export async function readMovedRegistryModules(
         movedIn(before.get(dir) ?? []),
         movedIn(after.get(dir) ?? []),
         dir,
-        top,
+        readDir,
         binary,
         modules,
       );
@@ -690,6 +717,7 @@ function removedStatefulResources(
   const changed = changedFilesSinceRunStart(ctx).filter(isTerraformSource);
   if (changed.length === 0) return [];
   const place = repoPlacement();
+  const readDir = committedDirs();
 
   // A symlink at a Terraform file's place is followed by Terraform, but git hands this reader
   // the link's target path as the file's text, which declares nothing: a symlinked override or
@@ -766,7 +794,7 @@ function removedStatefulResources(
         was.moved,
         now.moved,
         dir,
-        place.top,
+        readDir,
         binary,
         registryModulesOf(ctx),
         refused,
@@ -1083,7 +1111,7 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   const dirs = [...new Set(changed.map((f) => posix.dirname(f)))];
   const before = readTerraformDirs(base, dirs, new Set(changed));
   const after = readTerraformDirs("HEAD", dirs, new Set(changed));
-  const repoRoot = repoPlacement().top;
+  const readDir = committedDirs();
   const modules = registryModulesOf(ctx);
   const allow = resolveAllowReplace(ctx);
   // what this gate cannot read (broken JSON, a symlink) hides the addresses it declares
@@ -1117,7 +1145,7 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
       const now = declarationsOf(filesLoadedBy(after.dirs.get(dir) ?? [], binary));
       // only blocks this RUN added declare this run's relocations, and only ones whose
       // target resolves in the pushed tree
-      const moves = coveringMoves(was.moved, now.moved, dir, repoRoot, binary, modules);
+      const moves = coveringMoves(was.moved, now.moved, dir, readDir, binary, modules);
       const typeOf = (address: string) => address.slice(0, address.indexOf("."));
       const added = [...now.resources.keys()].filter((a) => !was.resources.has(a)).sort();
       for (const [address, multi] of [...was.resources].sort(([a], [b]) => a.localeCompare(b))) {
@@ -1236,7 +1264,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
 
   const before = readTerraformDirs(base, dirs, changed);
   const after = readTerraformDirs("HEAD", dirs, changed);
-  const repoRoot = repoPlacement().top;
+  const readDir = committedDirs();
   const modules = registryModulesOf(ctx);
 
   const weakened: string[] = [];
@@ -1254,7 +1282,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   const guardAt = (target: MovedTarget | null) =>
     target ? guardsOfDir(target.files).get(target.leaf) : undefined;
   const targetOf = (dir: string, m: MovedBlock, binary: Binary) => {
-    const target = resolveMovedTarget(repoRoot, dir, m.to, binary, modules);
+    const target = resolveMovedTarget(readDir, dir, m.to, binary, modules);
     return typeof target === "string" ? null : target;
   };
   const unchecked: string[] = [];
@@ -1276,7 +1304,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       const nowGuards = guardsOfDir(afterView);
       const movedBefore = beforeView.flatMap((f) => parseMovedBlocks(f.hcl));
       const movedAfter = afterView.flatMap((f) => parseMovedBlocks(f.hcl));
-      const moves = coveringMoves(movedBefore, movedAfter, dir, repoRoot, binary, modules);
+      const moves = coveringMoves(movedBefore, movedAfter, dir, readDir, binary, modules);
       const nowIgnores = ignoresOfDir(afterView);
       for (const [address, was] of ignoresOfDir(beforeView)) {
         const now = nowIgnores.get(address);

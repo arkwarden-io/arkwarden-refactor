@@ -9,7 +9,7 @@
  *
  * Pure: HCL text in, a value or `undefined` out.
  */
-import { parseBlocks, topLevelEntries } from "#app/scan/index";
+import { maskNonCode, parseBlocks, topLevelEntries } from "#app/scan/index";
 
 type Value = string | number | boolean | null;
 
@@ -166,24 +166,63 @@ export function evaluate(text: string, scope: ModuleScope, depth = 0): Value | u
   }
 }
 
-/** the attributes named `name` in blocks of `keyword`: more than one means an override decides */
-function attributesOf(
+/** what the body of one block sets: its attributes as written, and the names of its nested blocks */
+export interface BlockContents {
+  attributes: ReadonlyMap<string, string>;
+  blocks: readonly string[];
+}
+
+/**
+ * The contents of a block body, or null when any of its text is not accounted for. The entry
+ * reader skips what it does not recognise, which is right for a report and wrong here: an input
+ * that was skipped would be taken for its default. So every entry is matched against the text
+ * again, with comments and heredocs blanked, and nothing may be left between them.
+ */
+export function readBlock(body: string): BlockContents | null {
+  const text = maskNonCode(body);
+  const attributes = new Map<string, string>();
+  const blocks: string[] = [];
+  let at = 0;
+  const take = (part: string): boolean => {
+    at += /^\s*/.exec(text.slice(at))?.[0].length ?? 0;
+    if (!text.startsWith(part, at)) return false;
+    at += part.length;
+    return true;
+  };
+  for (const { name, kind, value, complete } of topLevelEntries(text)) {
+    if (!complete || value === null || !take(name)) return null;
+    if (kind === "block") {
+      if (!take("{") || !text.startsWith(value, at)) return null;
+      at += value.length;
+      if (!take("}")) return null;
+      blocks.push(name);
+    } else {
+      if (attributes.has(name) || !take("=")) return null;
+      // a heredoc is blanked to nothing: the input is set, and what to is not known
+      if (value !== "" && !take(value)) return null;
+      attributes.set(name, value);
+    }
+    if (!/^[ \t\r]*(?:\n|$)/.test(text.slice(at))) return null;
+  }
+  return text.slice(at).trim() === "" ? { attributes, blocks } : null;
+}
+
+/** the one definition of a local or of an input's default; null when there is not exactly one, or it cannot be read */
+function definitionOf(
   files: readonly string[],
   keyword: "locals" | "variable",
   name: string,
-): { found: number; value: string | null } {
-  const blocks = files
-    .flatMap((hcl) => parseBlocks(hcl, [keyword]))
-    .filter((b) => keyword === "locals" || b.labels[0] === name);
+): string | null {
   const wanted = keyword === "locals" ? name : "default";
-  const values = blocks
-    .flatMap((b) => topLevelEntries(b.body))
-    .filter((e) => e.kind === "attr" && e.complete && e.name === wanted)
-    .map((e) => e.value);
-  return {
-    found: keyword === "locals" ? values.length : blocks.length,
-    value: values[0] ?? null,
-  };
+  const values: string[] = [];
+  for (const block of files.flatMap((hcl) => parseBlocks(hcl, [keyword]))) {
+    if (keyword === "variable" && block.labels[0] !== name) continue;
+    const contents = readBlock(block.body);
+    if (!contents) return null;
+    const value = contents.attributes.get(wanted);
+    if (value !== undefined) values.push(value);
+  }
+  return values.length === 1 ? (values[0] ?? null) : null;
 }
 
 function lookup(isInput: boolean, name: string, scope: ModuleScope, depth: number) {
@@ -196,6 +235,6 @@ function lookup(isInput: boolean, name: string, scope: ModuleScope, depth: numbe
       return value === null ? undefined : value;
     }
   }
-  const { found, value } = attributesOf(scope.files, isInput ? "variable" : "locals", name);
-  return found === 1 && value !== null ? evaluate(value, scope, depth + 1) : undefined;
+  const value = definitionOf(scope.files, isInput ? "variable" : "locals", name);
+  return value === null ? undefined : evaluate(value, scope, depth + 1);
 }

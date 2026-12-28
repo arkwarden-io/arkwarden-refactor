@@ -526,6 +526,10 @@ export function PushBranchTool(ctx: GitToolContext) {
         }
       }
 
+      // Read what the gates need from a registry BEFORE the tree is checked and the commit is
+      // resolved: from there to the last gate nothing waits, so nothing can change in between.
+      await readMovedRegistryModules(ctx);
+
       // reject push if working tree is dirty — forces agent to commit or discard before pushing
       const status = gitExec(["status", "--porcelain"], { log: false });
       if (status) {
@@ -570,9 +574,6 @@ export function PushBranchTool(ctx: GitToolContext) {
           );
         }
       };
-
-      // the gates below wait for nothing, so what they need from a registry is read first
-      await readMovedRegistryModules(ctx);
 
       // ONE `git diff` for the whole gate sequence. Each gate below derives its
       // evidence from the same changed-file list and used to ask git for it

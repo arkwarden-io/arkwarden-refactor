@@ -189,6 +189,29 @@ describe("a bucket moved into a registry module", () => {
   });
 });
 
+describe("a module reached through one in the repository", () => {
+  const store = (on: boolean) => ({
+    "main.tf": `module "store" {\n  source = "./store"\n}\n${moved("module.store.module.logs.aws_s3_bucket.this[0]")}`,
+    "store/main.tf": call(`  create_bucket = ${on}\n`),
+  });
+
+  it("is judged as committed, whatever the disk says", async () => {
+    expect(await refusal(store(true))).toBe("");
+    const ctx = repo({ "main.tf": BUCKET }, store(false));
+    // git does not report this change
+    execFileSync("git", ["update-index", "--skip-worktree", "store/main.tf"]);
+    write(process.cwd(), store(true));
+    expect(execFileSync("git", ["status", "--porcelain"], { encoding: "utf-8" })).toBe("");
+    await readMovedRegistryModules(ctx, registry(S3));
+    expect(() => assertNoBlockedDestroy(ctx)).toThrow(/does not create the resource/);
+  });
+
+  it("is not looked for outside the repository", async () => {
+    const files = { "main.tf": store(true)["main.tf"].replace("./store", "../store") };
+    expect(await refusal(files)).toMatch(/aws_s3_bucket\.logs$/);
+  });
+});
+
 describe("a module that cannot be downloaded", () => {
   const answers = (result: object) => (async () => result) as unknown as typeof runTfAsync;
 

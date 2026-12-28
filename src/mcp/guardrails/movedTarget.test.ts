@@ -1,20 +1,19 @@
 // Where a `moved {}` block leads, and what a registry module's source must show. No chdir, so that
 // the mutation run can use this file; the push gates themselves are in registryMoves.git.test.ts.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { type MovedTarget, resolveMovedTarget } from "#app/mcp/guardrails/movedTarget";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  type MovedTarget,
+  type ReadDir,
+  resolveMovedTarget,
+} from "#app/mcp/guardrails/movedTarget";
 import { RegistryModules } from "#app/mcp/guardrails/registryModules";
+import { tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
 import type { runTfAsync } from "#app/scan/index";
 
 type Files = Record<string, string>;
 type Get = (root: string) => object;
-
-const dirs: string[] = [];
-afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-});
 
 function write(root: string, files: Files) {
   for (const [path, content] of Object.entries(files)) {
@@ -66,11 +65,16 @@ async function follow(
   dir = ".",
 ): Promise<string | null> {
   const files: Files = typeof root === "string" ? { "main.tf": root } : root;
-  const repo = mkdtempSync(join(tmpdir(), "moved-target-"));
-  dirs.push(repo);
-  write(repo, files);
+  // what the gates read from the commit: JSON arrives as the HCL it stands for
+  const readDir: ReadDir = (at) =>
+    Object.entries(files)
+      .filter(([path]) => posix.dirname(path) === at)
+      .map(([path, text]) => {
+        const hcl = path.endsWith(".json") ? tfJsonToHcl(text) : text;
+        return { path, hcl: hcl ?? "", unreadable: hcl === null };
+      });
   const modules = new RegistryModules();
-  const resolveIt = () => resolveMovedTarget(repo, dir, to, "terraform", modules);
+  const resolveIt = () => resolveMovedTarget(readDir, dir, to, "terraform", modules);
   resolveIt();
   const get = typeof module === "function" ? module : download(module);
   const temps: string[] = [];
@@ -203,6 +207,106 @@ describe("a target in a registry module", () => {
     const to = "module.store.module.logs.aws_s3_bucket.this[0]";
     expect(await follow(files(true), to)).toBe(FOUND);
     expect(await follow(files(false), to)).toMatch(/does not create/);
+  });
+});
+
+describe("a call written so that a reader could miss what it sets", () => {
+  const S3_SOURCE = "terraform-aws-modules/s3-bucket/aws";
+  const OFF = /does not create the resource/;
+  const UNSURE = /cannot be read with certainty/;
+
+  it.each([
+    ["after a comment on its line", "  /* x */ create_bucket = false\n", OFF],
+    ["with a comment before the =", "  create_bucket /* x */ = false\n", OFF],
+    ["with a comment before the value", "  create_bucket = /* x */ false\n", OFF],
+    ["with a comment behind it", "  create_bucket = false // true\n", OFF],
+    [
+      "below the same line in a comment",
+      "  /*\n  create_bucket = true\n  */\n  create_bucket = false\n",
+      OFF,
+    ],
+    [
+      "below the same line in a heredoc",
+      "  policy = <<EOT\ncreate_bucket = true\nEOT\n  create_bucket = false\n",
+      OFF,
+    ],
+    ["twice", "  create_bucket = true\n  create_bucket = false\n", UNSURE],
+    ["in quotes", '  "create_bucket" = false\n', UNSURE],
+    [
+      "behind another on one line",
+      "  agree = true create_bucket = false\n",
+      /cannot be worked out/,
+    ],
+    ["with a letter outside ASCII before it", "  é = 1\n  create_bucket = false\n", UNSURE],
+  ])("sees an input set %s", async (_name, body, why) => {
+    expect(await follow(call(body), FIRST)).toMatch(why);
+  });
+
+  it("still reads an ordinary call with comments, objects, lists and a heredoc", async () => {
+    const body =
+      '  # one\n  tags = {\n    source = "x" # two\n    n = "a = b"\n  }\n  list = [\n    1,\n  ]\n' +
+      "  policy = <<-EOT\n    a = { \n  EOT\n  create_bucket = (\n    true\n  )\n";
+    expect(await follow(call(body), FIRST)).toBe(FOUND);
+  });
+
+  it("takes source and version from the call itself, not from an input's value", async () => {
+    const decoy = (inner: string, version = "") =>
+      `module "logs" {\n  website = {\n    ${inner}\n  }\n  source = "${S3_SOURCE}"\n${version}}\n`;
+    expect(await follow(decoy('version = "4.11.0"', '  version = "1.0.0"\n'), FIRST)).toMatch(
+      UNSURE,
+    );
+    expect(await follow(decoy('version = "4.11.0"'), FIRST)).toMatch(UNSURE);
+    expect(
+      await follow(decoy(`source = "acme/other/aws"`, '  version = "4.11.0"\n'), FIRST),
+    ).toMatch(UNSURE);
+    // a local module named in an input is not where the call leads
+    const local = decoy('source = "./modules/logs"', '  version = "4.11.0"\n');
+    const files = { "main.tf": local, "modules/logs/main.tf": PLAIN["main.tf"] ?? "" };
+    expect(await follow(files, BARE)).toMatch(UNSURE);
+  });
+
+  it("does not judge values beside JSON, an override or a file that cannot be read", async () => {
+    const json = { source: S3_SOURCE, version: "4.11.0", create_bucket: false };
+    const hidden = /JSON, override or unreadable file/;
+    const asJson = { "main.tf.json": JSON.stringify({ module: { logs: json } }) };
+    expect(await follow(asJson, FIRST)).toMatch(hidden);
+    for (const [path, text] of [
+      ["more.tf.json", "{}"],
+      ["more.tf.json", "{ oops"],
+      ["override.tf", ""],
+      ["main_override.tf", "module logs {\n  create_bucket = false\n}\n"],
+      ["odd.tf", "# a\rlocals {}\n"],
+      ["odd.tf", "\uFEFFlocals {}\n"],
+    ] as const) {
+      expect(await follow({ "main.tf": call(), [path]: text }, FIRST)).toMatch(hidden);
+      expect(await follow(call(), FIRST, { ...S3, [path]: text })).not.toBe(FOUND);
+    }
+  });
+
+  it("does not judge a call or a resource that OpenTofu can switch off", async () => {
+    const off = "  lifecycle {\n    enabled = false\n  }\n";
+    const switched = /lifecycle block can switch/;
+    expect(await follow(call(off), FIRST)).toMatch(switched);
+    const resource = `resource "aws_s3_bucket" "this" {\n${off}}\n`;
+    expect(await follow(call(), BARE, { "main.tf": resource })).toMatch(switched);
+    const kept = resource.replace("enabled = false", "prevent_destroy = true");
+    expect(await follow(call(), BARE, { "main.tf": kept })).toBe(FOUND);
+  });
+
+  it("does not take a default or a local from a block it cannot read", async () => {
+    const odd = (path: string, from: string, to: string) => ({
+      ...S3,
+      [path]: (S3[path] ?? "").replace(from, to),
+    });
+    const why = /cannot be worked out/;
+    expect(
+      await follow(call(), FIRST, odd("variables.tf", "default = true", "default = true é = 1")),
+    ).toMatch(why);
+    expect(
+      await follow(call(), FIRST, odd("main.tf", "locals {\n", 'locals {\n  "a" = 1\n')),
+    ).toMatch(why);
+    const commented = odd("variables.tf", "default = true", "/* x */ default = false");
+    expect(await follow(call(), FIRST, commented)).toMatch(OFF);
   });
 });
 
