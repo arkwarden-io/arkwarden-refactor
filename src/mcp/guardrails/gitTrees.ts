@@ -16,8 +16,9 @@ export function isIgnoredByTerraform(path: string): boolean {
   return TERRAFORM_FILE.test(path) && posix.basename(path.replace(/\\/g, "/")).startsWith(".");
 }
 
-/** a file of a configuration that either binary loads */
-const isLoaded = (path: string) => TERRAFORM_FILE.test(path) && !isIgnoredByTerraform(path);
+/** a file of a configuration that either binary loads: HCL or JSON, and not one they ignore */
+export const isTerraformSource = (path: string) =>
+  TERRAFORM_FILE.test(path) && !isIgnoredByTerraform(path);
 
 export interface TerraformFile {
   path: string;
@@ -72,7 +73,9 @@ export function readTerraformDirs(
     strict = false,
   }: { raw?: boolean; includeIgnored?: boolean; includeVariables?: boolean; strict?: boolean } = {},
 ): { dirs: Map<string, TerraformFile[]>; unreadable: string[] } {
-  const isTerraform = includeIgnored ? (path: string) => TERRAFORM_FILE.test(path) : isLoaded;
+  const isTerraform = includeIgnored
+    ? (path: string) => TERRAFORM_FILE.test(path)
+    : isTerraformSource;
   const isWanted = (path: string) =>
     isTerraform(path) || (includeVariables && VARIABLES_FILE.test(path));
   const out = new Map<string, TerraformFile[]>();

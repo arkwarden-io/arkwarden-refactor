@@ -132,7 +132,11 @@ export function renderSecurityModelDoc(): string {
     "- **No stateful destroy.** A change that would destroy/replace stateful data is blocked. The agent job",
     "  runs no terraform, so the gate reads the plan bundle a credentials job took only when it describes",
     "  the tree being pushed (a plan taken of an earlier tree is not evidence); otherwise it refuses a diff",
-    "  that deletes a stateful resource block with no `moved {}` block or `allow_replace` entry. A force-new",
+    "  that deletes a stateful resource block with no `moved {}` block or `allow_replace` entry. A `moved {}`",
+    "  block counts only when its target is there: in this repository, or in a registry module pinned to one",
+    "  exact version. The engine downloads that module itself and lets the change through only when the module's",
+    "  source shows that the call creates the one instance named in `to`. What cannot be told from the source",
+    "  (a `for_each`, an input whose value comes from a variable, a git module) still needs a plan. A force-new",
     "  argument change is no longer caught before the push: the verdict job catches it afterwards, and a pull",
     "  request in a guarded mode stays a draft until that verdict passes.",
   );

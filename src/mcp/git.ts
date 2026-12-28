@@ -28,6 +28,7 @@ import {
   isEngineBranch,
   isGuardedModeName,
   noteWeakenedLifecycleGuards,
+  readMovedRegistryModules,
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
@@ -569,6 +570,9 @@ export function PushBranchTool(ctx: GitToolContext) {
           );
         }
       };
+
+      // the gates below wait for nothing, so what they need from a registry is read first
+      await readMovedRegistryModules(ctx);
 
       // ONE `git diff` for the whole gate sequence. Each gate below derives its
       // evidence from the same changed-file list and used to ask git for it
