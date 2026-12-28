@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/arkwarden-io/.github/main/brand/logo-white.svg">
+  <img alt="ArkWarden" src="https://raw.githubusercontent.com/arkwarden-io/.github/main/brand/logo-black.svg" width="240">
+</picture>
+
 # ArkWarden Refactor
 
 [![License: AGPL v3 only](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
