@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.21](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.20...v0.2.21) (2026-12-28)
+
+
+### Bug Fixes
+
+* let a resource move into a pinned registry module when the module's source confirms it ([#253](https://github.com/arkwarden-io/arkwarden-refactor/issues/253)) ([323a36e](https://github.com/arkwarden-io/arkwarden-refactor/commit/323a36e8fd1389376114146a7c3bc99af36a4b43f57b76bc9c480986cbd91ffb))
+
 ## [0.2.20](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.19...v0.2.20) (2026-12-27)
 
 
