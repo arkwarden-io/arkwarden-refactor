@@ -18,7 +18,7 @@ import { maskNonCode, parseBlocks, topLevelEntries } from "#app/scan/index";
 
 /** how strongly a literal protects (days, or 0 and 1 for off and on), or the expression as written */
 type Value = { strength: number } | { expr: string };
-/** a value as written and, when it only names a variable or a local of its directory, what that holds */
+/** a value as written and, when it uses variables or locals of its directory, what they hold */
 interface Written {
   raw: string;
   holds?: string;
@@ -130,6 +130,32 @@ function definitionsOf(files: readonly { path: string; hcl: string }[]): Map<str
   return found;
 }
 
+const REFERENCE = /\b(?:var|local)\.[A-Za-z_][\w-]*/g;
+
+/**
+ * What an expression comes to: the literal at the end when it is one reference (`local.a` to
+ * `var.b` to `7`), or else every definition it uses, so that a change in any of them shows.
+ * Undefined when nothing it names is defined here.
+ */
+function heldBy(raw: string, definitions: ReadonlyMap<string, string>): string | undefined {
+  const used = new Map<string, string>();
+  let end = raw;
+  const follow = (expr: string, whole: boolean) => {
+    for (const [name] of expr.matchAll(REFERENCE)) {
+      const says = definitions.get(name);
+      if (says === undefined || used.has(name)) continue;
+      used.set(name, says);
+      const only = whole && expr.replace(/^"\$\{(.*)\}"$/, "$1").trim() === name;
+      if (only) end = says;
+      follow(says, only);
+    }
+  };
+  follow(raw, true);
+  if (used.size === 0) return undefined;
+  if (end !== raw && !end.match(REFERENCE)) return end;
+  return `${raw} where ${[...used].map(([name, says]) => `${name} = ${says}`).join(", ")}`;
+}
+
 /** the recovery settings of every resource a directory declares, override files merged in */
 export function recoveryOfDir(
   files: readonly { path: string; hcl: string }[],
@@ -139,7 +165,7 @@ export function recoveryOfDir(
   const definitions = definitionsOf(files);
   for (const [address, written] of settings) {
     const resolved = [...written].map(([path, { raw }]): [string, Written] => {
-      const holds = definitions.get(raw);
+      const holds = heldBy(raw, definitions);
       return [path, holds === undefined ? { raw } : { raw, holds }];
     });
     settings.set(address, new Map(resolved));

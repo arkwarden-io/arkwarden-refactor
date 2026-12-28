@@ -150,8 +150,9 @@ export function renderSecurityModelDoc(): string {
     "  backups, versioning, point-in-time recovery or deletion protection turned off, a final snapshot",
     "  skipped, a standby or a geo-redundant backup removed. A number that becomes a variable is labelled",
     "  too, because the new value cannot be read. The resource is followed through a `moved {}` block and into",
-    "  a local module, and the default of a variable it uses is compared. A value set in a `.tfvars` file or",
-    "  passed to a module, and backup plans (`aws_backup_plan` and the like), are not compared.",
+    "  a local module, and the default of a variable it uses is compared. Not compared: a value set in a",
+    "  `.tfvars` file or passed to a module, Terraform JSON files, a resource moved out of a module call that",
+    "  did not change, and backup plans (`aws_backup_plan` and the like).",
   );
   lines.push(
     "- **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository",

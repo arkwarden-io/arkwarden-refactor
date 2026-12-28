@@ -85,6 +85,31 @@ describe("recoveryWeakened", () => {
     ]);
   });
 
+  it("follows a reference through other locals and variables, and into an expression", () => {
+    const db = (use: string, definitions: string) =>
+      recoveryOfDir([
+        {
+          path: "main.tf",
+          hcl: `resource "aws_db_instance" "main" {\n backup_retention_period = ${use}\n}\n${definitions}`,
+        },
+      ]).get("aws_db_instance.main") ?? new Map();
+    const chain = (days: number) =>
+      `locals {\n days = var.days\n}\nvariable "days" {\n default = ${days}\n}\n`;
+    const changed = (use: string, was: number, now: number) =>
+      recoveryWeakened("aws_db_instance.main", db(use, chain(was)), db(use, chain(now)));
+    expect(changed("local.days", 30, 7)).toEqual([
+      "backup_retention_period: 30 is now 7 (through local.days)",
+    ]);
+    expect(changed("local.days", 7, 30)).toEqual([]);
+    expect(changed(`"\${local.days}"`, 30, 7)).toHaveLength(1);
+    expect(changed("min(local.days, 35)", 30, 7)[0]).toMatch(/which cannot be compared$/);
+    expect(changed("min(local.days, 35)", 30, 30)).toEqual([]);
+    const loop = "locals {\n a = local.b\n b = local.a\n}\n";
+    expect(
+      recoveryWeakened("aws_db_instance.main", db("local.a", loop), db("local.a", loop)),
+    ).toEqual([]);
+  });
+
   it("drops the settings of a block that an override file replaces", () => {
     const sql = (path: string, body: string) => ({
       path,
