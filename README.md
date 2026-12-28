@@ -1,8 +1,13 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/arkwarden-io/.github/main/brand/logo-white.svg">
+  <img alt="ArkWarden" src="https://raw.githubusercontent.com/arkwarden-io/.github/main/brand/logo-black.svg" width="240">
+</picture>
+
 # ArkWarden Refactor
 
 [![License: AGPL v3 only](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
-[![Version](https://img.shields.io/badge/version-0.2.21)](package.json) <!-- x-release-please-version -->
+[![Version](https://img.shields.io/static/v1?label=version&message=0.2.21&color=blue)](package.json) <!-- x-release-please-version -->
 
 **ArkWarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
