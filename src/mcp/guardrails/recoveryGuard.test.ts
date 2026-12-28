@@ -63,6 +63,47 @@ describe("recoveryWeakened", () => {
     ).toHaveLength(1);
   });
 
+  it("compares the default of a variable, and a local, that both sides use", () => {
+    const through = (definition: string, use: string) =>
+      recoveryOfDir([
+        { path: "db.tf", hcl: `resource "aws_db_instance" "main" {\n multi_az = ${use}\n}` },
+        { path: "variables.tf", hcl: definition },
+      ]).get("aws_db_instance.main") ?? new Map();
+    const variable = (value: string) =>
+      through(`variable "ha" {\n type = bool\n default = ${value}\n}`, "var.ha");
+    const local = (value: string) => through(`locals {\n ha = ${value}\n}`, "local.ha");
+    const address = "aws_db_instance.main";
+    expect(recoveryWeakened(address, variable("true"), variable("false"))).toEqual([
+      "multi_az: true is now false (through var.ha)",
+    ]);
+    expect(recoveryWeakened(address, variable("false"), variable("true"))).toEqual([]);
+    expect(recoveryWeakened(address, variable("true"), variable("true"))).toEqual([]);
+    expect(recoveryWeakened(address, local("true"), local("false"))).toHaveLength(1);
+    const required = through('variable "ha" {\n type = bool\n}', "var.ha");
+    expect(recoveryWeakened(address, variable("true"), required)).toEqual([
+      "multi_az: the default of var.ha changed, which cannot be compared",
+    ]);
+  });
+
+  it("drops the settings of a block that an override file replaces", () => {
+    const sql = (path: string, body: string) => ({
+      path,
+      hcl: `resource "google_sql_database_instance" "main" {\n${body}\n}`,
+    });
+    const base = sql("main.tf", "settings {\n backup_configuration {\n enabled = true\n}\n}");
+    const address = "google_sql_database_instance.main";
+    const weaker = (over: string) =>
+      recoveryWeakened(
+        address,
+        recoveryOfDir([base]).get(address) ?? new Map(),
+        recoveryOfDir([base, sql("override.tf", over)]).get(address) ?? new Map(),
+      );
+    expect(weaker("settings {\n tier = 1\n}")).toEqual([
+      "settings.backup_configuration.enabled: true is now not set",
+    ]);
+    expect(weaker("name = 1")).toEqual([]);
+  });
+
   it("reads an override file as Terraform merges it", () => {
     const base = {
       path: "main.tf",

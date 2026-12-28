@@ -152,7 +152,7 @@ export function ignoreChange(was: IgnoreInfo, now: IgnoreInfo): string | null {
 const OVERRIDE_FILE = /(?:^|[/_])override\.(?:tf|tofu)(?:\.json)?$/;
 
 /** the base files, and the override files in the order they are merged: by name, byte by byte */
-function splitOverrides<F extends { path: string }>(files: readonly F[]): [F[], F[]] {
+export function splitOverrides<F extends { path: string }>(files: readonly F[]): [F[], F[]] {
   const name = (f: F) => Buffer.from(posix.basename(f.path));
   return [
     files.filter((f) => !OVERRIDE_FILE.test(f.path)),
@@ -219,10 +219,10 @@ function mergeIgnores(base: IgnoreInfo, over: IgnoreInfo): IgnoreInfo {
 
 export const MAX_MODULE_DEPTH = 5;
 
-type ReadDir = (dir: string) => readonly { path: string; hcl: string }[];
+export type ReadDir = (dir: string) => readonly { path: string; hcl: string }[];
 
 /** what `ofDir` finds in a module and the local modules it calls, addressed from inside it */
-function ofModule<T>(
+export function ofModule<T>(
   ofDir: (files: ReturnType<ReadDir>) => Map<string, T>,
   read: ReadDir,
   dir: string,

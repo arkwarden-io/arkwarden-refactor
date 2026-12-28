@@ -2046,6 +2046,38 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
       expect(labelsAfter({ "main.tf": kept(7) }, { "main.tf": kept(30) })).toEqual([]);
     });
 
+    it("follows a resource with a shorter retention to where it moved", () => {
+      const kept = (name: string, days: number) =>
+        `resource "aws_db_instance" "${name}" {\n  backup_retention_period = ${days}\n}\n`;
+      const moved = (to: string) => `moved {\n  from = aws_db_instance.main\n  to   = ${to}\n}\n`;
+      const call = 'module "db" {\n  source = "./modules/db"\n}\n';
+      const base = { "main.tf": kept("main", 30) };
+      const renamed = (days: number) => ({
+        "main.tf": `${kept("primary", days)}${moved("aws_db_instance.primary")}`,
+      });
+      const intoModule = (days: number) => ({
+        "main.tf": `${call}${moved("module.db.aws_db_instance.this")}`,
+        "modules/db/main.tf": kept("this", days),
+      });
+      expect(labelsAfter(base, renamed(7))).toEqual(["needs-human"]);
+      expect(labelsAfter(base, renamed(30))).toEqual([]);
+      expect(labelsAfter(base, intoModule(7))).toEqual(["needs-human"]);
+      expect(labelsAfter(base, intoModule(30))).toEqual([]);
+    });
+
+    it("compares the recovery settings of a module call that points elsewhere", () => {
+      const db = (days: number) =>
+        `resource "aws_db_instance" "main" {\n  backup_retention_period = ${days}\n}\n`;
+      const tree = (source: string) => ({
+        "main.tf": `module "db" {\n  source = "./modules/${source}"\n}\n`,
+        "modules/a/main.tf": db(30),
+        "modules/b/main.tf": db(7),
+        "modules/c/main.tf": db(30),
+      });
+      expect(labelsAfter(tree("a"), tree("b"))).toEqual(["needs-human"]);
+      expect(labelsAfter(tree("a"), tree("c"))).toEqual([]);
+    });
+
     it("labels a guard dropped in a JSON configuration", () => {
       const json = (lifecycle: object) =>
         JSON.stringify({

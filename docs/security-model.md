@@ -85,8 +85,9 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
   setting weaker on a resource that was already there: a shorter backup or soft-delete retention,
   backups, versioning, point-in-time recovery or deletion protection turned off, a final snapshot
   skipped, a standby or a geo-redundant backup removed. A number that becomes a variable is labelled
-  too, because the new value cannot be read. A resource that moved to another address, and backup plans
-  (`aws_backup_plan` and the like), are not compared.
+  too, because the new value cannot be read. The resource is followed through a `moved {}` block and into
+  a local module, and the default of a variable it uses is compared. A value set in a `.tfvars` file or
+  passed to a module, and backup plans (`aws_backup_plan` and the like), are not compared.
 - **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository
   shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only
   ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so

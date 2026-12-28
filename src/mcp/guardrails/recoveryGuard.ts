@@ -7,13 +7,27 @@
  * Only what the code says is judged. A value that becomes an expression, or one expression that
  * becomes another, is reported as changed: whether it is weaker depends on inputs this cannot read.
  */
-import { normaliseExpression, settingsOfDir } from "#app/mcp/guardrails/lifecycleGuard";
-import { maskNonCode, topLevelEntries } from "#app/scan/index";
+import {
+  normaliseExpression,
+  ofModule,
+  type ReadDir,
+  settingsOfDir,
+  splitOverrides,
+} from "#app/mcp/guardrails/lifecycleGuard";
+import { maskNonCode, parseBlocks, topLevelEntries } from "#app/scan/index";
 
 /** how strongly a literal protects (days, or 0 and 1 for off and on), or the expression as written */
 type Value = { strength: number } | { expr: string };
-/** the settings one resource writes, by path (`settings.backup_configuration.enabled`) */
-export type RecoverySettings = ReadonlyMap<string, string>;
+/** a value as written and, when it only names a variable or a local of its directory, what that holds */
+interface Written {
+  raw: string;
+  holds?: string;
+}
+/**
+ * The settings one resource writes, by path (`settings.backup_configuration.enabled`). Each block
+ * at its top level is there too, as `settings.`: an override file replaces such a block whole.
+ */
+export type RecoverySettings = ReadonlyMap<string, Written>;
 
 interface Setting {
   /** `days`: more is stronger. `on` and `off`: which of the two protects. */
@@ -72,16 +86,47 @@ function read(setting: Setting, type: string, raw: string | undefined): Value {
 
 /** the recovery settings a resource body writes, nested blocks included */
 function recoverySettingsOf(body: string): RecoverySettings {
-  const found = new Map<string, string>();
+  const found = new Map<string, Written>();
   const walk = (text: string, prefix: string) => {
     for (const entry of topLevelEntries(text)) {
       if (entry.value === null) continue;
       const path = `${prefix}${entry.name}`;
-      if (entry.kind === "block") walk(entry.value, `${path}.`);
-      else if (SETTINGS.has(path)) found.set(path, normaliseExpression(entry.value));
+      if (entry.kind === "block") {
+        if (prefix === "") found.set(`${path}.`, { raw: "" });
+        walk(entry.value, `${path}.`);
+      } else if (SETTINGS.has(path)) {
+        found.set(path, { raw: normaliseExpression(entry.value) });
+      }
     }
   };
   walk(maskNonCode(body), "");
+  return found;
+}
+
+/** As Terraform merges an override: an argument replaces its namesake, a block every block of its type. */
+function mergeRecovery(base: RecoverySettings, over: RecoverySettings): RecoverySettings {
+  const kept = [...base].filter(([path]) => {
+    const block = /^[^.]+\./.exec(path)?.[0];
+    return block === undefined || !over.has(block);
+  });
+  return new Map([...kept, ...over]);
+}
+
+/** what each variable's default and each local of a directory says, as `var.x` and `local.x` */
+function definitionsOf(files: readonly { path: string; hcl: string }[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const f of splitOverrides(files).flat()) {
+    for (const block of parseBlocks(f.hcl, ["variable", "locals"])) {
+      const name = block.labels[0];
+      for (const entry of topLevelEntries(maskNonCode(block.body))) {
+        if (entry.value === null || entry.kind === "block") continue;
+        if (name === undefined) found.set(`local.${entry.name}`, normaliseExpression(entry.value));
+        else if (entry.name === "default") {
+          found.set(`var.${name}`, normaliseExpression(entry.value));
+        }
+      }
+    }
+  }
   return found;
 }
 
@@ -90,12 +135,26 @@ export function recoveryOfDir(
   files: readonly { path: string; hcl: string }[],
 ): Map<string, RecoverySettings> {
   const none: RecoverySettings = new Map();
-  return settingsOfDir(
-    files,
-    recoverySettingsOf,
-    none,
-    (base, over) => new Map([...base, ...over]),
-  );
+  const settings = settingsOfDir(files, recoverySettingsOf, none, mergeRecovery);
+  const definitions = definitionsOf(files);
+  for (const [address, written] of settings) {
+    const resolved = [...written].map(([path, { raw }]): [string, Written] => {
+      const holds = definitions.get(raw);
+      return [path, holds === undefined ? { raw } : { raw, holds }];
+    });
+    settings.set(address, new Map(resolved));
+  }
+  return settings;
+}
+
+/** {@link recoveryOfDir}, for a module and the local modules it calls, addressed from inside it */
+export function recoveryOfModule(read: ReadDir, dir: string): Map<string, RecoverySettings> {
+  return ofModule(recoveryOfDir, read, dir);
+}
+
+/** whether a resource writes any recovery setting, so that losing sight of it matters */
+export function hasRecovery(settings: RecoverySettings): boolean {
+  return [...settings.keys()].some((path) => SETTINGS.has(path));
 }
 
 /** what got weaker, or can no longer be told, between two versions of one resource; in words */
@@ -107,11 +166,21 @@ export function recoveryWeakened(
   const type = address.split(".")[0] ?? "";
   const said: string[] = [];
   for (const [path, setting] of SETTINGS) {
-    const [rawWas, rawNow] = [was.get(path), now.get(path)];
-    if (rawWas === rawNow) continue;
+    const [wroteWas, wroteNow] = [was.get(path), now.get(path)];
+    // the same variable or local on both sides: what it holds is what can have changed
+    const same = wroteWas?.raw === wroteNow?.raw;
+    if (same && wroteWas?.holds === wroteNow?.holds) continue;
+    const rawWas = same ? wroteWas?.holds : wroteWas?.raw;
+    const rawNow = same ? wroteNow?.holds : wroteNow?.raw;
+    // a variable that had no default, or lost it, takes its value from elsewhere
+    if (same && (rawWas === undefined || rawNow === undefined)) {
+      said.push(`${path}: the default of ${wroteNow?.raw} changed, which cannot be compared`);
+      continue;
+    }
+    const through = same ? ` (through ${wroteNow?.raw})` : "";
     const before = read(setting, type, rawWas);
     const after = read(setting, type, rawNow);
-    const change = `${path}: ${rawWas ?? "not set"} is now ${rawNow ?? "not set"}`;
+    const change = `${path}: ${rawWas ?? "not set"} is now ${rawNow ?? "not set"}${through}`;
     if ("strength" in before && "strength" in after) {
       if (after.strength < before.strength) said.push(change);
       // nothing was protected, so no expression can protect less
