@@ -96,7 +96,7 @@
   },
   "devDependencies": {
     "@actions/core": "^3.0.1",
-    "@anthropic-ai/claude-code": "2.1.346",
+    "@anthropic-ai/claude-code": "2.1.353",
     "@arkwarden/attest": "^0.3.5",
     "@arkwarden/ci": "^0.3.7",
     "@arkwarden/core": "^0.3.4",
