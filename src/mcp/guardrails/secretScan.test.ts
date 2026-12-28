@@ -2,6 +2,7 @@
 // and JSON, and the lookalikes that must stay quiet. Pure, no git, no binary.
 import { describe, expect, it } from "vitest";
 import { isSecretKey, scanDiffForSecrets } from "#app/mcp/guardrails/secretScan";
+import { VERIFICATION_STATUS_LABEL } from "#app/mcp/terraform/verification";
 
 const added = (...lines: string[]) =>
   ["+++ b/main.tf", `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join("\n");
@@ -154,5 +155,27 @@ describe("isSecretKey", () => {
     "keyboard",
   ])("%s is not", (key) => {
     expect(isSecretKey(key)).toBe(false);
+  });
+});
+
+describe("the `pass` status in an evidence bundle's legend", () => {
+  const bundle = (line: string) =>
+    scanDiffForSecrets(
+      ["+++ b/compliance/arkwarden-evidence.json", "@@ -0,0 +1,1 @@", `+${line}`].join("\n"),
+    ).map((h) => h.rule);
+  const legend = `"pass": "${VERIFICATION_STATUS_LABEL.pass}"`;
+
+  it("is not a password", () => {
+    expect(bundle(`    ${legend},`)).toEqual([]);
+  });
+
+  it("exempts neither another value nor the rest of the line", () => {
+    expect(bundle('"pass": "a check ran"')).toEqual(["hardcoded-secret-assignment"]);
+    expect(bundle(`"db_pass": "${VERIFICATION_STATUS_LABEL.pass}"`)).toEqual([
+      "hardcoded-secret-assignment",
+    ]);
+    expect(bundle(`${legend}, "password": "Sup3rS3cret!"`)).toEqual([
+      "hardcoded-secret-assignment",
+    ]);
   });
 });

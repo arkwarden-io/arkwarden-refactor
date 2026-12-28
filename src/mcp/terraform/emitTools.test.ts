@@ -13,10 +13,12 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SARIF_FILE } from "#app/brand";
 import { buildLocalContext } from "#app/mcp/buildLocalContext";
+import { scanDiffForSecrets } from "#app/mcp/guardrails/secretScan";
 import { gitBlobId } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { verifyBytes } from "#app/mcp/terraform/signing";
 import { TerraformEmitEvidenceTool } from "#app/mcp/terraform/tools/emitEvidence";
+import { TerraformEmitOscalTool } from "#app/mcp/terraform/tools/emitOscal";
 import { TerraformEmitSarifTool } from "#app/mcp/terraform/tools/emitSarif";
 import { TerraformEmitVexTool } from "#app/mcp/terraform/tools/emitVex";
 import { TerraformModuleDocsTool } from "#app/mcp/terraform/tools/moduleDocs";
@@ -84,6 +86,30 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const recorded = scanSessionOf(ctx.toolState).emittedArtefacts ?? {};
     for (const path of [bundlePath, `${bundlePath}.sig`]) {
       expect(recorded[resolve(path)]).toEqual([gitBlobId(readFileSync(path, "utf8"))]);
+    }
+  });
+
+  // a guarded push scans these files like any other: one it refuses can never reach a pull request
+  it("writes no artefact that the secret scan of a push refuses", async () => {
+    vi.stubEnv("ARKWARDEN_SIGNING_KEY", freshKey().b64);
+    const cwd = workspace();
+    writeFileSync(join(cwd, "main.tf"), 'resource "terraform_data" "a" {}\n');
+    const ctx = buildLocalContext({ cwd });
+    for (const tool of [
+      TerraformEmitEvidenceTool,
+      TerraformEmitOscalTool,
+      TerraformEmitVexTool,
+      TerraformEmitSarifTool,
+    ]) {
+      await (tool(ctx) as unknown as ExecutableTool).execute({});
+    }
+
+    const paths = Object.keys(scanSessionOf(ctx.toolState).emittedArtefacts ?? {});
+    expect(paths.length).toBeGreaterThanOrEqual(4);
+    for (const path of paths) {
+      const lines = readFileSync(path, "utf8").split("\n");
+      const diff = [`+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)];
+      expect(scanDiffForSecrets(diff.join("\n"))).toEqual([]);
     }
   });
 
