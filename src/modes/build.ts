@@ -1,4 +1,5 @@
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
+import { RECOVERY_RULE } from "./recoveryRule.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
 export function buildMode(t: ToolRef): Mode {
@@ -81,6 +82,10 @@ export function buildMode(t: ToolRef): Mode {
 
 ### Notes
 
-For simple, well-defined tasks, skip the plan phase and go straight to build.`,
+For simple, well-defined tasks, skip the plan phase and go straight to build.
+
+When the change writes or edits a data store in Terraform:
+
+${RECOVERY_RULE}`,
   };
 }

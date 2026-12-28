@@ -46,6 +46,13 @@ import {
 } from "#app/mcp/guardrails/paths";
 import { recordPrRefusal } from "#app/mcp/guardrails/prRefusal";
 import {
+  hasRecovery,
+  type RecoverySettings,
+  recoveryOfDir,
+  recoveryOfModule,
+  recoveryWeakened,
+} from "#app/mcp/guardrails/recoveryGuard";
+import {
   moduleCredentials,
   type RegistryModules,
   registryModulesOf,
@@ -1252,6 +1259,9 @@ function isLinkedAway(ref: string, dir: string): boolean {
  * A change to `ignore_changes` on a resource that was already there is recorded the same way: an
  * attribute removed from it can be overwritten by the next apply, and one added hides drift. New
  * and deleted resources are not recorded.
+ *
+ * So is a recovery setting that got weaker (a shorter retention, a backup turned off), wherever the
+ * resource is now: at its address, where a `moved {}` block took it, or in the module now called.
  */
 export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
@@ -1271,6 +1281,18 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   const cannotRead = (path: string) =>
     weakened.push(`${path} could not be read, so its lifecycle guards cannot be checked`);
   for (const path of new Set([...before.unreadable, ...after.unreadable])) cannotRead(path);
+  const recovery: string[] = [];
+  const noteRecovery = (
+    where: string,
+    leaf: string,
+    was: RecoverySettings,
+    now: RecoverySettings | undefined,
+  ) => {
+    if (now) recovery.push(...recoveryWeakened(leaf, was, now).map((said) => `${where} ${said}`));
+    else if (hasRecovery(was)) recovery.push(`${where} is now where its settings cannot be read`);
+  };
+  const recoveryAt = (target: MovedTarget | null) =>
+    target ? recoveryOfDir(target.files).get(target.leaf) : undefined;
   const ignored: string[] = [];
   const noteIgnore = (where: string, was: IgnoreInfo, now: IgnoreInfo) => {
     const said = ignoreChange(was, now);
@@ -1305,6 +1327,17 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       const movedBefore = beforeView.flatMap((f) => parseMovedBlocks(f.hcl));
       const movedAfter = afterView.flatMap((f) => parseMovedBlocks(f.hcl));
       const moves = coveringMoves(movedBefore, movedAfter, dir, readDir, binary, modules);
+      const nowRecovery = recoveryOfDir(afterView);
+      for (const [address, was] of recoveryOfDir(beforeView)) {
+        const now = nowRecovery.get(address);
+        if (now) {
+          noteRecovery(`${dir}: ${address}`, address, was, now);
+          continue;
+        }
+        for (const m of moves.filter((m) => m.fromAddress === address)) {
+          noteRecovery(`${dir}: ${address}`, address, was, recoveryAt(m.target));
+        }
+      }
       const nowIgnores = ignoresOfDir(afterView);
       for (const [address, was] of ignoresOfDir(beforeView)) {
         const now = nowIgnores.get(address);
@@ -1392,6 +1425,20 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
             noteIgnore(`${dir}: ${address}`, was, ignoreAt(targetOf(dir, m, binary)));
           }
         }
+        const keptRecovery = landed ? recoveryOfModule(reader("HEAD", binary), landed) : undefined;
+        for (const [inner, was] of recoveryOfModule(reader(base, binary), source)) {
+          const address = `module.${name}.${inner}`;
+          const leaf = inner.split(".").slice(-2).join(".");
+          const now = keptRecovery?.get(inner);
+          const movedOut = added.filter((m) => stripIndices(m.from) === address);
+          if (now || (movedOut.length === 0 && unread.some((prefix) => inner.startsWith(prefix)))) {
+            noteRecovery(`${dir}: ${address}`, leaf, was, now);
+          }
+          if (now) continue;
+          for (const m of movedOut) {
+            noteRecovery(`${dir}: ${address}`, leaf, was, recoveryAt(targetOf(dir, m, binary)));
+          }
+        }
         const kept = landed ? guardsOfModule(reader("HEAD", binary), landed) : undefined;
         for (const [inner, was] of guardsOfModule(reader(base, binary), source)) {
           if (was.state === "none" || was.state === "off") continue;
@@ -1413,6 +1460,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   }
   const reasons = [
     ...[...new Set(weakened)].map((w) => `a lifecycle guard was removed (${w})`),
+    ...[...new Set(recovery)].map((w) => `a recovery setting changed (${w})`),
     ...[...new Set(ignored)].map((w) => `lifecycle ignore_changes changed (${w})`),
     ...[...new Set(unchecked)].map((w) => `lifecycle ignore_changes cannot be checked (${w})`),
   ];

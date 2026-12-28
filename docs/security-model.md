@@ -81,6 +81,14 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
   away `prevent_destroy`, or changes `ignore_changes` on a resource that was already there: an attribute
   removed from the list, or `all` dropped, can let Terraform overwrite a change made on purpose; one added
   hides drift. New and deleted resources do not count for `ignore_changes`. It is a label, not a block.
+- **Weaker recovery settings are labelled.** The same label is added when a change makes a recovery
+  setting weaker on a resource that was already there: a shorter backup or soft-delete retention,
+  backups, versioning, point-in-time recovery or deletion protection turned off, a final snapshot
+  skipped, a standby or a geo-redundant backup removed. A number that becomes a variable is labelled
+  too, because the new value cannot be read. The resource is followed through a `moved {}` block and into
+  a local module, and the default of a variable it uses is compared. Not compared: a value set in a
+  `.tfvars` file or passed to a module, Terraform JSON files, a resource moved out of a module call that
+  did not change, and backup plans (`aws_backup_plan` and the like).
 - **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository
   shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only
   ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so

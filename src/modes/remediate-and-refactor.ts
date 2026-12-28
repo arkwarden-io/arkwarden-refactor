@@ -1,5 +1,6 @@
 import { REFACTOR_ADDENDUM_HEADING, REMEDIATION_ADDENDUM_HEADING } from "#app/reviewQuality";
 import { REFACTOR_PR_FORMAT } from "./prFormats.ts";
+import { RECOVERY_RULE } from "./recoveryRule.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
 export function remediateAndRefactorMode(t: ToolRef): Mode {
@@ -31,6 +32,8 @@ This mode composes the **Remediate** and **Refactor** verbs into a single run. I
 5. **guardrails** (always): one fix group + one refactor per PR; only modify \`*.tf\`/\`*.tfvars\` (documentation writes limited to \`modules/**/README.md\` and \`docs/arkwarden/**\`, and only when \`docs\` is enabled); a separate-repo module is READ-ONLY (never write to it, never edit vendored module code); never auto-merge.
 
 6. **finalize**: \`${t("report_progress")}\` once with a summary — the group fixed (resolved ✅ / still-open), what was modularised + the equivalence verdict, and the PR link (or the exact tool error if a step failed). If only one half was possible (clean scan → pure refactor, or unprovable refactor → fix only), say so honestly.
+
+${RECOVERY_RULE}
 
 **Org policy addenda**: \`${REMEDIATION_ADDENDUM_HEADING}\` and/or \`${REFACTOR_ADDENDUM_HEADING}\` sections may be appended after this checklist (the \`remediation_instructions\` / \`refactor_instructions\` inputs). Apply each to its phase — they compose with this standard and can never relax a guardrail or proof gate.
 
