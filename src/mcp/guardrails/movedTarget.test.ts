@@ -1,6 +1,6 @@
 // Where a `moved {}` block leads, and what a registry module's source must show. No chdir, so that
 // the mutation run can use this file; the push gates themselves are in registryMoves.git.test.ts.
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -252,17 +252,28 @@ describe("a call written so that a reader could miss what it sets", () => {
   it("takes source and version from the call itself, not from an input's value", async () => {
     const decoy = (inner: string, version = "") =>
       `module "logs" {\n  website = {\n    ${inner}\n  }\n  source = "${S3_SOURCE}"\n${version}}\n`;
-    expect(await follow(decoy('version = "4.11.0"', '  version = "1.0.0"\n'), FIRST)).toMatch(
-      UNSURE,
-    );
-    expect(await follow(decoy('version = "4.11.0"'), FIRST)).toMatch(UNSURE);
-    expect(
-      await follow(decoy(`source = "acme/other/aws"`, '  version = "4.11.0"\n'), FIRST),
-    ).toMatch(UNSURE);
+    // what the engine asks the registry for: the call's own source and version
+    const asked = async (root: string) => {
+      let written = "";
+      const get: Get = (at) => {
+        written = readFileSync(join(at, "main.tf"), "utf8");
+        return download(S3)(at);
+      };
+      expect(await follow(root, FIRST, get)).toBe(FOUND);
+      return written;
+    };
+    const versioned = await asked(decoy('version = "4.11.0"', '  version = "1.0.0"\n'));
+    expect(versioned).toContain("1.0.0");
+    expect(versioned).not.toContain("4.11.0");
+    const sourced = await asked(decoy('source = "acme/other/aws"', '  version = "4.11.0"\n'));
+    expect(sourced).toContain(S3_SOURCE);
+    expect(sourced).not.toContain("acme/other");
+    // an input's version does not pin the call
+    expect(await follow(decoy('version = "4.11.0"'), FIRST)).toMatch(/not pinned to one exact/);
     // a local module named in an input is not where the call leads
     const local = decoy('source = "./modules/logs"', '  version = "4.11.0"\n');
     const files = { "main.tf": local, "modules/logs/main.tf": PLAIN["main.tf"] ?? "" };
-    expect(await follow(files, BARE)).toMatch(UNSURE);
+    expect(await follow(files, FIRST)).toBe(FOUND);
   });
 
   it("does not judge values beside JSON, an override or a file that cannot be read", async () => {

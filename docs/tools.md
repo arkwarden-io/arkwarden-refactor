@@ -253,7 +253,7 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`arkwarden:` findings)
 
-Thirty-one findings ArkWarden produces itself, because no upstream scanner can. They appear as
+Thirty-three findings ArkWarden produces itself, because no upstream scanner can. They appear as
 ordinary concerns with `source: arkwarden`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
@@ -268,6 +268,8 @@ asserts and what it deliberately does not.
 | `hardcoded-secret-argument` | verified | `fail` | An argument, map key or variable whose **name** says it holds a credential (`password`, `token`, `client_secret`, `api_key`, …) is a string literal, so the credential is in git — in `.tf` source or a `.tfvars` input. Catches the hand-made values secret scanners miss; `high`, the value never quoted. References, secret-store pointers (ARNs, Secret Manager names, Key Vault URIs, SSM paths), masks and wholly-dummy values (`test`, `example-secret`, …) are not findings. |
 | `imperative-action-trigger` | review-required | `not-code-verifiable` | A `lifecycle.action_trigger` invokes a provider `action`, so an apply does work that is outside the resource graph and absent from state. A change-control fact, not a defect. |
 | `dynamic-destroy-protection` | advisory | `not-code-verifiable` | `prevent_destroy` on a **stateful** resource is bound to an expression (OpenTofu 1.12), so protection depends on plan-time input. Legitimate for multi-environment stacks — reported as unverifiable, never as a failure. |
+| `recovery-disabled` | review-required | `not-code-verifiable` | A setting that lets lost data be brought back is turned off with a literal value: a skipped final snapshot, a secret with no recovery window, no cache snapshots, no point-in-time recovery, no Cloud SQL deletion protection. Right for a short-lived test environment, so a person decides. |
+| `recovery-not-configured` | advisory | `not-code-verifiable` | An ElastiCache replication group, a Firestore database or a Cloud SQL instance leaves out a recovery setting whose default is off. |
 | `deprecated-state-locking` | advisory | `not-code-verifiable` | A `backend "s3"` locks via `dynamodb_table` with no `use_lockfile`. Never auto-remediated: a backend edit needs `terraform init -migrate-state`. |
 | `cross-dialect-syntax` | verified | `fail` | The tree uses a construct one binary cannot parse — modelled per binary's own view, not guessed from the runner. |
 | `shadowed-configuration-file` | advisory | `not-code-verifiable` | A `.tofu` file shadows a `.tf` of the same name, so one of them is never loaded. |

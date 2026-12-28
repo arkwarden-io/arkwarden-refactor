@@ -62,9 +62,8 @@ function valuesAreHidden(files: ReturnType<ReadDir>): boolean {
 }
 
 /**
- * What a call sets, or null when that is not certain. `call` is what the module reader made of
- * the block, and that reader takes the first `source` and `version` it meets, an input's nested
- * one included: they count only when the block itself says the same.
+ * What a call sets, or null when that is not certain. `call` is what Scan's module reader made of
+ * the block: its `source` and `version` count only when the block, read here, says the same.
  */
 function contentsOf(hcl: string, call: ModuleBlock): BlockContents | null {
   const [block, another] = parseBlocks(hcl, ["module"]).filter((b) => b.labels[0] === call.name);

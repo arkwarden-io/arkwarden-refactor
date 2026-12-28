@@ -90,6 +90,10 @@ exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-
         "20b92fa399f844b9"
       ],
       [
+        "89300a88ad11",
+        "93daa62acb2558b0"
+      ],
+      [
         "23b8fea42e17",
         "afe7cdd10cc6e2ed"
       ],
@@ -132,6 +136,19 @@ exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-
         "line": 17
       },
       "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+    },
+    {
+      "id": "89300a88ad11",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:recovery-disabled",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is turned off)",
+      "location": {
+        "file": "main.tf",
+        "line": 69
+      },
+      "remediation_hint": "Set \`skip_final_snapshot = false\` and a \`final_snapshot_identifier\`, which is then required. A restore still has to be tested: a setting is not proof of recovery."
     },
     {
       "id": "23b8fea42e17",
@@ -432,6 +449,22 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
           "remediation_hint": "Rotate the credential first — it stays in the branch history after the line is changed. Then pass it in at run time: a \`sensitive\` variable with no default, or a read from a secret store (AWS Secrets Manager, Azure Key Vault, GCP Secret Manager)."
         },
         "address": "aws_db_instance.unencrypted"
+      },
+      {
+        "concern": {
+          "id": "a72fc9de81ce",
+          "source": "arkwarden",
+          "rule_id": "arkwarden:recovery-disabled",
+          "severity": "medium",
+          "category": "correctness",
+          "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is turned off)",
+          "location": {
+            "file": "multicloud.tf",
+            "line": 69
+          },
+          "remediation_hint": "Set \`skip_final_snapshot = false\` and a \`final_snapshot_identifier\`, which is then required. A restore still has to be tested: a setting is not proof of recovery."
+        },
+        "address": "aws_db_instance.unencrypted"
       }
     ],
     "resolved": [],
@@ -509,6 +542,10 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
         "20b92fa399f844b9"
       ],
       [
+        "a72fc9de81ce",
+        "964ae6f3d5e080c4"
+      ],
+      [
         "718ac6c85cdd",
         "afe7cdd10cc6e2ed"
       ],
@@ -564,6 +601,19 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
         "line": 24
       },
       "remediation_hint": "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. \`required_version = \\"~> 1.9\\"\`. The same boundary as provider pinning: within one major may float, across a major may not."
+    },
+    {
+      "id": "a72fc9de81ce",
+      "source": "arkwarden",
+      "rule_id": "arkwarden:recovery-disabled",
+      "severity": "medium",
+      "category": "correctness",
+      "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is turned off)",
+      "location": {
+        "file": "multicloud.tf",
+        "line": 69
+      },
+      "remediation_hint": "Set \`skip_final_snapshot = false\` and a \`final_snapshot_identifier\`, which is then required. A restore still has to be tested: a setting is not proof of recovery."
     },
     {
       "id": "718ac6c85cdd",

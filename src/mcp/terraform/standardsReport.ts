@@ -378,6 +378,10 @@ const SUBJECT: Record<string, RegExp> = {
   "secret-persisted-to-state": /(?:^|\n)\s*resource\s+(?:"|[A-Za-z_])/,
   "imperative-action-trigger": /(?:^|\n)\s*resource\s+(?:"|[A-Za-z_])/,
   "dynamic-destroy-protection": /(?:^|\n)\s*lifecycle\s*\{/,
+  "recovery-disabled":
+    /(?:^|\n)\s*resource\s+"?(?:aws_db_instance|aws_(?:rds|docdb|neptune|redshift)_cluster|aws_secretsmanager_secret|aws_elasticache_replication_group|google_firestore_database|google_sql_database_instance)(?:"|\s)/,
+  "recovery-not-configured":
+    /(?:^|\n)\s*resource\s+"?(?:aws_elasticache_replication_group|google_firestore_database|google_sql_database_instance)(?:"|\s)/,
   "deprecated-state-locking": /(?:^|\n)\s*backend\s+"s3"/,
   "cross-dialect-syntax": ANY_BLOCK,
   "shadowed-configuration-file": ANY_BLOCK,
