@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "#app/brand";
+import { RECOVERY_RULE } from "./recoveryRule.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
 export function costOptimizationMode(t: ToolRef): Mode {
@@ -31,6 +32,8 @@ This mode reduces Terraform spend the same disciplined way Remediate reduces ris
 
 9. **guardrails**: one opportunity per PR; never auto-merge; only modify \`*.tf\`/\`*.tfvars\` (plus the generated \`cost.md\`); never shrink production capacity without surfacing the trade-off for human sign-off.
 
-10. **finalize**: \`${t("report_progress")}\` once — the resource, the projected monthly saving, the PR link, and any deferred opportunities (or the exact tool error / the infracost-absent note).`,
+10. **finalize**: \`${t("report_progress")}\` once — the resource, the projected monthly saving, the PR link, and any deferred opportunities (or the exact tool error / the infracost-absent note).
+
+${RECOVERY_RULE}`,
   };
 }

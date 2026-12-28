@@ -37,7 +37,7 @@ function wrapped(text: string): boolean {
  * parentheses: two spellings of one expression compare equal, two expressions do not. Comments
  * are already blanked by the caller.
  */
-function normaliseExpression(raw: string): string {
+export function normaliseExpression(raw: string): string {
   let out = "";
   let i = 0;
   while (i < raw.length) {
@@ -278,7 +278,7 @@ export function ignoresOfModule(read: ReadDir, dir: string): Map<string, IgnoreI
  * base files first, then each override file in name order. An override changes the setting only
  * when it mentions it (`merge` says how); one that does not leaves what the base says untouched.
  */
-function settingsOfDir<T>(
+export function settingsOfDir<T>(
   files: readonly { path: string; hcl: string }[],
   settingOf: (body: string) => T | null,
   unset: T,

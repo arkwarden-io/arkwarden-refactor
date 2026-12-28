@@ -2040,6 +2040,12 @@ describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mod
       ]);
     });
 
+    it("labels a shorter backup retention, and not a longer one", () => {
+      const kept = (days: number) => DB(`  backup_retention_period = ${days}\n`);
+      expect(labelsAfter({ "main.tf": kept(30) }, { "main.tf": kept(7) })).toEqual(["needs-human"]);
+      expect(labelsAfter({ "main.tf": kept(7) }, { "main.tf": kept(30) })).toEqual([]);
+    });
+
     it("labels a guard dropped in a JSON configuration", () => {
       const json = (lifecycle: object) =>
         JSON.stringify({

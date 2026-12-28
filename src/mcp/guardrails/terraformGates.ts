@@ -45,6 +45,7 @@ import {
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
 import { recordPrRefusal } from "#app/mcp/guardrails/prRefusal";
+import { recoveryOfDir, recoveryWeakened } from "#app/mcp/guardrails/recoveryGuard";
 import {
   moduleCredentials,
   type RegistryModules,
@@ -1252,6 +1253,9 @@ function isLinkedAway(ref: string, dir: string): boolean {
  * A change to `ignore_changes` on a resource that was already there is recorded the same way: an
  * attribute removed from it can be overwritten by the next apply, and one added hides drift. New
  * and deleted resources are not recorded.
+ *
+ * So is a recovery setting that got weaker (a shorter retention, a backup turned off) on a resource
+ * that kept its address; one that moved is not compared.
  */
 export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
@@ -1271,6 +1275,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   const cannotRead = (path: string) =>
     weakened.push(`${path} could not be read, so its lifecycle guards cannot be checked`);
   for (const path of new Set([...before.unreadable, ...after.unreadable])) cannotRead(path);
+  const recovery: string[] = [];
   const ignored: string[] = [];
   const noteIgnore = (where: string, was: IgnoreInfo, now: IgnoreInfo) => {
     const said = ignoreChange(was, now);
@@ -1305,6 +1310,14 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
       const movedBefore = beforeView.flatMap((f) => parseMovedBlocks(f.hcl));
       const movedAfter = afterView.flatMap((f) => parseMovedBlocks(f.hcl));
       const moves = coveringMoves(movedBefore, movedAfter, dir, readDir, binary, modules);
+      const nowRecovery = recoveryOfDir(afterView);
+      for (const [address, was] of recoveryOfDir(beforeView)) {
+        const now = nowRecovery.get(address);
+        if (!now) continue;
+        for (const said of recoveryWeakened(address, was, now)) {
+          recovery.push(`${dir}: ${address} ${said}`);
+        }
+      }
       const nowIgnores = ignoresOfDir(afterView);
       for (const [address, was] of ignoresOfDir(beforeView)) {
         const now = nowIgnores.get(address);
@@ -1413,6 +1426,7 @@ export function noteWeakenedLifecycleGuards(ctx: GuardrailContext): void {
   }
   const reasons = [
     ...[...new Set(weakened)].map((w) => `a lifecycle guard was removed (${w})`),
+    ...[...new Set(recovery)].map((w) => `a recovery setting changed (${w})`),
     ...[...new Set(ignored)].map((w) => `lifecycle ignore_changes changed (${w})`),
     ...[...new Set(unchecked)].map((w) => `lifecycle ignore_changes cannot be checked (${w})`),
   ];

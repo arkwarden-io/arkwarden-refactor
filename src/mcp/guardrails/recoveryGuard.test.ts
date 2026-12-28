@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { recoveryOfDir, recoveryWeakened } from "#app/mcp/guardrails/recoveryGuard";
+
+/** what changing one resource's body from `was` to `now` is said to weaken */
+function change(type: string, was: string, now: string): string[] {
+  const address = `${type}.main`;
+  const of = (body: string) =>
+    recoveryOfDir([{ path: "main.tf", hcl: `resource "${type}" "main" {\n${body}\n}\n` }]).get(
+      address,
+    ) ?? new Map();
+  return recoveryWeakened(address, of(was), of(now));
+}
+
+describe("recoveryWeakened", () => {
+  it.each([
+    ["aws_db_instance", "backup_retention_period = 30", "backup_retention_period = 7"],
+    ["aws_db_instance", "backup_retention_period = 7", ""],
+    ["aws_db_instance", "multi_az = true", "multi_az = false"],
+    ["aws_db_instance", "", "skip_final_snapshot = true"],
+    ["aws_secretsmanager_secret", "", "recovery_window_in_days = 0"],
+    ["aws_dynamodb_table", "point_in_time_recovery {\n enabled = true\n}", ""],
+    [
+      "aws_s3_bucket_versioning",
+      'versioning_configuration {\n status = "Enabled"\n}',
+      'versioning_configuration {\n status = "Suspended"\n}',
+    ],
+    ["google_sql_database_instance", "", "deletion_protection = false"],
+    [
+      "google_sql_database_instance",
+      "settings {\n backup_configuration {\n enabled = true\n}\n}",
+      "settings {\n tier = 1\n}",
+    ],
+    [
+      "azurerm_storage_account",
+      "blob_properties {\n delete_retention_policy {\n days = 30\n}\n}",
+      "blob_properties {\n delete_retention_policy {\n days = 7\n}\n}",
+    ],
+  ])("%s: `%s` to `%s` is weaker", (type, was, now) => {
+    expect(change(type, was, now)).toHaveLength(1);
+  });
+
+  it.each([
+    ["aws_db_instance", "backup_retention_period = 7", "backup_retention_period = 30"],
+    ["aws_db_instance", "skip_final_snapshot = true", "skip_final_snapshot = false"],
+    ["aws_db_instance", "skip_final_snapshot = false", ""],
+    ["aws_db_instance", 'backup_retention_period = "7"', "backup_retention_period = 7"],
+    ["aws_db_instance", "backup_retention_period = 0", "backup_retention_period = var.days"],
+    ["aws_db_instance", "backup_retention_period = var.days", "backup_retention_period = var.days"],
+    // the provider's own default is what an absent line means
+    ["aws_rds_cluster", "backup_retention_period = 1", ""],
+    ["google_sql_database_instance", "deletion_protection = true", ""],
+    ["aws_db_instance", 'identifier = "a"', 'identifier = "b"'],
+  ])("%s: `%s` to `%s` is not", (type, was, now) => {
+    expect(change(type, was, now)).toEqual([]);
+  });
+
+  it("says that an expression cannot be compared", () => {
+    expect(
+      change("aws_db_instance", "backup_retention_period = 30", "backup_retention_period = var.d"),
+    ).toEqual(["backup_retention_period: 30 is now var.d, which cannot be compared"]);
+    expect(
+      change("aws_db_instance", "backup_retention_period = var.a", "backup_retention_period = 7"),
+    ).toHaveLength(1);
+  });
+
+  it("reads an override file as Terraform merges it", () => {
+    const base = {
+      path: "main.tf",
+      hcl: 'resource "aws_db_instance" "main" {\n multi_az = true\n}',
+    };
+    const over = {
+      path: "override.tf",
+      hcl: 'resource "aws_db_instance" "main" {\n multi_az = false\n}',
+    };
+    const address = "aws_db_instance.main";
+    const [was, now] = [recoveryOfDir([base]), recoveryOfDir([base, over])];
+    expect(
+      recoveryWeakened(address, was.get(address) ?? new Map(), now.get(address) ?? new Map()),
+    ).toEqual(["multi_az: true is now false"]);
+  });
+});

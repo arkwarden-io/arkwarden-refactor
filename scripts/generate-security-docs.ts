@@ -145,6 +145,12 @@ export function renderSecurityModelDoc(): string {
     "  away `prevent_destroy`, or changes `ignore_changes` on a resource that was already there: an attribute",
     "  removed from the list, or `all` dropped, can let Terraform overwrite a change made on purpose; one added",
     "  hides drift. New and deleted resources do not count for `ignore_changes`. It is a label, not a block.",
+    "- **Weaker recovery settings are labelled.** The same label is added when a change makes a recovery",
+    "  setting weaker on a resource that was already there: a shorter backup or soft-delete retention,",
+    "  backups, versioning, point-in-time recovery or deletion protection turned off, a final snapshot",
+    "  skipped, a standby or a geo-redundant backup removed. A number that becomes a variable is labelled",
+    "  too, because the new value cannot be read. A resource that moved to another address, and backup plans",
+    "  (`aws_backup_plan` and the like), are not compared.",
   );
   lines.push(
     "- **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository",
