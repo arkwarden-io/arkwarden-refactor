@@ -1,5 +1,9 @@
 import { posix } from "node:path";
-import { readTerraformDirs, type TerraformFile } from "#app/mcp/guardrails/gitTrees";
+import {
+  isTerraformSource,
+  readTerraformDirs,
+  type TerraformFile,
+} from "#app/mcp/guardrails/gitTrees";
 import {
   changedFilesSinceRunStart,
   type GuardrailContext,
@@ -8,7 +12,7 @@ import {
   runStartSha,
   UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails/paths";
-import { isReplaceAllowed, isTerraformSource } from "#app/mcp/guardrails/terraformGates";
+import { isReplaceAllowed } from "#app/mcp/guardrails/terraformGates";
 import {
   downgradesVersion,
   hasUpperBoundCap,

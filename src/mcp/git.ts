@@ -28,6 +28,7 @@ import {
   isEngineBranch,
   isGuardedModeName,
   noteWeakenedLifecycleGuards,
+  readMovedRegistryModules,
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
@@ -524,6 +525,10 @@ export function PushBranchTool(ctx: GitToolContext) {
           );
         }
       }
+
+      // Read what the gates need from a registry BEFORE the tree is checked and the commit is
+      // resolved: from there to the last gate nothing waits, so nothing can change in between.
+      await readMovedRegistryModules(ctx);
 
       // reject push if working tree is dirty — forces agent to commit or discard before pushing
       const status = gitExec(["status", "--porcelain"], { log: false });

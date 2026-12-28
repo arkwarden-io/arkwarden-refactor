@@ -71,6 +71,7 @@ vi.mock("#app/utils/run/lifecycle", () => ({
 }));
 vi.mock("#app/mcp/guardrails", () => ({
   assertNoBlockedDestroy: vi.fn(),
+  readMovedRegistryModules: vi.fn(),
   assertNoForeignDialectIntroduced: mocks.assertNoForeignDialectIntroduced,
   assertNoSecretsInDiff: vi.fn(),
   assertNoUncoveredRename: vi.fn(),
