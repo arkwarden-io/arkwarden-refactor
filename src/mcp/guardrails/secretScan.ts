@@ -23,6 +23,7 @@ import {
 } from "#app/mcp/guardrails/lifecycleGuard";
 import { type GuardrailContext, isGuardedMode, runStartSha } from "#app/mcp/guardrails/paths";
 import { isTfJsonPath, tfJsonToHcl } from "#app/mcp/terraform/jsonConfig";
+import { VERIFICATION_STATUS_LABEL } from "#app/mcp/terraform/verification";
 import { resolveToolSelection } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
@@ -410,6 +411,8 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
     for (const match of content.matchAll(ASSIGNMENT)) {
       const [whole, key, value] = match;
       if (!key || !value) continue;
+      // the legend of our own evidence bundle: the status `pass`, not a password
+      if (key === "pass" && value === VERIFICATION_STATUS_LABEL.pass) continue;
       // more than one part means a template was cut out: an escaped `$${` or `%%{` is literal text. Text
       // between `%{...}` directives is one of the values itself, so it is judged as a literal.
       const parts = literalParts(value);
