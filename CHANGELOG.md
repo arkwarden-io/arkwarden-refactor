@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.22](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.21...v0.2.22) (2026-12-29)
+
+
+### Features
+
+* **guardrails:** label changes that weaken backup and recovery settings ([#255](https://github.com/arkwarden-io/arkwarden-refactor/issues/255)) ([e054ad2](https://github.com/arkwarden-io/arkwarden-refactor/commit/e054ad211b20e984035b56bdc6fc8617a54160ec2bb8d3490fc73cd4003c1e3b))
+* **scan:** report recovery settings that are turned off or left out, with Scan 0.1.13 ([#260](https://github.com/arkwarden-io/arkwarden-refactor/issues/260)) ([22cd38e](https://github.com/arkwarden-io/arkwarden-refactor/commit/22cd38e191ba35f8c3e0cbadc7524bab9e33a0baa4dba661163efa87af696fea))
+
+
+### Bug Fixes
+
+* **evidence:** let a run push its evidence file, which the secret check took for a password ([#259](https://github.com/arkwarden-io/arkwarden-refactor/issues/259)) ([affc5eb](https://github.com/arkwarden-io/arkwarden-refactor/commit/affc5ebbafef38b7cd873edd05a3b9ca21a968bdf57a5411dfd250383e74fdc7))
+
+
+### Documentation
+
+* show the black and white logo in the README and make the Marketplace badge black ([#258](https://github.com/arkwarden-io/arkwarden-refactor/issues/258)) ([774f6ec](https://github.com/arkwarden-io/arkwarden-refactor/commit/774f6ecf45764c5c6112575de1a8ddb10d3d87ea8b7655064876e8c0add200a8))
+
+
+### Build & Dependencies
+
+* **deps-dev:** bump @anthropic-ai/claude-code from 2.1.346 to 2.1.353 ([#251](https://github.com/arkwarden-io/arkwarden-refactor/issues/251)) ([f39de9a](https://github.com/arkwarden-io/arkwarden-refactor/commit/f39de9a69fae43f564c8249fa3571dc0c45c89cf189f85a5b8ce38f62c86c05c))
+* **deps:** update the MCP client and four npm packages, and regenerate the licence notices ([#257](https://github.com/arkwarden-io/arkwarden-refactor/issues/257)) ([babff21](https://github.com/arkwarden-io/arkwarden-refactor/commit/babff2197b6cbe118d015b16f588b686f7cdd03d684689f1eff21ca43d0e4f9a))
+
 ## [0.2.21](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.20...v0.2.21) (2026-12-28)
 
 
