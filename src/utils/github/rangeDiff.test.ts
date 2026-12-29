@@ -60,6 +60,25 @@ describe("computeIncrementalDiff", () => {
     expect(diff).toContain('+  bucket = "acme-logs"');
   });
 
+  it("pairs a rewritten version with the reviewed one and returns only what changed", async () => {
+    const { cwd, base } = repo();
+    const file = (last: string) =>
+      `${Array.from({ length: 30 }, (_, i) => `# rule ${i}`).join("\n")}\n# ${last}\n`;
+    const before = commit(cwd, file("first version"), "rules");
+    git(cwd, "reset", "-q", "--hard", base);
+    const head = commit(cwd, file("second version"), "rules, rewritten");
+
+    const diff = await computeIncrementalDiff({
+      baseBranch: "main",
+      beforeSha: before,
+      headSha: head,
+      cwd,
+    });
+
+    expect(diff).toContain("second version");
+    expect(diff).not.toContain("rule 0\n");
+  });
+
   it("gives nothing for a rewritten history it cannot pair", async () => {
     const { cwd, base } = repo();
     const before = commit(cwd, RENAMED("acme-access-logs"), "rename");

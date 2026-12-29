@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CheckoutPrTool,
@@ -1484,7 +1484,7 @@ describe("checkout_pr tool", () => {
     toolDispatch({ [`git cat-file -t ${beforeSha}`]: "commit" });
     const base = mocks.$.getMockImplementation();
     mocks.$.mockImplementation((cmd, args, opts) => {
-      if (cmd === "sh") return "";
+      if (basename(cmd) === "sh") return "";
       return base ? base(cmd, args, opts) : "";
     });
     const { ctx } = makeToolCtx({ beforeSha });
@@ -1589,7 +1589,8 @@ describe("checkout_pr tool", () => {
     // non-empty content.
     const base = mocks.$.getMockImplementation();
     mocks.$.mockImplementation((cmd, args, opts) => {
-      if (cmd === "sh") return "    ++an added line\n";
+      // the shared range-diff runs the system's shell by its full path
+      if (basename(cmd) === "sh") return "    ++an added line\n";
       return base ? base(cmd, args, opts) : "";
     });
     const { ctx } = makeToolCtx({ beforeSha });
