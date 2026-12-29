@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.23](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.22...v0.2.23) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** keep runner credentials and variables from the agent with the newest shared packages ([#263](https://github.com/arkwarden-io/arkwarden-refactor/issues/263)) ([b86fe02](https://github.com/arkwarden-io/arkwarden-refactor/commit/b86fe02d2f9c7393e2e1a3739656fe883bc134d22d934a01b4f2590ec5e86093))
+
+
+### Documentation
+
+* **limits:** name every branch prefix the open pull request limit counts ([#261](https://github.com/arkwarden-io/arkwarden-refactor/issues/261)) ([f41f680](https://github.com/arkwarden-io/arkwarden-refactor/commit/f41f680cb487d8da4c5081539e5cdc84fb1057b5faeec6fad3236411a1b5ea32))
+
 ## [0.2.22](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.21...v0.2.22) (2026-12-29)
 
 
