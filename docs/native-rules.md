@@ -3,7 +3,7 @@
 Almost everything ArkWarden reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Thirty-one findings are the exception, because no upstream scanner can produce them. They carry
+Thirty-three findings are the exception, because no upstream scanner can produce them. They carry
 `source: arkwarden` and a `rule_id` of `arkwarden:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -255,6 +255,36 @@ dynamic `prevent_destroy` on a security group is a deployment-shape choice; on a
 difference between an environment teardown and an incident.
 
 A literal `prevent_destroy = true` or `false` never fires — that value *is* decidable from the code.
+
+---
+
+## `recovery-disabled` (band `review-required`) and `recovery-not-configured` (band `advisory`)
+
+**`recovery-disabled` asserts:** the configuration turns off, with a literal value, a setting that lets
+lost data be brought back. **`recovery-not-configured` asserts:** such a setting was left out, and its
+default is off.
+
+**Neither asserts** that the data has no other backup, or that the setting is wrong. A test environment
+is right to skip a final snapshot. Which data must be recoverable is the owner's decision.
+
+| Resource | Setting | Rule |
+| --- | --- | --- |
+| `aws_db_instance`, `aws_rds_cluster`, `aws_docdb_cluster`, `aws_neptune_cluster`, `aws_redshift_cluster` | `skip_final_snapshot = true` | disabled |
+| `aws_secretsmanager_secret` | `recovery_window_in_days = 0` | disabled |
+| `aws_elasticache_replication_group` | `snapshot_retention_limit` is `0`, or absent | disabled, or not configured |
+| `google_firestore_database` | `point_in_time_recovery_enablement` is off, or absent | disabled, or not configured |
+| `google_sql_database_instance` | `point_in_time_recovery_enabled` (`binary_log_enabled` on MySQL) is off, or absent, while backups are on | disabled, or not configured |
+| `google_sql_database_instance` | `deletion_protection = false` | disabled |
+
+Checkov and Trivy report the rest: backup retention, bucket versioning, DynamoDB point-in-time recovery,
+geo-redundant backups, purge protection. These two rules hold only what a scan with both left unreported.
+
+Not judged: a value that is an expression, a replica (its source holds the data), Cloud SQL when its
+engine is a variable or its edition turns the setting on by itself, and disks and file systems, whose
+backups are usually chosen by tag in another repository.
+
+How long to keep backups is not stated in either finding. It is the owner's choice, and it costs money.
+A restore still has to be tested: a setting is not proof of recovery.
 
 ---
 

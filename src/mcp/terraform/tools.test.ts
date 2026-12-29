@@ -1639,7 +1639,7 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
       if (args[0] === "diff") {
         return {
           status: 0,
-          stdout: "infra/main.tf\ninfra/envs/prod.tfvars\nother/root.tf\nREADME.md\n",
+          stdout: "infra/main.tf\0infra/envs/prod.tfvars\0other/root.tf\0README.md\0",
         };
       }
       return MISSING;
@@ -1665,7 +1665,7 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
       if (args[0] === "merge-base") return { status: 1 };
       if (args.includes("--show-prefix")) return { status: 0, stdout: "" };
       if (args[0] === "diff") {
-        return { status: 0, stdout: "main.tofu\nmain.tf\nnotes.md\n" };
+        return { status: 0, stdout: "main.tofu\0main.tf\0notes.md\0" };
       }
       return MISSING;
     };
