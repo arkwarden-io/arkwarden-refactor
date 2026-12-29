@@ -64,7 +64,7 @@ inputs:
     description: "The most model calls one run may make, subagents included, before it is stopped and reported as INCOMPLETE. 0 also means no cap. Read only from the workflow. Default: unset (no cap)."
     required: false
   pr_concurrent_limit:
-    description: "The most ArkWarden remediation pull requests (`remediate/*` branches) that may be open at once; no more are opened beyond it. Set 0 to disable. Default: 10."
+    description: "The most ArkWarden pull requests (`remediate/*`, `remediate-refactor/*` and `arkwarden/*` branches) that may be open at once; no more are opened beyond it. Set 0 to disable. Default: 10."
     required: false
   pr_hourly_limit:
     description: "The most remediation pull requests opened in any rolling hour, across runs. Default: 0 (disabled)."
