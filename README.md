@@ -270,7 +270,7 @@ A run stops when it reaches any of these limits, and is then reported as `INCOMP
 | `max_llm_calls` | no cap | Model calls one run may make. |
 | `timeout` | `1h` | How long the run may take. |
 | `max_prs` | `1` | PRs opened in one run. |
-| `pr_concurrent_limit` | `10` (`0` disables) | Open `remediate/*` PRs at any one time. |
+| `pr_concurrent_limit` | `10` (`0` disables) | Open ArkWarden pull requests (`remediate/*`, `remediate-refactor/*`, `arkwarden/*`) at any one time. |
 | `pr_hourly_limit` | `0` (disabled) | PRs opened per hour. |
 
 The default cost limit is a ceiling, not an estimate. ArkWarden does not publish a typical cost per run:
