@@ -37,7 +37,7 @@ export interface TreeReader {
  * blanked; `code` also has the plain text of strings and heredocs blanked, so only
  * expressions, those inside `${ }` and `%{ }` included, are left.
  */
-export function lex(source: string, template = false): { text: string; code: string } {
+function lex(source: string, template = false): { text: string; code: string } {
   const text = source.split("");
   const code = source.split("");
   const blank = (view: string[], from: number, to: number) => {
@@ -208,7 +208,7 @@ const parseJson = (text: string): unknown => {
 const REFERENCE =
   /(?<![\w.-])(?:var|local|module|data|each|count|self)\.|(?<![\w.-])[a-z][a-z0-9]*_\w+\.[A-Za-z_]/;
 
-export function hasReference(body: string, json: boolean): boolean {
+function hasReference(body: string, json: boolean): boolean {
   if (!json) return REFERENCE.test(lex(body).code);
   return jsonStrings(parseJson(body)).some((s) => REFERENCE.test(lex(s, true).code));
 }
