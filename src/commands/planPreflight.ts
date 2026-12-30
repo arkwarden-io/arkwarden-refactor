@@ -1,5 +1,13 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
@@ -43,6 +51,7 @@ const USAGE = `usage: <prog> plan-preflight [dir] --base <ref>
 
 Refuse a change that adds or changes a data "external" or "terraform_remote_state", or adds a
 provider source or a module source, or adds, removes or changes the backend, cloud or encryption block or a backend-config file,
+or reads a file from outside the repository, or changes what a program a plan runs is given,
 relative to the base ref, before a job that holds cloud credentials plans it.
 
 options:
@@ -94,9 +103,18 @@ export async function runPlanPreflightCli(params: {
       if (runnerEnv.GITHUB_ACTIONS === "true") core.warning(line);
       else console.error(line);
     }
+    const changes = changesSince(dir, baseCommit);
     const problems = [
       ...head.problems,
-      ...preflightProblems(baseTree, head.files),
+      ...linkProblems(dir, [...changes.config, ...changes.other]),
+      ...preflightProblems(baseTree, head.files, changes, {
+        prefix: gitOne(dir, ["rev-parse", "--show-prefix"]),
+        readHead: (path) => readInside(dir, path),
+        readBase: (path) => {
+          const r = run("git", ["show", `${baseCommit}:./${path}`], dir);
+          return r.status === 0 ? r.stdout : undefined;
+        },
+      }),
       ...pathProblems(changedPaths(dir, baseCommit), gitPaths(dir, ["ls-files", "-z"])),
     ];
     if (problems.length > 0) {
@@ -104,7 +122,7 @@ export async function runPlanPreflightCli(params: {
       process.exitCode = 1;
       return;
     }
-    console.log(`plan-preflight: ok (nothing a plan would execute was added since ${base})`);
+    console.log(`plan-preflight: ok (nothing refused since ${base})`);
   } catch (error) {
     console.error(`plan-preflight: ${errorMessage(error)}`);
     process.exitCode = 1;
@@ -128,6 +146,65 @@ function changedPaths(dir: string, baseCommit: string): string[] {
     ...gitPaths(dir, ["diff", "--name-only", "--relative", "-z", baseCommit]),
     ...gitPaths(dir, ["ls-files", "-z", "--others", "--exclude-standard"]),
   ];
+}
+
+/** every changed path in the whole repository: a script outside the planned directory can still be run. */
+function changesSince(dir: string, baseCommit: string) {
+  const paths = [
+    ...gitPaths(dir, ["diff", "--name-only", "--no-renames", "-z", baseCommit]),
+    ...gitPaths(dir, ["ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]),
+  ];
+  const isInput = (p: string) => isConfig(p) || /\.tfvars(\.json)?$/.test(p);
+  return { config: paths.filter(isInput), other: paths.filter((p) => !isInput(p)) };
+}
+
+function gitOne(dir: string, args: string[]): string {
+  const r = run("git", args, dir);
+  if (r.status !== 0) throw new Error(`git ${args[0]} failed, so the tree cannot be located`);
+  return r.stdout.trim();
+}
+
+/** does `target` (absolute) sit inside the repository and outside its `.git`? */
+function insideRepo(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return !isAbsolute(rel) && !rel.split(sep).some((s) => s === ".." || s === ".git");
+}
+
+/** where a link leads, following every hop; a dangling one is judged by where it points. */
+function linkTarget(link: string): string {
+  try {
+    return realpathSync(link);
+  } catch {
+    return resolve(realpathSync(dirname(link)), readlinkSync(link));
+  }
+}
+
+/** a changed link anywhere in the repository: unchanged configuration may read through it. */
+function linkProblems(dir: string, changed: readonly string[]): string[] {
+  const repo = realpathSync(gitOne(dir, ["rev-parse", "--show-toplevel"]));
+  return changed.flatMap((path) => {
+    const full = join(repo, path);
+    try {
+      if (!lstatSync(full).isSymbolicLink() || insideRepo(repo, linkTarget(full))) return [];
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; // deleted
+    }
+    return [
+      `${path}: a changed symlink that leads outside the repository; a plan that reads it reads the job's machine`,
+    ];
+  });
+}
+
+function readInside(dir: string, path: string): string | undefined {
+  try {
+    const real = realpathSync(join(dir, path));
+    const root = realpathSync(gitOne(dir, ["rev-parse", "--show-toplevel"]));
+    return insideRepo(root, real) && statSync(real).isFile()
+      ? readFileSync(real, "utf8")
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function gitPaths(dir: string, args: string[]): string[] {
@@ -170,6 +247,7 @@ function readHead(dir: string): { files: TfFile[]; problems: string[] } {
   const files: TfFile[] = [];
   const problems: string[] = [];
   let entries = 0;
+  const repo = realpathSync(gitOne(dir, ["rev-parse", "--show-toplevel"]));
   const visit = (abs: string, rel: string, depth: number): void => {
     if (depth > FINGERPRINT_WALK_MAX_DEPTH) {
       problems.push(
@@ -194,6 +272,10 @@ function readHead(dir: string): { files: TfFile[]; problems: string[] } {
         if (toDir || isConfig(e.name)) {
           problems.push(
             `${path}: a symlink that Terraform would follow and the preflight does not`,
+          );
+        } else if (!insideRepo(repo, linkTarget(full))) {
+          problems.push(
+            `${path}: a symlink that leads outside the repository; a plan that reads it reads the job's machine`,
           );
         }
       } else if (e.isDirectory()) {

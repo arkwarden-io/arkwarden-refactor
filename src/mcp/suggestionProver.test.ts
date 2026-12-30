@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -181,6 +189,36 @@ describe("proveSuggestions", () => {
     expect(proofs.map((p) => p.proven)).toEqual([false, false, false]);
     expect(proofs[0]?.reason).toContain("old side");
     expect(proofs[1]?.reason).toContain("overlaps");
+  });
+
+  it("writes nothing for a path that leaves the scratch copy", async () => {
+    const cwd = repo({ "main.tf": TF });
+    const outside = mkdtempSync(join(tmpdir(), "iw-prover-outside-"));
+    dirs.push(outside);
+    writeFileSync(join(outside, "keep.tf"), TF);
+    symlinkSync(join(outside, "keep.tf"), join(cwd, "linked.tf"));
+    symlinkSync(outside, join(cwd, "linkdir"));
+    git(cwd, "add", ".");
+    git(cwd, "commit", "-qm", "links");
+    const config = readFileSync(join(cwd, ".git/config"), "utf-8");
+    const climb = `${"../".repeat(30)}${cwd.slice(1)}`;
+    const paths = [
+      `${climb}/.git/config`,
+      `${climb}/main.tf`,
+      ".git/config",
+      ".GIT/config",
+      join(cwd, "main.tf"),
+      "linked.tf",
+      "linkdir/keep.tf",
+    ];
+    const candidates = await Promise.all(
+      paths.map((path, i) => candidate(cwd, i, { path, suggestion: "marker" })),
+    );
+    const proofs = await proveSuggestions({ repoCwd: cwd, tmpdir: tmpdir(), candidates }, { scan });
+    expect(proofs.every((p) => !p.proven)).toBe(true);
+    expect(readFileSync(join(cwd, ".git/config"), "utf-8")).toBe(config);
+    expect(readFileSync(join(cwd, "main.tf"), "utf-8")).toBe(TF);
+    expect(readFileSync(join(outside, "keep.tf"), "utf-8")).toBe(TF);
   });
 
   it("stays unproven when the re-scan throws", async () => {

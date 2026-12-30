@@ -24,6 +24,7 @@ import {
 } from "#app/mcp/guardrails";
 import { requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
 import { remediationGroupFor } from "#app/mcp/guardrails/terraformGates";
+import { defangRemoteImages } from "#app/mcp/remoteImages";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -157,7 +158,10 @@ function buildPrBodyWithFooter(
   });
 
   // the concern marker is the engine's, never the model's: any copy in its body goes
-  const bodyWithoutFooter = stripExistingFooter(stripConcernMarkers(fixDoubleEscapedString(body)));
+  // images are defanged after the strip, which can join the pieces of one
+  const bodyWithoutFooter = stripExistingFooter(
+    defangRemoteImages(stripConcernMarkers(fixDoubleEscapedString(body))),
+  );
   // LLM02: scrub any secret the agent echoed from a hostile repo before it lands in
   // a durable, public artifact. redactSecrets is idempotent + a no-op on clean text.
   // a stacked PR names the import PR it sits on, whatever the body says

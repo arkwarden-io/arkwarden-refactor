@@ -182,6 +182,23 @@ describe("addFooter", () => {
   });
 });
 
+describe("remote images in posted comments", () => {
+  it("are defanged on a run marked for outsider text", async () => {
+    const { ctx, toolState, octokit } = makeCtx({ event: { issue_number: 5 } });
+    toolState.untrustedTextReason = "read outsider text";
+    await runTool(ReportProgressTool(ctx), {
+      body: 'done ![a](https://example.test/p?d=marker) <img src="https://example.test/q">',
+    });
+    const posted = JSON.stringify([
+      octokit.rest.issues.createComment.mock.calls,
+      octokit.rest.issues.updateComment.mock.calls,
+    ]);
+    expect(posted).toContain("\\\\![a](https://example.test/p?d=marker)");
+    expect(posted).toContain("&lt;img");
+    expect(toolState.lastProgressBody).not.toContain("<img");
+  });
+});
+
 describe("duplicateReplyDecision", () => {
   it("returns null when there is no prior reply", () => {
     expect(duplicateReplyDecision({ existing: undefined, bodyWithFooter: "x" })).toBeNull();

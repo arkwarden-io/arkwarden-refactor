@@ -8,6 +8,7 @@ import { setLogger } from "@arkwarden/core/logger";
 import { type AgentUsage, formatCostUsd } from "@arkwarden/models/usage";
 import pc from "picocolors";
 import { table } from "table";
+import { defangRemoteImages } from "#app/mcp/remoteImages";
 import { isGitHubActions, isInsideDocker } from "#app/utils/globals";
 import { tableCell } from "#app/utils/markdownTable";
 import { actionEnv, runnerEnv } from "#app/utils/processEnv";
@@ -313,7 +314,8 @@ export async function writeSummary(text: string): Promise<void> {
 
   // LLM02: the job summary includes raw agent output — scrub secrets before it
   // lands in the durable GitHub Actions step summary. Idempotent + no-op on clean text.
-  await core.summary.addRaw(redactSecrets(text)).write({ overwrite: true });
+  // it also renders images, and the model's final text reaches it without passing a write tool
+  await core.summary.addRaw(defangRemoteImages(redactSecrets(text))).write({ overwrite: true });
 }
 
 /**

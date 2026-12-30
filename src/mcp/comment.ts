@@ -8,6 +8,7 @@ import { type } from "arktype";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { runMode } from "#app/mcp/guardrails/paths";
+import { defangRemoteImages } from "#app/mcp/remoteImages";
 import { neutralizeEngineMarkers } from "#app/mcp/reviewMarkers";
 import { assertTargetInScope, isTargetInScope, scopedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -53,7 +54,7 @@ function replaceCommentFooter(
   // an engine marker in model text is shown as text: the apply command trusts
   // markers only the engine wrote
   const bodyWithoutFooter = neutralizeEngineMarkers(
-    stripExistingFooter(fixDoubleEscapedString(body)),
+    stripExistingFooter(defangRemoteImages(fixDoubleEscapedString(body))),
   );
   const footer = buildCommentFooter(ctx, customParts);
   return `${bodyWithoutFooter}${footer}`;
@@ -78,7 +79,7 @@ export function addFooter(ctx: GitHubToolContext, body: string): string {
   // an engine marker in model text is shown as text: the apply command trusts
   // markers only the engine wrote
   const bodyWithoutFooter = neutralizeEngineMarkers(
-    stripExistingFooter(fixDoubleEscapedString(body)),
+    stripExistingFooter(defangRemoteImages(fixDoubleEscapedString(body))),
   );
   const footer = buildCommentFooter(ctx);
   // LLM02: scrub secrets before the comment becomes a durable, public artifact.
@@ -315,7 +316,8 @@ async function writeProgress(
   // salvaged `lastProgressBody` / job-summary copy below — is scrubbed before it
   // becomes a durable comment. redactSecrets is idempotent + a no-op on clean text.
   const { body: rawProgressBody, target_plan_comment } = params;
-  const body = redactSecrets(rawProgressBody);
+  // the job summary renders this copy too, so images are defanged before it is kept
+  const body = defangRemoteImages(redactSecrets(rawProgressBody));
   // `liveProgress` marks the automatic todo-tracker checklist render — a live
   // progress update, NOT the agent's deliberate final answer. such writes must
   // not record `lastProgressBody` or flip `wasUpdated`: both signal "a real

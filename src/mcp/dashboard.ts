@@ -2,6 +2,7 @@ import { type } from "arktype";
 import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import { defangRemoteImages } from "#app/mcp/remoteImages";
 import { isEngineBot } from "#app/mcp/reviewMarkers";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -218,11 +219,13 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
       // the pending items are model text derived from repository content, and the issue is
       // readable by everyone who can read the repository
       const body = redactSecrets(
-        fixDoubleEscapedString(
-          buildDashboardBody(
-            data as DashboardData,
-            ctx.payload.language,
-            findingDetailsShown(ctx.toolState),
+        defangRemoteImages(
+          fixDoubleEscapedString(
+            buildDashboardBody(
+              data as DashboardData,
+              ctx.payload.language,
+              findingDetailsShown(ctx.toolState),
+            ),
           ),
         ),
       );

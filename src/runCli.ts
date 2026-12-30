@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -156,8 +156,8 @@ function createRuntimeContext(): RuntimeContext {
 // there makes npm read THEIR `package.json` first, which on npm v11+ enforces
 // `devEngines.packageManager` and aborts the bootstrap with EBADDEVENGINES
 // before the agent ever boots. our bootstrap doesn't need anything from the
-// customer's tree — a freshly-created tmpdir is package.json-free and
-// parent-less, so npm walks up to `/` finding nothing. see #837.
+// customer's tree, so it runs in a freshly-created tmpdir with an empty
+// package.json of its own. see #837.
 //
 // `mkdtempSync` (vs raw `tmpdir()`): `$TMPDIR` is overridable from a prior
 // `$GITHUB_ENV` step, and a customer-authored or compromised prior step
@@ -172,6 +172,9 @@ async function runCommand(params: {
 }): Promise<void> {
   const cwd = mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-bootstrap-`));
   try {
+    // a manifest of our own stops the launcher's upward lookup here: without one it takes a
+    // parent directory's node_modules and runs what was left there
+    writeFileSync(join(cwd, "package.json"), '{"private":true}\n');
     return await runChild(params.command, params.args, { cwd, env: params.context.env });
   } finally {
     // empty by design; one per run would pile up on a self-hosted runner
@@ -266,10 +269,18 @@ async function runPackageCli(
     ? process.execPath
     : resolveExecutable({ command: "npx", env: context.env });
   if (npxPath) {
+    // --workspaces=false: a parent package.json must not claim the bootstrap directory
     await runCommand({
       context,
       command: npxPath,
-      args: [...(npxCli ? [npxCli] : []), "--yes", `--package=${packageSpec}`, CLI_BIN, ...cliArgs],
+      args: [
+        ...(npxCli ? [npxCli] : []),
+        "--yes",
+        "--workspaces=false",
+        `--package=${packageSpec}`,
+        CLI_BIN,
+        ...cliArgs,
+      ],
     });
     return;
   }

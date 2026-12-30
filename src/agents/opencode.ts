@@ -59,6 +59,7 @@ import {
   GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_OPENCODE,
 } from "@arkwarden/sandbox/nativeFsDenies";
+import { resolveRepoRoot } from "@arkwarden/sandbox/runner";
 import { trackChild, untrackChild } from "@arkwarden/sandbox/subprocess";
 import {
   type AssistantMessage,
@@ -151,6 +152,14 @@ const installCli = async () => {
 };
 
 // ── config ─────────────────────────────────────────────────────────────────────
+
+function repoRootOrCwd(): string {
+  try {
+    return resolveRepoRoot();
+  } catch {
+    return process.cwd();
+  }
+}
 
 export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): string {
   const { terraformMcp, opentofuMcp } = resolveOptionalMcpServers(ctx.payload);
@@ -1629,6 +1638,30 @@ export const opencode = agent({
       tmpdir: ctx.tmpdir,
       files: [writePolicyPath(ctx.tmpdir)],
     });
+    // materialize CODEX_AUTH_JSON into the runner's real $HOME/.local/share/
+    // opencode/auth.json so OpenCode's CodexAuthPlugin picks it up. see
+    // src/utils/agent/codexHome.ts.
+    const codexAuth = installCodexAuth();
+
+    // + the runner's own files and Terraform state (nativeReadDenies.ts)
+    const nativeReadRules = {
+      "*": "allow",
+      ...GIT_NATIVE_READ_DENY_OPENCODE,
+      ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
+      // the git askpass scripts: each holds the port and live code that fetch the token
+      [`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]: "deny",
+    };
+    // `edit` is opencode's one write permission (edit, write, patch, multiedit), so
+    // the runner files ($GITHUB_ENV, $GITHUB_PATH) and state get the same denies
+    const nativeEditRules = {
+      "*": "allow",
+      ...GIT_NATIVE_WRITE_DENY_OPENCODE,
+      ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
+      ...engineOwnedEditDenyOpencode(ownedPaths),
+      [`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]: "deny",
+    };
+    const deniedOf = (rules: Record<string, string>) =>
+      Object.keys(rules).filter((key) => rules[key] === "deny");
     // install the subagent gate into opencode's auto-discovered plugin dir
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
@@ -1640,6 +1673,15 @@ export const opencode = agent({
         writePolicyPath(ctx.tmpdir),
         webFetchHostsOf(ctx),
         ownedPaths,
+        // the permission rules below judge a path as written; the gate follows its links
+        {
+          roots: [repoRootOrCwd(), ctx.tmpdir],
+          // opencode saves truncated tool output here and tells the model to read it. In a
+          // codex run that is outside the roots; the directory above holds auth.json.
+          readRoots: codexAuth ? [join(codexAuth.xdgDataHome, "opencode", "tool-output")] : [],
+          readDeny: deniedOf(nativeReadRules),
+          writeDeny: deniedOf(nativeEditRules),
+        },
       ),
     );
     // the gate imports nothing: do not make the first request wait for opencode to install
@@ -1648,14 +1690,11 @@ export const opencode = agent({
     skipOpencodePluginInstall(dirname(opencodePluginDir));
     skipOpencodePluginInstall(join(homeEnv.HOME, ".opencode"));
 
-    // materialize CODEX_AUTH_JSON into the runner's real $HOME/.local/share/
-    // opencode/auth.json so OpenCode's CodexAuthPlugin picks it up. see
-    // src/utils/agent/codexHome.ts.
-    const codexAuth = installCodexAuth();
-
     // OPENCODE_PERMISSION has absolute highest precedence (merged after managed/MDM configs).
     // external_directory gates ALL native filesystem tools (Read, Write, Edit, Glob, Grep, etc.)
     // for paths outside the project root. last-match-wins: deny everything, then allow /tmp.
+    // it judges a path as written, so the gate plugin checks where each one really leads and
+    // holds it to the checkout and the run's temp dir (`nativeFence` above).
     // codex auth lives at /var/lib/arkwarden/opencode/auth.json in CI (see codexHome.ts),
     // which is outside /tmp/* — deny-default protects it from native FS tools.
     //
@@ -1670,23 +1709,8 @@ export const opencode = agent({
     // surfaces: @arkwarden/sandbox/nativeFsDenies.
     const permissionOverride = JSON.stringify({
       external_directory: { "*": "deny", "/tmp/*": "allow" },
-      // + the runner's own files and Terraform state (nativeReadDenies.ts)
-      read: {
-        "*": "allow",
-        ...GIT_NATIVE_READ_DENY_OPENCODE,
-        ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
-        // the git askpass scripts: each holds the port and live code that fetch the token
-        [`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]: "deny",
-      },
-      // `edit` is opencode's one write permission (edit, write, patch, multiedit), so
-      // the runner files ($GITHUB_ENV, $GITHUB_PATH) and state get the same denies
-      edit: {
-        "*": "allow",
-        ...GIT_NATIVE_WRITE_DENY_OPENCODE,
-        ...nativeFileDenyOpencode(liveEnv(), ctx.tmpdir),
-        ...engineOwnedEditDenyOpencode(ownedPaths),
-        [`${ctx.tmpdir}/${ASKPASS_DIR_PREFIX}*`]: "deny",
-      },
+      read: nativeReadRules,
+      edit: nativeEditRules,
     });
 
     const repoDir = process.cwd();

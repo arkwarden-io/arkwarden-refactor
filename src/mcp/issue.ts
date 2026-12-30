@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { assertLabelsAllowed } from "#app/mcp/labels";
+import { defangRemoteImages } from "#app/mcp/remoteImages";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { assertWritableMode } from "#app/mcp/writableMode";
@@ -51,7 +52,7 @@ export function IssueTool(ctx: GitHubWriteToolContext) {
         owner: ctx.repo.owner,
         repo: ctx.repo.name,
         title: redactSecrets(params.title),
-        body: redactSecrets(fixDoubleEscapedString(params.body)),
+        body: redactSecrets(defangRemoteImages(fixDoubleEscapedString(params.body))),
         labels,
       });
 

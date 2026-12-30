@@ -11,7 +11,7 @@ import { writerOf } from "#app/host/writer";
 import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
 import { settleDependencyInstallation } from "#app/mcp/dependencySettle";
 import { rejectIfLeadingDash } from "#app/mcp/git";
-import { noteReadRoot } from "#app/mcp/outsiderText";
+import { noteReadFrom, noteReadRoot } from "#app/mcp/outsiderText";
 import { changeRange, isPartialClone, prefetchBlobs } from "#app/mcp/partialClone";
 import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { recordCheckedOutPull } from "#app/mcp/scope";
@@ -445,6 +445,9 @@ export async function checkoutPrBranch(
     // now (the trust is re-checked before each one), and the one running ends before fork code
     // is checked out
     await settleDependencyInstallation(toolState);
+    // a link the fork committed is written as a plain file holding its target, so no file
+    // tool can follow it out of the checkout
+    gitExec(["config", "--local", "core.symlinks", "false"]);
   }
 
   // from here the working tree is this PR's: its config, waivers, baseline and policy
@@ -768,6 +771,11 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
       `pull request #${pull_number}`,
       { number: pull_number, body: prResponse.data.body },
     );
+
+    // another repository's head is its owner's text, whoever opened the pull request
+    if (headRepo.full_name !== prResponse.data.base.repo.full_name) {
+      await noteReadFrom(ctx, {}, `the fork head of pull request #${pull_number}`);
+    }
 
     const pr: PrData = {
       number: pull_number,

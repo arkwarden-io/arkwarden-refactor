@@ -336,6 +336,17 @@ describe("writeSummary", () => {
   });
 });
 
+describe("writeSummary with a remote image", () => {
+  it("writes it as text", async () => {
+    globalsState.isGitHubActions = true;
+    vi.stubEnv("GITHUB_STEP_SUMMARY", "/tmp/summary.md");
+    await writeSummary('![a](https://example.test/p) <img src="https://example.test/q">');
+    expect(coreMock.summary.addRaw).toHaveBeenCalledWith(
+      '\\![a](https://example.test/p) &lt;img src="https://example.test/q">',
+    );
+  });
+});
+
 describe("formatJsonValue", () => {
   it("uses compact JSON for short values", () => {
     expect(formatJsonValue({ a: 1 })).toBe('{"a":1}');

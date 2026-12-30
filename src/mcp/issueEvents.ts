@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
-import { fenceThirdParty, noteReadFrom } from "#app/mcp/outsiderText";
+import { fenceThirdParty, noteReadFrom, onceThreadAuthor } from "#app/mcp/outsiderText";
 import { execute, tool } from "#app/mcp/shared";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
@@ -34,6 +34,8 @@ export function GetIssueEventsTool(ctx: GitHubToolContext) {
         login?: string | undefined;
         type?: string | undefined;
         what: string;
+        /** the referrer is an issue or pull request of the run's own repository */
+        ours: boolean;
       }> = [];
 
       const parsedEvents = events.flatMap((event) => {
@@ -68,6 +70,7 @@ export function GetIssueEventsTool(ctx: GitHubToolContext) {
               title: string;
               html_url: string;
               user?: { login?: string; type?: string } | null;
+              repository?: { full_name?: string } | null;
             };
             const source = event.source as {
               type?: string;
@@ -79,6 +82,9 @@ export function GetIssueEventsTool(ctx: GitHubToolContext) {
                 login: r.user?.login,
                 type: r.user?.type,
                 what: `${what} #${r.number}'s title`,
+                ours:
+                  r.repository?.full_name?.toLowerCase() ===
+                  `${ctx.repo.owner}/${ctx.repo.name}`.toLowerCase(),
               });
               return {
                 number: r.number,
@@ -106,7 +112,20 @@ export function GetIssueEventsTool(ctx: GitHubToolContext) {
         return [baseEvent];
       });
 
-      for (const a of authors) await noteReadFrom(ctx, a, a.what);
+      // a bot's referrer in this repository can repeat the text of the issue it mentions, so it
+      // is judged by who opened that issue
+      const thread = onceThreadAuthor(async () => {
+        const { data } = await ctx.octokit.rest.issues.get({
+          owner: ctx.repo.owner,
+          repo: ctx.repo.name,
+          issue_number,
+        });
+        return { login: data.user?.login, type: data.user?.type };
+      });
+      for (const a of authors) {
+        // every repository has the same Actions and app bot logins, so elsewhere they say nothing
+        await noteReadFrom(ctx, a.ours ? a : {}, a.what, a.ours ? thread : undefined);
+      }
 
       return {
         issue_number,

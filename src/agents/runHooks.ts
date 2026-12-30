@@ -58,9 +58,10 @@ export interface BeforeToolEvent {
   /**
    * What the call is. `bash` and `websearch` are refused outright (only opencode
    * reports them: Claude's equivalents are denied by permission rules); `webfetch`
-   * is checked by host; `write` by the write policy; anything else is `tool`.
+   * is checked by host; `write` by the write policy; `read` (opencode's native file tools)
+   * by where its path really leads; anything else is `tool`.
    */
-  kind: "bash" | "webfetch" | "websearch" | "write" | "tool";
+  kind: "bash" | "webfetch" | "websearch" | "write" | "read" | "tool";
   /** The runtime's own tool name, as the agent used it (`Write`, `write`, `websearch`). */
   tool: string;
   /** The tool name without the runtime's prefix for ArkWarden's MCP tools. */
@@ -69,6 +70,8 @@ export interface BeforeToolEvent {
   isSubagent: boolean;
   /** `webfetch`: the URL the agent asked for. */
   url?: string | undefined;
+  /** `read`: every path the call names. */
+  readPaths?: readonly string[] | undefined;
   /** `write`: every path the call would write. Empty when none could be read. */
   writePaths: readonly string[];
   /** `write`: the call carries a patch whose target paths could not be parsed. */

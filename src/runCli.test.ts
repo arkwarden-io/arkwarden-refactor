@@ -20,6 +20,7 @@ vi.mock("node:fs", async (importOriginal) => {
     existsSync: vi.fn(() => true),
     mkdtempSync: vi.fn(() => "/tmp/arkwarden-bootstrap-xyz"),
     rmSync: vi.fn(),
+    writeFileSync: vi.fn(),
   };
 });
 
@@ -97,6 +98,7 @@ describe("runArkwardenCli – npx bootstrap path", () => {
     expect(command).toContain("npx");
     expect(args).toEqual([
       "--yes",
+      "--workspaces=false",
       `--package=${actionPackageJson.name}@${actionPackageJson.version}`,
       "arkwarden-refactor",
       "gha",

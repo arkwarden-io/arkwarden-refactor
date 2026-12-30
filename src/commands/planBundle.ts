@@ -134,7 +134,7 @@ export async function runPlanBundleCli(params: {
         "the tree changed while it was being planned, so the plan does not describe it",
       );
     }
-    const bundle = buildPlanBundle({ sha, fingerprint, roots });
+    const bundle = buildPlanBundle({ sha, fingerprint, roots, credentials: creds });
     mkdirSync(dirname(out), { recursive: true });
     const text = serializePlanBundle(bundle);
     writeFileSync(out, text);

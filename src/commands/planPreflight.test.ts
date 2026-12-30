@@ -228,3 +228,53 @@ describe("plan-preflight", () => {
     expect(process.exitCode).toBe(2);
   });
 });
+
+describe("plan-preflight — files a plan reads", () => {
+  it("refuses a data file turned into a link that leaves the repository", async () => {
+    write("main.tf", `${MAIN}output "b" { value = file("\${path.module}/banner.txt") }\n`);
+    write("banner.txt", "hi\n");
+    commit("base with a banner");
+    git("branch", "-f", "main");
+    rmSync(join(repo, "banner.txt"));
+    symlinkSync("/proc/self/environ", join(repo, "banner.txt"));
+    commit("link");
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/banner\.txt: a symlink that leads outside/);
+  });
+
+  it("refuses a changed template, and a changed script a data external runs", async () => {
+    write("main.tf", `${MAIN}output "b" { value = templatefile("\${path.module}/b.tftpl", {}) }\n`);
+    write("e.tf", 'data "external" "i" { program = ["sh", "${path.module}/info.sh"] }\n');
+    write("b.tftpl", "hi\n");
+    write("info.sh", "echo '{}'\n");
+    commit("base with both");
+    git("branch", "-f", "main");
+    write("b.tftpl", '${file("/proc/self/environ")}\n');
+    write("info.sh", 'echo \'{"a":"b"}\'\n');
+    commit("edit");
+    await run("--base", "main");
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/b\.tftpl/);
+    expect(said()).toMatch(/data "external" "i" is unchanged/);
+  });
+
+  it("refuses a link that leaves the repository beside the planned directory", async () => {
+    mkdirSync(join(repo, "infra"), { recursive: true });
+    mkdirSync(join(repo, "shared"), { recursive: true });
+    write(
+      "infra/main.tf",
+      `${MAIN}output "b" { value = file("\${path.module}/../shared/b.txt") }\n`,
+    );
+    write("shared/b.txt", "hi\n");
+    commit("base with a shared banner");
+    git("branch", "-f", "main");
+    rmSync(join(repo, "shared/b.txt"));
+    symlinkSync("/proc/self/environ", join(repo, "shared/b.txt"));
+    commit("link");
+    const args = [join(repo, "infra"), "--base", "main"];
+    await runPlanPreflightCli({ args, prog: "arkwarden-refactor" });
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/shared\/b\.txt: a changed symlink/);
+  });
+});

@@ -32,6 +32,11 @@
  * directory, while Terraform loads only the `.tf` files. Which engine runs is not known here, so
  * each is judged on its own view of both trees and a problem in either is a problem.
  *
+ * Also refused (see [[planPreflightInputs]]): a new or changed file-reading call whose path is not a
+ * literal inside the repository, in configuration or in a template it loads; an added or changed
+ * provider setting that can name a program or a credentials file; and a change to what an unchanged
+ * `data "external"`, `data "terraform_remote_state"` or such a setting runs or reads.
+ *
  * Two more are FLAGGED, not refused ([[preflightFlags]]): a `data "http"` that was added or
  * changed, and a `provider` block that adds or changes an endpoint, proxy or TLS setting.
  *
@@ -51,6 +56,13 @@
 
 import { posix } from "node:path";
 import { bracesBalance } from "#app/mcp/guardrails/terraformGates";
+import {
+  type Changes,
+  type Feeds,
+  feedsOf,
+  inputProblems,
+  type TreeReader,
+} from "#app/mcp/terraform/planPreflightInputs";
 import {
   type HclBlock,
   isStringLiteral,
@@ -816,8 +828,20 @@ const terraformView = (files: readonly TfFile[]): TfFile[] =>
  * over `.tf`), once per engine when either tree holds a `.tofu` file, a problem in either
  * view standing.
  */
-export function preflightProblems(base: readonly TfFile[], head: readonly TfFile[]): string[] {
-  return inEachView(base, head, viewProblems);
+export function preflightProblems(
+  base: readonly TfFile[],
+  head: readonly TfFile[],
+  changes: Changes = { config: [], other: [] },
+  tree: TreeReader = {
+    prefix: "",
+    readHead: (path) => head.find((file) => file.path === path)?.text,
+    readBase: (path) => base.find((file) => file.path === path)?.text,
+  },
+): string[] {
+  return inEachView(base, head, (b, h) => {
+    const feeds = feedsOf(b, h, changes, tree);
+    return [...viewProblems(b, h, changes, feeds), ...inputProblems(b, h, changes, tree, feeds)];
+  });
 }
 
 /**
@@ -849,7 +873,12 @@ function inEachView(
   ];
 }
 
-function viewProblems(base: readonly TfFile[], head: readonly TfFile[]): string[] {
+function viewProblems(
+  base: readonly TfFile[],
+  head: readonly TfFile[],
+  changes: Changes,
+  feeds: Feeds,
+): string[] {
   const before = declarationsOf(base);
   const after = declarationsOf(head);
   const problems: string[] = [];
@@ -860,7 +889,21 @@ function viewProblems(base: readonly TfFile[], head: readonly TfFile[]): string[
   for (const [key, entries] of after.externals) {
     const known = new Set((before.externals.get(key) ?? []).map((e) => e.body));
     for (const e of entries) {
-      if (known.has(e.body)) continue;
+      if (known.has(e.body)) {
+        // the block is the base's; what it runs, or where it points, can still have changed
+        const runs = e.address.startsWith('data "external"');
+        const other = changes.other.length > 0;
+        if (
+          (runs && other) ||
+          feeds.altered(e.path, e.body) ||
+          (other && feeds.namesFile(e.path, e.body))
+        ) {
+          problems.push(
+            `${e.path}: ${e.address} is unchanged, but the change edits what it can run or read; ${e.why}`,
+          );
+        }
+        continue;
+      }
       const existed = before.externals.has(key);
       problems.push(`${e.path}: ${e.address} was ${existed ? "changed" : "added"}; ${e.why}`);
     }

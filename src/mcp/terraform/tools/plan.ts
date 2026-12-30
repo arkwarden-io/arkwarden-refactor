@@ -22,6 +22,7 @@ import {
   workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { settledFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import {
   comparePlanStability,
   isPureMovePlan,
@@ -342,13 +343,23 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // one root at a time: each init writes its root's `.terraform`, and the
   // providers they download share the same plugin directories.
   const perRoot: { dir: string; outcome: RootPlanOutcome }[] = [];
+  // what the tree was before the first root read it: an edit made while terraform runs must not
+  // be recorded as planned
+  const before = { fingerprint: planTreeFingerprint(cwd), commit: cleanHeadCommit(cwd) };
+  const pairingBefore = workingTreeFingerprint(readWorkingTree(cwd));
   for (const r of roots) {
     perRoot.push({
       dir: r.relDir || ".",
       outcome: await runners.planOneRoot(r.absDir, creds, ctx.tmpdir, initUpgradeFor(ctx)),
     });
   }
-  return reportPlan(ctx, cwd, perRoot, "executed", cleanHeadCommit(cwd));
+  const commit = cleanHeadCommit(cwd);
+  return reportPlan(ctx, cwd, perRoot, {
+    source: "executed",
+    commit: commit === before.commit ? commit : undefined,
+    fingerprint: before.fingerprint,
+    pairing: pairingBefore,
+  });
 }
 
 /**
@@ -389,9 +400,15 @@ async function reportPlan(
   ctx: LocalToolContext,
   cwd: string,
   perRoot: { dir: string; outcome: RootPlanOutcome }[],
-  source: "executed" | "bundle",
-  commit: string | undefined,
+  /** `fingerprint` and `pairing` are of the tree as it was BEFORE the plan read it. */
+  planned: {
+    source: "executed" | "bundle";
+    commit: string | undefined;
+    fingerprint: string;
+    pairing: string;
+  },
 ) {
+  const { source, commit } = planned;
   const ran = perRoot.filter((p) => p.outcome.ran);
   if (ran.length === 0) {
     // every root skipped — surface the first reason (e.g. not installed / init failed).
@@ -451,10 +468,13 @@ async function reportPlan(
   // for pairing, because the refactor proof gate needs it for a plan that was
   // never paired at all — the agent edits after planning, and a verdict about an
   // earlier tree is not a verdict about the one being pushed.
-  const planFingerprint = workingTreeFingerprint(readWorkingTree(cwd));
+  const planFingerprint = settledFingerprint(
+    planned.pairing,
+    workingTreeFingerprint(readWorkingTree(cwd)),
+  );
   // wider than the pairing's fingerprint below: it also covers `.tofu` and
   // variable files, which the plan read too
-  session.lastPlanFingerprint = planTreeFingerprint(cwd);
+  session.lastPlanFingerprint = settledFingerprint(planned.fingerprint, planTreeFingerprint(cwd));
   // a new plan is not the one that was reviewed: the reviewed-plan claim must be recorded again for it
   session.refactorReviewedPlanFingerprint = undefined;
   // which roots this plan covered, so the push-time destroy gate reads the git
@@ -638,7 +658,12 @@ async function runPlanFromBundle(ctx: LocalToolContext) {
       perRoot.push({ dir, outcome: { ran: false, skipReason: "not covered by the plan bundle" } });
     }
   }
-  return reportPlan(ctx, cwd, perRoot, "bundle", bundle.sha);
+  return reportPlan(ctx, cwd, perRoot, {
+    source: "bundle",
+    commit: bundle.sha,
+    fingerprint: bundle.fingerprint,
+    pairing: workingTreeFingerprint(readWorkingTree(cwd)),
+  });
 }
 
 /** where the agent can write: a bundle found there could have been written by the agent itself. */
