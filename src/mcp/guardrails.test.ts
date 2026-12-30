@@ -22,7 +22,14 @@ const spawnSyncMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@arkwarden/sandbox/shell")>();
-  return { ...actual, $: shellMock };
+  // the mocks list names one per line; `-z` git ends each with a NUL instead
+  const $ = (...call: [string, string[], ...unknown[]]) => {
+    const out = shellMock(...call);
+    return call[1].includes("-z") && call[1].includes("--name-only") && typeof out === "string"
+      ? out.replaceAll("\n", "\0")
+      : out;
+  };
+  return { ...actual, $ };
 });
 
 vi.mock("node:child_process", async (importOriginal) => {
@@ -3028,6 +3035,7 @@ function gitStub(out: { diffNames?: string; diff?: string; failRevParse?: boolea
       return "base-sha";
     }
     if (args.includes("--name-only")) return out.diffNames ?? "";
+    if (args[0] === "rev-list") return "";
     if (args[0] === "diff") return out.diff ?? "";
     throw new Error(`unexpected git args: ${args.join(" ")}`);
   });
@@ -3821,7 +3829,16 @@ describe("dialect guardrail (never introduce a binary the repo shows no sign of 
     expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
     expect(shellMock).toHaveBeenCalledWith(
       "git",
-      ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "basesha", "HEAD"],
+      [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        "basesha",
+        "HEAD",
+      ],
       expect.anything(),
     );
   });
@@ -3981,7 +3998,16 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     // old path no longer holds.
     expect(shellMock).toHaveBeenCalledWith(
       "git",
-      ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "base-sha", "HEAD"],
+      [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        "base-sha",
+        "HEAD",
+      ],
       // paths come back unquoted, so a non-ASCII one still matches the allow-list
       {
         log: false,
@@ -4011,8 +4037,8 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     });
   });
 
-  it("trims whitespace-padded filenames from git output before matching", () => {
-    gitStub({ diffNames: "  main.tf  \n\n  modules/net/vpc.tf\n" });
+  it("skips the empty entries of git's output before matching", () => {
+    gitStub({ diffNames: "main.tf\n\nmodules/net/vpc.tf\n" });
     expect(() => enforceRemediationPaths(gitCtx({}))).not.toThrow();
   });
 });
