@@ -617,3 +617,59 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(scanSessionOf(ctx.toolState as ToolState).gateDelta).toBeUndefined();
   });
 });
+
+describe("what a pull request review scans and records", () => {
+  async function reviewOf(
+    base: Record<string, string>,
+    changed = "extra.tofu.json",
+    scanners = fakeScanners([]),
+    baseOverride?: string,
+  ) {
+    const dir = makeDir(base);
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        cwd: dir,
+        encoding: "utf-8",
+      }).trim();
+    const commit = () => {
+      git("add", "-A");
+      git("commit", "-qm", "c");
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q");
+    const baseSha = commit();
+    mkdirSync(dirname(join(dir, changed)), { recursive: true });
+    writeFileSync(join(dir, changed), "{}\n");
+    const headSha = commit();
+    const ctx = makeCtx(dir);
+    await captureGateScan(ctx, scanners, { baseSha: baseOverride ?? baseSha, headSha });
+    return scanSessionOf(ctx.toolState);
+  }
+
+  it("scans the whole tree when the change reaches no root module", async () => {
+    const scanners = fakeScanners([]);
+    await reviewOf({ "main.tf": TF }, "src/app.go", scanners);
+    const scopes = (scanners.runScannersCached.mock.calls as unknown[][]).map(
+      (call) => (call[1] as { scope?: string[] }).scope,
+    );
+    expect(scopes.length).toBeGreaterThan(0);
+    expect(scopes.every((scope) => scope === undefined)).toBe(true);
+  });
+
+  it("records a gap when git cannot list the changed files", async () => {
+    const tree = { "main.tf": TF, "extra.tofu.json": "{}\n" };
+    const session = await reviewOf(tree, "a.json", fakeScanners([]), "0".repeat(40));
+    expect(session.gateCoverage?.gaps.join("\n")).toContain("cannot be ruled out");
+  });
+
+  it("a .tofu.json change is a coverage gap, so the gate cannot pass", async () => {
+    const session = await reviewOf({ "main.tf": TF });
+    expect(session.gateCoverage?.gaps.join("\n")).toContain(".tofu.json");
+  });
+
+  it("a .tofu.json change is inconclusive when nothing else could be scanned", async () => {
+    const session = await reviewOf({ "README.md": "a\n" });
+    expect(session.gateInconclusive?.join("\n")).toContain(".tofu.json");
+    expect(session.gateConcerns).toBeUndefined();
+  });
+});
