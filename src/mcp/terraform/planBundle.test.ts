@@ -180,3 +180,51 @@ describe("bundleRootFacts", () => {
     expect(facts.pairs.moves).toEqual([]);
   });
 });
+
+describe("buildPlanBundle — the job's credentials", () => {
+  const SECRET_VALUE = "dummy-marker-secret-value";
+  const build = (value: string) => () =>
+    buildPlanBundle({
+      sha: SHA,
+      fingerprint: FINGERPRINT,
+      credentials: { AWS_SECRET_ACCESS_KEY: SECRET_VALUE, AWS_REGION: "eu-west-2" },
+      roots: [
+        {
+          dir: ".",
+          stable: true,
+          showJson: JSON.stringify({
+            format_version: "1.2",
+            planned_values: { outputs: { d: { sensitive: false, value } } },
+          }),
+        },
+      ],
+    });
+
+  it("refuses a plan holding a credential, plain or in base64, without quoting it", () => {
+    const environ = `PATH=/bin\0AWS_SECRET_ACCESS_KEY=${SECRET_VALUE}\0`;
+    for (const value of [environ, Buffer.from(environ).toString("base64")]) {
+      expect(build(value)).toThrow(/AWS_SECRET_ACCESS_KEY/);
+      expect(build(value)).not.toThrow(new RegExp(SECRET_VALUE));
+    }
+  });
+
+  it("accepts the name and ARN of a secret, which are not the secret", () => {
+    for (const name of ["TF_VAR_db_secret_name", "TF_VAR_db_secret_arn", "TF_VAR_secret_id"]) {
+      const credentials = { [name]: SECRET_VALUE };
+      const roots = [
+        {
+          dir: ".",
+          stable: true,
+          showJson: JSON.stringify({ format_version: "1.2", variables: { a: SECRET_VALUE } }),
+        },
+      ];
+      expect(() =>
+        buildPlanBundle({ sha: SHA, fingerprint: FINGERPRINT, credentials, roots }),
+      ).not.toThrow();
+    }
+  });
+
+  it("accepts a plan holding only settings that are not secrets", () => {
+    expect(build("eu-west-2")).not.toThrow();
+  });
+});

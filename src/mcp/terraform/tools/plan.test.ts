@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildPlanBundle, serializePlanBundle } from "#app/mcp/terraform/planBundle";
 import { collectCloudCredentials, runPlan, runPlanForRun } from "#app/mcp/terraform/tools/plan";
-import { planTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
+import { isUnfingerprintable, planTreeFingerprint } from "#app/mcp/terraform/treeFingerprint";
 import { applyLocalTreeTrust, markTreeUntrusted, resetTreeTrust } from "#app/scan/index";
 
 vi.mock("#app/utils/cli", () => ({
@@ -474,6 +474,28 @@ describe("terraform_plan in an Action run: it never runs terraform, it reads a b
     process.env.ARKWARDEN_PLAN_BUNDLE_PATH = join(dir, "gone.json");
     await runPlanForRun(ctx(), runners);
     expect(session()?.lastPlanFingerprint).toBe(before);
+  });
+
+  it("does not record a tree edited while terraform was running as planned", async () => {
+    await runPlan(ctx(), {
+      hasCloudCredentials: () => true,
+      planOneRoot: vi.fn(async () => {
+        writeFileSync(join(dir, "main.tf"), "# removed\n");
+        const summary = {
+          add: 0,
+          change: 0,
+          destroy: 0,
+          changed: [],
+          destructive: [],
+          hasDestroyOrReplace: false,
+          moved: [],
+        };
+        return { ran: true, summary, stable: true };
+      }),
+    });
+    expect(session()?.lastPlanFingerprint).not.toBe(planTreeFingerprint(dir));
+    expect(isUnfingerprintable(session()?.lastPlanFingerprint)).toBe(true);
+    expect(session()?.lastPlanCommit).toBeUndefined();
   });
 
   it("is where a local --trust-tree session still executes terraform", async () => {

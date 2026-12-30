@@ -224,7 +224,9 @@ running one. The plan is taken in an **approved credentials job** on the exact h
 the agent opened (the Action's `pull-requests` output; never a branch name), behind a GitHub environment with
 required reviewers. `plan-preflight` first refuses a change that adds or changes a `data "external"` or `data "terraform_remote_state"`, or adds a provider source or a
 module source, or that adds, removes or changes the `backend`, `cloud` or `encryption` block or a backend-config file
-(state must not move to somewhere the author chose); it reads HCL and `.tf.json`, and only the files Terraform and OpenTofu load (not `.x`, `x~` or `#x#`; a `.tofu` file stands in for its `.tf` twin).
+(state must not move to somewhere the author chose). It also refuses new file reads from outside the repository, new
+provider settings that name a program or a credentials file, and changes to what an existing `data "external"` runs
+(the [security model](docs/security-model.md) has the full list). It reads HCL and `.tf.json`, and only the files Terraform and OpenTofu load (not `.x`, `x~` or `#x#`; a `.tofu` file stands in for its `.tf` twin).
 `plan-bundle` then plans every root and uploads one redacted bundle, and a verdict job with no cloud role and no
 model (`plan-verdict`) judges it by rule and posts the result. **Pull requests in guarded modes stay drafts until
 that verdict passes.** [`examples/remediate-advanced.yml`](examples/remediate-advanced.yml) is the whole shape; the

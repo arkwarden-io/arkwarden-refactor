@@ -18,8 +18,10 @@
  * cannot enter a job through this door whatever wrote the file.
  */
 
+import { readFileSync } from "node:fs";
 import { redactPlanJson } from "@arkwarden/core/planRedact";
 import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
+import { jsonStrings } from "#app/mcp/terraform/planPreflightInputs";
 import { isUnfingerprintable } from "#app/mcp/terraform/treeFingerprint";
 import { type PlanSummary, parseTerraformPlanFile, summaryFromPlanFile } from "#app/scan/index";
 
@@ -51,6 +53,53 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/** names whose values are secrets; the rest (regions, ids, file paths) may appear in a plan. */
+const SECRET_NAME =
+  /SECRET|TOKEN|PASSWORD|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS|CLIENT_CERTIFICATE$|CLIENT_KEY$|KEYFILE_JSON$/i;
+/** variables that name a file holding a credential. */
+const SECRET_FILE_NAME = /(?:TOKEN_FILE|TOKEN_FILE_PATH|APPLICATION_CREDENTIALS)$/;
+/** a secret's name or ARN says where it is kept, not what it is. */
+const POINTER_NAME = /_(FILE|PATH|URL|NAME|ARN)$|^TF_VAR_.*_ID$/i;
+/** below this a value is too common to mean anything. */
+const MIN_SECRET_LENGTH = 8;
+
+function jobSecrets(env: Record<string, string>): [name: string, value: string][] {
+  const out: [string, string][] = [];
+  for (const [name, value] of Object.entries(env)) {
+    if (SECRET_FILE_NAME.test(name)) {
+      try {
+        const text = readFileSync(value, "utf8").trim();
+        out.push([name, text]);
+        const key = (JSON.parse(text) as { private_key?: unknown }).private_key;
+        if (typeof key === "string") out.push([name, key.trim()]);
+      } catch {
+        // no such file, or not JSON: the whole text is what is looked for
+      }
+    } else if (SECRET_NAME.test(name) && !POINTER_NAME.test(name)) {
+      out.push([name, value]);
+    }
+  }
+  return out.filter(([, value]) => value.length >= MIN_SECRET_LENGTH);
+}
+
+/**
+ * The name of the first secret found in any string of `doc`, as it is or in base64.
+ * A backstop only: other encodings pass it, so the preflight is still needed.
+ */
+function leakedSecret(doc: unknown, secrets: [string, string][]): string | undefined {
+  if (secrets.length === 0) return undefined;
+  for (const text of jsonStrings(doc)) {
+    const decoded = /^[A-Za-z0-9+/_-]{8,}={0,2}$/.test(text)
+      ? Buffer.from(text, "base64").toString("utf8")
+      : "";
+    for (const [name, value] of secrets) {
+      const encoded = Buffer.from(value, "utf8").toString("base64").replace(/=+$/, "");
+      if (text.includes(value) || text.includes(encoded) || decoded.includes(value)) return name;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Build the bundle from the raw `terraform show -json` text of each root, redacting
  * each as it goes. Throws when a document is not a plan or there is nothing to
@@ -59,6 +108,8 @@ function isObj(v: unknown): v is Record<string, unknown> {
 export function buildPlanBundle(input: {
   sha: string;
   fingerprint: string;
+  /** the variables Terraform was given; a plan holding one of their secrets is refused. */
+  credentials?: Record<string, string> | undefined;
   roots: {
     dir: string;
     stable: boolean;
@@ -68,11 +119,18 @@ export function buildPlanBundle(input: {
 }): PlanBundle {
   if (input.roots.length === 0)
     throw new Error("no roots were planned, so there is nothing to bundle");
+  const secrets = jobSecrets(input.credentials ?? {});
   const roots = input.roots.map((r): PlanBundleRoot => {
     // redactPlanJson throws on a document that is not valid JSON or not an object
     const plan = JSON.parse(redactPlanJson(r.showJson)) as Record<string, unknown>;
     if (typeof plan.format_version !== "string" || plan.format_version === "") {
       throw new Error(`root ${r.dir}: the document is not a Terraform plan (no format_version)`);
+    }
+    const leaked = leakedSecret([plan, r.stabilityReason ?? ""], secrets);
+    if (leaked !== undefined) {
+      throw new Error(
+        `root ${r.dir}: the plan holds the value of ${leaked}, a credential of this job, so no bundle is written`,
+      );
     }
     return {
       dir: r.dir,
