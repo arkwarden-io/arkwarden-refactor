@@ -18,16 +18,6 @@ rules:
     ignore:
       - cla.yml
 
-  # contributor-assistant/github-action was archived upstream. This is a real
-  # supply-chain finding, consciously accepted for now rather than fixed: we run
-  # it SHA-pinned at v2.6.1, it holds no secret beyond the scoped GITHUB_TOKEN,
-  # and no maintained drop-in replacement has been picked yet. Being archived, it
-  # will never receive a security fix — so this suppression is a standing TODO to
-  # migrate the CLA check, not a verdict that the finding is wrong.
-  archived-uses:
-    ignore:
-      - cla.yml
-
   # Every action, first-party or not, must be pinned to a full commit SHA. The
   # dogfood workflow (arkwarden.yml) runs the checked-out Action as `uses: ./`,
   # which is a local path and needs no pin.

@@ -59,9 +59,9 @@ expected to provide support for Your Contributions.
 
 ## How to sign
 
-Signing is automated by the **CLA Assistant** workflow
+Signing is automated by the **CLA** workflow
 ([`.github/workflows/cla.yml`](.github/workflows/cla.yml)). When you open a pull
-request, the `CLA Assistant` status check goes red and the bot comments asking
+request, the `CLA` status check goes red and the bot comments asking
 you to sign. Sign **once** (covering all future PRs) by posting this exact
 comment on the PR:
 
