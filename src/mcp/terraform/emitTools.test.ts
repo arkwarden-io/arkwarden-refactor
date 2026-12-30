@@ -512,6 +512,22 @@ describe("emit tools never write through a link planted in the workspace", () =>
     expect(readFileSync(victim, "utf8")).toBe("keep me");
   });
 
+  it("terraform_emit_sarif does not quote a repeated literal that may be a password", async () => {
+    const cwd = workspace();
+    const marker = "Marker2026Value";
+    const hcl = ["a", "b", "c"]
+      .map((n) => `resource "aws_db_instance" "${n}" {\n  password = "${marker}"\n}\n`)
+      .join("");
+    writeFileSync(join(cwd, "main.tf"), hcl);
+    const tool = TerraformEmitSarifTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+
+    await tool.execute({});
+
+    const sarif = readFileSync(join(cwd, SARIF_FILE), "utf8");
+    expect(sarif).toContain("repeated-literal");
+    expect(sarif).not.toContain(marker);
+  });
+
   it("terraform_emit_sarif creates nothing through a dangling link, and still writes a plain path", async () => {
     const cwd = workspace();
     const victim = join(cwd, "not-yet.txt");

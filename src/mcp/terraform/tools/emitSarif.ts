@@ -5,6 +5,7 @@ import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwdKeepingName } from "#app/mcp/pathWithinCwd";
 import { execute, skipResult, tool, toolOk } from "#app/mcp/shared";
+import { concernsForEgress } from "#app/mcp/terraform/egressRedaction";
 import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
@@ -52,7 +53,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
         () => suppliedPlanFor(ctx),
       );
       const suppressedCount = suppressed.length;
-      const report = buildSarifReport(concerns, {
+      const report = buildSarifReport(concernsForEgress(concerns), {
         lineageOf: lineageResolver(repoFileReader(cwd)),
         resolved: loadResolvedLedger(cwd),
       });

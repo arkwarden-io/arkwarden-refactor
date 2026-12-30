@@ -12,9 +12,13 @@ import { judgedCommit } from "#app/mcp/terraform/judgedCommit";
 import { type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
 import {
+  changedTerraformFiles,
   type GateScanContext,
   type GateScanResult,
   type PullRequestRunContext,
+  run,
+  runScanners,
+  runScannersCached,
   type ScanScanners,
   scanGate,
 } from "#app/scan/index";
@@ -56,6 +60,60 @@ function seedGateScan(
 }
 
 /**
+ * The pinned scan package does not judge `.tofu.json`: a pull request that changes one is Not
+ * verified, never a pass, and so is one that left the scan nothing to read in a tree holding one.
+ * `scanned` is false when the scan found nothing it could read.
+ */
+function recordUnjudgedFiles(
+  ctx: Pick<LocalToolContext, "payload" | "toolState">,
+  baseSha: string,
+  scanned: boolean,
+): void {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  const diff = run("git", ["diff", "--no-renames", "--name-only", "-z", `${baseSha}...HEAD`], cwd);
+  const listed = diff.status === 0;
+  const count = diff.stdout
+    .split("\0")
+    .filter((f) => f.toLowerCase().endsWith(".tofu.json")).length;
+  if (listed && count === 0 && scanned) return;
+  // with no changed one to name, only a tree that holds the form is in doubt
+  if (!listed || count === 0) {
+    const tracked = run("git", ["ls-files", "--", ":(top)*.tofu.json"], cwd);
+    if (tracked.status === 0 && !tracked.stdout.trim()) return;
+  }
+  const gap = !listed
+    ? "git could not list the changed files, so a changed .tofu.json file cannot be ruled out"
+    : count > 0
+      ? `${count} changed .tofu.json file(s) are not judged by the scanners`
+      : "the scanners do not judge .tofu.json files and found nothing else to read";
+  const session = scanSessionOf(ctx.toolState);
+  if (!scanned) {
+    session.gateInconclusive = [gap];
+    return;
+  }
+  const coverage = session.gateCoverage ?? { gaps: [] };
+  session.gateCoverage = {
+    gaps: [...coverage.gaps, gap],
+    counted: [...(coverage.counted ?? coverage.gaps), gap],
+  };
+}
+
+/**
+ * A review scans the roots its changes reach. A change that reaches none (a data file read by a
+ * computed name, or application code beside a root) would scan nothing, which `terraform validate`
+ * reports as a gap: the whole tree is scanned instead.
+ */
+function wholeTreeWhenUnreached(scanners: ScanScanners): ScanScanners {
+  const widen = <T extends { scope?: string[] | undefined } | undefined>(options: T): T =>
+    options?.scope?.length === 0 ? { ...options, scope: undefined } : options;
+  return {
+    changedTerraformFiles: scanners.changedTerraformFiles,
+    runScanners: (cwd, options) => scanners.runScanners(cwd, widen(options)),
+    runScannersCached: (cwd, options) => scanners.runScannersCached(cwd, widen(options)),
+  };
+}
+
+/**
  * Run the findings gate's scan and record it on the session. A failure leaves
  * `gateConcerns` unset and marks the gate inconclusive (`gateInconclusive`) —
  * never a pass — and does not stop the run.
@@ -65,7 +123,7 @@ function seedGateScan(
  */
 export async function captureGateScan(
   ctx: LocalToolContext,
-  scanners?: ScanScanners,
+  scanners: ScanScanners = { runScannersCached, runScanners, changedTerraformFiles },
   review?: Pick<PullRequestRunContext, "baseSha" | "headSha">,
 ): Promise<void> {
   // read before the scan: its `terraform init` may write to the tree
@@ -73,7 +131,12 @@ export async function captureGateScan(
     ctx.payload.cwd ?? process.cwd(),
     review?.headSha ?? ctx.payload.pullRequest?.headSha,
   );
-  const result = await scanGate(gateScanContext(ctx), scanners, review);
+  const result = await scanGate(
+    gateScanContext(ctx),
+    review ? wholeTreeWhenUnreached(scanners) : scanners,
+    review,
+  );
   seedGateScan(ctx.toolState, result);
+  if (review) recordUnjudgedFiles(ctx, review.baseSha, result !== undefined);
   if (result && headSha) scanSessionOf(ctx.toolState).gateHeadSha = headSha;
 }

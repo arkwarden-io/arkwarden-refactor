@@ -121,6 +121,47 @@ function maskCredentialHeredocs(text: string): string {
   return out + text.slice(from);
 }
 
+const NAME_ASSIGNMENT = /(?<![\w-])name["']?\s*[=:]\s*["']([^"'\n]*)["']/gi;
+const SIBLING_VALUE = /((?<![\w-])value["']?\s*[=:]\s*)(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')/gi;
+
+/** a quoted string, skipped whole, or a brace that opens or closes a block */
+const BLOCK_TOKEN = /"(?:[^"\\\n]|\\.)*"|[{}]/g;
+
+/** Some `name` in `text` is a credential's, so a `value` beside it may be the credential. */
+function namesCredential(text: string): boolean {
+  return [...text.matchAll(NAME_ASSIGNMENT)].some((m) => CREDENTIAL_NAME.test(m[1] ?? ""));
+}
+
+/**
+ * `text` with `value` replaced by "***" in each block whose own `name` is a credential's. A
+ * block's own text leaves out the blocks nested in it; a snippet with no braces is one block.
+ */
+function maskSiblingValues(text: string): string {
+  const parts: string[] = [];
+  const blocks: number[][] = [];
+  const open: number[][] = [[]];
+  let from = 0;
+  const cut = (end: number) => {
+    (open.at(-1) as number[]).push(parts.push(text.slice(from, end)) - 1);
+    from = end;
+  };
+  for (const m of text.matchAll(BLOCK_TOKEN)) {
+    if (m[0] === "{") {
+      cut(m.index + 1);
+      open.push([]);
+    } else if (m[0] === "}" && open.length > 1) {
+      cut(m.index);
+      blocks.push(open.pop() as number[]);
+    }
+  }
+  cut(text.length);
+  for (const own of [...blocks, ...open]) {
+    if (!namesCredential(own.map((i) => parts[i]).join("\n"))) continue;
+    for (const i of own) parts[i] = (parts[i] as string).replace(SIBLING_VALUE, '$1"***"');
+  }
+  return parts.join("");
+}
+
 /**
  * `text` with the value of every credential-named assignment replaced by "***":
  * quoted literals (at any depth: inside `jsonencode(...)`, `environment` maps),
@@ -130,12 +171,34 @@ function maskCredentialHeredocs(text: string): string {
 function maskCredentialAssignments(text: string): string {
   const unheredoced = maskCredentialHeredocs(text);
   const quoted = maskValues(unheredoced, QUOTED_ASSIGNMENT_HEAD, QUOTED_VALUE, '"***"');
-  return maskValues(quoted, SHELL_ASSIGNMENT_HEAD, SHELL_VALUE, "***");
+  // `name = "DB_PASSWORD"` with its value on the sibling `value` line
+  return maskValues(maskSiblingValues(quoted), SHELL_ASSIGNMENT_HEAD, SHELL_VALUE, "***");
 }
 
 /** `text` with secret-shaped substrings masked; null/undefined stay as they are. */
 export function redactEgress<T extends string | null | undefined>(text: T): T {
   return (typeof text === "string" ? redactSecrets(text) : text) as T;
+}
+
+/**
+ * The native repeated-literal rule quotes the repeated string, which can be a password that has
+ * no shape to match.
+ */
+const isRepeatedLiteral = (c: Pick<Concern, "rule_id">) =>
+  String(c.rule_id).endsWith(":repeated-literal");
+
+/** A finding's evidence as it may leave the run. */
+export function evidenceForEgress(c: Pick<Concern, "rule_id" | "evidence">): string {
+  if (!isRepeatedLiteral(c)) return redactEgress(c.evidence);
+  const masked = c.evidence.replace(/`"[\s\S]*"` is written/, '`"***"` is written');
+  // a wording this does not know is not sent
+  return masked === c.evidence ? "a string literal is repeated" : redactEgress(masked);
+}
+
+/** Findings as they may be written to an artefact that leaves the run (SARIF). */
+export function concernsForEgress(concerns: Concern[]): Concern[] {
+  // the SARIF builder masks secret shapes itself; only a quoted literal has none
+  return concerns.map((c) => (isRepeatedLiteral(c) ? { ...c, evidence: evidenceForEgress(c) } : c));
 }
 
 /**
@@ -175,7 +238,7 @@ function spellsSecret(masked: string): boolean {
 export function snippetForEgress(
   c: Pick<Concern, "source" | "rule_id" | "code_snippet">,
 ): string | null | undefined {
-  if (isSecretFinding(c)) return null;
+  if (isSecretFinding(c) || isRepeatedLiteral(c)) return null;
   const snippet = c.code_snippet;
   if (typeof snippet !== "string") return snippet;
   const masked = maskCredentialAssignments(snippet);

@@ -68,20 +68,20 @@ describe("classifyReviewEntry", () => {
 
   it("skips a diff with no Terraform, fork or not", () => {
     const docs = () => ["README.md", "docs/a.md"];
-    expect(classifyReviewEntry(payload({}), docs)).toMatchObject({
+    const unread = () => false;
+    expect(classifyReviewEntry(payload({}), docs, unread)).toMatchObject({
       kind: "skip",
       reason: expect.stringContaining("no Terraform"),
     });
-    expect(classifyReviewEntry(payload({ fork: true }), docs).kind).toBe("skip");
+    expect(classifyReviewEntry(payload({ fork: true }), docs, unread).kind).toBe("skip");
   });
 
   it("does not skip a change to scanner settings", () => {
     for (const file of [".checkov.yaml", "infra/.trivyignore", ".tflint.hcl", ".arkwarden.yml"]) {
       expect(classifyReviewEntry(payload({}), () => [file]).kind).toBe("review");
     }
-    expect(classifyReviewEntry(payload({}), () => [".github/workflows/trivy.yml"]).kind).toBe(
-      "skip",
-    );
+    const workflow = () => [".github/workflows/trivy.yml"];
+    expect(classifyReviewEntry(payload({}), workflow, () => false).kind).toBe("skip");
   });
 
   it("never reads an unknown diff as 'no Terraform'", () => {
@@ -199,7 +199,11 @@ describe("runReviewWithoutAgent", () => {
   });
 
   it("a PR with no Terraform tells the gate it passes; a draft does not", async () => {
-    const docs = classifyReviewEntry(payload({}), () => ["README.md"]);
+    const docs = classifyReviewEntry(
+      payload({}),
+      () => ["README.md"],
+      () => false,
+    );
     expect(docs).toMatchObject({ kind: "skip", noTerraform: true });
     if (docs.kind !== "skip") throw new Error("expected a skip");
     await runReviewWithoutAgent(docs, input());
@@ -332,5 +336,28 @@ describe("findReviewOfHead", () => {
         review({ user: { login: "dev", type: "User" } }),
       ]),
     ).toBeUndefined();
+  });
+});
+
+describe("a pull request that changes no .tf file", () => {
+  const decide = (changed: string[], mayRead: boolean, over = {}) =>
+    classifyReviewEntry(
+      payload(over),
+      () => changed,
+      () => mayRead,
+    );
+
+  it("never calls a .tofu.json change one with no Terraform", () => {
+    expect(decide(["extra.tofu.json"], false).kind).toBe("review");
+  });
+
+  it("scans rather than passes when the configuration may read a changed file", () => {
+    const entry = decide(["policy.json"], true);
+    expect(entry).toMatchObject({ kind: "scan-only", withoutModel: expect.any(String) });
+    expect(decide(["policy.json"], true, { fork: true })).not.toHaveProperty("withoutModel");
+  });
+
+  it("still skips when it may not", () => {
+    expect(decide(["app/main.go"], false)).toMatchObject({ kind: "skip", noTerraform: true });
   });
 });

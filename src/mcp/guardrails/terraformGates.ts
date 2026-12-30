@@ -35,7 +35,6 @@ import {
   type GuardrailContext,
   isGuardedMode,
   MODERNIZE_DEPRECATED_MODE,
-  PLAIN_PATHS_CONFIG,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
   REMEDIATE_AND_REFACTOR_MODE,
@@ -124,12 +123,11 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
   // path — and every dialect marker the file already carried reads as one this
   // run introduced. The old path is what proves the repo already used that
   // dialect, so it must be in the diff.
-  const names = gitExec(["diff", "--no-renames", "--name-only", base, "HEAD"], {
+  // `-z`: names come back as stored, never quoted or escaped
+  const names = gitExec(["diff", "--no-renames", "--name-only", "-z", base, "HEAD"], {
     log: false,
-    config: PLAIN_PATHS_CONFIG,
   })
-    .split("\n")
-    .map((l) => l.trim().replace(/\\/g, "/"))
+    .split("\0")
     .filter((l) => l.endsWith(".tf") || l.endsWith(".tofu"));
   if (names.length === 0) return;
 

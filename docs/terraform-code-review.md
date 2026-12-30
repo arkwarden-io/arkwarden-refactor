@@ -130,9 +130,9 @@ in branch protection. Only `pass` passes: `fail` and `inconclusive` both fail th
 pull request Terraform cannot run, so the gate is always `inconclusive` and the step fails with
 "not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override.". A
 required check therefore never goes green on a PR that was not checked. The workflow has no `paths:` filter on purpose. A required check that never
-runs holds a PR forever, so a PR that changes no Terraform and no scanner setting is skipped in
-seconds and passes. With betterleaks enabled it still gets the [secret scan](#secrets), and a secret
-fails it.
+runs holds a PR forever, so a PR that changes no scanner setting and nothing the configuration reads
+is skipped in seconds and passes. With betterleaks enabled it still gets the [secret scan](#secrets),
+and a secret fails it.
 
 When the gate could not check everything, the review says **Not verified**, not passed. That
 blocks in the workflow ArkWarden Cloud hands out, which sets `block_on_inconclusive: 'true'`. The
@@ -255,7 +255,9 @@ the whole review.
 | --- | --- |
 | Draft | Skipped until marked ready for review. |
 | From a fork | Its token is read-only and its secrets are withheld. The scan delta is published as annotations and a job summary, with no model call. They name the findings the pull request introduced; `details: counts` counts them instead. |
-| Changes no Terraform and no scanner setting | Skipped. The gate reports `pass` and `findings-new-count` is `0`. With `betterleaks` enabled, the [secret scan](#secrets) runs first, with no model call, and decides the gate. |
+| Changes no Terraform, no scanner setting and nothing the configuration may read | Skipped. The gate reports `pass` and `findings-new-count` is `0`. With `betterleaks` enabled, the [secret scan](#secrets) runs first, with no model call, and decides the gate. |
+| Changes no Terraform, but a file in or under a directory that holds Terraform (other than Markdown, `LICENSE` or `NOTICE`), or a file the configuration names | Scanned without a model. The gate reports what the scan found. A change that reaches no root module has the whole tree scanned, so findings that were there before do not count against it. |
+| Changes a `.tofu.json` file | The scanners do not judge that form yet, so a gate that would pass is `inconclusive`. It is also `inconclusive` when the tree holds such a file and the scan finds nothing else to read. |
 
 ## Permissions
 

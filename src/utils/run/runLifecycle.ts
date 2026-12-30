@@ -38,6 +38,7 @@ import { prRefusalSummary } from "#app/mcp/guardrails/prRefusal";
 import { shellNetworkSummary } from "#app/mcp/networkSummary";
 import type { ToolContext } from "#app/mcp/server";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
+import { concernsForEgress } from "#app/mcp/terraform/egressRedaction";
 import { POLICY_GATE_UNEVALUATED, type PolicyGateResult } from "#app/mcp/terraform/policyGate";
 import { gateNotVerified, type ScanSession, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { buildSarifReport, type Concern, evaluateGate, lineageKeyOf } from "#app/scan/index";
@@ -517,7 +518,7 @@ async function emitFindingsOutputs(
     if (session.emittedSarifPath && resolve(session.emittedSarifPath) === resolve(sarifPath)) {
       log.info(`» findings output: replacing the agent-emitted ${SARIF_FILE} with the gate's`);
     }
-    const report = buildSarifReport(concerns, {
+    const report = buildSarifReport(concernsForEgress(concerns), {
       ...(lineage ? { lineageOf } : {}),
       ...(session.gateResolved ? { resolved: session.gateResolved } : {}),
     });

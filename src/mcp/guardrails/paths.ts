@@ -337,14 +337,13 @@ export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   // staging/main.tf` never mentions `prod/`, so the protected-path gate misses
   // that prod was gutted and the rename gate never reads the old file's
   // resources. Both halves are needed, so both are asked for.
-  const out = gitExec(["diff", "--no-renames", "--name-only", base, "HEAD"], {
+  const out = gitExec(["diff", "--no-renames", "--name-only", "-z", base, "HEAD"], {
     log: false,
     config: PLAIN_PATHS_CONFIG,
   });
-  const files = out
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+  // `-z`: a name holding a quote, a backslash or a control character is quoted and escaped
+  // otherwise, `core.quotePath` or not, and the quoted form matches no glob
+  const files = out.split("\0").filter(Boolean);
   // Only on success — a throw above never reaches here, so a failed diff is
   // never cached as an answer.
   if (memo) memo.files = files;

@@ -163,7 +163,8 @@ function pullRequest(files: Record<string, string>, depth = 2) {
   };
   mkdirSync(source);
   git(source, "init", "-q", "-b", "main");
-  commit({ "main.tf": "terraform {}\n" });
+  // in a directory of its own: a file at the root is then not one it may read
+  commit({ "infra/main.tf": "terraform {}\n" });
   const baseSha = commit({ "notes.md": "base\n" });
   git(source, "checkout", "-q", "-b", "change");
   commit(files);

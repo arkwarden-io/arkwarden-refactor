@@ -25,6 +25,10 @@ import type { MainResult } from "#app/utils/run/run";
 import { finalizeWithoutAgent, inconclusiveGateFailure } from "#app/utils/run/runLifecycle";
 import { sharedTempDirectory } from "#app/utils/setup/setup";
 
+const DATA_FILES_NOTE =
+  "No Terraform file changed, but a changed file may be read by the configuration, so it was " +
+  "scanned without a model.";
+
 /** The mode that reviews a human's Terraform pull request. */
 const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
 
@@ -44,6 +48,7 @@ const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
  *   Or a review that would have been served by the free hosted model on a private or
  *   Cloud-connected repository without `allow_free_model` (`withoutModel` says so): the same
  *   scan delta, and a note naming the ways to get the model review.
+ *   Also a diff with no Terraform file but with files the configuration may read.
  * - `review` — scan the base and head, then run the review agent.
  * - `apply` — a comment asked for `@arkwarden apply`: commit the review's proven
  *   suggestions, with no model (see `applySuggestions.ts`).
@@ -88,9 +93,47 @@ function changedPullRequestFiles(cwd: string, baseSha: string): string[] | null 
   return diff.stdout.split("\0").filter(Boolean);
 }
 
+/** OpenTofu loads `.tofu.json`, which the scan package's list of reviewed files does not name. */
+const isReviewedChange = (path: string) =>
+  isReviewedTerraformFile(path) || path.toLowerCase().endsWith(".tofu.json");
+
+/** prose a configuration does not read unless it names it */
+const DOCUMENTATION = /(?:^|\/)(?:[^/]*\.(?:md|mdx)|LICENSE|NOTICE)$/i;
+
+const CONFIGURATION = /\.(?:tf|tofu)(?:\.json)?$/i;
+const CONFIGURATION_PATHSPECS = ["*.tf", "*.tofu", "*.tf.json", "*.tofu.json"].map(
+  (glob) => `:(top)${glob}`,
+);
+
+/**
+ * Whether one of the files can be data the configuration reads (`file()`, `templatefile()`,
+ * `yamldecode()`, a module's sources): it lies in or under a directory that holds configuration,
+ * or the configuration names it. Paths are from the repository root. True when git cannot say.
+ */
+export function configurationMayRead(cwd: string, files: string[]): boolean {
+  if (files.length === 0) return false;
+  const tracked = run(
+    "git",
+    ["ls-files", "-z", "--full-name", "--", ...CONFIGURATION_PATHSPECS],
+    cwd,
+  );
+  if (tracked.status !== 0) return true;
+  const dirs = tracked.stdout
+    .split("\0")
+    .filter((path) => CONFIGURATION.test(path))
+    .map((path) => path.slice(0, path.lastIndexOf("/") + 1));
+  const beside = (file: string) => dirs.some((dir) => file.startsWith(dir));
+  if (files.some((file) => !DOCUMENTATION.test(file) && beside(file))) return true;
+  const names = files.flatMap((file) => ["-e", file.slice(file.lastIndexOf("/") + 1)]);
+  const named = run("git", ["grep", "-q", "-F", ...names, "--", ...CONFIGURATION_PATHSPECS], cwd);
+  // 1 is no match; anything but that is a yes, or git failing to say
+  return named.status !== 1;
+}
+
 export function classifyReviewEntry(
   payload: Pick<ResolvedPayload, "mode" | "pullRequest" | "prComment" | "cwd">,
   changedFiles: (cwd: string, baseSha: string) => string[] | null = changedPullRequestFiles,
+  mayRead: (cwd: string, files: string[]) => boolean = configurationMayRead,
 ): ReviewEntry {
   if (payload.mode !== TERRAFORM_REVIEW_MODE) return { kind: "none" };
   if (payload.prComment && isApplyCommand(payload.prComment.body)) {
@@ -105,9 +148,17 @@ export function classifyReviewEntry(
       reason: "the pull request is a draft — it is reviewed once it is marked ready for review",
     };
   }
-  const changed = changedFiles(payload.cwd ?? process.cwd(), pr.baseSha);
-  if (changed && !changed.some((f) => isReviewedTerraformFile(f) || SCANNER_SETTINGS.test(f))) {
-    return { kind: "skip", pr, reason: "the pull request changes no Terraform", noTerraform: true };
+  const cwd = payload.cwd ?? process.cwd();
+  const changed = changedFiles(cwd, pr.baseSha);
+  if (changed && !changed.some((f) => isReviewedChange(f) || SCANNER_SETTINGS.test(f))) {
+    if (!mayRead(cwd, changed)) {
+      const reason = "the pull request changes no Terraform";
+      return { kind: "skip", pr, reason, noTerraform: true };
+    }
+    // no `pass` without a scan; a fork keeps the fork's note
+    return pr.fork
+      ? { kind: "scan-only", pr }
+      : { kind: "scan-only", pr, withoutModel: DATA_FILES_NOTE };
   }
   if (pr.fork) return { kind: "scan-only", pr };
   return { kind: "review", pr };
@@ -148,7 +199,7 @@ export async function runReviewWithoutAgent(
     entry.reviewedIn
       ? `» ${TERRAFORM_REVIEW_MODE}: head already reviewed in ${entry.reviewedIn} — re-evaluating the gate only`
       : entry.withoutModel
-        ? `» ${TERRAFORM_REVIEW_MODE}: no model runs — scanning only (the free model is not allowed here)`
+        ? `» ${TERRAFORM_REVIEW_MODE}: no model runs — scanning only`
         : `» ${TERRAFORM_REVIEW_MODE}: fork pull request — scanning only, no model runs`,
   );
   const unfetched = await fetchHistory(entry.pr, input);

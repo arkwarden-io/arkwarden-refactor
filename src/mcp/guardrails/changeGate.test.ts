@@ -5,7 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const shellMock = vi.hoisted(() => vi.fn());
 vi.mock("@arkwarden/sandbox/shell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@arkwarden/sandbox/shell")>();
-  return { ...actual, $: shellMock };
+  // the mocks list names one per line; `-z` git ends each with a NUL instead
+  const $ = (...call: [string, string[], ...unknown[]]) => {
+    const out = shellMock(...call);
+    return call[1].includes("-z") && call[1].includes("--name-only") && typeof out === "string"
+      ? out.replaceAll("\n", "\0")
+      : out;
+  };
+  return { ...actual, $ };
 });
 
 const tree = vi.hoisted(() => ({ now: "tree-a" }));

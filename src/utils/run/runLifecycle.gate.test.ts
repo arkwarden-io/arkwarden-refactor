@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
+import { writeHarnessFile } from "@arkwarden/sandbox/seal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
@@ -124,6 +125,26 @@ afterEach(() => {
 });
 
 describe("the findings gate, end to end", () => {
+  it("writes no repeated literal to the SARIF", async () => {
+    const cwd = checkout({ "main.tf": ONE_BUCKET });
+    // a made-up value with no shape a secret detector knows
+    const repeated = buildConcern({
+      source: "arkwarden",
+      rule: "repeated-literal",
+      file: "main.tf",
+      line: 2,
+      severity: "low",
+      category: "style",
+      evidence: '`"Marker2026Value"` is written 3 times',
+      remediation_hint: null,
+    });
+    vi.mocked(writeHarnessFile).mockClear();
+    await gate(cwd, [repeated]);
+    const sarif = String(vi.mocked(writeHarnessFile).mock.calls[0]?.[1]);
+    expect(sarif).toContain("is written 3 times");
+    expect(sarif).not.toContain("Marker2026Value");
+  });
+
   it("fails a new high finding when there is no baseline", async () => {
     const cwd = checkout({ "main.tf": ONE_BUCKET });
     expect(await gate(cwd, [finding("main.tf", 2)])).toEqual({ verdict: "fail", fresh: "1" });

@@ -15,7 +15,11 @@ import { PRODUCT_NAME } from "#app/brand";
 import { packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { runMode } from "#app/mcp/guardrails/paths";
-import { redactEgress, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
+import {
+  evidenceForEgress,
+  redactEgress,
+  snippetForEgress,
+} from "#app/mcp/terraform/egressRedaction";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { refactorProofForTree } from "#app/mcp/terraform/proofBinding";
 import { riskScore } from "#app/mcp/terraform/risk";
@@ -381,7 +385,7 @@ function concernFindingOf(c: Concern, cloud: CloudFeed | undefined) {
     // LLM02: evidence and the flagged source line are repo-derived and can carry a
     // secret, so they are scrubbed before they leave the run (findings.ts does the
     // same for SARIF). A finding about a secret sends no source line at all.
-    evidence: capWire(redactEgress(c.evidence), WIRE_CAPS.evidence),
+    evidence: capWire(evidenceForEgress(c), WIRE_CAPS.evidence),
     // what the check looks for and why it matters, in the scanner's own words
     description: capWireOpt(
       redactEgress(c.description)?.trim() || undefined,

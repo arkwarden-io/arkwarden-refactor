@@ -856,15 +856,30 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
   // `--text`: a committed `.gitattributes` (`-diff`, `binary`) otherwise hides every line of a file.
   // The whole file as context, so a heredoc or a block opened far above a change is still seen.
   // A diff past the output cap (a huge binary) throws, which blocks the push.
-  const diff = gitExec(["diff", "--text", "--no-color", "--unified=100000", base, "HEAD"], {
-    log: false,
-  });
-  const hits = scanDiffForSecrets(diff);
-  for (const hit of scanChangedDirs(base)) {
+  const patch = (from: string, to: string) =>
+    scanDiffForSecrets(
+      gitExec(["diff", "--text", "--no-color", "--unified=100000", from, to], { log: false }),
+    );
+  const hits: SecretHit[] = [];
+  const add = (found: SecretHit[]) => {
     // a file the line scan already gave up on is not listed twice
-    if (!hits.some((h) => h.file === hit.file && h.rule === hit.rule && h.line === hit.line)) {
-      hits.push(hit);
+    for (const hit of found) {
+      if (!hits.some((h) => h.file === hit.file && h.rule === hit.rule && h.line === hit.line)) {
+        hits.push(hit);
+      }
     }
+  };
+  add(patch(base, "HEAD"));
+  add(scanChangedDirs(base));
+  // the push sends every commit, so each one's own patch is judged too: a literal that a later
+  // commit removes is still in the history. One patch at a time, so that a later removal does
+  // not mark the earlier addition as already in the repository.
+  const commits = gitExec(["rev-list", `${base}..HEAD`], { log: false })
+    .split("\n")
+    .filter(Boolean);
+  // a single commit is the net diff above
+  if (commits.length > 1) {
+    for (const commit of commits) add(patch(`${commit}^1`, commit));
   }
 
   // optional deeper engine — merged on top of the built-in baseline. Opted in
@@ -883,7 +898,8 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
   if (hits.length > 0) {
     throw new Error(
       `push blocked (secret-scan guardrail): the change appears to inline ${hits.length} secret(s) — a fix must reference a variable/secret store, never paste a literal. ` +
-        `Remove or parameterise these and re-push:\n` +
+        `Remove or parameterise these and re-push. Rewrite the commit that added each one (amend ` +
+        `or reset it): a new commit that removes it leaves it in the history that is pushed.\n` +
         hits.map((h) => `  - ${h.file}:${h.line} (${h.rule})`).join("\n"),
     );
   }
