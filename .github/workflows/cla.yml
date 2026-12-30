@@ -1,118 +1,241 @@
-name: CLA Assistant
+# SPDX-License-Identifier: AGPL-3.0-only
 
-# Enforces the Contributor License Agreement (CLA.md). On every PR it posts a
-# status check; a contributor signs once by commenting the exact phrase below on
-# their PR, and the signature is recorded in `signatures/version1/cla.json` on
-# the `cla-signatures` branch. The check stays green for that contributor on all
-# future PRs. This is what makes the CLA real — without it CLA.md is just text.
+name: CLA
+
+# Enforces the Contributor License Agreement (CLA.md). On every pull request
+# it sets the CLA commit status on the head commit: green when the pull
+# request's opener and every author of its commits have signed, red
+# otherwise, with a comment saying who hasn't. The opener counts as well as
+# the commit authors because a commit's author is whatever email its maker
+# chose, and so can name a contributor who signed or an exempt bot, whereas
+# the opener is the account GitHub authenticated. A contributor signs once
+# by commenting the exact phrase below on a pull request; the signature is
+# recorded in signatures/version1/cla.json on the cla-signatures branch, so
+# the status stays green on their later pull requests. Comment `recheck`
+# (or the older `recreate-cla`) to set the status again.
 #
-# Bots (Dependabot version and security updates) are allow-listed so automated PRs
-# aren't blocked. Re-trigger a stuck check by commenting `recreate-cla`.
-#
-# Maintainer setup (one-time): the `cla-signatures` branch must ALREADY EXIST —
-# the action writes `signatures/version1/cla.json` onto it but does not create the
-# branch itself, and every run fails with "Branch cla-signatures not found" until
-# it does. Create it empty and never commit the signatures file by hand (the
-# action creates that; a hand-written one makes it fail):
+# One-time setup: the cla-signatures branch must exist (the workflow writes to
+# it but doesn't create it) and must not be protected. Create it empty, and
+# never commit the signatures file by hand:
 #
 #   tree=$(git hash-object -t tree /dev/null)
-#   commit=$(git commit-tree "$tree" -m "chore(cla): initialise the signature store")
+#   commit=$(git commit-tree "$tree" -m "chore(cla): start the signature store")
 #   git push origin "$commit":refs/heads/cla-signatures
 #
-# The branch must NOT be protected, or the action can't push signatures to it.
-#
-# The repo's default workflow permissions can stay read-only: the `permissions:`
-# block below raises this workflow's token above that default, which is the whole
-# point of declaring it. To keep signatures in a SEPARATE private repo, set a PAT
-# as CLA_SIGNATURES_TOKEN (see PERSONAL_ACCESS_TOKEN below).
+# pull_request_target runs with the base repository's token, which writing
+# the signature store and the status on fork pull requests needs. Nothing is
+# checked out, so the pull request's code never runs with the token, and the
+# script below only compares the comment, the opener's and the commit
+# authors' logins and numeric ids with fixed values. It replaces
+# contributor-assistant/github-action, which is archived upstream, and
+# reads and writes the same signature file.
 
 on:
   issue_comment:
     types: [created]
   pull_request_target:
-    types: [opened, synchronize, closed]
+    types: [opened, reopened, synchronize]
 
-# Least-privilege: this workflow runs on `pull_request_target` (base-repo
-# context, with secrets), so the token scopes are kept to exactly what the
-# CLA Assistant action needs — write the signatures file, comment/label the PR,
-# set the status check, and re-run the previously failed CLA run after a
-# signature. `actions: write` is NOT optional: on every pull_request_target run
-# that reaches "all signed", the action unconditionally calls the Actions API
-# (listRepoWorkflows/listWorkflowRuns, then reRunWorkflow when the last run was
-# red — upstream issue cla-assistant/github-action#39). With the explicit
-# permissions block zeroing out `actions`, even the read call 403s ("Resource
-# not accessible by integration") and fails every human-authored PR — including
-# release PRs, which are authored by the RELEASE_PLEASE_TOKEN owner (a human),
-# not github-actions[bot], so the bot guard below does not skip them.
-permissions:
-  actions: write # list + re-run this workflow's previously failed run after signing
-  contents: write # write the signatures file to the cla-signatures branch
-  pull-requests: write # comment + label the PR
-  statuses: write # set the CLA status check
+permissions: {}
 
 jobs:
   cla:
+    # Comments start the job only on pull requests, and only with the sign
+    # phrase or a recheck: any other comment queues nothing.
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request &&
+       (github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA' ||
+        github.event.comment.body == 'recheck' ||
+        github.event.comment.body == 'recreate-cla'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Runs for one pull request at a time, so that a signature and a push
+    # don't set the status in the wrong order.
+    concurrency:
+      group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    # What the script needs, and nothing else: write the signature store,
+    # comment on the pull request and set the CLA status.
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
     steps:
-      # The bot guard is belt-and-braces with the `allowlist:` below, which already
-      # exempts these two. The allowlist is evaluated INSIDE the action, after it has
-      # fetched the signature store and diffed the committers — so a bot-authored PR
-      # can still fail the job before the exemption is ever consulted (release PRs
-      # did exactly that: "Committers of Pull Request N have to sign the CLA").
-      # Skipping the step outright is deterministic and costs nothing: a CLA is a
-      # human-contributor instrument, and neither release-please nor Dependabot can
-      # sign one.
-      #
-      # NOTE: a skipped step leaves the job green but posts NO status check. That is
-      # fine today; if `license/cla` is ever made a REQUIRED check on main, bot PRs
-      # would then sit unmergeable with a missing check and this needs revisiting.
-      #
-      # The guard checks the PR AUTHOR as well as the actor: on the `closed` event
-      # the actor is the HUMAN who clicked merge, so an actor-only guard let the
-      # action run against bot-authored release PRs — where it fails with
-      # "Resource not accessible by integration" after the allowlist check. A PR
-      # authored by a bot never needs a CLA no matter who touches it. (The
-      # author expression is empty on issue_comment events, which is fine — the
-      # comment path only fires on human comments anyway.)
-      #
-      # Since RELEASE_PLEASE_TOKEN (a fine-grained PAT) took over release-please,
-      # release PRs are authored by the PAT's OWNER — a human, so this guard
-      # deliberately does NOT skip them: the CLA check runs and passes as long as
-      # the owner has signed once.
-      - name: CLA Assistant
-        if: >-
-          github.actor != 'github-actions[bot]' &&
-          github.actor != 'dependabot[bot]' &&
-          github.event.pull_request.user.login != 'github-actions[bot]' &&
-          github.event.pull_request.user.login != 'dependabot[bot]' &&
-          ((github.event.comment.body == 'recreate-cla' ||
-            github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') ||
-           github.event_name == 'pull_request_target')
-        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # To store signatures in a SEPARATE private repo instead of this one,
-          # set a PAT with repo scope and PERSONAL_ACCESS_TOKEN below + point
-          # remote-* at that repo.
-          # PERSONAL_ACCESS_TOKEN: ${{ secrets.CLA_SIGNATURES_TOKEN }}
+      - name: Check the CLA
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
-          path-to-signatures: signatures/version1/cla.json
-          path-to-document: https://github.com/arkwarden-io/arkwarden-refactor/blob/main/CLA.md
-          branch: cla-signatures
-          # Exact bots only — NOT a `*[bot]` wildcard, which would exempt every
-          # third-party GitHub App that happens to author a PR from signing the
-          # CLA. dependabot covers routine dep bumps and GitHub's automatic
-          # security updates (.github/dependabot.yml is this repo's updater);
-          # github-actions covers PRs opened by our own workflows.
-          allowlist: dependabot[bot],github-actions[bot],IgnatG,arkwarden-io
-          # This action locks a PR's conversation on merge by DEFAULT
-          # (lock-pullrequest-aftermerge=true). Keep merged PR conversations open
-          # so post-merge follow-ups and bot comments still land — locking a
-          # merged PR only destroys context.
-          lock-pullrequest-aftermerge: false
-          custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
-          custom-notsigned-prcomment: >-
-            Thanks for your contribution! Before we can merge it, please read our
-            [Contributor License Agreement](https://github.com/arkwarden-io/arkwarden-refactor/blob/main/CLA.md)
-            and sign it by posting the comment below in this PR.
+          script: |
+            const phrase = 'I have read the CLA Document and I hereby sign the CLA';
+            const store = { branch: 'cla-signatures', path: 'signatures/version1/cla.json' };
+            const documentURL = 'https://github.com/arkwarden-io/arkwarden-refactor/blob/main/CLA.md';
+            // Exact bot logins, not a *[bot] pattern, which would exempt any
+            // GitHub App that pushes a commit.
+            const bots = new Set(['dependabot[bot]', 'github-actions[bot]', 'coderabbitai[bot]']);
+            // The copyright holders own the code and need no licence grant.
+            // They are matched by numeric GitHub user id, which a deleted and
+            // re-registered login does not inherit: arkwarden-io is
+            // 364751523 and IgnatG is 6107088. A commit naming a holder is
+            // exempt only when a holder opened the pull request: a commit's
+            // author email proves nothing.
+            const holders = new Set([364751523, 6107088]);
+            const marker = '<!-- arkwarden-refactor-cla -->';
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request
+              ? context.payload.pull_request.number
+              : context.payload.issue.number;
+
+            // The signature store, with the blob SHA an update must name.
+            async function readStore() {
+              try {
+                const { data } = await github.rest.repos.getContent({ owner, repo, path: store.path, ref: store.branch });
+                const parsed = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+                return { sha: data.sha, signed: parsed.signedContributors || [] };
+              } catch (err) {
+                if (err.status === 404) {
+                  return { sha: undefined, signed: [] };
+                }
+                throw err;
+              }
+            }
+
+            // A name a commit gives its author, which whoever made the commit
+            // chose, as the comment and the log show it: in a code span, so
+            // that markdown, HTML and @mentions in it do nothing, without
+            // the backticks and line breaks that would end the span or the
+            // line, and cut short.
+            function quoted(name) {
+              const clean = String(name)
+                .replace(/[\u0000-\u001f\u007f`@<>[\]\\]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 100);
+              return '`' + (clean || 'no name') + '`';
+            }
+
+            // The pull request's head commit, its opener and the authors of
+            // its commits: GitHub users by login, and authors no GitHub user
+            // matches by the name in the commit. The opener must sign unless
+            // an exempt bot: a commit's author is the email its maker chose,
+            // so naming a signed contributor or an exempt bot there says
+            // nothing about who sent the pull request.
+            async function authors() {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+              const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: number, per_page: 100 });
+              const users = new Map();
+              const unknown = new Set();
+              const holderOpened = Boolean(pr.user && holders.has(pr.user.id));
+              if (pr.user && !bots.has(pr.user.login) && !holderOpened) {
+                users.set(pr.user.login, pr.user.id);
+              }
+              for (const c of commits) {
+                if (c.author && c.author.login) {
+                  if (!bots.has(c.author.login) && !(holderOpened && holders.has(c.author.id))) {
+                    users.set(c.author.login, c.author.id);
+                  }
+                } else {
+                  unknown.add(quoted(c.commit.author ? c.commit.author.name : c.sha));
+                }
+              }
+              // The commits API stops at 250; fail closed rather than judge a
+              // pull request on the commits it happened to return.
+              if (commits.length !== pr.commits) {
+                unknown.add(`${pr.commits - commits.length} commits that could not be listed`);
+              }
+              return { head: pr.head.sha, users, unknown };
+            }
+
+            // Signs for the commenter when they opened the pull request or
+            // author a commit of it, and haven't signed yet. Retries when
+            // another run wrote the store in between.
+            async function sign(users) {
+              const login = context.payload.comment.user.login;
+              if (!users.has(login)) {
+                core.info(`${login} signed, but neither opened #${number} nor authors a commit of it: not recorded`);
+                return;
+              }
+              for (let attempt = 0; attempt < 5; attempt++) {
+                const current = await readStore();
+                if (current.signed.some((s) => s.id === context.payload.comment.user.id)) {
+                  return;
+                }
+                const signed = current.signed.concat([{
+                  name: login,
+                  id: context.payload.comment.user.id,
+                  comment_id: context.payload.comment.id,
+                  created_at: context.payload.comment.created_at,
+                  repoId: context.payload.repository.id,
+                  pullRequestNo: number,
+                }]);
+                const content = Buffer.from(JSON.stringify({ signedContributors: signed }, null, 2) + '\n').toString('base64');
+                try {
+                  await github.rest.repos.createOrUpdateFileContents({
+                    owner, repo, path: store.path, branch: store.branch, sha: current.sha, content,
+                    message: `chore(cla): ${login} signed the CLA in #${number}`,
+                  });
+                  core.info(`recorded the signature of ${login}`);
+                  return;
+                } catch (err) {
+                  if (err.status !== 409 && err.status !== 422) {
+                    throw err;
+                  }
+                  core.info(`the signature store changed, trying again: ${err.message}`);
+                }
+              }
+              throw new Error('could not record the signature: the signature store kept changing');
+            }
+
+            // Sets the comment that lists who hasn't signed, or updates it
+            // once everyone has. No comment is posted when everyone signed
+            // from the start.
+            async function comment(missing, unknown) {
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+              const existing = comments.find((c) => c.user && c.user.type === 'Bot' && c.body && c.body.includes(marker));
+              let body;
+              if (missing.length === 0 && unknown.length === 0) {
+                if (!existing) {
+                  return;
+                }
+                body = `${marker}\nEvery author of this pull request has signed the [Contributor License Agreement](${documentURL}). Thank you!`;
+              } else {
+                const lines = [
+                  marker,
+                  `Thanks for your contribution! Before it can be merged, please read the [Contributor License Agreement](${documentURL}) and sign it by posting this comment on this pull request:`,
+                  '',
+                  `> ${phrase}`,
+                  '',
+                ];
+                if (missing.length > 0) {
+                  lines.push(`Not signed yet: ${missing.map((l) => '@' + l).join(', ')}.`);
+                }
+                if (unknown.length > 0) {
+                  lines.push(`Some commits are by authors no GitHub account matches (${unknown.join(', ')}): add their email address to a GitHub account, or amend the commits, so they can sign.`);
+                }
+                body = lines.join('\n');
+              }
+              if (existing) {
+                if (existing.body !== body) {
+                  await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+                }
+              } else {
+                await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+              }
+            }
+
+            const { head, users, unknown } = await authors();
+            if (context.eventName === 'issue_comment' && context.payload.comment.body === phrase) {
+              await sign(users);
+            }
+            const { signed } = await readStore();
+            const ids = new Set(signed.map((s) => s.id));
+            const missing = [...users].filter(([, id]) => !ids.has(id)).map(([login]) => login).sort();
+            const unknownAuthors = [...unknown].sort();
+            await comment(missing, unknownAuthors);
+            const ok = missing.length === 0 && unknownAuthors.length === 0;
+            await github.rest.repos.createCommitStatus({
+              owner, repo, sha: head, context: 'CLA',
+              state: ok ? 'success' : 'failure',
+              description: ok ? 'Every author has signed the CLA' : 'Every author must sign the CLA',
+              target_url: documentURL,
+            });
+            core.info(ok ? 'every author has signed' : `not signed: ${missing.concat(unknownAuthors).join(', ')}`);

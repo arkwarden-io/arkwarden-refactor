@@ -10,11 +10,18 @@ import { parse } from "yaml";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+type Job = {
+  env: Record<string, string>;
+  needs?: string;
+  if?: string;
+  steps: Array<Record<string, any>>;
+};
+
 describe("test.yml pull request wiring", () => {
   const text = readFileSync(join(root, ".github", "workflows", "test.yml"), "utf8");
   const workflow = parse(text) as {
     on: Record<string, unknown>;
-    jobs: { test: { env: Record<string, string>; steps: Array<Record<string, any>> } };
+    jobs: Record<"contracts" | "test", Job>;
   };
   const steps = workflow.jobs.test.steps;
   const forkOnly = "env.FORK_PR == 'true'";
@@ -70,26 +77,31 @@ describe("test.yml pull request wiring", () => {
   });
 
   it("checks the Cloud UI out beside this repo on trusted runs, and only requires it when it is there", () => {
-    const token = steps.find((step) => step.id === "siblings");
+    const contracts = workflow.jobs.contracts;
+    const sibling = contracts.steps;
+    const token = sibling.find((step) => step.id === "siblings");
     expect(token?.uses).toContain("actions/create-github-app-token@");
     expect(token?.with.repositories).toBe("arkwarden-cloud");
     expect(token?.with["permission-contents"]).toBe("read");
-    const checkout = steps.find((step) => step.with?.path === ".siblings/arkwarden-cloud");
+    const checkout = sibling.find((step) => step.with?.path === "arkwarden-cloud");
     expect(checkout?.with["persist-credentials"]).toBe(false);
-    const link = steps.find((step) => String(step.run).includes("ln -s"));
-    expect(link?.run).toContain("../arkwarden-cloud");
-    for (const step of [token, checkout, link]) {
-      expect(trustedOnlyStep(step as Record<string, any>), String(step?.name)).toBe(true);
-    }
-    // the sibling is put beside the repo after the scans and before the tests that read it
-    const order = (step: unknown) => steps.indexOf(step as Record<string, any>);
-    const coverage = steps.find((step) => step.run === "pnpm test:coverage");
-    expect(order(link)).toBeLessThan(order(coverage));
-    expect(order(token)).toBeGreaterThan(order(steps.find((s) => s.run === "pnpm knip")));
-    expect(coverage?.env.CROSS_REPO_REQUIRED).toContain("steps.siblings.outcome == 'success'");
+    // every step of the job is trusted-only, so a fork run does nothing there
+    for (const step of sibling)
+      expect(trustedOnlyStep(step), String(step.name ?? step.uses)).toBe(true);
+    const run = sibling.find((step) => String(step.run).includes("docker run"));
+    expect(run?.run).toContain("-e CROSS_REPO_REQUIRED=1");
+    expect(run?.if).toContain("steps.siblings.outcome == 'success'");
     // a run without the App key (a Dependabot run has no Actions secrets) skips the token step
-    // instead of failing it, and so never sets CROSS_REPO_REQUIRED
-    expect(workflow.jobs.test.env.HAS_CROSS_REPO_KEY).toContain("secrets.CROSS_REPO_APP_KEY != ''");
+    // instead of failing it, and so never requires the sibling
+    expect(contracts.env.HAS_CROSS_REPO_KEY).toContain("secrets.CROSS_REPO_APP_KEY != ''");
     expect(token?.if).toContain("env.HAS_CROSS_REPO_KEY == 'true'");
+  });
+
+  it("fails the required test job when the contract tests fail", () => {
+    expect(workflow.jobs.test.needs).toBe("contracts");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow expression, not a template
+    expect(workflow.jobs.test.if).toBe("${{ !cancelled() }}");
+    expect(steps[0]?.if).toBe("needs.contracts.result != 'success'");
+    expect(steps[0]?.run).toBe("exit 1");
   });
 });

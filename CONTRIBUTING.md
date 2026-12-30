@@ -12,9 +12,9 @@ is exactly the right the CLA grants. A plain DCO sign-off is _not_ sufficient: i
 attests you had the right to submit, but does not grant the relicensing rights the
 dual-license model needs.
 
-Signing is automated by the **CLA Assistant** workflow
+Signing is automated by the **CLA** workflow
 ([`.github/workflows/cla.yml`](.github/workflows/cla.yml)): on your first PR the
-`CLA Assistant` status check asks you to sign by commenting
+`CLA` status check asks you to sign by commenting
 
 > I have read the CLA Document and I hereby sign the CLA
 

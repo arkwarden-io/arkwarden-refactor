@@ -9,7 +9,7 @@ name: Test
 # A pull request from a fork runs the same gate as any other pull request. Every
 # dependency, including the @arkwarden/* packages, installs from public npm with no
 # registry auth, so nothing here needs a secret. Only the steps that read one (the
-# sibling-repo checkout for the Cloud contract tests) are skipped for a fork. The
+# `contracts` job's, for the Cloud contract tests) are skipped for a fork. The
 # fork's install ignores lifecycle scripts, because the fork controls the lockfile.
 # This stays on the plain `pull_request` event: the fork's code runs with a
 # read-only token and no secrets. Never switch it to `pull_request_target` — that
@@ -41,17 +41,84 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The contract tests compare fixtures and the generated input manifest with the private
+  # arkwarden-cloud. They have their own job because it holds the cross-repo App key: nothing is
+  # installed on its runner. Once the read-only App exists (client id in the
+  # CROSS_REPO_APP_CLIENT_ID org variable, key in the CROSS_REPO_APP_KEY org secret), it mints a
+  # short-lived contents:read token for that repo alone and sets CROSS_REPO_REQUIRED, so a missing
+  # sibling fails the comparison. A fork run and a Dependabot run get no key: every step that
+  # needs it is skipped, and the job passes without comparing.
+  contracts:
+    name: contract tests (private sibling)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # "true" for a pull request whose head is in another repository (a fork).
+      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      # "true" when the cross-repo App key is readable. Dependabot-triggered runs get no Actions
+      # secrets, so the key reads empty there and the steps skip instead of failing.
+      HAS_CROSS_REPO_KEY: ${{ secrets.CROSS_REPO_APP_KEY != '' }}
+    steps:
+      - name: Token for the sibling repo
+        id: siblings
+        if: env.FORK_PR != 'true' && vars.CROSS_REPO_APP_CLIENT_ID != '' && env.HAS_CROSS_REPO_KEY == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
+          owner: arkwarden-io
+          repositories: arkwarden-cloud
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
+        with:
+          ref: ${{ inputs.ref }}
+          path: arkwarden-refactor
+          persist-credentials: false
+      - name: Check out arkwarden-cloud
+        if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkwarden-io/arkwarden-cloud
+          token: ${{ steps.siblings.outputs.token }}
+          path: arkwarden-cloud
+          persist-credentials: false
+      # The key was used above, and a token action's post step still holds it. So nothing is
+      # installed or run on the runner: dependencies and tests run in a container that sees a
+      # copy of the sources and nothing else of the runner (no actions, processes or socket).
+      - name: Run the contract tests in a container
+        if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
+        run: |
+          work="$RUNNER_TEMP/contracts"
+          mkdir "$work"
+          tar --exclude=.git -cf - arkwarden-refactor arkwarden-cloud | tar -xf - -C "$work"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            -v "$work:/work" -w /work/arkwarden-refactor \
+            -e HOME=/tmp -e CI=true -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e CROSS_REPO_REQUIRED=1 \
+            node:24-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f sh -ceu '
+              corepack pnpm install --frozen-lockfile --ignore-scripts
+              corepack pnpm exec vitest run \
+                src/brand.contract.test.ts \
+                src/mcp/frameworks.contract.test.ts \
+                src/mcp/terraform/policyAuthor.contract.test.ts \
+                test/uiInputDocs.test.ts
+            '
+
   test:
+    # The contract tests gate this required check too. A skipped required check counts as
+    # passed, so the job runs whatever `contracts` did and fails itself when that failed.
+    needs: contracts
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       # "true" for a pull request whose head is in another repository (a fork).
       # A deleted fork has no head repo, which also reads as a fork here.
       FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-      # "true" when the cross-repo App key is readable. Dependabot-triggered runs get no Actions
-      # secrets, so the key reads empty there and the sibling steps skip instead of failing.
-      HAS_CROSS_REPO_KEY: ${{ secrets.CROSS_REPO_APP_KEY != '' }}
     steps:
+      - name: Require the contract tests
+        if: needs.contracts.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -125,43 +192,9 @@ jobs:
       # `pnpm check:unused-exports --update` locks the smaller number in); raising
       # the baseline is a hand edit with a stated reason.
       - run: pnpm check:unused-exports
-      # The contract tests compare fixtures and the generated input manifest with the private
-      # arkwarden-cloud. Once the read-only cross-repo App exists (client id in the
-      # CROSS_REPO_APP_CLIENT_ID org variable, key in the CROSS_REPO_APP_KEY org secret), CI
-      # mints a short-lived contents:read token for that repo alone, checks it out beside this
-      # one (after lint and knip, so no scan sees it) and sets CROSS_REPO_REQUIRED, so a
-      # missing sibling fails the comparison instead of skipping it. A fork run has none of
-      # this: it is gated on the trusted-run condition the other private steps use. A
-      # Dependabot run has the variable but no secrets, so it is also gated on the key being
-      # present: without it the sibling is not checked out, CROSS_REPO_REQUIRED stays empty and
-      # the contract tests skip, as they do on a fork.
-      - name: Token for the sibling repo
-        id: siblings
-        if: env.FORK_PR != 'true' && vars.CROSS_REPO_APP_CLIENT_ID != '' && env.HAS_CROSS_REPO_KEY == 'true'
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
-          private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
-          owner: arkwarden-io
-          repositories: arkwarden-cloud
-          permission-contents: read
-      - name: Check out arkwarden-cloud
-        if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: arkwarden-io/arkwarden-cloud
-          token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/arkwarden-cloud
-          persist-credentials: false
-      # The tests look one level above this repo, where checkout cannot write.
-      - name: Place the sibling beside this repo
-        if: env.FORK_PR != 'true' && steps.siblings.outcome == 'success'
-        run: ln -s "$PWD/.siblings/arkwarden-cloud" ../arkwarden-cloud
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
       - run: pnpm test:coverage
-        env:
-          CROSS_REPO_REQUIRED: ${{ steps.siblings.outcome == 'success' && '1' || '' }}
       # Verify the esbuild bundle + type-declaration emit on every PR, so a
       # broken build is caught here rather than at release-publish time.
       - run: pnpm build
