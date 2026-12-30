@@ -257,7 +257,7 @@ the whole review.
 | From a fork | Its token is read-only and its secrets are withheld. The scan delta is published as annotations and a job summary, with no model call. They name the findings the pull request introduced; `details: counts` counts them instead. |
 | Changes no Terraform, no scanner setting and nothing the configuration may read | Skipped. The gate reports `pass` and `findings-new-count` is `0`. With `betterleaks` enabled, the [secret scan](#secrets) runs first, with no model call, and decides the gate. |
 | Changes no Terraform, but a file in or under a directory that holds Terraform (other than Markdown, `LICENSE` or `NOTICE`), or a file the configuration names | Scanned without a model. The gate reports what the scan found. A change that reaches no root module has the whole tree scanned, so findings that were there before do not count against it. |
-| Changes a `.tofu.json` file | The scanners do not judge that form yet, so a gate that would pass is `inconclusive`. |
+| Changes a `.tofu.json` file | The scanners do not judge that form yet, so a gate that would pass is `inconclusive`. It is also `inconclusive` when the tree holds such a file and the scan finds nothing else to read. |
 
 ## Permissions
 

@@ -61,7 +61,8 @@ function seedGateScan(
 
 /**
  * The pinned scan package does not judge `.tofu.json`: a pull request that changes one is Not
- * verified, never a pass. `scanned` is false when the scan found nothing it could read.
+ * verified, never a pass, and so is one that left the scan nothing to read in a tree holding one.
+ * `scanned` is false when the scan found nothing it could read.
  */
 function recordUnjudgedFiles(
   ctx: Pick<LocalToolContext, "payload" | "toolState">,
@@ -70,19 +71,21 @@ function recordUnjudgedFiles(
 ): void {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const diff = run("git", ["diff", "--no-renames", "--name-only", "-z", `${baseSha}...HEAD`], cwd);
+  const listed = diff.status === 0;
   const count = diff.stdout
     .split("\0")
     .filter((f) => f.toLowerCase().endsWith(".tofu.json")).length;
-  if (diff.status === 0 && count === 0) return;
-  // with no list of changes, only a tree that holds the form is in doubt
-  if (diff.status !== 0) {
+  if (listed && count === 0 && scanned) return;
+  // with no changed one to name, only a tree that holds the form is in doubt
+  if (!listed || count === 0) {
     const tracked = run("git", ["ls-files", "--", ":(top)*.tofu.json"], cwd);
     if (tracked.status === 0 && !tracked.stdout.trim()) return;
   }
-  const gap =
-    diff.status === 0
+  const gap = !listed
+    ? "git could not list the changed files, so a changed .tofu.json file cannot be ruled out"
+    : count > 0
       ? `${count} changed .tofu.json file(s) are not judged by the scanners`
-      : "git could not list the changed files, so a changed .tofu.json file cannot be ruled out";
+      : "the scanners do not judge .tofu.json files and found nothing else to read";
   const session = scanSessionOf(ctx.toolState);
   if (!scanned) {
     session.gateInconclusive = [gap];

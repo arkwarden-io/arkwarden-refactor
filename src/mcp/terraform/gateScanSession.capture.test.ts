@@ -672,4 +672,10 @@ describe("what a pull request review scans and records", () => {
     expect(session.gateInconclusive?.join("\n")).toContain(".tofu.json");
     expect(session.gateConcerns).toBeUndefined();
   });
+
+  it("is inconclusive for a data file beside a configuration that is only .tofu.json", async () => {
+    const session = await reviewOf({ "main.tofu.json": "{}\n" }, "policy.json");
+    expect(session.gateInconclusive?.join("\n")).toContain(".tofu.json");
+    expect(session.gateConcerns).toBeUndefined();
+  });
 });
