@@ -271,6 +271,15 @@ describe("gitExec against per-name drivers the repository's configuration define
     });
   });
 
+  it("switches off a hook the repository's configuration declares by name", () => {
+    setup("config", "hook.planted.command", join(root, "driver.sh"));
+    setup("config", "hook.planted.event", "pre-commit");
+    expect(repositoryDriverConfig(repo)).toMatchObject({ "hook.planted.enabled": "false" });
+    expect(gitExec(["config", "--get", "hook.planted.enabled"], { cwd: repo }).trim()).toBe(
+      "false",
+    );
+  });
+
   it("finds nothing outside a repository", () => {
     expect(repositoryDriverConfig(root)).toEqual({});
   });

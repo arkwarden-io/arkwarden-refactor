@@ -43,6 +43,15 @@ describe("ensurePackageManager", () => {
     });
   });
 
+  it("runs a command in the directory the shared code names for it", async () => {
+    await ensurePackageManager({ spec, binDir: "/tmp/run/pm-bin" });
+
+    const [params] = sharedEnsureMock.mock.calls[0] ?? [];
+    await params.run({ cmd: "yarn", args: ["--version"], cwd: "/" });
+
+    expect(spawnMock).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/" }));
+  });
+
   it("uses the runner it is given instead", async () => {
     const run = vi.fn();
     await ensurePackageManager({ spec, binDir: "/tmp/run/pm-bin", run });

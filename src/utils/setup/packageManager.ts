@@ -43,6 +43,9 @@ export async function ensurePackageManager(params: EnsurePackageManagerParams): 
   const cwd = provisioningCwd(params.binDir);
   return ensureSharedPackageManager({
     ...rest,
-    run: run ?? ((options) => spawn({ ...options, cmd: nodeLauncher(options.cmd), cwd })),
+    // the shared code names a directory for its version probe: the root, with no settings file above it
+    run:
+      run ??
+      ((options) => spawn({ ...options, cmd: nodeLauncher(options.cmd), cwd: options.cwd ?? cwd })),
   });
 }

@@ -32,14 +32,14 @@ importers:
         specifier: 2.1.353
         version: 2.1.353
       '@arkwarden/attest':
-        specifier: ^0.3.6
-        version: 0.3.6
+        specifier: ^0.3.7
+        version: 0.3.7
       '@arkwarden/ci':
-        specifier: ^0.3.8
-        version: 0.3.8
+        specifier: ^0.3.9
+        version: 0.3.9
       '@arkwarden/core':
-        specifier: ^0.3.6
-        version: 0.3.6
+        specifier: ^0.3.7
+        version: 0.3.7
       '@arkwarden/crosswalk':
         specifier: ^0.2.9
         version: 0.2.9
@@ -50,17 +50,17 @@ importers:
         specifier: ^0.1.8
         version: 0.1.8
       '@arkwarden/policy-spec':
-        specifier: ^0.2.14
-        version: 0.2.14
+        specifier: ^0.2.15
+        version: 0.2.15
       '@arkwarden/report-contract':
         specifier: ^0.2.9
         version: 0.2.9
       '@arkwarden/sandbox':
-        specifier: ^0.3.8
-        version: 0.3.8
+        specifier: ^0.3.9
+        version: 0.3.9
       '@arkwarden/scan':
         specifier: ~0.1.13
-        version: 0.1.13(@arkwarden/core@0.3.6)(@arkwarden/sandbox@0.3.8)
+        version: 0.1.13(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.9)
       '@biomejs/biome':
         specifier: 2.6.11
         version: 2.6.11
@@ -264,16 +264,16 @@ packages:
   '@ark/util@0.56.9':
     resolution: {integrity: sha512-/yA1me+AMmI75VaQ5owz1A1owopAJ0ZZFXy9SI1Q69kErJfxuglQBYjGeOTFyygJjZ9Rf4UjCtD5XTuEiNiGHw==}
 
-  '@arkwarden/attest@0.3.6':
-    resolution: {integrity: sha512-AbOBGSrz4BeaTm3oTUqQfb/lQNEajRgaOepa4pReX1Z/VuQB6HssSSmKPoBdvRSd2yhguS9GabVZcbhDuD8rvA==}
+  '@arkwarden/attest@0.3.7':
+    resolution: {integrity: sha512-sDIUlf0js+w/G3h7Ro4OVwNxvIriC7NZa6/YsY6+inYkiDy/9y7x6dOaYxXr+DdWn2dDNr3qElBICk5DysJZfA==}
     engines: {node: '>=24'}
 
-  '@arkwarden/ci@0.3.8':
-    resolution: {integrity: sha512-aqRpDutYpkSHbmcZXLZd7rPGSt1YErKekRqz2XYo8UhFmBlH3V7BNt3gYYym6S0rv5kpFfPz7/DVaoCdtVB+vg==}
+  '@arkwarden/ci@0.3.9':
+    resolution: {integrity: sha512-XcjFrWXU7gbtq5pnOhiarkQOkCo2wYuI4Rpgi48G48hmuC4MvDjW5ylFjew7kHa6zotX6DwskDc9nj/BPJbUQA==}
     engines: {node: '>=24'}
 
-  '@arkwarden/core@0.3.6':
-    resolution: {integrity: sha512-WaAHkMRuMAAZXmd+DBUGXtqqT3BbcheCPLvqA7786w7cmkf5uw02P4FxczU1Cxko4IDiF7DxDaZeDKju/Z2oMw==}
+  '@arkwarden/core@0.3.7':
+    resolution: {integrity: sha512-zFUkqsVI+oOzd+FnVFq57MJM20NlbNWtVU9EmsOZca9QekL9NO9Wj9kVqX9tVgU2YCd4XFjjn5K2y0tUu1lDnw==}
     engines: {node: '>=24'}
 
   '@arkwarden/crosswalk@0.2.9':
@@ -288,16 +288,16 @@ packages:
     resolution: {integrity: sha512-7PUMQPUmzcUt04hKUltu6pKJGt32pFhv1SigdaAjmeeCr2dofd0ePjftD84X0U80y3DkNqMkPPj+ETL0y91OqA==}
     engines: {node: '>=20'}
 
-  '@arkwarden/policy-spec@0.2.14':
-    resolution: {integrity: sha512-ufCimer4zeBXcKyynrZ59gFGASjvo4VpNEOS8U404Fqp1d33mK7BL7oqhctfjDDTUVIRRT+1RIkW1AgddX+Nlg==}
+  '@arkwarden/policy-spec@0.2.15':
+    resolution: {integrity: sha512-zjMVJuUK8irLyVsQcFT8ie/dOg8QTMVsTY5tvcjJXDZR79d9/Yax7JiHU7r6Z+wxOD1mPp+EgyzyIFZQJYZawg==}
     engines: {node: '>=24'}
 
   '@arkwarden/report-contract@0.2.9':
     resolution: {integrity: sha512-zIlQHNDT6SkwQMDh3NKiHSwAFGPPeDZKIxjgBMKnOy9onCObovbHKNcmlTjiXZ8Jc9WQdnYm+2mRyLlcO8RhiQ==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.3.8':
-    resolution: {integrity: sha512-YVVWQJe+MoO9p+nfqm+ydsOGYsmHggEc57r+Vluy3kskanBdysuchrh0MBRKgDuNtoRJ5ODEfJ6NXUimktwJyw==}
+  '@arkwarden/sandbox@0.3.9':
+    resolution: {integrity: sha512-QZlP9UgNBlVkQneVB7hybsxijo0KILEfj2D/ZXLqtwLj97cULuhkcm5UB+cLwn+PdZgIyhtwbzRLC76+XmoBrQ==}
     engines: {node: '>=24'}
 
   '@arkwarden/scan@0.1.13':
@@ -3192,16 +3192,16 @@ snapshots:
 
   '@ark/util@0.56.9': {}
 
-  '@arkwarden/attest@0.3.6':
+  '@arkwarden/attest@0.3.7':
     dependencies:
-      '@arkwarden/core': 0.3.6
+      '@arkwarden/core': 0.3.7
 
-  '@arkwarden/ci@0.3.8':
+  '@arkwarden/ci@0.3.9':
     dependencies:
-      '@arkwarden/core': 0.3.6
-      '@arkwarden/sandbox': 0.3.8
+      '@arkwarden/core': 0.3.7
+      '@arkwarden/sandbox': 0.3.9
 
-  '@arkwarden/core@0.3.6':
+  '@arkwarden/core@0.3.7':
     dependencies:
       semver: 7.8.6
 
@@ -3211,25 +3211,25 @@ snapshots:
 
   '@arkwarden/nomenclature@0.1.8': {}
 
-  '@arkwarden/policy-spec@0.2.14':
+  '@arkwarden/policy-spec@0.2.15':
     dependencies:
       '@arkwarden/crosswalk': 0.2.9
       '@arkwarden/report-contract': 0.2.9
 
   '@arkwarden/report-contract@0.2.9': {}
 
-  '@arkwarden/sandbox@0.3.8':
+  '@arkwarden/sandbox@0.3.9':
     dependencies:
-      '@arkwarden/core': 0.3.6
+      '@arkwarden/core': 0.3.7
 
-  '@arkwarden/scan@0.1.13(@arkwarden/core@0.3.6)(@arkwarden/sandbox@0.3.8)':
+  '@arkwarden/scan@0.1.13(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.9)':
     dependencies:
       '@actions/core': 3.0.1
-      '@arkwarden/attest': 0.3.6
-      '@arkwarden/core': 0.3.6
+      '@arkwarden/attest': 0.3.7
+      '@arkwarden/core': 0.3.7
       '@arkwarden/nomenclature': 0.1.8
       '@arkwarden/report-contract': 0.2.9
-      '@arkwarden/sandbox': 0.3.8
+      '@arkwarden/sandbox': 0.3.9
       arg: 5.0.2
       arktype: 2.2.10
       picocolors: 1.1.1
