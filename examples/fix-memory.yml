@@ -80,3 +80,4 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # ArkWarden reads GH_TOKEN, not GITHUB_TOKEN
+          # API_URL: https://arkwarden.io # needed with either Cloud connection above

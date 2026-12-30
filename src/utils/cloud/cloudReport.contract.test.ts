@@ -174,12 +174,12 @@ describe("report wire contract — engine side", () => {
     // The Cloud schema defaults this to "fail". Omitting it therefore did not mean
     // "unknown" — it meant every finding arrived claiming a code-verified
     // violation, including the ones this engine had just decided it could not
-    // verify from code. A KMS key policy is the canonical case.
+    // verify from code. A native rule below the verified band is the case.
     const body = buildReportBody(
       toolState({
         lastScanConcerns: [
           concern({ evidence: "S3 bucket is not encrypted" }),
-          concern({ id: "kms1", evidence: "KMS key policy is too broad" }),
+          concern({ id: "rec1", rule_id: "arkwarden:recovery-disabled" }),
         ],
       }),
     );
@@ -195,7 +195,7 @@ describe("report wire contract — engine side", () => {
     // only not-code-verifiable must NOT read as action-required — announcing that
     // would claim a proven violation the engine has just declined to assert.
     expect(
-      derivePosture([concern({ severity: "critical", evidence: "KMS key policy is too broad" })]),
+      derivePosture([concern({ severity: "critical", rule_id: "arkwarden:recovery-disabled" })]),
     ).toBe("clean");
     expect(
       derivePosture([concern({ severity: "critical", evidence: "S3 bucket is not encrypted" })]),

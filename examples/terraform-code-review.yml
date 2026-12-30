@@ -12,7 +12,8 @@
 # To make it a merge gate, mark the job's check ("ArkWarden review") as
 # required in branch protection. The workflow deliberately has no `paths:`
 # filter: a required check that never runs holds the PR forever. A PR that
-# changes no Terraform is skipped in seconds and passes.
+# changes no Terraform and no scanner setting is skipped in seconds and passes.
+# With betterleaks enabled it still gets the secret scan, which decides the gate.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.

@@ -86,6 +86,8 @@ jobs:
           required_controls: "Cyber Essentials, NCSC Cloud Security Principles, SOC 2"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # BYOK: the key for your model provider (Anthropic shown; see docs/models.md).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # Sign the emitted evidence bundle / CycloneDX VEX with a detached
           # Ed25519 .sig (base64-encoded PKCS#8 private-key PEM; see the README
           # "Signed evidence" note). Unset ⇒ artefacts record "signature": null.

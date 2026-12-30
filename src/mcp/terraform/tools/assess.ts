@@ -5,7 +5,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { incompleteSources } from "#app/mcp/terraform/incompleteSources";
 import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppliedPlanFor } from "#app/mcp/terraform/suppliedPlanSession";
-import { SEVERITY_RANK, SEVERITY_SCHEMA, type Severity } from "#app/scan/index";
+import { SEVERITY_SCHEMA, type Severity } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import {
   COUNTS_ONLY_NOTE,
@@ -61,7 +61,6 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
         incompleteSources({
           outcomes,
           cwd,
-          minRank: SEVERITY_RANK[threshold],
           languages: languageScope,
         }),
       );

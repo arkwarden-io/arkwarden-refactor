@@ -80,14 +80,14 @@ describe("buildVexDocument", () => {
   it("maps the five-status verdict honestly and NEVER emits not_affected", () => {
     // a code-verified violation → exploitable
     expect(vexAnalysisState("fail")).toBe("exploitable");
-    // a human-decision control (refusal set) → in_triage, never a clearance
+    // a rule below the verified band → in_triage, never a clearance
     expect(vexAnalysisState("not-code-verifiable")).toBe("in_triage");
     const d = doc([
       concern({ evidence: "unencrypted at rest" }),
       concern({
         id: "iam",
-        rule_id: "checkov:CKV_AWS_1",
-        evidence: "IAM wildcard * policy",
+        rule_id: "arkwarden:recovery-disabled",
+        evidence: "no final snapshot",
       }),
     ]);
     const states = d.vulnerabilities.map((v) => v.analysis.state);
@@ -334,15 +334,13 @@ describe("buildVexDocument — per-vulnerability payload", () => {
     expect(v.analysis.detail).toBe("code-verified violation (five-status verdict: fail)");
   });
 
-  it("spells out why a human-decision control cannot be proved from code", () => {
+  it("spells out why a rule below the verified band cannot be proved from code", () => {
     const v = doc([
-      concern({ id: "iam", rule_id: "checkov:CKV_AWS_1", evidence: "IAM wildcard * policy" }),
+      concern({ id: "iam", rule_id: "arkwarden:recovery-disabled", evidence: "no final snapshot" }),
     ]).vulnerabilities[0]!;
     expect(v.analysis.state).toBe("in_triage");
-    expect(v.analysis.detail).toBe(
-      "needs human/process evidence — IaC cannot prove it (five-status verdict: " +
-        "not-code-verifiable; narrowing an IAM policy needs the exact action/resource set " +
-        "the workload uses — a human decision)",
+    expect(v.analysis.detail).toMatch(
+      /^needs human\/process evidence — IaC cannot prove it \(five-status verdict: not-code-verifiable; .*reported for review, not as a violation\)$/,
     );
     expect(v.properties).toContainEqual({
       name: "arkwarden:verification_status",

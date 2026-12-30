@@ -367,9 +367,8 @@ function concernFindingOf(c: Concern, cloud: CloudFeed | undefined) {
     severity: c.severity,
     category: c.category,
     // The engine already decides this per concern — `fail` for a code-verified
-    // violation, `not-code-verifiable` for one whose remediation is a human
-    // decision IaC cannot prove either way (an IAM least-privilege call, a KMS
-    // key policy). It was computed and then not sent, so the Cloud's schema
+    // violation, `not-code-verifiable` for a native rule below the verified
+    // band. It was computed and then not sent, so the Cloud's schema
     // default stamped `fail` on ALL of them.
     //
     // That default turned a deliberate refusal to claim into a claim. The

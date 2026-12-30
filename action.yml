@@ -11,10 +11,10 @@ inputs:
     description: "The longest the run may take, for example 10m or 1h30m. Default: 1h"
     required: false
   model:
-    description: "The model to use, for example anthropic/claude-opus; it overrides repository settings. Default: chosen from the provider key you set; ArkWarden Cloud managed models need no key (Claude Opus and Sonnet, plus some OpenAI and Google models on the Business and Enterprise plans). With no key at all, a public repository not connected to Cloud uses the free model opencode/big-pickle, a third-party service on OpenCode Zen that receives your Terraform and prompts, while a private or Cloud-connected one needs `allow_free_model`."
+    description: "The model to use, for example anthropic/claude-opus; it overrides repository settings. ArkWarden Cloud managed models need no key (Claude Opus and Sonnet, plus some OpenAI and Google models on the Business and Enterprise plans). With no key at all, a public repository not connected to Cloud uses the free model opencode/big-pickle, a third-party service on OpenCode Zen that receives your Terraform and prompts, while a private or Cloud-connected one needs `allow_free_model`. Default: chosen from the provider key you set."
     required: false
   mode:
-    description: "Pins the run to one mode: Remediate, Refactor, RemediateAndRefactor, RefreshRemediation, TerraformCodeReview, PolicyGate, DriftDetect, ComplianceAudit, UpdateDependencies, ModernizeDeprecated, CostOptimization or Assess. Case and hyphens are ignored, an unknown value fails the run, pinning is recommended in CI, and the default is automatic selection. 'Assess' is DEPRECATED: ArkWarden Scan, a separate product, replaces it from its first release; it keeps working with a warning until at least a later minor release."
+    description: "Pins the run to one mode: Remediate, Refactor, RemediateAndRefactor, RefreshRemediation, TerraformCodeReview, PolicyGate, DriftDetect, ComplianceAudit, UpdateDependencies, ModernizeDeprecated, CostOptimization or Assess. Case and hyphens are ignored, an unknown value fails the run, and pinning is recommended in CI. 'Assess' is DEPRECATED: ArkWarden Scan, a separate product, replaces it from its first release; it keeps working with a warning until at least a later minor release. Default: automatic selection."
     required: false
   cwd:
     description: "The directory the agent works in; a relative path is taken from GITHUB_WORKSPACE. Default: GITHUB_WORKSPACE."
@@ -58,7 +58,7 @@ inputs:
     description: "The most model tokens one run may use (cache reads count as a tenth) before it is stopped and reported as INCOMPLETE; 0 turns the limit off. Read only from the workflow, so a pull request cannot raise it. Default: 10000000."
     required: false
   max_run_cost_usd:
-    description: "The most one run may spend on the model, in US dollars (decimals allowed), before it is stopped and reported as INCOMPLETE. Set 0 to disable. Read only from the workflow, so a pull request cannot raise it. Default: 200."
+    description: "A limit on what one run spends on the model, in US dollars (decimals allowed); a run that reaches it is stopped and reported as INCOMPLETE. On Claude Code the cost is known only when a model process ends, so a run can spend more than the limit. Set 0 to disable. Read only from the workflow, so a pull request cannot raise it. Default: 200."
     required: false
   max_llm_calls:
     description: "The most model calls one run may make, subagents included, before it is stopped and reported as INCOMPLETE. 0 also means no cap. Read only from the workflow. Default: unset (no cap)."
@@ -73,7 +73,7 @@ inputs:
     description: "Comma-separated globs of the files the agent may change. Default: **/*.tf,**/*.tfvars,**/*.tofu."
     required: false
   base_branch:
-    description: "The branch the pull request targets, for example a release branch. Default: the branch the run was started on, otherwise the repository's default branch."
+    description: "The branch the pull request targets, for example a release branch. If the run has no branch, the repository's default branch is used. Default: the branch the run was started on."
     required: false
   import_branch:
     description: "Hand-off from ArkWarden Import (opt-in): the head branch of Import's pull request, from the dispatch input `arkwarden_import_branch`. Set it with import_pr and import_stage, on workflow_dispatch, with that branch checked out. The run does a Refactor only, in a pull request stacked on that branch; a closed or forked pull request is refused. Default: unset."
@@ -139,29 +139,29 @@ inputs:
     description: "Set 'true' to give the agent OpenTofu Registry documentation through the OpenTofu project's hosted MCP server (mcp.opentofu.org). It is read-only, needs no Docker or credentials, and is licensed MPL-2.0. Default: false."
     required: false
   fix_memory:
-    description: "Set 'true' to remember fixes that passed the re-scan and offer them again for the same type of finding; each one is still re-checked. Cloud-connected repositories on the Team plan or above share them across the organisation; without Cloud, a committed .arkwarden.fix-library.json is used. Default: false."
+    description: "Set 'true' to remember fixes that passed the re-scan and offer them again for the same type of finding; each one is still re-checked. Cloud-connected repositories on the Team plan or above also use the fixes an Admin has promoted to the whole organisation; without Cloud, a committed .arkwarden.fix-library.json is used. Default: false."
     required: false
   pr_approve:
     description: "Set 'true' to let a pull request review APPROVE or REQUEST_CHANGES, which counts towards branch protection; otherwise it only comments. Use it only if you want that token's approval to count. It never applies to fork pull requests, authors without owner, member or collaborator status, or runs started by someone below write access. Read only from the workflow. Default: false."
     required: false
   diagram:
-    description: "Set 'true' to add a diagram of the changed resources to a pull request review; it needs an ArkWarden Import graph at `_reports/evidence/graph.json`. The Action downloads a checksum-pinned renderer and runs it with no network. Read only from the workflow; default: false."
+    description: "Set 'true' to add a diagram of the changed resources to a pull request review; it needs an ArkWarden Import graph at `_reports/evidence/graph.json`. The Action downloads a checksum-pinned renderer and runs it with no network. Read only from the workflow. Default: false."
     required: false
   allow_free_model:
-    description: "The free model is off for private repositories (also ones whose visibility cannot be read, or that are connected to ArkWarden Cloud) unless you set 'true'; a public repository not connected to Cloud can use it without this. The free model's provider, OpenCode, receives the prompt and the Terraform the run reads and may keep or train on them: it says data sent to Big Pickle during its free period may be used to improve the model (https://opencode.ai/docs/console/models/). While off, a pull request review that would need it reports scanner findings only and any other such run fails; read only from the workflow, default: false."
+    description: "The free model is off for private repositories (also ones whose visibility cannot be read, or that are connected to ArkWarden Cloud) unless you set 'true'; a public repository not connected to Cloud can use it without this. The free model's provider, OpenCode, receives the prompt and the Terraform the run reads and may keep or train on them: it says data sent to Big Pickle during its free period may be used to improve the model (https://opencode.ai/docs/console/models/). While off, a pull request review that would need it reports scanner findings only and any other such run fails. Read only from the workflow. Default: false."
     required: false
   tools_enabled:
     description: "Turns external tools on or off, separated by commas or new lines: terraform, tflint, trivy, checkov, infracost, gitleaks, betterleaks, conftest, terratest, terratag, terraform_mcp, opentofu_mcp; prefix '-' to turn one off, or start from 'all' or 'none'. tflint, terratag, terraform_mcp and opentofu_mcp have non-permissive licences and run only when named, and gitleaks, betterleaks and terratest are opt-in. Also settable in .arkwarden.yml. Default: unset."
     required: false
   # test/shellAllowListDocs.test.ts keeps the host list in docs/configuration.md equal to the code.
   tools_network:
-    description: "Network limits for the tools the Action runs, to stop a compromised tool sending your code out: 'allowlist' (the default, also 'deny') or 'open', '<tool>=allowlist|open' for one tool, 'allow=<host>' to add a host for the scanners. Terraform uses the agent shell's allow-list instead (see docs/configuration.md). Read only from the workflow."
+    description: "Network limits for the tools the Action runs, to stop a compromised tool sending your code out: 'allowlist' (or 'deny') or 'open', '<tool>=allowlist|open' for one tool, 'allow=<host>' to add a host for the scanners. Terraform uses the agent shell's allow-list instead (see https://github.com/arkwarden-io/arkwarden-refactor/blob/main/docs/configuration.md). Read only from the workflow. Default: allowlist."
     required: false
   web_fetch_allow:
     description: "Extra hosts the agent's web fetch may reach, separated by commas or new lines (`*.example.com` for subdomains); web search is always off. Terraform, OpenTofu, cloud and scanner documentation sites are allowed already. '*' removes the limit and can let data leave the run, so do not use it with private code. Read only from the workflow. Default: unset."
     required: false
   shell_network_restore:
-    description: "Lets the agent's shell reach 'github.com' and/or 'pypi.org' (no other value is accepted). They are blocked by default because injected text could make the shell push or publish there with an attacker's token; add other hosts with `shell_network_allow` in .arkwarden.yml. Read only from the workflow; default: unset."
+    description: "Lets the agent's shell reach 'github.com' and/or 'pypi.org' (no other value is accepted). They are blocked by default because injected text could make the shell push or publish there with an attacker's token; add other hosts with `shell_network_allow` in .arkwarden.yml. Read only from the workflow. Default: unset."
     required: false
   require_sandbox:
     description: "Set 'true' (or '1') to refuse to run any command outside the sandbox. Without it, a CI system the Action does not recognise (such as Jenkins or CodeBuild) runs the agent's shell, hooks, Terraform and scanners unsandboxed with a warning. Also switched on by ARKWARDEN_REQUIRE_SANDBOX; read only from the workflow and environment. Default: false."
@@ -211,7 +211,7 @@ inputs:
     description: "An ArkWarden Cloud organisation token (akw_...) with the report:write scope, used to send the run's findings to Cloud; pass it as a secret, or leave it unset to keep results in CI. It also accepts `claim:<id>` from a separate identity job, which needs `permissions: id-token: write` in this job and makes the run use the workflow's GITHUB_TOKEN. Default: none."
     required: false
   token:
-    description: "The GitHub token for the job. Leave it unset unless you know you need another."
+    description: "The GitHub token for the job. Leave it unset unless you know you need another. It does not replace GH_TOKEN in `env:`."
     required: false
     default: ${{ github.token }}
   # Read by src/utils/config/payload.ts, always as plain text (see resolvePromptInput).
@@ -231,11 +231,11 @@ outputs:
   findings-required-count:
     description: "Open findings mapped to a control in `required_controls`; these fail the gate at any severity. Unset when no scan ran."
   findings-gate:
-    description: "'fail' for a new high or critical finding or any finding on a required control; 'inconclusive' when nothing fails but a check could not finish; otherwise 'pass'. On a TerraformCodeReview pull request run only introduced findings count. Unset when no scan applied. See docs/configuration.md."
+    description: "'fail' for a new high or critical finding or any finding on a required control; 'inconclusive' when nothing fails but a check could not finish; otherwise 'pass'. On a TerraformCodeReview pull request run only introduced findings count. Unset when no scan applied. See https://github.com/arkwarden-io/arkwarden-refactor/blob/main/docs/configuration.md."
   findings-sarif-path:
     description: "The path to the SARIF file of the findings (arkwarden.sarif), ready to upload to GitHub code scanning. Unset when no scan ran."
   policy-gate:
-    description: "'pass', 'fail' or 'inconclusive' from your approved ArkWarden Cloud policy rules and your repository's Rego (policy/, policies/ or .conftest), read from the base branch on pull requests. No cloud credentials are used, so what cannot be judged without a plan is 'inconclusive', never a pass. Unset when there are no rules. See docs/policy-authoring.md."
+    description: "'pass', 'fail' or 'inconclusive' from your approved ArkWarden Cloud policy rules and your repository's Rego (policy/, policies/ or .conftest), read from the base branch on pull requests. No cloud credentials are used, so what cannot be judged without a plan is 'inconclusive', never a pass. Unset when there are no rules. See https://github.com/arkwarden-io/arkwarden-refactor/blob/main/docs/policy-authoring.md."
   policy-violations:
     description: "The number of policy violations behind `policy-gate`. Unset when it did not run."
   policy-inconclusive:

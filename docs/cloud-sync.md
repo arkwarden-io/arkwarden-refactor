@@ -37,7 +37,8 @@ Change one, change both:
 - `run.incomplete_sources` ⇄ UI `src/domain/report/scan-coverage.ts`: the finding `source` values
   this report did not read in full, so the Cloud keeps their stored findings instead of reading them
   as fixed (`src/mcp/terraform/incompleteSources.ts`, plus the wire cap and the cloud feed in
-  `buildReportBody`). `[]` = every source read in full; left out = not known. `reviewer` is read in
+  `buildReportBody`). A scanner the configuration turned off is not named, nor are findings below
+  `severity_threshold`. `[]` = every source read in full; left out = not known. `reviewer` is read in
   full only from an operator feed with no muted, manual or unreadable record and no alert the report
   leaves out (PASS records still close findings by their `uid`). External modules are not covered:
   checkov reads inside them only when a scan passes `download_external_modules` (the module-adoption

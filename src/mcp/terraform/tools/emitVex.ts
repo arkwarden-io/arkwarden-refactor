@@ -34,7 +34,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       "vulnerability-exchange format a downstream SBOM/security scanner ingests directly. Each concern " +
       "becomes one `vulnerabilities[]` entry: the scanner rule id in `id`/`source`, file/line in the " +
       "affected `file` component + properties, and an HONEST `analysis.state` from the five-status verdict " +
-      "(`exploitable` for a code-verified violation, `in_triage` for a human-decision control) — " +
+      "(`exploitable` for a code-verified violation, `in_triage` for a native rule below the verified band) — " +
       "`not_affected` is NEVER emitted for an unfired control. UUIDs are name-based (deterministic for " +
       "the same commit + generation time); when ARKWARDEN_SIGNING_KEY is set the document is signed " +
       "(detached Ed25519 `.sig` beside the file, public key + fingerprint embedded in the metadata " +

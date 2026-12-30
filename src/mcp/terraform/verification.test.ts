@@ -32,20 +32,29 @@ describe("concernVerificationStatus", () => {
     expect(v.reason).toBeUndefined();
   });
 
-  it("a human-decision concern is `not-code-verifiable` with a reason", () => {
+  it("a violation whose fix is a human decision is still `fail`", () => {
+    // the code shows the wildcard; only the fix needs a person, which is the refusal's business
     const v = concernVerificationStatus({
-      rule_id: "checkov:CKV_AWS_1",
-      evidence: "IAM policy uses a wildcard * action",
+      rule_id: "checkov:CKV_AWS_63",
+      evidence: 'IAM policy allows "*" as a statement\'s actions',
+    });
+    expect(v).toEqual({ status: "fail" });
+  });
+
+  it("a native rule below the verified band is `not-code-verifiable` with a reason", () => {
+    const v = concernVerificationStatus({
+      rule_id: "arkwarden:recovery-disabled",
+      evidence: "a final snapshot is skipped",
     });
     expect(v.status).toBe("not-code-verifiable");
-    expect(v.reason).toMatch(/human decision/i);
+    expect(v.reason).toMatch(/reported for review/);
   });
 });
 
 describe("buildVerificationSummary", () => {
   const concerns = [
     { id: "a", rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted at rest" },
-    { id: "b", rule_id: "checkov:CKV_AWS_1", evidence: "least-privilege wildcard policy" },
+    { id: "b", rule_id: "arkwarden:recovery-disabled", evidence: "no final snapshot" },
   ];
   const outcomes: ScannerOutcome[] = [
     { source: "trivy", ran: true, concerns: [] },
@@ -64,7 +73,11 @@ describe("buildVerificationSummary", () => {
     expect(s.counts.not_code_verifiable).toBe(1);
     expect(s.concerns).toEqual([
       { id: "a", status: "fail" },
-      { id: "b", status: "not-code-verifiable", reason: expect.stringMatching(/human decision/i) },
+      {
+        id: "b",
+        status: "not-code-verifiable",
+        reason: expect.stringMatching(/reported for review/),
+      },
     ]);
   });
 

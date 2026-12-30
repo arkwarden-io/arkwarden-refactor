@@ -75,6 +75,15 @@ describe("classifyReviewEntry", () => {
     expect(classifyReviewEntry(payload({ fork: true }), docs).kind).toBe("skip");
   });
 
+  it("does not skip a change to scanner settings", () => {
+    for (const file of [".checkov.yaml", "infra/.trivyignore", ".tflint.hcl", ".arkwarden.yml"]) {
+      expect(classifyReviewEntry(payload({}), () => [file]).kind).toBe("review");
+    }
+    expect(classifyReviewEntry(payload({}), () => [".github/workflows/trivy.yml"]).kind).toBe(
+      "skip",
+    );
+  });
+
   it("never reads an unknown diff as 'no Terraform'", () => {
     expect(classifyReviewEntry(payload({}), () => null).kind).toBe("review");
   });

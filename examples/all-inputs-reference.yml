@@ -85,7 +85,7 @@ jobs:
           # ── permissions ──────────────────────────────────────────────────────
           push: restricted # disabled (read-only) | restricted (feature branches only, the default) | enabled (full push, incl. default branch)
           shell: restricted # disabled | restricted (strips secrets from child env) | enabled
-          token: ${{ github.token }} # the GitHub token used to push + open the PR
+          token: ${{ github.token }} # the job token, for the first API calls; it does not replace GH_TOKEN in env
 
           # ── scan scope & volume ──────────────────────────────────────────────
           scan_scope: full # full (whole workspace) | diff (only Terraform changed vs base)

@@ -4,6 +4,9 @@ Copy-paste GitHub Actions workflows for running ArkWarden — the Terraform
 security **assessor + remediator** — in your CI. Drop one into `.github/workflows/`
 in your repo and adjust the inputs.
 
+Set your model provider key as a repository secret. The workflows pass `ANTHROPIC_API_KEY`; for another
+provider, change that line in `env:`. The self-hosted runner workflow uses your own endpoint instead.
+
 Each example uses `arkwarden-io/arkwarden-refactor@v0.2` — the **minor** float, so you get patch fixes without being carried across a breaking change (pre-1.0, a breaking change bumps the minor). For stricter supply-chain control, pin the action — and the third-party setup actions — to a commit SHA instead of a tag. See [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 This is the **curated starter set** — a handful of end-to-end workflows for the
@@ -34,7 +37,7 @@ is built the other way around:
 | What's flagged | Whatever the model decides | **Deterministic scanners** (terraform validate, trivy, checkov, …) decide; severity + dedup are stable |
 | Proof a fix works | "Trust me" | Every fix **re-scanned ✗→✓**, plan-judged in a separate credentials job (the agent job holds no cloud credentials), blast-radius + cost surfaced |
 | Stale / broken fix PRs | Pile up | **Self-heal + weekly refresh** (the workflows above) |
-| Where your code runs | The vendor's cloud VM | Your own CI runner — GitHub-hosted **or self-hosted**. Your Terraform goes to the model provider you configure: any OpenAI-compatible endpoint (self-hosted vLLM / Ollama / TGI, HuggingFace, Azure OpenAI) or your own provider key. With no key, a public repository not connected to Cloud (or any with `allow_free_model: true`) sends it to a free hosted model, as in the workflows above that set `model: opencode/big-pickle`. Cloud plans with managed models can also route to an **EU Bedrock** proxy. |
+| Where your code runs | The vendor's cloud VM | Your own CI runner — GitHub-hosted **or self-hosted**. Your Terraform goes to the model provider you configure: any OpenAI-compatible endpoint (self-hosted vLLM / Ollama / TGI, HuggingFace, Azure OpenAI) or your own provider key. With no key, a public repository not connected to Cloud (or any with `allow_free_model: true`) sends it to a free hosted model. Cloud plans with managed models can also route to an **EU Bedrock** proxy. |
 
 Because `mode: assess` / `mode: remediate` / `mode: RefreshRemediation` ship the
 Action-owned standard, these examples deliberately carry **no `prompt:`** — a

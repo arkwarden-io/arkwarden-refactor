@@ -7,7 +7,6 @@ import {
   initFailures,
   type LanguageScope,
   type ScannerOutcome,
-  SEVERITY_RANK,
   unverifiableSources,
 } from "#app/scan/index";
 
@@ -17,8 +16,6 @@ const CHECKOV_ONLY = new Set(["ansible", "bicep", "kustomize", "serverless"]);
 export function incompleteSources(scan: {
   outcomes: ScannerOutcome[];
   cwd: string;
-  /** the severity floor of the reported set */
-  minRank: number;
   /** the scan kept only part of the tree */
   scoped?: boolean;
   /** the IaC languages found in the tree, and the ones the scan covered */
@@ -28,19 +25,15 @@ export function incompleteSources(scan: {
 }): string[] {
   // a scanner that did not run, a root it could not validate or a file it could not read
   const out = new Set<string>(unverifiableSources(scan.outcomes, initFailures(scan.cwd)).keys());
+  // a scanner the configuration turned off is a choice, not a gap
+  const off = new Set<string>();
   for (const o of scan.outcomes) {
-    // tflint is off until a repository turns it on: that is a choice, not a gap. One of the main
-    // scanners turned off still is, or switching it off would read as fixing what it found.
-    if (o.source === "tflint" && o.disabled) {
-      out.delete(o.source);
+    if (o.disabled) {
+      off.add(o.source);
       continue;
     }
-    // the default floor, `low`, drops info findings on every run; only a stricter one cuts findings
-    const cut =
-      scan.minRank > SEVERITY_RANK.low &&
-      o.concerns.some((c) => SEVERITY_RANK[c.severity] < scan.minRank);
     const dropped = scan.keeps !== undefined && !o.concerns.every(scan.keeps);
-    if (scan.scoped || cut || dropped || o.partial?.length) out.add(o.source);
+    if (scan.scoped || dropped || o.partial?.length) out.add(o.source);
   }
   // a narrowed or cut-off language walk leaves the two multi-language scanners partly blind.
   // `pulumi` is read by no scanner, so leaving it out loses nothing.
@@ -50,5 +43,5 @@ export function incompleteSources(scan: {
   );
   if (truncated || left.length > 0) out.add("checkov");
   if (truncated || left.some((l) => !CHECKOV_ONLY.has(l))) out.add("trivy");
-  return [...out].sort();
+  return [...out].filter((source) => !off.has(source)).sort();
 }
