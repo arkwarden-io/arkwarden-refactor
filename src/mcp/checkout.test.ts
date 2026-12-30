@@ -491,6 +491,7 @@ describe("checkoutPrBranch", () => {
       "git checkout -B main origin/main": "",
       "git checkout pr-5": "",
       "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local core.symlinks false": "",
       "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
@@ -577,6 +578,7 @@ describe("checkoutPrBranch", () => {
         "git checkout -B main origin/main": "",
         "git checkout pr-5": "",
         "git remote add pr-5 https://github.com/fork/r.git": "",
+        "git config --local core.symlinks false": "",
         "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
         "git config branch.pr-5.pushRemote pr-5": "",
         "git config branch.pr-5.merge refs/heads/feature": "",
@@ -618,6 +620,7 @@ describe("checkoutPrBranch", () => {
         throw new Error("error: remote pr-5 already exists");
       },
       "git remote set-url pr-5 https://github.com/fork/r.git": "",
+      "git config --local core.symlinks false": "",
       "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
@@ -706,6 +709,7 @@ describe("checkoutPrBranch", () => {
     it("leaves out a fork's earlier version that is not held locally", async () => {
       branchDispatch({
         "git remote add pr-5 https://github.com/fork/r.git": "",
+        "git config --local core.symlinks false": "",
         "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
         "git config branch.pr-5.pushRemote pr-5": "",
         [`git cat-file -t ${BEFORE}`]: () => {
@@ -747,6 +751,7 @@ describe("checkoutPrBranch", () => {
       "git checkout -B main origin/main": "",
       "git checkout pr-5": "",
       "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local core.symlinks false": "",
       "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
@@ -1017,6 +1022,7 @@ describe("checkoutPrBranch", () => {
       "git checkout -B main origin/main": "",
       "git checkout pr-5": "",
       "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local core.symlinks false": "",
       "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
@@ -1045,6 +1051,7 @@ describe("checkoutPrBranch", () => {
       "git checkout -B main origin/main": "",
       "git checkout pr-5": "",
       "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local core.symlinks false": "",
       "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
@@ -1385,9 +1392,41 @@ describe("checkout_pr tool", () => {
     });
   });
 
+  it("marks a writer's pull request from another repository's fork as outsider text", async () => {
+    toolDispatch({
+      "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local core.symlinks false": "",
+      "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
+      "git config branch.pr-5.pushRemote pr-5": "",
+    });
+    const { ctx, octokit, toolState } = makeToolCtx();
+    octokit.rest.pulls.get.mockResolvedValue({
+      data: {
+        number: 5,
+        title: "improve things",
+        body: null,
+        html_url: "https://github.com/o/r/pull/5",
+        maintainer_can_modify: true,
+        user: { login: "maintainer", type: "User" },
+        head: { sha: HEAD_SHA, ref: "feature", repo: { full_name: "fork/r" } },
+        base: { ref: "main", repo: { full_name: "o/r" } },
+      },
+    });
+    Object.assign(octokit.rest, {
+      repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: "write" } }) },
+    });
+    const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
+    resetTreeTrust();
+    expect(result.isError).toBeUndefined();
+    expect(toolState.untrustedTextReason).toContain("the fork head of pull request #5");
+    // the same mark every github-reach tool and push refuses on
+    expect(gitCalls()).toContain("config --local core.symlinks false");
+  });
+
   it("reports a fork's pull request as a fork", async () => {
     toolDispatch({
       "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local core.symlinks false": "",
       "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
     });
