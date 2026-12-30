@@ -490,6 +490,18 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     expect(suggestionText(only ?? "")).toBeUndefined();
   });
 
+  it.each(["<pre>", "<script>", "<style>", "<textarea>", "<!--", "<?x"])(
+    "keeps the suggestion inside its fence when the model's text opens %s",
+    async (opener) => {
+      const { posted, run } = setup({ scanSession: {} });
+      const suggestion = '<img src="https://example.test/p.png">';
+      await run({ comments: [{ path: "main.tf", line: 2, body: opener, suggestion }] });
+      const only = posted()?.[0]?.body ?? "";
+      expect(only.startsWith(`&lt;${opener.slice(1)}\n\n`)).toBe(true);
+      expect(suggestionText(only)).toBe(suggestion);
+    },
+  );
+
   it("refuses a suggestion carrying a code fence or an engine marker, and posts nothing", async () => {
     const { posted, run } = setup();
     for (const suggestion of [
@@ -500,6 +512,15 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
         run({ comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit", suggestion }] }),
       ).rejects.toThrow(/code fence or an engine marker: `main.tf:2`/);
     }
+    expect(posted()).toBeUndefined();
+  });
+
+  it("refuses a suggestion that could close a tilde fence in the body, and posts nothing", async () => {
+    const { posted, run } = setup();
+    const suggestion = '~~~\n<img src="https://example.test/p.png">';
+    await expect(
+      run({ comments: [{ path: "main.tf", line: 2, body: "~~~", suggestion }] }),
+    ).rejects.toThrow(/code fence or an engine marker: `main.tf:2`/);
     expect(posted()).toBeUndefined();
   });
 

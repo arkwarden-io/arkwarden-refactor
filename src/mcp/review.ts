@@ -25,6 +25,7 @@ import {
   leadingMarker,
   type WithheldFinding,
 } from "#app/mcp/findingAudit";
+import { defangRemoteImages } from "#app/mcp/remoteImages";
 import { reproveStaleSuggestions } from "#app/mcp/reproveSuggestions";
 import {
   commentableLinesForFile,
@@ -707,10 +708,15 @@ function emptyCommentRefusal(refused: SubmittedComment[]): Error {
  * A `suggestion` goes inside the engine's own fence, so it may not carry a
  * fence of its own (the apply command would read the text up to it, short of
  * what the prover re-scanned) or an engine marker. Neither occurs in code.
+ * A `~~~` in it is refused only when the body has one too: it could close the
+ * body's fence and leave the rest of the suggestion outside any.
  */
 function refuseSuggestionSyntax(comments: readonly SubmittedComment[]): void {
   const bad = comments.filter(
-    (c) => c.suggestion !== undefined && /```|<!--\s*arkwarden:/i.test(c.suggestion),
+    (c) =>
+      c.suggestion !== undefined &&
+      (/```|<!--\s*arkwarden:/i.test(c.suggestion) ||
+        (c.suggestion.includes("~~~") && fixDoubleEscapedString(c.body || "").includes("~~~"))),
   );
   if (bad.length === 0) return;
   const where = bad.map((c) => `\`${c.path}:${c.line}\``).join(", ");
@@ -719,6 +725,12 @@ function refuseSuggestionSyntax(comments: readonly SubmittedComment[]): void {
       "put only the replacement lines in `suggestion` and explain in `body`. nothing was submitted.",
   );
 }
+
+/**
+ * An HTML block opened by one of these runs past blank lines, so an unclosed one
+ * would take the suggestion's fence with it and render the suggestion as HTML.
+ */
+const LONG_HTML_BLOCK = /<(?=(?:pre|script|style|textarea)(?![\w-])|[!?])/gi;
 
 /** Each comment once, in the order first sent. */
 function uniqueComments(comments: SubmittedComment[]): SubmittedComment[] {
@@ -1297,7 +1309,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // a customer-PR review offers a suggestion as committable only once a
       // re-scan proves it; indexed by position in `auditedComments`.
       const proofs = delta
-        ? await proveReviewSuggestions(ctx, auditedComments)
+        ? await proveReviewSuggestions(ctx, auditedComments, commentableMap)
         : new Map<number, SuggestionProof>();
 
       type ReviewComment = NonNullable<typeof params.comments>[number];
@@ -1307,13 +1319,17 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       const reviewComments = auditedComments.map((comment, index) => {
         // the engine's marker and suggestion block are appended below and are the
         // only ones the apply command may read: the model's own text carries none
-        let commentBody = neutralizeEngineSyntax(fixDoubleEscapedString(comment.body || ""));
+        let commentBody = neutralizeEngineSyntax(
+          defangRemoteImages(fixDoubleEscapedString(comment.body || "")),
+        );
         if (comment.suggestion !== undefined) {
           const proof = proofs.get(index);
           const suggestionBlock = proof
             ? renderSuggestion(comment.suggestion, proof)
             : `\`\`\`suggestion\n${comment.suggestion}\n\`\`\``;
-          commentBody = commentBody ? `${commentBody}\n\n${suggestionBlock}` : suggestionBlock;
+          commentBody = commentBody
+            ? `${commentBody.replace(LONG_HTML_BLOCK, "&lt;")}\n\n${suggestionBlock}`
+            : suggestionBlock;
         }
         if (comment.provenance) {
           const marker = renderCommentMarker(
@@ -2056,6 +2072,7 @@ function runDeltaCoveragePreflight(params: {
 async function proveReviewSuggestions(
   ctx: GitHubWriteToolContext,
   comments: KindedComment[],
+  changedFiles: ReadonlyMap<string, unknown> | undefined,
 ): Promise<Map<number, SuggestionProof>> {
   const proofs = new Map<number, SuggestionProof>();
   const candidates: SuggestionCandidate[] = [];
@@ -2066,6 +2083,15 @@ async function proveReviewSuggestions(
         index,
         proven: false,
         reason: "a review judgement has no scanner rule to re-check it against.",
+      });
+      return;
+    }
+    // the path is model text: only a file the pull request changes is ever rewritten
+    if (!changedFiles?.has(c.path)) {
+      proofs.set(index, {
+        index,
+        proven: false,
+        reason: "its file is not one this pull request changes.",
       });
       return;
     }
@@ -2287,7 +2313,7 @@ async function createAndSubmitWithFooter(
       pull_number: params.pull_number,
       review_id: pending.data.id,
       event: params.event!,
-      body: redactSecrets(opts.body) + footer + submissionMarker(opts.nonce), // LLM02: scrub the review summary body
+      body: redactSecrets(defangRemoteImages(opts.body)) + footer + submissionMarker(opts.nonce), // LLM02: scrub the review summary body
     });
   } catch (err) {
     // anything failed after the pending draft was created. leaving the draft

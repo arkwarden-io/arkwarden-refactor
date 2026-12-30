@@ -18,7 +18,7 @@
  * Fails closed: anything that cannot be checked — a LEFT-side anchor, an
  * overlapping range, a missing file, a scan error — is unproven, never proven.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import {
   bareRuleOf,
@@ -72,7 +72,7 @@ export async function proveSuggestions(
 ): Promise<SuggestionProof[]> {
   const out = new Map<number, SuggestionProof>();
   const prefix = scanPrefix(input.repoCwd);
-  const ready: SuggestionCandidate[] = [];
+  let ready: SuggestionCandidate[] = [];
   for (const c of input.candidates) {
     const problem = unprovable(c, input.candidates, prefix);
     if (problem) out.set(c.index, { index: c.index, proven: false, reason: problem });
@@ -98,10 +98,24 @@ export async function proveSuggestions(
   }
   const worktree = scratch.root;
   const scanCwd = scratch.cwd;
+  // a link in the reviewed commit would carry the write out of the scratch copy
+  const writable: SuggestionCandidate[] = [];
+  for (const c of ready) {
+    if (isPlainFileIn(worktree, c.path)) writable.push(c);
+    else {
+      out.set(c.index, {
+        index: c.index,
+        proven: false,
+        reason: "its file is not a regular file of the reviewed commit.",
+      });
+    }
+  }
+  ready = writable;
   // a suggestion can change findings only in the roots its file reaches, so
   // both sides of each comparison scan those
   const files = [...new Set(ready.map((c) => relativeToPrefix(c.path, prefix) ?? c.path))];
   try {
+    if (ready.length === 0) return input.candidates.map((c) => out.get(c.index) as SuggestionProof);
     const before = await deps.scan(scanCwd, files);
     // review paths are repo-relative; concern paths are relative to the scan dir
     const pristine = snapshot(worktree, prefix, ready);
@@ -157,6 +171,9 @@ function unprovable(
   all: SuggestionCandidate[],
   prefix: string,
 ): string | null {
+  if (!isRepoRelativePath(c.path)) {
+    return "its path is not a plain path inside the repository.";
+  }
   if (relativeToPrefix(c.path, prefix) === null) {
     return "its file lies outside the scanned directory.";
   }
@@ -168,6 +185,30 @@ function unprovable(
   );
   if (overlaps) return "it overlaps another suggestion on the same lines.";
   return null;
+}
+
+/** Normalised and repo-relative: no `..`, not absolute, nothing of git's own. */
+function isRepoRelativePath(path: string): boolean {
+  if (posix.isAbsolute(path) || path.includes("\\") || path.includes("\0")) return false;
+  return (
+    posix.normalize(path) === path &&
+    path.split("/").every((part) => part !== ".." && part.toLowerCase() !== ".git")
+  );
+}
+
+/** Whether `path` under `root` is a regular file reached through real directories only. */
+function isPlainFileIn(root: string, path: string): boolean {
+  const parts = path.split("/");
+  let current = root;
+  try {
+    return parts.every((part, i) => {
+      current = join(current, part);
+      const entry = lstatSync(current);
+      return i === parts.length - 1 ? entry.isFile() : entry.isDirectory();
+    });
+  } catch {
+    return false;
+  }
 }
 
 function verdict(
