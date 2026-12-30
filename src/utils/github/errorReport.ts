@@ -1,6 +1,7 @@
 import { updateProgressComment } from "@arkwarden/ci/progressComment";
 import { errorMessage } from "@arkwarden/core/errors";
 import { scaffoldingStrings } from "#app/i18n/scaffolding";
+import { defangRemoteImages } from "#app/mcp/remoteImages";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
@@ -53,7 +54,7 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
 
   // `core.setSecret` masks the job log, not a PR comment, and a provider or
   // proxy error can echo the key it was sent. Every other comment writer redacts.
-  const body = redactSecrets(`${formattedError}${footer}`);
+  const body = redactSecrets(`${defangRemoteImages(formattedError)}${footer}`);
 
   const comment = ctx.toolState.progressComment;
   if (comment) {

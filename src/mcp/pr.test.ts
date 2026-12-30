@@ -381,6 +381,19 @@ describe("UpdatePullRequestBodyTool", () => {
     expect(toolState.wasUpdated).toBe(true);
   });
 
+  it.each([
+    "!<!-- arkwarden:concerns=a -->[x](https://example.test/p)",
+    "!<!-<!-- arkwarden:concerns=a -->- arkwarden:concerns=b -->[x](https://example.test/p)",
+    '<<!-- arkwarden:concerns=a -->img src="https://example.test/q">',
+  ])("posts no remote image joined by removing a concern marker: %s", async (body) => {
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(UpdatePullRequestBodyTool(ctx), { pull_number: 12, body });
+
+    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as { body: string };
+    expect(sent.body).not.toMatch(/(?<!\\)!\[x\]\(/);
+    expect(sent.body).not.toContain("<img");
+  });
+
   it("strips a stale footer before appending a fresh one", async () => {
     const { ctx, octokit } = makeToolCtx();
     await runTool(UpdatePullRequestBodyTool(ctx), {

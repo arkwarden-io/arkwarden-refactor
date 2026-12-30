@@ -22,9 +22,15 @@ export function concernMarker(ids: readonly string[]): string {
   return valid.length === 0 ? "" : `<!-- arkwarden:concerns=${valid.join(",")} -->`;
 }
 
-/** the body with every concern marker removed */
+/** the body with every concern marker removed, those a removal joins together included */
 export function stripConcernMarkers(body: string): string {
-  return body.replace(MARKER, "");
+  let stripped = body;
+  let previous: string;
+  do {
+    previous = stripped;
+    stripped = previous.replace(MARKER, "");
+  } while (stripped !== previous);
+  return stripped;
 }
 
 /** the ids of the last well-formed marker in a body ([] when there is none) */
