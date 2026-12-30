@@ -12,7 +12,6 @@ export {
   GIT_ISOLATION_ENV,
   GIT_PROGRAM_CONFIG,
   GIT_TRANSPORT_ENV as ENGINE_GIT_ENV,
-  type GitExecOptions,
   isolatedGitEnv,
 } from "@arkwarden/sandbox/gitExec";
 
