@@ -1,5 +1,6 @@
 import type { EvidenceSubject } from "@arkwarden/attest/envelope";
 import { TOOL_NAME, VEX_FILE } from "#app/brand";
+import { evidenceForEgress } from "#app/mcp/terraform/egressRedaction";
 import { deterministicUuid } from "#app/mcp/terraform/oscal";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
 import {
@@ -133,7 +134,7 @@ export function buildVexDocument(args: {
       source: { name: c.source },
       // LLM02: evidence + suppression reason are repo/agent-derived — redact before
       // they land in the signed, downstream-ingested VEX document.
-      description: redactSecrets(c.evidence),
+      description: evidenceForEgress(c),
       ratings: [{ severity: c.severity, method: "other" }],
       analysis: {
         state,
