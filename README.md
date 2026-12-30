@@ -387,9 +387,11 @@ commit SHA like your other actions):
 
 **Install the verify command.** It ships in the `@arkwarden/refactor` npm package as `arkwarden-refactor`:
 
+Install it from outside the repository: `npx` run inside one can pick up a package or `.npmrc` planted there.
+
 ```bash
-npx -y -p @arkwarden/refactor arkwarden-refactor verify-evidence --help
-# or install it once: npm install -g @arkwarden/refactor
+npm install -g @arkwarden/refactor@0.2.23 # x-release-please-version
+arkwarden-refactor verify-evidence --help
 ```
 
 **Sign with a key you hold (works in every workflow).** Generate an Ed25519 keypair once, store the
@@ -541,7 +543,7 @@ machine-generated references next to the code.
 | [Native rules](docs/native-rules.md)             | The `source: arkwarden` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
 | [MCP server (local)](docs/mcp.md)                | `arkwarden-refactor mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://arkwarden.io/docs/mcp>            |
-| ArkWarden MCP server                           | `npx -y @arkwarden/mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://arkwarden.io/docs/mcp-cloud>      |
+| ArkWarden MCP server                           | `npm install -g @arkwarden/mcp@<version>` outside the repo, then run `arkwarden-mcp`: Cloud findings and evidence in your IDE | <https://arkwarden.io/docs/mcp-cloud>      |
 | [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://arkwarden.io/docs/tools>          |
 | [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |
 
