@@ -25,7 +25,8 @@
   "ignoreBinaries": [
     "terraform",
     "tfautomv",
-    "gitleaks"
+    "gitleaks",
+    "openssl"
   ],
   "exclude": [
     "exports",

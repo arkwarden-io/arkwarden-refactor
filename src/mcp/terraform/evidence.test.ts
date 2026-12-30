@@ -88,7 +88,7 @@ describe("buildEvidenceBundle", () => {
   it("emits one control statement per mapped concern, each carrying its status + controls", () => {
     const b = bundleFor([
       concern({ id: "enc", rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted at rest" }),
-      concern({ id: "iam", rule_id: "checkov:CKV_AWS_1", evidence: "IAM wildcard * policy" }),
+      concern({ id: "iam", rule_id: "arkwarden:recovery-disabled", evidence: "no final snapshot" }),
     ]);
     const byId = Object.fromEntries(b.control_statements.map((s) => [s.concern_id, s]));
     expect(byId.enc?.status).toBe("fail");

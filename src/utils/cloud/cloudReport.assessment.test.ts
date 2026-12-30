@@ -38,10 +38,10 @@ describe("renderAssessmentMarkdown", () => {
   // Cloud runs) does not. That is allowed — what is not allowed is the banner
   // announcing a VERDICT the Cloud contradicts, which is what it used to do.
   it("reports the count without claiming a posture derivePosture would contradict", () => {
-    // an IAM least-privilege concern is a human decision → not-code-verifiable.
+    // a native rule below the verified band → not-code-verifiable.
     const c = concern("critical", {
-      rule_id: "checkov:CKV_AWS_1",
-      evidence: "IAM policy uses a wildcard *",
+      rule_id: "arkwarden:recovery-disabled",
+      evidence: "a final snapshot is skipped",
     });
     const s = assess([c]);
 

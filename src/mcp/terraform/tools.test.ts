@@ -456,20 +456,14 @@ describe("TerraformScanTool", () => {
     expect(scanSessionOf(ctx.toolState).lastScanIncomplete).not.toContain("tflint");
   });
 
-  it("records the sources whose findings a raised threshold dropped", async () => {
+  it("names no source for findings a raised threshold drops", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
     const ctx = makeCtx(cwd, { payload: { severityThreshold: "critical" } });
 
     await runTool(TerraformScanTool(ctx));
 
-    expect(scanSessionOf(ctx.toolState).lastScanIncomplete).toEqual([
-      "arkwarden",
-      "checkov",
-      "terraform-fmt",
-      "terraform-validate",
-      "tflint",
-    ]);
+    expect(scanSessionOf(ctx.toolState).lastScanIncomplete).toEqual(["arkwarden", "checkov"]);
   });
 
   it("records every scanner as incomplete on a diff-scoped scan", async () => {

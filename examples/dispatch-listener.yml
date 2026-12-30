@@ -175,6 +175,7 @@ jobs:
           GH_TOKEN: ${{ github.token }} # the run acts as the job token, not as an App installation
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
+          API_URL: https://arkwarden.io # without it the run reports nothing to ArkWarden Cloud
 
       # ── publish the scan to the Security tab ─────────────────────────────────
       - name: Upload SARIF to code scanning

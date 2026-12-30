@@ -160,6 +160,8 @@ jobs:
             "stateful_at_risk":{"type":"integer"},"inconclusive":{"type":"boolean"}}}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # BYOK: the key for your model provider (Anthropic shown; see docs/models.md).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # Zero-credential: ArkWarden reads the redacted plan produced above and
           # never touches the cloud itself.
           ARKWARDEN_PLAN_JSON_PATH: ${{ runner.temp }}/redacted-plan/plan.json

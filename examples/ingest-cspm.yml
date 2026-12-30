@@ -146,6 +146,9 @@ jobs:
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token; no GitHub token is sent
         env:
           GH_TOKEN: ${{ github.token }} # the run acts as the job token, not as an App installation
+          API_URL: https://arkwarden.io # without it the run reports nothing to ArkWarden Cloud
+          # BYOK: the key for your model provider (Anthropic shown; see docs/models.md).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # Zero-credential: ArkWarden maps these alerts to Terraform resources and
           # fixes them; it never authenticates to the cloud.
           ARKWARDEN_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json

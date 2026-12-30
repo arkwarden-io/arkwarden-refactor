@@ -182,7 +182,7 @@ interface CrosswalkEntry {
   themes: string[];
   controls: ControlRef[];
   /** the five-status verdict for this control statement: `fail` (code-verified
-   * violation) or `not-code-verifiable` (a human-decision control the engine can
+   * violation) or `not-code-verifiable` (a rule the engine can
    * flag but not prove). Lets an assessor read the crosswalk honestly. */
   status: ConcernVerificationStatus;
 }

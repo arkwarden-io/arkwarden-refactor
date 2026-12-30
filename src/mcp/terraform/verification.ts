@@ -1,5 +1,5 @@
 import type { Concern, ScannerOutcome } from "#app/scan/index";
-import { bandVerdictReason, classifyRefusal, nativeRuleOf } from "#app/scan/index";
+import { bandVerdictReason, nativeRuleOf } from "#app/scan/index";
 
 /**
  * Five-status verification taxonomy (the auditor-credibility win the evidence
@@ -13,7 +13,7 @@ import { bandVerdictReason, classifyRefusal, nativeRuleOf } from "#app/scan/inde
  *   - `inconclusive`        — a relevant check did NOT run (gated / not installed /
  *                             unparseable). A coverage gap, never silently a pass.
  *   - `not-code-verifiable` — the control needs human / process evidence
- *                             (governance, training, a key-policy decision); IaC
+ *                             (governance, training, change control); IaC
  *                             scanning structurally cannot prove it either way.
  *
  * What this engine asserts today: `fail` and `not-code-verifiable` per concern,
@@ -47,34 +47,18 @@ export const VERIFICATION_STATUS_LABEL: Record<VerificationStatus, string> = {
 export type ConcernVerificationStatus = Extract<VerificationStatus, "fail" | "not-code-verifiable">;
 
 /**
- * Classify one concern: a code-verified violation (`fail`) — UNLESS its
- * remediation is a human decision the engine can flag but not prove from code
- * (IAM least-privilege, a KMS key policy, a real CIDR — the refusal set), in
- * which case it is `not-code-verifiable`. Pure.
- *
- * A NATIVE rule ([[nativeRules]]) is decided by its declared band FIRST, and the
- * band is checked before the keyword-matching refusal set on purpose: a
- * governance rule's own text (which names what it deliberately does not assert)
- * must never be able to trip a refusal regex into a different reason, and a
- * `verified` native rule must never be downgraded because its evidence happens
- * to contain a word like "policy".
+ * Classify one concern: a code-verified violation (`fail`), unless it comes from a native rule
+ * ([[nativeRules]]) below the verified band, which is `not-code-verifiable`. A violation whose fix
+ * is a human decision (an IAM wildcard, a KMS key policy) is still visible in the code, so it is
+ * `fail`; the refusal to fix it by itself is separate. Pure.
  */
 export function concernVerificationStatus(concern: Pick<Concern, "rule_id" | "evidence">): {
   status: ConcernVerificationStatus;
   reason?: string;
 } {
   const native = nativeRuleOf(concern.rule_id);
-  if (native) {
-    const reason = bandVerdictReason(native);
-    return reason ? { status: "not-code-verifiable", reason } : { status: "fail" };
-  }
-  const refusal = classifyRefusal(concern);
-  if (refusal.refuse) {
-    return refusal.reason
-      ? { status: "not-code-verifiable", reason: refusal.reason }
-      : { status: "not-code-verifiable" };
-  }
-  return { status: "fail" };
+  const reason = native ? bandVerdictReason(native) : null;
+  return reason ? { status: "not-code-verifiable", reason } : { status: "fail" };
 }
 
 interface VerifiedConcern {

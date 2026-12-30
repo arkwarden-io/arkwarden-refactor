@@ -187,7 +187,6 @@ export async function runScan(
     incompleteSources({
       outcomes,
       cwd,
-      minRank,
       scoped: changed !== null,
       // this scan is Terraform-only: an assess run of the same tree reports more
       languages: resolveLanguageScope("terraform", detectIacLanguages(cwd)),

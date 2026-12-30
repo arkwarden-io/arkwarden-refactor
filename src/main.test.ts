@@ -54,6 +54,7 @@ import { resolveTokens } from "#app/utils/github/token";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { resolveInstructions } from "#app/utils/prompt/instructions";
 import { createTodoTracker, type TodoTracker } from "#app/utils/prompt/todoTracking";
+import { fetchReviewHistory } from "#app/utils/reviewHistory";
 import { executeLifecycleHook, pinTrustedGit } from "#app/utils/run/lifecycle";
 import { handleAgentResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
@@ -253,6 +254,7 @@ vi.mock("#app/phases/reviewEntry", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#app/phases/reviewEntry")>()),
   runReviewWithoutAgent: vi.fn(async () => ({ success: true })),
 }));
+vi.mock("#app/utils/reviewHistory", () => ({ fetchReviewHistory: vi.fn(async () => undefined) }));
 vi.mock("#app/mcp/terraform/gateScanSession", () => ({ captureGateScan: vi.fn(async () => {}) }));
 // Spread the real module: other package modules (e.g. sandbox's `$`/`spawn`)
 // import from this same specifier, so a factory that returns ONLY the stubbed
@@ -1347,6 +1349,12 @@ describe("main – customer PR review entry", () => {
       expect.anything(),
       undefined,
       expect.objectContaining({ number: 42 }),
+    );
+    // the history is there before the scan, fetched with the run's git token
+    const request = vi.mocked(fetchReviewHistory).mock.calls[0]?.[0];
+    expect(request?.token()).toBe("git-token");
+    expect(vi.mocked(fetchReviewHistory).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(captureGateScan).mock.invocationCallOrder[0] ?? 0,
     );
     expect(agent.run).toHaveBeenCalledOnce();
   });

@@ -28,8 +28,9 @@
 # so `identity` fails and `review` is skipped, and GitHub counts a skipped job as
 # passing, so a required check on `review` itself would let that PR through
 # unreviewed. The workflow deliberately has no `paths:` filter: a required check
-# that never runs holds the PR forever. A PR that changes no Terraform is skipped
-# in seconds and passes.
+# that never runs holds the PR forever. A PR that changes no Terraform and no
+# scanner setting is skipped in seconds and passes. With betterleaks enabled it
+# still gets the secret scan, which decides the gate.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
@@ -150,6 +151,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }} # the run acts as the job token, not as an App installation
+          API_URL: https://arkwarden.io # without it the run reports nothing to ArkWarden Cloud
 
       # The gate: fail the check when the PR introduces a finding at or above
       # `severity_threshold`, or one on a `required_controls` control. A crashed

@@ -161,10 +161,10 @@ describe("buildAssessment", () => {
         rule_id: "trivy:AVD-AWS-0088",
         evidence: "S3 unencrypted at rest",
       }),
-      // an IAM least-privilege concern is a human decision → not-code-verifiable.
+      // a native rule below the verified band → not-code-verifiable.
       concern("high", {
-        rule_id: "checkov:CKV_AWS_1",
-        evidence: "IAM policy uses a wildcard *",
+        rule_id: "arkwarden:recovery-disabled",
+        evidence: "a final snapshot is skipped",
       }),
     ];
     const outcomes: ScannerOutcome[] = [
@@ -497,7 +497,7 @@ describe("countedScorecard", () => {
     });
     const iam = concern("high", {
       id: "9f8e7d6c5b4a",
-      rule_id: "checkov:CKV_AWS_40",
+      rule_id: "arkwarden:recovery-disabled",
       location: { file: "iam/policy.tf", line: 4 },
       evidence: "IAM policy attached to a user, not least privilege",
     });
@@ -548,7 +548,7 @@ describe("countedScorecard", () => {
     const counted = JSON.stringify(countedScorecard(s));
     const named = [
       "AVD-AWS-0088",
-      "CKV_AWS_40",
+      "recovery-disabled",
       "CKV_AWS_18",
       "modules/s3",
       "iam/policy.tf",

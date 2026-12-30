@@ -70,6 +70,23 @@ comment, and the reviewer is told never to quote it. The [example workflow](../e
 has the install step, checksum-verified, commented out. betterleaks v1 is not supported: v2 changed the
 report format.
 
+Only files under the scanned directory are reported: with `cwd` set below the repository root, a secret
+added outside it is missed.
+
+The scan reads every commit from the fork point to the head. Lines added only in a merge commit, for
+example while resolving a conflict with the base branch, are not read. A shallow checkout such as the
+example's `fetch-depth: 2` is enough, on a private repository too: before the scan, the Action fetches
+the missing commits with the run's GitHub token (`contents: read` is enough). git gets the token over
+`GIT_ASKPASS`; it is not written to `.git/config` or put on a command line. If the commits cannot be
+fetched, the secrets are not scanned, the gate is `inconclusive` and the job log says what to do:
+`fetch-depth: 0` on `actions/checkout` needs no further fetch.
+
+A pull request that changes no Terraform and no scanner setting gets this scan alone: no Terraform tool
+runs and no model is called. The findings, annotations, job summary and gate are reported as on any other
+pull request, and no review is posted. If betterleaks is missing or fails, or the scanned directory holds
+no Terraform configuration, the gate is `inconclusive`, never `pass`. A draft is not scanned until it is
+marked ready for review.
+
 ### What is scanned
 
 Both scans cover only the root modules the PR can reach. A root is reached when a changed file is in
@@ -77,7 +94,7 @@ its directory or one of its local modules (or beneath them), is one of its varia
 file its configuration reads by name, such as a policy loaded with `file()`. A root the PR cannot
 reach has the same findings on both sides, so leaving it out changes no count the review reports and
 not the gate — only the time. A change to a scanner's settings (`.checkov.yaml`, `.trivyignore`,
-`.tflint.hcl`, `.arkwarden.yml`) scans every root. The base and the head are scanned at the same
+`.tflint.hcl`, `.arkwarden.yml`) scans every root, also when the PR changes no Terraform. The base and the head are scanned at the same
 time.
 
 The two scans are matched by **rule, module directory and resource address, never by line
@@ -113,7 +130,9 @@ in branch protection. Only `pass` passes: `fail` and `inconclusive` both fail th
 pull request Terraform cannot run, so the gate is always `inconclusive` and the step fails with
 "not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override.". A
 required check therefore never goes green on a PR that was not checked. The workflow has no `paths:` filter on purpose. A required check that never
-runs holds a PR forever, so a PR that changes no Terraform is skipped in seconds and passes.
+runs holds a PR forever, so a PR that changes no Terraform and no scanner setting is skipped in
+seconds and passes. With betterleaks enabled it still gets the [secret scan](#secrets), and a secret
+fails it.
 
 When the gate could not check everything, the review says **Not verified**, not passed. That
 blocks in the workflow ArkWarden Cloud hands out, which sets `block_on_inconclusive: 'true'`. The
@@ -236,7 +255,7 @@ the whole review.
 | --- | --- |
 | Draft | Skipped until marked ready for review. |
 | From a fork | Its token is read-only and its secrets are withheld. The scan delta is published as annotations and a job summary, with no model call. They name the findings the pull request introduced; `details: counts` counts them instead. |
-| Changes no Terraform | Skipped. The gate reports `pass` and `findings-new-count` is `0`. |
+| Changes no Terraform and no scanner setting | Skipped. The gate reports `pass` and `findings-new-count` is `0`. With `betterleaks` enabled, the [secret scan](#secrets) runs first, with no model call, and decides the gate. |
 
 ## Permissions
 

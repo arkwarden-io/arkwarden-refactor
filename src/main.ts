@@ -21,7 +21,7 @@ import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
 import { findReviewOfHead, runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
-import { triggererBelowWriteReason } from "#app/scan/index";
+import { resolveToolSelection, triggererBelowWriteReason } from "#app/scan/index";
 import { startAnthropicFederation } from "#app/utils/agent/anthropicFederation";
 import { FreeModelNotAllowedError } from "#app/utils/agent/freeModelPolicy";
 import { hasManagedProxySession } from "#app/utils/agent/proxyModel";
@@ -39,6 +39,7 @@ import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchW
 import { getMcpTokenRefresh, resolveTokens } from "#app/utils/github/token";
 import { resolveRun } from "#app/utils/github/workflow";
 import { dropOidcCreds } from "#app/utils/oidcHandoff";
+import { fetchReviewHistory } from "#app/utils/reviewHistory";
 import { findingsPresentationOf } from "#app/utils/run/findingsPresentation";
 import { handleAgentResult, type MainResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
@@ -306,6 +307,16 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     // configuration alone — so no agent choice can move either verdict.
     // a reviewed PR also scans its base, so the gate and the review see only
     // the findings the PR introduced.
+    // a shallow checkout is deepened here, with the run's git token: the scan's own fetch has none
+    if (reviewEntry.kind === "review") {
+      await fetchReviewHistory({
+        cwd: payload.cwd ?? process.cwd(),
+        baseSha: reviewEntry.pr.baseSha,
+        headSha: reviewEntry.pr.headSha,
+        range: resolveToolSelection(payload).enabled("betterleaks"),
+        token: () => tokenRef.gitToken,
+      });
+    }
     await captureGateScan(
       built.toolContext,
       undefined,

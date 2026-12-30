@@ -9,6 +9,7 @@ import "#app/mcp/sandboxHost";
 import { configureShellNetwork } from "@arkwarden/sandbox/network";
 import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
 import {
+  BaseRefUnavailableError,
   configureTerraformSandbox,
   markRunStartedByOutsider,
   markTreeUntrusted,
@@ -38,11 +39,14 @@ import {
   verifyImportHandoff,
 } from "#app/utils/importHandoff";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
-import { actionEnv, liveEnv } from "#app/utils/processEnv";
+import { actionEnv, liveEnv, setEnvVar, unsetEnvVar } from "#app/utils/processEnv";
 import { assertNoCloudCredentials } from "#app/utils/run/cloudCredentialGuard";
 import { decideFindingDetails } from "#app/utils/run/findingDetails";
 import { pinTrustedGit } from "#app/utils/run/lifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
+
+/** The variable the base fetch of `@arkwarden/scan` reads the Action's token from. */
+const BASE_FETCH_TOKEN_ENV = "ARKWARDEN_BASE_FETCH_TOKEN";
 
 /**
  * Phase 1 of the run — everything that must be true before a credential is minted.
@@ -142,14 +146,32 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   // A MEMBER or COLLABORATOR label is not write access (a read-only org member has it),
   // so the comment's or change's author is asked for their real permission first.
   const collaboratorPermission = await lookupTriggererPermission(initialOctokit, runContext.repo);
-  const payload = resolvePayload(
-    resolvedPromptInput,
-    runContext.repoSettings,
-    runContext.requiredControls,
-    runContext.moduleCredentials,
-    collaboratorPermission,
-    runContext.moduleCatalogue,
-  );
+  const resolve = () =>
+    resolvePayload(
+      resolvedPromptInput,
+      runContext.repoSettings,
+      runContext.requiredControls,
+      runContext.moduleCredentials,
+      collaboratorPermission,
+      runContext.moduleCatalogue,
+    );
+  // resolving reads `.arkwarden.yml` at the base ref, which may have to be fetched first. The
+  // checkout's own credential is tried alone: adding the job token to it makes git send two
+  // Authorization headers, which GitHub refuses. A private repository checked out without one and
+  // no GH_TOKEN has no credential at all, so only then is it resolved again with the job token,
+  // which is removed at once, before any shell or scanner runs.
+  let payload: ResolvedPayload;
+  try {
+    payload = resolve();
+  } catch (error) {
+    if (!(error instanceof BaseRefUnavailableError)) throw error;
+    setEnvVar(BASE_FETCH_TOKEN_ENV, jobToken);
+    try {
+      payload = resolve();
+    } finally {
+      unsetEnvVar(BASE_FETCH_TOKEN_ENV);
+    }
+  }
   if (runContext.moduleCatalogue && payload.moduleCatalogue === runContext.moduleCatalogue) {
     log.info("» approved modules: using the list your organisation keeps in the Cloud");
   }
