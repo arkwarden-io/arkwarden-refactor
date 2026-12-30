@@ -93,10 +93,6 @@ function changedPullRequestFiles(cwd: string, baseSha: string): string[] | null 
   return diff.stdout.split("\0").filter(Boolean);
 }
 
-/** OpenTofu loads `.tofu.json`, which the scan package's list of reviewed files does not name. */
-const isReviewedChange = (path: string) =>
-  isReviewedTerraformFile(path) || path.toLowerCase().endsWith(".tofu.json");
-
 /** prose a configuration does not read unless it names it */
 const DOCUMENTATION = /(?:^|\/)(?:[^/]*\.(?:md|mdx)|LICENSE|NOTICE)$/i;
 
@@ -150,7 +146,7 @@ export function classifyReviewEntry(
   }
   const cwd = payload.cwd ?? process.cwd();
   const changed = changedFiles(cwd, pr.baseSha);
-  if (changed && !changed.some((f) => isReviewedChange(f) || SCANNER_SETTINGS.test(f))) {
+  if (changed && !changed.some((f) => isReviewedTerraformFile(f) || SCANNER_SETTINGS.test(f))) {
     if (!mayRead(cwd, changed)) {
       const reason = "the pull request changes no Terraform";
       return { kind: "skip", pr, reason, noTerraform: true };

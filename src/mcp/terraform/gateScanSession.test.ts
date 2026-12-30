@@ -225,6 +225,7 @@ describe("scanGate", () => {
     // no tool state at all: the scan has nowhere to write
     const result = await scanGate({ payload: ctx.payload, tmpdir: ctx.tmpdir }, nativeScanners);
     expect(Object.keys(result ?? {})).toEqual([
+      "incompleteSources",
       "baseline",
       "lineage",
       "resolved",

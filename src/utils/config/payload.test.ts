@@ -1476,9 +1476,7 @@ describe("resolvePayload — .arkwarden.yml layering (input wins, file fills gap
         const { shellNetwork } = resolvePayload("p", makeRepoSettings());
         expect(shellNetwork.mode).toBe("allowlist");
         expect(shellNetwork.hosts).not.toContain("attacker.example.org");
-        expect(warn).toHaveBeenCalledWith(
-          expect.stringContaining("the issue_comment event has no base ref"),
-        );
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("names no base branch"));
       } finally {
         warn.mockRestore();
       }
