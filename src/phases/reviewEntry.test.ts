@@ -80,9 +80,8 @@ describe("classifyReviewEntry", () => {
     for (const file of [".checkov.yaml", "infra/.trivyignore", ".tflint.hcl", ".arkwarden.yml"]) {
       expect(classifyReviewEntry(payload({}), () => [file]).kind).toBe("review");
     }
-    expect(classifyReviewEntry(payload({}), () => [".github/workflows/trivy.yml"]).kind).toBe(
-      "skip",
-    );
+    const workflow = () => [".github/workflows/trivy.yml"];
+    expect(classifyReviewEntry(payload({}), workflow, () => false).kind).toBe("skip");
   });
 
   it("never reads an unknown diff as 'no Terraform'", () => {

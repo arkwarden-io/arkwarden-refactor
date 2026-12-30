@@ -64,10 +64,13 @@ const report = (findings: object[]) =>
 
 const LEAK = report([{ rule_id: "generic-api-key", location: { path: "app.env", start_line: 1 } }]);
 
-/** a checkout whose head commit adds `files` on top of a base holding `base` */
+/**
+ * a checkout whose head commit adds `files` on top of a base holding `base`; the configuration
+ * is in a directory of its own, so a file at the root is not one it may read
+ */
 function pullRequest(
   files: Record<string, string>,
-  base: Record<string, string> = { "main.tf": "terraform {}\n" },
+  base: Record<string, string> = { "infra/main.tf": "terraform {}\n" },
 ) {
   const cwd = makeDir();
   const git = (...args: string[]) =>
