@@ -43,6 +43,8 @@ export default defineConfig({
       "src/mcp/guardrails/binaryViews.git.test.ts",
       "src/mcp/guardrails/reviewFindings.test.ts",
       "src/mcp/guardrails/secretReferences.git.test.ts",
+      "src/mcp/guardrails/quotedPaths.git.test.ts",
+      "src/mcp/guardrails/secretScanCommits.git.test.ts",
       "src/mcp/guardrails/nonAsciiPaths.git.test.ts",
       "src/mcp/guardrails/registryMoves.git.test.ts",
       "src/mcp/gitHookExec.test.ts",
