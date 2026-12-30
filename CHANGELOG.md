@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.24](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.23...v0.2.24) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** judge OpenTofu JSON files with Scan 0.1.14 and stop recommending npx inside a repository ([#271](https://github.com/arkwarden-io/arkwarden-refactor/issues/271)) ([c72912c](https://github.com/arkwarden-io/arkwarden-refactor/commit/c72912cf563fc703b504b54dae578104df4ea6bd6a410c8c96c1ab95d41760e7))
+* **deps:** switch off named Git hooks, hide secret-named plan values and seal the tool cache ([#270](https://github.com/arkwarden-io/arkwarden-refactor/issues/270)) ([73e1d64](https://github.com/arkwarden-io/arkwarden-refactor/commit/73e1d64da087587f4346cceb7ec5c9d162d3e57dce35eb0c3fa32f842c0a282f))
+* fail wildcard findings, clear fixed ones in Cloud and scan non-Terraform PRs for secrets ([#264](https://github.com/arkwarden-io/arkwarden-refactor/issues/264)) ([5249f55](https://github.com/arkwarden-io/arkwarden-refactor/commit/5249f55a14db3cfc638d6e33977873a92cd0fa2d8fb1c2e97c378f4c19981c35))
+* hold file tools to real paths and refuse plans that read files or start programs ([#268](https://github.com/arkwarden-io/arkwarden-refactor/issues/268)) ([13dfb36](https://github.com/arkwarden-io/arkwarden-refactor/commit/13dfb36535478ae313874791b8652974cb01481d27a72aa501e03d5da012a435))
+* scan changes to files the configuration reads and every pushed commit ([#265](https://github.com/arkwarden-io/arkwarden-refactor/issues/265)) ([8d1f218](https://github.com/arkwarden-io/arkwarden-refactor/commit/8d1f2187acce5a586c4300e4d4dc8eadc2eb43e0cebba5f3538a9f1d7aa020ec))
+
+
+### Build & Dependencies
+
+* **deps-dev:** move minimatch to 11.0.31, past its security advisory ([#269](https://github.com/arkwarden-io/arkwarden-refactor/issues/269)) ([db53773](https://github.com/arkwarden-io/arkwarden-refactor/commit/db53773e63b1e2eaada055714c29123f82aa77c232845a5c1da7c3312d26fff5))
+
 ## [0.2.23](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.22...v0.2.23) (2026-12-29)
 
 
