@@ -4,6 +4,14 @@
 intelligence to any MCP client (Claude Code, Cursor, Windsurf). It holds no cloud or GitHub
 credentials — it can't push, comment, or open PRs.
 
+Install it once at a fixed version, from outside the repository, then call the binary. Do not start it
+with `npx` inside a workspace: `npx` can pick up a package or `.npmrc` planted there.
+
+```bash
+npm install -g @arkwarden/refactor@<version>
+claude mcp add arkwarden -- arkwarden-refactor mcp
+```
+
 By default the workspace is treated as **untrusted**: only static scanners run, and `terraform init`,
 `validate` and `plan` (which load the providers the tree names and evaluate `data "external"`) do not,
 so pointing it at a cloned third-party repo or a PR branch executes nothing from that repo. Start it

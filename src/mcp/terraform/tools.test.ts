@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the subprocess boundary: every scanner / terraform / git / infracost
@@ -156,7 +156,8 @@ beforeEach(() => {
   spawnSyncMock.mockReset();
   spawnSyncMock.mockImplementation((cmd: unknown, args: unknown, opts: unknown) => {
     const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
-    const r = dispatch(String(cmd), Array.isArray(args) ? (args as string[]) : [], cwd);
+    // the engine starts git by its full path
+    const r = dispatch(basename(String(cmd)), Array.isArray(args) ? (args as string[]) : [], cwd);
     if (r.missing) {
       return {
         error: Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
@@ -180,7 +181,8 @@ beforeEach(() => {
   spawnMock.mockReset();
   spawnMock.mockImplementation((cmd: unknown, args: unknown, opts: unknown) => {
     const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
-    const r = dispatch(String(cmd), Array.isArray(args) ? (args as string[]) : [], cwd);
+    // the engine starts git by its full path
+    const r = dispatch(basename(String(cmd)), Array.isArray(args) ? (args as string[]) : [], cwd);
     const child = new EventEmitter() as EventEmitter & {
       stdout: EventEmitter & { setEncoding: () => void };
       stderr: EventEmitter & { setEncoding: () => void };
@@ -1622,6 +1624,15 @@ describe("ReadFindingsTool", () => {
 });
 
 describe("changedTerraformFiles (diff scope plumbing)", () => {
+  // git is asked for the repository's drivers first, which needs a directory that exists
+  const scanned = (sub = "") => {
+    const root = mkdtempSync(join(tmpdir(), "akw-diff-scope-"));
+    tempDirs.push(root);
+    const dir = join(root, sub);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+
   it("re-bases repo-root diff paths onto a scanned subdirectory, naming files outside it from it", () => {
     dispatch = (cmd, args) => {
       if (cmd !== "git") return MISSING;
@@ -1639,7 +1650,7 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
       return MISSING;
     };
 
-    const changed = changedTerraformFiles("/repo/infra");
+    const changed = changedTerraformFiles(scanned("infra"));
 
     // a changed file outside the scanned directory is named from it: a root there may call modules inside
     expect(changed).toEqual(new Set(["main.tf", "envs/prod.tfvars", "../other/root.tf"]));
@@ -1664,7 +1675,7 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
       return MISSING;
     };
 
-    expect(changedTerraformFiles("/repo")).toEqual(new Set(["main.tofu", "main.tf"]));
+    expect(changedTerraformFiles(scanned())).toEqual(new Set(["main.tofu", "main.tf"]));
   });
 
   it("returns null when the diff itself fails", () => {
@@ -1678,6 +1689,6 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
       return MISSING;
     };
 
-    expect(changedTerraformFiles("/repo")).toBeNull();
+    expect(changedTerraformFiles(scanned())).toBeNull();
   });
 });

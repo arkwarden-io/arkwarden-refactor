@@ -4,7 +4,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { redactForModel, snippetForEgress } from "#app/mcp/terraform/egressRedaction";
+import {
+  evidenceForEgress,
+  redactForModel,
+  snippetForEgress,
+} from "#app/mcp/terraform/egressRedaction";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanNative } from "#app/scan/index";
@@ -35,13 +39,23 @@ describe("a repeated literal that is a password", () => {
 
   it("is not quoted in the report or the proven-fix pattern", () => {
     const concern = repeatedConcern(hcl);
-    expect(concern.evidence).toContain(DUMMY);
+    expect(concern.evidence).not.toContain(DUMMY);
     const toolState = {} as ToolState;
     scanSessionOf(toolState).lastScanConcerns = [{ ...concern, code_snippet: `["${DUMMY}"]` }];
     expect(JSON.stringify(buildReportBody(toolState))).not.toContain(DUMMY);
     const pattern = captureProvenFix({ ...concern, code_snippet: `["${DUMMY}"]` });
     expect(JSON.stringify(pattern)).not.toContain(DUMMY);
-    expect(pattern.description).toContain('"***"');
+    expect(pattern.description).toContain("main.tf:2");
+  });
+});
+
+describe("a repeated literal quoted in its evidence", () => {
+  it("is masked", () => {
+    const quoted = {
+      rule_id: "arkwarden:repeated-literal",
+      evidence: `\`"${DUMMY}"\` is written 3 times`,
+    };
+    expect(evidenceForEgress(quoted)).toBe('`"***"` is written 3 times');
   });
 });
 

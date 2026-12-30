@@ -16,6 +16,7 @@ import {
   type GateScanContext,
   type GateScanResult,
   type PullRequestRunContext,
+  probedToolVersions,
   run,
   runScanners,
   runScannersCached,
@@ -59,43 +60,27 @@ function seedGateScan(
   if (result.inconclusive !== undefined) session.gateInconclusive = result.inconclusive;
 }
 
+/** Trivy reads `.tofu.json` from 0.64. An older one skips the file and still reports that it ran. */
+function trivyReadsTofuJson(): boolean {
+  const version = probedToolVersions().find((t) => t.tool === "trivy")?.version;
+  const [major = 0, minor = 0] = version?.split(".").map(Number) ?? [];
+  return major > 0 || minor >= 64;
+}
+
 /**
- * The pinned scan package does not judge `.tofu.json`: a pull request that changes one is Not
- * verified, never a pass, and so is one that left the scan nothing to read in a tree holding one.
- * `scanned` is false when the scan found nothing it could read.
+ * The scan reports `.tofu.json` as unread when Trivy did not run, not when the Trivy that ran is
+ * too old to read it: then a review of a tree holding one is Not verified, never a pass.
  */
-function recordUnjudgedFiles(
-  ctx: Pick<LocalToolContext, "payload" | "toolState">,
-  baseSha: string,
-  scanned: boolean,
-): void {
+function recordUnreadTofuJson(ctx: Pick<LocalToolContext, "payload" | "toolState">): void {
+  const session = ctx.toolState.scanSession;
+  // no coverage means there is no scan to pass: nothing to read, or already inconclusive
+  if (!session?.gateCoverage || trivyReadsTofuJson()) return;
   const cwd = ctx.payload.cwd ?? process.cwd();
-  const diff = run("git", ["diff", "--no-renames", "--name-only", "-z", `${baseSha}...HEAD`], cwd);
-  const listed = diff.status === 0;
-  const count = diff.stdout
-    .split("\0")
-    .filter((f) => f.toLowerCase().endsWith(".tofu.json")).length;
-  if (listed && count === 0 && scanned) return;
-  // with no changed one to name, only a tree that holds the form is in doubt
-  if (!listed || count === 0) {
-    const tracked = run("git", ["ls-files", "--", ":(top)*.tofu.json"], cwd);
-    if (tracked.status === 0 && !tracked.stdout.trim()) return;
-  }
-  const gap = !listed
-    ? "git could not list the changed files, so a changed .tofu.json file cannot be ruled out"
-    : count > 0
-      ? `${count} changed .tofu.json file(s) are not judged by the scanners`
-      : "the scanners do not judge .tofu.json files and found nothing else to read";
-  const session = scanSessionOf(ctx.toolState);
-  if (!scanned) {
-    session.gateInconclusive = [gap];
-    return;
-  }
-  const coverage = session.gateCoverage ?? { gaps: [] };
-  session.gateCoverage = {
-    gaps: [...coverage.gaps, gap],
-    counted: [...(coverage.counted ?? coverage.gaps), gap],
-  };
+  const tracked = run("git", ["ls-files", "--", ":(top)*.tofu.json"], cwd);
+  if (tracked.status === 0 && !tracked.stdout.trim()) return;
+  const gap = "trivy 0.64 or later is needed to read .tofu.json files, and was not found";
+  const { gaps, counted } = session.gateCoverage;
+  session.gateCoverage = { gaps: [...gaps, gap], counted: [...(counted ?? gaps), gap] };
 }
 
 /**
@@ -137,6 +122,6 @@ export async function captureGateScan(
     review,
   );
   seedGateScan(ctx.toolState, result);
-  if (review) recordUnjudgedFiles(ctx, review.baseSha, result !== undefined);
+  if (review) recordUnreadTofuJson(ctx);
   if (result && headSha) scanSessionOf(ctx.toolState).gateHeadSha = headSha;
 }

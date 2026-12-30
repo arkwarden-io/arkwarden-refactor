@@ -133,6 +133,8 @@ describe("arkwarden mcp — help", () => {
     await run([], { showHelp: true });
 
     expect(stdout.join("\n")).toContain("usage: arkwarden-refactor mcp");
+    expect(stdout.join("\n")).toContain("npm install -g @arkwarden/refactor@");
+    expect(stdout.join("\n")).toContain("claude mcp add arkwarden -- arkwarden-refactor mcp");
     expect(startServer).not.toHaveBeenCalled();
     expect(setLogSinkMock).not.toHaveBeenCalled();
   });

@@ -11,6 +11,7 @@ import {
   warnUnexpandableOrgSources,
 } from "#app/scan/index";
 import { setLogSink } from "#app/utils/log";
+import packageJson from "#package.json" with { type: "json" };
 
 /** How long a signalled `arkwarden mcp` waits for the server to stop before it exits anyway. */
 const MCP_SHUTDOWN_DEADLINE_MS = 5_000;
@@ -36,10 +37,10 @@ function printMcpUsage(params: { stream: typeof console.log; prog: string }): vo
   params.stream(`start the local MCP server (stdio) exposing ${PRODUCT_SLUG}'s read-only`);
   params.stream("terraform tools — scan, validate, verify, plan, version currency,");
   params.stream("modules, provider schema, roots — to MCP clients like Claude Code,");
-  params.stream("Cursor, or Windsurf. example registration:");
-  params.stream(
-    `  claude mcp add ${PRODUCT_SLUG} -- npx -y -p @${PRODUCT_SLUG}/refactor ${CLI_BIN} mcp`,
-  );
+  params.stream("Cursor, or Windsurf. install once, from outside the repository (npx run inside");
+  params.stream("it can pick up a package or .npmrc planted there), then register:");
+  params.stream(`  npm install -g @${PRODUCT_SLUG}/refactor@${packageJson.version}`);
+  params.stream(`  claude mcp add ${PRODUCT_SLUG} -- ${CLI_BIN} mcp`);
   params.stream("");
   params.stream("options:");
   params.stream("  --cwd <dir>                   workspace to operate on (default: current dir)");

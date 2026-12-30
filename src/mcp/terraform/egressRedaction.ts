@@ -181,15 +181,17 @@ export function redactEgress<T extends string | null | undefined>(text: T): T {
 }
 
 /**
- * The native repeated-literal rule quotes the repeated string, which can be a password that has
- * no shape to match.
+ * The native repeated-literal rule names only the locations. Evidence in its older wording quotes
+ * the repeated string, which can be a password that has no shape to match.
  */
 const isRepeatedLiteral = (c: Pick<Concern, "rule_id">) =>
   String(c.rule_id).endsWith(":repeated-literal");
 
 /** A finding's evidence as it may leave the run. */
 export function evidenceForEgress(c: Pick<Concern, "rule_id" | "evidence">): string {
-  if (!isRepeatedLiteral(c)) return redactEgress(c.evidence);
+  if (!isRepeatedLiteral(c) || c.evidence.startsWith("the same literal is written ")) {
+    return redactEgress(c.evidence);
+  }
   const masked = c.evidence.replace(/`"[\s\S]*"` is written/, '`"***"` is written');
   // a wording this does not know is not sent
   return masked === c.evidence ? "a string literal is repeated" : redactEgress(masked);

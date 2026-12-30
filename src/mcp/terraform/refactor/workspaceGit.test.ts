@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { changedFilesSinceBase, readTreeAtRef } from "#app/mcp/terraform/refactor/workspace";
 
@@ -64,7 +64,7 @@ describe("readTreeAtRef reads the tree in one batch", () => {
   const gitCalls = () =>
     vi
       .mocked(spawnSync)
-      .mock.calls.filter((call) => call[0] === "git")
+      .mock.calls.filter((call) => basename(String(call[0])) === "git")
       .map((call) => (call[1] as string[])[0]);
 
   it("starts a fixed number of processes however many files the tree holds", () => {

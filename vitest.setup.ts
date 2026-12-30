@@ -27,8 +27,16 @@ if (process.env.ARKWARDEN_TEST_LOAD_ENV === "1") {
 // A pull-request CI job exports the PR's run context (GITHUB_BASE_REF and
 // friends). Code under test reads it to fetch the base branch, so on a PR the
 // suites would try to reach origin instead of running hermetically, while the
-// same suites pass on a push. Tests that need a base ref set it themselves.
-for (const name of ["GITHUB_BASE_REF", "GITHUB_HEAD_REF"]) delete process.env[name];
+// same suites pass on a push. The event goes with it: a pull request with no
+// base is a state GitHub never gives. Tests that need either set it themselves.
+for (const name of [
+  "GITHUB_BASE_REF",
+  "GITHUB_HEAD_REF",
+  "GITHUB_EVENT_NAME",
+  "GITHUB_EVENT_PATH",
+]) {
+  delete process.env[name];
+}
 
 // `CI=true` switches on the sandbox for the shell, Terraform and the scanners that read the
 // checked-out tree, and a runner that can give one would then run every suite that mocks a

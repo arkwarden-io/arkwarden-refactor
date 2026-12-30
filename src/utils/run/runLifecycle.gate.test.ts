@@ -124,6 +124,14 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/** A baseline inside a tree is written through the sandbox's writer, which is mocked here. */
+function acceptInBaseline(cwd: string, concerns: Concern[]): void {
+  vi.mocked(writeHarnessFile).mockImplementationOnce((path, content) =>
+    writeFileSync(path, content),
+  );
+  writeBaseline(cwd, concerns, "2026-12-01");
+}
+
 describe("the findings gate, end to end", () => {
   it("writes no repeated literal to the SARIF", async () => {
     const cwd = checkout({ "main.tf": ONE_BUCKET });
@@ -160,7 +168,7 @@ describe("the findings gate, end to end", () => {
 
   it("passes what a version 2 baseline accepted, wherever the finding has moved in its file", async () => {
     const cwd = checkout({ "main.tf": ONE_BUCKET });
-    writeBaseline(cwd, [finding("main.tf", 2)], "2026-12-01");
+    acceptInBaseline(cwd, [finding("main.tf", 2)]);
     // an edit above the resource shifts the line
     writeFileSync(join(cwd, "main.tf"), `# note\n${ONE_BUCKET}`);
     expect(await gate(cwd, [finding("main.tf", 3)])).toEqual({ verdict: "pass", fresh: "0" });
@@ -168,7 +176,7 @@ describe("the findings gate, end to end", () => {
 
   it("fails a new resource that breaks a rule the baseline accepted for another resource", async () => {
     const cwd = checkout({ "main.tf": ONE_BUCKET });
-    writeBaseline(cwd, [finding("main.tf", 2)], "2026-12-01");
+    acceptInBaseline(cwd, [finding("main.tf", 2)]);
     writeFileSync(join(cwd, "main.tf"), TWO_BUCKETS);
     expect(await gate(cwd, [finding("main.tf", 2), finding("main.tf", 6)])).toEqual({
       verdict: "fail",

@@ -143,7 +143,7 @@ exports[`gate scan session seeding snapshot > a gate scan of fixtures/terraform-
       "rule_id": "arkwarden:recovery-disabled",
       "severity": "medium",
       "category": "correctness",
-      "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is turned off)",
+      "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is set to \`true\`)",
       "location": {
         "file": "main.tf",
         "line": 69
@@ -457,7 +457,7 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
           "rule_id": "arkwarden:recovery-disabled",
           "severity": "medium",
           "category": "correctness",
-          "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is turned off)",
+          "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is set to \`true\`)",
           "location": {
             "file": "multicloud.tf",
             "line": 69
@@ -608,7 +608,7 @@ exports[`gate scan session seeding snapshot > a review of a pull request that ad
       "rule_id": "arkwarden:recovery-disabled",
       "severity": "medium",
       "category": "correctness",
-      "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is turned off)",
+      "evidence": "aws_db_instance.unencrypted is deleted without a last snapshot, so what changed since the last backup is gone (\`skip_final_snapshot\` is set to \`true\`)",
       "location": {
         "file": "multicloud.tf",
         "line": 69

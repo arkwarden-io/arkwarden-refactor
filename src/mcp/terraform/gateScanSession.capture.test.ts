@@ -13,6 +13,7 @@ import {
   type Concern,
   parseNamingPolicy,
   parseToolSelection,
+  probedToolVersions,
   runGateScan,
   runScanners,
   type ScannerOutcome,
@@ -21,6 +22,11 @@ import {
 } from "#app/scan/index";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
+
+vi.mock("#app/scan/index", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  probedToolVersions: vi.fn(() => [{ tool: "trivy", version: "0.76.2" }]),
+}));
 
 const tempDirs: string[] = [];
 
@@ -656,26 +662,33 @@ describe("what a pull request review scans and records", () => {
     expect(scopes.every((scope) => scope === undefined)).toBe(true);
   });
 
-  it("records a gap when git cannot list the changed files", async () => {
+  it("scans a .tofu.json tree when git cannot list the changed files", async () => {
     const tree = { "main.tf": TF, "extra.tofu.json": "{}\n" };
     const session = await reviewOf(tree, "a.json", fakeScanners([]), "0".repeat(40));
-    expect(session.gateCoverage?.gaps.join("\n")).toContain("cannot be ruled out");
+    // the whole tree was scanned by a trivy that reads it, so nothing is left unread
+    expect(session.gateCoverage?.gaps.join("\n")).not.toContain(".tofu.json");
   });
 
-  it("a .tofu.json change is a coverage gap, so the gate cannot pass", async () => {
-    const session = await reviewOf({ "main.tf": TF });
+  it("lets the scan judge a .tofu.json change that trivy reads", async () => {
+    const session = await reviewOf({ "README.md": "a\n" });
+    expect(session.gateConcerns).toEqual([]);
+    expect(session.gateInconclusive).toBeUndefined();
+    expect(session.gateCoverage?.gaps.join("\n")).not.toContain(".tofu.json");
+  });
+
+  it("a .tofu.json change is a coverage gap when no scanner that reads it ran", async () => {
+    const noTrivy = fakeScanners([]);
+    noTrivy.runScannersCached.mockResolvedValue([]);
+    const session = await reviewOf({ "main.tf": TF }, "extra.tofu.json", noTrivy);
     expect(session.gateCoverage?.gaps.join("\n")).toContain(".tofu.json");
   });
 
-  it("a .tofu.json change is inconclusive when nothing else could be scanned", async () => {
-    const session = await reviewOf({ "README.md": "a\n" });
-    expect(session.gateInconclusive?.join("\n")).toContain(".tofu.json");
-    expect(session.gateConcerns).toBeUndefined();
-  });
-
-  it("is inconclusive for a data file beside a configuration that is only .tofu.json", async () => {
-    const session = await reviewOf({ "main.tofu.json": "{}\n" }, "policy.json");
-    expect(session.gateInconclusive?.join("\n")).toContain(".tofu.json");
-    expect(session.gateConcerns).toBeUndefined();
+  it.each([
+    ["a changed .tofu.json", "main.tf", "extra.tofu.json"],
+    ["a configuration that is only .tofu.json", "main.tofu.json", "policy.json"],
+  ])("cannot pass %s when trivy is too old to read it", async (_, config, changed) => {
+    vi.mocked(probedToolVersions).mockReturnValueOnce([{ tool: "trivy", version: "0.63.0" }]);
+    const session = await reviewOf({ [config]: config === "main.tf" ? TF : "{}\n" }, changed);
+    expect(session.gateCoverage?.gaps.join("\n")).toContain(".tofu.json");
   });
 });
