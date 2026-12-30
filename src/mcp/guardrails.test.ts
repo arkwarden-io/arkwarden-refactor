@@ -4122,11 +4122,13 @@ describe("scanWithGitleaks subprocess contract", () => {
       // ENOENT (default stub) → the "not installed" degrade message
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("not installed"));
 
-      assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd: "/custom/dir" } }));
+      // a real folder: git reads its configuration there before the call, and a missing one is refused
+      const cwd = import.meta.dirname;
+      assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd } }));
       expect(shellMock).toHaveBeenLastCalledWith(
         "git",
         expect.arrayContaining(["--absolute-git-dir"]),
-        expect.objectContaining({ cwd: "/custom/dir" }),
+        expect.objectContaining({ cwd }),
       );
     } finally {
       warnSpy.mockRestore();
