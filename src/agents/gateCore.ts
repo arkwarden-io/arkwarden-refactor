@@ -52,6 +52,18 @@ export const SUBAGENT_GIT_SUBCOMMANDS: readonly string[] = [
   "version",
 ];
 
+/** Where the native file tools may go, checked on the path with every link followed. */
+export interface NativeFence {
+  /** directories a real path must lie in: the checkout and the run's temp dir */
+  roots: readonly string[];
+  /** further directories reads alone may reach */
+  readRoots?: readonly string[];
+  /** `*` wildcards no read may match, absolute or relative to a root */
+  readDeny: readonly string[];
+  /** the same for writes */
+  writeDeny: readonly string[];
+}
+
 /**
  * Defines, for the scripts that embed it:
  *
@@ -59,7 +71,9 @@ export const SUBAGENT_GIT_SUBCOMMANDS: readonly string[] = [
  *    (the engine's own function, embedded verbatim).
  *  - `createGateHooks(config)`: `{ beforeTool(event) }`, where `config` is
  *    `{ productName, deniedTools, writePolicyPath, webFetchHosts, engineOwnedPaths?,
- *    onWebFetchRefusal? }`. `engineOwnedPaths` are absolute paths (each stands for itself and
+ *    nativeFence?, onWebFetchRefusal? }`. `nativeFence` ({@link NativeFence}) confines the native
+ *    file tools to where a path REALLY leads; the runtime passes it when its own rules judge the
+ *    path only as written. `engineOwnedPaths` are absolute paths (each stands for itself and
  *    everything beneath it) that no native write may reach in ANY mode. `onWebFetchRefusal(host)` is called when a fetch
  *    is refused so the runtime can record it; it cannot change the decision.
  */
@@ -114,6 +128,65 @@ function refuseEngineOwnedWrite(rawPath, roots, cwd) {
           return refusal("is a path the engine owns (" + root + ")");
         }
       }
+    }
+  }
+  return null;
+}
+
+/** Whether "text" matches "pattern", where "*" stands for anything, "/" included. */
+function wildcardMatches(pattern, text) {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (pattern[p] === "*") {
+      star = p++;
+      mark = t;
+    } else if (pattern[p] === text[t]) {
+      p++;
+      t++;
+    } else if (star >= 0) {
+      p = star + 1;
+      t = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[p] === "*") p++;
+  return p === pattern.length;
+}
+
+/**
+ * Refusal text when a native file tool names a path that really leads outside the fence's roots
+ * or to a denied file, or null. A committed link is judged by its target, not by its name.
+ * A path that cannot be resolved (a dangling link among them) is refused.
+ */
+function refuseFencedPath(rawPath, fence, roots, deny, cwd) {
+  if (!fence || typeof rawPath !== "string" || rawPath === "") return null;
+  const refusal = function (why) {
+    return "file access blocked (workspace fence): '" + rawPath + "' " + why +
+      ". The file tools reach only the checkout and the run's temporary directory.";
+  };
+  const base = realDeepest(resolve(cwd || process.cwd()));
+  if (base === null) return refusal("cannot be checked");
+  const targets = [realDeepest(isAbsolute(rawPath) ? resolve(rawPath) : resolve(base, rawPath))];
+  if (rawPath.split(SEPARATOR).includes("..")) targets.push(realWithDotDot(rawPath, base));
+  for (const target of targets) {
+    if (target === null) return refusal("cannot be resolved, so it cannot be checked");
+    const names = [target];
+    let contained = false;
+    for (const root of roots) {
+      const realRoot = realDeepest(resolve(root));
+      if (realRoot === null) continue;
+      const rel = relative(realRoot, target);
+      if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) continue;
+      contained = true;
+      names.push(rel);
+    }
+    if (!contained) return refusal("leads outside them");
+    if (deny.some((pattern) => names.some((name) => wildcardMatches(pattern, name)))) {
+      return refusal("leads to a file the agent may not use");
     }
   }
   return null;
@@ -183,6 +256,17 @@ function createGateHooks(config) {
         return gateDeny("the native " + event.tool + " tool is disabled in " + config.productName + " runs.");
       }
 
+      if (event.kind === "read") {
+        for (const rawPath of event.readPaths) {
+          const fenced = config.nativeFence &&
+            refuseFencedPath(rawPath, config.nativeFence,
+              config.nativeFence.roots.concat(config.nativeFence.readRoots || []),
+              config.nativeFence.readDeny, event.cwd);
+          if (fenced) return gateDeny(fenced);
+        }
+        return gateAllow();
+      }
+
       // write-path enforcement applies to every session, the orchestrator included, since it
       // does most of the writing, so it precedes the subagent-only deny below
       if (event.kind === "write") {
@@ -201,6 +285,20 @@ function createGateHooks(config) {
         for (const rawPath of event.writePaths) {
           const owned = refuseEngineOwnedWrite(rawPath, config.engineOwnedPaths, event.cwd);
           if (owned) return gateDeny(owned);
+        }
+        if (config.nativeFence) {
+          // targets that cannot be read cannot be fenced
+          if (event.unparsedPatch) {
+            return gateDeny(
+              "file access blocked (workspace fence): this patch's file headers could not be " +
+                "parsed, so its targets cannot be checked. Use the write or edit tool instead."
+            );
+          }
+          for (const rawPath of event.writePaths) {
+            const fenced = refuseFencedPath(rawPath, config.nativeFence, config.nativeFence.roots,
+              config.nativeFence.writeDeny, event.cwd);
+            if (fenced) return gateDeny(fenced);
+          }
         }
         const unusable = writePolicyFileRefusal(config.writePolicyPath);
         if (unusable) return gateDeny(unusable);
