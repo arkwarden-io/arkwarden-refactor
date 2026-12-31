@@ -79,7 +79,7 @@ Do not edit it by hand.
 | file-type | 22.3.0 | MIT |
 | fs-minipass | 3.0.3 | ISC |
 | fuse.js | 7.5.0 | Apache-2.0 |
-| glob | 14.0.7 | BlueOak-1.0.0 |
+| glob | 15.0.20 | BlueOak-1.0.0 |
 | has-flag | 4.0.0 | MIT |
 | hono | 4.13.27 | MIT |
 | http-cache-semantics | 4.3.0 | BSD-2-Clause |
@@ -3579,7 +3579,7 @@ Apache License
 
 ---
 
-## glob 14.0.7
+## glob 15.0.20
 
 Licence: BlueOak-1.0.0
 Source: git@github.com:isaacs/node-glob
