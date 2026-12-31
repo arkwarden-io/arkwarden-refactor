@@ -600,6 +600,12 @@ scans ran different scanners, the organisation's Cloud policy did not reach the 
 had no readable base branch (so the gate settings are the defaults), or the scan crashed. The scan runs
 before the agent starts, so the `findings-*` outputs do not depend on what the agent does.
 
+An `inconclusive` gate adds a warning to the run. In `Refactor`, `UpdateDependencies`,
+`ModernizeDeprecated` and `CostOptimization` it is a notice instead when neither Trivy nor Checkov is
+installed and nothing else is missing from the scan. The output is `inconclusive` all the same. The
+warning stays when `required_controls`, `block_on_inconclusive` or `refactor_source: third-party` is
+set, and when the change was proved by a reviewed plan or marked `proposed — unproven`.
+
 `policy-gate` is computed before the agent starts too. When an earlier step leaves `plan.json` or
 `tfplan.json` in the workspace (a committed one is ignored), rules are judged against its create and
 update changes. Otherwise Cloud rules are judged against the literal values of the resource blocks the

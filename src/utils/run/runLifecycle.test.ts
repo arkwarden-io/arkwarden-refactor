@@ -91,6 +91,7 @@ vi.mock("@actions/core", () => ({
   setOutput: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),
+  notice: vi.fn(),
   info: vi.fn(),
 }));
 
@@ -734,6 +735,79 @@ describe("finalizeSuccessRun — findings outputs", () => {
     await finalizeSuccessRun(finalizeInput(scanned(all)));
     // no lineage or ledger captured with this gate scan, so no options either
     expect(buildSarifReport).toHaveBeenCalledWith(all, {});
+  });
+});
+
+describe("a tidy run whose workflow installs no scanner", () => {
+  const NOT_INSTALLED = [
+    "trivy did not run: trivy not installed",
+    "checkov did not run: checkov not installed",
+  ];
+
+  function run(
+    payload: Record<string, unknown> = {},
+    session: Record<string, unknown> = {},
+    gaps = NOT_INSTALLED,
+  ) {
+    const scanSession = { gateConcerns: [], gateCoverage: { gaps }, ...session };
+    const input = finalizeInput({ scanSession } as Partial<ToolState>);
+    Object.assign(input.toolContext.payload, { mode: "Refactor", ...payload });
+    return input;
+  }
+
+  function warned(): boolean {
+    return (
+      vi.mocked(core.warning).mock.calls.some(([m]) => String(m).includes("Not verified")) &&
+      vi.mocked(log.warning).mock.calls.some(([m]) => String(m).includes("Not verified"))
+    );
+  }
+
+  it("states once that the security checks did not run, without a warning, and never passes the gate", async () => {
+    const input = run();
+    await finalizeSuccessRun(input);
+    expect(core.notice).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(core.notice).mock.calls[0]?.[0]).toContain(
+      "their security checks did not run",
+    );
+    expect(core.warning).not.toHaveBeenCalled();
+    expect(log.warning).not.toHaveBeenCalled();
+    // the verdict, and what the Cloud report and block_on_inconclusive read, are unchanged
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+    expect(input.toolState.scanSession?.gateVerdict).toBeUndefined();
+    expect(input.toolState.scanSession?.gateInconclusive).toEqual(NOT_INSTALLED);
+    expect(inconclusiveGateFailure(input.toolState, true)).toContain("trivy not installed");
+  });
+
+  it("does the same when the agent fails", async () => {
+    await writeRunErrorOutputs({
+      rendered: { comment: "c", summary: "s" } as never,
+      toolState: run().toolState,
+      presentation: { mode: "Refactor" },
+    });
+    expect(core.notice).toHaveBeenCalledTimes(1);
+    expect(warned()).toBe(false);
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+  });
+
+  it("still warns when the run depends on the scan, or the scan was set up and is incomplete", async () => {
+    const cases: Record<string, ReturnType<typeof run>> = {
+      "a mode that fixes findings": run({ mode: "Remediate" }),
+      "one scanner installed": run({}, {}, NOT_INSTALLED.slice(0, 1)),
+      "another gap": run({}, {}, [...NOT_INSTALLED, "terraform-validate did not run: timed out"]),
+      "the Cloud policy missing": run({}, { policyRules: null }),
+      block_on_inconclusive: run({ blockOnInconclusive: true }),
+      "a required control": run({ requiredControls: ["A.5.1"] }),
+      "a third-party module asked for": run({ refactorSource: "third-party" }),
+      "a third-party module adopted": run({}, { refactorProposedUnproven: true }),
+      "a change accepted on its plan": run({}, { refactorReviewedPlan: true }),
+    };
+    for (const [name, input] of Object.entries(cases)) {
+      vi.clearAllMocks();
+      await finalizeSuccessRun(input);
+      expect(warned(), name).toBe(true);
+      expect(core.notice, name).not.toHaveBeenCalled();
+      expect(outputValue("findings-gate"), name).toBe("inconclusive");
+    }
   });
 });
 

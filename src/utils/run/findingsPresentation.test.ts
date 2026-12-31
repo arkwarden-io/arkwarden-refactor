@@ -3,6 +3,7 @@ import { BUILTIN_MODE_NAMES } from "#app/modes/index";
 import {
   annotatesGateFindings,
   findingsPresentationOf,
+  scanWasNotSetUp,
   TIDY_MODES,
 } from "#app/utils/run/findingsPresentation";
 
@@ -63,10 +64,62 @@ describe("findingsPresentationOf", () => {
     ).toEqual({ mode: "Assess", showFindings: "never" });
   });
 
+  it("carries the inputs that ask for a complete scan", () => {
+    expect(
+      findingsPresentationOf(
+        { mode: "Refactor", blockOnInconclusive: true, refactorSource: "third-party" },
+        {},
+      ),
+    ).toEqual({ mode: "Refactor", blockOnInconclusive: true, refactorSource: "third-party" });
+  });
+
   it("falls back to the mode the agent selected when none is pinned", () => {
     expect(findingsPresentationOf({}, { selectedMode: "Refactor" })).toEqual({
       mode: "Refactor",
       showFindings: undefined,
     });
+  });
+});
+
+describe("scanWasNotSetUp", () => {
+  const TRIVY = "trivy did not run: trivy not installed";
+  const CHECKOV = "checkov did not run: checkov not installed";
+  const TFLINT = "tflint did not run: tflint not installed";
+
+  it("holds in every tidy mode when neither Trivy nor Checkov is installed", () => {
+    for (const mode of TIDY_MODES) {
+      expect(scanWasNotSetUp({ mode }, [TRIVY, CHECKOV])).toBe(true);
+      expect(scanWasNotSetUp({ mode }, [TFLINT, TRIVY, CHECKOV])).toBe(true);
+    }
+  });
+
+  it("does not hold in a mode that finds, fixes or reviews, or when no mode is known", () => {
+    for (const mode of [...BUILTIN_MODE_NAMES.filter((m) => !TIDY_MODES.has(m)), undefined]) {
+      expect(scanWasNotSetUp({ mode }, [TRIVY, CHECKOV])).toBe(false);
+    }
+  });
+
+  it("does not hold when one of the two is installed, or nothing is missing", () => {
+    for (const gaps of [[TRIVY], [CHECKOV], [TFLINT], []]) {
+      expect(scanWasNotSetUp({ mode: "Refactor" }, gaps)).toBe(false);
+    }
+  });
+
+  it("does not hold beside any other gap", () => {
+    for (const other of [
+      "terraform-validate did not run: terraform (or tofu) not installed",
+      "terraform init failed in ., so its validate result is shallow: no network",
+      "trivy did not run: timed out",
+      "the org's Cloud policy (required controls, approved rules) was not applied to this run",
+    ]) {
+      expect(scanWasNotSetUp({ mode: "Refactor" }, [TRIVY, CHECKOV, other])).toBe(false);
+    }
+  });
+
+  it("does not hold when an input asks for what only a scan can answer", () => {
+    const gaps = [TRIVY, CHECKOV];
+    expect(scanWasNotSetUp({ mode: "Refactor", blockOnInconclusive: true }, gaps)).toBe(false);
+    expect(scanWasNotSetUp({ mode: "Refactor", refactorSource: "third-party" }, gaps)).toBe(false);
+    expect(scanWasNotSetUp({ mode: "Refactor", refactorSource: "auto" }, gaps)).toBe(true);
   });
 });

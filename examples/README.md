@@ -44,7 +44,8 @@ weekly refresh, self-hosted runner), see [`workflows/`](workflows/README.md).
 | [`all-inputs-reference.yml`](all-inputs-reference.yml)       | **Reference (not a starter):** every action input + environment variable in one place, each at its default — copy only the lines you need.                                                                                                                                                                                                     |
 
 Most install the scanner toolchain (terraform / trivy / checkov, and tflint) — any that's absent is reported
-_skipped_, never fatal, but the findings gate is then `inconclusive`. **tflint is off by default**: the
+_skipped_, never fatal, but the findings gate is then `inconclusive`. The refactor examples mark trivy and
+checkov as optional: a refactor is proved without them. **tflint is off by default**: the
 examples that install it also set `tools_enabled: +tflint`, which is the opt-in for its MPL-2.0 licence. Without
 that line it is installed and never run.
 

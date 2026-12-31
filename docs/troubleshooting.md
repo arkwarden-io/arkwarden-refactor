@@ -44,7 +44,8 @@ these in order:
 1. **Nothing to fix.** No finding is at or above `severity_threshold`, or `scan_scope: diff` found no
    changed Terraform.
 2. **A scanner is missing.** The gate is `inconclusive` and nothing was acted on. Install terraform,
-   Trivy and Checkov in the workflow. tflint also needs `tools_enabled: +tflint`.
+   Trivy and Checkov in the workflow. tflint also needs `tools_enabled: +tflint`. `refactor` needs only
+   terraform, unless `refactor_source` is `third-party`.
 3. **A PR limit was reached.** `max_prs` for this run, or `pr_concurrent_limit` (default 10 open ArkWarden
    PRs: `remediate/*`, `remediate-refactor/*` and the `arkwarden/refactor-*`, `update-deps-*`, `modernize-*`,
    `cost-*` and `generate-*` branches; a person's own `arkwarden/…` branch is not counted). More than 30

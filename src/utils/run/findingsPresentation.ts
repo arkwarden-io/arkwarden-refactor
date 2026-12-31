@@ -30,10 +30,15 @@ export const TIDY_MODES: ReadonlySet<string> = new Set([
   "CostOptimization",
 ]);
 
-/** What decides a run's findings annotations: its mode and `show_findings` (unset is `auto`). */
+/**
+ * What decides how a run shows its findings gate: its mode, `show_findings` (unset is `auto`), and
+ * the inputs that ask for a complete scan (see {@link scanWasNotSetUp}).
+ */
 export interface FindingsPresentation {
   mode?: string | undefined;
   showFindings?: ShowFindings | undefined;
+  blockOnInconclusive?: boolean | undefined;
+  refactorSource?: string | undefined;
 }
 
 /**
@@ -41,10 +46,15 @@ export interface FindingsPresentation {
  * unpinned run that selected none is not a tidy mode).
  */
 export function findingsPresentationOf(
-  payload: { mode?: string | undefined; showFindings?: ShowFindings | undefined },
+  payload: FindingsPresentation,
   toolState: Pick<ToolState, "selectedMode">,
 ): FindingsPresentation {
-  return { mode: payload.mode ?? runMode({ toolState }), showFindings: payload.showFindings };
+  return {
+    mode: payload.mode ?? runMode({ toolState }),
+    showFindings: payload.showFindings,
+    blockOnInconclusive: payload.blockOnInconclusive,
+    refactorSource: payload.refactorSource,
+  };
 }
 
 /**
@@ -60,4 +70,29 @@ export function annotatesGateFindings(
   if (show === "never") return false;
   if (show === "always") return true;
   return judgesIntroduced || !TIDY_MODES.has(presentation.mode ?? "");
+}
+
+const TRIVY_MISSING = "trivy did not run: trivy not installed";
+const CHECKOV_MISSING = "checkov did not run: checkov not installed";
+const TFLINT_MISSING = "tflint did not run: tflint not installed";
+
+/**
+ * Whether a tidy run has no scan because its workflow never set one up: neither Trivy nor Checkov
+ * is installed, and nothing else is missing from the scan. That is a choice, so the run states it
+ * once as a notice. The verdict is `inconclusive` either way, never a pass.
+ *
+ * False, so the run warns, when one of the two is installed (the other was meant to be), when the
+ * scan has any other gap, and when `block_on_inconclusive` or `refactor_source: third-party` asks
+ * for what only a scan can answer.
+ */
+export function scanWasNotSetUp(presentation: FindingsPresentation, gaps: string[]): boolean {
+  if (!TIDY_MODES.has(presentation.mode ?? "")) return false;
+  if (presentation.blockOnInconclusive || presentation.refactorSource === "third-party") {
+    return false;
+  }
+  return (
+    gaps.includes(TRIVY_MISSING) &&
+    gaps.includes(CHECKOV_MISSING) &&
+    gaps.every((g) => g === TRIVY_MISSING || g === CHECKOV_MISSING || g === TFLINT_MISSING)
+  );
 }

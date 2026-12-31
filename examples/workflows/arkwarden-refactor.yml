@@ -49,14 +49,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The equivalence proof runs `terraform validate` + `terraform fmt` (no cloud
-      # creds) — the scanner toolchain is installed so a refactor that trips a NEW
-      # finding is still caught.
+      # Required: the equivalence proof runs `terraform validate` + `terraform fmt` (no
+      # cloud creds).
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.17.3
           terraform_wrapper: false
+
+      # Optional for a refactor: Trivy and Checkov. The proof above does not need them. With them
+      # the run also catches a finding the refactor introduces; `refactor_source: third-party`
+      # needs them, to scan the module it adopts. To run without them, delete the steps from here
+      # to "ArkWarden refactor": the run then states that their checks did not run.
       - name: Setup Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
