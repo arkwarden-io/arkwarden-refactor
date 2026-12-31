@@ -307,6 +307,26 @@ describe("evaluatePolicyGate — a partly known value", () => {
     expect(gate(spec, { ...planned, source: { "a/main.tf": like } })?.verdict).toBe("pass");
     const source = { "a/main.tf": like, [deep]: like };
     expect(gate(spec, { ...planned, source })?.verdict).toBe("inconclusive");
+
+    const unread = { "a/main.tf": like, "b/main.tf": like, "b/x.tf.json": "{" };
+    expect(gate(spec, { ...planned, source: unread })?.verdict).toBe("inconclusive");
+    // Terraform does not load a file with such a name
+    const ignored = { "a/main.tf": like, "a/.x.tf.json": "{" };
+    expect(gate(spec, { ...planned, source: ignored })?.verdict).toBe("pass");
+  });
+
+  it("does not take a block for unset when the source that could generate it is not there", () => {
+    const planned = { unknown: { rule: true }, written: {} };
+    const about = (operator: "present" | "absent", when_absent: "violation" | "compliant") => {
+      const { value: _none, ...spec } = rule({ attribute: "rule", operator, when_absent });
+      return gate(spec as PolicyRuleSpec, planned)?.verdict;
+    };
+    expect(about("absent", "compliant")).toBe("inconclusive");
+    expect(about("present", "violation")).toBe("fail");
+    // a value is compared, so it is an argument, and the provider fills it in
+    expect(
+      gate(rule({ when_absent: "compliant" }), { unknown: { kms_key_id: true } })?.verdict,
+    ).toBe("pass");
   });
 
   it("sees a dynamic block behind a byte order mark", () => {

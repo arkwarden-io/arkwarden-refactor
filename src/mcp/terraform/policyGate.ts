@@ -30,6 +30,7 @@ import {
 } from "#app/mcp/policy";
 import { hasEncodedLabel, plainText, withoutByteOrderMark } from "#app/mcp/terraform/hclPlainText";
 import { judgedCommit } from "#app/mcp/terraform/judgedCommit";
+import { isIgnoredConfigName } from "#app/mcp/terraform/planPreflight";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   classifyModuleSource,
@@ -688,6 +689,8 @@ interface ModuleSource {
 }
 
 const ANY_LABEL = "*";
+/** the operators that can judge a nested block as well as an argument. */
+const PRESENCE: ReadonlySet<string> = new Set(["present", "absent", "non_empty"]);
 const DYNAMIC = /(?<![\w-])dynamic\s+(?:"([^"\n]*)"|([A-Za-z_][\w-]*))/g;
 const CONFIGURATION = /\.(?:tf|tofu)(\.json)?$/;
 
@@ -703,8 +706,8 @@ function readModuleSource(dir: string): ModuleSource | undefined {
     (Array.isArray(v) ? v : [v]).flatMap((group) => (isRecord(group) ? Object.entries(group) : []));
   try {
     for (const name of readdirSync(dir)) {
+      if (!CONFIGURATION.test(name) || isIgnoredConfigName(name)) continue;
       const json = CONFIGURATION.exec(name)?.[1] !== undefined;
-      if (!CONFIGURATION.test(name)) continue;
       const text = readConfiguration(join(dir, name));
       if (text === null) return undefined;
       if (json) {
@@ -752,6 +755,8 @@ function dynamicBlocksOf(cwd: string, plan: PlanJson) {
   // the planned directory can be among what was not seen, and one like it must not stand in for it
   if (walk.truncated || walk.symlinks) return () => undefined;
   const dirs = new Set(walk.files.map((rel) => dirname(join(cwd, rel))));
+  // nor for one that cannot be read
+  if ([...dirs].some((dir) => sourceOf(dir) === undefined)) return () => undefined;
   const roots = [...dirs].filter((dir) => {
     const source = sourceOf(dir);
     return (
@@ -924,6 +929,11 @@ function evaluateRulesAgainstPlan(
           dynamicBlocks ??= dynamicBlocksOf(cwd, plan);
           const dynamic = dynamicBlocks(callsOf(rc), `${rc.type}.${rc.name}`);
           judged = withoutLeftOut(planned, [written], path, dynamic);
+          // with no source to read, what a rule on its presence judges may be a dynamic block
+          if (!dynamic && PRESENCE.has(spec.operator)) {
+            const settled = knownPart(judged, path);
+            if (settled === undefined || !evaluateSpec(spec, settled).violates) judged = planned;
+          }
         } else {
           // with no configuration a violation stays one: it is not softened to "not known"
           const verdict = evaluateSpec(spec, after);

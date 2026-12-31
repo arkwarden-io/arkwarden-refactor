@@ -876,7 +876,7 @@ function declarationsOf(files: readonly TfFile[]): Declared {
  * `internal/configs/parser_config_dir.go` of each): a dotfile, an editor backup `x~`, an emacs
  * lock `#x#`. A block kept in one is not kept.
  */
-const isIgnoredConfigName = (name: string): boolean =>
+export const isIgnoredConfigName = (name: string): boolean =>
   name.startsWith(".") || name.endsWith("~") || (name.startsWith("#") && name.endsWith("#"));
 
 /** OpenTofu loads `x.tofu` in place of `x.tf`, and `x.tofu.json` in place of `x.tf.json`. */
