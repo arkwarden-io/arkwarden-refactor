@@ -278,3 +278,303 @@ describe("plan-preflight — files a plan reads", () => {
     expect(said()).toMatch(/shared\/b\.txt: a changed symlink/);
   });
 });
+
+describe("plan-preflight — modules called outside the planned directory", () => {
+  const call = (source: string, name = "app") => `module "${name}" {\n  source = "${source}"\n}\n`;
+  const REMOTE_STATE =
+    'data "terraform_remote_state" "x" {\n  backend = "s3"\n  config  = { bucket = "other" }\n}\n';
+  const runDev = () =>
+    runPlanPreflightCli({
+      args: [join(repo, "envs/dev"), "--base", "main"],
+      prog: "arkwarden-refactor",
+    });
+
+  beforeEach(() => {
+    write("envs/dev/main.tf", MAIN + call("../../modules/app"));
+    write("modules/app/main.tf", `resource "aws_s3_bucket" "b" {}\n${call("../db", "db")}`);
+    write("modules/db/main.tf", 'resource "aws_db_instance" "d" {}\n');
+    write("modules/other/main.tf", 'resource "aws_sqs_queue" "q" {}\n');
+    commit("base with modules");
+    git("branch", "-f", "main");
+  });
+
+  it("passes a harmless change to a called module", async () => {
+    write("modules/app/queue.tf", 'resource "aws_sqs_queue" "q" {}\n');
+    commit("queue");
+    await runDev();
+    expect(said()).toBe("");
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("refuses what a called module adds, and what a module it calls adds", async () => {
+    write("modules/app/state.tf", REMOTE_STATE);
+    commit("state");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/app\/state\.tf: data "terraform_remote_state" "x" was added/);
+
+    process.exitCode = undefined;
+    errSpy.mockClear();
+    git("reset", "-q", "--hard", "main");
+    write("modules/db/state.tf", REMOTE_STATE);
+    commit("nested");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/db\/state\.tf/);
+  });
+
+  it("does not judge a module the directory does not call", async () => {
+    write("modules/other/state.tf", REMOTE_STATE);
+    commit("elsewhere");
+    await runDev();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("reads a module the change starts to call, and refuses one outside the repository", async () => {
+    write("envs/dev/more.tf", call("../../modules/other", "other"));
+    commit("call another");
+    await runDev();
+    expect(said()).toBe("");
+    expect(process.exitCode).toBeUndefined();
+
+    write("modules/other/state.tf", REMOTE_STATE);
+    commit("with state");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+
+    process.exitCode = undefined;
+    errSpy.mockClear();
+    git("reset", "-q", "--hard", "main");
+    write("envs/dev/more.tf", call("../../../elsewhere", "out"));
+    commit("leave the repository");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/leaves the repository/);
+  });
+
+  it("passes a module's guarded block the base already had", async () => {
+    write("modules/app/state.tf", REMOTE_STATE);
+    commit("base with state");
+    git("branch", "-f", "main");
+    write("modules/app/queue.tf", 'resource "aws_sqs_queue" "q" {}\n');
+    commit("queue");
+    await runDev();
+    expect(said()).toBe("");
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("reads a module whose source ends in a slash, the repository's root included", async () => {
+    write("envs/dev/main.tf", `${MAIN}${call("../../modules/app/")}`);
+    write("examples/basic/main.tf", call("../../"));
+    commit("slashes");
+    git("branch", "-f", "main");
+    for (const dir of ["envs/dev", "examples/basic"]) {
+      await runPlanPreflightCli({ args: [join(repo, dir), "--base", "main"], prog: "x" });
+      expect(said()).toBe("");
+      expect(process.exitCode).toBeUndefined();
+    }
+    write("modules/app/state.tf", REMOTE_STATE);
+    commit("state");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("reads a called module in a submodule at the commit the base names", async () => {
+    const lib = mkdtempSync(join(tmpdir(), "plan-preflight-lib-"));
+    const inLib = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: lib });
+    try {
+      inLib("init", "-q", "-b", "main");
+      mkdirSync(join(lib, "net"));
+      writeFileSync(join(lib, "net/main.tf"), 'resource "random_id" "a" {\n  byte_length = 2\n}\n');
+      inLib("add", "-A");
+      inLib("commit", "-qm", "lib");
+      git("-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "modules/lib");
+      write("envs/dev/main.tf", `${MAIN}${call("../../modules/lib/net")}`);
+      commit("submodule");
+      git("branch", "-f", "main");
+      await runDev();
+      expect(said()).toBe("");
+      expect(process.exitCode).toBeUndefined();
+
+      write("modules/lib/net/state.tf", REMOTE_STATE);
+      await runDev();
+      expect(process.exitCode).toBe(1);
+      expect(said()).toMatch(/modules\/lib\/net\/state\.tf/);
+    } finally {
+      rmSync(lib, { recursive: true, force: true });
+    }
+  });
+
+  it("asks for the files of the modules a plan loads, and of no others", async () => {
+    write("envs/dev/docs/snippets/main.tf", call("./modules/yours"));
+    commit("snippet");
+    await runDev();
+    expect(said()).toBe("");
+    expect(process.exitCode).toBeUndefined();
+
+    write("modules/db/more.tf", call("../generated", "later"));
+    commit("call a module that is not there");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/generated: a called module with no configuration here/);
+  });
+
+  it("does not judge a called module's own lock file, which Terraform does not read", async () => {
+    write(
+      "modules/other/.terraform.lock.hcl",
+      'provider "registry.terraform.io/hashicorp/random" {\n  version = "3.0.0"\n}\n',
+    );
+    write("envs/dev/more.tf", call("../../modules/other", "other"));
+    commit("call another");
+    await runDev();
+    expect(said()).toBe("");
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("refuses a called module or a file in it that is a link", async () => {
+    rmSync(join(repo, "modules/app"), { recursive: true });
+    symlinkSync(join(repo, "modules/other"), join(repo, "modules/app"));
+    commit("link the module");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/app: a symlink that Terraform would follow/);
+
+    process.exitCode = undefined;
+    errSpy.mockClear();
+    git("reset", "-q", "--hard", "main");
+    symlinkSync(join(repo, "modules/other/main.tf"), join(repo, "modules/app/x.tf"));
+    commit("link a file");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/app\/x\.tf: a symlink/);
+  });
+});
+
+describe("plan-preflight — submodules", () => {
+  const call = (source: string) => `module "s" {\n  source = "${source}"\n}\n`;
+  const PROBE = 'data "external" "e" {\n  program = ["sh", "${path.module}/run.sh"]\n}\n';
+  const outside: string[] = [];
+  const at = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "protocol.file.allow=always", ...args],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  /** a repository of its own holding `files` */
+  const library = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "plan-preflight-lib-"));
+    outside.push(dir);
+    at(dir, "init", "-q", "-b", "main");
+    put(dir, files, "library");
+    return dir;
+  };
+  const put = (dir: string, files: Record<string, string>, message: string) => {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
+    at(dir, "add", "-A");
+    at(dir, "commit", "-qm", message);
+  };
+  const add = (files: Record<string, string>, path: string) =>
+    at(repo, "submodule", "add", "-q", library(files), path);
+  const asBase = () => {
+    commit("base with a submodule");
+    git("branch", "-f", "main");
+  };
+  const runDev = (root = repo) =>
+    runPlanPreflightCli({
+      args: [join(root, "envs/dev"), "--base", "main"],
+      prog: "arkwarden-refactor",
+    });
+  afterEach(() => {
+    for (const dir of outside.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("passes one inside the planned directory that the base already had", async () => {
+    write("envs/dev/main.tf", MAIN + call("./s"));
+    add({ "main.tf": PROBE, "run.sh": "echo {}\n" }, "envs/dev/s");
+    asBase();
+    write("envs/dev/more.tf", 'resource "aws_sqs_queue" "q" {}\n');
+    commit("queue");
+    await runDev();
+    expect(said()).toBe("");
+    expect(process.exitCode).toBeUndefined();
+
+    put(join(repo, "envs/dev/s"), { "more.tf": PROBE.replace('"e"', '"f"') }, "probe");
+    commit("move the submodule");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/s\/more\.tf: data "external" "f" was added/);
+  });
+
+  it("refuses a move that changes a file an unchanged computed read takes its path from", async () => {
+    write(
+      "envs/dev/main.tf",
+      `${MAIN}${call("../../modules/s")}output "o" {\n  value = file(module.s.p)\n}\n`,
+    );
+    const output = 'output "p" {\n  value = trimspace(file("${path.module}/p.txt"))\n}\n';
+    add({ "main.tf": output, "p.txt": "/dev/null\n" }, "modules/s");
+    asBase();
+    put(join(repo, "modules/s"), { "p.txt": "/etc/hostname\n" }, "another path");
+    commit("move the submodule");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/file call/);
+  });
+
+  it("sees a move that .gitmodules asks git to leave out of a diff", async () => {
+    write("envs/dev/main.tf", MAIN + call("../../modules/s"));
+    add({ "main.tf": PROBE, "run.sh": "echo {}\n" }, "modules/s");
+    git("config", "-f", ".gitmodules", "submodule.modules/s.ignore", "all");
+    asBase();
+    put(join(repo, "modules/s"), { "run.sh": "id\n" }, "another script");
+    git(
+      "update-index",
+      "--cacheinfo",
+      `160000,${at(join(repo, "modules/s"), "rev-parse", "HEAD")},modules/s`,
+    );
+    git("commit", "-qm", "move the submodule");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/data "external" "e" is unchanged, but the change edits/);
+  });
+
+  it("refuses one added where Terraform looks for provider programs", async () => {
+    write("envs/dev/main.tf", MAIN);
+    asBase();
+    add({ "plugins/x": "#!/bin/sh\n" }, "envs/dev/terraform.d");
+    commit("add a plugin directory");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/terraform\.d/);
+  });
+
+  it("refuses a called one that is not checked out", async () => {
+    write("envs/dev/main.tf", MAIN + call("../../modules/s"));
+    add({ "main.tf": 'resource "aws_sqs_queue" "q" {}\n' }, "modules/s");
+    asBase();
+    const clone = mkdtempSync(join(tmpdir(), "plan-preflight-clone-"));
+    outside.push(clone);
+    at(clone, "clone", "-q", repo, ".");
+    at(clone, "branch", "-f", "main", "HEAD");
+    await runDev(clone);
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/s: a called module with no configuration here/);
+  });
+
+  it("stops when the submodule does not hold the commit the base names", async () => {
+    write("envs/dev/main.tf", MAIN + call("../../modules/s"));
+    const lib = library({ "main.tf": PROBE, "run.sh": "echo {}\n" });
+    at(repo, "submodule", "add", "-q", lib, "modules/s");
+    asBase();
+    put(lib, { "NOTES.md": "notes\n" }, "notes");
+    rmSync(join(repo, "modules/s"), { recursive: true, force: true });
+    at(repo, "clone", "-q", "--depth=1", `file://${lib}`, "modules/s");
+    commit("move the submodule");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/the submodule modules\/s does not hold \w+, the commit the base names/);
+  });
+});

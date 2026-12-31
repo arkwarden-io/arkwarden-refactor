@@ -9,14 +9,15 @@
  * adds one of the things a plan would execute that nobody has vetted:
  *
  *   1. a `data "external"` data source (added, or an existing one whose body changed),
- *      wherever Terraform allows one, including inside a `check` block, and likewise a
+ *      wherever Terraform allows one, including inside a `check` block; the same program run
+ *      through `local_command` (a data source or an ephemeral resource); and likewise a
  *      `data "terraform_remote_state"`, which points the credentialed plan at another state
  *      location (one identical to the base's passes),
  *   2. a provider SOURCE the base commit did not use (in configuration, or as a new
  *      address in `.terraform.lock.hcl`; a new version or hash of a provider the base
  *      lock already holds is not a new source),
  *   3. a module SOURCE the base commit did not use (a version bump of a source already
- *      in use is not a new source), and a local module path that leaves the tree or
+ *      in use is not a new source), and a local module path that leaves the repository or
  *      points into a directory the scanners skip,
  *   4. anything under `terraform.d/` (an implicit provider mirror) or `.terraform/`,
  *   5. where state lives and how it is protected: a `terraform { backend }`, `cloud` or
@@ -33,7 +34,8 @@
  * each is judged on its own view of both trees and a problem in either is a problem.
  *
  * Also refused (see [[planPreflightInputs]]): a new or changed file-reading call whose path is not a
- * literal inside the repository, in configuration or in a template it loads; an added or changed
+ * literal inside the repository, in configuration or in a template it loads (the path a
+ * `local_file` or `archive_file` data source reads counts as one); an added or changed
  * provider setting that can name a program or a credentials file; and a change to what an unchanged
  * `data "external"`, `data "terraform_remote_state"` or such a setting runs or reads.
  *
@@ -46,9 +48,11 @@
  *
  * FAIL CLOSED. A head file it cannot read in full is a problem, not a pass: braces
  * that do not pair, text outside every block, a top-level block type it does not
- * recognise, JSON that does not parse or repeats a key (Terraform and this reader may
- * keep different copies), an unknown top-level JSON key, a provider or module source
- * that is not a string literal. A BASE file that cannot be read only makes the
+ * recognise, a block label or a `required_providers` key written with an escape or a template
+ * sequence (Terraform decodes it, this reader does not), a comment that joins two lines, a heredoc
+ * whose end two readers could place differently, JSON that does not parse or repeats a
+ * key (Terraform and this reader may keep different copies), an unknown top-level JSON key, a
+ * provider or module source that is not a string literal. A BASE file that cannot be read only makes the
  * baseline smaller, which can add problems and never remove one.
  *
  * Pure: text in, problems out. Reading the trees is the command's job.
@@ -57,10 +61,20 @@
 import { posix } from "node:path";
 import { bracesBalance } from "#app/mcp/guardrails/terraformGates";
 import {
+  hasEncodedLabel,
+  hasJoiningComment,
+  hasNonAsciiName,
+  objectFields,
+  plainText,
+  withoutByteOrderMark,
+} from "#app/mcp/terraform/hclPlainText";
+import {
   type Changes,
   type Feeds,
   feedsOf,
+  heredocsArePlain,
   inputProblems,
+  moduleDir,
   type TreeReader,
 } from "#app/mcp/terraform/planPreflightInputs";
 import {
@@ -145,7 +159,7 @@ const NOT_A_SOURCE_DIR = new Set([
 ]);
 
 interface Declared {
-  /** `${dir}\0${address}` of each data "external" or "terraform_remote_state" → the places and bodies it was declared with. */
+  /** `${dir}\0${address}` of each {@link GUARDED} block → the places and bodies it was declared with. */
   externals: Map<string, { path: string; address: string; why: string; body: string }[]>;
   /** provider sources, normalised, with a file that named each */
   providers: Map<string, string>;
@@ -153,6 +167,8 @@ interface Declared {
   modules: Map<string, string>;
   /** local module paths that leave the tree or point into a skipped directory, tree-relative */
   oddLocalModules: Map<string, string>;
+  /** the directory of every local module called, from the planned one */
+  localModules: Set<string>;
   /** `${dir}\0${kind}` of each state block kind → the file that declared it and a signature of each declaration. */
   state: Map<string, { path: string; kind: string; sigs: Set<string> }>;
   /** backend-config files by path → their text. */
@@ -174,13 +190,11 @@ function normaliseProviderSource(source: string): string {
 const isLocalModuleSource = (s: string) => s.startsWith("./") || s.startsWith("../");
 
 /**
- * A source written as a plain string. One with a backslash (an escape: `\n`, `\"`, `\u0041`) or a
- * template sequence (`${`, `%{`, and their escapes `${`, `%%{`) is not read as plain text: Terraform
- * decodes those before it uses the source, and this reader would classify the undecoded text. Refused,
- * not decoded: a source with any of them has no honest reason to.
+ * The text of a source written as a plain string. One with an escape or a template sequence is
+ * not read as plain text: Terraform decodes those before it uses the source, and this reader
+ * would classify the undecoded text. Refused, not decoded: a source with any of them has no
+ * honest reason to.
  */
-const plainText = (s: string): boolean => !/[\\]|\$\{|%\{/.test(s);
-
 function literalOf(value: string): string | undefined {
   if (!isStringLiteral(value)) return undefined;
   const v = stripTrailingComment(value).trim();
@@ -201,7 +215,26 @@ const providerPrefix = (type: string): string => type.split("_")[0] ?? type;
 interface DirUse {
   declared: Set<string>;
   used: Map<string, string>;
+  /** the resources it has a block for, as `type.name` */
+  resources: Set<string>;
+  /** what its `import` blocks without a `provider` argument import: `type.name`, and the file */
+  imports: Map<string, string>;
 }
+
+const emptyUse = (): DirUse => ({
+  declared: new Set(),
+  used: new Map(),
+  resources: new Set(),
+  imports: new Map(),
+});
+
+/** the local provider name at the start of a `provider` argument (`aws`, `aws.eu`, `"${aws.eu}"`); undefined for any other form. */
+const providerName = (value: string): string | undefined =>
+  /^(?:"|\$\{\s*)?([A-Za-z_][\w-]*)/.exec(value.trim())?.[1];
+
+/** `type.name` of an import's target, when it is in the planned directory: one in a module must have a block there. */
+const importTarget = (to: string): string | undefined =>
+  /^(?:\$\{\s*)?((?!module\.)[A-Za-z_][\w-]*\.[A-Za-z_][\w-]*)/.exec(to.trim())?.[1];
 
 function emptyDeclared(): Declared {
   return {
@@ -209,6 +242,7 @@ function emptyDeclared(): Declared {
     providers: new Map(),
     modules: new Map(),
     oddLocalModules: new Map(),
+    localModules: new Set(),
     state: new Map(),
     backendFiles: new Map(),
     flags: [],
@@ -216,27 +250,36 @@ function emptyDeclared(): Declared {
   };
 }
 
-/** the data sources a diff may not add or change: what each does to a credentialed plan. */
-const GUARDED_DATA = {
-  external: "it runs a program at plan time",
-  terraform_remote_state: "it points the plan, and its credentials, at another state location",
-} as const;
+const ODD_PROVIDER = "a provider argument is not written as the name of a provider";
+const RUNS_A_PROGRAM = "it runs a program at plan time";
 
-const guardedData = (type: string): type is keyof typeof GUARDED_DATA =>
-  Object.hasOwn(GUARDED_DATA, type);
+/** the blocks a diff may not add or change: what each does to a credentialed plan. */
+const GUARDED: ReadonlyMap<string, string> = new Map([
+  ["data external", RUNS_A_PROGRAM],
+  ["data local_command", RUNS_A_PROGRAM],
+  ["ephemeral local_command", RUNS_A_PROGRAM],
+  [
+    "data terraform_remote_state",
+    "it points the plan, and its credentials, at another state location",
+  ],
+]);
 
-function noteExternal(
+/** note a block of a guarded type; false when its type is not one. */
+function noteGuarded(
   d: Declared,
   path: string,
-  type: keyof typeof GUARDED_DATA,
+  keyword: "data" | "ephemeral",
+  type: string,
   name: string,
   body: string,
-): void {
-  const dir = posix.dirname(path);
-  const key = `${dir}\0data.${type}.${name}`;
+): boolean {
+  const why = GUARDED.get(`${keyword} ${type}`);
+  if (why === undefined) return false;
+  const key = `${posix.dirname(path)}\0${keyword}.${type}.${name}`;
   const list = d.externals.get(key) ?? [];
-  list.push({ path, address: `data "${type}" "${name}"`, why: GUARDED_DATA[type], body });
+  list.push({ path, address: `${keyword} "${type}" "${name}"`, why, body });
   d.externals.set(key, list);
+  return true;
 }
 
 /** `data "http"`: flagged, because a plan sends the request from the job that holds the credential. */
@@ -312,56 +355,23 @@ function noteProvider(d: Declared, path: string, source: string): void {
   if (!d.providers.has(norm)) d.providers.set(norm, path);
 }
 
+/** is this path, from the planned directory, not under it? */
+const isOutside = (path: string): boolean =>
+  path === ".." || path.startsWith("../") || posix.isAbsolute(path);
+
+const isSkippedDir = (path: string): boolean =>
+  path.split("/").some((seg) => NOT_A_SOURCE_DIR.has(seg));
+
 function noteModule(d: Declared, path: string, source: string): void {
   if (!isLocalModuleSource(source)) {
     if (!d.modules.has(source)) d.modules.set(source, path);
     return;
   }
-  const resolved = posix.normalize(posix.join(posix.dirname(path), source));
-  const leaves = resolved === ".." || resolved.startsWith("../") || posix.isAbsolute(resolved);
-  const skipped = resolved.split("/").some((seg) => NOT_A_SOURCE_DIR.has(seg));
-  if ((leaves || skipped) && !d.oddLocalModules.has(resolved))
+  const resolved = moduleDir(posix.dirname(path), source);
+  d.localModules.add(resolved);
+  const leaves = isOutside(resolved);
+  if ((leaves || isSkippedDir(resolved)) && !d.oddLocalModules.has(resolved))
     d.oddLocalModules.set(resolved, path);
-}
-
-/**
- * The `key = value` fields of an object constructor written as `{ a = "x", b = "y" }`
- * (commas or newlines between them), keys bare or quoted. undefined when it is not an
- * object, an entry does not parse, or a key repeats: the caller treats that as unreadable.
- */
-function objectFields(value: string): Map<string, string> | undefined {
-  const v = value.trim();
-  if (!v.startsWith("{") || !v.endsWith("}")) return undefined;
-  const inner = v.slice(1, -1);
-  const parts: string[] = [];
-  let depth = 0;
-  let last = 0;
-  for (let i = 0; i < inner.length; i++) {
-    const span = skipNonCode(inner, i);
-    if (span) {
-      i = span.end;
-      continue;
-    }
-    const c = inner[i] as string;
-    if (c === "{" || c === "[" || c === "(") depth++;
-    else if (c === "}" || c === "]" || c === ")") depth--;
-    else if ((c === "," || c === "\n") && depth === 0) {
-      parts.push(inner.slice(last, i));
-      last = i + 1;
-    }
-  }
-  parts.push(inner.slice(last));
-  const out = new Map<string, string>();
-  for (const part of parts) {
-    const t = part.trim();
-    if (t === "") continue;
-    const m = /^("(?:[^"\\]|\\.)*"|[A-Za-z_][\w-]*)\s*[=:]\s*([\s\S]+)$/.exec(t);
-    if (!m) return undefined;
-    const key = (m[1] as string).startsWith('"') ? (m[1] as string).slice(1, -1) : (m[1] as string);
-    if (out.has(key)) return undefined;
-    out.set(key, (m[2] as string).trim());
-  }
-  return out;
 }
 
 /** the raw text of a block's body: `block` was found in the masked text, whose offsets are the file's. */
@@ -415,10 +425,27 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
     return;
   }
   const dir = posix.dirname(path);
-  const use = dirs.get(dir) ?? { declared: new Set<string>(), used: new Map<string, string>() };
+  const use = dirs.get(dir) ?? emptyUse();
   dirs.set(dir, use);
   // comments and heredoc bodies blanked, offsets kept: headers are found in `code`, bodies read from `text`
   const code = maskNonCode(text);
+  if (hasEncodedLabel(code)) {
+    unreadable(
+      "a block label is written with an escape or a template sequence, which Terraform decodes",
+    );
+    return;
+  }
+
+  if (!heredocsArePlain(text)) {
+    unreadable(
+      "a line in a heredoc can be taken for its end where Terraform does not, or the reverse",
+    );
+    return;
+  }
+  if (hasJoiningComment(text, code)) {
+    unreadable("a comment that spans lines stands between two pieces of code on what is one line");
+    return;
+  }
 
   if (path.endsWith(LOCK_FILE)) {
     const listed = listBlocks(code, new Set(["provider"]), "");
@@ -437,6 +464,16 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
     return;
   }
 
+  const argument = (body: string, name: string) =>
+    topLevelEntries(body).find((e) => e.name === name)?.value ?? undefined;
+  /** the provider a block uses: its `provider` argument, else the one its type implies. */
+  const usesProvider = (type: string, body: string) => {
+    const own = argument(body, "provider");
+    const name = own === undefined ? providerPrefix(type) : providerName(own);
+    if (name === undefined) unreadable(ODD_PROVIDER);
+    else use.used.set(name, path);
+  };
+
   const top = listBlocks(code, KNOWN_BLOCKS, "");
   if (top.problem !== undefined) {
     unreadable(top.problem);
@@ -446,14 +483,11 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
   const dataBlock = (block: HclBlock, base: number) => {
     const [type, name] = block.labels;
     if (type === undefined) return;
-    if (guardedData(type)) {
-      // the RAW text: a program held in a heredoc is the very thing that must not change unseen.
-      // these are their own check; the provider they imply is not reported twice.
-      if (name !== undefined) noteExternal(d, path, type, name, rawBody(text, base, block));
-      return;
-    }
+    // the RAW text: a program held in a heredoc is the very thing that must not change unseen.
+    // these are their own check; the provider they imply is not reported twice.
+    if (noteGuarded(d, path, "data", type, name ?? "", rawBody(text, base, block))) return;
     if (type === "http" && name !== undefined) noteHttp(d, path, name, rawBody(text, base, block));
-    use.used.set(providerPrefix(type), path);
+    usesProvider(type, block.body);
   };
 
   for (const block of top.blocks) {
@@ -462,13 +496,27 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
       case "data":
         dataBlock(block, 0);
         break;
+      case "ephemeral": {
+        const body = rawBody(text, 0, block);
+        if (first === undefined) break;
+        if (!noteGuarded(d, path, "ephemeral", first, block.labels[1] ?? "", body))
+          usesProvider(first, block.body);
+        break;
+      }
       case "resource":
-      case "ephemeral":
+        use.resources.add(block.labels.join("."));
+        if (first !== undefined) usesProvider(first, block.body);
+        break;
       case "action":
       case "list":
-        if (first !== undefined && first !== "terraform_data")
-          use.used.set(providerPrefix(first), path);
+        if (first !== undefined) usesProvider(first, block.body);
         break;
+      case "import": {
+        const target = importTarget(argument(block.body, "to") ?? "");
+        if (argument(block.body, "provider") !== undefined) usesProvider("", block.body);
+        else if (target !== undefined) use.imports.set(target, path);
+        break;
+      }
       case "provider": {
         if (first === undefined) break;
         use.used.set(first, path);
@@ -524,6 +572,10 @@ function readHcl(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
           );
         }
         for (const rp of parseBlocks(block.body, ["required_providers"])) {
+          if (hasNonAsciiName(rp.body)) {
+            unreadable("a required_providers entry has a name that is not plain ASCII");
+            return;
+          }
           for (const entry of topLevelEntries(rp.body)) {
             if (entry.kind === "dynamic" || entry.value === null || !entry.complete) {
               unreadable("a required_providers entry cannot be read");
@@ -656,7 +708,7 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
     return;
   }
   const dir = posix.dirname(path);
-  const use = dirs.get(dir) ?? { declared: new Set<string>(), used: new Map<string, string>() };
+  const use = dirs.get(dir) ?? emptyUse();
   dirs.set(dir, use);
 
   const dataGroups = (group: unknown) => {
@@ -669,15 +721,37 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
             }
           }
         }
-        if (!guardedData(type)) {
-          use.used.set(providerPrefix(type), path);
-          continue;
-        }
-        for (const instances of asList(named)) {
-          for (const [name, body] of Object.entries(asObj(instances) ?? {})) {
-            noteExternal(d, path, type, name, JSON.stringify(body));
-          }
-        }
+        noteNamed("data", type, named);
+      }
+    }
+  };
+  const usesProvider = (type: string, own: unknown) => {
+    const name =
+      own === undefined || own === null
+        ? providerPrefix(type)
+        : typeof own === "string"
+          ? providerName(own)
+          : undefined;
+    if (name === undefined) unreadable(ODD_PROVIDER);
+    else use.used.set(name, path);
+  };
+  /** the providers the instances of one type use: each one's `provider`, else the one the type implies. */
+  const usesProviders = (type: string, named: unknown) => {
+    for (const instances of asList(named)) {
+      for (const body of Object.values(asObj(instances) ?? {}).flatMap(asList)) {
+        usesProvider(type, asObj(body)?.provider);
+      }
+    }
+  };
+  /** the instances of one type: `{ name: body }`, each guarded or a use of the type's provider. */
+  const noteNamed = (keyword: "data" | "ephemeral", type: string, named: unknown) => {
+    if (!GUARDED.has(`${keyword} ${type}`)) {
+      usesProviders(type, named);
+      return;
+    }
+    for (const instances of asList(named)) {
+      for (const [name, body] of Object.entries(asObj(instances) ?? {})) {
+        noteGuarded(d, path, keyword, type, name, JSON.stringify(body));
       }
     }
   };
@@ -688,12 +762,26 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
       for (const body of asList(bodies)) dataGroups(asObj(body)?.data);
     }
   }
-  for (const key of ["resource", "ephemeral", "action", "list"] as const) {
+  for (const group of asList(doc.ephemeral)) {
+    for (const [type, named] of Object.entries(asObj(group) ?? {}))
+      noteNamed("ephemeral", type, named);
+  }
+  for (const key of ["resource", "action", "list"] as const) {
     for (const group of asList(doc[key])) {
-      for (const type of Object.keys(asObj(group) ?? {})) {
-        if (type !== "terraform_data") use.used.set(providerPrefix(type), path);
+      for (const [type, named] of Object.entries(asObj(group) ?? {})) {
+        usesProviders(type, named);
+        if (key !== "resource") continue;
+        for (const instances of asList(named))
+          for (const name of Object.keys(asObj(instances) ?? {}))
+            use.resources.add(`${type}.${name}`);
       }
     }
+  }
+  for (const entry of asList(doc.import)) {
+    const { to, provider } = asObj(entry) ?? {};
+    const target = typeof to === "string" ? importTarget(to) : undefined;
+    if (provider !== undefined && provider !== null) usesProvider("", provider);
+    else if (target !== undefined) use.imports.set(target, path);
   }
   for (const group of asList(doc.provider)) {
     for (const [name, configs] of Object.entries(asObj(group) ?? {})) {
@@ -746,7 +834,7 @@ function readJson(d: Declared, dirs: Map<string, DirUse>, file: TfFile): void {
           continue;
         }
         const fields = asObj(entry);
-        if (!fields) {
+        if (!fields || !Object.keys(fields).every(plainText)) {
           unreadable(`provider "${name}" is not declared in a form that can be read`);
           continue;
         }
@@ -771,6 +859,10 @@ function declarationsOf(files: readonly TfFile[]): Declared {
   // a provider a directory uses and does not declare is hashicorp's, by Terraform's own rule: a
   // tree cannot pull in a new one by leaving the declaration out
   for (const [dir, use] of dirs) {
+    // an import with no resource block brings in the provider its type implies; with one, that block's
+    for (const [target, path] of use.imports)
+      if (!use.resources.has(target))
+        use.used.set(providerPrefix(target.split(".")[0] ?? ""), path);
     for (const [name, path] of use.used) {
       if (use.declared.has(name) || name === "terraform") continue;
       noteProvider(d, path || dir, `hashicorp/${name}`);
@@ -795,14 +887,17 @@ const TF_TO_TOFU = [
 
 const isTofuPath = (path: string) => path.endsWith(".tofu") || path.endsWith(".tofu.json");
 
-/** the files a directory load would read: ignored names dropped (the lock and backend-config files are not loaded that way). */
+/** the files a directory load would read: ignored names dropped (the lock and backend-config files are not loaded that way),
+ *  and each without the byte order mark that Terraform skips. */
 function loadable(files: readonly TfFile[]): TfFile[] {
-  return files.filter(
-    (file) =>
-      file.path.endsWith(LOCK_FILE) ||
-      isBackendConfigPath(file.path) ||
-      !isIgnoredConfigName(file.path.slice(file.path.lastIndexOf("/") + 1)),
-  );
+  return files
+    .filter(
+      (file) =>
+        file.path.endsWith(LOCK_FILE) ||
+        isBackendConfigPath(file.path) ||
+        !isIgnoredConfigName(file.path.slice(file.path.lastIndexOf("/") + 1)),
+    )
+    .map((file) => ({ ...file, text: withoutByteOrderMark(file.text) }));
 }
 
 /** OpenTofu's view: a `.tf` file is dropped when a `.tofu` file of the same stem sits beside it. */
@@ -819,6 +914,39 @@ function tofuView(files: readonly TfFile[]): TfFile[] {
 /** Terraform's view: it never loads a `.tofu` file. */
 const terraformView = (files: readonly TfFile[]): TfFile[] =>
   files.filter((file) => !isTofuPath(file.path));
+
+/** is a local module read and judged? One beside the planned directory is ({@link withCalledModules});
+ *  one outside the repository, or in a directory the scanners skip, is not. */
+export const isReadModule = (prefix: string, module: string): boolean =>
+  !isSkippedDir(module) && !isOutside(posix.join(prefix, module));
+
+/** the directory of every local module `files` call, from the planned one. */
+export const localModulesOf = (files: readonly TfFile[]): string[] => [
+  ...declarationsOf(loadable(files)).localModules,
+];
+
+/**
+ * `files` with the local modules they call outside the planned directory, and the modules those
+ * call in turn. A plan of `envs/dev` also runs `../../modules/app`, so a check of the directory
+ * alone would pass a change to that module. `readModule` gives the configuration files of one
+ * directory, by path from the planned one, and none when there is no such directory.
+ */
+export function withCalledModules(
+  files: readonly TfFile[],
+  readModule: (dir: string) => readonly TfFile[],
+): TfFile[] {
+  const out = [...files];
+  const seen = new Set<string>();
+  let from: readonly TfFile[] = files;
+  while (from.length > 0) {
+    const called = localModulesOf(from).filter((d) => isOutside(d) && !seen.has(d));
+    for (const dir of called) seen.add(dir);
+    // Terraform reads the lock file of the planned directory alone
+    from = called.flatMap(readModule).filter((f) => !f.path.endsWith(LOCK_FILE));
+    out.push(...from);
+  }
+  return out;
+}
 
 /**
  * The reasons the head tree may not be planned with a credential, empty when it
@@ -840,7 +968,10 @@ export function preflightProblems(
 ): string[] {
   return inEachView(base, head, (b, h) => {
     const feeds = feedsOf(b, h, changes, tree);
-    return [...viewProblems(b, h, changes, feeds), ...inputProblems(b, h, changes, tree, feeds)];
+    return [
+      ...viewProblems(b, h, changes, tree.prefix, feeds),
+      ...inputProblems(b, h, changes, tree, feeds),
+    ];
   });
 }
 
@@ -877,6 +1008,7 @@ function viewProblems(
   base: readonly TfFile[],
   head: readonly TfFile[],
   changes: Changes,
+  prefix: string,
   feeds: Feeds,
 ): string[] {
   const before = declarationsOf(base);
@@ -891,7 +1023,7 @@ function viewProblems(
     for (const e of entries) {
       if (known.has(e.body)) {
         // the block is the base's; what it runs, or where it points, can still have changed
-        const runs = e.address.startsWith('data "external"');
+        const runs = e.why === RUNS_A_PROGRAM;
         const other = changes.other.length > 0;
         if (
           (runs && other) ||
@@ -951,9 +1083,9 @@ function viewProblems(
     }
   }
   for (const [resolved, path] of after.oddLocalModules) {
-    if (!before.oddLocalModules.has(resolved)) {
+    if (!before.oddLocalModules.has(resolved) && !isReadModule(prefix, resolved)) {
       problems.push(
-        `${path}: a local module path (${resolved}) that leaves the tree or points into a directory the scanners skip; what it holds is not read`,
+        `${path}: a local module path (${resolved}) that leaves the repository or points into a directory the scanners skip; what it holds is not read`,
       );
     }
   }
@@ -973,9 +1105,9 @@ export const TOOL_OWNED_DIRS: ReadonlySet<string> = new Set([".terraform", ".ter
  */
 export function pathProblems(changed: readonly string[], tracked: readonly string[]): string[] {
   const problems: string[] = [];
-  const dirsOf = (p: string) => p.split("/").slice(0, -1);
-  const inDir = (p: string, dir: string) => dirsOf(p).includes(dir);
-  const inToolDir = (p: string) => dirsOf(p).some((d) => TOOL_OWNED_DIRS.has(d));
+  // the last segment too: git lists a submodule as one path, with no file under it
+  const inDir = (p: string, dir: string) => p.split("/").includes(dir);
+  const inToolDir = (p: string) => p.split("/").some((d) => TOOL_OWNED_DIRS.has(d));
   for (const p of changed) {
     if (inDir(p, "terraform.d") || inToolDir(p)) {
       problems.push(

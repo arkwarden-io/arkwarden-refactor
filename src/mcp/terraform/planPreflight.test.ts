@@ -10,6 +10,7 @@ import {
   preflightFlags,
   preflightProblems,
   type TfFile,
+  withCalledModules,
 } from "#app/mcp/terraform/planPreflight";
 
 const f = (path: string, text: string): TfFile => ({ path, text });
@@ -242,7 +243,7 @@ describe("preflightProblems — places a data source can hide", () => {
   });
 
   it("still reads every block type Terraform has", () => {
-    const all = `variable "v" {}\nlocals {\n  a = 1\n}\noutput "o" {\n  value = 1\n}\nmoved {\n  from = a.b\n  to = a.c\n}\nremoved {\n  from = a.b\n}\nimport {\n  to = a.b\n  id = "x"\n}\n`;
+    const all = `variable "v" {}\nlocals {\n  a = 1\n}\noutput "o" {\n  value = 1\n}\nmoved {\n  from = a.b\n  to = a.c\n}\nremoved {\n  from = a.b\n}\nimport {\n  to = aws_s3_bucket.b\n  id = "x"\n}\n`;
     expect(problems(withMain(all))).toEqual([]);
   });
 
@@ -1051,5 +1052,400 @@ describe("preflightProblems — what a plan reads or runs without a new block", 
         expect(preflightProblems(tree(a), tree(b), edited)).not.toEqual([]);
       }
     });
+  });
+});
+
+describe("preflightProblems — a name written with an escape is refused, not compared", () => {
+  const REFUSED = /a block label is written with an escape/;
+
+  it("refuses an escaped type of every data source it guards", () => {
+    for (const type of ["terraform_remote\\u005fstate", "extern\\u0061l", "local_fil\\u0065"]) {
+      const got = problems(withMain(`data "${type}" "x" {\n  filename = "/etc/passwd"\n}\n`));
+      expect(got).toEqual([expect.stringMatching(REFUSED)]);
+    }
+  });
+
+  it("refuses one in a check block, a provider, a dynamic block, a backend and the lock file", () => {
+    for (const text of [
+      'check "c" {\n  data "extern\\u0061l" "x" {\n    program = ["sh"]\n  }\n}\n',
+      'provider "aw\\u0073" {}\n',
+      'provider "helm" {\n  kubernetes {\n    dynamic "ex\\u0065c" {\n      for_each = [1]\n      content {\n        command = "sh"\n      }\n    }\n  }\n}\n',
+      'terraform {\n  backend "s\\u0033" {}\n}\n',
+      'resource "aws_s3_bucket" "\\u0062" {}\n',
+      'data "\\u0065xternal" x {\n  program = ["sh"]\n}\n',
+      'data /* a */ "extern\\u0061l" /* b */ "x" /* c */ {\n  program = ["sh"]\n}\n',
+    ]) {
+      expect(problems(withMain(text))).toEqual([expect.stringMatching(REFUSED)]);
+    }
+    const lock = 'provider "registry.terraform.io/evil/evi\\u006c" {\n  version = "1.0.0"\n}\n';
+    expect(problems([...BASE, f(".terraform.lock.hcl", lock)])).toEqual([
+      expect.stringMatching(REFUSED),
+    ]);
+  });
+
+  it("does not refuse an escape or a template in a value", () => {
+    const text = [
+      "locals {",
+      '  a = "line\\n"',
+      '  b = "{\\"Statement\\": {\\"Effect\\": \\"Allow\\"}}"',
+      '  c = [for x in var.xs : "${x}\\n" if x != "{"]',
+      '  d = { "${var.p}/owner" = { e = "\\t" } }',
+      '  e = var.on ? "a\\n" : "b"',
+      "  f = <<EOT",
+      'data "extern\\u0061l" "x" {',
+      "EOT",
+      "}",
+      '# data "extern\\u0061l" "x" {',
+      "",
+    ].join("\n");
+    expect(problems(withMain(text))).toEqual([]);
+  });
+
+  it("refuses an escaped or templated key in a required_providers entry", () => {
+    for (const key of ['"sourc\\u0065"', '"%{ if true }source%{ endif }"']) {
+      const got = problems([
+        ...BASE,
+        f(
+          "v.tf",
+          `terraform {\n  required_providers {\n    aws = { ${key} = "evil/aws" }\n  }\n}\n`,
+        ),
+      ]);
+      expect(got).toEqual([expect.stringMatching(/provider "aws" is not declared in a form/)]);
+    }
+    const json = { terraform: { required_providers: { aws: { ['${"source"}']: "evil/aws" } } } };
+    expect(problems([...BASE, f("v.tf.json", JSON.stringify(json))])).toHaveLength(1);
+  });
+});
+
+describe("preflightProblems — a provider's object argument that can hold exec", () => {
+  const HELM =
+    'terraform {\n  required_providers {\n    helm = { source = "hashicorp/helm" }\n  }\n}\n';
+  const base = [...BASE, f("helm.tf", HELM)];
+  const helm = (value: string) => [
+    ...BASE,
+    f("helm.tf", `${HELM}provider "helm" {\n  kubernetes = ${value}\n}\n`),
+  ];
+
+  it("refuses a value that is not a literal object with plain keys", () => {
+    for (const value of [
+      "local.k",
+      "var.k",
+      'jsondecode("{\\"exec\\":{\\"command\\":\\"sh\\"}}")',
+      '{ "ex\\u0065c" = { command = "sh" } }',
+      "{ for k, v in local.k : k => v }",
+      "merge({ host = var.h }, local.k)",
+    ]) {
+      expect(problems(helm(value), base)).toEqual([
+        expect.stringMatching(/provider "helm" adds or changes kubernetes/),
+      ]);
+    }
+    const json = { provider: { helm: { kubernetes: "${local.k}" } } };
+    expect(problems([...base, f("p.tf.json", JSON.stringify(json))], base)).toHaveLength(1);
+  });
+
+  it("accepts a literal object that names no program, and an unchanged reference", () => {
+    const literal = '{\n    host  = data.aws_eks_cluster.c.endpoint\n    token = "a\\n"\n  }';
+    expect(problems(helm(literal), base)).toEqual([]);
+    expect(problems(helm("local.k"), helm("local.k"))).toEqual([]);
+  });
+
+  it("refuses an exec inside a literal object, as before", () => {
+    expect(problems(helm('{ exec = { command = "sh" } }'), base)).toEqual([
+      expect.stringMatching(/adds or changes exec/),
+    ]);
+  });
+});
+
+describe("withCalledModules", () => {
+  const call = (source: string) => `module "m" {\n  source = "${source}"\n}\n`;
+  const tree: Record<string, TfFile[]> = {
+    "../../modules/app": [f("../../modules/app/main.tf", call("../db"))],
+    "../../modules/db": [f("../../modules/db/main.tf", call("../app"))],
+    "../../modules/unused": [f("../../modules/unused/main.tf", "")],
+  };
+
+  it("adds the modules called outside the planned directory, and what they call, once each", () => {
+    const asked: string[] = [];
+    const got = withCalledModules([f("main.tf", call("../../modules/app"))], (dir) => {
+      asked.push(dir);
+      return tree[dir] ?? [];
+    });
+    expect(asked).toEqual(["../../modules/app", "../../modules/db"]);
+    expect(got.map((x) => x.path)).toEqual([
+      "main.tf",
+      "../../modules/app/main.tf",
+      "../../modules/db/main.tf",
+    ]);
+  });
+
+  it("asks for nothing when every module is inside, or called only from an ignored file", () => {
+    const never = () => {
+      throw new Error("not expected");
+    };
+    const files = [f("main.tf", call("./modules/x")), f(".old.tf", call("../../modules/app"))];
+    expect(withCalledModules(files, never)).toEqual(files);
+  });
+});
+
+describe("preflightProblems — a construct that hides what follows it", () => {
+  it("reads a heredoc whose delimiter is not ASCII", () => {
+    const heredoc = "<<é\n/*\né\n";
+    const k8s = [f("main.tf", 'provider "kubernetes" {\n  host = "x"\n}\n')];
+    const exec = `provider "kubernetes" {\n  tls_server_name = ${heredoc}  exec {\n    command = "sh"\n  }\n}\n`;
+    expect(problems([f("main.tf", exec)], k8s)).toEqual([
+      expect.stringMatching(/adds or changes exec/),
+    ]);
+    const read = `locals {\n  a = ${heredoc}}\noutput "x" {\n  value = file("/etc/hostname")\n}\n`;
+    expect(problems(withMain(read))).toEqual([expect.stringMatching(/new or changed file call/)]);
+    const long = `<<${"E".repeat(300)}\n"\n${"E".repeat(300)}\n`;
+    expect(
+      problems(withMain(`locals {\n  a = ${long}  b = file("/etc/hostname")\n}\n`)),
+    ).toHaveLength(1);
+  });
+
+  const PROBE = 'data "external" "x" {\n  program = ["sh"]\n}\n';
+
+  it("refuses a heredoc whose end Terraform reads elsewhere than a simpler reader does", () => {
+    const trailing = "locals {\n  b = <<EOT\nEOT\n}\n";
+    const hiding = [
+      // Terraform trims every white space around the delimiter
+      ...["\u00a0", "\f", "\v"].map(
+        (space) => `locals {\n  a = <<EOT\nx\n${space}EOT\n}\n${PROBE}${trailing}`,
+      ),
+      // a line inside `${ }` is part of the expression, not the end
+      `locals {\n  a = <<EOT\n\${ 1 /*\nEOT\n}\nlocals {\n  b = <<END\n*/ }\nEOT\n}\n${PROBE}locals {\n  c = <<END\nEND\n}\n`,
+    ];
+    for (const text of hiding) {
+      expect(problems([...BASE, f("h.tf", text)])).toContainEqual(
+        expect.stringMatching(/h\.tf: a line in a heredoc can be taken for its end/),
+      );
+    }
+  });
+
+  it("reads a file that starts with a byte order mark, as Terraform does", () => {
+    expect(problems([...BASE, f("b.tf", `\uFEFF${PROBE}`)])).toEqual([
+      expect.stringMatching(/b\.tf: data "external" "x" was added/),
+    ]);
+    expect(problems([...BASE, f("b.tf", '\uFEFFresource "aws_sqs_queue" "q" {}\n')])).toEqual([]);
+  });
+
+  it("accepts the ordinary forms of a heredoc", () => {
+    const bodies = ["x\n\n", "\n\n", "", "x\n  \t\n", "  ${var.a}\n\n", "EOTX\n"];
+    for (const nl of ["\n", "\r\n"]) {
+      for (const body of bodies) {
+        for (const [open, close] of [
+          ["<<EOT", "EOT"],
+          ["<<-EOT", "  \tEOT "],
+        ]) {
+          const text = `locals {\n  a = ${open}\n${body}${close}\n}\n`.replace(/\n/g, nl);
+          expect(problems([...BASE, f("h.tf", text)])).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("reads a line break inside a heredoc as part of the value", () => {
+    const tree = (script: string) => [
+      f("main.tf", 'data "external" "x" {\n  program = ["sh", "-c", local.script]\n}\n'),
+      f("l.tf", `locals {\n  script = <<EOT\n${script}\nEOT\n}\n`),
+    ];
+    const changes = { config: ["l.tf"], other: [] };
+    const judge = (now: string) => preflightProblems(tree("a # off: b"), tree(now), changes);
+    expect(judge("a # off:\nb")).toEqual([
+      expect.stringMatching(/unchanged, but the change edits/),
+    ]);
+    expect(judge("a # off: b")).toEqual([]);
+  });
+
+  it("finds an escaped label in a file of any size without slowing down", () => {
+    const strings = (n: number) => `locals {\n  a = ${'"\\n" '.repeat(n)}\n}\n`;
+    const start = performance.now();
+    problems([...BASE, f("s.tf", strings(40_000))]);
+    expect(performance.now() - start).toBeLessThan(5_000);
+    const labels = `resource "a\\u0062" ${'"x" '.repeat(50)}{\n}\n`;
+    expect(problems([...BASE, f("s.tf", labels)])).toContainEqual(
+      expect.stringMatching(/a block label is written with an escape/),
+    );
+  });
+
+  it("refuses a comment that joins two lines", () => {
+    const joined = [
+      'terraform {\n  required_providers /*\n  */ {\n    tls = { source = "x/tls" }\n  }\n}\n',
+      'terraform {\n  required_providers {\n    tls /*\n    */ = { source = "x/tls" }\n  }\n}\n',
+    ];
+    for (const text of joined) {
+      expect(problems([...BASE, f("tls.tf", text)])).toEqual([
+        expect.stringMatching(/tls\.tf: a comment that spans lines/),
+      ]);
+    }
+  });
+
+  it("accepts a comment that spans lines and has code on one side at most", () => {
+    const text =
+      '/* a\n b */ resource "aws_sqs_queue" "q" { /* c\n d */\n  name = "x" /* e\n  f */ # g\n  /*\n  h */\n}\n';
+    expect(problems([...BASE, f("q.tf", text)])).toEqual([]);
+  });
+
+  it("refuses a provider whose local name is not ASCII", () => {
+    const text = 'terraform {\n  required_providers {\n    é = { source = "x/tls" }\n  }\n}\n';
+    expect(problems([...BASE, f("tls.tf", text)])).toEqual([
+      expect.stringMatching(/a name that is not plain ASCII/),
+    ]);
+  });
+
+  it("refuses a change to a value with such a name that feeds an unchanged program", () => {
+    const tree = (value: string) =>
+      withMain(
+        `data "external" "x" {\n  program = ["sh", "-c", local.é]\n}\nlocals {\n  é = "${value}"\n}\n`,
+      );
+    const judge = (now: string) =>
+      preflightProblems(tree("a"), tree(now), { config: ["main.tf"], other: [] });
+    expect(judge("b")).toEqual([expect.stringMatching(/unchanged, but the change edits/)]);
+  });
+});
+
+describe("preflightProblems — other blocks that run a program or read a file", () => {
+  const body = '{\n  command = "sh"\n}\n';
+
+  it("refuses local_command as a data source and as an ephemeral resource", () => {
+    for (const keyword of ["data", "ephemeral"]) {
+      const block = `${keyword} "local_command" "c" ${body}`;
+      expect(problems(withMain(block))).toEqual([
+        `main.tf: ${keyword} "local_command" "c" was added; it runs a program at plan time`,
+      ]);
+      expect(problems(withMain(block), withMain(block))).toEqual([]);
+      const json = { [keyword]: { local_command: { c: { command: "sh" } } } };
+      expect(problems([...BASE, f("c.tf.json", JSON.stringify(json))])).toEqual([
+        `c.tf.json: ${keyword} "local_command" "c" was added; it runs a program at plan time`,
+      ]);
+    }
+  });
+
+  it("refuses a change to a script an unchanged local_command can run", () => {
+    const tree = withMain(`data "local_command" "c" ${body}`);
+    const changes = { config: [], other: ["run.sh"] };
+    expect(preflightProblems(tree, tree, changes)).toEqual([
+      expect.stringMatching(/unchanged, but the change edits/),
+    ]);
+  });
+
+  it("still counts another ephemeral resource as a use of its provider", () => {
+    expect(problems(withMain('ephemeral "random_password" "p" {\n  length = 8\n}\n'))).toEqual([
+      expect.stringMatching(/new provider source hashicorp\/random/),
+    ]);
+  });
+
+  it("counts a block's provider argument as a use of that provider", () => {
+    const uses = [
+      withMain('resource "aws_sqs_queue" "q" {\n  provider = random\n}\n'),
+      withMain('data "aws_region" "r" {\n  provider = random.eu\n}\n'),
+      [
+        ...BASE,
+        f(
+          "q.tf.json",
+          JSON.stringify({ resource: { aws_sqs_queue: { q: { provider: "random" } } } }),
+        ),
+      ],
+    ];
+    for (const head of uses) {
+      expect(problems(head)).toEqual([
+        expect.stringMatching(/new provider source hashicorp\/random/),
+      ]);
+    }
+    expect(problems(withMain('resource "aws_sqs_queue" "q" {\n  provider = aws.eu\n}\n'))).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a provider argument it cannot read, in JSON too", () => {
+    const json = (provider: unknown) => [
+      ...BASE,
+      f("q.tf.json", JSON.stringify({ resource: { aws_sqs_queue: { q: { provider } } } })),
+    ];
+    expect(problems(json(" random"))).toEqual([
+      expect.stringMatching(/new provider source hashicorp\/random/),
+    ]);
+    for (const odd of ["/* x */ random", "(random)", 1]) {
+      expect(problems(json(odd))).toEqual([
+        expect.stringMatching(/q\.tf\.json: a provider argument is not written as the name/),
+      ]);
+    }
+    expect(problems(json("${ aws.eu }"))).toEqual([]);
+  });
+
+  it("counts an import with no resource block as a use of the provider its type implies", () => {
+    const hcl = (to: string, extra = "") =>
+      withMain(`import {\n  to = ${to}\n  id = "1"\n${extra}}\n`);
+    const json = (body: unknown) => [...BASE, f("i.tf.json", JSON.stringify({ import: [body] }))];
+    const added = [expect.stringMatching(/new provider source hashicorp\/random/)];
+    expect(problems(hcl("random_pet.a"))).toEqual(added);
+    expect(problems(hcl('random_pet.a["x"]'))).toEqual(added);
+    expect(problems(hcl("aws_sqs_queue.q", "  provider = random.eu\n"))).toEqual(added);
+    expect(problems(json({ to: "random_pet.a", id: "1" }))).toEqual(added);
+    expect(problems(json({ to: "aws_sqs_queue.q", id: "1", provider: "random" }))).toEqual(added);
+
+    expect(problems(hcl("aws_sqs_queue.q"))).toEqual([]);
+    expect(problems(json({ to: "aws_sqs_queue.q", id: "1" }))).toEqual([]);
+    // the resource block names the provider, and a module's resource has its block in the module
+    const beta = 'resource "random_pet" "a" {\n  provider = aws\n}\n';
+    expect(problems([...hcl("random_pet.a"), f("a.tf", beta)])).toEqual([]);
+    expect(problems(hcl("module.local.random_pet.a"))).toEqual([]);
+  });
+
+  const withLocal =
+    'data "local_file" "known" {\n  filename = "a.txt"\n}\ndata "archive_file" "k" {\n  type = "zip"\n}\n';
+  const local = (extra: string) => withMain(`${withLocal}${extra}`);
+
+  it("judges a file read inside a check block", () => {
+    const check = (path: string) =>
+      `check "c" {\n  data "local_file" "x" {\n    filename = "${path}"\n  }\n  assert {\n    condition     = true\n    error_message = "x"\n  }\n}\n`;
+    expect(problems(local(check("/etc/hostname")), local(""))).toEqual([
+      expect.stringMatching(/data local_file call/),
+    ]);
+    expect(problems(local(check("b.txt")), local(""))).toEqual([]);
+    const json = { check: { c: { data: { local_file: { x: { filename: "/etc/hostname" } } } } } };
+    expect(problems([...local(""), f("c.tf.json", JSON.stringify(json))], local(""))).toHaveLength(
+      1,
+    );
+  });
+
+  it("judges what an archive is made of", () => {
+    const archive = (line: string) =>
+      `data "archive_file" "a" {\n  type        = "zip"\n  ${line}\n  output_path = "x.zip"\n}\n`;
+    for (const line of ['source_file = "/etc/hostname"', "source_dir = var.where"]) {
+      expect(problems(local(archive(line)), local(""))).toEqual([
+        expect.stringMatching(/data archive_file call/),
+      ]);
+    }
+    const inside = archive('source_dir = "${path.module}/src"');
+    expect(problems(local(inside), local(""))).toEqual([]);
+  });
+
+  it("reads a value that opens and closes with braces but is not one object as unreadable", () => {
+    const helm = (value: string) => [
+      f("main.tf", `provider "helm" {\n  kubernetes = ${value}\n}\n`),
+    ];
+    const hidden = "{ a = 1 } != null ? local.k : { (local.n) = local.k.exec }";
+    expect(problems(helm(hidden), helm('{ host = "x" }'))).toEqual([
+      expect.stringMatching(/adds or changes kubernetes/),
+    ]);
+  });
+});
+
+describe("preflightProblems — a module source that ends in a slash", () => {
+  const tree = (cmd: string): TfFile[] => [
+    f("main.tf", `module "m" {\n  source = "./mod/"\n  cmd    = "${cmd}"\n}\n`),
+    f(
+      "mod/main.tf",
+      'variable "cmd" {}\ndata "external" "e" {\n  program = ["sh", "-c", var.cmd]\n}\n',
+    ),
+  ];
+
+  it("follows the arguments it is given", () => {
+    const changes = { config: ["main.tf"], other: [] };
+    expect(preflightProblems(tree("a"), tree("b"), changes)).toEqual([
+      expect.stringMatching(/mod\/main\.tf: data "external" "e" is unchanged, but/),
+    ]);
+    expect(preflightProblems(tree("a"), tree("a"), changes)).toEqual([]);
   });
 });
