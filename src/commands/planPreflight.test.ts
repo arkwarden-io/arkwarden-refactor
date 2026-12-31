@@ -32,6 +32,11 @@ const commit = (msg: string) => {
 const run = (...args: string[]) =>
   runPlanPreflightCli({ args: [repo, ...args], prog: "arkwarden-refactor" });
 const said = () => errSpy.mock.calls.flat().join("\n");
+/** forget what an earlier run in the same test printed and returned */
+const fresh = () => {
+  errSpy.mockClear();
+  process.exitCode = undefined;
+};
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "plan-preflight-"));
@@ -432,6 +437,101 @@ describe("plan-preflight — modules called outside the planned directory", () =
     await runDev();
     expect(process.exitCode).toBe(1);
     expect(said()).toMatch(/modules\/app\/src: a changed symlink to a directory that holds/);
+  });
+
+  it("judges a link by what it leads to, also when that is a checkout of its own", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "plan-preflight-outside-"));
+    try {
+      execFileSync("git", ["init", "-q", outside]);
+      writeFileSync(join(outside, "nvm.sh"), "echo\n");
+      symlinkSync(outside, join(repo, "modules/app/src"));
+      commit("a link to a checkout outside");
+      await runDev();
+      expect(process.exitCode).toBe(1);
+      expect(said()).toMatch(/modules\/app\/src: a changed symlink that leads outside/);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+
+    // the top of the repository holds `.git` too, and the link itself
+    fresh();
+    rmSync(join(repo, "modules/app/src"));
+    symlinkSync("../..", join(repo, "modules/app/src"));
+    commit("a link to the top");
+    await runDev();
+    expect(said()).toMatch(/modules\/app\/src: a changed symlink to a directory that holds/);
+  });
+
+  it.each([
+    ["another root", "envs/prod/main.tf", "../../envs/prod"],
+    ["a directory above another root", "stacks/eu/prod/main.tf", "../../stacks"],
+    ["what a tool keeps", "stacks/eu/.terraform/terraform.tfstate", "../../stacks"],
+  ])("refuses a link to %s", async (_, file, target) => {
+    write(".gitignore", ".terraform/\n");
+    write(file, "");
+    commit("base");
+    git("branch", "-f", "main");
+    symlinkSync(target, join(repo, "modules/app/src"));
+    commit("link");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/app\/src: a changed symlink to a directory that holds/);
+  });
+
+  it("judges a link with a backslash in its name", async () => {
+    symlinkSync("/etc/hostname", join(repo, "modules/app/a\\b"));
+    commit("link");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/a changed symlink that leads outside/);
+  });
+
+  it("passes a directory replaced by a file", async () => {
+    write("docs/a.md", "docs\n");
+    commit("base");
+    git("branch", "-f", "main");
+    rmSync(join(repo, "docs"), { recursive: true });
+    write("docs", "one file\n");
+    commit("replace");
+    await runDev();
+    expect(said()).toBe("");
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("judges a directory an archive takes by what is in it, links followed", async () => {
+    const archive = (dir: string) =>
+      write(
+        "envs/dev/zip.tf",
+        `data "archive_file" "a" {\n  type        = "zip"\n  source_dir  = "\${path.module}/${dir}"\n  output_path = "x.zip"\n}\n`,
+      );
+    write(
+      "envs/dev/versions.tf",
+      'terraform {\n  required_providers {\n    archive = { source = "hashicorp/archive" }\n  }\n}\n',
+    );
+    write("lambda/index.js", "exports.handler = 1\n");
+    write("lambda/lib/a.js", "a\n");
+    symlinkSync("lib/a.js", join(repo, "lambda/current.js"));
+    symlinkSync("..", join(repo, "lambda/lib/up"));
+    write("envs/prod/main.tf", "");
+    mkdirSync(join(repo, "bundle"));
+    symlinkSync("../envs/prod", join(repo, "bundle/prod"));
+    commit("base");
+    git("branch", "-f", "main");
+
+    // `dist` is built by a later step
+    for (const dir of ["../../lambda", "dist"]) {
+      archive(dir);
+      await runDev();
+      expect(said()).toBe("");
+      expect(process.exitCode).toBeUndefined();
+    }
+    for (const dir of ["../prod", "..", "../../bundle", "../../modules", "."]) {
+      fresh();
+      archive(dir);
+      await runDev();
+      expect(process.exitCode).toBe(1);
+      expect(said()).toMatch(/zip\.tf: a new or changed data archive_file call/);
+    }
   });
 
   it("does not judge a called module's own lock file, which Terraform does not read", async () => {

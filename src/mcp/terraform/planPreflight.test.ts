@@ -783,6 +783,7 @@ describe("preflightProblems — what a plan reads or runs without a new block", 
     prefix: "",
     readHead: (path: string) => files[path],
     readBase: (path: string) => base[path],
+    exposes: () => false,
   });
 
   it.each([
@@ -1421,33 +1422,37 @@ describe("preflightProblems — other blocks that run a program or read a file",
     expect(problems(local(inside), local(""))).toEqual([]);
   });
 
-  it("refuses an archive of a directory that holds .git or .terraform", () => {
+  it("refuses an archive of a directory that can hold .git or .terraform", () => {
     const archive = (dir: string) =>
       `data "archive_file" "a" {\n  type        = "zip"\n  source_dir  = ${dir}\n  output_path = "x.zip"\n}\n`;
-    const judge = (prefix: string, path: string, dir: string) =>
+    const judge = (path: string, dir: string, exposed: string[]) =>
       preflightProblems(
         local(""),
         [...local(""), f(path, archive(dir))],
         { config: [], other: [] },
-        { prefix, readHead: () => undefined, readBase: () => undefined },
+        {
+          prefix: "envs/dev/",
+          readHead: () => undefined,
+          readBase: () => undefined,
+          exposes: (p) => exposed.includes(p),
+        },
       );
     const refused = [expect.stringMatching(/data archive_file call/)];
-    for (const dir of ["path.module", '"."', '"${path.root}"', '"${path.module}/.terraform"']) {
-      expect(judge("", "a.tf", dir)).toEqual(refused);
-      expect(judge("envs/dev/", "a.tf", dir)).toEqual(refused);
-    }
-    // from a module: up to a directory above the planned one
-    expect(judge("envs/dev/", "../../modules/m/a.tf", '"${path.module}/../.."')).toEqual(refused);
-    expect(judge("envs/dev/", "../../modules/m/a.tf", '"${path.module}/../../envs"')).toEqual(
-      refused,
-    );
-    // a directory with configuration of its own: `init` can have run in it
-    expect(judge("envs/dev/", "../../modules/m/a.tf", "path.module")).toEqual(refused);
-    expect(judge("", "envs/dev/a.tf", "path.module")).toEqual(refused);
-    expect(judge("", "envs/dev/a.tf", '"${path.module}/src"')).toEqual([]);
-    expect(judge("", "envs/dev/a.tf", '"src"')).toEqual([]);
-    expect(judge("envs/dev/", "a.tf", '"${path.module}/../../lambda"')).toEqual([]);
-    expect(judge("envs/dev/", "a.tf", '"src"')).toEqual([]);
+    expect(judge("a.tf", '"${path.module}/.terraform"', [])).toEqual(refused);
+    expect(judge("a.tf", "path.module", ["."])).toEqual(refused);
+    expect(judge("a.tf", '"${path.module}/../prod"', ["../prod"])).toEqual(refused);
+    expect(judge("a.tf", '"${path.module}/../../lambda"', ["../prod"])).toEqual([]);
+    // from a module, and from any directory above it when the path does not name the module's
+    const module = "../../modules/m/a.tf";
+    expect(judge(module, '"${path.module}/src"', ["../../modules/m/src"])).toEqual(refused);
+    expect(judge(module, '"${path.module}/src"', ["src"])).toEqual([]);
+    expect(judge(module, '"src"', ["src"])).toEqual(refused);
+
+    // without a reader, a directory with configuration is known from the files given
+    const alone = (dir: string) =>
+      problems([...local(""), f("envs/dev/a.tf", archive(dir))], local(""));
+    expect(alone("path.module")).toEqual(refused);
+    expect(alone('"${path.module}/src"')).toEqual([]);
   });
 
   it("reads a value that opens and closes with braces but is not one object as unreadable", () => {

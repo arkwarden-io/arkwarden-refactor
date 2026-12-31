@@ -31,6 +31,8 @@ export interface TreeReader {
   /** a file's text by path relative to the planned directory, undefined when there is none. */
   readHead: (path: string) => string | undefined;
   readBase: (path: string) => string | undefined;
+  /** can a directory, read whole, give what `init` or the checkout keeps beside the code? */
+  exposes: (path: string) => boolean;
 }
 
 /** a heredoc's delimiter is an HCL identifier, which may hold any Unicode letter. */
@@ -269,14 +271,9 @@ function literalPath(arg: string): { module: boolean; rest: string } | undefined
 
 /**
  * A literal that stays inside the repository. Only `path.module` is a known directory,
- * so any other base may not climb at all. `configured` is every directory that holds
- * configuration, by path from the top of the repository.
+ * so any other base may not climb at all.
  */
-function staysInside(
-  call: Call,
-  dir: string,
-  { prefix, configured }: { prefix: string; configured: readonly string[] },
-): boolean {
+function staysInside(call: Call, dir: string, { prefix, exposes }: TreeReader): boolean {
   const path = literalPath(call.args[0] ?? "");
   if (!path) return false;
   const rests = [path.rest];
@@ -287,15 +284,7 @@ function staysInside(
   }
   if (rests.some((r) => /^[/~]/.test(r) || /(?:^|\/)\.(?:git|terraform)(?:\/|$)/.test(r)))
     return false;
-  if (call.name === "data archive_file") {
-    // a directory is read whole: one that holds configuration, or the top of the repository, can
-    // also hold what `init` and the checkout keep in `.terraform` and `.git`
-    const holds = candidates(path, dir).some((p) => {
-      const whole = moduleDir(prefix || ".", p);
-      return whole === "." || configured.some((c) => `${c}/`.startsWith(`${whole}/`));
-    });
-    if (holds) return false;
-  }
+  if (call.name === "data archive_file" && candidates(path, dir).some(exposes)) return false;
   if (!path.module) return rests.every((r) => !r.split("/").includes(".."));
   const joined = posix.join(prefix, dir, ...rests);
   return joined !== ".." && !joined.startsWith("../");
@@ -763,13 +752,6 @@ export function inputProblems(
   const after = found(head);
   const problems: string[] = [];
   const anyChange = changes.config.length + changes.other.length > 0;
-  const { prefix } = tree;
-  const within = {
-    prefix,
-    configured: [...new Set([".", ...head.map((f) => dirOf(f.path))])].map((d) =>
-      moduleDir(prefix || ".", d),
-    ),
-  };
 
   const knownCalls = new Set(before.calls.map(callKey));
   const knownSignatures = new Set(before.calls.map((c) => `${dirOf(c.path)}\0${c.sig}`));
@@ -786,9 +768,13 @@ export function inputProblems(
     /** the base's own expression, fed what the base fed it */
     const unchanged = () =>
       knownCalls.has(callKey(call)) && !feeds.altered(call.path, call.stmt, call.sig);
-    if (!staysInside(call, dir, within) && !unchanged()) {
+    if (!staysInside(call, dir, tree) && !unchanged()) {
+      const whole =
+        call.name === "data archive_file"
+          ? ", or is a directory that holds Terraform configuration, .terraform, .git or a link out of it"
+          : "";
       problems.push(
-        `${call.path}: a new or changed ${call.name} call, or a change to what feeds it, and its path is not a literal inside the repository; a plan can read the job's credentials with it`,
+        `${call.path}: a new or changed ${call.name} call, or a change to what feeds it, and its path is not a literal inside the repository${whole}; a plan can read the job's credentials with it`,
       );
       continue;
     }
@@ -814,7 +800,7 @@ export function inputProblems(
         seen.add(p);
         for (const inner of callsIn(text, true)) {
           if (inner.name === "templatefile") load(inner, p);
-          if (inner.name !== "templatestring" && staysInside(inner, dir, within)) continue;
+          if (inner.name !== "templatestring" && staysInside(inner, dir, tree)) continue;
           // only as the base had it: the same template, loaded by the same expression
           if (tree.readBase(p) === text && unchanged()) continue;
           problems.push(

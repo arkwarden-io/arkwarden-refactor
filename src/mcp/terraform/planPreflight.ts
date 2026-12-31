@@ -964,6 +964,7 @@ export function preflightProblems(
     prefix: "",
     readHead: (path) => head.find((file) => file.path === path)?.text,
     readBase: (path) => base.find((file) => file.path === path)?.text,
+    exposes: (path) => path === "." || head.some((file) => file.path.startsWith(`${path}/`)),
   },
 ): string[] {
   return inEachView(base, head, (b, h) => {

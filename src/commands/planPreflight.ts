@@ -113,14 +113,17 @@ export async function runPlanPreflightCli(params: {
       else console.error(line);
     }
     const changes = changesSince(dir, baseCommit);
+    const repo = realpathSync(gitOne(dir, ["rev-parse", "--show-toplevel"]));
+    const planned = realpathSync(dir);
     const problems = [
       ...head.problems,
       ...emptyModules(prefix, headTree),
-      ...linkProblems(dir, [...changes.config, ...changes.other]),
+      ...linkProblems(repo, planned, [...changes.config, ...changes.other]),
       ...preflightProblems(baseTree, headTree, changes, {
         prefix,
         readHead: (path) => readInside(dir, path),
         readBase: (path) => readAtBase(dir, prefix, baseCommit, path),
+        exposes: (path) => exposes(repo, planned, join(planned, path)),
       }),
       ...pathProblems(changedPaths(dir, baseCommit), gitPaths(dir, ["ls-files", "-z"])),
     ];
@@ -204,24 +207,56 @@ function linkTarget(link: string): string {
   }
 }
 
+/** the most entries looked at in one directory that is read whole; one beyond it is refused, not sampled. */
+const WHOLE_ENTRY_CAP = 200_000;
+
+/**
+ * Can what is read at `path`, with everything under it, be what `init` and the checkout keep in
+ * `.terraform` and `.git`, or lie outside the repository? Every directory with configuration
+ * counts, called from here or not: `init` can run in it before the plan. Links are followed, as
+ * whatever reads the directory follows them.
+ */
+function exposes(repo: string, planned: string, path: string): boolean {
+  const seen = new Set<string>();
+  const queue = [path];
+  let entries = 0;
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    try {
+      const target = linkTarget(next);
+      if (seen.has(target)) continue;
+      seen.add(target);
+      if (!insideRepo(repo, target) || insideRepo(target, planned)) return true;
+      if (relative(repo, target).split(sep).some(isToolOwned)) return true;
+      if (!statSync(target).isDirectory()) continue;
+      for (const e of readdirSync(target, { withFileTypes: true })) {
+        if (++entries > WHOLE_ENTRY_CAP || isConfig(e.name) || isToolOwned(e.name)) return true;
+        // a submodule's `.git` is a file that only names a directory
+        if (e.name === ".git" && !e.isFile()) return true;
+        if (e.isDirectory() || e.isSymbolicLink()) queue.push(join(target, e.name));
+      }
+    } catch (error) {
+      // not there yet: a later step can build it
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
+    }
+  }
+  return false;
+}
+
 /** a changed link anywhere in the repository: unchanged configuration may read through it. */
-function linkProblems(dir: string, changed: readonly string[]): string[] {
-  const repo = realpathSync(gitOne(dir, ["rev-parse", "--show-toplevel"]));
-  const planned = realpathSync(dir);
+function linkProblems(repo: string, planned: string, changed: readonly string[]): string[] {
   return changed.flatMap((path) => {
     const full = join(repo, path);
     try {
       if (!lstatSync(full).isSymbolicLink()) return [];
-      const target = linkTarget(full);
-      if (insideRepo(repo, target)) {
-        const holdsPlanned = insideRepo(target, planned);
-        if (!holdsPlanned && !relative(repo, target).split(sep).includes(".terraform")) return [];
+      if (insideRepo(repo, linkTarget(full))) {
+        if (!exposes(repo, planned, full)) return [];
         return [
-          `${path}: a changed symlink to a directory that holds the planned one, or into .terraform; what is read through it can include the job's credentials`,
+          `${path}: a changed symlink to a directory that holds Terraform configuration, .terraform, .git or a link out of the repository; what is read through it can include the job's credentials`,
         ];
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; // deleted
+      // deleted, or its directory is now a file
+      if (/^(?:ENOENT|ENOTDIR)$/.test((error as NodeJS.ErrnoException).code ?? "")) return [];
     }
     return [
       `${path}: a changed symlink that leads outside the repository; a plan that reads it reads the job's machine`,
@@ -244,13 +279,12 @@ function readInside(dir: string, path: string): string | undefined {
 function gitPaths(dir: string, args: string[]): string[] {
   const r = run("git", args, dir);
   if (r.status !== 0) throw new Error(`git ${args[0]} failed, so the change cannot be listed`);
-  return r.stdout
-    .split("\0")
-    .filter(Boolean)
-    .map((p) => p.replace(/\\/g, "/"));
+  // as they are: git separates with `/` on every system, and a name can hold a backslash
+  return r.stdout.split("\0").filter(Boolean);
 }
 
 const isConfig = (name: string) => PREFLIGHT_SUFFIXES.some((suffix) => name.endsWith(suffix));
+const isToolOwned = (name: string) => TOOL_OWNED_DIRS.has(name);
 
 /** does anything under `dir` look like Terraform configuration? (bounded; a tree beyond the bound says yes) */
 function holdsConfig(dir: string, budget = { left: 200_000 }): boolean {
@@ -374,7 +408,14 @@ function listTree(repo: string, ...args: string[]): { type: string; id: string; 
   });
 }
 
-const isCheckedOut = (submodule: string): boolean => existsSync(join(submodule, ".git"));
+/** a link is not a submodule, also when what it leads to is a checkout. */
+function isCheckedOut(submodule: string): boolean {
+  try {
+    return lstatSync(submodule).isDirectory() && existsSync(join(submodule, ".git"));
+  } catch {
+    return false; // deleted, or a parent is no longer a directory
+  }
+}
 
 const holdsCommit = (repo: string, commit: string): boolean =>
   run("git", ["cat-file", "-e", `${commit}^{commit}`], repo).status === 0;
