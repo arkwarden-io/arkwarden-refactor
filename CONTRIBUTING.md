@@ -137,7 +137,7 @@ prefixes every commit `deps:`:
   Action as `uses: $/` (this repository at the running commit), not a remote ref, so this repo
   exercises its own unreleased code and no mutable `@main` is resolved at run time.
   Note this is the OPPOSITE of what we tell consumers: they pin a release (a full
-  commit SHA, or `@v0.2`, see the README), because they want release-gated code
+  commit SHA or an exact tag, see the README), because they want release-gated code
   and we want the unreleased kind.
 - Security advisories are raised at any time and bypass the weekly window.
 

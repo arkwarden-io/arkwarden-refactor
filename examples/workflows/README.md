@@ -7,7 +7,7 @@ in your repo and adjust the inputs.
 Set your model provider key as a repository secret. The workflows pass `ANTHROPIC_API_KEY`; for another
 provider, change that line in `env:`. The self-hosted runner workflow uses your own endpoint instead.
 
-Each example uses `arkwarden-io/arkwarden-refactor@v0.2` — the **minor** float, so you get patch fixes without being carried across a breaking change (pre-1.0, a breaking change bumps the minor). For stricter supply-chain control, pin the action — and the third-party setup actions — to a commit SHA instead of a tag. See [Versioning and pinning](../../README.md#versioning-and-pinning).
+Each example names the exact version of the newest release, and each release updates it. Let Dependabot or Renovate propose the next one. For stricter supply-chain control, pin the action to a commit SHA, as the third-party setup actions already are. See [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 This is the **curated starter set** — a handful of end-to-end workflows for the
 common production shapes. The parent [`examples/`](../README.md) directory is the

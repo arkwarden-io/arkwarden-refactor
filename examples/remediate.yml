@@ -10,10 +10,9 @@
 # Actions to create and approve pull requests". Third-party actions below are pinned to a commit SHA (with
 # the human-readable version in the trailing comment) — the supply-chain-safe
 # default for a security product; bump the SHA when you bump the version. The
-# first-party `arkwarden-io/arkwarden-refactor@v0.2` is shown at the MINOR float, so you
-# get patches (0.2.5 → 0.2.6) without being carried across a breaking change — pre-1.0 a
-# breaking change bumps the minor, which is why `@v0` is the wrong float here. Pin it to a
-# release SHA too if your policy requires it.
+# first-party arkwarden-io/arkwarden-refactor is at the exact version of the newest release;
+# Dependabot or Renovate can propose the next one. Pin it to a release SHA too if your
+# policy requires it.
 
 name: arkwarden-remediate
 
@@ -81,7 +80,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@v0.2
+        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           # mode: remediate ships a vetted built-in prompt, so no `prompt:` is needed

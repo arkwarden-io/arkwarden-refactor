@@ -26,24 +26,6 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
     expect(read("SECURITY.md")).toContain(`ubuntu:${tag}`);
   });
 
-  it("tells consumers to pin a minor float that exists (never ahead of the released minor)", () => {
-    const minor = Number(/^\d+\.(\d+)\./.exec(pkg.version)?.[1]);
-    const files = ["SECURITY.md", "CONTRIBUTING.md", "AGENTS.md", ".github/COMMIT_CONVENTION.md"];
-    let pins = 0;
-    for (const file of files) {
-      const text = read(file);
-      for (const m of text.matchAll(/arkwarden-refactor@v0\.(\d+)\b|`@v0\.(\d+)`/g)) {
-        // the two forms capture in different groups
-        const n = m[1] ?? m[2];
-        expect(n, `${file}: ${m[0]}`).toBeDefined();
-        expect(Number(n), `${file} pins @v0.${n}`).toBeLessThanOrEqual(minor);
-        pins += 1;
-      }
-    }
-    // the backtick form is the one the docs use; a regex that stopped matching it would pass vacuously
-    expect(pins).toBeGreaterThan(0);
-  });
-
   it("states one mutation-module count, and it matches the Stryker configs", () => {
     const names = ["stryker.config.json", "stryker.command.config.json"].map(
       (f) => (JSON.parse(read(f)) as { mutate: string[] }).mutate,
@@ -69,10 +51,10 @@ describe("SECURITY.md and the contributor docs match the repo", () => {
 });
 
 /**
- * The `v0.N` float stops moving when the package leaves that minor: `@v0.1` stayed on 0.1.6 and
- * missed every fix after it. Every user-facing pin therefore names the current minor, in the
- * README, the docs (translations included), the examples and the GitHub templates. The one
- * history that keeps old pins is the CHANGELOG, which release-please writes.
+ * Every example names the exact released version. A float tag (`@v0.2`) would run whatever it is
+ * moved to beside the reader's model key. The release PR writes the new version into each marked
+ * line of the files in `extra-files`, so a pin nobody listed would go stale: both are asserted.
+ * The CHANGELOG, which release-please writes, keeps the old pins.
  */
 describe("user-facing version pins name the current release line", () => {
   const pkg = JSON.parse(read("package.json")) as { version: string };
@@ -101,17 +83,34 @@ describe("user-facing version pins name the current release line", () => {
     expect(files).not.toContain("CHANGELOG.md");
   });
 
-  it("pins the Action at the current minor, never a frozen float", () => {
+  it("pins the Action at the exact released version, on a line the release PR updates", () => {
+    const config = JSON.parse(read("release-please-config.json")) as {
+      packages: Record<string, { "extra-files": string[] }>;
+    };
+    const updated = config.packages["."]?.["extra-files"] ?? [];
     let pins = 0;
     for (const file of files) {
-      for (const m of read(file).matchAll(/arkwarden-refactor@v0\.(\d+)(?![.\d])|`@v0\.(\d+)`/g)) {
-        const n = Number(m[1] ?? m[2]);
-        expect(allowed, `${file}: ${m[0]} is not the current minor (@v0.${minor})`).toContain(n);
+      for (const line of read(file).split("\n")) {
+        const ref = /uses: arkwarden-io\/arkwarden-refactor@(\S+)/.exec(line)?.[1];
+        // a commit SHA, or the `<sha>` placeholder, is the other form the README documents
+        if (!ref || /^([0-9a-f]{40,64}|<.*)$/.test(ref.replace(/`.*$/, ""))) continue;
+        expect(ref, `${file}: ${line.trim()}`).toBe(`v${pkg.version}`);
+        expect(line, file).toContain("# x-release-please-version");
+        expect(updated, `${file} is not in extra-files`).toContain(file);
         pins += 1;
       }
     }
     // a regex that stopped matching would pass vacuously
     expect(pins).toBeGreaterThan(40);
+  });
+
+  it("lists no file in extra-files that has nothing to update", () => {
+    const config = JSON.parse(read("release-please-config.json")) as {
+      packages: Record<string, { "extra-files": string[] }>;
+    };
+    for (const file of config.packages["."]?.["extra-files"] ?? []) {
+      expect(read(file), file).toContain("x-release-please-version");
+    }
   });
 
   it("pins the CLI tarball at the current minor, with a sha512 integrity of the npm shape", () => {

@@ -141,7 +141,7 @@ file, inspects `git diff --cached`, and returns a paste-ready message.
 ## This repository
 
 **The type cuts releases.** release-please derives the version from the commit
-type, and consumers pin the MINOR float tag (`@v0.2`). A mislabelled type does
+type, and update bots offer that version to consumers. A mislabelled type does
 not just look wrong in the log; it cuts the wrong release. This is the single
 strongest reason to get the type right here.
 

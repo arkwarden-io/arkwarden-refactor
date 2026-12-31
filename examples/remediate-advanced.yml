@@ -124,7 +124,7 @@ jobs:
 
       - name: Run ArkWarden
         id: arkwarden
-        uses: arkwarden-io/arkwarden-refactor@v0.2
+        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate
@@ -332,7 +332,7 @@ jobs:
           path: ${{ runner.temp }}/plan-bundle
 
       - name: Run ArkWarden (repair)
-        uses: arkwarden-io/arkwarden-refactor@v0.2
+        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
         with:
           mode: RefreshRemediation
           max_prs: "1"

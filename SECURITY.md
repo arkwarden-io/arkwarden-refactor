@@ -78,8 +78,8 @@ that is worth reporting too.
 Releases are cut from `main` by the release workflow. Each one is a `vX.Y.Z`
 tag with a GitHub Release (the signed SBOM attached), the same version published
 to npm as `@arkwarden/refactor`, and two float tags moved onto it: `vX` and `vX.Y`.
-Workflows normally pin the minor float, `@v0.2` today — before 1.0 a breaking change
-bumps the minor, so `@v0` would carry a workflow across one. The
+Pin an exact tag or a commit SHA: a float tag runs new code in your workflow as
+soon as it moves, without your review. The
 [README](README.md#versioning-and-pinning) sets out the pinning trade-offs.
 
 - **Supported: the latest minor line.** Security fixes land on `main` and ship
