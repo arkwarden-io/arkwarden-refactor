@@ -28,13 +28,16 @@ import {
   type PolicyResult,
   runConftest,
 } from "#app/mcp/policy";
+import { hasEncodedLabel, plainText, withoutByteOrderMark } from "#app/mcp/terraform/hclPlainText";
 import { judgedCommit } from "#app/mcp/terraform/judgedCommit";
+import { isIgnoredConfigName } from "#app/mcp/terraform/planPreflight";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   classifyModuleSource,
   findWorkflowPlanJson,
   gateBase,
   isStringLiteral,
+  maskNonCode,
   parseBlocks,
   readFileAtBaseRef,
   readTextCapped,
@@ -63,9 +66,10 @@ import { runnerEnv } from "#app/utils/processEnv";
  * Credential-free by construction. The engine never runs a plan for this:
  *
  *   - when a workflow step already left a plan JSON in the workspace, both the
- *     Cloud rules and the repo Rego are judged against it — the Cloud rules the
- *     way the Rego the Cloud commits for them judges it (`resource_changes`,
- *     create/update only, `change.after`);
+ *     Cloud rules and the repo Rego are judged against it — the Cloud rules on
+ *     what the Rego the Cloud commits for them reads (`resource_changes`,
+ *     create/update only, `change.after`). A value the plan marks as known only
+ *     after apply is INCONCLUSIVE, never read as one that is not set;
  *   - otherwise the Cloud rules are judged against the LITERAL values written in
  *     the `.tf` files, for the resource blocks the change adds or modifies (the
  *     static stand-in for a plan's create/update set — see `resourceChangeScope`).
@@ -226,9 +230,10 @@ function hasBlockComment(body: string): boolean {
 
 /** A resource body's values, or UNKNOWN for the whole block when it carries a
  *  `/* … *\/` comment: the entry walker does not resume a statement after one,
- *  so an attribute behind it would read as absent rather than unknown. */
+ *  so an attribute behind it would read as absent rather than unknown. The same
+ *  holds for a `dynamic` block whose label is written with an escape. */
 function resourceValues(body: string): unknown {
-  return hasBlockComment(body) ? UNKNOWN : staticValues(body);
+  return hasBlockComment(body) || hasEncodedLabel(body) ? UNKNOWN : staticValues(body);
 }
 
 /** A block body as the values object a plan would carry for it, with UNKNOWN
@@ -397,7 +402,7 @@ function resourceChangeScope(cwd: string, baseRef: string | undefined): ChangeSc
   for (const path of basePaths.filter((p) => p.endsWith(".tf"))) {
     const raw = showAtRef(cwd, from, `./${path}`);
     if (raw === null) continue;
-    for (const block of parseBlocks(raw, ["resource", "module"])) {
+    for (const block of parseBlocks(withoutByteOrderMark(raw), ["resource", "module"])) {
       baseBodies.set(`${dirOf(path)}|${blockKey(block)}`, normalizeBody(block.body));
     }
   }
@@ -415,6 +420,12 @@ function resourceChangeScope(cwd: string, baseRef: string | undefined): ChangeSc
 }
 
 /** `resource.aws_s3_bucket.b` / `module.b` — a block's identity within its module. */
+/** a configuration file as Terraform reads it; null when it is too large or cannot be read. */
+function readConfiguration(path: string): string | null {
+  const text = readTextCapped(path);
+  return text === null ? null : withoutByteOrderMark(text);
+}
+
 function blockKey(block: { keyword: string; labels: string[] }): string {
   return [block.keyword, ...block.labels].join(".");
 }
@@ -475,7 +486,7 @@ function evaluateRulesStatically(
   const walk = walkFilesBySuffixDetailed(cwd, ".tf");
   const files: { rel: string; text: string }[] = [];
   for (const rel of walk.files) {
-    const text = readTextCapped(join(cwd, rel));
+    const text = readConfiguration(join(cwd, rel));
     if (text !== null) files.push({ rel, text });
   }
   const modules = new Map(
@@ -528,6 +539,21 @@ function evaluateRulesStatically(
 
     for (const block of parseBlocks(text, ["resource"])) {
       const [type, name] = block.labels;
+      // Terraform decodes an escape in a label: the block can be of any type a rule covers
+      if (!block.labels.every(plainText)) {
+        if (
+          terraformChanged ||
+          scope.kind === "all" ||
+          scope.isChanged(rel, blockKey(block), block.body)
+        ) {
+          blind(
+            block.labels.join("."),
+            "the resource's type or name is written with an escape, so what it declares is not certain",
+            { file, line: block.line },
+          );
+        }
+        continue;
+      }
       if (!type || !name || !types.has(type)) continue;
       const values = resourceValues(block.body);
       // `count = 0` is a resource that will not exist; a plan never judges it.
@@ -588,28 +614,351 @@ function evaluateRulesStatically(
 
 interface PlanResourceChange {
   address?: string;
+  module_address?: string;
   type?: string;
-  change?: { actions?: string[]; after?: unknown };
+  name?: string;
+  change?: { actions?: string[]; after?: unknown; after_unknown?: unknown };
 }
 
-/** Judge every rule against a plan JSON the way the Cloud-emitted Rego does. */
+interface PlanModuleCall {
+  source?: string;
+  module?: PlanModule;
+}
+
+interface PlanModule {
+  resources?: { mode?: string; type?: string; name?: string; expressions?: unknown }[];
+  module_calls?: Record<string, PlanModuleCall>;
+}
+
+interface PlanJson {
+  resource_changes?: PlanResourceChange[];
+  configuration?: { root_module?: PlanModule };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** `after` with UNKNOWN wherever `after_unknown`, which mirrors it, says the value is known
+ *  only after apply. The plan leaves such a value out of `after`, or null in a list. */
+function plannedValues(after: unknown, unknown: unknown): unknown {
+  if (unknown === true) return UNKNOWN;
+  if (Array.isArray(unknown)) {
+    const known = Array.isArray(after) ? after : [];
+    return Array.from({ length: Math.max(known.length, unknown.length) }, (_, i) =>
+      plannedValues(known[i], unknown[i]),
+    );
+  }
+  if (!isRecord(unknown)) return after;
+  const known = isRecord(after) ? after : {};
+  const own = (o: Record<string, unknown>, k: string) => (Object.hasOwn(o, k) ? o[k] : undefined);
+  return Object.fromEntries(
+    [...new Set([...Object.keys(known), ...Object.keys(unknown)])]
+      .map((k) => [k, plannedValues(own(known, k), own(unknown, k))] as const)
+      .filter(([, v]) => v !== undefined),
+  );
+}
+
+/** `node` without the blocks and list elements whose value at `path` is UNKNOWN; undefined when
+ *  none is left. What a rule finds wrong in the rest is wrong whatever the unknown values are. */
+function knownPart(node: unknown, path: readonly string[]): unknown {
+  if (node === UNKNOWN) return undefined;
+  if (Array.isArray(node)) {
+    const kept = node.map((n) => knownPart(n, path)).filter((n) => n !== undefined);
+    return kept.length === 0 && node.length > 0 ? undefined : kept;
+  }
+  const [segment, ...rest] = path;
+  // the judged value itself: an unknown inside it (one tag of a map) is a value that is set
+  if (segment === undefined) return withPlaceholders(node);
+  if (!isRecord(node) || !Object.hasOwn(node, segment)) return node;
+  const child = knownPart(node[segment], rest);
+  return child === undefined ? undefined : { ...node, [segment]: child };
+}
+
+function withPlaceholders(node: unknown): unknown {
+  if (node === UNKNOWN) return "(known after apply)";
+  if (Array.isArray(node)) return node.map(withPlaceholders);
+  if (!isRecord(node)) return node;
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, withPlaceholders(v)]));
+}
+
+/** What one directory of configuration declares: its resources, each with the labels of its
+ *  `dynamic` blocks, and its module calls. */
+interface ModuleSource {
+  resources: Map<string, Set<string>>;
+  calls: Set<string>;
+}
+
+const ANY_LABEL = "*";
+/** the operators that can judge a nested block as well as an argument. */
+const PRESENCE: ReadonlySet<string> = new Set(["present", "absent", "non_empty"]);
+const DYNAMIC = /(?<![\w-])dynamic\s+(?:"([^"\n]*)"|([A-Za-z_][\w-]*))/g;
+const CONFIGURATION = /\.(?:tf|tofu)(\.json)?$/;
+
+/** undefined when the directory, or a file in it, cannot be read. */
+function readModuleSource(dir: string): ModuleSource | undefined {
+  const out: ModuleSource = { resources: new Map(), calls: new Set() };
+  const add = (address: string, labels: string[]) => {
+    const known = out.resources.get(address) ?? new Set<string>();
+    for (const label of labels) known.add(label);
+    out.resources.set(address, known);
+  };
+  const named = (v: unknown): [string, unknown][] =>
+    (Array.isArray(v) ? v : [v]).flatMap((group) => (isRecord(group) ? Object.entries(group) : []));
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!CONFIGURATION.test(name) || isIgnoredConfigName(name)) continue;
+      const json = CONFIGURATION.exec(name)?.[1] !== undefined;
+      const text = readConfiguration(join(dir, name));
+      if (text === null) return undefined;
+      if (json) {
+        const doc = JSON.parse(text) as Record<string, unknown> | null;
+        for (const [call] of named(doc?.module)) out.calls.add(call);
+        for (const [type, instances] of named(doc?.resource)) {
+          for (const [label, body] of named(instances))
+            add(`${type}.${label}`, JSON.stringify(body).includes('"dynamic"') ? [ANY_LABEL] : []);
+        }
+        continue;
+      }
+      for (const { keyword, labels, body } of parseBlocks(maskNonCode(text), [
+        "resource",
+        "module",
+      ])) {
+        if (keyword === "module") out.calls.add(labels[0] ?? "");
+        else if (hasEncodedLabel(body)) add(labels.join("."), [ANY_LABEL]);
+        else
+          add(
+            labels.join("."),
+            [...body.matchAll(DYNAMIC)].map((m) => (m[1] ?? m[2]) as string),
+          );
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return out;
+}
+
+/**
+ * Finds the `dynamic` blocks of a planned resource, which a plan's configuration does not show, in
+ * the source of the module that declares it. The answer is undefined when that source is not in
+ * the workspace. The plan does not name the directory it was taken in, so every directory that
+ * declares all of its root module stands for it.
+ */
+function dynamicBlocksOf(cwd: string, plan: PlanJson) {
+  const read = new Map<string, ModuleSource | undefined>();
+  const sourceOf = (dir: string) => {
+    if (!read.has(dir)) read.set(dir, readModuleSource(dir));
+    return read.get(dir);
+  };
+  const root = plan.configuration?.root_module;
+  const walk = walkFilesBySuffixDetailed(cwd, [".tf", ".tofu", ".tf.json", ".tofu.json"]);
+  // the planned directory can be among what was not seen, and one like it must not stand in for it
+  if (walk.truncated || walk.symlinks) return () => undefined;
+  const dirs = new Set(walk.files.map((rel) => dirname(join(cwd, rel))));
+  // nor for one that cannot be read
+  if ([...dirs].some((dir) => sourceOf(dir) === undefined)) return () => undefined;
+  const roots = [...dirs].filter((dir) => {
+    const source = sourceOf(dir);
+    return (
+      source !== undefined &&
+      Object.keys(root?.module_calls ?? {}).every((name) => source.calls.has(name)) &&
+      (root?.resources ?? []).every(
+        (r) => r.mode !== "managed" || source.resources.has(`${r.type}.${r.name}`),
+      )
+    );
+  });
+  /** where `init` put each module, by its path of call names. A committed `.terraform` is not init's. */
+  const installed = (dir: string): Map<string, string> => {
+    const file = join(dir, ".terraform/modules/modules.json");
+    if (!root?.module_calls || !existsSync(file)) return new Map();
+    const tracked = run("git", ["ls-files", "-z", "--", ".terraform"], dir);
+    if (tracked.status !== 0 || tracked.stdout !== "") return new Map();
+    try {
+      const manifest = JSON.parse(readFileSync(file, "utf-8")) as {
+        Modules?: { Key?: unknown; Dir?: unknown }[];
+      };
+      return new Map(
+        (manifest.Modules ?? []).map((m) => [String(m.Key), resolve(dir, String(m.Dir))]),
+      );
+    } catch {
+      return new Map();
+    }
+  };
+  const manifests = new Map(roots.map((dir) => [dir, installed(dir)]));
+  return (calls: readonly string[], address: string): ReadonlySet<string> | undefined => {
+    const labels = new Set<string>();
+    let found = false;
+    for (const start of roots) {
+      let dir: string | undefined = start;
+      let module = root;
+      for (const name of calls) {
+        const call: PlanModuleCall | undefined = module?.module_calls?.[name];
+        dir =
+          dir && /^\.\.?\//.test(call?.source ?? "") ? resolve(dir, call?.source ?? "") : undefined;
+        module = call?.module;
+      }
+      dir = manifests.get(start)?.get(calls.join(".")) ?? dir;
+      const own = dir === undefined ? undefined : sourceOf(dir)?.resources.get(address);
+      if (!own) return undefined;
+      for (const label of own) labels.add(label);
+      found = true;
+    }
+    return found ? labels : undefined;
+  };
+}
+
+/** The names of the module calls that lead to a resource: `module.a["x.y"].module.b` is a, b. */
+const callsOf = (rc: PlanResourceChange): string[] =>
+  (rc.module_address ?? "")
+    .replace(/\[(?:"(?:[^"\\]|\\.)*"|\d+)\]/g, "")
+    .split(".")
+    .filter((_, i) => i % 2 === 1);
+
+/** The resource's arguments as the plan's configuration has them; undefined when it has none for it. */
+function expressionsOf(plan: PlanJson, rc: PlanResourceChange): unknown {
+  let module = plan.configuration?.root_module;
+  for (const name of callsOf(rc)) module = module?.module_calls?.[name]?.module;
+  const resource = module?.resources?.find(
+    (r) => r.mode === "managed" && r.type === rc.type && r.name === rc.name,
+  );
+  return resource && (resource.expressions ?? {});
+}
+
+/** `x = null` is not set, as in the static path. */
+const isWritten = (expression: unknown): boolean =>
+  expression !== undefined && !(isRecord(expression) && expression.constant_value === null);
+
+/** The blocks an expression of the plan's configuration stands for; undefined for an argument.
+ *  `{}` is a call with no reference (`uuid()`) as well as an empty block, so it is not read as one. */
+function writtenBlocks(expression: unknown): unknown[] | undefined {
+  if (Array.isArray(expression)) return expression;
+  if (!isRecord(expression) || Object.keys(expression).length === 0) return undefined;
+  return "constant_value" in expression || "references" in expression ? undefined : [expression];
+}
+
+/** Can `block` be what was planned for the block written as `written`? Its literals must be there. */
+function agrees(written: unknown, block: unknown): boolean {
+  if (!isRecord(written) || !isRecord(block)) return false;
+  // a set is planned in an order of its own, and a number may be written as a string
+  const text = (v: unknown): string =>
+    Array.isArray(v) ? v.map(text).sort().join("\0") : isScalar(v) ? `${v}` : JSON.stringify(v);
+  return Object.entries(written).every(([name, expression]) => {
+    const literal = isRecord(expression) ? expression.constant_value : undefined;
+    if (literal === undefined || literal === null) return true;
+    const value = Object.hasOwn(block, name) ? block[name] : undefined;
+    return value !== undefined && value !== UNKNOWN && text(value) === text(literal);
+  });
+}
+
+function withoutUnknown(node: unknown): unknown {
+  if (node === UNKNOWN) return undefined;
+  if (Array.isArray(node)) return node.map(withoutUnknown).filter((n) => n !== undefined);
+  if (!isRecord(node)) return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .map(([k, v]) => [k, withoutUnknown(v)] as const)
+      .filter(([, v]) => v !== undefined),
+  );
+}
+
+/**
+ * The planned `block` without the UNKNOWN values at `path` that the configuration does not write.
+ * An argument the provider fills in itself is unknown at plan time too, and a rule's `when_absent`
+ * is about exactly that case. Decided for each block, as one container can write an argument the
+ * next leaves out. `written` is what `block` can have been written as: the plan has a set in an
+ * order of its own, so a block is known by its literals and not by its position. An UNKNOWN stays
+ * wherever that is not certain: a block that may be `dynamic`, or two that cannot be told apart.
+ */
+function withoutLeftOut(
+  block: unknown,
+  written: readonly unknown[],
+  path: readonly string[],
+  dynamic: ReadonlySet<string> | undefined,
+): unknown {
+  const [segment, ...rest] = path;
+  if (segment === undefined || !isRecord(block) || !Object.hasOwn(block, segment)) return block;
+  if (dynamic?.has(segment) || dynamic?.has(ANY_LABEL)) return block;
+  const value = block[segment];
+  const expressions = written.map((w) =>
+    isRecord(w) && Object.hasOwn(w, segment) ? w[segment] : undefined,
+  );
+  const inside = rest.length > 0;
+  if (!expressions.some(isWritten)) {
+    // with no source to read, a nested block that is not written may be a dynamic one
+    if (inside && !dynamic) return block;
+    const { [segment]: _, ...others } = block;
+    const known = withoutUnknown(value);
+    return known === undefined ? others : { ...others, [segment]: known };
+  }
+  if (!inside) return block;
+  const blocks = Array.isArray(value) ? value : isRecord(value) ? [value] : undefined;
+  const sources = expressions.map(writtenBlocks);
+  if (!blocks || sources.includes(undefined)) return block;
+  const candidates = sources.flat();
+  if (!dynamic && candidates.length !== blocks.length) return block;
+  const settled = blocks.map((b) => {
+    const own = candidates.filter((c) => agrees(c, b));
+    return own.length === 0 ? b : withoutLeftOut(b, own, rest, dynamic);
+  });
+  return { ...block, [segment]: Array.isArray(value) ? settled : settled[0] };
+}
+
+/** Judge every rule against a plan JSON: on the values the Cloud-emitted Rego reads, except that a
+ *  value known only after apply is reported as inconclusive. `cwd` holds the configuration. */
 function evaluateRulesAgainstPlan(
-  plan: { resource_changes?: PlanResourceChange[] },
+  cwd: string,
+  plan: PlanJson,
   rules: PolicyRuleSpec[],
-): RuleOutcome[] {
+): { violations: RuleOutcome[]; inconclusive: RuleOutcome[] } {
   const violations: RuleOutcome[] = [];
+  const inconclusive: RuleOutcome[] = [];
+  let dynamicBlocks: ReturnType<typeof dynamicBlocksOf> | undefined;
   for (const rc of plan.resource_changes ?? []) {
     const actions = rc.change?.actions ?? [];
     if (!actions.some((a) => a === "create" || a === "update")) continue;
+    const after = rc.change?.after ?? {};
+    const planned = plannedValues(after, rc.change?.after_unknown);
     for (const spec of rules) {
       if (spec.resource_type !== rc.type) continue;
-      const verdict = evaluateSpec(spec, rc.change?.after ?? {});
-      if (verdict.violates) {
-        violations.push(outcome(spec, rc.address ?? `${rc.type}`, violationReason(verdict)));
+      const resource = rc.address ?? `${rc.type}`;
+      const path = spec.attribute.split(".");
+      let judged = planned;
+      if (touchesUnknown(planned, spec.attribute)) {
+        const written = expressionsOf(plan, rc);
+        if (written) {
+          dynamicBlocks ??= dynamicBlocksOf(cwd, plan);
+          const dynamic = dynamicBlocks(callsOf(rc), `${rc.type}.${rc.name}`);
+          judged = withoutLeftOut(planned, [written], path, dynamic);
+          // with no source to read, what a rule on its presence judges may be a dynamic block
+          if (!dynamic && PRESENCE.has(spec.operator)) {
+            const settled = knownPart(judged, path);
+            if (settled === undefined || !evaluateSpec(spec, settled).violates) judged = planned;
+          }
+        } else {
+          // with no configuration a violation stays one: it is not softened to "not known"
+          const verdict = evaluateSpec(spec, after);
+          if (verdict.violates) {
+            violations.push(outcome(spec, resource, violationReason(verdict)));
+            continue;
+          }
+        }
+      }
+      const known = knownPart(judged, path);
+      const verdict = known === undefined ? undefined : evaluateSpec(spec, known);
+      if (verdict?.violates) {
+        violations.push(outcome(spec, resource, violationReason(verdict)));
+      } else if (touchesUnknown(judged, spec.attribute)) {
+        inconclusive.push(
+          outcome(
+            spec,
+            resource,
+            `\`${spec.attribute}\` is known only after apply, so the plan cannot show whether it satisfies the rule`,
+          ),
+        );
       }
     }
   }
-  return violations;
+  return { violations, inconclusive };
 }
 
 /** A violation's reason, saying so when the rule could not check the value at all. */
@@ -803,13 +1152,13 @@ function resolveRepoPolicy(
 /** `terraform show -json` of a PLAN: a state or an arbitrary JSON document must
  *  not be judged as one (its missing `resource_changes` would read as "nothing
  *  to judge", i.e. a pass). */
-function asPlan(doc: unknown): { resource_changes?: PlanResourceChange[] } | undefined {
+function asPlan(doc: unknown): PlanJson | undefined {
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) return undefined;
   const d = doc as Record<string, unknown>;
   if (typeof d.format_version !== "string") return undefined;
   if (!d.planned_values || typeof d.planned_values !== "object") return undefined;
   if (d.resource_changes !== undefined && !Array.isArray(d.resource_changes)) return undefined;
-  return d as { resource_changes?: PlanResourceChange[] };
+  return d as PlanJson;
 }
 
 /**
@@ -853,7 +1202,7 @@ export function evaluatePolicyGate(
   }
 
   const planPath = findWorkflowPlanJson(cwd, notes);
-  let plan: { resource_changes?: PlanResourceChange[] } | undefined;
+  let plan: PlanJson | undefined;
   if (planPath) {
     try {
       plan = asPlan(JSON.parse(readFileSync(planPath, "utf-8")));
@@ -888,7 +1237,9 @@ export function evaluatePolicyGate(
   if (rules.length > 0) {
     if (plan) {
       cloudSource = "plan";
-      violations.push(...evaluateRulesAgainstPlan(plan, rules));
+      const judged = evaluateRulesAgainstPlan(cwd, plan, rules);
+      violations.push(...judged.violations);
+      inconclusive.push(...judged.inconclusive);
     } else {
       cloudSource = "static";
       const scope = resourceChangeScope(cwd, opts.baseRef);

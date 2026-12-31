@@ -685,15 +685,26 @@ or changed file-reading call (`file`, the `file*` hashes, `fileset`, `templatefi
 inside the repository, in configuration or in a template it loads; any `templatestring` in a tree with changes; a
 symlink that leads outside the repository; and an added or changed provider setting that can name a program or a
 credentials file (`profile`, `shared_config_files`, `shared_credentials_files`, `assume_role_with_web_identity`,
-`exec`, `config_path`, `config_paths`, `postrender`). Where the base already holds a `data "external"`, a
+`exec`, `config_path`, `config_paths`, `postrender`, and a `kubernetes` setting that is not a literal object with
+plain keys). Where the base already holds a `data "external"`, a
 `data "terraform_remote_state"`, such a setting or a file call with a computed path, a change to what feeds it
 (variables, `.tfvars` values, locals, module arguments, the blocks it names, and the `for_each` or `count` of its
 own block) is refused too, as is a change to a
-file it runs. A `data "external"` also refuses any change to a file that is not configuration. The `filename` of a
-`data "local_file"` or `local_sensitive_file` is judged as a file call. A value set outside the repository, for
+file it runs. A `data "external"` also refuses any change to a file that is not configuration. A `local_command`
+data source or ephemeral resource is judged as a `data "external"`. The `filename` of a `data "local_file"` or
+`local_sensitive_file`, and the `source_file` and `source_dir` of a `data "archive_file"`, are judged as file calls.
+A `source_dir` that holds Terraform configuration anywhere below it, `.terraform`, `.git` or a link out of the
+repository is refused, links followed, because the credentials of the job can be in it. A changed symlink to such a
+directory is refused for the same reason.
+A value set outside the repository, for
 example a `TF_VAR_` variable, is not followed. `plan-bundle` also writes no
 bundle when a plan holds one of the job's credential values, as it is or in base64. The preflight reads HCL
-and `.tf.json` (and a change under `.terraform/` or `terraform.d/`) and refuses what it cannot read. It judges only the
+and `.tf.json` (and a change under `.terraform/` or `terraform.d/`) and refuses what it cannot read, which includes a
+block label written with an escape or a template sequence (Terraform decodes it, so `"ex\u0074ernal"` is `external`),
+a comment that joins two lines of code, and a heredoc whose end is not certain.
+When it is given a subdirectory, it also reads the local modules that directory calls elsewhere in the repository, on
+both sides, because the plan runs them too. A module in a git submodule is read at the commit each side names, so
+the job must check submodules out (`submodules: true`): a called module with no files is refused. It judges only the
 files Terraform and OpenTofu load: a name starting with `.` or ending in `~`, or wrapped in `#`, is skipped on both
 sides, and OpenTofu's `.tofu` file stands in for its `.tf` twin (each engine is judged on its own view). A backend-config
 file under any other name, or one passed only on the command line, is not seen: keep the `init` flags in the

@@ -605,7 +605,8 @@ before the agent starts, so the `findings-*` outputs do not depend on what the a
 update changes. Otherwise Cloud rules are judged against the literal values of the resource blocks the
 change adds or modifies (every resource outside a pull request), and variables, expressions, dynamic
 blocks, module contents from a registry or outside the working directory, and JSON syntax are
-`inconclusive`. So are Cloud rules when Cloud does not answer, and an evaluation that crashes. Every Rego
-package is evaluated unless a `conftest.toml` beside the policy picks namespaces. On a pull request the
-Rego and `conftest.toml` come from the base branch (`fetch-depth: 2` is enough); if the base cannot be
-fetched, the run stops.
+`inconclusive`. So are Cloud rules when Cloud does not answer, and an evaluation that crashes. In a plan,
+a Cloud rule about a value known only after apply is `inconclusive` too, unless the part that is known
+already breaks the rule. Every Rego package is evaluated unless a `conftest.toml` beside the policy picks
+namespaces. On a pull request the Rego and `conftest.toml` come from the base branch (`fetch-depth: 2` is
+enough); if the base cannot be fetched, the run stops.
