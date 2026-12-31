@@ -1,13 +1,13 @@
 # Upgrading
 
 What changes behaviour when you move from one release line to the next. Before 1.0 a patch release
-can change behaviour, and the `@v0.2` float follows every patch, so a change listed here reaches a
-workflow on that float when its release is cut. Pin an exact tag (`@v0.2.8`) to hold a release back,
-and read this page before moving it. The full list is in the [changelog](../CHANGELOG.md).
+can change behaviour. Pin an exact tag (such as `@v0.2.8`) and read this page before you move it. The
+`@v0.2` float follows every patch, so a workflow on it gets a change listed here as soon as its release
+is cut. The full list is in the [changelog](../CHANGELOG.md).
 
 ## From 0.1 to 0.2
 
-The `v0.1` float stops at 0.1.6 and none of the 0.2 fixes reach it. Move to `@v0.2`. A step that
+The `v0.1` float stops at 0.1.6 and none of the 0.2 fixes reach it. Move to an exact 0.2 tag. A step that
 installs the CLI by version (`ARKWARDEN_CLI_VERSION`) moves with it, together with its integrity
 hash.
 
@@ -19,7 +19,7 @@ hash.
 - **`terraform_plan` no longer runs Terraform in an Action run.** It reads a plan bundle from the
   credentials job, and skips with `plan_in_credentials_job` when there is none for this commit.
 - **The Action's `pull-requests` output** is new in 0.2.0. The credentials job of the example reads
-  it, so the agent job must use `@v0.2`.
+  it, so the agent job must use 0.2.0 or later.
 - **A review does not approve a pull request whose scan failed.**
 - **Committing modes no longer start on their own.** A run that no person asked for (a pull
   request opening or update, a push, a schedule, a check suite, an issue event, a bot's comment) is

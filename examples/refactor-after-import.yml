@@ -1,8 +1,6 @@
 # Example: tidy a fresh ArkWarden Import pull request with ArkWarden Refactor (opt-in).
 #
-# NOT IN A RELEASE YET: the `import_*` inputs below are on `main` only (the latest release
-# is v0.2.6). On `@v0.2` GitHub warns "Unexpected input(s)" and the Action ignores them, so
-# wait for the release that lists them in CHANGELOG.md.
+# Needs v0.2.6 or later, which added the `import_*` inputs below.
 #
 # ArkWarden Import and ArkWarden Refactor are separate products. This workflow is the
 # optional meeting point: when Import opens a pull request of freshly imported Terraform it
@@ -39,8 +37,8 @@
 #  4. Turn the hand-off on in ArkWarden Import, naming this workflow file.
 #
 # Third-party actions are pinned to a commit SHA (version in the trailing comment).
-# `arkwarden-io/arkwarden-refactor@v0.2` is the MINOR float: patches only, never a breaking
-# change (pre-1.0 those bump the minor, so `@v0` would cross them).
+# arkwarden-io/arkwarden-refactor is at the exact version of the newest release; Dependabot or
+# Renovate can propose the next one.
 
 name: arkwarden-refactor-after-import
 
@@ -119,7 +117,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden Refactor
-        uses: arkwarden-io/arkwarden-refactor@v0.2
+        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
         with:
           # Refactor mode ships a vetted built-in prompt, and a hand-off runs it and nothing
           # else (pinning another mode here is refused).

@@ -2,9 +2,7 @@
 
 # After ArkWarden Import (opt-in)
 
-> **Not in a release yet.** The `import_branch`, `import_pr` and `import_stage` inputs exist on `main` only
-> (the latest release is v0.2.6). On `@v0.2` GitHub warns `Unexpected input(s)` and the Action ignores them.
-> Wait for the release that lists them in [`CHANGELOG.md`](../CHANGELOG.md).
+> Needs v0.2.6 or later, which added the `import_branch`, `import_pr` and `import_stage` inputs.
 
 ArkWarden Import and ArkWarden Refactor are separate products, and Refactor needs nothing from Import. If you
 use both, there is one optional hand-off: when Import opens a pull request of freshly imported Terraform, it can

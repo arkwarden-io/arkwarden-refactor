@@ -60,7 +60,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@v0.2
+        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
         with:
           mode: remediate
           severity_threshold: medium # acționează doar pe concern-uri medium+
@@ -81,7 +81,7 @@ ArkWarden citește `GH_TOKEN`, nu `GITHUB_TOKEN`. Fără `GH_TOKEN` (și fără 
 
 **Repository-uri publice:** adnotările, rezumatul job-ului și log-ul numesc implicit doar constatările introduse de un pull request, pe care diff-ul său le arată deja, și le numără pe celelalte, fără a numi regula, fișierul sau resursa. Repository-urile private și interne primesc toate detaliile; `details: full` le listează și într-un repository public, iar `details: counts` le numără și într-unul privat (implicit: `details: auto`). Output-urile `findings-*`, gate-ul, fișierul SARIF și raportul către Cloud rămân neschimbate.
 
-> **Versionare:** folosește întotdeauna un tag, niciodată `@main`. `@v0.2` este float-ul de minor — aduce patch-uri (0.2.0 → 0.2.1), dar nu trece niciodată peste o modificare incompatibilă: înainte de 1.0 o astfel de modificare incrementează versiunea minor, motiv pentru care `@v0` ar fi float-ul greșit. Detalii: [Versioning and pinning](../../README.md#versioning-and-pinning).
+> **Versionare:** folosește întotdeauna un tag, niciodată `@main`. Exemplele indică versiunea exactă a celei mai noi versiuni publicate; Dependabot sau Renovate o propune pe următoarea. Tag-urile precum `@v0.2` se mută la fiecare release și rulează cod nou fără verificarea ta. Detalii: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 > **Workflow-uri gata de folosit:** [`examples/`](../../examples/) conține workflow-uri de copiat — [remediation](../../examples/remediate.yml) programată, [refactorizări care păstrează comportamentul](../../examples/refactor.yml), [fix-uri declanșate din comentariu](../../examples/comment-fix.yml) și [configurația completă SARIF + plan-gate + policy](../../examples/remediate-advanced.yml).
 

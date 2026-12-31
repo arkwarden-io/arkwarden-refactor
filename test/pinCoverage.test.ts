@@ -70,9 +70,9 @@ const ALLOWED: Record<string, readonly string[]> = {
   TFAUTOMV_SHA256: ["aac0bf3160b8a45fb628571ff1cbcecde4fdb252099a019c56cb861ccbd2952b"],
   ARKWARDEN_VERSION: [cli],
   // the CLI release the split examples run, with the npm integrity of that release
-  ARKWARDEN_CLI_VERSION: ["0.2.6"],
+  ARKWARDEN_CLI_VERSION: ["0.2.24"],
   ARKWARDEN_CLI_INTEGRITY: [
-    "sha512-Q9ec8cC0lco1JY0HWrLc2a9axuYXWCegY3iIFspIW++coa2BpTnhCIETqruwN36EuSz70atFXrD59lGvJ/Oh1A==",
+    "sha512-poqdmjH2FskTNz2JnNTQuztjn772gAb6ulnFN2KcMMYItuj9Yn2SjdaLgd4h2s+s0T25RhXJGRpn1eT9flo82g==",
   ],
 };
 
