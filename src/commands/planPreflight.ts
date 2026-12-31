@@ -7,7 +7,17 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  parse,
+  posix,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@arkwarden/core/errors";
 import arg from "arg";
@@ -198,12 +208,26 @@ function insideRepo(root: string, target: string): boolean {
   return !isAbsolute(rel) && !rel.split(sep).some((s) => s === ".." || s === ".git");
 }
 
-/** where a link leads, following every hop; a dangling one is judged by where it points. */
+/** where a link leads, following every hop; a dangling one is followed as the system would once it exists. */
 function linkTarget(link: string): string {
   try {
     return realpathSync(link);
   } catch {
-    return resolve(realpathSync(dirname(link)), readlinkSync(link));
+    let at = realpathSync(dirname(link));
+    let hops = 0;
+    const parts = [basename(link)];
+    for (let part = parts.shift(); part !== undefined; part = parts.shift()) {
+      const next = join(at, part);
+      if (!lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        at = next;
+        continue;
+      }
+      if (++hops > 40) throw new Error("too many links");
+      const target = readlinkSync(next);
+      if (isAbsolute(target)) at = parse(target).root;
+      parts.unshift(...target.split(sep));
+    }
+    return at;
   }
 }
 

@@ -284,6 +284,8 @@ function staysInside(call: Call, dir: string, { prefix, exposes }: TreeReader): 
   }
   if (rests.some((r) => /^[/~]/.test(r) || /(?:^|\/)\.(?:git|terraform)(?:\/|$)/.test(r)))
     return false;
+  // `link/../x` is beside what the link leads to, not beside the link
+  if (rests.some((r) => /(?:^|\/)(?!\.{1,2}\/)[^/]+\/(?:.*\/)?\.\.(?:\/|$)/.test(r))) return false;
   if (call.name === "data archive_file" && candidates(path, dir).some(exposes)) return false;
   if (!path.module) return rests.every((r) => !r.split("/").includes(".."));
   const joined = posix.join(prefix, dir, ...rests);

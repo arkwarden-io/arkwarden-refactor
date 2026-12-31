@@ -486,6 +486,19 @@ describe("plan-preflight — modules called outside the planned directory", () =
     expect(said()).toMatch(/a changed symlink that leads outside/);
   });
 
+  it("follows a link that leads nowhere yet through the links on its way", async () => {
+    write("docs/v2/index.md", "docs\n");
+    symlinkSync("../../../..", join(repo, "docs/v2/up"));
+    // read as text it stays in `docs`; followed, it leaves the repository
+    symlinkSync("v2/up/../later", join(repo, "docs/dangling"));
+    symlinkSync("v2/later", join(repo, "docs/harmless"));
+    commit("links");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/docs\/dangling: a changed symlink that leads outside/);
+    expect(said()).not.toMatch(/docs\/harmless/);
+  });
+
   it("passes a directory replaced by a file", async () => {
     write("docs/a.md", "docs\n");
     commit("base");

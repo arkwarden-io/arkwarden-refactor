@@ -1448,6 +1448,10 @@ describe("preflightProblems — other blocks that run a program or read a file",
     expect(judge(module, '"${path.module}/src"', ["src"])).toEqual([]);
     expect(judge(module, '"src"', ["src"])).toEqual(refused);
 
+    // `..` after a name: through a link it is another directory than the text gives
+    expect(judge("a.tf", '"${path.module}/../../docs/current/../prod"', [])).toEqual(refused);
+    expect(judge("a.tf", '"${path.module}/./../../lambda/./src"', [])).toEqual([]);
+
     // without a reader, a directory with configuration is known from the files given
     const alone = (dir: string) =>
       problems([...local(""), f("envs/dev/a.tf", archive(dir))], local(""));
