@@ -30,10 +30,12 @@ or by rule) that gets its own pull request.
   stateful data, never auto-merges — all fail-closed at push time.
 - **Module-aware.** Fixes land where the code lives, in the module and not in each caller. Version
   upgrades arrive as scoped `chore(deps)` PRs. Resource piles become module calls only when a keys-free
-  equivalence check proves nothing is destroyed or recreated.
+  equivalence check finds the same resources, the same arguments and a `moved` block for every relocated
+  address. Without a plan of the commit the PR opens as a draft: read the plan before you apply.
 - **Bring your own key.** You supply the LLM key, and can point it at an approved endpoint where data
-  residency matters. ArkWarden runs in your CI and has no backend that receives your Terraform. Your code
-  reaches the model provider you configure. **Scanning is free and needs no key. Fixes need a model:
+  residency matters. ArkWarden runs in your CI, and ArkWarden Cloud never receives your source tree. The
+  code a run reads goes to the model provider you configure, or through ArkWarden's proxy when you use
+  managed models. **Scanning is free and needs no key. Fixes need a model:
   on a public repository with no key the run uses a free hosted model; on a private or ArkWarden
   Cloud-connected repository it needs your own model key, a card for pay-as-you-go managed models, or
   the explicit `allow_free_model: true` opt-in** — see [What leaves the runner](#what-leaves-the-runner).
@@ -245,8 +247,10 @@ artifact and never plans live state.
 
 ## What leaves the runner
 
-ArkWarden has no backend that receives your Terraform. Here is what does leave the runner, by
-configuration:
+ArkWarden Cloud never receives your source tree. If you connect it, it receives the results of each run,
+including findings with short code snippets. With managed models, the code a run reads passes through
+ArkWarden's proxy to the model service (see the [security page](https://arkwarden.io/security)). Here is what
+leaves the runner, by configuration:
 
 | Configuration | What is sent, and where |
 | --- | --- |
