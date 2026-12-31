@@ -26,8 +26,10 @@ encrypted at rest with AES-256-GCM and never returned by any endpoint. The engin
 without the Cloud.
 
 LLM access is **bring-your-own-key (BYOK)**: you supply your own key pointed at an approved endpoint
-where data residency matters. ArkWarden has no backend that receives your Terraform: it reaches the
-model provider you configure, and nobody else, with one exception. If you set no key, the run can fall back
+where data residency matters. The code a run reads then goes to the model provider you configure, and to
+nobody else. ArkWarden Cloud never receives your source tree. If you connect it, it receives the results of
+each run, including findings with short code snippets. If you use its managed models, the code a run reads
+passes through ArkWarden's proxy to the model service. If you set no key, the run can also fall back
 to a free hosted model (`opencode/big-pickle`, served by OpenCode Zen), and your Terraform and prompts are
 then sent to that service under OpenCode's own terms. That fallback is on by itself only for a public
 repository that is not connected to ArkWarden Cloud (OpenCode says data sent to Big Pickle during its free
