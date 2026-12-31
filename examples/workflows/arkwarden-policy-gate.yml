@@ -85,7 +85,7 @@ jobs:
 
       - name: ArkWarden policy gate
         id: policy
-        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
         with:
           mode: policygate # vetted, read-only — explains the verdict the Action computed
         env:

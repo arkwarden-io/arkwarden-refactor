@@ -121,7 +121,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden Refactor
-        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
         with:
           # Refactor mode ships a vetted built-in prompt, and a hand-off runs it and nothing
           # else (pinning another mode here is refused).

@@ -94,7 +94,7 @@ jobs:
 
       - name: ArkWarden Terraform code review
         id: review
-        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
           # tools_enabled: +betterleaks

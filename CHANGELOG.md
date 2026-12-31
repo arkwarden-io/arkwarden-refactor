@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.2.25](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.24...v0.2.25) (2026-12-31)
+
+
+### Features
+
+* **refactor:** treat Trivy and Checkov as optional in tidy modes ([#277](https://github.com/arkwarden-io/arkwarden-refactor/issues/277)) ([c923d91](https://github.com/arkwarden-io/arkwarden-refactor/commit/c923d91cfad142b47b4d379ee3e54794254ace29ece6ebbab8d6204154b8b117))
+
+
+### Bug Fixes
+
+* **deps:** scan files that start with a byte order mark with Scan 0.1.15 ([#279](https://github.com/arkwarden-io/arkwarden-refactor/issues/279)) ([c8dd689](https://github.com/arkwarden-io/arkwarden-refactor/commit/c8dd6891c4c3b5acc0efa174b67f4c01fd648b00118576623d55936fae559971))
+* refuse hidden blocks before a plan and report values known only after apply as inconclusive ([#278](https://github.com/arkwarden-io/arkwarden-refactor/issues/278)) ([c677412](https://github.com/arkwarden-io/arkwarden-refactor/commit/c67741286bb0218e5aee921a8d2776907a5f18044e03e04d4bce5b46751bb04e))
+* **review:** refuse '[@arkwarden](https://github.com/arkwarden) apply' on the default branch unless push is enabled ([#275](https://github.com/arkwarden-io/arkwarden-refactor/issues/275)) ([3dabbbf](https://github.com/arkwarden-io/arkwarden-refactor/commit/3dabbbfac14e52d1b6bac4755b89251724c57fae552f61ad2f0ae65432a150ac))
+
+
+### Documentation
+
+* correct the data flow and equivalence statements in the README ([#276](https://github.com/arkwarden-io/arkwarden-refactor/issues/276)) ([c70e152](https://github.com/arkwarden-io/arkwarden-refactor/commit/c70e152aeea1b595f9eb0bd03f69feab271b9ca4f579e896d4054e7497fbe7f2))
+* name the exact release in every documented workflow and update it with each release ([#274](https://github.com/arkwarden-io/arkwarden-refactor/issues/274)) ([4f0a775](https://github.com/arkwarden-io/arkwarden-refactor/commit/4f0a775256177db154bfe44276cf942e9a3f54024e16401c69b491ec543cd4ff))
+
+
+### Build & Dependencies
+
+* **deps-dev:** move glob to 15.0.20, past three security advisories ([#272](https://github.com/arkwarden-io/arkwarden-refactor/issues/272)) ([5439056](https://github.com/arkwarden-io/arkwarden-refactor/commit/5439056ea407ff337962e73f1abd2d2cd0236045d639d20ce502f5b3c94c5c8a))
+
 ## [0.2.24](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.23...v0.2.24) (2026-12-30)
 
 
