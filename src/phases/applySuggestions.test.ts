@@ -1,5 +1,6 @@
 import type { Octokit } from "@octokit/rest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PushPermission } from "#app/external";
 import { renderCommentMarker } from "#app/mcp/reviewMarkers";
 import { runApplyCommand } from "#app/phases/applySuggestions";
 import { log } from "#app/utils/cli";
@@ -21,6 +22,9 @@ const TAIL =
   "The review runs again on the new commit. With the default `GITHUB_TOKEN`, GitHub may hold that run for approval (Actions tab) or not start it at all — then approve it, or push any change.";
 const NOTHING =
   "No proven suggestion is waiting to be applied on this pull request's current commit.";
+
+const DEFAULT_BRANCH_REFUSAL =
+  "this pull request's branch is the default branch, which `@arkwarden apply` writes only under `push: enabled` — use **Commit suggestion** on each proven suggestion instead (it commits as you; a protected branch may refuse it)";
 
 const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
 const info = vi.spyOn(log, "info").mockImplementation(() => {});
@@ -93,7 +97,7 @@ function github(
           ref: "pr/provider",
           repo: { full_name: over.fork ? "fork/r" : "o/r" },
         },
-        base: { repo: { full_name: "o/r" } },
+        base: { repo: { full_name: "o/r", default_branch: "main" } },
         ...over.pr,
       },
     })),
@@ -173,7 +177,8 @@ function github(
 type Calls = ReturnType<typeof github>["calls"];
 type TreeArg = { base_tree: string; tree: { path: string; mode: string; content: string }[] };
 
-const run = (octokit: Octokit) => runApplyCommand({ octokit, owner: "o", name: "r" }, COMMENT);
+const run = (octokit: Octokit, push?: PushPermission) =>
+  runApplyCommand({ octokit, owner: "o", name: "r", push }, COMMENT);
 const said = (calls: Calls) =>
   (calls.comment.mock.calls[0]?.[0] as { body: string } | undefined)?.body ?? "";
 const treeOf = (calls: Calls) => calls.createTree.mock.calls[0]?.[0] as TreeArg;
@@ -244,6 +249,36 @@ describe("runApplyCommand", () => {
     expect(said(calls)).toBe(`Committed 1 proven fix in c0ffee0 and resolved its thread. ${TAIL}`);
     expect(calls.react.mock.calls[0]?.[0]).toMatchObject({ comment_id: 555, content: "rocket" });
     expect(info).toHaveBeenCalledWith("» apply: applied");
+  });
+
+  const headIs = (ref: string, defaultBranch: string | undefined) => ({
+    head: { sha: HEAD, ref, repo: { full_name: "o/r" } },
+    base: { repo: { full_name: "o/r", default_branch: defaultBranch } },
+  });
+
+  it.each([undefined, "restricted", "disabled"] as const)(
+    "refuses, writing nothing, when the head is the default branch (push: %s)",
+    async (push) => {
+      const { octokit, calls } = github({ pr: headIs("main", "main") });
+      expect(await run(octokit, push)).toEqual({
+        kind: "refused",
+        reason: DEFAULT_BRANCH_REFUSAL,
+      });
+      wroteNothing(calls);
+      expect(said(calls)).toBe(`Not applied: ${DEFAULT_BRANCH_REFUSAL}.`);
+    },
+  );
+
+  it("commits to the default branch under push: enabled", async () => {
+    const { octokit, calls } = github({ pr: headIs("main", "main") });
+    expect(await run(octokit, "enabled")).toMatchObject({ kind: "applied" });
+    expect(calls.updateRef.mock.calls[0]?.[0]).toMatchObject({ ref: "heads/main" });
+  });
+
+  it("refuses, writing nothing, when the default branch is unknown", async () => {
+    const { octokit, calls } = github({ pr: headIs("pr/provider", undefined) });
+    expect(await run(octokit, "enabled")).toMatchObject({ kind: "refused" });
+    wroteNothing(calls);
   });
 
   it("reads a file over 1 MB through the blob API, where the contents API answers empty", async () => {

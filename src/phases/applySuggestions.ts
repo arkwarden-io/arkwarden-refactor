@@ -10,6 +10,7 @@
  *   - the commenter cannot push to the repository (checked with the API, not
  *     read from the comment),
  *   - the PR comes from a fork: its branch is not this repository's to write,
+ *   - the PR's branch is the default branch (or that cannot be told) without `push: enabled`,
  *   - the PR is closed.
  * A suggestion is applied only to a file the pull request itself changes, that lies inside the
  * run's allowed paths (Terraform sources by default) and outside its protected ones (see
@@ -18,6 +19,8 @@
 import { errorMessage } from "@arkwarden/core/errors";
 import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
+import type { PushPermission } from "#app/external";
+import { mayNotWriteBranch } from "#app/mcp/git";
 import { DEFAULT_ALLOWED_PATHS, VENDORED_MODULE_PATHS } from "#app/mcp/guardrails/paths";
 import { listOpenArkwardenThreads, RESOLVE_REVIEW_THREAD_MUTATION } from "#app/mcp/reviewComments";
 import {
@@ -55,6 +58,8 @@ interface Repo {
   /** the run's `allowed_paths` and `protected_paths`; unset allows Terraform sources only */
   allowedPaths?: readonly string[] | undefined;
   protectedPaths?: readonly string[] | undefined;
+  /** the run's `push` input; unset is `restricted` */
+  push?: PushPermission | undefined;
 }
 
 export async function runApplyCommand(
@@ -98,6 +103,17 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
       kind: "refused",
       reason:
         "the pull request comes from a fork, whose branch this repository cannot write — use **Commit suggestion** on each proven suggestion instead",
+    };
+  }
+  const defaultBranch = pr.base.repo.default_branch;
+  if (!defaultBranch) {
+    return { kind: "refused", reason: "the repository's default branch could not be read" };
+  }
+  if (mayNotWriteBranch(repo.push, pr.head.ref, defaultBranch)) {
+    return {
+      kind: "refused",
+      reason:
+        "this pull request's branch is the default branch, which `@arkwarden apply` writes only under `push: enabled` — use **Commit suggestion** on each proven suggestion instead (it commits as you; a protected branch may refuse it)",
     };
   }
   const headSha = pr.head.sha;

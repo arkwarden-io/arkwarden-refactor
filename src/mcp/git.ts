@@ -7,6 +7,7 @@ import { writeToolOutputFile } from "@arkwarden/sandbox/seal";
 import { regex } from "arkregex";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
+import type { PushPermission } from "#app/external";
 import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
   assertChangeValidatedAndProven,
@@ -484,6 +485,15 @@ function assertEngineBranchOnly(toolName: string, branch: string): void {
   }
 }
 
+/** Only `push: enabled` may write the default branch, by `git push` or through the API. */
+export function mayNotWriteBranch(
+  push: PushPermission | undefined,
+  branch: string,
+  defaultBranch: string,
+): boolean {
+  return push !== "enabled" && branch === defaultBranch;
+}
+
 export function PushBranchTool(ctx: GitToolContext) {
   const defaultBranch = ctx.repo.data.default_branch || "main";
   const pushPermission = ctx.payload.push;
@@ -710,11 +720,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       const pushesToBase =
         !ctx.toolState.originUrl ||
         normalizeUrl(pushDest.url) === normalizeUrl(ctx.toolState.originUrl);
-      if (
-        pushPermission === "restricted" &&
-        pushesToBase &&
-        pushDest.remoteBranch === defaultBranch
-      ) {
+      if (pushesToBase && mayNotWriteBranch(pushPermission, pushDest.remoteBranch, defaultBranch)) {
         throw new Error(
           `Push blocked: cannot push directly to default branch '${pushDest.remoteBranch}'. ` +
             `Create a feature branch and open a PR instead.`,

@@ -22,7 +22,7 @@ inputs:
     # NOTE: the effective default is resolved in code (src/utils/config/payload.ts) as
     # `restricted`, NOT enabled — keep this description in sync with that.
   push:
-    description: "What the run may push: 'disabled' (nothing), 'restricted' (feature branches only; no default-branch pushes, branch deletion or tags) or 'enabled' (full access). Use 'enabled' only if a run must push to protected refs. A run triggered by someone known to lack write access never pushes. Default: restricted."
+    description: "What the run may push: 'disabled' (nothing, except the commit a person with write access asks for with '@arkwarden apply'), 'restricted' (feature branches only; no default-branch pushes, branch deletion or tags) or 'enabled' (full access). Use 'enabled' only if a run must push to protected refs. A run triggered by someone known to lack write access never pushes. Default: restricted."
     required: false
   shell:
     description: "The agent's shell: 'disabled', 'restricted' (only known-safe environment variables) or 'enabled' (more commands, and non-secret variables are passed through). Secrets are filtered out in both. A run started by a non-collaborator never gets more than 'restricted'. Default: restricted."
