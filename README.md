@@ -7,7 +7,7 @@
 
 [![License: AGPL v3 only](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
-[![Version](https://img.shields.io/static/v1?label=version&message=0.2.23&color=blue)](package.json) <!-- x-release-please-version -->
+[![Version](https://img.shields.io/static/v1?label=version&message=0.2.24&color=blue)](package.json) <!-- x-release-please-version -->
 
 **ArkWarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
@@ -390,7 +390,7 @@ commit SHA like your other actions):
 Install it from outside the repository: `npx` run inside one can pick up a package or `.npmrc` planted there.
 
 ```bash
-npm install -g @arkwarden/refactor@0.2.23 # x-release-please-version
+npm install -g @arkwarden/refactor@0.2.24 # x-release-please-version
 arkwarden-refactor verify-evidence --help
 ```
 
