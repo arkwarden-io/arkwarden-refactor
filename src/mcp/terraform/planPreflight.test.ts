@@ -1441,7 +1441,11 @@ describe("preflightProblems — other blocks that run a program or read a file",
     expect(judge("envs/dev/", "../../modules/m/a.tf", '"${path.module}/../../envs"')).toEqual(
       refused,
     );
-    expect(judge("envs/dev/", "../../modules/m/a.tf", "path.module")).toEqual([]);
+    // a directory with configuration of its own: `init` can have run in it
+    expect(judge("envs/dev/", "../../modules/m/a.tf", "path.module")).toEqual(refused);
+    expect(judge("", "envs/dev/a.tf", "path.module")).toEqual(refused);
+    expect(judge("", "envs/dev/a.tf", '"${path.module}/src"')).toEqual([]);
+    expect(judge("", "envs/dev/a.tf", '"src"')).toEqual([]);
     expect(judge("envs/dev/", "a.tf", '"${path.module}/../../lambda"')).toEqual([]);
     expect(judge("envs/dev/", "a.tf", '"src"')).toEqual([]);
   });

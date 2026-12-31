@@ -113,7 +113,6 @@ export async function runPlanPreflightCli(params: {
       else console.error(line);
     }
     const changes = changesSince(dir, baseCommit);
-    changes.config.push(...changedInSubmodules(prefix, changes.other, baseTree, headTree));
     const problems = [
       ...head.problems,
       ...emptyModules(prefix, headTree),
@@ -121,10 +120,7 @@ export async function runPlanPreflightCli(params: {
       ...preflightProblems(baseTree, headTree, changes, {
         prefix,
         readHead: (path) => readInside(dir, path),
-        readBase: (path) => {
-          const r = run("git", ["show", `${baseCommit}:./${path}`], dir);
-          return r.status === 0 ? r.stdout : undefined;
-        },
+        readBase: (path) => readAtBase(dir, prefix, baseCommit, path),
       }),
       ...pathProblems(changedPaths(dir, baseCommit), gitPaths(dir, ["ls-files", "-z"])),
     ];
@@ -162,30 +158,29 @@ function changedPaths(dir: string, baseCommit: string): string[] {
   ];
 }
 
-/** every changed path in the whole repository: a script outside the planned directory can still be run. */
-function changesSince(dir: string, baseCommit: string) {
+/** every path of a repository that differs from `commit`, all of them without one. git names a submodule
+ *  that moved as one path; the files that differ in it are listed in its place. */
+function changedIn(repo: string, commit: string | undefined): string[] {
   const paths = [
-    ...gitPaths(dir, [...DIFF, "--no-renames", "-z", baseCommit]),
-    ...gitPaths(dir, ["ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]),
+    ...(commit === undefined
+      ? gitPaths(repo, ["ls-files", "-z"])
+      : gitPaths(repo, [...DIFF, "--no-renames", "-z", commit])),
+    ...gitPaths(repo, ["ls-files", "-z", "--others", "--exclude-standard"]),
   ];
-  const isInput = (p: string) => isConfig(p) || /\.tfvars(\.json)?$/.test(p);
-  return { config: paths.filter(isInput), other: paths.filter((p) => !isInput(p)) };
+  return paths.flatMap((path) => {
+    const submodule = join(repo, path);
+    if (!isCheckedOut(submodule)) return [path];
+    const was = commit === undefined ? undefined : listTree(repo, commit, "--", path)[0];
+    const known = was?.type === "commit" && holdsCommit(submodule, was.id) ? was.id : undefined;
+    return changedIn(submodule, known).map((inner) => posix.join(path, inner));
+  });
 }
 
-/** the configuration that differs inside a submodule that moved, which git lists as one path. */
-function changedInSubmodules(
-  prefix: string,
-  changed: readonly string[],
-  base: readonly TfFile[],
-  head: readonly TfFile[],
-): string[] {
-  const texts = (files: readonly TfFile[]) =>
-    new Map(files.map((f) => [posix.join(prefix, f.path), f.text.replace(/\r\n/g, "\n")]));
-  const was = texts(base);
-  const now = texts(head);
-  return [...new Set([...was.keys(), ...now.keys()])].filter(
-    (path) => changed.some((c) => path.startsWith(`${c}/`)) && was.get(path) !== now.get(path),
-  );
+/** every changed path in the whole repository: a script outside the planned directory can still be run. */
+function changesSince(dir: string, baseCommit: string) {
+  const paths = changedIn(gitOne(dir, ["rev-parse", "--show-toplevel"]), baseCommit);
+  const isInput = (p: string) => isConfig(p) || /\.tfvars(\.json)?$/.test(p);
+  return { config: paths.filter(isInput), other: paths.filter((p) => !isInput(p)) };
 }
 
 function gitOne(dir: string, args: string[]): string {
@@ -212,10 +207,19 @@ function linkTarget(link: string): string {
 /** a changed link anywhere in the repository: unchanged configuration may read through it. */
 function linkProblems(dir: string, changed: readonly string[]): string[] {
   const repo = realpathSync(gitOne(dir, ["rev-parse", "--show-toplevel"]));
+  const planned = realpathSync(dir);
   return changed.flatMap((path) => {
     const full = join(repo, path);
     try {
-      if (!lstatSync(full).isSymbolicLink() || insideRepo(repo, linkTarget(full))) return [];
+      if (!lstatSync(full).isSymbolicLink()) return [];
+      const target = linkTarget(full);
+      if (insideRepo(repo, target)) {
+        const holdsPlanned = insideRepo(target, planned);
+        if (!holdsPlanned && !relative(repo, target).split(sep).includes(".terraform")) return [];
+        return [
+          `${path}: a changed symlink to a directory that holds the planned one, or into .terraform; what is read through it can include the job's credentials`,
+        ];
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; // deleted
     }
@@ -372,11 +376,14 @@ function listTree(repo: string, ...args: string[]): { type: string; id: string; 
 
 const isCheckedOut = (submodule: string): boolean => existsSync(join(submodule, ".git"));
 
+const holdsCommit = (repo: string, commit: string): boolean =>
+  run("git", ["cat-file", "-e", `${commit}^{commit}`], repo).status === 0;
+
 /** a submodule's own repository, at the commit the base names; undefined when it is not checked out. */
 function submoduleAt(repo: string, path: string, commit: string): string | undefined {
   const submodule = join(repo, path);
   if (!isCheckedOut(submodule)) return undefined;
-  if (run("git", ["cat-file", "-e", `${commit}^{commit}`], submodule).status !== 0) {
+  if (!holdsCommit(submodule, commit)) {
     throw new Error(
       `the submodule ${path} does not hold ${commit}, the commit the base names (is it a shallow clone?)`,
     );
@@ -400,6 +407,25 @@ function locate(
     return locate(submodule, link.id, parts.slice(n).join("/") || ".");
   }
   return { repo, commit, path: at };
+}
+
+/** the text of one file, by path from the planned directory, at the base commit. */
+function readAtBase(
+  dir: string,
+  prefix: string,
+  baseCommit: string,
+  file: string,
+): string | undefined {
+  const at = posix.join(prefix, file);
+  if (at.startsWith("../")) return undefined;
+  const show = (repo: string, commit: string, path: string) => {
+    const r = run("git", ["show", `${commit}:${path}`], repo);
+    return r.status === 0 ? r.stdout : undefined;
+  };
+  const text = show(dir, baseCommit, at);
+  if (text !== undefined) return text;
+  const found = locate(gitOne(dir, ["rev-parse", "--show-toplevel"]), baseCommit, at);
+  return found && found.path !== at ? show(found.repo, found.commit, found.path) : undefined;
 }
 
 /** the configuration files under `dir` at the base commit, those of its submodules included. */

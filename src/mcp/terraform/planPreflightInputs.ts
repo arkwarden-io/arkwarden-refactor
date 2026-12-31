@@ -269,9 +269,14 @@ function literalPath(arg: string): { module: boolean; rest: string } | undefined
 
 /**
  * A literal that stays inside the repository. Only `path.module` is a known directory,
- * so any other base may not climb at all.
+ * so any other base may not climb at all. `configured` is every directory that holds
+ * configuration, by path from the top of the repository.
  */
-function staysInside(call: Call, dir: string, prefix: string): boolean {
+function staysInside(
+  call: Call,
+  dir: string,
+  { prefix, configured }: { prefix: string; configured: readonly string[] },
+): boolean {
   const path = literalPath(call.args[0] ?? "");
   if (!path) return false;
   const rests = [path.rest];
@@ -283,10 +288,13 @@ function staysInside(call: Call, dir: string, prefix: string): boolean {
   if (rests.some((r) => /^[/~]/.test(r) || /(?:^|\/)\.(?:git|terraform)(?:\/|$)/.test(r)))
     return false;
   if (call.name === "data archive_file") {
-    // a directory is read whole: one that holds the planned directory, the top of the repository
-    // included, holds what the checkout and `init` keep in `.git` and `.terraform` too
-    const whole = moduleDir(path.module ? posix.join(prefix, dir) : prefix, path.rest);
-    if (whole === "." || `${moduleDir(prefix, ".")}/`.startsWith(`${whole}/`)) return false;
+    // a directory is read whole: one that holds configuration, or the top of the repository, can
+    // also hold what `init` and the checkout keep in `.terraform` and `.git`
+    const holds = candidates(path, dir).some((p) => {
+      const whole = moduleDir(prefix || ".", p);
+      return whole === "." || configured.some((c) => `${c}/`.startsWith(`${whole}/`));
+    });
+    if (holds) return false;
   }
   if (!path.module) return rests.every((r) => !r.split("/").includes(".."));
   const joined = posix.join(prefix, dir, ...rests);
@@ -755,6 +763,13 @@ export function inputProblems(
   const after = found(head);
   const problems: string[] = [];
   const anyChange = changes.config.length + changes.other.length > 0;
+  const { prefix } = tree;
+  const within = {
+    prefix,
+    configured: [...new Set([".", ...head.map((f) => dirOf(f.path))])].map((d) =>
+      moduleDir(prefix || ".", d),
+    ),
+  };
 
   const knownCalls = new Set(before.calls.map(callKey));
   const knownSignatures = new Set(before.calls.map((c) => `${dirOf(c.path)}\0${c.sig}`));
@@ -771,7 +786,7 @@ export function inputProblems(
     /** the base's own expression, fed what the base fed it */
     const unchanged = () =>
       knownCalls.has(callKey(call)) && !feeds.altered(call.path, call.stmt, call.sig);
-    if (!staysInside(call, dir, tree.prefix) && !unchanged()) {
+    if (!staysInside(call, dir, within) && !unchanged()) {
       problems.push(
         `${call.path}: a new or changed ${call.name} call, or a change to what feeds it, and its path is not a literal inside the repository; a plan can read the job's credentials with it`,
       );
@@ -799,7 +814,7 @@ export function inputProblems(
         seen.add(p);
         for (const inner of callsIn(text, true)) {
           if (inner.name === "templatefile") load(inner, p);
-          if (inner.name !== "templatestring" && staysInside(inner, dir, tree.prefix)) continue;
+          if (inner.name !== "templatestring" && staysInside(inner, dir, within)) continue;
           // only as the base had it: the same template, loaded by the same expression
           if (tree.readBase(p) === text && unchanged()) continue;
           problems.push(

@@ -420,6 +420,20 @@ describe("plan-preflight — modules called outside the planned directory", () =
     expect(said()).toMatch(/modules\/generated: a called module with no configuration here/);
   });
 
+  it("refuses a link to a directory that holds the planned one", async () => {
+    write("docs/v2/index.md", "docs\n");
+    symlinkSync("v2", join(repo, "docs/current"));
+    commit("an ordinary link");
+    await runDev();
+    expect(said()).toBe("");
+
+    symlinkSync("../../envs", join(repo, "modules/app/src"));
+    commit("a link up");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/app\/src: a changed symlink to a directory that holds/);
+  });
+
   it("does not judge a called module's own lock file, which Terraform does not read", async () => {
     write(
       "modules/other/.terraform.lock.hcl",
@@ -540,6 +554,39 @@ describe("plan-preflight — submodules", () => {
     await runDev();
     expect(process.exitCode).toBe(1);
     expect(said()).toMatch(/"terraform_remote_state" "x" is unchanged, but the change edits/);
+  });
+
+  it("judges a link that a moved submodule adds like any other changed link", async () => {
+    write("envs/dev/main.tf", MAIN + call("../../modules/s"));
+    const read = 'output "p" {\n  value = file("${path.module}/p.txt")\n}\n';
+    add({ "main.tf": read, "p.txt": "hello\n" }, "modules/s");
+    asBase();
+    const submodule = join(repo, "modules/s");
+    rmSync(join(submodule, "p.txt"));
+    symlinkSync("/etc/hostname", join(submodule, "p.txt"));
+    put(submodule, {}, "link");
+    commit("move the submodule");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/modules\/s\/p\.txt: a changed symlink that leads outside/);
+  });
+
+  it("compares a template in a submodule with what the base had there", async () => {
+    write("envs/dev/main.tf", MAIN + call("../../modules/s"));
+    const load =
+      'variable "p" {\n  default = "a"\n}\noutput "t" {\n  value = templatefile("${path.module}/t.tftpl", { p = var.p })\n}\n';
+    add({ "main.tf": load, "t.tftpl": "${file(p)}\n" }, "modules/s");
+    asBase();
+    put(join(repo, "modules/s"), { "NOTES.md": "notes\n" }, "notes");
+    commit("move the submodule");
+    await runDev();
+    expect(said()).toBe("");
+
+    put(join(repo, "modules/s"), { "t.tftpl": "${file(p)} ${filebase64(p)}\n" }, "template");
+    commit("move it again");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/t\.tftpl: a template/);
   });
 
   it("sees a move that .gitmodules asks git to leave out of a diff", async () => {
