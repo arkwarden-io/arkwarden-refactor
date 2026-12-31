@@ -1421,6 +1421,31 @@ describe("preflightProblems — other blocks that run a program or read a file",
     expect(problems(local(inside), local(""))).toEqual([]);
   });
 
+  it("refuses an archive of a directory that holds .git or .terraform", () => {
+    const archive = (dir: string) =>
+      `data "archive_file" "a" {\n  type        = "zip"\n  source_dir  = ${dir}\n  output_path = "x.zip"\n}\n`;
+    const judge = (prefix: string, path: string, dir: string) =>
+      preflightProblems(
+        local(""),
+        [...local(""), f(path, archive(dir))],
+        { config: [], other: [] },
+        { prefix, readHead: () => undefined, readBase: () => undefined },
+      );
+    const refused = [expect.stringMatching(/data archive_file call/)];
+    for (const dir of ["path.module", '"."', '"${path.root}"', '"${path.module}/.terraform"']) {
+      expect(judge("", "a.tf", dir)).toEqual(refused);
+      expect(judge("envs/dev/", "a.tf", dir)).toEqual(refused);
+    }
+    // from a module: up to a directory above the planned one
+    expect(judge("envs/dev/", "../../modules/m/a.tf", '"${path.module}/../.."')).toEqual(refused);
+    expect(judge("envs/dev/", "../../modules/m/a.tf", '"${path.module}/../../envs"')).toEqual(
+      refused,
+    );
+    expect(judge("envs/dev/", "../../modules/m/a.tf", "path.module")).toEqual([]);
+    expect(judge("envs/dev/", "a.tf", '"${path.module}/../../lambda"')).toEqual([]);
+    expect(judge("envs/dev/", "a.tf", '"src"')).toEqual([]);
+  });
+
   it("reads a value that opens and closes with braces but is not one object as unreadable", () => {
     const helm = (value: string) => [
       f("main.tf", `provider "helm" {\n  kubernetes = ${value}\n}\n`),

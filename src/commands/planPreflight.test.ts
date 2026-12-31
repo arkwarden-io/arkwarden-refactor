@@ -524,6 +524,24 @@ describe("plan-preflight — submodules", () => {
     expect(said()).toMatch(/file call/);
   });
 
+  it("counts the configuration a moved submodule changes as changed", async () => {
+    write("envs/dev/main.tf", MAIN + call("../../modules/s"));
+    const config = { bucket: "${module.s.bucket}" };
+    const data = { terraform_remote_state: { x: { backend: "s3", config } } };
+    write("envs/dev/state.tf.json", JSON.stringify({ data }));
+    const output = (bucket: string) => `output "bucket" {\n  value = "${bucket}"\n}\n`;
+    add({ "main.tf": output("ours") }, "modules/s");
+    asBase();
+    await runDev();
+    expect(said()).toBe("");
+
+    put(join(repo, "modules/s"), { "main.tf": output("theirs") }, "another bucket");
+    commit("move the submodule");
+    await runDev();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toMatch(/"terraform_remote_state" "x" is unchanged, but the change edits/);
+  });
+
   it("sees a move that .gitmodules asks git to leave out of a diff", async () => {
     write("envs/dev/main.tf", MAIN + call("../../modules/s"));
     add({ "main.tf": PROBE, "run.sh": "echo {}\n" }, "modules/s");

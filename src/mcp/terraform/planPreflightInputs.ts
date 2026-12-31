@@ -280,7 +280,14 @@ function staysInside(call: Call, dir: string, prefix: string): boolean {
     if (!pattern) return false;
     rests.push(pattern.rest);
   }
-  if (rests.some((r) => /^[/~]/.test(r) || r.split("/").includes(".git"))) return false;
+  if (rests.some((r) => /^[/~]/.test(r) || /(?:^|\/)\.(?:git|terraform)(?:\/|$)/.test(r)))
+    return false;
+  if (call.name === "data archive_file") {
+    // a directory is read whole: one that holds the planned directory, the top of the repository
+    // included, holds what the checkout and `init` keep in `.git` and `.terraform` too
+    const whole = moduleDir(path.module ? posix.join(prefix, dir) : prefix, path.rest);
+    if (whole === "." || `${moduleDir(prefix, ".")}/`.startsWith(`${whole}/`)) return false;
+  }
   if (!path.module) return rests.every((r) => !r.split("/").includes(".."));
   const joined = posix.join(prefix, dir, ...rests);
   return joined !== ".." && !joined.startsWith("../");

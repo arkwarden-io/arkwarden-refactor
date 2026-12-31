@@ -113,6 +113,7 @@ export async function runPlanPreflightCli(params: {
       else console.error(line);
     }
     const changes = changesSince(dir, baseCommit);
+    changes.config.push(...changedInSubmodules(prefix, changes.other, baseTree, headTree));
     const problems = [
       ...head.problems,
       ...emptyModules(prefix, headTree),
@@ -169,6 +170,22 @@ function changesSince(dir: string, baseCommit: string) {
   ];
   const isInput = (p: string) => isConfig(p) || /\.tfvars(\.json)?$/.test(p);
   return { config: paths.filter(isInput), other: paths.filter((p) => !isInput(p)) };
+}
+
+/** the configuration that differs inside a submodule that moved, which git lists as one path. */
+function changedInSubmodules(
+  prefix: string,
+  changed: readonly string[],
+  base: readonly TfFile[],
+  head: readonly TfFile[],
+): string[] {
+  const texts = (files: readonly TfFile[]) =>
+    new Map(files.map((f) => [posix.join(prefix, f.path), f.text.replace(/\r\n/g, "\n")]));
+  const was = texts(base);
+  const now = texts(head);
+  return [...new Set([...was.keys(), ...now.keys()])].filter(
+    (path) => changed.some((c) => path.startsWith(`${c}/`)) && was.get(path) !== now.get(path),
+  );
 }
 
 function gitOne(dir: string, args: string[]): string {

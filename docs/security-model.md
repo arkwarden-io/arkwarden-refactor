@@ -693,6 +693,7 @@ own block) is refused too, as is a change to a
 file it runs. A `data "external"` also refuses any change to a file that is not configuration. A `local_command`
 data source or ephemeral resource is judged as a `data "external"`. The `filename` of a `data "local_file"` or
 `local_sensitive_file`, and the `source_file` and `source_dir` of a `data "archive_file"`, are judged as file calls.
+A `source_dir` that holds the planned directory is refused, because `.git` or `.terraform` would be in the archive.
 A value set outside the repository, for
 example a `TF_VAR_` variable, is not followed. `plan-bundle` also writes no
 bundle when a plan holds one of the job's credential values, as it is or in base64. The preflight reads HCL
