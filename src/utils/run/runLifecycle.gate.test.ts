@@ -4,7 +4,8 @@
  * gate-output tests in `runLifecycle.test.ts` stub `evaluateGate`, so they pin what the lifecycle
  * does with a verdict and none of what decides it.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
@@ -49,6 +50,7 @@ vi.mock("@actions/core", () => ({
   setOutput: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),
+  notice: vi.fn(),
   info: vi.fn(),
   isDebug: () => false,
   debug: vi.fn(),
@@ -83,7 +85,11 @@ function finding(file: string, line: number, severity: Severity = "high"): Conce
 }
 
 /** the gate scan of `concerns`, then the lifecycle's findings outputs, on a push to a branch */
-async function gate(cwd: string, concerns: Concern[]) {
+async function gate(
+  cwd: string,
+  concerns: Concern[],
+  options: { outcomes?: Awaited<ReturnType<typeof runScanners>>; mode?: string } = {},
+) {
   vi.stubEnv("GITHUB_WORKSPACE", cwd);
   vi.stubEnv("GITHUB_BASE_REF", "");
   vi.stubEnv("GITHUB_EVENT_NAME", "push");
@@ -94,13 +100,17 @@ async function gate(cwd: string, concerns: Concern[]) {
     tmpdir: checkout({}),
   } as unknown as LocalToolContext;
   const scanners = {
-    runScannersCached: async () => [{ source: "trivy" as const, ran: true, concerns }],
+    runScannersCached: async () =>
+      options.outcomes ?? [{ source: "trivy" as const, ran: true, concerns }],
     runScanners,
     changedTerraformFiles: () => null,
   } satisfies ScanScanners;
   await captureGateScan(ctx, scanners);
   await finalizeSuccessRun({
-    toolContext: { toolState, payload: { requiredControls: [] } } as unknown as ToolContext,
+    toolContext: {
+      toolState,
+      payload: { requiredControls: [], mode: options.mode },
+    } as unknown as ToolContext,
     toolState: Object.assign(toolState as ToolState, {
       dispatchMetrics: new DispatchRecorder(),
       usageEntries: [],
@@ -117,6 +127,7 @@ async function gate(cwd: string, concerns: Concern[]) {
 
 beforeEach(() => {
   vi.mocked(core.setOutput).mockClear();
+  vi.mocked(core.notice).mockClear();
   vi.mocked(log.warning).mockClear();
 });
 afterEach(() => {
@@ -133,6 +144,23 @@ function acceptInBaseline(cwd: string, concerns: Concern[]): void {
 }
 
 describe("the findings gate, end to end", () => {
+  it("states, without a warning, that a refactor with no scanner installed was not scanned", async () => {
+    const cwd = checkout({ "main.tf": ONE_BUCKET });
+    // the real scanners, so the reasons the notice depends on are the ones the scanner package gives
+    const bin = checkout({});
+    symlinkSync(execFileSync("which", ["git"], { encoding: "utf-8" }).trim(), join(bin, "git"));
+    vi.stubEnv("PATH", bin);
+    const ran = await runScanners(cwd);
+    vi.unstubAllEnvs();
+    const outcomes = ran.filter((o) => ["trivy", "checkov", "tflint"].includes(o.source));
+    expect(outcomes.map((o) => o.ran)).toEqual([false, false, false]);
+
+    const refactor = await gate(cwd, [], { outcomes, mode: "Refactor" });
+    expect(refactor.verdict).toBe("inconclusive");
+    expect(core.notice).toHaveBeenCalledTimes(1);
+    expect(log.warning).not.toHaveBeenCalled();
+  });
+
   it("writes no repeated literal to the SARIF", async () => {
     const cwd = checkout({ "main.tf": ONE_BUCKET });
     // a made-up value with no shape a secret detector knows

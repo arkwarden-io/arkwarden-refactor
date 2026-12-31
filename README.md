@@ -316,6 +316,12 @@ follows the same path later.
 | Check for drift from live state | `driftdetect` | No |
 | Map findings to controls and emit OSCAL | `complianceaudit` | No |
 
+`refactor` needs Terraform or OpenTofu on the runner; Trivy and Checkov are optional. It proves that
+nothing changes with `terraform validate`, `terraform fmt` and a comparison of every resource, so it
+needs no scan. With the scanners installed it also catches a finding the refactor introduces. With
+neither installed the run states that their checks did not run, and `findings-gate` is `inconclusive`,
+never a pass. Install both for `refactor_source: third-party`, so the module it adopts is scanned.
+
 ### All 12 modes
 
 `mode:` is case-insensitive. An unknown value fails the run. An alias, where one is

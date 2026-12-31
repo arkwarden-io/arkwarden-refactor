@@ -63,6 +63,7 @@ import {
   annotatesGateFindings,
   type FindingsPresentation,
   findingsPresentationOf,
+  scanWasNotSetUp,
 } from "#app/utils/run/findingsPresentation";
 import { optionalStepFits } from "#app/utils/run/jobDeadline";
 import { type RenderedRunError, renderRunError } from "#app/utils/run/runErrorRenderer";
@@ -482,13 +483,27 @@ async function emitFindingsOutputs(
     if (verdict !== "inconclusive") session.gateVerdict = verdict;
     if (verdict === "inconclusive") {
       session.gateInconclusive = gaps;
-      // on a public repository a gap that names a finding is counted (`details`)
-      const said = findingsGateGaps(session, !findingDetailsShown(toolState)).join("; ");
-      log.warning(`» gate: Not verified — ${said}`);
-      core.warning(
-        `findings-gate is Not verified, not a pass: the scan did not cover everything (${said}).`,
-        { title: "findings gate Not verified" },
-      );
+      // a required control or a module from outside this repo is judged by the scanners, so a run
+      // with either warns even when no scanner was set up
+      const scanExpected =
+        requiredControls.length > 0 ||
+        session.refactorProposedUnproven ||
+        session.refactorReviewedPlan;
+      if (!scanExpected && scanWasNotSetUp(presentation, gaps)) {
+        core.notice(
+          "Trivy and Checkov are not installed, so their security checks did not run and " +
+            "findings-gate is inconclusive. Install both to have the code checked.",
+          { title: "Security scanners not installed" },
+        );
+      } else {
+        // on a public repository a gap that names a finding is counted (`details`)
+        const said = findingsGateGaps(session, !findingDetailsShown(toolState)).join("; ");
+        log.warning(`» gate: Not verified — ${said}`);
+        core.warning(
+          `findings-gate is Not verified, not a pass: the scan did not cover everything (${said}).`,
+          { title: "findings gate Not verified" },
+        );
+      }
     }
     if (!gate.pass) {
       const base = delta ? " introduced by this PR" : gate.hasBaseline ? " above the baseline" : "";
