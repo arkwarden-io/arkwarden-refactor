@@ -114,7 +114,7 @@ jobs:
 
       # ── run the remediator ───────────────────────────────────────────────────
       - name: ArkWarden remediate
-        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           mode: remediate

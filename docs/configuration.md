@@ -90,7 +90,7 @@ from its shell unless the workflow opted in.
 workflow (comma- or newline-separated; only those two hosts are accepted):
 
 ```yaml
-- uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+- uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
   with:
     shell_network_restore: pypi.org # the shell runs pip install
 ```

@@ -7,7 +7,7 @@
 
 [![License: AGPL v3 only](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-refactor/actions/workflows/test.yml)
-[![Version](https://img.shields.io/static/v1?label=version&message=0.2.24&color=blue)](package.json) <!-- x-release-please-version -->
+[![Version](https://img.shields.io/static/v1?label=version&message=0.2.25&color=blue)](package.json) <!-- x-release-please-version -->
 
 **ArkWarden Refactor brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
@@ -103,7 +103,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -176,7 +176,7 @@ ArkWarden only runs it when you name it. Install it and name it in `tools_enable
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
           tflint_version: v0.66.0
-      - uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+      - uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
         with:
           mode: remediate
           tools_enabled: +tflint # without this line tflint is installed but never run
@@ -400,7 +400,7 @@ commit SHA like your other actions):
 Install it from outside the repository: `npx` run inside one can pick up a package or `.npmrc` planted there.
 
 ```bash
-npm install -g @arkwarden/refactor@0.2.24 # x-release-please-version
+npm install -g @arkwarden/refactor@0.2.25 # x-release-please-version
 arkwarden-refactor verify-evidence --help
 ```
 
@@ -585,7 +585,7 @@ decides both the changelog section and the version bump. See
 Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
 
 ```yaml
-- uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+- uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
 ```
 
 Every release adds an exact tag, and the examples here name the newest one: each release updates them.

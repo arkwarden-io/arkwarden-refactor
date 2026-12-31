@@ -89,7 +89,7 @@ jobs:
           fi
 
       - name: ArkWarden refactor
-        uses: arkwarden-io/arkwarden-refactor@v0.2.24 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
         with:
           mode: Refactor
           max_prs: ${{ inputs.max_prs || '1' }}
