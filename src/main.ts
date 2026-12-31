@@ -164,6 +164,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
         name: runContext.repo.name,
         allowedPaths: payload.allowedPaths,
         protectedPaths: payload.protectedPaths,
+        push: payload.push,
       },
       reviewEntry.comment,
     );

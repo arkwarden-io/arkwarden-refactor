@@ -229,6 +229,8 @@ It is refused, with a reply saying why:
   workflow's `if:`);
 - the PR comes from a fork, whose branch is not the repository's to write — use GitHub's *Commit
   suggestion* there;
+- the PR's branch is the repository's default branch and the run does not set `push: enabled` — use
+  *Commit suggestion*, which commits as you (a protected branch may refuse it);
 - a suggestion's proof is from an earlier commit and no review has re-proved it on this one;
 - new commits land while the command runs: the branch only moves if it still points at the commit
   the command read.
