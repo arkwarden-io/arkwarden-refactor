@@ -6,7 +6,9 @@ import { CLAUDE_HARNESS_ROOT_FILES } from "#app/agents/claudePretoolGate";
 import type { Agent } from "#app/agents/shared";
 import { refreshWritePolicy, seedWritePolicy } from "#app/agents/writePolicy";
 import { findDanglingPromptToolRefs, formatMcpToolRef } from "#app/external";
+import { assertRunStartsFromBase } from "#app/mcp/baseBranch";
 import { startInstallation } from "#app/mcp/dependencies";
+import { isGuardedModeName } from "#app/mcp/guardrails/paths";
 import { collectModuleContracts, renderApprovedModules } from "#app/mcp/moduleContracts";
 import { orchestratorToolNames, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
 import { computeModes, NON_COMMITTING_MODES } from "#app/modes";
@@ -150,6 +152,10 @@ export async function buildToolContext(params: {
     postCheckoutScript: runContext.repoSettings.postCheckoutScript,
   });
   timer.checkpoint("git");
+  // a refresh works on the branches of pull requests that are already open
+  if (isGuardedModeName(payload.mode) && payload.mode !== "RefreshRemediation") {
+    await assertRunStartsFromBase({ payload, repo: runContext.repo, toolState, octokit });
+  }
 
   // Resolve any `org:<name>` catalogue entry into the org's pinned module repos
   // — here, because this is the last point that has both the payload and a
