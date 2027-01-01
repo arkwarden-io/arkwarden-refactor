@@ -33,6 +33,7 @@ import {
   runMode,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
+import { assertNoNewGatingFinding } from "#app/mcp/guardrails/newFindings";
 import { PLAIN_PATHS_CONFIG, runStartSha } from "#app/mcp/guardrails/paths";
 import { assertNoOutsiderText } from "#app/mcp/outsiderGuard";
 import {
@@ -687,6 +688,8 @@ export function PushBranchTool(ctx: GitToolContext) {
         // reference a variable/secret store, never paste the value).
         assertNoSecretsInDiff(ctx);
       });
+      // the modes with no ✗→✓ re-scan: the change must add no finding the gate fails on
+      await assertNoNewGatingFinding(ctx);
       assertTipUnmoved("while the checks ran");
 
       // validate push destination matches expected URL

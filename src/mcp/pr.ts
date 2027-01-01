@@ -22,6 +22,7 @@ import {
   runMode,
   runStartSha,
 } from "#app/mcp/guardrails";
+import { assertNoNewGatingFinding } from "#app/mcp/guardrails/newFindings";
 import { requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
 import { remediationGroupFor } from "#app/mcp/guardrails/terraformGates";
 import { defangRemoteImages } from "#app/mcp/remoteImages";
@@ -257,6 +258,7 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         assertRemediationVerified(ctx, () => currentBranch);
         // and validate (plus the proof) for the modes with no re-scan, on the tree the PR presents
         assertChangeValidatedAndProven(ctx);
+        await assertNoNewGatingFinding(ctx);
         assertNoFormattingChurn(ctx, () => currentBranch);
         // an Import hand-off stacks on the import branch, whatever base the model asks for, and
         // only while that branch is where the run started: the equivalence proof covers that tree.
