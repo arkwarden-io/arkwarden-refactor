@@ -169,7 +169,8 @@ describe.skipIf(!ACTION_E2E)("a planned replacement of a database", () => {
       const { s, branch, said } = await pushPlannedReplacement({ allow_replace: allow });
       expect(s.remoteBranches().has(branch), said.slice(-4).join("\n---\n")).toBe(true);
       expect(s.pulls).toHaveLength(1);
-      // the CAUTION banner is the model's to write (`modes/prFormats.ts`); the label is the engine's
+      // this model writes no banner, so the one in the body is the engine's
+      expect(JSON.stringify(s.pulls[0])).toContain("> [!CAUTION]");
       expect(
         s.requests
           .filter((r) => /\/issues\/\d+\/labels$/.test(r.path))

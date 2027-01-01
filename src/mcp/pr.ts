@@ -25,6 +25,7 @@ import {
 import { assertNoNewGatingFinding } from "#app/mcp/guardrails/newFindings";
 import { requiredPrLabels } from "#app/mcp/guardrails/requiredLabels";
 import { remediationGroupFor } from "#app/mcp/guardrails/terraformGates";
+import { withNeedsHumanBanner } from "#app/mcp/needsHumanBanner";
 import { defangRemoteImages } from "#app/mcp/remoteImages";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -169,11 +170,9 @@ function buildPrBodyWithFooter(
   const stacked = ctx.payload.importHandoff
     ? withImportPrLink(bodyWithoutFooter, ctx.payload.importHandoff)
     : bodyWithoutFooter;
+  const bannered = withNeedsHumanBanner(withSelectionReasons(ctx, stacked), requiredPrLabels(ctx));
   // appended after redaction: it holds only hex concern ids
-  return withConcernMarker(
-    redactSecrets(`${withSelectionReasons(ctx, stacked)}${footer}`),
-    concernIds,
-  );
+  return withConcernMarker(redactSecrets(`${bannered}${footer}`), concernIds);
 }
 
 const UpdatePullRequestBody = type({
