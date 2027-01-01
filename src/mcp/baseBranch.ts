@@ -1,4 +1,6 @@
+import { errorMessage } from "@arkwarden/core/errors";
 import type { ToolState } from "#app/toolState";
+import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import { gitExec } from "#app/utils/gitExec";
@@ -93,4 +95,60 @@ export function resolveBaseBranch(ctx: BaseBranchContext): string {
     mainExists: needsProbe && branchExists("main"),
     masterExists: needsProbe && branchExists("master"),
   });
+}
+
+/** What {@link assertRunStartsFromBase} reads. */
+export interface RunStartContext {
+  payload: Pick<ResolvedPayload, "baseBranch" | "importHandoff">;
+  repo: Pick<RunContextData["repo"], "owner" | "name">;
+  toolState: Pick<ToolState, "initialHead" | "initialSha">;
+  octokit: {
+    rest: {
+      repos: {
+        compareCommits: (params: {
+          owner: string;
+          repo: string;
+          base: string;
+          head: string;
+          per_page?: number;
+        }) => Promise<{ data: { ahead_by: number } }>;
+      };
+    };
+  };
+}
+
+/**
+ * Refuse a run that would propose somebody else's commits. A fix is committed on top of the checked-out
+ * commit, and `base_branch` only says where the pull request goes: a scheduled run starts on the default
+ * branch, so with `base_branch: develop` and no `ref:` on the checkout, the pull request into `develop`
+ * also carries every commit `develop` does not have yet. Asked at the start of the run, before a model is
+ * called. A comparison that cannot be made (no such branch, an API outage) decides nothing here.
+ */
+export async function assertRunStartsFromBase(ctx: RunStartContext): Promise<void> {
+  const base = ctx.payload.baseBranch?.trim();
+  const head = ctx.toolState.initialSha;
+  // an Import hand-off pins its own base and checks the start commit itself (see pr.ts)
+  if (!base || !head || ctx.payload.importHandoff) return;
+  const start = ctx.toolState.initialHead;
+  if (start?.kind === "branch" && start.name === base) return;
+  let ahead: number;
+  try {
+    const { data } = await ctx.octokit.rest.repos.compareCommits({
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      base,
+      head,
+      per_page: 1,
+    });
+    ahead = data.ahead_by;
+  } catch (err) {
+    log.debug(`» compare ${base}...${head.slice(0, 7)} failed: ${errorMessage(err)}`);
+    return;
+  }
+  if (ahead === 0) return;
+  const from = start?.kind === "branch" ? `'${start.name}'` : `commit ${head.slice(0, 7)}`;
+  throw new Error(
+    `base_branch is '${base}', but this run started from ${from}, which has ${ahead} commit${ahead === 1 ? "" : "s"} that '${base}' does not have. ` +
+      `The pull request would include ${ahead === 1 ? "it" : "them"}. Check out the base branch first: set \`ref: ${base}\` on the actions/checkout step.`,
+  );
 }

@@ -241,6 +241,27 @@ describe("buildToolContext", () => {
     expect(readCatalogueGitHcl).not.toHaveBeenCalled();
   });
 
+  it("refuses a pull-request mode that starts from commits base_branch does not have, and no other mode", async () => {
+    const compareCommits = vi.fn(async () => ({ data: { ahead_by: 2 } }));
+    const octokit = { rest: { repos: { compareCommits } } } as unknown as ToolContext["octokit"];
+    const build = (mode?: string) =>
+      buildToolContext(
+        makeBuildParams({
+          octokit,
+          payload: { shell: "disabled", event: {}, baseBranch: "develop", mode } as never,
+          toolState: {
+            initialHead: { kind: "branch", name: "main" },
+            initialSha: "a".repeat(40),
+          } as ToolState,
+        }),
+      );
+    await expect(build("Remediate")).rejects.toThrow(/`ref: develop`/);
+    expect(resolvePackageManagerSpec).not.toHaveBeenCalled();
+    compareCommits.mockClear();
+    for (const mode of [undefined, "Review", "RefreshRemediation"]) await build(mode);
+    expect(compareCommits).not.toHaveBeenCalled();
+  });
+
   it("leaves the MCP server fields blank — main() owns the disposable that fills them", async () => {
     const { toolContext } = await buildToolContext(makeBuildParams());
     expect(toolContext.mcpServerUrl).toBe("");

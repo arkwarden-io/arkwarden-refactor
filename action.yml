@@ -73,7 +73,7 @@ inputs:
     description: "Comma-separated globs of the files the agent may change. Default: **/*.tf,**/*.tfvars,**/*.tofu."
     required: false
   base_branch:
-    description: "The branch the pull request targets, for example a release branch. If the run has no branch, the repository's default branch is used. Default: the branch the run was started on."
+    description: "The branch the pull request targets, for example a release branch. Check that branch out (`ref:` on actions/checkout): a run that starts from commits it does not have is refused. If the run has no branch, the repository's default branch is used. Default: the branch the run was started on."
     required: false
   import_branch:
     description: "Hand-off from ArkWarden Import (opt-in): the head branch of Import's pull request, from the dispatch input `arkwarden_import_branch`. Set it with import_pr and import_stage, on workflow_dispatch, with that branch checked out. The run does a Refactor only, in a pull request stacked on that branch; a closed or forked pull request is refused. Default: unset."
