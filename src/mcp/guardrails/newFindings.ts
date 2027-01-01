@@ -5,10 +5,16 @@ import {
 } from "#app/mcp/guardrails/paths";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { deltaVerdict, failsGate } from "#app/mcp/terraform/deltaSummary";
-import { CONFIG_NAMES } from "#app/mcp/terraform/fixSuppressions";
-import { gateScanContext, wholeTreeWhenUnreached } from "#app/mcp/terraform/gateScanSession";
+import {
+  gateScanContext,
+  trivyReadsTofuJson,
+  wholeTreeWhenUnreached,
+} from "#app/mcp/terraform/gateScanSession";
 import {
   changedTerraformFiles,
+  checkOutDetached,
+  type GateScanResult,
+  probedToolVersions,
   runScanners,
   runScannersCached,
   type ScanScanners,
@@ -25,64 +31,67 @@ const UNSCANNED_MODES: ReadonlySet<string> = new Set([
 ]);
 const TERRAFORM_FILE = /\.(?:tf|tofu|tfvars)(?:\.json)?$/;
 
-/** modules an earlier `terraform init` downloaded are not the commit's sources */
-const DOWNLOADED = /(?:^|\/)\.terraform\//;
+type Context = GuardrailContext & Pick<LocalToolContext, "payload" | "tmpdir" | "toolState">;
 
-/** whether the scan reads this file: Terraform it judges, or a config that can silence a scanner */
-function scanReads(path: string): boolean {
-  if (DOWNLOADED.test(path)) return false;
-  return TERRAFORM_FILE.test(path) || CONFIG_NAMES.includes(path.split("/").at(-1) ?? "");
+const blocked = (reason: string) => new Error(`push/PR blocked (new finding guardrail): ${reason}`);
+
+/**
+ * The part of the tree that the scan could not read and that counts against the change. A scanner
+ * that is not installed is missing from both sides and does not: Trivy and Checkov are optional in
+ * these modes. The secret scan has a guardrail of its own.
+ */
+export function gapsThatCount(result: GateScanResult | undefined): string[] {
+  return (result?.coverage?.gaps ?? []).filter(
+    (gap) => !/^[\w-]+ did not run: .*not installed$/.test(gap) && !gap.startsWith("betterleaks "),
+  );
 }
 
 /**
- * Refuse when a file the scan reads is not the committed one: the scan reads the disk, the push
- * sends the commit. Ignored files count, since Terraform and the scanners read them, and so do
- * tracked files whose index flags (skip-worktree, assume-unchanged) hide an edit from `git diff`.
+ * Scan a clean checkout of `ref` against the run's start. The scan reads the disk and the push sends
+ * the commit, so a file that git ignores, or an edit that an index flag hides, must not reach it.
  */
-function assertScannedFilesCommitted(): void {
-  const list = (...args: string[]) => gitExec(args, { log: false }).split("\0").filter(Boolean);
-  const hidden = list("ls-files", "-v", "-z")
-    .filter((entry) => /^[a-zS] /.test(entry))
-    .map((entry) => entry.slice(2));
-  const open = [
-    ...new Set([
-      ...list("diff", "--name-only", "--no-renames", "-z", "HEAD"),
-      ...list("ls-files", "--others", "-z"),
-      ...hidden,
-    ]),
-  ].filter(scanReads);
-  if (open.length > 0) {
-    throw new Error(
-      `push/PR blocked (new finding guardrail): ${open.length} file(s) the scan reads are not the committed ones (${open.slice(0, 5).join(", ")}). Commit or remove them, then push again.`,
+async function scanCommit(
+  ctx: Context,
+  scanners: ScanScanners,
+  ref: string,
+  baseSha: string,
+): Promise<GateScanResult | undefined> {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  const tree = await checkOutDetached({ cwd, ref, tmp: ctx.tmpdir, label: "new-findings" });
+  if (!tree) throw blocked("the commit could not be checked out to scan it.");
+  try {
+    return await scanGate(
+      { ...gateScanContext(ctx), payload: { ...ctx.payload, cwd: tree.cwd } },
+      wholeTreeWhenUnreached(scanners),
+      { baseSha, headSha: ref },
     );
+  } finally {
+    tree.close();
   }
 }
 
 /**
  * Refuse to ship a change that brings in a finding the gate fails on, in the modes with no ✗→✓
  * re-scan. `terraform validate` and an equivalence proof say nothing about what a scanner says of
- * the new tree, so the tree the run started from and the committed one are scanned here and
- * compared. A comparison that cannot be made refuses. A scanner that is not installed is missing
- * from both sides and does not: Trivy and Checkov are optional in these modes.
+ * the new tree, so the commit the run started from and the one being shipped are scanned here and
+ * compared. A comparison that cannot be made refuses, and so does one that could not read a part
+ * of the tree that it could read before the change.
  */
 export async function assertNoNewGatingFinding(
-  ctx: GuardrailContext & Pick<LocalToolContext, "payload" | "tmpdir" | "toolState">,
+  ctx: Context,
   scanners: ScanScanners = { runScannersCached, runScanners, changedTerraformFiles },
 ): Promise<void> {
   const mode = runMode(ctx);
   if (!mode || !UNSCANNED_MODES.has(mode)) return;
-  if (!changedFilesSinceRunStart(ctx).some((f) => TERRAFORM_FILE.test(f))) return;
-  assertScannedFilesCommitted();
+  const changed = changedFilesSinceRunStart(ctx).filter((f) => TERRAFORM_FILE.test(f));
+  if (changed.length === 0) return;
   const baseSha = ctx.toolState.initialSha;
   const headSha = gitExec(["rev-parse", "HEAD"], { log: false }).trim();
-  const result = baseSha
-    ? await scanGate(gateScanContext(ctx), wholeTreeWhenUnreached(scanners), { baseSha, headSha })
-    : undefined;
-  assertScannedFilesCommitted();
+  const result = baseSha ? await scanCommit(ctx, scanners, headSha, baseSha) : undefined;
   const delta = result?.delta;
-  if (!delta) {
-    throw new Error(
-      `push/PR blocked (new finding guardrail): the change could not be compared with the tree the run started from (${result?.inconclusive?.join("; ") ?? "no scan of both"}), so whether it adds a finding is unknown.`,
+  if (!baseSha || !delta) {
+    throw blocked(
+      `the change could not be compared with the tree the run started from (${result?.inconclusive?.join("; ") ?? "no scan of both"}), so whether it adds a finding is unknown.`,
     );
   }
   const required = ctx.payload.requiredControls ?? [];
@@ -91,9 +100,24 @@ export async function assertNoNewGatingFinding(
       .filter((f) => failsGate(f, required))
       .slice(0, 5)
       .map((f) => f.concern.id);
-    throw new Error(
-      `push/PR blocked (new finding guardrail): this ${mode} change adds finding(s) that fail the gate (${named.join(", ")}). ` +
+    throw blocked(
+      `this ${mode} change adds finding(s) that fail the gate (${named.join(", ")}). ` +
         "Rework the change so that it adds none, then push again.",
+    );
+  }
+  const trivyRan = probedToolVersions().some((t) => t.tool === "trivy" && t.version);
+  if (trivyRan && !trivyReadsTofuJson() && changed.some((f) => f.endsWith(".tofu.json"))) {
+    throw blocked("the change edits a .tofu.json file, which needs Trivy 0.64 or later to scan.");
+  }
+  let gaps = gapsThatCount(result);
+  if (gaps.length > 0) {
+    // rare, so the second scan runs only now: a gap the tree already had is not the change's
+    const before = new Set(gapsThatCount(await scanCommit(ctx, scanners, baseSha, baseSha)));
+    gaps = gaps.filter((gap) => !before.has(gap));
+  }
+  if (gaps.length > 0) {
+    throw blocked(
+      `the scan could not read a part of the change, so whether it adds a finding is unknown: ${gaps.slice(0, 5).join("; ")}.`,
     );
   }
   log.info("» new finding guardrail ok (the change adds no finding the gate fails on)");
