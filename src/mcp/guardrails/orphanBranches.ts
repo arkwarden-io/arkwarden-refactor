@@ -58,7 +58,20 @@ export async function deleteOrphanedBranches(
       });
       if (open.data.length > 0) continue;
       const ref = await ctx.octokit.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
-      if (ref.data.object.sha !== sha) continue;
+      if (ref.data.object.sha !== sha) {
+        const moved =
+          "somebody pushed to it after this run did, so it is not this run's to delete.";
+        log.warning(
+          `» '${branch}' was pushed by this run and has no pull request, and was left in place: ${moved} ` +
+            `Check what it holds before removing it (\`git push origin --delete ${branch}\`).`,
+        );
+        recordPrRefusal(ctx, {
+          what: `Branch \`${branch}\` was pushed and has no pull request`,
+          detail: "The run stopped after pushing the branch and before opening its pull request.",
+          fix: `Check what the branch holds, then delete it (\`git push origin --delete ${branch}\`): ${moved}`,
+        });
+        continue;
+      }
 
       // from here the branch is an orphan this run pushed. Whether it may be deleted is
       // delete_branch's question, answered by the same rules.
