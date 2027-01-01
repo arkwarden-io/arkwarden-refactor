@@ -50,7 +50,7 @@ type Source = Concern["source"];
 const SKIP_TOKEN =
   "(checkov|bridgecrew|cortex):skip= *[A-Za-z0-9_,-]*|(trivy|tfsec):[^ \t\r]*ignore:[^ \t\r]*|tflint-ignore(-file)?[^*/#\r]*";
 /** The files a scanner takes its config from, by name. */
-const CONFIG_NAMES = [
+export const CONFIG_NAMES: readonly string[] = [
   ".trivyignore",
   ".trivyignore.yaml",
   ".trivyignore.yml",

@@ -1,6 +1,7 @@
 // REF-41: the three writing modes outside the re-scan gate, driven through `push_branch` to a bare
 // remote with the real validate. Opt in with ARKWARDEN_GOLDEN_FIXES=1.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -74,6 +75,55 @@ describe.skipIf(!GOLDEN_ENABLED)("a writing mode outside the re-scan gate", () =
     ]);
     expect(result.isError, result.text).toBe(true);
     expect(pushed).toBe(false);
+  });
+
+  it.each(MODES)("%s ships a change that adds no finding", { timeout: 600_000 }, async (mode) => {
+    const renamed = OFFICE_SSH.replace(
+      /description( *)= "[^"]*"/,
+      'description$1= "Office access"',
+    );
+    expect(renamed).not.toBe(OFFICE_SSH);
+    const { result, pushed } = await push(mode, { ...BEFORE, "sg.tf": renamed }, [
+      ["terraform_validate", {}],
+      ...(mode === "CostOptimization"
+        ? []
+        : ([["terraform_emit_evidence", { proposed_unproven: true }]] as [string, object][])),
+    ]);
+    expect(result.isError, result.text).toBeFalsy();
+    expect(pushed).toBe(true);
+  });
+
+  it("refuses a file the scan reads that is not the committed one", {
+    timeout: 600_000,
+  }, async () => {
+    const renamed = OFFICE_SSH.replace(
+      /description( *)= "[^"]*"/,
+      'description$1= "Office access"',
+    );
+    session = await openSession(tree(BEFORE), { mode: "CostOptimization" });
+    const s = session;
+    commitFix(s, "arkwarden/change", tree({ ...BEFORE, "sg.tf": renamed }));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: s.remote.work });
+    const refused = async (file: string) => {
+      // validated with the file in place, so only the comparison with the commit can tell
+      await s.client.call("terraform_validate", {});
+      const result = await s.client.call("push_branch", {});
+      expect(result.isError, result.text).toBe(true);
+      expect(result.text).toContain(`not the committed ones (${file})`);
+      expect(s.remote.remoteBranches().has("arkwarden/change")).toBe(false);
+    };
+
+    // ignored by git, read by Terraform and by Trivy
+    appendFileSync(join(s.remote.work, ".git/info/exclude"), "\n*_override.tf\n.trivyignore\n");
+    for (const name of ["sg_override.tf", ".trivyignore"]) {
+      writeFileSync(join(s.remote.work, name), "# local\n");
+      await refused(name);
+      rmSync(join(s.remote.work, name));
+    }
+    // an edit the index is told not to report
+    git("update-index", "--skip-worktree", "sg.tf");
+    writeFileSync(join(s.remote.work, "sg.tf"), OFFICE_SSH);
+    await refused("sg.tf");
   });
 
   it("UpdateDependencies refuses a provider bump with no proof", { timeout: 600_000 }, async () => {

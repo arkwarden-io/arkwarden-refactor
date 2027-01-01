@@ -88,7 +88,7 @@ function recordUnreadTofuJson(ctx: Pick<LocalToolContext, "payload" | "toolState
  * computed name, or application code beside a root) would scan nothing, which `terraform validate`
  * reports as a gap: the whole tree is scanned instead.
  */
-function wholeTreeWhenUnreached(scanners: ScanScanners): ScanScanners {
+export function wholeTreeWhenUnreached(scanners: ScanScanners): ScanScanners {
   const widen = <T extends { scope?: string[] | undefined } | undefined>(options: T): T =>
     options?.scope?.length === 0 ? { ...options, scope: undefined } : options;
   return {
