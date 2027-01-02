@@ -60,8 +60,8 @@ importers:
         specifier: ^0.3.10
         version: 0.3.10
       '@arkwarden/scan':
-        specifier: ~0.1.15
-        version: 0.1.15(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.10)
+        specifier: ~0.1.16
+        version: 0.1.16(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.10)
       '@biomejs/biome':
         specifier: 2.6.11
         version: 2.6.11
@@ -305,13 +305,13 @@ packages:
     resolution: {integrity: sha512-xB3i+mdvRaA1SnDLrl+j7alxFEnJfbjxdjJbkDC1pQivz35SC8lyglQI1/11UrVL5xY7xwzZuf3A5nQtZdth2A==}
     engines: {node: '>=24'}
 
-  '@arkwarden/scan@0.1.15':
-    resolution: {integrity: sha512-JI1l5aRoGO12xI+wS6gBqKIIk9Ip8MjFxAWFU/79I84XPWyDBGN5JzCiTVNRwBVkh6HUyvYAlgB36kPoupP5Rw==}
+  '@arkwarden/scan@0.1.16':
+    resolution: {integrity: sha512-xrLAv50XmKk0D8Peby8cLYNeoRPCz5r2WEdvD1d/dgTMTBuJN/qDDlaInjrKfZXTBS6PU/hZZdsIc6D2apvV7Q==}
     engines: {node: '>=24', pnpm: '>=11'}
     hasBin: true
     peerDependencies:
       '@arkwarden/core': ^0.3.4
-      '@arkwarden/sandbox': ^0.3.6
+      '@arkwarden/sandbox': ^0.3.10
 
   '@babel/code-frame@8.0.6':
     resolution: {integrity: sha512-uMHhvmDmwFiLuiozaoRYTZHqMFuu3fem/X9JY78lohAuLoh8LSGGC8JqUzo2cVuBsBxkjMZNk56CE7ock8Xxkw==}
@@ -3229,7 +3229,7 @@ snapshots:
     dependencies:
       '@arkwarden/core': 0.3.7
 
-  '@arkwarden/scan@0.1.15(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.10)':
+  '@arkwarden/scan@0.1.16(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.10)':
     dependencies:
       '@actions/core': 3.0.1
       '@arkwarden/attest': 0.3.7
