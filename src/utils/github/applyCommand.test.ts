@@ -17,4 +17,22 @@ describe("isApplyCommand", () => {
     expect(isApplyCommand("@arkwarden fix all")).toBe(false);
     expect(isApplyCommand(undefined)).toBe(false);
   });
+
+  it.each([
+    ["a tilde fence", "~~~\n@arkwarden apply\n~~~"],
+    ["a fence left open", "```\n@arkwarden apply"],
+    ["a longer fence around a shorter one", "````\n```\n@arkwarden apply\n````"],
+    ["an indented code block", "run this:\n\n    @arkwarden apply"],
+    ["a tab-indented code block", "\t@arkwarden apply"],
+    ["a line that continues a quote", "> the reviewer said\n@arkwarden apply"],
+    ["a quote with CRLF endings", "> @arkwarden apply\r\n"],
+  ])("REF-57: ignores the command in %s", (_, body) => {
+    expect(isApplyCommand(body)).toBe(false);
+  });
+
+  it("REF-57: reads the command after a closed fence or a finished quote", () => {
+    expect(isApplyCommand("~~~\nx\n~~~\n@arkwarden apply")).toBe(true);
+    expect(isApplyCommand("```\r\nx\r\n```\r\n@arkwarden apply\r\n")).toBe(true);
+    expect(isApplyCommand("> please apply\n\n@arkwarden apply")).toBe(true);
+  });
 });
