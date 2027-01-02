@@ -311,7 +311,7 @@ describe.skipIf(!ACTION_E2E)("@arkwarden apply, end to end", () => {
     expect(review.code, review.log).toBe(0);
     expect(t.s.reviews, review.log).toHaveLength(1);
     expect(t.s.reviews[0]!.commit_id).toBe(next);
-    expect(review.outputs).toMatch(/findings-new-count<<\S+\n0\n/);
+    expect(review.outputs, review.log).toMatch(/findings-new-count<<\S+\n0\n/);
     // `pass` where the pull request sandbox can run `terraform init`; a machine that cannot
     // create that sandbox reports the gate as not verified, never as failed
     expect(review.outputs).toMatch(/findings-gate<<\S+\n(pass|inconclusive)\n/);
