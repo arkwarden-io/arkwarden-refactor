@@ -60,7 +60,7 @@ jobs:
           pipx runpip checkov install asteval==1.0.10
 
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.26 # x-release-please-version
         with:
           mode: remediate
           severity_threshold: medium # acționează doar pe concern-uri medium+

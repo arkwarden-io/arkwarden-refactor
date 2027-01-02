@@ -73,7 +73,7 @@ jobs:
       #     sudo tar xz -C /usr/local/bin -f gitleaks.tar.gz gitleaks
 
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.26 # x-release-please-version
         with:
           tools_enabled: +tflint # tflint is off unless named here (MPL-2.0 licence opt-in)
           # ── core ─────────────────────────────────────────────────────────────

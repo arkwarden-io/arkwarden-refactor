@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.26](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.25...v0.2.26) (2027-01-02)
+
+
+### Bug Fixes
+
+* **apply:** ignore the command in a code block or quoted paragraph ([#283](https://github.com/arkwarden-io/arkwarden-refactor/issues/283)) ([9595300](https://github.com/arkwarden-io/arkwarden-refactor/commit/9595300fba7ec0a7b81e6575a8e4ed7cbd898372d7ef80c329426ba0b7b63401))
+* **examples:** print the reason when Cloud refuses a workflow's session ([#284](https://github.com/arkwarden-io/arkwarden-refactor/issues/284)) ([4a4eed5](https://github.com/arkwarden-io/arkwarden-refactor/commit/4a4eed57d5827cebad805d09844d00b4f310fe9bd46ba4892a9b631241b205b5))
+* **guardrails:** refuse new findings and fixes beyond the request at push ([#282](https://github.com/arkwarden-io/arkwarden-refactor/issues/282)) ([32e5064](https://github.com/arkwarden-io/arkwarden-refactor/commit/32e5064118e64469bf22e53736a8c8a451ff5c7666bafb3e9e1e44b68393f4fe))
+* **log:** say which check refused a push when the log counts findings ([#285](https://github.com/arkwarden-io/arkwarden-refactor/issues/285)) ([6b06086](https://github.com/arkwarden-io/arkwarden-refactor/commit/6b060862aabd95a2f2ae2e8f2623d37b2a6f741e0bd1ef577a032859a957a710))
+* **remediate:** refuse a run that starts from commits base_branch does not have ([#280](https://github.com/arkwarden-io/arkwarden-refactor/issues/280)) ([f9b6037](https://github.com/arkwarden-io/arkwarden-refactor/commit/f9b60377070d784b8d022d89a610ebc49333d068fe153c6259dec5403ef94bb4))
+* **review:** stop counting existing findings as new when Checkov's output is read late ([#286](https://github.com/arkwarden-io/arkwarden-refactor/issues/286)) ([ef8c190](https://github.com/arkwarden-io/arkwarden-refactor/commit/ef8c1904e4971721d59e89345e8788e246dc99cc6d5e823792805f218225e64e))
+
 ## [0.2.25](https://github.com/arkwarden-io/arkwarden-refactor/compare/v0.2.24...v0.2.25) (2026-12-31)
 
 
