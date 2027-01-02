@@ -105,7 +105,7 @@
     "@arkwarden/nomenclature": "^0.1.8",
     "@arkwarden/policy-spec": "^0.2.15",
     "@arkwarden/report-contract": "^0.2.9",
-    "@arkwarden/sandbox": "^0.3.9",
+    "@arkwarden/sandbox": "^0.3.10",
     "@arkwarden/scan": "~0.1.15",
     "@biomejs/biome": "2.6.11",
     "@cdktf/hcl2json": "^0.21.0",

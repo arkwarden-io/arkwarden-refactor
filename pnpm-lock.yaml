@@ -57,11 +57,11 @@ importers:
         specifier: ^0.2.9
         version: 0.2.9
       '@arkwarden/sandbox':
-        specifier: ^0.3.9
-        version: 0.3.9
+        specifier: ^0.3.10
+        version: 0.3.10
       '@arkwarden/scan':
         specifier: ~0.1.15
-        version: 0.1.15(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.9)
+        version: 0.1.15(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.10)
       '@biomejs/biome':
         specifier: 2.6.11
         version: 2.6.11
@@ -301,8 +301,8 @@ packages:
     resolution: {integrity: sha512-zIlQHNDT6SkwQMDh3NKiHSwAFGPPeDZKIxjgBMKnOy9onCObovbHKNcmlTjiXZ8Jc9WQdnYm+2mRyLlcO8RhiQ==}
     engines: {node: '>=24'}
 
-  '@arkwarden/sandbox@0.3.9':
-    resolution: {integrity: sha512-QZlP9UgNBlVkQneVB7hybsxijo0KILEfj2D/ZXLqtwLj97cULuhkcm5UB+cLwn+PdZgIyhtwbzRLC76+XmoBrQ==}
+  '@arkwarden/sandbox@0.3.10':
+    resolution: {integrity: sha512-xB3i+mdvRaA1SnDLrl+j7alxFEnJfbjxdjJbkDC1pQivz35SC8lyglQI1/11UrVL5xY7xwzZuf3A5nQtZdth2A==}
     engines: {node: '>=24'}
 
   '@arkwarden/scan@0.1.15':
@@ -3204,7 +3204,7 @@ snapshots:
   '@arkwarden/ci@0.3.9':
     dependencies:
       '@arkwarden/core': 0.3.7
-      '@arkwarden/sandbox': 0.3.9
+      '@arkwarden/sandbox': 0.3.10
 
   '@arkwarden/core@0.3.7':
     dependencies:
@@ -3225,18 +3225,18 @@ snapshots:
 
   '@arkwarden/report-contract@0.2.9': {}
 
-  '@arkwarden/sandbox@0.3.9':
+  '@arkwarden/sandbox@0.3.10':
     dependencies:
       '@arkwarden/core': 0.3.7
 
-  '@arkwarden/scan@0.1.15(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.9)':
+  '@arkwarden/scan@0.1.15(@arkwarden/core@0.3.7)(@arkwarden/sandbox@0.3.10)':
     dependencies:
       '@actions/core': 3.0.1
       '@arkwarden/attest': 0.3.7
       '@arkwarden/core': 0.3.7
       '@arkwarden/nomenclature': 0.1.9
       '@arkwarden/report-contract': 0.2.9
-      '@arkwarden/sandbox': 0.3.9
+      '@arkwarden/sandbox': 0.3.10
       arg: 5.0.2
       arktype: 2.2.10
       picocolors: 1.1.1
