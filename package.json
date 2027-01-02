@@ -106,7 +106,7 @@
     "@arkwarden/policy-spec": "^0.2.15",
     "@arkwarden/report-contract": "^0.2.9",
     "@arkwarden/sandbox": "^0.3.10",
-    "@arkwarden/scan": "~0.1.15",
+    "@arkwarden/scan": "~0.1.16",
     "@biomejs/biome": "2.6.11",
     "@cdktf/hcl2json": "^0.21.0",
     "@modelcontextprotocol/client": "^2.6.0",

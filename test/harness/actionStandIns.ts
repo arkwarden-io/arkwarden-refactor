@@ -186,6 +186,8 @@ function gitHttp(root: string, req: IncomingMessage, res: ServerResponse, body: 
     res.writeHead(status, headers);
     res.end(all.subarray(split + 4));
   });
+  // git may answer and end without reading the request: its status and output are judged above
+  child.stdin.on("error", () => {});
   child.stdin.end(input);
 }
 
