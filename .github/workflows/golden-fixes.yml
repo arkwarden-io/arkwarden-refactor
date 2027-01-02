@@ -168,7 +168,9 @@ jobs:
             modes) tests=test/deterministic/writingModes.test.ts ;;
             *) tests="test/deterministic/goldenFixes.${CLOUD}.test.ts" ;;
           esac
-          node node_modules/vitest/vitest.mjs run "$tests"
+          # One file at a time: every Action run on a CI machine installs its settings at the same
+          # path (/etc/claude-code/managed-settings.json), so runs side by side replace each other's.
+          node node_modules/vitest/vitest.mjs run "$tests" --no-file-parallelism
 
   # One result for the three clouds. A skipped matrix reports no per-cloud check, so
   # requiring those by name would leave every other pull request waiting forever.
