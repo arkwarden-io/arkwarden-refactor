@@ -188,7 +188,7 @@ const wroteNothing = (calls: Calls) => {
   expect(calls.updateRef).not.toHaveBeenCalled();
 };
 
-describe("runApplyCommand", () => {
+describe("REF-57: runApplyCommand", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("commits the proven fix in one commit on the head, closes its thread and reports", async () => {
