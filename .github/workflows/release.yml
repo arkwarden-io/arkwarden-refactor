@@ -335,7 +335,7 @@ jobs:
     # Protected environment: main only. The npm trusted publisher requires it.
     environment: npm
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     permissions:
       contents: write # attach SBOM assets to the Release + move the float tags
       id-token: write # npm OIDC trusted publishing AND the provenance attestation
@@ -467,6 +467,19 @@ jobs:
           gh release upload "$TAG_NAME" \
             arkwarden.cdx.json arkwarden.cdx.json.sig arkwarden.cdx.json.sig.json \
             --clobber
+      # npm accepts a publish before it serves the package, and the Action installs
+      # this exact version from npm. Hold the floats until npm serves it, or every
+      # workflow on `@v0` fails in between. If npm takes longer than this, re-run the
+      # release for this tag: the publish above is then skipped.
+      - name: Wait until npm serves this version
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          ver="$(node -p "require('./unpacked/package/package.json').version")"
+          until curl -fsS -o /dev/null --max-time 20 "https://registry.npmjs.org/@arkwarden%2frefactor/${ver}"; do
+            echo "npm does not serve @arkwarden/refactor@${ver} yet"
+            sleep 15
+          done
       # The docs name an exact tag. Workflows that still use the floats (`@v0.2`,
       # `@v0`) need them to follow the newest exact version tag
       # in their line. Last step on purpose: only move them once npm and the Release
