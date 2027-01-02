@@ -101,7 +101,11 @@ jobs:
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
-          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session")
+          # --fail-with-body keeps the sentence that says why Cloud refused
+          reply=$(curl -sS --fail-with-body -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session") || {
+            echo "::error title=ArkWarden Cloud::$(jq -r '.error // empty' <<<"$reply")"
+            exit 1
+          }
           echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
 
   ingest:
