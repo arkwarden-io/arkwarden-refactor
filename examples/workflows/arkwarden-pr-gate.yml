@@ -77,7 +77,7 @@ jobs:
 
       - name: ArkWarden assess
         id: assess
-        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.26 # x-release-please-version
         with:
           mode: assess # vetted, read-only — opens no PRs, modifies nothing
           scan_scope: full

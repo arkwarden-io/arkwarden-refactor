@@ -150,7 +150,7 @@ jobs:
 
       - name: ArkWarden drift detect
         id: drift
-        uses: arkwarden-io/arkwarden-refactor@v0.2.25 # x-release-please-version
+        uses: arkwarden-io/arkwarden-refactor@v0.2.26 # x-release-please-version
         with:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
           # Makes the run return its verdict as JSON in the `result` output, read below.
