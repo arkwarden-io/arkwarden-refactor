@@ -8,6 +8,7 @@ import type { ElicitationHost } from "#app/mcp/pushConfirmation";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
 import { formatJsonValue, log } from "#app/utils/cli";
+import { logReasonOf } from "#app/utils/refusal";
 import { startSpan, telemetryEnabled } from "#app/utils/telemetry";
 import { toonEncode } from "#app/utils/toon";
 import { transcriptNamed } from "#app/utils/transcriptDetail";
@@ -243,14 +244,16 @@ const handleToolError = (error: unknown): ToolResult => {
 /**
  * Log a tool's error. The message can quote what the call was about (a pre-flight lists the
  * files and lines it wants read), so a run that counts its findings logs it at debug level and
- * names only the tool at info.
+ * names only the tool at info, with the reason when it can be told without that content
+ * ({@link logReasonOf}).
  */
 function logToolPlaneError(prefix: string, error: unknown): void {
   if (transcriptNamed()) {
     log.info(`${prefix} error: ${errorMessage(error)}`);
     return;
   }
-  log.info(`${prefix} error (at debug level: \`details\`)`);
+  const reason = logReasonOf(error);
+  log.info(`${prefix} error${reason ? `: ${reason}` : ""} (at debug level: \`details\`)`);
   log.debug(`${prefix} error: ${errorMessage(error)}`);
 }
 

@@ -61,7 +61,9 @@ these in order:
    in HCL or JSON). For UpdateDependencies, ModernizeDeprecated and CostOptimization the push also needs a
    passing `terraform_validate` of the exact tree, and, for the first two, a proof (an equivalence check, a
    reviewed plan of that tree, or `proposed_unproven`). A file whose only change is formatting is refused:
-   restore it.
+   restore it. The job log names the guardrail, for example `tool error: blocked by the formatting guardrail`.
+   On a public repository it leaves out file names and findings: set `details: full`, or re-run the job with
+   debug logging, to see the whole message.
 5. **Pushing is off, or the branch is protected.** `push: disabled`, or branch protection rejected the
    push.
 6. **Refactor found no proof.** Refactor opens a PR only when the equivalence check proves nothing
