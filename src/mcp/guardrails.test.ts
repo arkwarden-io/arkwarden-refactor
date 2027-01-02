@@ -176,6 +176,7 @@ import { isUnfingerprintable, proofTreeFingerprint } from "#app/mcp/terraform/tr
 import type { Concern } from "#app/scan/index";
 import { pushedHeadKey } from "#app/toolState";
 import { log } from "#app/utils/cli";
+import { logReasonOf } from "#app/utils/refusal";
 
 describe("isPathAllowed (default Terraform allow-list)", () => {
   const globs = [...DEFAULT_ALLOWED_PATHS];
@@ -4969,6 +4970,22 @@ describe("remediation verification guardrail (a fix ships only on a clean ✗→
     expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE))).toThrow(
       /never ran terraform_verify_remediation/,
     );
+  });
+
+  it.each([
+    ["regressions", { regressions: ["CKV_9:main.tf"] }, "the fix introduced 1 new finding(s)"],
+    ["remaining", { remaining: ["CKV_9:main.tf"] }, "the re-scan did not clear 1 finding(s)"],
+    ["uncovered", { known_ids: ["c1"] }, "the re-scan did not cover 1 of the group's 2 finding(s)"],
+  ])("gives the log a reason with counts and no finding id (%s)", (_name, over, reason) => {
+    let error: unknown;
+    try {
+      assertRemediationVerified(
+        ctx(REMEDIATE_MODE, { remediationVerification: { ...verified, ...over } }),
+      );
+    } catch (e) {
+      error = e;
+    }
+    expect(logReasonOf(error)).toBe(`blocked by the remediation verification guardrail: ${reason}`);
   });
 
   it("allows a push whose tree the re-scan cleared", () => {

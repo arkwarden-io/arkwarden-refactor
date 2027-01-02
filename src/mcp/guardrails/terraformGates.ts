@@ -88,6 +88,7 @@ import {
 } from "#app/scan/index";
 import { log } from "#app/utils/cli";
 import { gitExec } from "#app/utils/gitExec";
+import { RefusalError } from "#app/utils/refusal";
 
 /**
  * Block a push that introduces IaC syntax exclusive to a binary this repo shows
@@ -1707,9 +1708,13 @@ function remediationRefusal(
   changed: readonly string[],
   combined: boolean,
   dispatched: boolean,
-): string | null {
+): { why: string; logReason: string } | null {
   const v = session.remediationVerification;
-  if (!v) return "this run changed files but never ran terraform_verify_remediation.";
+  if (!v)
+    return {
+      why: "this run changed files but never ran terraform_verify_remediation.",
+      logReason: "the fix was never re-scanned",
+    };
   let current: string | undefined;
   try {
     current = proofTreeFingerprint(cwd);
@@ -1723,15 +1728,24 @@ function remediationRefusal(
     isUnfingerprintable(current) ||
     v.tree_fingerprint !== current
   )
-    return "the tree (or a lock file) changed since terraform_verify_remediation last ran, so that re-scan does not describe what would ship.";
+    return {
+      why: "the tree (or a lock file) changed since terraform_verify_remediation last ran, so that re-scan does not describe what would ship.",
+      logReason: "the files changed after the last re-scan",
+    };
   // the ids this branch must clear: its group (or batch), as the run's scans recorded it
   const group = remediationGroupFor(session, branch, combined);
   if (!group)
-    return `'${branch}' is not the branch of any remediation group a scan of this run reported (use the group's \`branch\`), so no re-scan can be tied to it.`;
+    return {
+      why: `'${branch}' is not the branch of any remediation group a scan of this run reported (use the group's \`branch\`), so no re-scan can be tied to it.`,
+      logReason: "the branch is not one a scan of this run named",
+    };
   const covered = new Set(v.known_ids);
   const uncovered = group.concern_ids.filter((id) => !covered.has(id));
   if (uncovered.length > 0)
-    return `the last terraform_verify_remediation did not cover ${uncovered.length} of the ${group.concern_ids.length} concern(s) of this group (${uncovered.slice(0, 5).join(", ")}): pass the group's concern_ids.`;
+    return {
+      why: `the last terraform_verify_remediation did not cover ${uncovered.length} of the ${group.concern_ids.length} concern(s) of this group (${uncovered.slice(0, 5).join(", ")}): pass the group's concern_ids.`,
+      logReason: `the re-scan did not cover ${uncovered.length} of the group's ${group.concern_ids.length} finding(s)`,
+    };
   // and every concern the run saw in a file this branch changed: a re-scan of one group's ids says
   // nothing about the fix to another group's file the same branch carries
   // (only concerns some group of the run's scans carries: a below-threshold or suppressed one is no fix to ship).
@@ -1749,22 +1763,37 @@ function remediationRefusal(
       changedSet.has(relativeFile(c.location.file, cwd)),
   );
   if (inChanged.length > 0)
-    return `the branch changes file(s) holding ${inChanged.length} concern(s) the last terraform_verify_remediation did not cover (${inChanged
-      .slice(0, 5)
-      .map((c) => c.id)
-      .join(", ")}): verify them too, or leave those files out of this change.`;
+    return {
+      why: `the branch changes file(s) holding ${inChanged.length} concern(s) the last terraform_verify_remediation did not cover (${inChanged
+        .slice(0, 5)
+        .map((c) => c.id)
+        .join(", ")}): verify them too, or leave those files out of this change.`,
+      logReason: `the changed files hold ${inChanged.length} finding(s) the re-scan did not cover`,
+    };
   // a run dispatched for named concerns ships those alone, one PR each, and the PR's marker names
   // them alone: verifying a fix nobody asked for does not let it ride along
   const extra = dispatched ? fixedBeyondGroup(session, group.concern_ids, changedSet, cwd) : [];
   if (extra.length > 0)
-    return `this run was asked for named concerns only, and the change to this branch also clears ${extra.length} concern(s) it did not ask for (${extra.slice(0, 5).join(", ")}): keep this branch to the group's concerns and their resources.`;
+    return {
+      why: `this run was asked for named concerns only, and the change to this branch also clears ${extra.length} concern(s) it did not ask for (${extra.slice(0, 5).join(", ")}): keep this branch to the group's concerns and their resources.`,
+      logReason: `the change also clears ${extra.length} finding(s) this run was not asked for`,
+    };
   const open = [...v.remaining, ...v.unverifiable];
   if (open.length > 0)
-    return `the re-scan did not clear ${open.length} concern(s): ${open.slice(0, 5).join(", ")} (still present, or a scanner that reads them did not run).`;
+    return {
+      why: `the re-scan did not clear ${open.length} concern(s): ${open.slice(0, 5).join(", ")} (still present, or a scanner that reads them did not run).`,
+      logReason: `the re-scan did not clear ${open.length} finding(s)`,
+    };
   if (v.regressions.length > 0)
-    return `the fix introduced ${v.regressions.length} new concern(s) (${v.regressions.slice(0, 5).join(", ")}) that the pre-fix scan did not have — rework it.`;
+    return {
+      why: `the fix introduced ${v.regressions.length} new concern(s) (${v.regressions.slice(0, 5).join(", ")}) that the pre-fix scan did not have — rework it.`,
+      logReason: `the fix introduced ${v.regressions.length} new finding(s)`,
+    };
   if (v.suppressions_unchecked)
-    return "whether the change hides a new finding behind a skip comment or scanner config could not be checked: see the scanner error, then run terraform_verify_remediation again.";
+    return {
+      why: "whether the change hides a new finding behind a skip comment or scanner config could not be checked: see the scanner error, then run terraform_verify_remediation again.",
+      logReason: "new skip comments or scanner settings could not be checked",
+    };
   return null;
 }
 
@@ -1786,7 +1815,7 @@ export function assertRemediationVerified(ctx: GuardrailContext, pushBranch?: ()
   const branch = (
     pushBranch?.() ?? gitExec(["rev-parse", "--abbrev-ref", "HEAD"], { log: false })
   ).trim();
-  const why = remediationRefusal(
+  const refusal = remediationRefusal(
     session,
     ctx.payload.cwd ?? process.cwd(),
     branch,
@@ -1794,12 +1823,13 @@ export function assertRemediationVerified(ctx: GuardrailContext, pushBranch?: ()
     mode === REMEDIATE_AND_REFACTOR_MODE,
     Boolean(ctx.payload.concernIds?.length),
   );
-  if (why !== null)
-    throw new Error(
-      `push/PR blocked (remediation verification guardrail): ${why} A fix ships only after ` +
+  if (refusal !== null)
+    throw new RefusalError(
+      `push/PR blocked (remediation verification guardrail): ${refusal.why} A fix ships only after ` +
         "terraform_verify_remediation (the ✗→✓ re-scan) comes back clean on the exact tree being " +
         "shipped: commit the fix, call it with the group's concern_ids, and only then push and open the PR. " +
         `Changed:\n${changed.map((f) => `  - ${f}`).join("\n")}`,
+      `blocked by the remediation verification guardrail: ${refusal.logReason}`,
     );
   log.info("» remediation verification guardrail ok (✗→✓ re-scan clean on the shipped tree)");
 }

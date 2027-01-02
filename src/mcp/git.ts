@@ -48,6 +48,7 @@ import { pushedHeadKey, type StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { gitExec, gitExecAsync } from "#app/utils/gitExec";
+import { RefusalError } from "#app/utils/refusal";
 import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/run/lifecycle";
 
 type PushDestination = {
@@ -544,12 +545,13 @@ export function PushBranchTool(ctx: GitToolContext) {
       // reject push if working tree is dirty — forces agent to commit or discard before pushing
       const status = gitExec(["status", "--porcelain"], { log: false });
       if (status) {
-        throw new Error(
+        throw new RefusalError(
           `push blocked: working tree is not clean (tracked changes and/or untracked files). commit, discard, or remove stray artifacts before pushing.\n\n` +
             `git status:\n${status}` +
             (ctx.toolState.prepushFailureCount > 0
               ? "\n\nnote: the prepush hook failed earlier this run — once the working tree is clean, push_branch will skip the hook."
               : ""),
+          "blocked: the working tree has uncommitted changes",
         );
       }
 
